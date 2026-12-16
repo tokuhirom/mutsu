@@ -163,7 +163,7 @@ impl Compiler {
         }
         Some(match call.method {
             Expr::Literal(lit) => match lit.view() {
-                crate::value::ValueView::Str(s) => Some(s.to_string()),
+                crate::ast::LitView::Str(s) => Some(s.to_string()),
                 _ => None,
             },
             _ => None,
@@ -359,7 +359,7 @@ impl Compiler {
         matches!(expr, Expr::Binary { left, op, .. }
             if *op == crate::token_kind::TokenKind::FatArrow
                 && matches!(left.as_ref(), Expr::Literal(l)
-                    if matches!(l.view(), crate::value::ValueView::Str(s) if s.as_str() == key)))
+                    if matches!(l.view(), crate::ast::LitView::Str(s) if s == key)))
     }
 
     pub(super) fn compile_expr_call(&mut self, name: &Symbol, args: &[Expr]) {
@@ -388,14 +388,10 @@ impl Compiler {
         }
         let is_positional = args.iter().skip(4).find_map(|a| match a {
             Expr::Literal(v) => match v.view() {
-                crate::value::ValueView::Str(s)
-                    if s.as_ref() == crate::ast::SUBSCRIPT_POSITIONAL_MARKER =>
-                {
+                crate::ast::LitView::Str(s) if s == crate::ast::SUBSCRIPT_POSITIONAL_MARKER => {
                     Some(true)
                 }
-                crate::value::ValueView::Str(s)
-                    if s.as_ref() == crate::ast::SUBSCRIPT_ASSOCIATIVE_MARKER =>
-                {
+                crate::ast::LitView::Str(s) if s == crate::ast::SUBSCRIPT_ASSOCIATIVE_MARKER => {
                     Some(false)
                 }
                 _ => None,
@@ -685,7 +681,7 @@ impl Compiler {
                 || n == "__mutsu_cas_var"
                 || n == "__mutsu_cas_add_var")
                 && let Some(Expr::Literal(lit)) = args.first()
-                && let crate::value::ValueView::Str(vn) = lit.view()
+                && let crate::ast::LitView::Str(vn) = lit.view()
             {
                 return Some(vn.to_string());
             }
@@ -1122,8 +1118,8 @@ impl Compiler {
                         } else {
                             Expr::Index {
                                 target: Box::new(Expr::Var(src_name.clone())),
-                                index: Box::new(Expr::Literal(crate::ast::Literal::from(
-                                    Value::int(offset as i64),
+                                index: Box::new(Expr::Literal(crate::ast::Literal::int(
+                                    offset as i64,
                                 ))),
                                 is_positional: true,
                                 spelling: Default::default(),
@@ -1181,8 +1177,8 @@ impl Compiler {
                         } else {
                             Expr::Index {
                                 target: Box::new(Expr::Var(snap_name.clone())),
-                                index: Box::new(Expr::Literal(crate::ast::Literal::from(
-                                    Value::int(offset as i64),
+                                index: Box::new(Expr::Literal(crate::ast::Literal::int(
+                                    offset as i64,
                                 ))),
                                 is_positional: true,
                                 spelling: Default::default(),
@@ -2460,7 +2456,7 @@ impl Compiler {
                     } = arg
                         && lex_import_chain.is_none()
                         && let Expr::Literal(lit) = left.as_ref()
-                        && let crate::value::ValueView::Str(key) = lit.view()
+                        && let crate::ast::LitView::Str(key) = lit.view()
                     {
                         let key_idx = self.code.add_constant(Value::str(key.to_string()));
                         // A fat-arrow value naming a scalar carries its
@@ -2509,7 +2505,7 @@ impl Compiler {
                         }
                         named_entries.push(crate::opcode::NamedArgEntry {
                             pos: i as u32,
-                            sym: Symbol::intern(&key),
+                            sym: Symbol::intern(key),
                             key: key.to_string(),
                             key_idx,
                             wrap,

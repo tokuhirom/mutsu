@@ -1646,8 +1646,8 @@ impl Interpreter {
             && let Some((index_expr, is_pos)) = Self::rw_method_self_index_target(&method_def.body)
         {
             let idx_val = match &index_expr {
-                Expr::Literal(v) => v.clone(),
-                Expr::Var(param) => crate::ast::Literal::from(match method_def
+                Expr::Literal(v) => v.value().clone(),
+                Expr::Var(param) => match method_def
                     .params
                     .iter()
                     .position(|p| p == param)
@@ -1655,8 +1655,8 @@ impl Interpreter {
                 {
                     Some(v) => v,
                     None => self.eval_block_value(&[Stmt::Expr(index_expr.clone())])?,
-                }),
-                other => crate::ast::Literal::from(self.eval_block_value(&[Stmt::Expr(other.clone())])?),
+                },
+                other => self.eval_block_value(&[Stmt::Expr(other.clone())])?,
             };
             return self.assign_rw_indexed_attr(
                 &attributes,
@@ -1664,7 +1664,7 @@ impl Interpreter {
                 target_id,
                 target_var,
                 "__mutsu_array_storage",
-                crate::value::Value::from(idx_val),
+                idx_val,
                 is_pos,
                 value,
             );
@@ -1807,7 +1807,7 @@ impl Interpreter {
                 let Expr::Literal(method_value) = &args[1] else {
                     return Ok(None);
                 };
-                let ValueView::Str(method_name) = method_value.view() else {
+                let crate::ast::LitView::Str(method_name) = method_value.view() else {
                     return Ok(None);
                 };
                 let Expr::ArrayLiteral(inner_args) = &args[2] else {

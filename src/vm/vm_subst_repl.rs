@@ -77,7 +77,7 @@ fn capture_parts_of(expr: &Expr) -> Option<Vec<ReplPart>> {
     fn part_of(e: &Expr) -> Option<ReplPart> {
         match e {
             Expr::Literal(v) => match v.view() {
-                ValueView::Str(s) => Some(ReplPart::Lit(s.to_string())),
+                crate::ast::LitView::Str(s) => Some(ReplPart::Lit(s.to_string())),
                 _ => None,
             },
             // `$/` interpolated on its own.
@@ -100,8 +100,12 @@ fn capture_parts_of(expr: &Expr) -> Option<Vec<ReplPart>> {
                     return None;
                 };
                 match (v.view(), is_positional) {
-                    (ValueView::Int(n), true) if n >= 0 => Some(ReplPart::Pos(n as usize)),
-                    (ValueView::Str(name), false) => Some(ReplPart::Named(name.to_string())),
+                    (crate::ast::LitView::Int(n), true) if n >= 0 => {
+                        Some(ReplPart::Pos(n as usize))
+                    }
+                    (crate::ast::LitView::Str(name), false) => {
+                        Some(ReplPart::Named(name.to_string()))
+                    }
                     _ => None,
                 }
             }
@@ -152,7 +156,7 @@ impl Interpreter {
         let expr = crate::parse_dispatch::parse_qq_interpolation(src)?;
         let plan = match &expr {
             Expr::Literal(v) => match v.view() {
-                ValueView::Str(s) => Some(SubstReplPlan::Static(Arc::from(s.as_str()))),
+                crate::ast::LitView::Str(s) => Some(SubstReplPlan::Static(Arc::from(s))),
                 _ => None,
             },
             _ => None,

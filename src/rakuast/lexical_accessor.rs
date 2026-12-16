@@ -26,7 +26,6 @@
 //! body is a class-level attribute and is not rewritten here.
 
 use crate::ast::{Expr, HashSpelling, Stmt};
-use crate::value::Value;
 
 /// The two statements a nested `my $.name` declaration stands for, or `None`
 /// when `stmt` is not one this rewrite covers (`has`, `our`, a private
@@ -67,7 +66,7 @@ pub(crate) fn expand(stmt: &Stmt) -> Option<[Stmt; 2]> {
     let has_initializer = default.is_some();
     let expr = match (default, sigil) {
         (Some(expr), _) => expr.clone(),
-        (None, '@') => Expr::Literal(crate::ast::Literal::from(Value::real_array(Vec::new()))),
+        (None, '@') => Expr::Literal(crate::ast::Literal::empty_array()),
         (None, '%') => Expr::Hash(Vec::new(), HashSpelling::Composer),
         (None, _) => Expr::Literal(crate::ast::Literal::NIL),
     };

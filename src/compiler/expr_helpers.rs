@@ -22,7 +22,7 @@ impl Compiler {
             Expr::BareWord(name) if name.len() == 1 => Some(format!("\\{name}")),
             Expr::BareWord(name) => Some(name.clone()),
             Expr::Literal(v) => match v.view() {
-                ValueView::Str(s) => Some(s.to_string()),
+                crate::ast::LitView::Str(s) => Some(s.to_string()),
                 _ => None,
             },
             _ => None,
@@ -44,7 +44,7 @@ impl Compiler {
                 let Expr::Literal(lit) = index.as_ref() else {
                     return None;
                 };
-                let ValueView::Str(raw) = lit.view() else {
+                let crate::ast::LitView::Str(raw) = lit.view() else {
                     return None;
                 };
                 let mut name = raw.to_string();
@@ -411,7 +411,7 @@ impl Compiler {
                 // resolve the element at that index.
                 if let Expr::ArrayLiteral(elements) = target.peel_parens() {
                     if let Expr::Literal(lit) = index.peel_parens()
-                        && let ValueView::Int(i) = lit.view()
+                        && let crate::ast::LitView::Int(i) = lit.view()
                     {
                         let i = i as usize;
                         if i < elements.len() {
@@ -441,12 +441,12 @@ impl Compiler {
                     && let Expr::ArrayLiteral(elements) = inner_target.peel_parens()
                     && let Expr::ArrayLiteral(indices) = inner_index.peel_parens()
                     && let Expr::Literal(outer_lit) = index.peel_parens()
-                    && let ValueView::Int(outer_i) = outer_lit.view()
+                    && let crate::ast::LitView::Int(outer_i) = outer_lit.view()
                 {
                     let outer_i = outer_i as usize;
                     if outer_i < indices.len()
                         && let Expr::Literal(inner_lit) = &indices[outer_i]
-                        && let ValueView::Int(inner_i) = inner_lit.view()
+                        && let crate::ast::LitView::Int(inner_i) = inner_lit.view()
                     {
                         let inner_i = inner_i as usize;
                         if inner_i < elements.len() {

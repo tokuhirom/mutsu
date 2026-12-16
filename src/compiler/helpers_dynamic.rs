@@ -1,7 +1,6 @@
 use super::*;
 use crate::symbol::Symbol;
 use crate::value::ValueMap;
-use crate::value::ValueView;
 
 /// Which enclosing lexical scope an `OUTER::` / `OUTERS::` access names
 /// (packages.rakudoc: "OUTER  Symbols in the next outer lexical scope" /
@@ -206,8 +205,8 @@ impl Compiler {
     pub(super) fn apply_variables_pragma_stmt(&mut self, arg: Option<&Expr>) {
         self.variables_pragma = match arg {
             Some(Expr::Literal(lit)) => match lit.view() {
-                ValueView::Str(s) if s.as_str() == ":D" => Some(":D"),
-                ValueView::Str(s) if s.as_str() == ":U" => Some(":U"),
+                crate::ast::LitView::Str(":D") => Some(":D"),
+                crate::ast::LitView::Str(":U") => Some(":U"),
                 _ => None,
             },
             _ => None,
@@ -262,18 +261,18 @@ impl Compiler {
                 let mut names = std::collections::HashSet::new();
                 for item in items {
                     if let Expr::Literal(lit) = item
-                        && let ValueView::Str(s) = lit.view()
+                        && let crate::ast::LitView::Str(s) = lit.view()
                     {
-                        names.insert(Self::normalize_dynamic_scope_name(&s));
+                        names.insert(Self::normalize_dynamic_scope_name(s));
                     }
                 }
                 self.dynamic_scope_all = false;
                 self.dynamic_scope_names = Some(names);
             }
-            Some(Expr::Literal(lit)) if matches!(lit.view(), ValueView::Str(_)) => {
+            Some(Expr::Literal(lit)) if matches!(lit.view(), crate::ast::LitView::Str(_)) => {
                 let mut names = std::collections::HashSet::new();
-                if let ValueView::Str(s) = lit.view() {
-                    names.insert(Self::normalize_dynamic_scope_name(&s));
+                if let crate::ast::LitView::Str(s) = lit.view() {
+                    names.insert(Self::normalize_dynamic_scope_name(s));
                 }
                 self.dynamic_scope_all = false;
                 self.dynamic_scope_names = Some(names);

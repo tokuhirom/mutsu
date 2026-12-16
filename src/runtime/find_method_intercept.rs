@@ -38,16 +38,18 @@ pub(crate) fn any_user_find_method() -> bool {
     ANY_USER_FIND_METHOD.load(Ordering::Relaxed)
 }
 
-/// `.VAR`, which still reaches a method call as Rakudo's macro (the other MOP
-/// macros compile to the `MopMacro` op and never get here, ADR-22082), so a
-/// user `find_method` never sees it.
-/// A package-qualified call (`$obj.Foo::bar`, and the `Class::name` form a
-/// Method object's `CALL-ME` re-dispatches through) names its candidate
-/// explicitly and does not ask the receiver's `find_method` either.
+/// A metamethod or private call, or a package-qualified call (`$obj.Foo::bar`,
+/// and the `Class::name` form a Method object's `CALL-ME` re-dispatches
+/// through), which names its candidate explicitly and does not ask the
+/// receiver's `find_method`. The other MOP macros never get here (the plain
+/// call is `OpCode::MopMacro`, ADR-22082), but `.VAR` of a variable still
+/// reaches the by-name entry so the variable's descriptor answers it; it is a
+/// macro in Rakudo and never asks `find_method` (an `nqp::iscont(SELF)` in a
+/// `^find_method` handler would recurse otherwise).
 fn bypasses_method_lookup(method: &str) -> bool {
     method.starts_with(['^', '!'])
-        || crate::qualified::is_qualified(Symbol::intern(method))
         || method == "VAR"
+        || crate::qualified::is_qualified(Symbol::intern(method))
 }
 
 impl Interpreter {
@@ -96,7 +98,7 @@ impl Interpreter {
         // The call's argument sources and the caller's containers belong to
         // the FOUND method's parameters; the metamethod binds its own
         // arguments first and would consume them.
-        let sources = self.pending_call_arg_sources.take();
+        let sources = self.dispatch.call_arg_sources.take();
         // The metamethod path expects the type argument prepended (see the
         // `^`-method branch of `call_method_with_values`); like Rakudo, the
         // receiver itself is passed as `type`.
@@ -191,13 +193,13 @@ impl Interpreter {
         // with the receiver first, whose slot has no source. A looked-up Method
         // object dispatches by name and takes them as they are.
         if !matches!(found.view(), ValueView::Instance { .. })
-            && let Some(names) = self.pending_call_arg_sources.take()
+            && let Some(names) = self.dispatch.call_arg_sources.take()
             && names.len() == args.len()
         {
             let mut with_invocant = Vec::with_capacity(names.len() + 1);
             with_invocant.push(None);
             with_invocant.extend(names.iter().cloned());
-            self.pending_call_arg_sources = Some(std::sync::Arc::new(with_invocant));
+            self.dispatch.call_arg_sources = Some(std::sync::Arc::new(with_invocant));
         }
         self.vm_call_on_value(found, call_args, None)
     }

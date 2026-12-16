@@ -384,7 +384,7 @@ pub(super) fn lower_declarator_name(
     let lowered = lower_expr(names, expr)?;
     let text = match &lowered {
         Expr::Literal(v) => match v.view() {
-            crate::value::ValueView::Str(s) => Some(s.to_string()),
+            crate::ast::LitView::Str(s) => Some(s.to_string()),
             _ => None,
         },
         Expr::BareWord(s) => Some(s.clone()),

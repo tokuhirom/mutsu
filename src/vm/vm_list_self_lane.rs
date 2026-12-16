@@ -82,7 +82,7 @@ impl Interpreter {
         };
         self.stack.pop();
         self.accessor_ref().set(false);
-        self.pending_call_arg_source_slots.clear();
+        self.dispatch.call_arg_source_slots.clear();
         self.set_pending_call_arg_sources(None);
         self.dispatch.method_dispatch_pure = true;
         crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "list-self-lane");

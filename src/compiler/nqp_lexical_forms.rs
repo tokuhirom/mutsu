@@ -20,11 +20,11 @@ impl Compiler {
         let [Expr::Literal(lit)] = args else {
             return false;
         };
-        let crate::value::ValueView::Str(name) = lit.view() else {
+        let crate::ast::LitView::Str(name) = lit.view() else {
             return false;
         };
         // A scalar lives under its bare name; `@a` / `%h` / `&f` keep the sigil.
-        let bare = name.strip_prefix('$').unwrap_or(name.as_str()).to_string();
+        let bare = name.strip_prefix('$').unwrap_or(name).to_string();
         if self.outers_declaring_depth(&bare).is_some() {
             self.emit_outers_var_access(bare);
             return true;
@@ -36,7 +36,7 @@ impl Compiler {
             .last()
             .is_some_and(|own| own.contains_key(&bare))
         {
-            let msg = format!("No lexical found with name '{}'", name.as_str());
+            let msg = format!("No lexical found with name '{}'", name);
             let idx = self.code.add_constant(Value::str(msg));
             self.code.emit(OpCode::LoadConst(idx));
             self.code.emit(OpCode::Die {

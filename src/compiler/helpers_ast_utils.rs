@@ -41,7 +41,7 @@ impl Compiler {
     /// value-preserving load need.
     pub(crate) fn is_synthesized_decl_default(expr: &Expr) -> bool {
         match expr {
-            Expr::Literal(lit) => match lit.view() {
+            Expr::Literal(lit) => match lit.value().view() {
                 crate::value::ValueView::Nil => true,
                 crate::value::ValueView::Array(ad, _) => ad.items().is_empty(),
                 _ => false,
@@ -139,9 +139,7 @@ impl Compiler {
     /// The `Any` type-object literal seeded by
     /// `uninit_untyped_scalar_defaults_to_any` sites.
     pub(super) fn any_type_object_expr() -> Expr {
-        Expr::Literal(crate::ast::Literal::from(Value::package(
-            crate::symbol::wk::any(),
-        )))
+        Expr::Literal(crate::ast::Literal::package(crate::symbol::wk::any()))
     }
 
     /// Whether a mutating method on a subscript still takes the name-based

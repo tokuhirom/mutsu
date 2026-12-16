@@ -1,6 +1,5 @@
 use super::operators::*;
 use super::*;
-use crate::value::ValueView;
 
 #[test]
 fn parse_binary_add() {
@@ -283,7 +282,7 @@ fn parse_fat_arrow_chains_right_associatively() {
                 ..
             } => {
                 assert!(
-                    matches!(*left, Expr::Literal(ref v) if matches!(v.view(), ValueView::Int(1)))
+                    matches!(*left, Expr::Literal(ref v) if matches!(v.view(), crate::ast::LitView::Int(1)))
                 );
                 match *right {
                     Expr::Binary {
@@ -293,7 +292,7 @@ fn parse_fat_arrow_chains_right_associatively() {
                         ..
                     } => {
                         assert!(
-                            matches!(*right_left, Expr::Literal(ref v) if matches!(v.view(), ValueView::Int(2)))
+                            matches!(*right_left, Expr::Literal(ref v) if matches!(v.view(), crate::ast::LitView::Int(2)))
                         );
                         match *right_right {
                             Expr::Binary {
@@ -303,10 +302,10 @@ fn parse_fat_arrow_chains_right_associatively() {
                                 ..
                             } => {
                                 assert!(
-                                    matches!(*tail_left, Expr::Literal(ref v) if matches!(v.view(), ValueView::Int(3)))
+                                    matches!(*tail_left, Expr::Literal(ref v) if matches!(v.view(), crate::ast::LitView::Int(3)))
                                 );
                                 assert!(
-                                    matches!(*tail_right, Expr::Literal(ref v) if matches!(v.view(), ValueView::Int(4)))
+                                    matches!(*tail_right, Expr::Literal(ref v) if matches!(v.view(), crate::ast::LitView::Int(4)))
                                 );
                             }
                             _ => panic!("expected final fat-arrow pair"),
@@ -363,13 +362,15 @@ fn parse_upto_with_infinity_literal() {
         Expr::Binary {
             left, op, right, ..
         } => {
-            assert!(matches!(*left, Expr::Literal(ref v) if matches!(v.view(), ValueView::Int(0))));
+            assert!(
+                matches!(*left, Expr::Literal(ref v) if matches!(v.view(), crate::ast::LitView::Int(0)))
+            );
             assert!(matches!(op, TokenKind::DotDotCaret));
             assert!(matches!(
                 *right,
                 Expr::Literal(ref v) if matches!(
                     v.view(),
-                    ValueView::Int(_) | ValueView::BigInt(_) | ValueView::Num(_)
+                    crate::ast::LitView::Int(_) | crate::ast::LitView::BigInt(_) | crate::ast::LitView::Num(_)
                 )
             ));
         }
@@ -385,7 +386,9 @@ fn parse_upto_with_negative_literal() {
         Expr::Binary {
             left, op, right, ..
         } => {
-            assert!(matches!(*left, Expr::Literal(ref v) if matches!(v.view(), ValueView::Int(0))));
+            assert!(
+                matches!(*left, Expr::Literal(ref v) if matches!(v.view(), crate::ast::LitView::Int(0)))
+            );
             assert!(matches!(op, TokenKind::DotDotCaret));
             assert!(matches!(
                 *right,

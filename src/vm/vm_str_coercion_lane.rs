@@ -66,10 +66,7 @@ impl Interpreter {
         let target = target.clone();
         if target_name.is_some_and(|n| self.shared_array_lane_applies(n, &target))
             || self.native_lever_a_user_override_sym(&target, name)
-            || !matches!(
-                self.user_shadows_builtin(&target, name, &[], false),
-                Ok(false)
-            )
+            || !matches!(self.user_shadows_builtin(&target, name, &[]), Ok(false))
         {
             return None;
         }
@@ -79,7 +76,7 @@ impl Interpreter {
         // parameter) asks an accessor for its container; a Str or Int has
         // none, so the chain only consumes it here, and so does the lane.
         self.accessor_ref().set(false);
-        self.pending_call_arg_source_slots.clear();
+        self.dispatch.call_arg_source_slots.clear();
         self.set_pending_call_arg_sources(None);
         self.dispatch.method_dispatch_pure = true;
         crate::vm::vm_stats::record_dispatch_entry_outcome(

@@ -348,7 +348,7 @@ pub(super) fn view_require(
     // `Foo` / `::($name)` name the module; any other operand is the `file`.
     let target = match first {
         Expr::Literal(target) => match target.view() {
-            ValueView::Package(module) => Some(name_from_identifier(&module.resolve())),
+            crate::ast::LitView::Package(module) => Some(name_from_identifier(&module.resolve())),
             _ => None,
         },
         Expr::IndirectTypeLookup(inner) => {
@@ -383,9 +383,9 @@ pub(super) fn lower_require(names: &NameScope, node: &RakuAstNode) -> Result<Exp
         super::lower::lower_expr(names, file)?
     } else {
         match name_parts::name_shape(named_child(node, "module-name")?) {
-            Some(NameShape::Identifier(name)) => Expr::Literal(crate::ast::Literal::from(
-                Value::package(Symbol::intern(&name)),
-            )),
+            Some(NameShape::Identifier(name)) => {
+                Expr::Literal(crate::ast::Literal::package(Symbol::intern(&name)))
+            }
             Some(NameShape::Indirect {
                 expr,
                 tail,

@@ -2808,13 +2808,13 @@ impl Compiler {
                 is_positional: true,
                 ..
             } => match index.as_ref() {
-                Expr::Literal(v) => matches!(v.view(), crate::value::ValueView::Int(_)),
+                Expr::Literal(v) => matches!(v.view(), crate::ast::LitView::Int(_)),
                 Expr::WhateverCurry(inner, ..) => matches!(
                     inner.as_ref(),
                     Expr::Binary { left, op: crate::token_kind::TokenKind::Minus, right, .. }
                         if matches!(left.as_ref(), Expr::WhateverArg)
                             && matches!(right.as_ref(), Expr::Literal(v)
-                                if matches!(v.view(), crate::value::ValueView::Int(_)))
+                                if matches!(v.view(), crate::ast::LitView::Int(_)))
                 ),
                 _ => false,
             },
@@ -4812,7 +4812,7 @@ impl Compiler {
                 expr.as_ref(),
                 Expr::Literal(v) if matches!(
                     v.view(),
-                    crate::value::ValueView::Int(_) | crate::value::ValueView::Num(_)
+                    crate::ast::LitView::Int(_) | crate::ast::LitView::Num(_)
                 )
             ) =>
             {
@@ -5194,9 +5194,11 @@ impl Compiler {
             // short, like an unpassed optional in a routine call.
             let missing_expr = match params_def.get(i) {
                 Some(d) if d.default.is_some() => Some(d.default.clone().unwrap()),
-                Some(d) if d.optional_marker => Some(Expr::Literal(crate::ast::Literal::from(
-                    crate::runtime::Interpreter::missing_optional_param_value(d),
-                ))),
+                Some(d) if d.optional_marker => {
+                    Some(crate::ast::Expr::Host(crate::ast::HostValue::new(
+                        crate::runtime::Interpreter::missing_optional_param_value(d),
+                    )))
+                }
                 _ => None,
             };
             let has_fallback = missing_expr.is_some();
@@ -5374,7 +5376,7 @@ impl Compiler {
             // items, and those are containers (`for [1,2]` parses as
             // `BracketArray`, but a folded constant could reach here).
             Expr::Literal(v) => !matches!(
-                v.view(),
+                v.value().view(),
                 crate::value::ValueView::Array(..) | crate::value::ValueView::Hash(..)
             ),
             // A LIST literal. raku builds a `List` whose elements are exactly
@@ -5574,7 +5576,7 @@ impl Compiler {
             // A container-valued literal is excluded: `[1,2]`/`{a=>1}` are
             // containers whose elements stay assignable.
             Expr::Literal(v) => !matches!(
-                v.view(),
+                v.value().view(),
                 crate::value::ValueView::Array(..) | crate::value::ValueView::Hash(..)
             ),
             Expr::Unary { op, expr, .. } => {

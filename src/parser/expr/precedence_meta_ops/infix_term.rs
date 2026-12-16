@@ -59,9 +59,7 @@ pub(crate) fn infix_term_call(op: InfixTermOp, left: Expr, right: Vec<Expr>) -> 
                 left,
                 right,
                 Expr::Binary {
-                    left: Box::new(Expr::Literal(crate::ast::Literal::from(
-                        crate::value::Value::str_from("with"),
-                    ))),
+                    left: Box::new(Expr::Literal(crate::ast::Literal::str_from("with"))),
                     op: crate::token_kind::TokenKind::FatArrow,
                     right: Box::new(op.callable),
                     form: Default::default(),

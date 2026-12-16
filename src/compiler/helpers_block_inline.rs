@@ -1,7 +1,6 @@
 use super::*;
 use crate::ast::var_marks::TermMark;
 use crate::symbol::Symbol;
-use crate::value::ValueView;
 
 impl Compiler {
     /// Compile a `given`/`when`/`default` body's final statement in value
@@ -783,13 +782,13 @@ impl Compiler {
         // Only check plain assignment of literal values
         let (lit_type, lit_repr) = match expr {
             Expr::Literal(lit) => match lit.view() {
-                ValueView::Int(n) => ("Int", format!("{}", n)),
-                ValueView::Num(n) => ("Num", format!("{:?}", n)),
-                ValueView::Rat(n, d) => {
+                crate::ast::LitView::Int(n) => ("Int", format!("{}", n)),
+                crate::ast::LitView::Num(n) => ("Num", format!("{:?}", n)),
+                crate::ast::LitView::Rat(n, d) => {
                     let r = crate::value::rat_to_f64(n, d);
                     ("Rat", format!("{}", r))
                 }
-                ValueView::Complex(re, im) => ("Complex", format!("<{}+{}i>", re, im)),
+                crate::ast::LitView::Complex(re, im) => ("Complex", format!("<{}+{}i>", re, im)),
                 _ => return None,
             },
             _ => return None,

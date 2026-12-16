@@ -16,7 +16,7 @@
 use super::Compiler;
 use crate::ast::Expr;
 use crate::opcode::OpCode;
-use crate::value::{Value, ValueView};
+use crate::value::Value;
 
 /// Whether `target` is a scalar literal: an Int, Str, Num, Rat or Bool.
 // Cost: O(1).
@@ -27,12 +27,12 @@ fn is_scalar_literal(target: &Expr) -> bool {
     };
     matches!(
         value.view(),
-        ValueView::Int(_)
-            | ValueView::BigInt(_)
-            | ValueView::Str(_)
-            | ValueView::Num(_)
-            | ValueView::Rat(..)
-            | ValueView::Bool(_)
+        crate::ast::LitView::Int(_)
+            | crate::ast::LitView::BigInt(_)
+            | crate::ast::LitView::Str(_)
+            | crate::ast::LitView::Num(_)
+            | crate::ast::LitView::Rat(..)
+            | crate::ast::LitView::Bool(_)
     )
 }
 

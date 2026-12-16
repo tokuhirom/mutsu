@@ -254,7 +254,7 @@ impl Interpreter {
             super::vm_instance_method_front::InstanceFront::Done(result) => {
                 // The bookkeeping this function's own exit does.
                 self.set_pending_call_arg_sources(None);
-                self.pending_call_arg_source_slots.clear();
+                self.dispatch.call_arg_source_slots.clear();
                 self.caches.ctor_lane_candidate = None;
                 return result;
             }
@@ -347,7 +347,7 @@ impl Interpreter {
         // `-> \k, \v { Pair.new(k,v) }` repeated the first chunk). Clear on
         // every exit, mirroring the CallFunc/CallOnCodeVar set-then-clear pair.
         self.set_pending_call_arg_sources(None);
-        self.pending_call_arg_source_slots.clear();
+        self.dispatch.call_arg_source_slots.clear();
         // The constructor-lane candidate is scoped to this dispatch too: one a
         // probe claimed must not be installed by a later, unrelated arrival at
         // the native constructor.
@@ -436,14 +436,6 @@ impl Interpreter {
         {
             let proxy = self.stack[target_idx].deref_container();
             self.stack[target_idx] = self.auto_fetch_proxy(&proxy)?;
-        }
-        // ADR-15829: an unquoted `.WHAT` / `.HOW` on a plain value or type
-        // object is answered without the probe chain below.
-        if let Some(result) =
-            self.try_pseudo_method_lane(name.raw, arity, modifier_idx, quoted, arg_sources_idx)
-        {
-            self.stack.push(result?);
-            return Ok(());
         }
         // `@a.map(&f)` on a plain Array (`vm_map_rw_lane`).
         if let Some(result) =
@@ -535,7 +527,6 @@ impl Interpreter {
         if arity == 0
             && !instance_front_missed
             && modifier_idx.is_none()
-            && !Self::quoting_matters(quoted, name.raw)
             && !self.accessor_ref().get()
             && !crate::runtime::find_method_intercept::any_user_find_method()
             && let Some(val) = self.try_accessor_lane(name.sym)
@@ -578,7 +569,7 @@ impl Interpreter {
             ) {
                 // The bookkeeping the full path's argument decode performs for
                 // a call without argument sources.
-                self.pending_call_arg_source_slots.clear();
+                self.dispatch.call_arg_source_slots.clear();
                 self.set_pending_call_arg_sources(None);
                 self.stack.pop();
                 self.stack.push(result?);
@@ -595,7 +586,7 @@ impl Interpreter {
             && !self.accessor_ref().get()
             && let Some(result) = self.try_array_count_lane(name.raw, name.sym)
         {
-            self.pending_call_arg_source_slots.clear();
+            self.dispatch.call_arg_source_slots.clear();
             self.set_pending_call_arg_sources(None);
             self.stack.pop();
             self.stack.push(result?);
@@ -608,7 +599,7 @@ impl Interpreter {
             && !self.accessor_ref().get()
             && let Some(result) = self.try_mop_reflection_lane(name.raw)
         {
-            self.pending_call_arg_source_slots.clear();
+            self.dispatch.call_arg_source_slots.clear();
             self.set_pending_call_arg_sources(None);
             self.stack.pop();
             self.stack.push(result?);
@@ -652,7 +643,6 @@ impl Interpreter {
         // ordinary object (`try_plain_method_early_lane`).
         if modifier_idx.is_none()
             && !instance_front_missed
-            && !Self::quoting_matters(quoted, name.raw)
             && let Some(result) = self.try_plain_method_early_lane(
                 code,
                 Self::const_str(code, target_name_idx),
@@ -1026,7 +1016,6 @@ impl Interpreter {
                 method_sym,
                 args: &args,
                 modifier,
-                quoted,
             },
         )? {
             self.stack.push(answer);
@@ -1075,7 +1064,7 @@ impl Interpreter {
             self.stack.push(result?);
             return Ok(());
         }
-        match self.plain_method_lane_key(&target, &args, modifier, quoted, want_ref, method_sym) {
+        match self.plain_method_lane_key(&target, &args, modifier, want_ref, method_sym) {
             Some(lane_key) if self.plain_method_lane_hit(&lane_key) => {
                 self.caches.plain_method_lane_candidate = None;
                 // ADR-15737 D1 at the late gate (#18267 stage 4): the
@@ -1198,23 +1187,14 @@ impl Interpreter {
         // potential invocant write-back, so accessor reads land here -- without
         // this they all fell back to the interpreter. The read does not mutate
         // the invocant, so no write-back to `target_name` is needed.
-        if let Some(val) = self.try_fast_accessor_read(
-            &target,
-            method_sym,
-            &args,
-            modifier.is_some(),
-            quoted,
-            want_ref,
-        ) {
+        if let Some(val) =
+            self.try_fast_accessor_read(&target, method_sym, &args, modifier.is_some(), want_ref)
+        {
             // Pure attribute read: does not mutate the invocant (see comment
             // above), so it does not dirty the caller's locals (Slice 6.3).
             crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "accessor");
             let val = val?;
-            if !want_ref
-                && modifier.is_none()
-                && !Self::quoting_matters(quoted, method_sym.as_str())
-                && args.is_empty()
-            {
+            if !want_ref && modifier.is_none() && args.is_empty() {
                 self.note_accessor_lane(&target, method_sym);
             }
             self.stack.push(val);

@@ -24,14 +24,35 @@ impl Interpreter {
         const_idx: u32,
         negate: bool,
     ) -> Result<(), RuntimeError> {
-        let kind = if negate { StrCmp::Ne } else { StrCmp::Eq };
-        if let Some(equal) = self.str_eq_local_const_narrow(code, slot as usize, const_idx, kind) {
-            self.stack.push(Value::truth(equal != negate));
+        if self.str_eq_local_const_narrow_push(code, slot, const_idx, negate) {
             return Ok(());
         }
+        let kind = if negate { StrCmp::Ne } else { StrCmp::Eq };
         self.exec_get_local_op(code, slot)?;
         self.stack.push(code.constants[const_idx as usize].clone());
         self.exec_str_cmp_op(kind)
+    }
+
+    /// The narrow arm alone: push the answer and return true, or leave the
+    /// stack untouched and return false when it does not apply. The JIT shim
+    /// (`vm_jit_str_eq_step`) calls it before falling back to `step`.
+    // Cost: O(p), p = common prefix; O(1) when it declines.
+    #[inline]
+    pub(super) fn str_eq_local_const_narrow_push(
+        &mut self,
+        code: &CompiledCode,
+        slot: u32,
+        const_idx: u32,
+        negate: bool,
+    ) -> bool {
+        let kind = if negate { StrCmp::Ne } else { StrCmp::Eq };
+        match self.str_eq_local_const_narrow(code, slot as usize, const_idx, kind) {
+            Some(equal) => {
+                self.stack.push(Value::truth(equal != negate));
+                true
+            }
+            None => false,
+        }
     }
 
     /// Whether the slot's plain `Str` equals the constant, or `None` when the

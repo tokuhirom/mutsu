@@ -347,12 +347,11 @@ impl Interpreter {
         // Install these true lexical captures before parameter binding.
         if let Some(captured) = &method_def.capture_env() {
             let dynamic_add_method = captured
-                .get("__mutsu_declared_method_capture")
+                .get_sym(crate::symbol::well_known::declared_method_capture())
                 .is_some_and(|value| value.as_int() == Some(2));
             let env = self.env_mut();
-            let authoritative = captured.contains_key_sym(crate::symbol::Symbol::intern(
-                "__mutsu_declared_method_capture",
-            ));
+            let authoritative =
+                captured.contains_key_sym(crate::symbol::well_known::declared_method_capture());
             for (sym, val) in captured.iter() {
                 // A dynamic variable (`$*FLAG`) is the CALLER's, never the
                 // declaring scope's: a snapshot of it taken when the method
@@ -370,7 +369,10 @@ impl Interpreter {
                 }
             }
             if dynamic_add_method {
-                env.insert("__mutsu_declared_method_capture".to_string(), Value::int(2));
+                env.insert_sym(
+                    crate::symbol::well_known::declared_method_capture(),
+                    Value::int(2),
+                );
             }
         }
         // A composed role's type parameters are more specific than a lexical
@@ -2381,29 +2383,7 @@ impl Interpreter {
         // A method can carry its defining lexical environment either from an
         // `.^add_method` closure literal or from a class declared in a routine.
         // The fast path populates free-variable locals from this overlay.
-        if let Some(captured) = &method_def.capture_env() {
-            let dynamic_add_method = captured
-                .get("__mutsu_declared_method_capture")
-                .is_some_and(|value| value.as_int() == Some(2));
-            let env = self.env_mut();
-            let authoritative = captured.contains_key_sym(crate::symbol::Symbol::intern(
-                "__mutsu_declared_method_capture",
-            ));
-            for (sym, val) in captured.iter() {
-                if !sym.with_str(|name| {
-                    matches!(
-                        name,
-                        "self" | "?CLASS" | "?ROLE" | "__mutsu_declared_method_capture"
-                    )
-                }) && (authoritative || !env.contains_key_sym(*sym))
-                    && captured_name_reachable(cc, method_def, *sym)
-                {
-                    env.insert_sym(*sym, val.clone());
-                }
-            }
-            if dynamic_add_method {
-                env.insert("__mutsu_declared_method_capture".to_string(), Value::int(2));
-            }
+        if self.install_method_capture_fast(cc, method_def) {
             // A composed role's type parameters are more specific than a
             // lexical capture with the same spelling (see the full binder).
             if has_role_bindings {
@@ -3000,6 +2980,48 @@ fn bound_by_sub_signature(param_defs: &[crate::ast::ParamDef], name: &str) -> bo
             sub.iter().any(|p| p.storage_name() == name) || bound_by_sub_signature(sub, name)
         })
     })
+}
+
+impl Interpreter {
+    /// Install `method_def`'s capture of its declaring scope into the running
+    /// frame's env, as the fast binders do: every captured name the body or
+    /// signature can reach, except the frame's fixed names. Answers whether
+    /// the method has a capture.
+    // Cost: O(c), c = captured entries.
+    pub(super) fn install_method_capture_fast(
+        &mut self,
+        cc: &CompiledCode,
+        method_def: &crate::runtime::MethodDef,
+    ) -> bool {
+        let Some(captured) = method_def.capture_env() else {
+            return false;
+        };
+        let dynamic_add_method = captured
+            .get_sym(crate::symbol::well_known::declared_method_capture())
+            .is_some_and(|value| value.as_int() == Some(2));
+        let env = self.env_mut();
+        let authoritative =
+            captured.contains_key_sym(crate::symbol::well_known::declared_method_capture());
+        for (sym, val) in captured.iter() {
+            if !sym.with_str(|name| {
+                matches!(
+                    name,
+                    "self" | "?CLASS" | "?ROLE" | "__mutsu_declared_method_capture"
+                )
+            }) && (authoritative || !env.contains_key_sym(*sym))
+                && captured_name_reachable(cc, method_def, *sym)
+            {
+                env.insert_sym(*sym, val.clone());
+            }
+        }
+        if dynamic_add_method {
+            env.insert_sym(
+                crate::symbol::well_known::declared_method_capture(),
+                Value::int(2),
+            );
+        }
+        true
+    }
 }
 
 /// Whether a method can reach the entry `sym` of its defining scope's

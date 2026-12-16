@@ -1190,14 +1190,18 @@ mod tests {
     fn parse_integer() {
         let (rest, expr) = primary("42").unwrap();
         assert_eq!(rest, "");
-        assert!(matches!(&expr, Expr::Literal(lit) if matches!(lit.view(), ValueView::Int(42))));
+        assert!(
+            matches!(&expr, Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Int(42)))
+        );
     }
 
     #[test]
     fn parse_hex() {
         let (rest, expr) = primary("0xFF").unwrap();
         assert_eq!(rest, "");
-        assert!(matches!(&expr, Expr::Literal(lit) if matches!(lit.view(), ValueView::Int(255))));
+        assert!(
+            matches!(&expr, Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Int(255)))
+        );
     }
 
     #[test]
@@ -1206,7 +1210,9 @@ mod tests {
         // `1/4` is parsed as Int(1) followed by `/4`, not as Rat(1,4).
         let (rest, expr) = primary("1/4").unwrap();
         assert_eq!(rest, "/4");
-        assert!(matches!(&expr, Expr::Literal(lit) if matches!(lit.view(), ValueView::Int(1))));
+        assert!(
+            matches!(&expr, Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Int(1)))
+        );
     }
 
     #[test]
@@ -1236,7 +1242,7 @@ mod tests {
         let expr = crate::parser::test_lower::expr(expr);
         assert_eq!(rest, "");
         assert!(
-            matches!(&expr, Expr::Literal(lit) if matches!(lit.view(), ValueView::Str(s) if s.as_str() == "hello"))
+            matches!(&expr, Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Str(s) if s == "hello"))
         );
     }
 
@@ -1280,7 +1286,7 @@ mod tests {
                 assert_eq!(items.len(), 3);
                 assert!(matches!(&items[0], Expr::Binary { .. }));
                 assert!(
-                    matches!(&items[2], Expr::Literal(lit) if matches!(lit.view(), ValueView::Int(2)))
+                    matches!(&items[2], Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Int(2)))
                 );
             }
             _ => panic!("expected hash composer"),
@@ -1388,7 +1394,7 @@ mod tests {
             Expr::Index { target, index, .. } => {
                 assert!(matches!(*target, Expr::Var(ref n) if n.as_str() == "_"));
                 assert!(
-                    matches!(&*index, Expr::Literal(lit) if matches!(lit.view(), ValueView::Str(s) if s.as_str() == "path"))
+                    matches!(&*index, Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Str(s) if s == "path"))
                 );
             }
             _ => panic!("expected topical angle lookup"),
@@ -1403,7 +1409,7 @@ mod tests {
             Expr::Index { target, index, .. } => {
                 assert!(matches!(*target, Expr::Var(ref n) if n.as_str() == "_"));
                 assert!(
-                    matches!(&*index, Expr::Literal(lit) if matches!(lit.view(), ValueView::Str(s) if s.as_str() == "path"))
+                    matches!(&*index, Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Str(s) if s == "path"))
                 );
             }
             _ => panic!("expected topical brace lookup"),
@@ -1445,7 +1451,7 @@ mod tests {
         let (rest, expr) = primary("q:c/%08b/").unwrap();
         assert_eq!(rest, "");
         assert!(
-            matches!(&expr, Expr::Literal(lit) if matches!(lit.view(), ValueView::Str(s) if s.as_str() == "%08b"))
+            matches!(&expr, Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Str(s) if s == "%08b"))
         );
     }
 
@@ -1490,7 +1496,7 @@ mod tests {
         let expr = crate::parser::test_lower::expr(expr);
         assert_eq!(rest, "");
         assert!(
-            matches!(&expr, Expr::Literal(lit) if matches!(lit.view(), ValueView::Str(s) if s.as_str() == "hello\n"))
+            matches!(&expr, Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Str(s) if s == "hello\n"))
         );
     }
 
@@ -1501,7 +1507,7 @@ mod tests {
         let expr = crate::parser::test_lower::expr(expr);
         assert_eq!(rest, ";\n");
         assert!(
-            matches!(&expr, Expr::Literal(lit) if matches!(lit.view(), ValueView::Str(s) if s.as_str() == "hello\n"))
+            matches!(&expr, Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Str(s) if s == "hello\n"))
         );
     }
 
@@ -1512,7 +1518,7 @@ mod tests {
         let expr = crate::parser::test_lower::expr(expr);
         assert_eq!(rest, "");
         assert!(
-            matches!(&expr, Expr::Literal(lit) if matches!(lit.view(), ValueView::Str(s) if s.as_str() == "hello\n"))
+            matches!(&expr, Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Str(s) if s == "hello\n"))
         );
     }
 
@@ -1523,7 +1529,7 @@ mod tests {
         let expr = crate::parser::test_lower::expr(expr);
         assert_eq!(rest, ";\n");
         assert!(
-            matches!(&expr, Expr::Literal(lit) if matches!(lit.view(), ValueView::Str(s) if s.as_str() == "hello\n"))
+            matches!(&expr, Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Str(s) if s == "hello\n"))
         );
     }
 
@@ -1555,7 +1561,7 @@ mod tests {
             Expr::Call { ref name, ref args, .. }
                 if *name == crate::sym!("__mutsu_make_format")
                     && args.len() == 1
-                    && matches!(&args[0], Expr::Literal(lit) if matches!(lit.view(), ValueView::Str(s) if s.as_str() == "%5s"))
+                    && matches!(&args[0], Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Str(s) if s == "%5s"))
         ));
     }
 
@@ -1617,7 +1623,7 @@ mod tests {
         let (rest, expr) = primary("token { <foo> }").unwrap();
         assert_eq!(rest, "");
         assert!(
-            matches!(&expr, Expr::Literal(lit) if matches!(lit.view(), ValueView::Regex(s) if s.as_str().trim_end() == ":ratchet <foo>"))
+            matches!(&expr, Expr::Literal(lit) if matches!(lit.value().view(), ValueView::Regex(s) if s.as_str().trim_end() == ":ratchet <foo>"))
         );
     }
 
@@ -1626,7 +1632,7 @@ mod tests {
         let (rest, expr) = primary("regex { <foo> }").unwrap();
         assert_eq!(rest, "");
         assert!(
-            matches!(&expr, Expr::Literal(lit) if matches!(lit.view(), ValueView::Regex(s) if s.as_str().trim_end() == "<foo>"))
+            matches!(&expr, Expr::Literal(lit) if matches!(lit.value().view(), ValueView::Regex(s) if s.as_str().trim_end() == "<foo>"))
         );
     }
 
@@ -1639,7 +1645,7 @@ mod tests {
         let Expr::Literal(lit) = &expr else {
             panic!("expected a literal, got {expr:?}");
         };
-        assert!(matches!(lit.view(), ValueView::Regex(_)));
+        assert!(matches!(lit.value().view(), ValueView::Regex(_)));
         let sig = lit.value().regex_signature().expect("signature is carried");
         assert_eq!(sig.len(), 1);
         assert_eq!(sig[0].name, "x");
@@ -1660,7 +1666,7 @@ mod tests {
             expr,
             Expr::Index { target, index, .. }
                 if matches!(target.as_ref(), Expr::PseudoStash(s) if s.as_str() == "::")
-                && matches!(index.as_ref(), Expr::Literal(lit) if matches!(lit.view(), ValueView::Str(s) if s.as_str() == "$x"))
+                && matches!(index.as_ref(), Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Str(s) if s == "$x"))
         ));
     }
 
@@ -1672,7 +1678,7 @@ mod tests {
             expr,
             Expr::Index { target, index, .. }
                 if matches!(target.as_ref(), Expr::PseudoStash(s) if s.as_str() == "::")
-                && matches!(index.as_ref(), Expr::Literal(lit) if matches!(lit.view(), ValueView::Str(s) if s.as_str() == "$x"))
+                && matches!(index.as_ref(), Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Str(s) if s == "$x"))
         ));
     }
 
@@ -1691,7 +1697,7 @@ mod tests {
             expr,
             Expr::Index { target, index, .. }
                 if matches!(target.as_ref(), Expr::PseudoStash(s) if s.as_str() == "MY::")
-                    && matches!(index.as_ref(), Expr::Literal(lit) if matches!(lit.view(), ValueView::Str(s) if s.as_str() == "Foo"))
+                    && matches!(index.as_ref(), Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Str(s) if s == "Foo"))
         ));
     }
 
@@ -1703,7 +1709,7 @@ mod tests {
             expr,
             Expr::Index { target, index, .. }
                 if matches!(target.as_ref(), Expr::PseudoStash(s) if s.as_str() == "::")
-                && matches!(index.as_ref(), Expr::Literal(lit) if matches!(lit.view(), ValueView::Str(s) if s.as_str() == "bear"))
+                && matches!(index.as_ref(), Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Str(s) if s == "bear"))
         ));
     }
 
@@ -1729,10 +1735,14 @@ mod tests {
         reset_primary_memo();
         let (rest, expr) = primary("42").unwrap();
         assert_eq!(rest, "");
-        assert!(matches!(&expr, Expr::Literal(lit) if matches!(lit.view(), ValueView::Int(42))));
+        assert!(
+            matches!(&expr, Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Int(42)))
+        );
         let (rest2, expr2) = primary("42").unwrap();
         assert_eq!(rest2, "");
-        assert!(matches!(&expr2, Expr::Literal(lit) if matches!(lit.view(), ValueView::Int(42))));
+        assert!(
+            matches!(&expr2, Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Int(42)))
+        );
     }
 
     #[test]
@@ -1889,7 +1899,7 @@ mod tests {
         let (rest, expr) = primary("Q!hello!").unwrap();
         assert_eq!(rest, "");
         assert!(
-            matches!(&expr, Expr::Literal(lit) if matches!(lit.view(), ValueView::Str(s) if s.as_str() == "hello"))
+            matches!(&expr, Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Str(s) if s == "hello"))
         );
     }
 
@@ -1899,7 +1909,7 @@ mod tests {
         let (rest, expr) = primary("Q{hello world}").unwrap();
         assert_eq!(rest, "");
         assert!(
-            matches!(&expr, Expr::Literal(lit) if matches!(lit.view(), ValueView::Str(s) if s.as_str() == "hello world"))
+            matches!(&expr, Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Str(s) if s == "hello world"))
         );
     }
 
@@ -1909,7 +1919,7 @@ mod tests {
         let (rest, expr) = primary("Q!hello!\n").unwrap();
         assert_eq!(rest, "\n");
         assert!(
-            matches!(&expr, Expr::Literal(lit) if matches!(lit.view(), ValueView::Str(s) if s.as_str() == "hello"))
+            matches!(&expr, Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Str(s) if s == "hello"))
         );
     }
 

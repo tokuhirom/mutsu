@@ -20,15 +20,6 @@ pub(crate) fn reflects_container(method: &str) -> bool {
     method == "VAR"
 }
 
-/// The MOP macro that still reaches a method call, `.VAR`: answered natively
-/// for a quoted call (`$x."VAR"()`) unless the class declares a method of that
-/// name. The other macros compile to the `MopMacro` op (ADR-22082).
-// Cost: O(1).
-#[inline]
-pub(crate) fn is_pseudo_method(method: &str) -> bool {
-    method == "VAR"
-}
-
 /// The methods a `Proxy` receiver answers as the container, without
 /// `FETCH`ing the value it stands for (its identity and its metaobject).
 // Cost: O(1).

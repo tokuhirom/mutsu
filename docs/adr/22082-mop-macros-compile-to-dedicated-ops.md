@@ -217,6 +217,8 @@ Tests, each checked against rakudo:
   refuses arguments and `.?`/`.+`/`.*` for all seven names (D3); `Mu` has late rows for `WHAT`,
   `HOW`, `WHO`, `WHY` and `VAR` and deferral-base rows for `WHAT`, `HOW` and `WHO` (D4); the D5
   name tests for those six names are gone or narrowed to `.VAR`.
-- Remaining: `.VAR` as the op (D2), which retires the last by-name arm, the
-  `skip_pseudo_method_native` flag, `is_pseudo_method` and the rest of
-  `vm_pseudo_method_lane.rs`.
+- 2026-12-16: `.VAR` of an operand that is not a variable (a call, an element, an item, a
+  `Proxy`) is the op too (D2); `.VAR` of a variable keeps the variable's descriptor path, which
+  is not a name test of the dispatch. The last by-name arm, the `skip_pseudo_method_native`
+  flag, `is_pseudo_method`, `quoting_matters` and `vm_pseudo_method_lane.rs` are gone (D5);
+  `method-rows-report.py --arms` reports 0.

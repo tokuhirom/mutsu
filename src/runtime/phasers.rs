@@ -542,7 +542,7 @@ fn is_empty_vardecl_init(expr: &Expr) -> bool {
     use crate::value::ValueView;
     match expr {
         Expr::Literal(v) if v.is_nil() => true,
-        Expr::Literal(v) => matches!(v.view(), ValueView::Array(items, _) if items.is_empty()),
+        Expr::Literal(v) => matches!(v.value().view(), ValueView::Array(items, _) if items.is_empty()),
         Expr::Hash(items, _) => items.is_empty(),
         _ => false,
     }
@@ -606,7 +606,7 @@ fn is_shaped_decl(init_expr: &Expr, marks: &crate::ast::var_marks::VarMarks) -> 
             arg,
             Expr::Binary { left, op: crate::token_kind::TokenKind::FatArrow, .. }
                 if matches!(left.as_ref(), Expr::Literal(v)
-                    if matches!(v.view(), crate::value::ValueView::Str(s) if s.as_str() == "shape"))
+                    if matches!(v.view(), crate::ast::LitView::Str(s) if s == "shape"))
         )
     })
 }
@@ -708,7 +708,7 @@ pub(crate) fn split_var_decl(stmt: &Stmt) -> Option<(Stmt, Option<Stmt>)> {
         return None;
     }
     let static_default = match name.as_bytes().first() {
-        Some(b'@') => Expr::Literal(crate::ast::Literal::from(Value::real_array(Vec::new()))),
+        Some(b'@') => Expr::Literal(crate::ast::Literal::empty_array()),
         Some(b'%') => Expr::Literal(crate::ast::Literal::from(Value::hash_with_data(Value::hash_arc(ValueMap::default())))),
         // A native scalar (`my int $x`) holds its zero, never Nil.
         _ => Expr::Literal(
@@ -790,7 +790,7 @@ pub(crate) fn is_literal_default_trait(trait_name: &str, arg: Option<&Expr>) -> 
 // Cost: O(1).
 fn is_default_literal(expr: &Expr) -> bool {
     match expr {
-        Expr::Literal(v) => match v.view() {
+        Expr::Literal(v) => match v.value().view() {
             crate::value::ValueView::Array(items, _) => items.is_empty(),
             crate::value::ValueView::Hash(map) => map.is_empty(),
             _ => true,

@@ -25,7 +25,7 @@ struct Finder(bool);
 /// Whether `arg` is a string literal (the text the routine evaluates).
 // Cost: O(1).
 fn is_source_text(arg: &Expr) -> bool {
-    matches!(arg.peel_parens(), Expr::Literal(v) if matches!(v.view(), crate::value::ValueView::Str(_)))
+    matches!(arg.peel_parens(), Expr::Literal(v) if matches!(v.view(), crate::ast::LitView::Str(_)))
 }
 
 impl<'ast> Visit<'ast> for Finder {

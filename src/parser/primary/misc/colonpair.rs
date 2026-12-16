@@ -8,7 +8,6 @@ use crate::parser::primary::var::parse_ident_with_hyphens;
 use crate::parser::stmt::keyword;
 use crate::symbol::Symbol;
 use crate::value::Value;
-use crate::value::ValueView;
 use crate::value::signature::{make_signature_value, param_defs_to_sig_info};
 use std::collections::HashMap;
 
@@ -673,18 +672,12 @@ pub(crate) fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
             }
             if !words.is_empty() {
                 let val_expr = if words.len() == 1 {
-                    Expr::Literal(crate::ast::Literal::from(
-                        crate::parser::primary::container::angle_word_value(words[0]),
-                    ))
+                    Expr::Literal(crate::parser::angle_word_literal(words[0]))
                 } else {
                     Expr::ArrayLiteral(
                         words
                             .into_iter()
-                            .map(|w| {
-                                Expr::Literal(crate::ast::Literal::from(
-                                    crate::parser::primary::container::angle_word_value(w),
-                                ))
-                            })
+                            .map(|w| Expr::Literal(crate::parser::angle_word_literal(w)))
                             .collect(),
                     )
                 };
@@ -765,7 +758,7 @@ pub(crate) fn wrap_colonpair_sink_source(expr: Expr, source: &str) -> Expr {
     } = &expr
         && *op == crate::token_kind::TokenKind::FatArrow
         && let Expr::Literal(lit) = left.as_ref()
-        && let ValueView::Str(key) = lit.view()
+        && let crate::ast::LitView::Str(key) = lit.view()
     {
         // Only a constant-valued colonpair carries a fully-known value; a
         // non-literal value (`:foo($x)`) stays a `Binary` and renders via the
@@ -790,21 +783,21 @@ fn render_signature_item(expr: &Expr) -> String {
             left, op, right, ..
         } if *op == crate::token_kind::TokenKind::FatArrow => {
             if let Expr::Literal(lit) = left.as_ref()
-                && let ValueView::Str(name) = lit.view()
+                && let crate::ast::LitView::Str(name) = lit.view()
             {
                 match right.as_ref() {
-                    Expr::Var(v) if v.as_str() == name.as_str() => format!(":${}", *name),
-                    Expr::Literal(rl) if matches!(rl.view(), ValueView::Bool(true)) => {
-                        format!(":${}", *name)
+                    Expr::Var(v) if v.as_str() == name => format!(":${}", name),
+                    Expr::Literal(rl) if matches!(rl.view(), crate::ast::LitView::Bool(true)) => {
+                        format!(":${}", name)
                     }
-                    other => format!(":${} = {}", *name, render_signature_item(other)),
+                    other => format!(":${} = {}", name, render_signature_item(other)),
                 }
             } else {
                 "...".to_string()
             }
         }
         Expr::Literal(v) => match v.view() {
-            ValueView::Str(s) => format!("\"{}\"", s.replace('"', "\\\"")),
+            crate::ast::LitView::Str(s) => format!("\"{}\"", s.replace('"', "\\\"")),
             _ => v.to_string_value(),
         },
         Expr::AnonSub { .. } => "{ ... }".to_string(),

@@ -1,7 +1,6 @@
 use super::*;
 use crate::opcode::SubscriptKind;
 use crate::symbol::Symbol;
-use crate::value::ValueView;
 
 impl Compiler {
     /// Compile method call on indexed target: `.VAR` on `@a[0]` / `%h<k>` / `@sh[0;0]`
@@ -93,7 +92,7 @@ impl Compiler {
     pub(super) fn is_any_type_literal(target: &Expr) -> bool {
         matches!(
             target,
-            Expr::Literal(v) if matches!(v.view(), ValueView::Package(name) if name == crate::sym!("Any"))
+            Expr::Literal(v) if matches!(v.view(), crate::ast::LitView::Package(name) if name == crate::sym!("Any"))
         )
     }
 
@@ -880,15 +879,15 @@ impl Compiler {
                 ..
             } = &args[0]
             && let Expr::Literal(mode_lit) = left.as_ref()
-            && let ValueView::Str(mode) = mode_lit.view()
-            && matches!(mode.as_ref().as_str(), "k" | "v" | "p" | "kv")
+            && let crate::ast::LitView::Str(mode) = mode_lit.view()
+            && matches!(mode, "k" | "v" | "p" | "kv")
             && let Expr::Literal(pos_lit) = right.as_ref()
-            && let ValueView::Bool(positive) = pos_lit.view()
+            && let crate::ast::LitView::Bool(positive) = pos_lit.view()
         {
             let mode_str = if positive {
                 mode.to_string()
             } else {
-                format!("not-{}", *mode)
+                format!("not-{}", mode)
             };
             let var_name = self.postfix_index_name(idx_target).unwrap_or_default();
             let call_args = vec![
@@ -1077,6 +1076,13 @@ impl Compiler {
             }
         }
         self.emit_deferred_slips(&deferred_slips);
+        // `.VAR` (ADR-22082 D2): the op answers the invocant the target left
+        // on the stack, its container kept, or the Proxy itself.
+        if *name == crate::sym!("VAR") && args.is_empty() && modifier.is_none() && !quoted {
+            self.code
+                .emit(OpCode::MopMacro(crate::opcode::MopMacroKind::Var));
+            return;
+        }
         let name_idx = self.code.add_constant(Value::str(name.resolve()));
         let modifier_idx = modifier.map(|m| self.code.add_constant(Value::str(m.to_string())));
         self.code.emit(OpCode::CallMethod {

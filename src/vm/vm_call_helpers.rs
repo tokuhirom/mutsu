@@ -423,7 +423,7 @@ impl Interpreter {
         // §1.4/§1.5: repopulate the companion `name -> slot` map for this call from
         // the `Pair(name, Int(slot))` arg-source entries. Cleared first so a call
         // with no slotted sources leaves it empty (no stale slot from a prior call).
-        self.pending_call_arg_source_slots.clear();
+        self.dispatch.call_arg_source_slots.clear();
         let idx = arg_sources_idx?;
         let decode = code.arg_source_decode(idx as usize, || {
             let ValueView::Array(items, ..) = code.constants[idx as usize].view() else {
@@ -468,7 +468,7 @@ impl Interpreter {
                 readonly_sources.get_or_insert_with(Vec::new).push(name);
                 continue;
             }
-            self.pending_call_arg_source_slots.insert(name, slot);
+            self.dispatch.call_arg_source_slots.insert(name, slot);
         }
         if let Some(readonly_sources) = readonly_sources {
             let names = decode

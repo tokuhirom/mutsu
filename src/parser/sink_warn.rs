@@ -19,7 +19,6 @@ use super::sink_describe::{
 use crate::ast::parsed::{ModifierKind, ParsedStmt};
 use crate::ast::{DoBlockOrigin, Expr, SrcSpan, Stmt};
 use crate::ast_visit::{Visit, walk_expr, walk_stmt as walk_ast_stmt};
-use crate::value::ValueView;
 
 /// A source `do` block evaluates every statement but its last in sink context,
 /// regardless of whether the block's result is used. Scan all expression
@@ -445,7 +444,7 @@ fn render_source(expr: &Expr) -> Option<String> {
     match expr {
         Expr::Grouped(inner) | Expr::PositionalPair(inner) => render_source(inner),
         Expr::Literal(lit) => match lit.view() {
-            ValueView::Str(s) => Some(format!("\"{}\"", *s)),
+            crate::ast::LitView::Str(s) => Some(format!("\"{}\"", s)),
             _ => Some(lit.to_string_value()),
         },
         Expr::LiteralSrc(_, src) => Some(src.to_string()),

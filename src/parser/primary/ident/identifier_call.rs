@@ -48,7 +48,7 @@ fn anon_method_declarator_keyword(input: &str) -> Option<(&str, RoutineDeclarato
 }
 
 use crate::symbol::Symbol;
-use crate::value::{Value, ValueView};
+use crate::value::Value;
 
 /// Whether `s` starts with a hyper-prefix operator such as `+«`, `-«`, `~«`,
 /// `?«`, `!«`, `+^«`, or their ASCII `<<` forms (`+<<`, `-<<`, ...). A symbolic
@@ -386,9 +386,9 @@ fn parse_require_expr<'a>(input: &'a str, rest: &'a str) -> PResult<'a, Expr> {
                 dist_selectors = format!("{name_selectors}{trailing_selectors}");
                 (
                     after_selectors,
-                    Expr::Literal(crate::ast::Literal::from(Value::package(Symbol::intern(
+                    Expr::Literal(crate::ast::Literal::package(Symbol::intern(
                         &normalize_raku_identifier(bare_name),
-                    )))),
+                    ))),
                 )
             } else {
                 let (r_term, term) = term_expr(rest)?;
@@ -403,9 +403,9 @@ fn parse_require_expr<'a>(input: &'a str, rest: &'a str) -> PResult<'a, Expr> {
                 if shadowed {
                     (
                         r_mod,
-                        Expr::Literal(crate::ast::Literal::from(Value::package(Symbol::intern(
+                        Expr::Literal(crate::ast::Literal::package(Symbol::intern(
                             &normalize_raku_identifier(bare_name),
-                        )))),
+                        ))),
                     )
                 } else {
                     (r_term, term)
@@ -427,16 +427,14 @@ fn parse_require_expr<'a>(input: &'a str, rest: &'a str) -> PResult<'a, Expr> {
     let module_name_for_parse = match &target_raw {
         Expr::BareWord(name) => Some(name.clone()),
         Expr::Literal(v) => match v.view() {
-            ValueView::Package(name) => Some(name.resolve()),
-            ValueView::Str(name) => Some(name.to_string()),
+            crate::ast::LitView::Package(name) => Some(name.resolve()),
+            crate::ast::LitView::Str(name) => Some(name.to_string()),
             _ => None,
         },
         _ => None,
     };
     let target = if let Expr::BareWord(name) = target_raw {
-        Expr::Literal(crate::ast::Literal::from(Value::package(Symbol::intern(
-            &name,
-        ))))
+        Expr::Literal(crate::ast::Literal::package(Symbol::intern(&name)))
     } else {
         target_raw
     };
@@ -1742,9 +1740,10 @@ pub(crate) fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
     {
         return Ok((
             rest,
-            Expr::spelled(Expr::Literal(crate::ast::Literal::from(label)), || {
-                crate::ast::spelled::Spelling::LabelTerm(name.into_boxed_str())
-            }),
+            Expr::spelled(
+                crate::ast::Expr::Host(crate::ast::HostValue::new(label)),
+                || crate::ast::spelled::Spelling::LabelTerm(name.into_boxed_str()),
+            ),
         ));
     }
 
@@ -2051,8 +2050,8 @@ pub(crate) fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         {
             return Ok((
                 rest,
-                Expr::Literal(crate::ast::Literal::from(Value::package(Symbol::intern(
-                    &format!("{name}(Any)"),
+                Expr::Literal(crate::ast::Literal::package(Symbol::intern(&format!(
+                    "{name}(Any)"
                 )))),
             ));
         }

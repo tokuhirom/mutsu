@@ -140,7 +140,7 @@ impl Interpreter {
         self.caches.ctor_lane_candidate = None;
         self.caches.plain_method_lane_candidate = None;
         self.discard_pending_call_arg_sources();
-        self.pending_call_arg_source_slots.clear();
+        self.dispatch.call_arg_source_slots.clear();
         self.coherence.pending_rw_writeback_sources.clear();
         self.apply_pending_rw_writeback(code);
         self.drain_pending_local_updates_after_call(code);

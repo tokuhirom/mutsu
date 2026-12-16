@@ -6,7 +6,6 @@ use super::enum_decl_traits::{parse_enum_trait_clauses, skip_trailing_enum_does_
 use super::take_while_opt;
 use crate::ast::{EnumVariantForm, Expr, Stmt};
 use crate::symbol::Symbol;
-use crate::value::ValueView;
 
 mod static_names;
 use static_names::{collect_dynamic_enum_value_names, register_enum_values, static_enum_strings};
@@ -287,7 +286,9 @@ fn enum_variant_from_expr(expr: Expr) -> Option<(String, Option<Expr>)> {
             Expr::Literal(lit) if lit.as_str().is_some() => {
                 let name = lit.as_str().unwrap().to_string();
                 let value_expr = match *right {
-                    Expr::Literal(rl) if matches!(rl.view(), ValueView::Bool(true)) => None,
+                    Expr::Literal(rl) if matches!(rl.view(), crate::ast::LitView::Bool(true)) => {
+                        None
+                    }
                     other => Some(other),
                 };
                 Some((name, value_expr))

@@ -1099,6 +1099,13 @@ impl Interpreter {
             ) {
                 continue;
             }
+            // A `:=` alias of a variable declared outside the loop
+            // (`my $y := $outer`, `my \w = $k`) holds that variable's own
+            // cell, named after it: the binding is the outer container, which
+            // a later write reaches, so the closure keeps the cell (#22400).
+            if self.capture_aliases_outer_variable(code, *sym, env) {
+                continue;
+            }
             // Deep-deref: the per-iteration binding can nest (`$in`'s own cell
             // wrapping the element cell, plus prior iterations' wrappers).
             let mut v = env.get_sym(*sym).cloned().unwrap();
@@ -1120,6 +1127,32 @@ impl Interpreter {
                 *slot = Some(v);
             }
         }
+    }
+
+    /// Whether the captured `sym` holds a cell another variable of the
+    /// creating frame is bound to, one no enclosing loop body declares: a
+    /// `:=` alias of an outer variable (#22400).
+    // Cost: O(n), n = the creating frame's locals; only for a cell capture
+    // the freeze would otherwise snapshot.
+    fn capture_aliases_outer_variable(&self, code: &CompiledCode, sym: Symbol, env: &Env) -> bool {
+        let Some(held) = env.get_sym(sym) else {
+            return false;
+        };
+        if !held.is_container_ref() {
+            return false;
+        }
+        let bits = held.nanbox_bits();
+        self.locals.iter().enumerate().any(|(idx, local)| {
+            local.nanbox_bits() == bits
+                && code.locals_sym.get(idx).is_some_and(|&owner| {
+                    owner != sym
+                        && !self
+                            .topic_state
+                            .loop_local_vars
+                            .iter()
+                            .any(|set| set.contains(&owner))
+                })
+        })
     }
 
     pub(super) fn compute_owned_captures(

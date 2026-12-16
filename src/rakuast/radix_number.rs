@@ -23,7 +23,7 @@ pub(super) fn view_node(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, R
     if let Expr::Call { name, args, .. } = expr
         && name.resolve() == "UNBASE"
         && let [Expr::Literal(radix), value] = args.as_slice()
-        && let ValueView::Int(radix) = radix.view()
+        && let crate::ast::LitView::Int(radix) = radix.view()
     {
         return Ok(RakuAstNode {
             origin: Default::default(),

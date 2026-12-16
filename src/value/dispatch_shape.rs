@@ -1050,12 +1050,14 @@ pub(crate) const CAPTURE_FOR_MATCH: [&str; 11] = [
 /// handlers read only the receiver's truth or its lazy flag, wrap it in an item
 /// container, sink it, return it (`return`), walk its class (`WALK`), guard its
 /// rendering (`rakuseen`), or render it (`Str`, `Stringy`, which a shape with its own
-/// `Str` row answers first) or ask its type (`isa`), which every value supports. A shape whose own type declares one (`Match.not`, `Range.is-lazy`)
-/// answers its own row first.
-pub(crate) const MU_FOR_CLOSED_SHAPES: [&str; 22] = [
+/// `Str` row answers first) or ask its type (`isa`, and the dispatched forms
+/// of the MOP macros `WHAT`, `HOW`, `VAR`, ADR-22082 D4), which every value
+/// supports. A shape whose own type declares one (`Match.not`,
+/// `Range.is-lazy`) answers its own row first.
+pub(crate) const MU_FOR_CLOSED_SHAPES: [&str; 25] = [
     "so", "not", "is-lazy", "item", "sink", "self", "defined", "DEFINITE", "Bool", "WHICH",
     "WHERE", "clone", "Str", "Stringy", "isa", "Capture", "gist", "raku", "emit", "rakuseen",
-    "WALK", "return",
+    "WALK", "return", "WHAT", "HOW", "VAR",
 ];
 
 /// Whether `list` contains `name`, for a `const fn`.

@@ -7,7 +7,7 @@ use super::lower::{lower_expr, named_child_or_positional, rakuast_node_of, unsup
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::{AssignOp, Expr, Stmt};
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value};
+use crate::value::RuntimeError;
 
 /// A declaration node without its `Trait::Does` entries, and the role types
 /// they named; `None` when it has none.
@@ -96,7 +96,7 @@ pub(super) fn lower_expansion(
     }
     let (default, init) = if has_initializer {
         let default = match name.chars().next() {
-            Some('@') => Expr::Literal(crate::ast::Literal::from(Value::real_array(Vec::new()))),
+            Some('@') => Expr::Literal(crate::ast::Literal::empty_array()),
             Some('%') => Expr::Hash(Vec::new(), crate::ast::HashSpelling::Composer),
             _ => Expr::Literal(crate::ast::Literal::NIL),
         };

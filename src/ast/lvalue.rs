@@ -57,8 +57,8 @@ impl Expr {
         let target_name = target.container_var_key()?;
         let idx_str = match index.as_ref() {
             Expr::Literal(lit) => match lit.view() {
-                crate::value::ValueView::Int(n) => n.to_string(),
-                crate::value::ValueView::Str(s) => s.to_string(),
+                crate::ast::LitView::Int(n) => n.to_string(),
+                crate::ast::LitView::Str(s) => s.to_string(),
                 _ => return None,
             },
             _ => return None,
@@ -285,9 +285,7 @@ mod tests {
     fn index_path_is_innermost_first() {
         let idx = |target: Expr, i: i64, pos: bool| Expr::Index {
             target: Box::new(target),
-            index: Box::new(Expr::Literal(crate::ast::Literal::from(
-                crate::value::Value::int(i),
-            ))),
+            index: Box::new(Expr::Literal(crate::ast::Literal::int(i))),
             is_positional: pos,
             spelling: Default::default(),
         };

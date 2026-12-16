@@ -1048,10 +1048,7 @@ pub(in crate::parser::primary) fn version_lit(input: &str) -> PResult<'_, Expr> 
     {
         return Err(PError::expected("version number"));
     }
-    Ok((
-        rest,
-        Expr::Literal(crate::ast::Literal::from(Value::version_from_str(version))),
-    ))
+    Ok((rest, Expr::Literal(crate::ast::Literal::version(version))))
 }
 
 /// Parse a topicalized method call: .say, .uc, .defined, etc.

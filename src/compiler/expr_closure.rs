@@ -428,10 +428,10 @@ impl Compiler {
         let single_subscript = match index {
             Expr::Literal(v) => matches!(
                 v.view(),
-                crate::value::ValueView::Int(_)
-                    | crate::value::ValueView::Str(_)
-                    | crate::value::ValueView::Num(_)
-                    | crate::value::ValueView::Bool(_)
+                crate::ast::LitView::Int(_)
+                    | crate::ast::LitView::Str(_)
+                    | crate::ast::LitView::Num(_)
+                    | crate::ast::LitView::Bool(_)
             ),
             // A range / sequence / repetition operator builds a LIST of
             // indices (`@a[2 ..^ 4] = @o`, `@a[^2] = @o`), so it is a slice
@@ -853,7 +853,7 @@ impl Compiler {
                     target: Box::new(Expr::Var("_".to_string())),
                     name: Symbol::intern("subst"),
                     args: vec![
-                        Expr::Literal(crate::ast::Literal::from(Value::regex(pattern))),
+                        Expr::Literal(crate::ast::Literal::regex(pattern)),
                         Expr::AnonSub {
                             body: vec![Stmt::Expr(value.clone())],
                             is_rw: false,

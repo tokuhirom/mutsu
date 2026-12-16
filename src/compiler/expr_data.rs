@@ -1,7 +1,6 @@
 use super::*;
 use crate::compiler::helpers_dynamic::OuterStash;
 use crate::opcode::SubscriptKind;
-use crate::value::ValueView;
 
 impl Compiler {
     /// A `$.attr` twigil naming a SCALAR attribute -- the only sigil whose
@@ -275,10 +274,10 @@ impl Compiler {
                 Expr::Index {
                     target: t, index, ..
                 } if matches!(t.as_ref(), Expr::HashVar(name) if name == "*ENV")
-                    && matches!(index.as_ref(), Expr::Literal(lit) if matches!(lit.view(), ValueView::Str(_))) =>
+                    && matches!(index.as_ref(), Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Str(_))) =>
                 {
                     if let Expr::Literal(lit) = index.as_ref()
-                        && let ValueView::Str(key) = lit.view()
+                        && let crate::ast::LitView::Str(key) = lit.view()
                     {
                         let key_idx = self.code.add_constant(Value::str(key.to_string()));
                         self.code.emit(OpCode::ExistsEnvIndex(key_idx));
@@ -688,7 +687,7 @@ impl Compiler {
             && let Some((rest, depth)) = Self::parse_callers_prefix(stash)
             && rest.is_empty()
             && let Expr::Literal(lit) = index
-            && let ValueView::Str(key) = lit.view()
+            && let crate::ast::LitView::Str(key) = lit.view()
         {
             // A `&` key keeps its sigil: a lexical routine lives under `&name`,
             // and `CALLERS::` walks every caller scope for it.
@@ -697,7 +696,7 @@ impl Compiler {
                 Some('$' | '@' | '%') => key.chars().skip(1).collect(),
                 // A sigil-less key names a term: a constant's binding is its
                 // term key (#9962, #17846).
-                _ => crate::runtime::term_names::term_key(&key),
+                _ => crate::runtime::term_names::term_key(key),
             };
             // Immediate-block `CALLERS::<$x>` is the lexical `OUTERS::` walk, the
             // stash twin of the `$CALLERS::x` routing in `emit_var_read`.
@@ -727,12 +726,12 @@ impl Compiler {
             && let Some((rest, depth)) = Self::parse_caller_prefix(stash)
             && rest.is_empty()
             && let Expr::Literal(lit) = index
-            && let ValueView::Str(key) = lit.view()
+            && let crate::ast::LitView::Str(key) = lit.view()
         {
             let bare: String = match key.chars().next() {
                 Some('$' | '@' | '%' | '&') => key.chars().skip(1).collect(),
                 // A sigil-less key names a term (#9962, #17846).
-                _ => crate::runtime::term_names::term_key(&key),
+                _ => crate::runtime::term_names::term_key(key),
             };
             // Immediate-block `CALLER::<$x>` resolves lexically, the stash twin of
             // the `$CALLER::x` routing in `emit_var_read`.
@@ -758,7 +757,7 @@ impl Compiler {
         if let Expr::PseudoStash(stash) = target
             && stash == "CLIENT::"
             && let Expr::Literal(lit) = index
-            && let ValueView::Str(key) = lit.view()
+            && let crate::ast::LitView::Str(key) = lit.view()
         {
             let bare: String = match key.chars().next() {
                 Some('$' | '@' | '%' | '&') => key.chars().skip(1).collect(),
@@ -783,7 +782,7 @@ impl Compiler {
         if let Expr::PseudoStash(stash) = target
             && let Some(scope) = Self::parse_outer_stash(stash)
             && let Expr::Literal(lit) = index
-            && let ValueView::Str(key) = lit.view()
+            && let crate::ast::LitView::Str(key) = lit.view()
         {
             // Only `$` is stripped: a scalar lives in `locals`/`env` under its bare
             // name, while `@a`/`%h`/`&f` keep their sigil in the key.
@@ -792,7 +791,7 @@ impl Compiler {
                 // A sigil-less key names a term: a constant's binding is its
                 // term key (#9962) when one is declared in the scope chain.
                 Some(c) if !matches!(c, '@' | '%' | '&') => {
-                    let term = crate::runtime::term_names::term_key(&key);
+                    let term = crate::runtime::term_names::term_key(key);
                     if self
                         .full_scope_chain()
                         .iter()
@@ -847,7 +846,7 @@ impl Compiler {
             && !use_autovivify
             && !is_positional
             && let Expr::Literal(lit) = index
-            && let ValueView::Str(key) = lit.view()
+            && let crate::ast::LitView::Str(key) = lit.view()
             && key.starts_with('&')
         {
             self.compile_expr(target);
@@ -855,7 +854,7 @@ impl Compiler {
             self.code.emit(OpCode::Index {
                 is_positional: false,
             });
-            self.emit_core_routine_fallback(&key);
+            self.emit_core_routine_fallback(key);
             self.bind_terminal = saved_terminal;
             self.raw_list_elem_terminal = saved_raw_list_elem_terminal;
             return;
@@ -871,7 +870,7 @@ impl Compiler {
             && !use_autovivify
             && !is_positional
             && let Expr::Literal(lit) = index
-            && let ValueView::Str(key) = lit.view()
+            && let crate::ast::LitView::Str(key) = lit.view()
         {
             self.lexical_stash_key_filter = Some(key.to_string());
             self.compile_expr(target);
@@ -889,9 +888,9 @@ impl Compiler {
         if let Expr::HashVar(name) = target {
             if name == "*ENV" {
                 if let Expr::Literal(lit) = index
-                    && let ValueView::Str(key) = lit.view()
+                    && let crate::ast::LitView::Str(key) = lit.view()
                 {
-                    let key_idx = self.code.add_constant(Value::str_arc(key.clone()));
+                    let key_idx = self.code.add_constant(Value::str_from(key));
                     self.code.emit(OpCode::GetEnvIndex(key_idx));
                 } else {
                     self.compile_expr(target);

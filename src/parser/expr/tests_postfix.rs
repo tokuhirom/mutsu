@@ -7,7 +7,7 @@ fn parse_pair_lvalue_colonparen_form() {
     assert_eq!(rest, "");
     assert!(matches!(
         expr,
-        Expr::Literal(lit) if matches!(lit.view(), ValueView::Instance { class_name, .. } if class_name == crate::sym!("Signature"))
+        Expr::Literal(lit) if matches!(lit.value().view(), ValueView::Instance { class_name, .. } if class_name == crate::sym!("Signature"))
     ));
 }
 
@@ -54,7 +54,7 @@ fn parse_unicode_custom_postfix_operator_call() {
             assert_eq!(name, crate::sym!("postfix:<§>"));
             assert_eq!(args.len(), 1);
             assert!(
-                matches!(&args[0], Expr::Literal(lit) if matches!(lit.view(), ValueView::Int(3)))
+                matches!(&args[0], Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Int(3)))
             );
         }
         _ => panic!("expected unicode postfix operator call"),
@@ -70,7 +70,7 @@ fn parse_dot_custom_postfix_operator_call() {
             assert_eq!(name, crate::sym!("postfix:<!>"));
             assert_eq!(args.len(), 1);
             assert!(
-                matches!(&args[0], Expr::Literal(lit) if matches!(lit.view(), ValueView::Int(5)))
+                matches!(&args[0], Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Int(5)))
             );
         }
         _ => panic!("expected dot-postfix operator call"),
@@ -256,10 +256,10 @@ fn parse_array_slice_assignment_with_comma_rhs() {
             Expr::ArrayLiteral(items) => {
                 assert_eq!(items.len(), 2);
                 assert!(
-                    matches!(&items[0], Expr::Literal(lit) if matches!(lit.view(), ValueView::Int(10)))
+                    matches!(&items[0], Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Int(10)))
                 );
                 assert!(
-                    matches!(&items[1], Expr::Literal(lit) if matches!(lit.view(), ValueView::Int(20)))
+                    matches!(&items[1], Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Int(20)))
                 );
             }
             other => panic!("expected ArrayLiteral RHS, got {other:?}"),
@@ -278,10 +278,10 @@ fn parse_hash_slice_assignment_with_comma_rhs() {
             Expr::ArrayLiteral(items) => {
                 assert_eq!(items.len(), 2);
                 assert!(
-                    matches!(&items[0], Expr::Literal(lit) if matches!(lit.view(), ValueView::Str(s) if s.as_str() == "one"))
+                    matches!(&items[0], Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Str(s) if s == "one"))
                 );
                 assert!(
-                    matches!(&items[1], Expr::Literal(lit) if matches!(lit.view(), ValueView::Str(s) if s.as_str() == "two"))
+                    matches!(&items[1], Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Str(s) if s == "two"))
                 );
             }
             other => panic!("expected ArrayLiteral RHS, got {other:?}"),
@@ -333,7 +333,7 @@ fn parse_ascii_minus_on_angle_complex_literal() {
         } => {
             // Single-element <42+2i> produces plain Complex (not ComplexStr allomorph)
             assert!(
-                matches!(&*expr, Expr::Literal(lit) if matches!(lit.view(), ValueView::Complex(42.0, 2.0)))
+                matches!(&*expr, Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Complex(42.0, 2.0)))
             );
         }
         _ => panic!("expected unary minus expression"),

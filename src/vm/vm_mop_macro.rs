@@ -22,6 +22,9 @@ impl Interpreter {
         target: Value,
         kind: MopMacroKind,
     ) -> Result<Value, RuntimeError> {
+        if kind == MopMacroKind::Var {
+            return self.mop_var_answer(target);
+        }
         // A macro describes the value a container or a Proxy holds.
         let target = if target.is_container_ref() && !target.is_proxy_value() {
             target.deref_container()
@@ -88,7 +91,48 @@ impl Interpreter {
                     .unwrap_or_else(|| Ok(Value::NIL))
             }
             MopMacroKind::Repr => Ok(self.mu_repr_late(&target)),
+            MopMacroKind::Var => unreachable!("answered above"),
             MopMacroKind::Definite => Ok(Value::truth(crate::runtime::value_is_definite(&target))),
         }
+    }
+
+    /// `.VAR` of an operand that is not a variable (ADR-22082 D2): a `Proxy`
+    /// is itself, decontainerized, so the next method call does not FETCH; a
+    /// variable reference (an `is rw` routine's returned variable) asks the
+    /// variable's descriptor (ADR-0064); an element cell or an item container
+    /// answers a `.VAR` view of itself, which reports `Scalar`, and so does an
+    /// itemized aggregate; any other
+    /// operand is its own `.VAR`.
+    // Cost: O(1), plus the descriptor lookup for a variable reference.
+    fn mop_var_answer(&mut self, operand: Value) -> Result<Value, RuntimeError> {
+        if let Some(answer) = Self::vm_collection_method(&operand, "VAR") {
+            return answer;
+        }
+        if operand.is_proxy_value() {
+            return Ok(Value::proxy_var_object(operand, String::new()));
+        }
+        if let Some((name, inner, _)) = operand.as_varref() {
+            let (name, inner) = (name.resolve(), inner.clone());
+            return self.call_method_mut_with_values(&name, inner, "VAR", Vec::new());
+        }
+        if let ValueView::ContainerRef(cell) = operand.view() {
+            return Ok(Value::container_view(cell.clone()));
+        }
+        if let ValueView::Scalar(inner) = operand.view() {
+            let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(inner.clone()));
+            return Ok(Value::container_view(cell));
+        }
+        // `$(...)` and `$(%h)`: an itemized aggregate is a `Scalar` container
+        // sharing the aggregate's storage (#18349).
+        let itemized = match operand.view() {
+            ValueView::Array(_, kind) => kind.is_itemized(),
+            ValueView::Hash(_) => operand.hash_is_itemized(),
+            _ => false,
+        };
+        if itemized {
+            let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(operand));
+            return Ok(Value::container_view(cell));
+        }
+        Ok(operand)
     }
 }

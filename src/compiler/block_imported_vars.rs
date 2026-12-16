@@ -278,7 +278,7 @@ impl Compiler {
         // `<&f>` is one string literal, `<&f $x>` a list of them.
         let literal_str = |item: &Expr| match item {
             Expr::Literal(v) => match v.view() {
-                ValueView::Str(s) => Some(s.to_string()),
+                crate::ast::LitView::Str(s) => Some(s.to_string()),
                 _ => None,
             },
             _ => None,
@@ -338,10 +338,10 @@ impl Compiler {
             return None;
         };
         let mut args = args.clone();
-        args.push(Expr::Literal(crate::ast::Literal::from(Value::pair(
+        args.push(Expr::Literal(crate::ast::Literal::pair(
             "__mutsu_require_set".to_string(),
-            Value::str(set_id),
-        ))));
+            crate::ast::Literal::str(set_id),
+        )));
         Some((
             Expr::Call {
                 name: *name,
@@ -439,7 +439,7 @@ impl Compiler {
         };
         args.iter().any(|arg| match arg {
             Expr::Literal(v) => {
-                matches!(v.view(), ValueView::Pair(k, _) if k == "__mutsu_require_set")
+                matches!(v.value().view(), ValueView::Pair(k, _) if k == "__mutsu_require_set")
             }
             _ => false,
         })

@@ -9,7 +9,6 @@
 use super::TrirCompiler;
 use crate::ast::Expr;
 use crate::trir::{TrKind, TrOp};
-use crate::value::ValueView;
 
 impl TrirCompiler<'_> {
     /// The boxed slot a string operand reads, when it is a plain local that
@@ -23,7 +22,7 @@ impl TrirCompiler<'_> {
     /// The constant index of a string-literal needle.
     fn str_literal_const(&mut self, e: &Expr) -> Option<u32> {
         let Expr::Literal(v) = e else { return None };
-        matches!(v.view(), ValueView::Str(_))
+        matches!(v.view(), crate::ast::LitView::Str(_))
             .then(|| self.add_const(crate::value::Value::from(v.clone())))
     }
 

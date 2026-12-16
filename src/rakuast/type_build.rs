@@ -5,7 +5,7 @@ use super::view::{node_field, unsupported};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode, name_parts};
 use crate::ast::{Expr, Stmt};
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{RuntimeError, Value};
 
 pub(super) const MAX_TYPE_DEPTH: usize = 128;
 
@@ -89,7 +89,9 @@ pub(super) fn string_literal_value(t: &str) -> Option<String> {
         .filter(|stmt| !matches!(stmt, Stmt::SetLine(..)))
         .collect();
     match stmts.as_slice() {
-        [Stmt::Expr(Expr::Literal(value))] if matches!(value.view(), ValueView::Str(_)) => {
+        [Stmt::Expr(Expr::Literal(value))]
+            if matches!(value.view(), crate::ast::LitView::Str(_)) =>
+        {
             Some(value.to_string_value())
         }
         _ => None,

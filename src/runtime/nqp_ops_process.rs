@@ -297,7 +297,7 @@ impl Interpreter {
                         "IterationBuffer",
                     ))));
                 }
-                self.call_method_with_values(v, "WHAT", Vec::new())
+                self.dispatch_what(&v, Vec::new())
             }
 
             // nqp::lock($lock) / nqp::unlock($lock) — the nqp-level entry

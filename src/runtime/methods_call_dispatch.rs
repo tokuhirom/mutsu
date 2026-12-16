@@ -830,7 +830,6 @@ impl Interpreter {
                 method_sym: crate::symbol::Symbol::intern(method),
                 args: &args,
                 modifier: None,
-                quoted: false,
             },
         )? {
             return Ok(answer);
@@ -1225,24 +1224,12 @@ impl Interpreter {
         }
 
         // Native fast path bypass and dispatch
-        let skip_pseudo = self
-            .dispatch
-            .skip_pseudo_method_native
-            .as_ref()
-            .is_some_and(|m| m == method);
-        // NOTE: do NOT clear the flag here. A quoted `."WHAT"()` etc. is
-        // intercepted by the MOP-macro arms in `dispatch_method_by_name_1`
-        // *before* user-method resolution; that dispatch consults the flag to
-        // fall through to the user method and clears it there (see the
-        // `skip_pseudo_method_native` read at the top of that function).
         let method_sym = crate::symbol::Symbol::intern(method);
         // The built-in rows answer unless the receiver's state needs the
         // interpreter or a declaration of the program takes the call (the one
-        // shadow query, ADR-11276 §2.3; a MOP pseudo-method only through the
-        // quoted call `skip_pseudo` marks).
-        let bypass_native_fastpath = skip_pseudo
-            || self.native_receiver_defers(&target, method, &args)
-            || self.user_shadows_builtin(&target, method_sym, &args, false)?;
+        // shadow query, ADR-11276 §2.3).
+        let bypass_native_fastpath = self.native_receiver_defers(&target, method, &args)
+            || self.user_shadows_builtin(&target, method_sym, &args)?;
         // Named-blind arity cascade -- the interpreter-side twin of the guard in
         // `vm_native_dispatch::try_native_method_raw`. The arity cascade selects
         // its arm by argument *count*, so a named argument the method does not
@@ -1449,7 +1436,6 @@ impl Interpreter {
             method,
             "WHY"
                 | "WHICH"
-                | "VAR"
                 | "Str"
                 | "Stringy"
                 | "gist"
@@ -1549,9 +1535,9 @@ impl Interpreter {
         // rule is exactly that — needs `A.map($/)` to reach the action method and
         // not the collection builtin, which rejected the Match as "not callable".
         // The one shadow query (ADR-11276 §2.3), the same answer the native
-        // entries read. A plain `.WHAT` (and the other MOP macros but `.VAR`)
-        // never gets here: it compiles to the `MopMacro` op (ADR-22082).
-        let shadows_builtin = self.user_shadows_builtin(&target, method_sym, &args, false)?;
+        // entries read; `.WHAT` and the other MOP macros are not overridable
+        // here (only the quoted `$o."WHAT"()` reaches a user method).
+        let shadows_builtin = self.user_shadows_builtin(&target, method_sym, &args)?;
 
         // Named-blind by-name dispatch, the slow-path twin of the arity-cascade
         // guard above. These three handlers read `args[0]`/`args[1]` positionally

@@ -247,9 +247,7 @@ pub(crate) fn class_literal(input: &str) -> PResult<'_, Expr> {
     {
         return Ok((
             r,
-            Expr::IndirectTypeLookup(Box::new(Expr::Literal(crate::ast::Literal::from(
-                Value::str(full_name),
-            )))),
+            Expr::IndirectTypeLookup(Box::new(Expr::Literal(crate::ast::Literal::str(full_name)))),
         ));
     }
     // `::Array`, `::Int:D`: RakuAST keeps the leading `::` as the name's
@@ -479,9 +477,7 @@ pub(crate) fn keyword_literal(input: &str) -> PResult<'_, Expr> {
     if input.starts_with('\u{2205}') {
         return Ok((
             &input['\u{2205}'.len_utf8()..],
-            Expr::Literal(crate::ast::Literal::from(Value::set(
-                std::collections::HashSet::new(),
-            ))),
+            Expr::Literal(crate::ast::Literal::empty_set()),
         ));
     }
     if let Ok(r) = try_kw("Inf", Value::num(f64::INFINITY)) {

@@ -15,7 +15,6 @@ use crate::ast::var_marks::TermMark;
 use crate::ast::{Expr, ParamTrait, SignatureDecl, SignatureInit, Stmt};
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
-use crate::value::Value;
 use bind_arity::{
     native_type_default, optional_param_default, push_bind_arity_check, staged_exists,
 };
@@ -100,7 +99,7 @@ fn expand_bare(decl: &SignatureDecl) -> Vec<Stmt> {
         } else if let Some(default) = &dvar.default {
             default.clone()
         } else if dvar.name.starts_with('@') {
-            Expr::Literal(crate::ast::Literal::from(Value::real_array(Vec::new())))
+            Expr::Literal(crate::ast::Literal::empty_array())
         } else if dvar.name.starts_with('%') {
             Expr::Hash(Vec::new(), crate::ast::HashSpelling::Composer)
         } else {

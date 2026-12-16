@@ -368,12 +368,7 @@ impl Interpreter {
                 }
                 _ => false,
             };
-        if !user_ordinary_pseudo
-            && matches!(
-                method,
-                "DEFINITE" | "WHAT" | "WHO" | "HOW" | "WHY" | "WHICH" | "WHERE" | "VAR"
-            )
-        {
+        if !user_ordinary_pseudo && matches!(method, "WHY" | "WHICH") {
             crate::vm::vm_stats::record_method_fallback(method);
             return loan_env!(self, call_method_with_values(target, method, args));
         }

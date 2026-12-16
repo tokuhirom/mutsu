@@ -952,6 +952,14 @@ impl Value {
         self.0.is_inert_instance_store_payload()
     }
 
+    /// Whether this is an `Array`/`List` node or a plain, non-itemized `Hash`
+    /// node (see `NanBox::is_array_or_hash_node`).
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn is_array_or_hash_node(&self) -> bool {
+        self.0.is_array_or_hash_node()
+    }
+
     /// Whether a local slot holding this value can be overwritten outright by a
     /// plain scalar store, rather than written *through*. A pure tag probe (see
     /// [`Self::is_junction_value`]).

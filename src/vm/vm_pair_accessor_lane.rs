@@ -130,10 +130,7 @@ impl Interpreter {
             || quoted
             || target.quanthash_weight_source().is_some()
             || self.native_lever_a_user_override_sym(target, method)
-            || !matches!(
-                self.user_shadows_builtin(target, method, &[], false),
-                Ok(false)
-            )
+            || !matches!(self.user_shadows_builtin(target, method, &[]), Ok(false))
         {
             return None;
         }
@@ -226,7 +223,7 @@ impl Interpreter {
         }?;
         self.stack.pop();
         self.accessor_ref().set(false);
-        self.pending_call_arg_source_slots.clear();
+        self.dispatch.call_arg_source_slots.clear();
         self.set_pending_call_arg_sources(None);
         self.dispatch.method_dispatch_pure = true;
         crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "pair-accessor-lane");

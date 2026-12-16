@@ -141,7 +141,7 @@ impl<'ast> Visit<'ast> for ModuleNames {
         if let Expr::Call { name, args, .. } = expr
             && *name == crate::sym!("require")
             && let Some(Expr::Literal(module)) = args.first()
-            && let crate::value::ValueView::Package(module) = module.view()
+            && let crate::ast::LitView::Package(module) = module.view()
         {
             self.names.insert(module.resolve());
         }

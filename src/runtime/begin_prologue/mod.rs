@@ -560,7 +560,7 @@ fn bind_remainder(stmt: Stmt) -> Stmt {
 // Cost: O(1).
 fn static_bind_decl(name: &str, type_constraint: Option<String>, is_dynamic: bool) -> Stmt {
     let expr = match name.as_bytes().first() {
-        Some(b'@') => Expr::Literal(crate::ast::Literal::from(crate::value::Value::real_array(Vec::new()))),
+        Some(b'@') => Expr::Literal(crate::ast::Literal::empty_array()),
         Some(b'%') => Expr::Literal(crate::ast::Literal::from(crate::value::Value::hash(crate::value::ValueMap::default()))),
         _ => Expr::Literal(crate::ast::Literal::NIL),
     };

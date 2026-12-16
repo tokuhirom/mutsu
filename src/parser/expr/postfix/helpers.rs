@@ -2,7 +2,6 @@ use crate::ast::Expr;
 use crate::parser::helpers::is_non_breaking_space;
 use crate::parser::parse_result::PError;
 use crate::token_kind::TokenKind;
-use crate::value::ValueView;
 
 /// Does the input (which starts at a `:`) begin a bareword/variable colonpair
 /// adverb — as opposed to a block/typed-hash/array/angle listop argument?
@@ -44,10 +43,10 @@ pub(crate) fn extract_negative_literal(expr: &Expr) -> Option<String> {
     } = expr
         && let Expr::Literal(lit) = inner.as_ref()
     {
-        if let ValueView::Int(n) = lit.view() {
+        if let crate::ast::LitView::Int(n) = lit.view() {
             return Some(format!("-{}", n));
         }
-        if let ValueView::BigInt(n) = lit.view() {
+        if let crate::ast::LitView::BigInt(n) = lit.view() {
             return Some(format!("-{}", *n));
         }
     }

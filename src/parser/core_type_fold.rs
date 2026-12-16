@@ -30,7 +30,6 @@ use std::collections::HashSet;
 
 use crate::ast::{CallArg, Expr};
 use crate::symbol::Symbol;
-use crate::value::Value;
 
 /// The CORE types folded, in byte order (binary-searched). Each resolves to its own type object in a fresh
 /// interpreter, as in rakudo (`::(N).^name eq N`, checked against both).
@@ -161,7 +160,7 @@ fn fold(e: &mut Expr) {
         u.active && !u.bound.contains(n)
     });
     if ok {
-        *e = Expr::Literal(crate::ast::Literal::from(Value::package(Symbol::intern(n))));
+        *e = Expr::Literal(crate::ast::Literal::package(Symbol::intern(n)));
     }
 }
 

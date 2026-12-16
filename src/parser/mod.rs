@@ -1132,6 +1132,13 @@ pub(crate) fn angle_word_value(word: &str) -> Value {
     primary::angle_word_value(word)
 }
 
+/// One word of a `<...>` quote as a literal: an allomorph (`IntStr`,
+/// `RatStr`, ...) when it reads as a number, else a `Str`.
+// Cost: O(n), n = length of `word`.
+pub(crate) fn angle_word_literal(word: &str) -> crate::ast::Literal {
+    crate::ast::Literal::from(primary::angle_word_value(word))
+}
+
 pub(crate) use primary::{
     QuoteWordsPart, angle_word_is_numeric_literal, angle_words_expr, item_statements_expr,
     item_statements_parts, normalized_quote, quotewords_spelled_parts, word_quote_items,
@@ -1949,7 +1956,7 @@ mod spelling_mode_tests;
 mod tests {
     use super::parse_program;
     use crate::ast::{Expr, Stmt};
-    use crate::value::{RuntimeErrorCode, ValueView};
+    use crate::value::RuntimeErrorCode;
 
     /// Filter out SetLine statements from parsed output for test assertions.
     fn filter_setline(stmts: Vec<Stmt>) -> Vec<Stmt> {
@@ -2034,11 +2041,11 @@ mod tests {
                 assert_eq!(*name, crate::sym!("f"));
                 assert_eq!(args.len(), 3);
                 assert!(
-                    matches!(&args[0], Expr::Literal(v) if matches!(v.view(), ValueView::Str(s) if s.as_str() == "say 42"))
+                    matches!(&args[0], Expr::Literal(v) if matches!(v.view(), crate::ast::LitView::Str(s) if s == "say 42"))
                 );
                 assert!(matches!(&args[1], Expr::Hash(..)));
                 assert!(
-                    matches!(&args[2], Expr::Literal(v) if matches!(v.view(), ValueView::Str(s) if s.as_str() == "msg"))
+                    matches!(&args[2], Expr::Literal(v) if matches!(v.view(), crate::ast::LitView::Str(s) if s == "msg"))
                 );
             }
             other => panic!("expected function call expression, got {other:?}"),
@@ -2071,7 +2078,7 @@ mod tests {
         assert_eq!(items.len(), 7);
         assert!(matches!(
             &items[3],
-            Expr::Literal(v) if matches!(v.view(), ValueView::Str(s) if s.as_str() == "\r\nth")
+            Expr::Literal(v) if matches!(v.view(), crate::ast::LitView::Str(s) if s == "\r\nth")
         ));
     }
 
@@ -2228,7 +2235,7 @@ is_run q<use lib '> ~ $pkg-path ~ q<'; use GH2897-B; (^3).map( { my-counter } ).
                         assert_eq!(name.resolve(), "isfive");
                         assert_eq!(args.len(), 1);
                         assert!(
-                            matches!(&args[0], Expr::Literal(v) if matches!(v.view(), ValueView::Int(5)))
+                            matches!(&args[0], Expr::Literal(v) if matches!(v.view(), crate::ast::LitView::Int(5)))
                         );
                     }
                     other => panic!("expected lhs call, got {other:?}"),
@@ -2238,7 +2245,7 @@ is_run q<use lib '> ~ $pkg-path ~ q<'; use GH2897-B; (^3).map( { my-counter } ).
                         assert_eq!(name.resolve(), "isfive");
                         assert_eq!(args.len(), 1);
                         assert!(
-                            matches!(&args[0], Expr::Literal(v) if matches!(v.view(), ValueView::Int(5)))
+                            matches!(&args[0], Expr::Literal(v) if matches!(v.view(), crate::ast::LitView::Int(5)))
                         );
                     }
                     other => panic!("expected rhs call, got {other:?}"),
@@ -2309,7 +2316,7 @@ is (1 + 2 § 3), 1, "x";
                         left, op, right, ..
                     } => {
                         assert!(
-                            matches!(left.as_ref(), Expr::Literal(v) if matches!(v.view(), ValueView::Int(1)))
+                            matches!(left.as_ref(), Expr::Literal(v) if matches!(v.view(), crate::ast::LitView::Int(1)))
                         );
                         assert_eq!(*op, crate::token_kind::TokenKind::Plus);
                         assert!(matches!(

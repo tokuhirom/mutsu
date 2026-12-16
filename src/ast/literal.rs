@@ -8,7 +8,7 @@
 //! change its representation to a value-free enum and move the readers off
 //! `Deref`.
 
-use crate::value::{Value, ValueView};
+use crate::value::{Value, ValueView, make_big_rat, make_rat};
 
 /// A constant in the AST. See the module documentation.
 #[derive(Debug, Clone, Hash, serde::Serialize, serde::Deserialize)]
@@ -61,6 +61,66 @@ impl Literal {
         Literal(Value::truth(b))
     }
 
+    /// A type-object literal naming a package.
+    #[inline]
+    pub(crate) fn package(sym: crate::symbol::Symbol) -> Self {
+        Literal(Value::package(sym))
+    }
+
+    /// A rational literal (`1/3`, `0.5`).
+    #[inline]
+    pub(crate) fn rat(num: i64, den: i64) -> Self {
+        Literal(make_rat(num, den))
+    }
+
+    /// A rational literal whose parts do not fit in 64 bits.
+    #[inline]
+    pub(crate) fn big_rat(num: num_bigint::BigInt, den: num_bigint::BigInt) -> Self {
+        Literal(make_big_rat(num, den))
+    }
+
+    /// A complex literal (`3i`, `1+2i`).
+    #[inline]
+    pub(crate) fn complex(re: f64, im: f64) -> Self {
+        Literal(Value::complex(re, im))
+    }
+
+    /// A version literal (`v1.2.3`).
+    #[inline]
+    pub(crate) fn version(text: &str) -> Self {
+        Literal(Value::version_from_str(text))
+    }
+
+    /// A regex literal with no adverbs, from its pattern text.
+    #[inline]
+    pub(crate) fn regex(pattern: String) -> Self {
+        Literal(Value::regex(pattern))
+    }
+
+    /// An integer literal of any size, kept in 64 bits when it fits.
+    #[inline]
+    pub(crate) fn integer(n: num_bigint::BigInt) -> Self {
+        Literal(Value::from_bigint(n))
+    }
+
+    /// A pair literal with a string key (`delete => True`).
+    #[inline]
+    pub(crate) fn pair(key: String, value: Literal) -> Self {
+        Literal(Value::pair(key, value.0))
+    }
+
+    /// `∅`, the empty `Set`.
+    #[inline]
+    pub(crate) fn empty_set() -> Self {
+        Literal(Value::set(std::collections::HashSet::new()))
+    }
+
+    /// An empty `@`-sigil default (`[]`).
+    #[inline]
+    pub(crate) fn empty_array() -> Self {
+        Literal(Value::real_array(Vec::new()))
+    }
+
     /// The runtime value this literal stands for.
     #[inline]
     pub(crate) fn value(&self) -> &Value {
@@ -73,10 +133,12 @@ impl Literal {
         &mut self.0
     }
 
-    /// A borrowed view of the literal's value, for matching on its kind.
+    /// A borrowed view of the literal, for matching on its kind. It names
+    /// only what source text can spell, so a reader that matches it does not
+    /// depend on the runtime's `Value` (ADR-21905 D2, slice 3b-2b step 4).
     #[inline]
-    pub(crate) fn view(&self) -> ValueView<'_> {
-        self.0.view()
+    pub(crate) fn view(&self) -> LitView<'_> {
+        LitView::of(&self.0)
     }
 
     /// The literal's text, if it is a string.
@@ -121,5 +183,50 @@ impl From<Literal> for Value {
     #[inline]
     fn from(literal: Literal) -> Self {
         literal.0
+    }
+}
+
+/// What [`Literal::view`] answers: the kinds of constant source text spells.
+/// A literal of any other kind (a pair, a list, a regex, ...) is
+/// [`LitView::Other`], which its readers inspect through
+/// [`Literal::value`] until the representation swap gives those kinds their
+/// own variants.
+#[derive(Debug, Clone)]
+pub(crate) enum LitView<'a> {
+    Nil,
+    Whatever,
+    Bool(bool),
+    Int(i64),
+    BigInt(std::sync::Arc<num_bigint::BigInt>),
+    Num(f64),
+    Str(&'a str),
+    Rat(i64, i64),
+    /// A `FatRat` (its parts are read through [`Literal::value`] for now).
+    FatRat,
+    /// A `Rat` whose parts do not fit in 64 bits.
+    BigRat,
+    Complex(f64, f64),
+    Package(crate::symbol::Symbol),
+    Other,
+}
+
+impl<'a> LitView<'a> {
+    #[inline]
+    fn of(value: &'a Value) -> Self {
+        match value.view() {
+            ValueView::Nil => LitView::Nil,
+            ValueView::Whatever => LitView::Whatever,
+            ValueView::Bool(b) => LitView::Bool(b),
+            ValueView::Int(n) => LitView::Int(n),
+            ValueView::BigInt(n) => LitView::BigInt(std::sync::Arc::clone(&n)),
+            ValueView::Num(f) => LitView::Num(f),
+            ValueView::Str(_) => value.as_str().map_or(LitView::Other, LitView::Str),
+            ValueView::Rat(n, d) => LitView::Rat(n, d),
+            ValueView::FatRat(..) => LitView::FatRat,
+            ValueView::BigRat(..) => LitView::BigRat,
+            ValueView::Complex(re, im) => LitView::Complex(re, im),
+            ValueView::Package(name) => LitView::Package(name),
+            _ => LitView::Other,
+        }
     }
 }

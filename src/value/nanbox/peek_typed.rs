@@ -169,6 +169,16 @@ impl NanBox {
         }
     }
 
+    /// Whether this is an `Array`/`List` node (any of its kinds) or a plain,
+    /// non-itemized `Hash` node: no raw VM collection, cell or wrapper. One
+    /// masked range test and one compare.
+    // Cost: O(1).
+    #[inline]
+    pub(in crate::value) fn is_array_or_hash_node(&self) -> bool {
+        let bits = self.0.get();
+        word_kind_in(bits, Kind::ArrayList, Kind::ArrayLazy) || word_is_kind(bits, Kind::HashPlain)
+    }
+
     /// Whether this is a plain object `Instance` that a `$` scalar store keeps
     /// exactly as it is: no declared slot can hold an Array/Hash subclass's
     /// backing store and nothing lives outside the slots, so

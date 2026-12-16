@@ -4,7 +4,6 @@
 //! already decontainerized by the time the op sees it, so the name has to come
 //! from the source; see `CompiledCode::numeric_operand_names`.
 use super::*;
-use crate::value::ValueView;
 
 impl Compiler {
     /// The rakudo spelling (`$x`, `$*x`, `$!x`) of a plain scalar variable
@@ -41,10 +40,10 @@ impl Compiler {
                 };
                 match (target.as_ref(), *is_positional) {
                     (Expr::HashVar(name), false) => {
-                        let ValueView::Str(key) = key.view() else {
+                        let crate::ast::LitView::Str(key) = key.view() else {
                             return None;
                         };
-                        Some(Symbol::intern(&format!("%{name}{{'{}'}}", **key)))
+                        Some(Symbol::intern(&format!("%{name}{{'{}'}}", key)))
                     }
                     (Expr::ArrayVar(name), true) => {
                         let i = key.as_int()?;

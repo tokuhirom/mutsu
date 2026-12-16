@@ -341,7 +341,7 @@ impl Compiler {
         match cond {
             Expr::Literal(lit)
                 if matches!(
-                    lit.view(),
+                    lit.value().view(),
                     ValueView::Regex(_) | ValueView::RegexWithAdverbs(..)
                 ) =>
             {
@@ -368,7 +368,7 @@ impl Compiler {
         } = expr
             && matches!(
                 left.as_ref(),
-                Expr::Literal(lit) if matches!(lit.view(), ValueView::Str(key) if key.as_str() == "tests")
+                Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Str(key) if key == "tests")
             )
         {
             return Some(right.as_ref());
@@ -2069,8 +2069,8 @@ impl Compiler {
                     })
                     .flatten()
                     .map(|tc| {
-                        Expr::Literal(crate::ast::Literal::from(Value::package(
-                            crate::symbol::Symbol::intern(tc),
+                        Expr::Literal(crate::ast::Literal::package(crate::symbol::Symbol::intern(
+                            tc,
                         )))
                     });
                     let rhs_expr = if let Some(default) = parametric_callable_default.as_ref() {
@@ -4641,9 +4641,7 @@ impl Compiler {
                             Stmt::Expr(expr) => self.with_stmt_root(|c| c.compile_expr(expr)),
                             _ => {
                                 self.compile_stmt(inner);
-                                self.compile_expr(&Expr::Literal(crate::ast::Literal::from(
-                                    Value::TRUE,
-                                )));
+                                self.compile_expr(&Expr::Literal(crate::ast::Literal::TRUE));
                             }
                         }
                     } else {
@@ -4669,9 +4667,7 @@ impl Compiler {
                             Stmt::Expr(expr) => self.with_stmt_root(|c| c.compile_expr(expr)),
                             _ => {
                                 self.compile_stmt(inner);
-                                self.compile_expr(&Expr::Literal(crate::ast::Literal::from(
-                                    Value::TRUE,
-                                )));
+                                self.compile_expr(&Expr::Literal(crate::ast::Literal::TRUE));
                             }
                         }
                     } else {
@@ -5231,7 +5227,7 @@ impl Compiler {
                 if tags.len() == 1
                     && tags[0] == "from"
                     && matches!(arg, Some(Expr::Literal(v))
-                        if matches!(v.view(), ValueView::Str(s) if s.as_str() == "NQP")) => {}
+                        if matches!(v.view(), crate::ast::LitView::Str(s) if s == "NQP")) => {}
             Stmt::Use { module, .. } if module == "MONKEY-TYPING" || module == "MONKEY" => {
                 let name_idx = self.code.add_constant(Value::str(module.clone()));
                 self.code.emit(OpCode::UseModule {
@@ -5941,9 +5937,7 @@ impl Compiler {
                             Stmt::Expr(expr) => compiler.with_stmt_root(|c| c.compile_expr(expr)),
                             _ => {
                                 compiler.compile_stmt(inner);
-                                compiler.compile_expr(&Expr::Literal(crate::ast::Literal::from(
-                                    Value::TRUE,
-                                )));
+                                compiler.compile_expr(&Expr::Literal(crate::ast::Literal::TRUE));
                             }
                         }
                     } else {
@@ -5981,9 +5975,7 @@ impl Compiler {
                             Stmt::Expr(expr) => compiler.with_stmt_root(|c| c.compile_expr(expr)),
                             _ => {
                                 compiler.compile_stmt(inner);
-                                compiler.compile_expr(&Expr::Literal(crate::ast::Literal::from(
-                                    Value::TRUE,
-                                )));
+                                compiler.compile_expr(&Expr::Literal(crate::ast::Literal::TRUE));
                             }
                         }
                     } else {

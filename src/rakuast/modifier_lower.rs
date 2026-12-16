@@ -14,7 +14,7 @@ use crate::ast::parsed::{Modified, ModifierKind, StatementModifier};
 use crate::ast::{Expr, ForMode, GivenWithKind, ParamDef, Stmt};
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
-use crate::value::{RuntimeError, Value};
+use crate::value::RuntimeError;
 
 /// Lower a statement with its modifiers.
 // Cost: O(n), n = size of the statement and its modifiers' operands.
@@ -32,9 +32,7 @@ pub(crate) fn lower(node: Modified) -> Result<Stmt, RuntimeError> {
     // same: it is installed, and runs, whatever the modifier says (#18148).
     if let Stmt::SubDecl { .. } | Stmt::Phaser { .. } = stmt {
         let value = lower(Modified {
-            stmt: Box::new(Stmt::Expr(Expr::Literal(crate::ast::Literal::from(
-                Value::NIL,
-            )))),
+            stmt: Box::new(Stmt::Expr(Expr::Literal(crate::ast::Literal::NIL))),
             condition,
             loop_,
             body: crate::ast::SrcSpan::NONE,

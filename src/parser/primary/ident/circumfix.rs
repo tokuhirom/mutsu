@@ -63,7 +63,7 @@ pub(crate) fn declared_circumfix_op(input: &str) -> PResult<'_, Expr> {
 pub(crate) fn positional_operand(arg: Expr) -> Expr {
     let is_pair = match &arg {
         Expr::Binary { op, .. } => *op == crate::token_kind::TokenKind::FatArrow,
-        Expr::Literal(lit) => matches!(lit.view(), crate::value::ValueView::Pair(..)),
+        Expr::Literal(lit) => matches!(lit.value().view(), crate::value::ValueView::Pair(..)),
         _ => false,
     };
     if is_pair {

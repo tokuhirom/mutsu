@@ -45,7 +45,7 @@ impl Interpreter {
             .any(|arity| crate::builtins::method_table::owner_row(nil, name.sym, arity).is_some())
             || super::vm_protocol_verdicts::nil_predispatch_verdict(method, &[]).is_some()
             || !super::vm_protocol_verdicts::nil_dispatch_absorbs(method, &[])
-            || self.user_shadows_builtin(&Value::NIL, name.sym, &[], false)?
+            || self.user_shadows_builtin(&Value::NIL, name.sym, &[])?
         {
             return Ok(false);
         }

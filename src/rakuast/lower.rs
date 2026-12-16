@@ -216,9 +216,7 @@ pub(super) fn lower_stmt(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, 
         };
     }
     match node.class {
-        RakuAstClass::StatementEmpty => Ok(Stmt::Expr(Expr::Literal(crate::ast::Literal::from(
-            Value::NIL,
-        )))),
+        RakuAstClass::StatementEmpty => Ok(Stmt::Expr(Expr::Literal(crate::ast::Literal::NIL))),
         // Statements standing together without a scope of their own: a slang
         // production and the replay of its actions (ADR-17243).
         RakuAstClass::StatementSequence => {
@@ -435,9 +433,9 @@ pub(super) fn lower_stmt_kept(names: &NameScope, node: &RakuAstNode) -> Result<S
     // A package whose type its `meta-object` already declared is not declared
     // again: the statement is that type (ADR-17472).
     if let Some(declared) = super::declared_ahead::declared_type(node) {
-        return Ok(Stmt::Expr(Expr::Literal(crate::ast::Literal::from(
-            declared,
-        ))));
+        return Ok(Stmt::Expr(crate::ast::Expr::Host(
+            crate::ast::HostValue::new(declared),
+        )));
     }
     // A unit variable a package declared ahead closes over: bind the shared
     // container, then assign the initializer through it (#17522).
@@ -2135,7 +2133,7 @@ fn lower_method(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeEr
     if let Some(stand_in) = super::minted::minted_stand_in(node) {
         custom_traits.push((
             super::minted::MINTED_ROUTINE_TRAIT.to_string(),
-            Some(Expr::Literal(crate::ast::Literal::from(stand_in))),
+            Some(crate::ast::Expr::Host(crate::ast::HostValue::new(stand_in))),
         ));
     }
     Ok(Stmt::MethodDecl {
@@ -3602,7 +3600,7 @@ fn lower_var_decl_plain(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, R
         // not a container holding `Nil` (which read back as `[(Any)]`, #9568).
         None => (
             match sigil.as_str() {
-                "@" => Expr::Literal(crate::ast::Literal::from(Value::real_array(Vec::new()))),
+                "@" => Expr::Literal(crate::ast::Literal::empty_array()),
                 "%" => Expr::Hash(Vec::new(), crate::ast::HashSpelling::Composer),
                 _ => type_constraint
                     .as_deref()
@@ -4013,8 +4011,8 @@ pub(super) fn regex_subrule_argument_source(
 
 fn regex_literal_hash_index_source(index: &Expr) -> Option<String> {
     if let Expr::Literal(value) = index
-        && let ValueView::Str(key) = value.view()
-        && crate::parser::is_identifier_spelling(&key)
+        && let crate::ast::LitView::Str(key) = value.view()
+        && crate::parser::is_identifier_spelling(key)
     {
         return Some(key.to_string());
     }
@@ -5134,9 +5132,7 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
         // The `*` whatever term — the *value* leaf (`1..*`, `@a[*]`).
         RakuAstClass::TermWhatever => Ok(Expr::Whatever),
         // `∅`: the parser's literal empty Set.
-        RakuAstClass::TermEmptySet => Ok(Expr::Literal(crate::ast::Literal::from(Value::set(
-            std::collections::HashSet::new(),
-        )))),
+        RakuAstClass::TermEmptySet => Ok(Expr::Literal(crate::ast::Literal::empty_set())),
         RakuAstClass::TermRand => Ok(Expr::Call {
             name: Symbol::intern("rand"),
             args: vec![],
@@ -5344,9 +5340,7 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
                 None
             };
             let value = match single_word {
-                Some(word) => Expr::Literal(crate::ast::Literal::from(
-                    crate::parser::angle_word_value(&word),
-                )),
+                Some(word) => Expr::Literal(crate::parser::angle_word_literal(&word)),
                 // The outer parentheses of `:key(EXPR)` delimit the
                 // colonpair's value; they are not an extra written grouping
                 // around EXPR. Keep any additional inner parentheses, while
@@ -5902,9 +5896,7 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
                         && let Expr::Literal(number) = &operand
                         && let Some(im) = imaginary_part(number.value()) =>
                 {
-                    Ok(Expr::Literal(crate::ast::Literal::from(Value::complex(
-                        0.0, im,
-                    ))))
+                    Ok(Expr::Literal(crate::ast::Literal::complex(0.0, im)))
                 }
                 // `(1 + 2)i` / `$x\i`: the imaginary-unit operator over a term
                 // is the call the parser builds for it.
@@ -6129,7 +6121,7 @@ fn lower_method_postfix(
             let modifier = dispatch_modifier(postfix)?;
             let name_expr = lower_expr(names, named_child(postfix, "name")?)?;
             match name_expr {
-                Expr::Literal(value) if matches!(value.view(), ValueView::Str(_)) => {
+                Expr::Literal(value) if matches!(value.view(), crate::ast::LitView::Str(_)) => {
                     Ok(Expr::MethodCall {
                         target: Box::new(operand),
                         name: crate::symbol::Symbol::intern(&value.to_string_value()),

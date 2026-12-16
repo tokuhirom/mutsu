@@ -262,8 +262,8 @@ pub(crate) fn parse_sub_traits_upto(
                             words
                                 .into_iter()
                                 .map(|w| {
-                                    crate::ast::Expr::Literal(crate::ast::Literal::from(
-                                        Value::str(w.to_string()),
+                                    crate::ast::Expr::Literal(crate::ast::Literal::str(
+                                        w.to_string(),
                                     ))
                                 })
                                 .collect(),

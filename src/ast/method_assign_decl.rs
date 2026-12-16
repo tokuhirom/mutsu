@@ -91,9 +91,7 @@ fn declares_before_call(form: &MethodAssignDecl) -> bool {
 /// spells it for a declaration without an initializer.
 fn fresh_container(name: &str) -> Expr {
     match name.chars().next() {
-        Some('@') => Expr::Literal(crate::ast::Literal::from(crate::value::Value::real_array(
-            Vec::new(),
-        ))),
+        Some('@') => Expr::Literal(crate::ast::Literal::empty_array()),
         Some('%') => Expr::Hash(Vec::new(), super::HashSpelling::Composer),
         _ => Expr::Literal(crate::ast::Literal::NIL),
     }

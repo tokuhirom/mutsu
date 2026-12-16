@@ -276,7 +276,6 @@ mod vm_nqp_istype_site;
 mod vm_operator_values;
 pub(crate) mod vm_phase_step_lean;
 mod vm_protocol_verdicts;
-mod vm_pseudo_method_lane;
 mod vm_push_s_lexfree;
 mod vm_receiver_classify;
 mod vm_render_guards;
@@ -426,6 +425,8 @@ mod vm_jit_state_init_step;
 #[cfg(feature = "jit")]
 mod vm_jit_step_run;
 #[cfg(feature = "jit")]
+mod vm_jit_str_eq_step;
+#[cfg(feature = "jit")]
 mod vm_jit_support;
 #[cfg(feature = "jit")]
 mod vm_jit_tier_b;
@@ -510,6 +511,7 @@ pub(crate) use vm_map_grep_pull::callback_positionals;
 mod vm_bareword_alias;
 pub(crate) mod vm_begin_replay;
 mod vm_borrowed_call;
+mod vm_builtin_site_call;
 mod vm_closed_shape_sort;
 mod vm_compound_head;
 mod vm_data_push_by_value;
@@ -626,6 +628,7 @@ mod vm_bound_decont;
 mod vm_capture_cells;
 mod vm_chained_slice_bind;
 mod vm_code_var_infix_lane;
+mod vm_code_var_light_lane;
 mod vm_decl_array_lane;
 mod vm_decl_lane;
 mod vm_deferred_import_alias;

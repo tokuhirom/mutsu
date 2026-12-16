@@ -37,7 +37,10 @@
 //! method m { $base } }`) takes the same chain, past every module store, to
 //! the method frame's env, where the call entry injected the class's statics.
 //! The memo records that the site answers from the env and reads the binding
-//! there directly, skipping the stores ahead of it (#18274). Which store
+//! there directly, skipping the stores ahead of it (#18274). A method that
+//! closes over its declaring scope (a script's mainline `my` read from a
+//! class's method) reads the binding its capture installed in the same env,
+//! and takes the same entry. Which store
 //! answers depends on the site and the module stores, not on the
 //! activation, so such an entry serves every later call of the method; the
 //! frame-dependent probes (a nested sub's alias, an import, an `our`) are
@@ -79,8 +82,9 @@ enum MemoSource {
     /// A file-scope lexical's `unit_lexicals` cell.
     Cell(Value),
     /// The running frame's own env binding: a class-body `my` static the
-    /// method entry injected (`inject_class_body_statics_sym`). Read live, so
-    /// a rebinding of the name in this activation is seen.
+    /// method entry injected (`inject_class_body_statics_sym`), or a free
+    /// variable the method's capture installed. Read live, so a rebinding of
+    /// the name in this activation is seen.
     Env,
 }
 
@@ -140,7 +144,7 @@ impl Interpreter {
             MemoSource::Cell(cell) => cell.deref_clone(),
             MemoSource::Env => {
                 let sym = code.const_sym(name_idx);
-                if !self.class_static_frame_probes_miss(name, sym) {
+                if !self.env_read_frame_probes_miss(name, sym) {
                     return UnitReadProbe::Fill(i);
                 }
                 let Some(v) = self.env().get_sym(sym) else {
@@ -178,7 +182,7 @@ impl Interpreter {
             self.unit_read_memo_record(code, name_idx, i, inv, MemoSource::Chain);
             return None;
         }
-        if let Some(env_val) = self.class_static_env_read(name, sym) {
+        if let Some(env_val) = self.env_answered_read(name, sym) {
             let val = env_val.deref_clone();
             let servable = Self::lex_free_servable(&val, crate::opcode::LexFreeKind::Scalar);
             let source = if servable {
@@ -240,24 +244,25 @@ impl Interpreter {
         };
     }
 
-    /// The running frame's env binding of the plain scalar `name` when it is
-    /// a class-body `my` static the by-name chain provably answers from the
-    /// env: the name is a package-block lexical (`package_lexicals`), and no
-    /// store the chain asks ahead of the env knows it. Those stores are the
-    /// compunit's file-scope lexicals (generation-guarded), the running
-    /// package's `our` scalar, and a unit module's imported lexicals; the
-    /// latter two cannot gain the name while the method runs without a
-    /// redeclaration of the class's own `my`. A debug build checks the
-    /// answer against the chain.
+    /// The running frame's env binding of the plain scalar `name` when the
+    /// by-name chain provably answers from the env: no store the chain asks
+    /// ahead of the env knows the name. Those stores are the compunit's
+    /// file-scope lexicals (generation-guarded), and the frame-dependent
+    /// probes of [`Self::env_read_frame_probes_miss`], asked again on
+    /// every hit. The frame's fixed names (`self`, `?CLASS`) are never env
+    /// keys, so the env cannot answer them. Such a binding is a class-body
+    /// `my` static the call entry injected, or a free variable of the
+    /// declaring scope a method's capture installed (a script's mainline
+    /// `my` read from a method). A debug build checks every answer against
+    /// the chain.
     // Cost: O(1) hash probes, plus the `our` probe of the running package.
-    fn class_static_env_read(&self, name: &str, sym: crate::symbol::Symbol) -> Option<Value> {
+    fn env_answered_read(&self, name: &str, sym: crate::symbol::Symbol) -> Option<Value> {
         if name.is_empty()
             || name.starts_with(['@', '%', '&', '*', '?', '!', '.', '^', '=', '~'])
             || crate::qualified::is_qualified(sym)
-            || !self.lexicals.package_lexicals.read().contains_name(name)
             || self.lexicals.unit_lexicals.read().contains_name(name)
             || self.running_code_routine_scoped(name, Some(sym))
-            || !self.class_static_frame_probes_miss(name, sym)
+            || !self.env_read_frame_probes_miss(name, sym)
         {
             return None;
         }
@@ -294,7 +299,7 @@ impl Interpreter {
     /// generation covers (`unit_lexicals`, `package_lexicals`) and the
     /// running code's own scoping are not asked again.
     // Cost: three hash probes.
-    fn class_static_frame_probes_miss(&self, name: &str, sym: crate::symbol::Symbol) -> bool {
+    fn env_read_frame_probes_miss(&self, name: &str, sym: crate::symbol::Symbol) -> bool {
         !self
             .module
             .module_imported_lexical_names

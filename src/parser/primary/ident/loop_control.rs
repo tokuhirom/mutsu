@@ -22,7 +22,7 @@ use crate::parser::helpers::ws;
 use crate::parser::parse_result::{PError, PResult, parse_char};
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
-use crate::value::{Value, ValueView};
+use crate::value::Value;
 
 /// `last |c` / `next |c` / `redo |c`: the loop-control term applied to a slipped
 /// argument list (Rakudo resolves it as `last(|c)`). Returns the slipped term.
@@ -192,12 +192,12 @@ fn static_non_label_arg_types(args: &[Expr]) -> Option<Vec<String>> {
             Expr::Literal(v)
                 if matches!(
                     v.view(),
-                    ValueView::Int(_)
-                        | ValueView::BigInt(_)
-                        | ValueView::Num(_)
-                        | ValueView::Rat(..)
-                        | ValueView::Str(_)
-                        | ValueView::Bool(_)
+                    crate::ast::LitView::Int(_)
+                        | crate::ast::LitView::BigInt(_)
+                        | crate::ast::LitView::Num(_)
+                        | crate::ast::LitView::Rat(..)
+                        | crate::ast::LitView::Str(_)
+                        | crate::ast::LitView::Bool(_)
                 ) =>
             {
                 Some(crate::value::what_type_name(v.value()))

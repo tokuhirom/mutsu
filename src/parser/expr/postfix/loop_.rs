@@ -26,7 +26,7 @@ use crate::parser::primary::ident::predicates::next_is_bareword_fat_arrow_pair;
 use crate::parser::primary::{colonpair_expr, parse_block_body, parse_call_arg_list, primary};
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
-use crate::value::{Value, ValueView};
+use crate::value::Value;
 
 thread_local! {
     /// The precedence level of the user-defined *prefix* operator whose operand is
@@ -1165,10 +1165,10 @@ fn postfix_expr_loop_from<'a>(
                 expr,
                 Expr::Literal(ref lit) if matches!(
                     lit.view(),
-                    ValueView::Int(_)
-                        | ValueView::Num(_)
-                        | ValueView::Rat(..)
-                        | ValueView::Complex(..),
+                    crate::ast::LitView::Int(_)
+                        | crate::ast::LitView::Num(_)
+                        | crate::ast::LitView::Rat(..)
+                        | crate::ast::LitView::Complex(..),
                 )
             );
             // `<digit>.` with nothing after the dot that could ever begin a
@@ -2253,17 +2253,11 @@ fn postfix_expr_loop_from<'a>(
             let index_expr = if nested_angle {
                 Expr::Literal(crate::ast::Literal::str(content.to_string()))
             } else if keys.len() == 1 {
-                Expr::Literal(crate::ast::Literal::from(crate::parser::angle_word_value(
-                    keys[0],
-                )))
+                Expr::Literal(crate::parser::angle_word_literal(keys[0]))
             } else {
                 Expr::ArrayLiteral(
                     keys.into_iter()
-                        .map(|k| {
-                            Expr::Literal(crate::ast::Literal::from(
-                                crate::parser::angle_word_value(k),
-                            ))
-                        })
+                        .map(|k| Expr::Literal(crate::parser::angle_word_literal(k)))
                         .collect(),
                 )
             };
@@ -2816,17 +2810,11 @@ fn postfix_expr_loop_from<'a>(
                         // val()-allomorphic keys, matching the plain `<...>`
                         // subscript above.
                         let args = if keys.len() == 1 {
-                            vec![Expr::Literal(crate::ast::Literal::from(
-                                crate::parser::angle_word_value(keys[0]),
-                            ))]
+                            vec![Expr::Literal(crate::parser::angle_word_literal(keys[0]))]
                         } else {
                             vec![Expr::ArrayLiteral(
                                 keys.into_iter()
-                                    .map(|k| {
-                                        Expr::Literal(crate::ast::Literal::from(
-                                            crate::parser::angle_word_value(k),
-                                        ))
-                                    })
+                                    .map(|k| Expr::Literal(crate::parser::angle_word_literal(k)))
                                     .collect(),
                             )]
                         };

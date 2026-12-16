@@ -305,7 +305,7 @@ fn plain_identifier(name: &str) -> bool {
 fn literal_str(expr: &Expr) -> Option<String> {
     match expr {
         Expr::Literal(value) => match value.view() {
-            crate::value::ValueView::Str(s) => Some(s.to_string()),
+            crate::ast::LitView::Str(s) => Some(s.to_string()),
             _ => None,
         },
         _ => None,

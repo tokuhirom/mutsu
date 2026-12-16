@@ -258,10 +258,15 @@ pub enum MopMacroKind {
     Repr,
     /// `.DEFINITE`: whether the value is a concrete instance.
     Definite,
+    /// `.VAR`: the operand's container, or the value when it is none. Its
+    /// operand keeps its container (ADR-22082 D2); a variable operand is the
+    /// variable's container load and does not reach the op.
+    Var,
 }
 
 impl MopMacroKind {
-    /// The macro a plain identifier method name is, if it is one with an op.
+    /// The macro a plain identifier method name is, if it is one whose operand
+    /// is read as a value. `.VAR` is compiled by its own arms (D2).
     // Cost: O(1).
     pub fn of_method(name: &str) -> Option<Self> {
         Some(match name {
@@ -285,6 +290,7 @@ impl MopMacroKind {
             Self::Where => "WHERE",
             Self::Repr => "REPR",
             Self::Definite => "DEFINITE",
+            Self::Var => "VAR",
         }
     }
 }
@@ -5963,7 +5969,9 @@ impl DeclTraitArg {
     /// still-AST-walking paths produces one.
     pub(crate) fn as_expr(&self) -> Expr {
         match self {
-            DeclTraitArg::Literal(value) => Expr::Literal(crate::ast::Literal::from(value.clone())),
+            DeclTraitArg::Literal(value) => {
+                crate::ast::Expr::Host(crate::ast::HostValue::new(value.clone()))
+            }
             DeclTraitArg::Ast(expr) => (**expr).clone(),
             DeclTraitArg::Compiled(_) => {
                 unreachable!("DeclTraitArg::as_expr called on a Compiled chunk")

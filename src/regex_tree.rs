@@ -118,7 +118,7 @@ impl SubruleArgs {
         let (Expr::Literal(text) | Expr::LiteralSrc(text, _)) = index.as_ref() else {
             return None;
         };
-        let crate::value::ValueView::Str(text) = text.view() else {
+        let crate::ast::LitView::Str(text) = text.view() else {
             return None;
         };
         let text = text.to_string();
@@ -3144,7 +3144,7 @@ fn literal_hash_index_arguments(source: &str, args: &[crate::ast::Expr]) -> Vec<
                     is_positional: false, ..
                 } if matches!(target.as_ref(), crate::ast::Expr::HashVar(_))
                     && matches!(index.as_ref(), crate::ast::Expr::Literal(value)
-                        if matches!(value.view(), crate::value::ValueView::Str(_)))
+                        if matches!(value.view(), crate::ast::LitView::Str(_)))
             ) && parts.get(index).is_some_and(|part| {
                 let part = part.trim();
                 part.contains('<') && part.ends_with('>')
@@ -3170,7 +3170,7 @@ fn colonpair_value_arguments(source: &str, args: &[crate::ast::Expr]) -> Vec<boo
                     op: crate::token_kind::TokenKind::FatArrow,
                     ..
                 } if matches!(left.as_ref(), crate::ast::Expr::Literal(value)
-                    if matches!(value.view(), crate::value::ValueView::Str(_)))
+                    if matches!(value.view(), crate::ast::LitView::Str(_)))
             );
             let is_block = matches!(
                 argument,
@@ -3235,7 +3235,7 @@ fn colonpair_variable_arguments(source: &str, args: &[crate::ast::Expr]) -> Vec<
                     op: crate::token_kind::TokenKind::FatArrow,
                     right, ..
                 } if matches!(left.as_ref(), crate::ast::Expr::Literal(value)
-                    if matches!(value.view(), crate::value::ValueView::Str(_)))
+                    if matches!(value.view(), crate::ast::LitView::Str(_)))
                     && matches!(
                         right.as_ref(),
                         crate::ast::Expr::Var(_)
@@ -3282,11 +3282,11 @@ fn colonpair_true_arguments(source: &str, args: &[crate::ast::Expr]) -> Vec<bool
                     op: crate::token_kind::TokenKind::FatArrow,
                     right, ..
                 } if matches!(left.as_ref(), crate::ast::Expr::Literal(value)
-                    if matches!(value.view(), crate::value::ValueView::Str(_)))
+                    if matches!(value.view(), crate::ast::LitView::Str(_)))
                     && matches!(
                         right.as_ref(),
                         crate::ast::Expr::Literal(value)
-                            if matches!(value.view(), crate::value::ValueView::Bool(true))
+                            if matches!(value.view(), crate::ast::LitView::Bool(true))
                     )
             );
             is_true_pair
@@ -3319,11 +3319,11 @@ fn colonpair_false_arguments(source: &str, args: &[crate::ast::Expr]) -> Vec<boo
                     op: crate::token_kind::TokenKind::FatArrow,
                     right, ..
                 } if matches!(left.as_ref(), crate::ast::Expr::Literal(value)
-                    if matches!(value.view(), crate::value::ValueView::Str(_)))
+                    if matches!(value.view(), crate::ast::LitView::Str(_)))
                     && matches!(
                         right.as_ref(),
                         crate::ast::Expr::Literal(value)
-                            if matches!(value.view(), crate::value::ValueView::Bool(false))
+                            if matches!(value.view(), crate::ast::LitView::Bool(false))
                     )
             );
             is_false_pair

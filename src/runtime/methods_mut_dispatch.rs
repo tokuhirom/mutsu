@@ -275,6 +275,13 @@ impl Interpreter {
             // ADR-21433 D2: the container the name is bound to right now.
             let mut cell_id = self.var_reflection_cell_id(target_var);
             if let Some(existing) = self.var_meta_value(target_var) {
+                // A role mixed into the descriptor (`$x.VAR does R`) caches
+                // the mixin; its identity and name are the descriptor
+                // instance's inside it (#22367).
+                let descriptor = match existing.view() {
+                    ValueView::Mixin(inner, _) => (**inner).clone(),
+                    _ => existing.clone(),
+                };
                 // The cached meta instance goes stale when the SAME param name
                 // is re-bound differently on a later call of the sub (call 1
                 // unsupplied -> "element", call 2 supplied -> the param /
@@ -282,7 +289,7 @@ impl Interpreter {
                 // variable, #11196): only reuse it when its recorded name
                 // matches the current binding's descriptor name.
                 let expected = display_name.clone();
-                let cached_name = match existing.view() {
+                let cached_name = match descriptor.view() {
                     ValueView::Instance { attributes, .. } => attributes
                         .as_map()
                         .get("name")
@@ -293,7 +300,7 @@ impl Interpreter {
                 // A rebind (`$a := $b`) keeps the descriptor name `$b` but
                 // moves the name to another container (ADR-21433 D2).
                 let mut same_container = cell_id.is_none_or(|id| {
-                    matches!(existing.view(), ValueView::Instance { id: cached, .. } if cached == id)
+                    matches!(descriptor.view(), ValueView::Instance { id: cached, .. } if cached == id)
                 });
                 // The name was boxed into a cell at run time after this
                 // reflection was minted (an `EVAL`'d closure over it): the
@@ -301,7 +308,7 @@ impl Interpreter {
                 // id (#22042).
                 if !same_container
                     && cached_name == expected
-                    && let ValueView::Instance { id: cached, .. } = existing.view()
+                    && let ValueView::Instance { id: cached, .. } = descriptor.view()
                     && self.adopt_reflection_identity(target_var, cached)
                 {
                     same_container = true;
@@ -315,7 +322,7 @@ impl Interpreter {
                     // 2. Written in place through the shared attribute cell so
                     // the instance keeps its identity (ADR-0057) and any role
                     // mixed into it by `trait_mod:<does>`.
-                    if let ValueView::Instance { attributes, .. } = existing.view() {
+                    if let ValueView::Instance { attributes, .. } = descriptor.view() {
                         attributes.insert(
                             "__mutsu_var_value",
                             self.var_meta_contained_snapshot(target_var, &target),
@@ -621,10 +628,6 @@ impl Interpreter {
                     "callmethodmutwithvalues",
                     "delegation",
                 );
-                // Clear skip_pseudo_method_native so the inner delegate dispatch
-                // does not inherit the outer call's bypass flag (which was set
-                // for the delegator's own method name).
-                let saved_skip_pseudo = self.dispatch.skip_pseudo_method_native.take();
                 let (attr_var_name, target_method) = method_def.delegation.as_ref().unwrap();
                 let is_method_based = attr_var_name.starts_with('&');
                 let attr_key = attr_var_name
@@ -710,13 +713,7 @@ impl Interpreter {
                     Some(prev) => self.env.insert(temp_var.clone(), prev),
                     None => self.env.remove(&temp_var),
                 };
-                let result = match result {
-                    Ok(result) => result,
-                    Err(err) => {
-                        self.dispatch.skip_pseudo_method_native = saved_skip_pseudo;
-                        return Err(err);
-                    }
-                };
+                let result = result?;
                 // A Proxy attribute keeps its Proxy: the fetched value is not stored back.
                 if let Some(cell) = attr_cell.filter(|_| !was_proxy) {
                     let _ = cell.store(updated_delegate);
@@ -730,8 +727,6 @@ impl Interpreter {
                         self.env.insert_through(target_var.to_string(), written);
                     }
                 }
-                // Restore skip_pseudo for the outer caller.
-                self.dispatch.skip_pseudo_method_native = saved_skip_pseudo;
                 return Ok(result);
             }
 
@@ -796,18 +791,6 @@ impl Interpreter {
                     }
                 }
             }
-            let skip_pseudo = self
-                .dispatch
-                .skip_pseudo_method_native
-                .as_ref()
-                .is_some_and(|m| m == method);
-            if skip_pseudo {
-                self.dispatch.skip_pseudo_method_native = None;
-            }
-            // Only `.VAR` reaches a method call unquoted as a macro (the
-            // others compile to the `MopMacro` op, ADR-22082): every other
-            // name is an ordinary method call, which a user method takes.
-            let is_pseudo_method = method == "VAR";
             // A class-level public accessor shadows a same-named method from a
             // composed role. The VM opcode handles ordinary zero-argument
             // accessor reads before entering this runtime mut-dispatch lane,
@@ -823,9 +806,7 @@ impl Interpreter {
             {
                 return self.call_method_with_values(target, method, args);
             }
-            if self.has_user_method(&class_name.resolve(), method)
-                && (!is_pseudo_method || skip_pseudo)
-            {
+            if self.has_user_method(&class_name.resolve(), method) {
                 crate::vm::vm_stats::record_dispatch_entry_outcome(
                     "callmethodmutwithvalues",
                     "user",

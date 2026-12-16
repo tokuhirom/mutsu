@@ -3,7 +3,6 @@
 //! these are the lowering `rakuast::lower` and the parser share.
 
 use crate::ast::Expr;
-use crate::value::Value;
 
 use super::list_infix::finalize_paren_list;
 
@@ -29,9 +28,9 @@ fn build_array_sections(sections: Vec<Vec<Expr>>) -> Expr {
         .into_iter()
         .map(|section| {
             if section.is_empty() {
-                vec![Expr::Literal(crate::ast::Literal::from(Value::package(
+                vec![Expr::Literal(crate::ast::Literal::package(
                     crate::symbol::wk::any(),
-                )))]
+                ))]
             } else {
                 section
             }

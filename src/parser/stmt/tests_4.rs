@@ -2,7 +2,6 @@
 
 use super::*;
 use crate::ast::{CallArg, Expr};
-use crate::value::ValueView;
 
 #[test]
 fn assign_expr_parses_reverse_bracket_metaop_assign() {
@@ -24,7 +23,7 @@ fn assign_expr_parses_reverse_bracket_metaop_assign() {
                     assert_eq!(op, "/");
                     assert!(matches!(*left, Expr::Var(ref n) if n == "y"));
                     assert!(
-                        matches!(&*right, Expr::Literal(lit) if matches!(lit.view(), ValueView::Int(1)))
+                        matches!(&*right, Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Int(1)))
                     );
                 }
                 other => panic!("expected meta-op assignment expr, got {other:?}"),
@@ -78,7 +77,7 @@ fn assign_expr_parses_unbracketed_cross_metaop_assign() {
             assert_eq!(op, "*=");
             assert!(matches!(*left, Expr::ArrayVar(ref n) if n == "a"));
             assert!(
-                matches!(&*right, Expr::Literal(lit) if matches!(lit.view(), ValueView::Int(10)))
+                matches!(&*right, Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Int(10)))
             );
         }
         other => panic!("expected meta-op assignment expr, got {other:?}"),
@@ -161,7 +160,7 @@ fn expr_stmt_parses_reverse_assignment_into_var_decl() {
                     Stmt::VarDecl { name, expr, .. } => {
                         assert_eq!(name, "x");
                         assert!(
-                            matches!(expr, Expr::Literal(lit) if matches!(lit.view(), ValueView::Int(1)))
+                            matches!(expr, Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Int(1)))
                         );
                     }
                     other => panic!("expected VarDecl, got {other:?}"),
@@ -263,7 +262,7 @@ fn known_call_stmt_keeps_chained_assignment_as_single_argument() {
             assert!(matches!(
                 args.get(1),
                 Some(CallArg::Positional(Expr::Literal(lit)))
-                    if matches!(lit.view(), ValueView::Int(18))
+                    if matches!(lit.view(), crate::ast::LitView::Int(18))
             ));
         }
         other => panic!("expected known call statement, got {other:?}"),
@@ -305,12 +304,12 @@ fn known_call_stmt_splits_assignment_from_following_test_args() {
     assert!(matches!(
         args.get(1),
         Some(Expr::Literal(lit))
-            if matches!(lit.view(), ValueView::Str(expected) if **expected == "NoModule::bar")
+            if matches!(lit.view(), crate::ast::LitView::Str(expected) if expected == "NoModule::bar")
     ));
     assert!(matches!(
         args.get(2),
         Some(Expr::Literal(lit))
-            if matches!(lit.view(), ValueView::Str(expected) if **expected == "can import symbol not inside module")
+            if matches!(lit.view(), crate::ast::LitView::Str(expected) if expected == "can import symbol not inside module")
     ));
 }
 

@@ -155,7 +155,7 @@ impl Compiler {
                 ..
             } = &mut decl
             {
-                *expr = Expr::Literal(crate::ast::Literal::from(Value::NIL));
+                *expr = Expr::Literal(crate::ast::Literal::NIL);
                 *has_initializer = false;
             }
             self.compile_stmt(&decl);

@@ -180,7 +180,7 @@ fn string_literal(expr: &crate::ast::Expr) -> Option<String> {
         return None;
     };
     match value.view() {
-        ValueView::Str(s) => Some(s.to_string()),
+        crate::ast::LitView::Str(s) => Some(s.to_string()),
         _ => None,
     }
 }

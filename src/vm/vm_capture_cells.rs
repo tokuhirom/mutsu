@@ -12,7 +12,7 @@ impl Interpreter {
     // Cost: O(1).
     pub(super) fn declared_capture_replaceable(def: &crate::runtime::MethodDef) -> bool {
         !def.captured_env.as_ref().is_some_and(|env| {
-            env.get("__mutsu_declared_method_capture")
+            env.get_sym(crate::symbol::well_known::declared_method_capture())
                 .is_some_and(|marker| marker.as_int() != Some(1))
         })
     }

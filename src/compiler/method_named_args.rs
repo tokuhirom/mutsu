@@ -14,7 +14,7 @@
 use super::Compiler;
 use crate::ast::Expr;
 use crate::token_kind::TokenKind;
-use crate::value::{Value, ValueView};
+use crate::value::Value;
 
 /// What the Pair of an out-of-band method named argument holds
 /// ([`Compiler::out_of_band_method_named_arg`]).
@@ -65,7 +65,7 @@ impl Compiler {
         let Expr::Literal(key) = left.as_ref() else {
             return None;
         };
-        let ValueView::Str(key) = key.view() else {
+        let crate::ast::LitView::Str(key) = key.view() else {
             return None;
         };
         let kind = match right.as_ref() {
