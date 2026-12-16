@@ -221,7 +221,31 @@ pub(super) fn nested_while(code: &CompiledCode, i: usize) -> Option<(usize, usiz
 /// Whether `op` is a `.Num` call with no arguments (`$i.Num`): a kernel turns
 /// an Int into a Num, or keeps a Num, once the method lane vouches at entry
 /// that the call reaches the built-in method.
-pub(super) fn num_method_call(code: &CompiledCode, op: &OpCode) -> Option<(u32, Option<u32>)> {
+/// Which built-in 0-arg numeric method a [`num_method_call`] site calls.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum NumMethod {
+    /// `.Num`: the receiver as a machine `num`.
+    Num,
+    /// `.sqrt`: the receiver as a machine `num`, then its square root, as
+    /// `Int.sqrt`/`Num.sqrt` compute it (`sqrt_real`).
+    Sqrt,
+}
+
+impl NumMethod {
+    /// What the built-in method answers for `x`, the receiver as a `num`.
+    // Cost: O(1).
+    pub(super) fn apply(self, x: f64) -> f64 {
+        match self {
+            NumMethod::Num => x,
+            NumMethod::Sqrt => x.sqrt(),
+        }
+    }
+}
+
+pub(super) fn num_method_call(
+    code: &CompiledCode,
+    op: &OpCode,
+) -> Option<(u32, Option<u32>, NumMethod)> {
     let (name_idx, target) = match op {
         OpCode::CallMethodMut {
             name_idx,
@@ -241,8 +265,29 @@ pub(super) fn num_method_call(code: &CompiledCode, op: &OpCode) -> Option<(u32, 
         } => (*name_idx, None),
         _ => return None,
     };
-    matches!(code.constants.get(name_idx as usize).map(|v| v.view()), Some(ValueView::Str(s)) if &**s == "Num")
-        .then_some((name_idx, target))
+    let method = match code.constants.get(name_idx as usize).map(|v| v.view()) {
+        Some(ValueView::Str(s)) if &**s == "Num" => NumMethod::Num,
+        Some(ValueView::Str(s)) if &**s == "sqrt" => NumMethod::Sqrt,
+        _ => return None,
+    };
+    Some((name_idx, target, method))
+}
+
+/// The largest constant exponent `**` takes in a kernel: the method
+/// kernel's bound (`vm_method_kernel`'s `MAX_INT_POW`).
+pub(super) const MAX_INT_POW: i64 = 30;
+
+/// The exponent of the `Pow` at `code.ops[ip]` when its right operand is the
+/// `LoadConst` of an `Int` in `0..=MAX_INT_POW` right before it.
+// Cost: O(1).
+pub(super) fn pow_const_exponent(code: &CompiledCode, ip: usize) -> Option<u32> {
+    let OpCode::LoadConst(c) = code.ops.get(ip.checked_sub(1)?)? else {
+        return None;
+    };
+    match code.constants.get(*c as usize)?.view() {
+        ValueView::Int(k) if (0..=MAX_INT_POW).contains(&k) => Some(k as u32),
+        _ => None,
+    }
 }
 
 /// The slots a region reads or writes that it does not declare and that are
@@ -379,6 +424,7 @@ pub(super) fn carried_slots(
                 | OpCode::Add
                 | OpCode::Sub
                 | OpCode::Mul
+                | OpCode::Pow
                 | OpCode::NativeIntArithmetic {
                     op: crate::opcode::CompoundBaseOp::Add
                         | crate::opcode::CompoundBaseOp::Sub
