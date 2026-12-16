@@ -8,6 +8,7 @@
 //! All three exceed or approach the 500-line limit individually but are not
 //! decomposable at a function boundary without semantic change.
 
+use crate::ast::regex_lit::RegexLit;
 use crate::ast::{Expr, SubstThunk};
 use crate::parser::expr::{
     expression, expression_no_word_logical, is_angle_subscript_key_char,
@@ -20,7 +21,6 @@ use crate::parser::parse_result::{PError, PResult, parse_char, parse_tag, take_w
 use crate::regex_tree::RegexTree;
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
-use crate::value::Value;
 
 use super::adverbs::{
     MatchAdverbs, adverbs_need_value, apply_inline_match_adverbs, build_regex_with_adverbs,
@@ -64,7 +64,7 @@ fn parse_stub_message(r: &str) -> PResult<'_, Vec<Expr>> {
 /// `origin` is the regex's text in the unit being parsed; `source` is that
 /// text, possibly behind a prefix of inline adverbs (`:i `). Knowing where it
 /// starts lets the code blocks' statements be numbered for `use trace`.
-fn static_regex_expr(value: Value, source: &str, origin: &str, declaration: bool) -> Expr {
+fn static_regex_expr(value: RegexLit, source: &str, origin: &str, declaration: bool) -> Expr {
     let unit_base = source
         .ends_with(origin)
         .then(|| crate::parser::primary::fragment_attempts::unit_offset(origin))
@@ -72,10 +72,10 @@ fn static_regex_expr(value: Value, source: &str, origin: &str, declaration: bool
         .and_then(|offset| offset.checked_sub(source.len() - origin.len()));
     match RegexTree::parse_static_at(source, declaration, unit_base) {
         Some(tree) => Expr::RegexLiteral {
-            value: value.with_regex_source_tree(tree.clone()),
+            value: value.with_source_tree(tree.clone()),
             tree,
         },
-        None => Expr::Literal(crate::ast::Literal::from(value)),
+        None => Expr::Literal(crate::ast::Literal::regex_lit(value)),
     }
 }
 
@@ -294,7 +294,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                 return Ok((
                     rest,
                     Expr::RegexLiteral {
-                        value: value.with_regex_source_tree(tree.clone()),
+                        value: value.with_source_tree(tree.clone()),
                         tree,
                     },
                 ));
@@ -303,7 +303,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                 let pattern = apply_inline_match_adverbs(pattern.to_string(), &adverbs);
                 return Ok((
                     rest,
-                    Expr::Literal(crate::ast::Literal::from(build_regex_with_adverbs(
+                    Expr::Literal(crate::ast::Literal::regex_lit(build_regex_with_adverbs(
                         pattern, &adverbs,
                     ))),
                 ));
@@ -924,7 +924,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                     let regex_val = if adverbs_need_value(&adverbs) {
                         build_regex_with_adverbs(pattern, &adverbs)
                     } else {
-                        Value::regex(pattern)
+                        RegexLit::plain(pattern)
                     };
                     if let Some(tree_adverbs) = rakuast_regex_adverbs(&adverbs, true)
                         && let Some(mut tree) =
@@ -932,7 +932,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                     {
                         tree.match_immediately = true;
                         tree.adverbs = tree_adverbs;
-                        let regex_val = regex_val.with_regex_source_tree(tree.clone());
+                        let regex_val = regex_val.with_source_tree(tree.clone());
                         if let Some(dynamic) = dynamic_match_expr(&regex_val, &mut adverbs) {
                             return Ok((rest, dynamic));
                         }
@@ -975,7 +975,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
         match scan_to_delim(r, '/', '/', false) {
             Some((pattern, rest)) if !pattern.is_empty() => {
                 validate_regex_pattern_or_perror(pattern)?;
-                let value = Value::regex(pattern.to_string());
+                let value = RegexLit::plain(pattern.to_string());
                 return Ok((rest, static_regex_expr(value, pattern, pattern, false)));
             }
             // `regex_lit` is only reached in *term* position, where a leading

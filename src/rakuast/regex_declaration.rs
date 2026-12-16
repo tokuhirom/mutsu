@@ -98,12 +98,15 @@ pub(super) fn is_source_field(field: &RakuAstField) -> bool {
 
 /// Retain only reflection provenance; never parse or execute it again.
 // Cost: O(f + s), f = field count, s = source length.
-pub(super) fn restore_source(node: &RakuAstNode, value: Value) -> Result<Value, RuntimeError> {
+pub(super) fn restore_source(
+    node: &RakuAstNode,
+    value: crate::ast::regex_lit::RegexLit,
+) -> Result<crate::ast::regex_lit::RegexLit, RuntimeError> {
     if !node.fields.iter().any(is_source_field) {
         return Ok(value);
     }
     let source = super::lower::leaf_str(node, SOURCE)?;
-    Ok(value.with_regex_declared_source(&source))
+    Ok(value.with_declared_source(&source))
 }
 
 /// The `scope` a `token`/`regex`/`rule` declaration was written with: `my`,

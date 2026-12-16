@@ -250,7 +250,10 @@ impl Compiler {
             Expr::Literal(v) | Expr::LiteralSrc(v, _) => {
                 const_scalar(&(v.to_value())).then(|| v.to_value().clone())
             }
-            Expr::RegexLiteral { value, .. } => const_scalar(value).then(|| value.clone()),
+            Expr::RegexLiteral { value, .. } => {
+                let value = value.to_value();
+                const_scalar(&value).then_some(value)
+            }
             Expr::Grouped(inner) => self.const_operand_mode(inner, begin_time),
             Expr::Unary { op, expr, .. } => self.fold_unary_mode(op, expr, begin_time),
             Expr::Binary {

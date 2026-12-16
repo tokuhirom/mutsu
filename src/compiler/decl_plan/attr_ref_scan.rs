@@ -106,10 +106,13 @@ mod tests {
             name: crate::symbol::Symbol::intern(name),
             value,
         };
-        assert!(!may_read_attributes(&term("Nil", crate::value::Value::NIL)));
+        assert!(!may_read_attributes(&term(
+            "Nil",
+            crate::ast::Literal::from(crate::value::Value::NIL)
+        )));
         assert!(!may_read_attributes(&term(
             "False",
-            crate::value::Value::FALSE
+            crate::ast::Literal::from(crate::value::Value::FALSE)
         )));
     }
 

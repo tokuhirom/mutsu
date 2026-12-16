@@ -646,6 +646,7 @@ mod host_value_ext;
 pub(crate) use host_value_ext::install_codec as install_host_value_codec;
 pub(crate) use host_value_ext::{install_host_factory, make_scalar_cell};
 mod literal_value;
+mod regex_lit_value;
 mod type_rename_display;
 pub(crate) use error_typed::is_nominal_type_object_of;
 pub(crate) mod exception_message;

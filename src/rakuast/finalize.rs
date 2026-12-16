@@ -527,7 +527,15 @@ impl VisitMut for Finalize<'_> {
         // finalized, so the value carries the finalized tree.
         match expr {
             Expr::Literal(value) => {
-                if let Some(tree) = value.to_value().regex_source_tree()
+                if let Some(lit) = value.as_regex()
+                    && let Some(tree) = lit.source_tree()
+                    && carried::has_code(tree)
+                {
+                    let mut tree = tree.clone();
+                    crate::ast_visit::walk_regex_tree_mut(self, &mut tree);
+                    *value = crate::ast::Literal::regex_lit(lit.with_source_tree(tree));
+                } else if value.host().is_some()
+                    && let Some(tree) = value.to_value().regex_source_tree()
                     && carried::has_code(tree)
                 {
                     let mut tree = tree.clone();
@@ -540,18 +548,18 @@ impl VisitMut for Finalize<'_> {
                 if carried::has_code(tree) =>
             {
                 crate::ast_visit::walk_regex_tree_mut(self, tree);
-                *value = value.with_regex_source_tree(tree.clone());
+                *value = value.with_source_tree(tree.clone());
                 return;
             }
             // `m:p($pos)/.../`: the regex lives only in the value; its adverb expressions
             // are reached by the walk below.
             Expr::MatchRegexDynamicAdverbs { value, .. } => {
-                if let Some(tree) = value.regex_source_tree()
+                if let Some(tree) = value.source_tree()
                     && carried::has_code(tree)
                 {
                     let mut tree = tree.clone();
                     crate::ast_visit::walk_regex_tree_mut(self, &mut tree);
-                    *value = value.with_regex_source_tree(tree);
+                    *value = value.with_source_tree(tree);
                 }
             }
             _ => {}

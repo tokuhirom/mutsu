@@ -1,9 +1,9 @@
 use super::*;
 
+use crate::ast::regex_lit::RegexLit;
 use crate::ast::routine_trait::{self, ParentKind, RoutineTrait};
 use crate::ast::{Expr, Stmt};
 use crate::symbol::Symbol;
-use crate::value::Value;
 
 use crate::parser::helpers::{ws, ws1};
 use crate::parser::parse_result::{PError, PResult, opt_char, parse_char};
@@ -141,13 +141,13 @@ pub(crate) fn token_decl(input: &str) -> PResult<'_, Stmt> {
         "{kind_word} {}",
         &name_start[..name_start.len() - rest.len()]
     );
-    let regex_value = Value::regex(pattern);
+    let regex_value = RegexLit::plain(pattern);
     let regex_value = match &source_regex {
-        Some(tree) => regex_value.with_regex_source_tree(tree.clone()),
+        Some(tree) => regex_value.with_source_tree(tree.clone()),
         None => regex_value,
     }
-    .with_regex_declared_source(&declared_source);
-    let body = vec![Stmt::Expr(Expr::Literal(crate::ast::Literal::from(
+    .with_declared_source(&declared_source);
+    let body = vec![Stmt::Expr(Expr::Literal(crate::ast::Literal::regex_lit(
         regex_value,
     )))];
 
