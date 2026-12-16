@@ -1,7 +1,6 @@
 use super::super::parse_result::{PError, PResult, parse_char, parse_tag};
 
 use crate::ast::Expr;
-use crate::value::Value;
 
 mod literal_value;
 pub(crate) use literal_value::{decimal_literal_value, numeric_literal_value};
@@ -332,11 +331,7 @@ pub(crate) fn wrap_divergent_literal(expr: Expr, source: &str) -> Expr {
                 .chars()
                 .any(|c| c == '(' || c == ')' || c.is_whitespace());
         if is_clean_token && trimmed != v.to_string_value() {
-            let value = v.clone();
-            return Expr::LiteralSrc(
-                crate::ast::Literal::from(value.into_value()),
-                trimmed.into(),
-            );
+            return Expr::LiteralSrc(v.clone(), trimmed.into());
         }
     }
     expr

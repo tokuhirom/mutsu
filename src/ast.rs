@@ -3985,6 +3985,7 @@ pub(crate) mod compile_error;
 pub(crate) mod compile_error_typed;
 pub(crate) mod host_slot;
 pub(crate) mod host_value;
+pub(crate) mod lit_view;
 pub(crate) mod literal;
 pub(crate) mod origin_hash;
 pub mod parse_failure;

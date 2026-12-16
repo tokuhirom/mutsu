@@ -606,7 +606,7 @@ fn parse_single_call_arg_mode(input: &str, listop: bool) -> PResult<'_, CallArg>
                     let words = split_angle_words(content);
                     // Quote-words always yield the ALLOMORPH for a
                     // number-shaped word (`<90>` is an `IntStr`, `<.5>` a
-                    // `RatStr`) — see `parser::angle_word_value`. This
+                    // `RatStr`) — see `parser::angle_word_literal`. This
                     // statement-call argument parser used to mint a bare
                     // `Str` instead, so `f :abs-tol<90>` on a listop-style
                     // call to a routine the compiler cannot see statically

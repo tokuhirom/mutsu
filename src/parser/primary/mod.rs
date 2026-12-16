@@ -32,7 +32,6 @@ use rustc_hash::FxHashMap as HashMap;
 use std::cell::RefCell;
 
 use crate::ast::Expr;
-use crate::value::Value;
 
 thread_local! {
     static PRIMARY_MEMO_TLS: RefCell<HashMap<MemoKey, MemoEntry<Expr>>> = RefCell::new(HashMap::default());
@@ -545,12 +544,9 @@ pub(crate) fn consumed_len(text: &str, rest: &str) -> usize {
     }
 }
 
-pub(crate) fn angle_word_value(word: &str) -> Value {
-    container::angle_word_value(word)
-}
-
 pub(crate) use container::{
-    angle_word_is_numeric_literal, angle_words_expr, item_statements_expr, item_statements_parts,
+    angle_word_is_numeric_literal, angle_word_literal, angle_words_expr, item_statements_expr,
+    item_statements_parts,
 };
 pub(crate) use string::{
     QuoteWordsPart, normalized_quote, quotewords_spelled_parts, word_quote_items,

@@ -8,7 +8,7 @@ use crate::parser::primary::quote_adverbs::QuoteFlags;
 use crate::parser::primary::string::parse_quotewords_quoted_atom;
 use crate::symbol::Symbol;
 
-use super::allomorph::{angle_word_is_numeric_literal, angle_word_value, strip_allomorph};
+use super::allomorph::{angle_word_is_numeric_literal, angle_word_literal};
 
 /// Parse a < > quote-word list.
 pub(crate) fn angle_list(input: &str) -> PResult<'_, Expr> {
@@ -149,11 +149,11 @@ pub(crate) fn angle_words_expr(content: &str) -> Expr {
         // literal — padding whitespace disqualifies it. So build the allomorph
         // first and unwrap it only for a genuine literal term, which is what
         // makes `<42/10>` a Rat but `< 42/10 >` a RatStr.
-        let mut value = angle_word_value(words[0]);
+        let mut literal = angle_word_literal(words[0]);
         if angle_word_is_numeric_literal(content) {
-            value = strip_allomorph(value);
+            literal = literal.without_allomorph();
         }
-        Expr::Literal(crate::ast::Literal::from(value))
+        Expr::Literal(literal)
     } else {
         // Multi-element lists are always plain quote-words, so every
         // number-shaped word stays allomorphic.
