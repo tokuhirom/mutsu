@@ -191,7 +191,7 @@ would also more than cover the ~2.7M gap to #12026's 20.6M target.
 
 ## Amendment 2026-12-17: imports inside a module load, `sub`s in a class body, and `is native`
 
-- **Status**: Proposed (2026-12-17)
+- **Status**: Accepted (2026-12-17, by tokuhirom, as proposed)
 - **Carrier issue**: [#18012](https://github.com/tokuhirom/mutsu/issues/18012) (ADR-18012 S2b).
 - **Changes**: §2.2 (which declarations defer) and §2.4 (which imports record a pending alias).
   §2.1, §2.3, the kill switch and the debug assertions stay as they are.
