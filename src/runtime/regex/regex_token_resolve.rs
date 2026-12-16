@@ -563,7 +563,7 @@ impl Interpreter {
                     && positional
                         .iter()
                         .zip(arg_values)
-                        .all(|(pd, arg)| pd.literal_value.as_ref() == Some(arg))
+                        .all(|(pd, arg)| pd.literal_value.as_ref().is_some_and(|lit| arg == lit))
             })
             .cloned()
             .collect();
@@ -578,7 +578,7 @@ impl Interpreter {
                         .filter(|pd| !pd.named)
                         .zip(arg_values)
                         .all(|(pd, arg)| {
-                            pd.literal_value.is_none() || pd.literal_value.as_ref() == Some(arg)
+                            pd.literal_value.as_ref().is_none_or(|lit| arg == lit)
                         })
                 })
                 .collect()

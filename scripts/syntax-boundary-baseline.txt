@@ -5,12 +5,11 @@
 # Re-cut with
 #   scripts/check-layer-deps.py --update
 
-src/ast.rs                                       7
+src/ast.rs                                       6
 src/ast/anon_state.rs                            2
 src/ast/fingerprint_tests.rs                     1
 src/ast/parsed.rs                                2
 src/ast/signature_bind.rs                        3
-src/ast_visit/mod.rs                             1
 src/builtin_enum_consts.rs                       1
 src/lvalue_call.rs                               1
 src/native_types.rs                             18
@@ -29,10 +28,7 @@ src/parser/stmt/simple/slang_hooks.rs            1
 src/parser/stmt/simple/slang_lang.rs             1
 src/parser/stmt/simple/slang_wrapper_block.rs    1
 src/parser/stmt/slang_statement_offer.rs         1
-src/parser/stmt/sub.rs                           1
-src/parser/stmt/sub/param_validate.rs            4
-src/parser/stmt/sub_param/helpers.rs             1
-src/parser/stmt/sub_param/param_inner.rs         1
+src/parser/stmt/sub/param_validate.rs            1
 src/parser/stmt/tests_2.rs                       1
 src/parser/type_qualify.rs                       1
 src/rakuast/action_events.rs                     1

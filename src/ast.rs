@@ -314,7 +314,7 @@ pub(crate) struct ParamDef {
     /// definedness from [`ParamDef::type_constraint`] (`Any:D`, #19020).
     #[serde(default)]
     pub(crate) type_capture_smiley: Option<char>,
-    pub(crate) literal_value: Option<Value>,
+    pub(crate) literal_value: Option<Literal>,
     pub(crate) sub_signature: Option<Vec<ParamDef>>,
     pub(crate) where_constraint: Option<Box<Expr>>,
     pub(crate) traits: Vec<String>,
@@ -509,7 +509,7 @@ impl ParamDef {
     /// (a role parameter whose bare type names a constant, `role R[Foo]`):
     /// it executes under the literal placeholder and has no type of its own.
     // Cost: O(1).
-    pub(crate) fn make_literal(&mut self, value: crate::value::Value) {
+    pub(crate) fn make_literal(&mut self, value: Literal) {
         self.target = ParamTarget::Literal;
         self.name = LITERAL_PARAM.to_string();
         self.type_constraint = None;

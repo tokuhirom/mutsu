@@ -159,7 +159,7 @@ impl Interpreter {
                 def.param_defs
                     .iter()
                     .filter(|pd| !(pd.named || (pd.slurpy && pd.name.starts_with('%'))))
-                    .map(|pd| pd.literal_value.clone())
+                    .map(|pd| pd.literal_value.as_ref().map(|lit| lit.to_value()))
                     .collect()
             };
             if positionals(required) != positionals(candidate) {

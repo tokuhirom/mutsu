@@ -205,7 +205,12 @@ impl Interpreter {
             def.param_defs
                 .iter()
                 .filter(|pd| !(pd.named || (pd.slurpy && pd.name.starts_with('%'))))
-                .map(|pd| (pd.literal_value.clone(), pd.where_constraint.is_some()))
+                .map(|pd| {
+                    (
+                        pd.literal_value.as_ref().map(|lit| lit.to_value()),
+                        pd.where_constraint.is_some(),
+                    )
+                })
                 .collect()
         };
         let pa = positionals(a);

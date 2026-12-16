@@ -1,5 +1,4 @@
 use super::*;
-use crate::value::ValueView;
 
 /// Known valid parameter traits for `is <trait>` in signatures.
 /// `encoded` is a NativeCall string-marshalling trait (`Str $s is encoded('utf8')`)
@@ -227,27 +226,14 @@ pub(crate) fn static_default_type(expr: &Expr) -> Option<String> {
     }
 }
 
-pub(crate) fn negate_literal_value(value: &Value) -> Option<Value> {
-    match value.view() {
-        ValueView::Int(n) => Some(Value::int(-n)),
-        ValueView::BigInt(n) => Some(Value::bigint(-n.as_ref())),
-        ValueView::Num(n) => Some(Value::num(-n)),
-        ValueView::Rat(n, d) => Some(crate::value::make_rat(-n, d)),
-        ValueView::FatRat(n, d) => Some(Value::fat_rat_raw(-n, d)),
-        ValueView::BigRat(n, d) => Some(crate::value::make_big_rat(-(n.clone()), d.clone())),
-        ValueView::Complex(re, im) => Some(Value::complex(-re, -im)),
-        _ => None,
-    }
-}
-
-pub(crate) fn literal_value_from_expr(expr: &Expr) -> Option<Value> {
+pub(crate) fn literal_value_from_expr(expr: &Expr) -> Option<crate::ast::Literal> {
     match expr {
-        Expr::Literal(v) => Some(v.clone().into_value()),
+        Expr::Literal(v) => Some(v.clone()),
         Expr::Unary { op, expr, .. } => {
             let inner = literal_value_from_expr(expr)?;
             match op {
                 TokenKind::Plus => Some(inner),
-                TokenKind::Minus => negate_literal_value(&inner),
+                TokenKind::Minus => inner.negated(),
                 _ => None,
             }
         }
@@ -281,7 +267,7 @@ pub(crate) fn constraint_base_type(constraint: &str) -> &str {
 pub(crate) fn default_type_matches_constraint(
     constraint: &str,
     default_type: &str,
-    default_value: Option<&Value>,
+    default_value: Option<&crate::ast::Literal>,
 ) -> Option<bool> {
     let base = constraint_base_type(constraint);
     // Coercion type `Target(From)`: raku performs no compile-time default check
@@ -299,8 +285,8 @@ pub(crate) fn default_type_matches_constraint(
     if base == "UInt" {
         if let Some(value) = default_value {
             return Some(match value.view() {
-                ValueView::Int(n) => n >= 0,
-                ValueView::BigInt(n) => n.sign() != num_bigint::Sign::Minus,
+                crate::ast::LitView::Int(n) => n >= 0,
+                crate::ast::LitView::BigInt(n) => n.sign() != num_bigint::Sign::Minus,
                 _ => false,
             });
         }

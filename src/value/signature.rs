@@ -813,11 +813,11 @@ pub(crate) fn param_def_to_sig_param(p: &ParamDef) -> SigParam {
     // Infer type from literal value if no explicit type constraint
     let type_constraint = p.type_constraint.clone().or_else(|| {
         p.literal_value.as_ref().map(|lit| match lit.view() {
-            ValueView::Int(_) | ValueView::BigInt(_) => "Int".to_string(),
-            ValueView::Num(_) => "Num".to_string(),
-            ValueView::Str(_) => "Str".to_string(),
-            ValueView::Rat(_, _) => "Rat".to_string(),
-            ValueView::Bool(_) => "Bool".to_string(),
+            crate::ast::LitView::Int(_) | crate::ast::LitView::BigInt(_) => "Int".to_string(),
+            crate::ast::LitView::Num(_) => "Num".to_string(),
+            crate::ast::LitView::Str(_) => "Str".to_string(),
+            crate::ast::LitView::Rat(_, _) => "Rat".to_string(),
+            crate::ast::LitView::Bool(_) => "Bool".to_string(),
             _ => "Any".to_string(),
         })
     });
@@ -866,7 +866,7 @@ pub(crate) fn param_def_to_sig_param(p: &ParamDef) -> SigParam {
             .map(|(params, ret)| Box::new(param_defs_to_sig_info(params, ret.clone()))),
         where_constraint: p.where_constraint.clone(),
         default_expr: p.default.as_ref().map(|e| Box::new(e.clone())),
-        literal_value: p.literal_value.clone(),
+        literal_value: p.literal_value.as_ref().map(crate::ast::Literal::to_value),
         resolved_value_constraint: None,
         named_names,
     }
@@ -1880,7 +1880,7 @@ mod literal_target_tests {
     #[test]
     fn a_literal_parameter_is_marked_by_its_target_not_its_name() {
         let mut literal = ParamDef::blank("x".to_string());
-        literal.make_literal(Value::int(1));
+        literal.make_literal(crate::ast::Literal::from(Value::int(1)));
         let sp = param_def_to_sig_param(&literal);
         assert_eq!(sp.target, crate::ast::ParamTarget::Literal);
         // A variable that happens to execute under the placeholder name is
