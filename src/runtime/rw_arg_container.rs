@@ -17,6 +17,7 @@
 //! to decide whether to install the shared cell, so the gate and the consumer
 //! cannot disagree about what "binds a container" means.
 
+use crate::compiled_lazy::RoutineBodySlot;
 use super::*;
 
 impl Interpreter {
@@ -127,8 +128,7 @@ impl Interpreter {
                 // A body that reads its call capture sees every argument's
                 // container (`runtime::call_capture`, #12839).
                 || def
-                    .compiled
-                    .as_ref()
+                    .routine_body()
                     .is_some_and(|body| body.get().code.uses_capture)
             })
         })

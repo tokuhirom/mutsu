@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::ast::FunctionDef;
+use crate::compiled_lazy::RoutineBodySlot;
 
 impl Interpreter {
     /// Call `def`, bound to the `CallOnCodeVar` site's name `name_idx`, with

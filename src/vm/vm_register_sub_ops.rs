@@ -1,5 +1,6 @@
 //! Lambda/block-closure creation and sub/proto/token registration ops.
 use super::*;
+use crate::compiled_lazy::RoutineBodySlot;
 use crate::meta_ns::MetaNs;
 use crate::symbol::Symbol;
 

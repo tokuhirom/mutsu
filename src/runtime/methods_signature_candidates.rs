@@ -1,5 +1,6 @@
 //! Signature/candidate introspection: named-param keys, call-arg matching,
 //! candidate routine lookup, and arity/count Value builders.
+use crate::compiled_lazy::RoutineBodySlot;
 use super::*;
 use crate::symbol::Symbol;
 use crate::value::signature::{

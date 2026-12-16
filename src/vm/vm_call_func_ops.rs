@@ -1,5 +1,6 @@
 use super::vm_call_helpers::CallArgKinds;
 use super::*;
+use crate::compiled_lazy::RoutineBodySlot;
 use crate::opcode::StaticArgTypes;
 use crate::runtime::StaticCallSite;
 use crate::runtime::call_site::CallSite;

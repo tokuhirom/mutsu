@@ -39,6 +39,7 @@ use super::frame_lexical_routines::{closure_pool_slots, scan_chunk, scan_ops, vi
 use super::*;
 use crate::ast_visit::Visit;
 use crate::opcode::{CompiledCode, FrameLexicalRef};
+use crate::param_code::ParamCode;
 use std::collections::{HashMap, HashSet};
 
 /// The symbol of the string constant at `idx`, `None` for any other
@@ -312,7 +313,7 @@ impl Compiler {
                 // A parameter's default, `where` or shape chunk runs from the
                 // binder, which no lexical routine table equips.
                 for pd in cf.param_defs.iter() {
-                    if let Some(chunks) = pd.code.get() {
+                    if let Some(chunks) = pd.code.chunks() {
                         for chunk in chunks
                             .where_chunk
                             .iter()

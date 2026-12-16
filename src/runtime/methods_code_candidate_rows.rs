@@ -2,6 +2,7 @@
 //! `dispatchees` and `cando` (ADR-11276 §9.166): one per code-object kind, a
 //! `&name` handle and a `Sub`.
 
+use crate::compiled_lazy::RoutineBodySlot;
 use super::*;
 use super::CodeOp;
 

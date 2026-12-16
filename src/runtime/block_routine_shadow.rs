@@ -26,6 +26,7 @@
 //! routine, so a call pays one emptiness test.
 
 use super::*;
+use crate::compiled_lazy::RoutineBodySlot;
 use std::sync::Arc;
 
 /// One mainline block registration over a unit-level routine's key.

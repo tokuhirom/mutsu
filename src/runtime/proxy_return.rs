@@ -1,5 +1,6 @@
 //! Whether a routine's caller FETCHes a `Proxy` the routine returns.
 
+use crate::compiled_lazy::RoutineBodySlot;
 use super::Interpreter;
 
 impl Interpreter {
@@ -10,6 +11,6 @@ impl Interpreter {
     // Cost: O(1) once the body is compiled; the first call compiles it.
     pub(crate) fn def_fetches_returned_proxy(def: &crate::ast::FunctionDef) -> bool {
         !Self::routine_is_rw_capable(def)
-            && !def.compiled.as_ref().is_some_and(|body| body.get().keeps_returned_proxy)
+            && !def.routine_body().is_some_and(|body| body.get().keeps_returned_proxy)
     }
 }

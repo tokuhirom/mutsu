@@ -11,6 +11,7 @@
 //!   handlers hand it here before any name-keyed resolution runs.
 
 use super::*;
+use crate::compiled_lazy::RoutineBodySlot;
 use crate::opcode::FrameLexicalRef;
 
 /// What a frame-lexical call dispatches to: the routine's compiled body as

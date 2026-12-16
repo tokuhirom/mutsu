@@ -7,6 +7,7 @@
 //! when it compiled the owning routine, so answering runs that chunk. Only a
 //! `ParamDef` synthesized at runtime (introspection, `.assuming`) arrives
 //! without one and still evaluates its AST.
+use crate::param_code::ParamCode;
 use super::*;
 
 impl Interpreter {
@@ -28,7 +29,7 @@ impl Interpreter {
         pd: &ParamDef,
         record_free_var_writes: bool,
     ) -> Result<Value, RuntimeError> {
-        if let Some(chunks) = pd.code.get()
+        if let Some(chunks) = pd.code.chunks()
             && let Some(chunk) = chunks.where_chunk.as_ref()
         {
             if !chunks.where_inline_predicate {
@@ -78,7 +79,7 @@ impl Interpreter {
         pd: &ParamDef,
         default_expr: &Expr,
     ) -> Result<Value, RuntimeError> {
-        if let Some(chunk) = pd.code.get().and_then(|c| c.default_chunk.as_ref()) {
+        if let Some(chunk) = pd.code.chunks().and_then(|c| c.default_chunk.as_ref()) {
             return self.eval_precompiled_block_value(chunk, false);
         }
         // TODO: compile to bytecode — see `eval_param_where_value`.
@@ -95,8 +96,7 @@ impl Interpreter {
         dim_expr: &Expr,
     ) -> Result<Value, RuntimeError> {
         if let Some(chunk) = pd
-            .code
-            .get()
+            .code.chunks()
             .and_then(|c| c.shape_chunks.get(index))
             .and_then(Option::as_ref)
         {

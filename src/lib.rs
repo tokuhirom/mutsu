@@ -64,6 +64,7 @@ pub(crate) mod opcode_sites;
 mod outer_frame_vars;
 pub(crate) mod packed_strs;
 pub(crate) mod param_bind_shape;
+pub(crate) mod param_code;
 mod param_destructure;
 mod parse_dispatch;
 mod parser;

@@ -5,7 +5,7 @@
 # Re-cut with
 #   scripts/check-layer-deps.py --update
 
-src/ast.rs                                           23
+src/ast.rs                                           14
 src/ast/anon_state.rs                                 2
 src/ast/fingerprint_tests.rs                          1
 src/ast/host_value.rs                                 1
