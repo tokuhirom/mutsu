@@ -174,35 +174,38 @@ pub(in crate::parser) fn reject_mop_macro_misuse<'a>(
     }
     if let Some(m @ ('?' | '+' | '*')) = modifier {
         let message = format!("Cannot use .{m} on a non-identifier method call");
-        let exception = crate::value::Value::make_exception(
+        return Err(fatal_exception(
             "X::Comp::AdHoc",
-            &[
-                ("message", crate::value::Value::str(message.clone())),
-                ("payload", crate::value::Value::str(message.clone())),
-            ],
-        );
-        return Err(PError::fatal_with_exception_at(
+            ("payload", message.clone()),
             message,
-            Box::new(exception),
             at,
         ));
     }
     if has_args && modifier.is_none() {
         let message = format!("Cannot give arguments to {name}");
-        let exception = crate::value::Value::make_exception(
+        return Err(fatal_exception(
             "X::Syntax::Argument::MOPMacro",
-            &[
-                ("message", crate::value::Value::str(message.clone())),
-                ("macro", crate::value::Value::str(name.to_string())),
-            ],
-        );
-        return Err(PError::fatal_with_exception_at(
+            ("macro", name.to_string()),
             message,
-            Box::new(exception),
             at,
         ));
     }
     Ok(())
+}
+
+/// A fatal parse error carrying an exception of `class` with `message` and
+/// one more attribute, `extra`, reported at `at`.
+// Cost: O(1).
+fn fatal_exception(class: &str, extra: (&str, String), message: String, at: &str) -> PError {
+    let str_value = crate::value::Value::str;
+    let exception = crate::value::Value::make_exception(
+        class,
+        &[
+            ("message", str_value(message.clone())),
+            (extra.0, str_value(extra.1)),
+        ],
+    );
+    PError::fatal_with_exception_at(message, Box::new(exception), at)
 }
 
 /// Reject what follows a method-call modifier (`.+`, `.*`, `.?`, `.^`) when it
@@ -230,16 +233,10 @@ pub(in crate::parser) fn reject_modified_non_identifier(
         return Ok(());
     }
     let message = format!("Cannot use .{modifier} on a non-identifier method call");
-    let exception = crate::value::Value::make_exception(
+    Err(fatal_exception(
         "X::Comp::AdHoc",
-        &[
-            ("message", crate::value::Value::str(message.clone())),
-            ("payload", crate::value::Value::str(message.clone())),
-        ],
-    );
-    Err(PError::fatal_with_exception_at(
+        ("payload", message.clone()),
         message,
-        Box::new(exception),
         rest,
     ))
 }
