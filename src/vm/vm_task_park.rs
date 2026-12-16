@@ -112,7 +112,7 @@ impl Interpreter {
     /// frame: arm the `await` builtin when the op is an `await` call the frame
     /// can park at; else arm the call, so the compiled routine it enters may
     /// join the chain (ADR-19820 §5). A name the builtin table knows is not
-    /// armed. Disarmed by [`Self::disarm_task_root_call`] once the op is done.
+    /// armed. Disarmed by [`crate::runtime::async_state::AsyncState::disarm_task_root_call`] once the op is done.
     // Cost: O(1) when no task root is active; else O(s) at an armed op, s =
     // the frame's operand stack.
     #[inline]
@@ -150,7 +150,7 @@ impl Interpreter {
 
     /// At a closure call op (`CallOnValue` / `CallOnCodeVar`) of `code`: arm
     /// it, so the closure it enters may join the chain (ADR-19820 §5).
-    /// Disarmed again by [`Self::disarm_task_root_call`] once the op is done.
+    /// Disarmed again by [`crate::runtime::async_state::AsyncState::disarm_task_root_call`] once the op is done.
     // Cost: O(1) when no task root is active; else O(s), s = the frame's
     // operand stack.
     #[inline]
@@ -163,7 +163,7 @@ impl Interpreter {
 
     /// At a static-name method call op (`CallMethod` / `CallMethodMut`) of
     /// `code`: arm it, so the compiled method it enters may join the chain
-    /// (ADR-19820 §5). Disarmed by [`Self::disarm_task_root_call`].
+    /// (ADR-19820 §5). Disarmed by [`crate::runtime::async_state::AsyncState::disarm_task_root_call`].
     // Cost: O(1) when no task root is active; else O(s), s = the frame's
     // operand stack.
     #[inline]
