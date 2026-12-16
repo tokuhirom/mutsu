@@ -33,6 +33,16 @@
 //! answered from the frame record first, are never file-scope lexicals). A
 //! debug build checks each fill against the by-name read.
 //!
+//! A class-body `my` static read from a method (`class C { my $base;
+//! method m { $base } }`) takes the same chain, past every module store, to
+//! the method frame's env, where the call entry injected the class's statics.
+//! The memo records that the site answers from the env and reads the binding
+//! there directly, skipping the stores ahead of it (#18274). Which store
+//! answers depends on the site and the module stores, not on the
+//! activation, so such an entry serves every later call of the method; the
+//! frame-dependent probes (a nested sub's alias, an import, an `our`) are
+//! asked again on each read, and the binding itself is read live.
+//!
 //! The memo is a small direct-mapped table keyed by (invocation id, code
 //! address, name constant). An invocation id is unique among live frames,
 //! so a hit always belongs to the running activation; a stale entry of a
@@ -43,16 +53,35 @@ use super::*;
 /// Entries in the memo; a collision only costs the by-name read.
 const UNIT_READ_MEMO_SIZE: usize = 8;
 
-/// One memo entry. `inv == 0` is an empty entry.
+/// The owner of an entry that holds for every activation of its site.
+const SITE_WIDE: u64 = u64::MAX;
+
+/// One memo entry. `inv == 0` is an empty entry; `inv == SITE_WIDE` is an
+/// [`MemoSource::Env`] entry, which no activation owns.
 #[derive(Clone, Default)]
 pub(crate) struct UnitReadMemoEntry {
     inv: u64,
     code: usize,
     name_idx: u32,
     generation: u64,
-    /// The cell, or `None` when the read does not resolve to one this memo
-    /// may keep: every read of the activation then takes the chain.
-    cell: Option<Value>,
+    /// Where the read resolves; [`MemoSource::Chain`] when it does not
+    /// resolve to anything this memo may keep: every read of the activation
+    /// then takes the chain.
+    source: MemoSource,
+}
+
+/// What a memo entry serves a read from.
+#[derive(Clone, Default)]
+enum MemoSource {
+    /// Take the by-name chain.
+    #[default]
+    Chain,
+    /// A file-scope lexical's `unit_lexicals` cell.
+    Cell(Value),
+    /// The running frame's own env binding: a class-body `my` static the
+    /// method entry injected (`inject_class_body_statics_sym`). Read live, so
+    /// a rebinding of the name in this activation is seen.
+    Env,
 }
 
 /// The table, boxed so the state struct does not carry it inline.
@@ -93,18 +122,36 @@ impl Interpreter {
         let addr = std::ptr::from_ref(code) as usize;
         let i = Self::unit_read_memo_index(addr, name_idx);
         let e = &self.lexicals.unit_read_memo.0[i];
-        if e.inv != frame.invocation_id || e.code != addr || e.name_idx != name_idx {
-            return UnitReadProbe::Fill(i);
-        }
-        let Some(cell) = &e.cell else {
-            return UnitReadProbe::Chain;
-        };
-        if e.generation != self.trir_outer_cache_gen()
-            || !self.lexsub_free_cache_guards_hold(Self::const_str(code, name_idx))
+        if (e.inv != frame.invocation_id && e.inv != SITE_WIDE)
+            || e.code != addr
+            || e.name_idx != name_idx
         {
             return UnitReadProbe::Fill(i);
         }
-        let val = cell.deref_clone();
+        if matches!(e.source, MemoSource::Chain) {
+            return UnitReadProbe::Chain;
+        }
+        let name = Self::const_str(code, name_idx);
+        if e.generation != self.trir_outer_cache_gen() || !self.lexsub_free_cache_guards_hold(name)
+        {
+            return UnitReadProbe::Fill(i);
+        }
+        let val = match &e.source {
+            MemoSource::Cell(cell) => cell.deref_clone(),
+            MemoSource::Env => {
+                let sym = code.const_sym(name_idx);
+                if !self.class_static_frame_probes_miss(name, sym) {
+                    return UnitReadProbe::Fill(i);
+                }
+                let Some(v) = self.env().get_sym(sym) else {
+                    return UnitReadProbe::Fill(i);
+                };
+                #[cfg(debug_assertions)]
+                self.debug_check_env_answer(name, sym, v);
+                v.deref_clone()
+            }
+            MemoSource::Chain => return UnitReadProbe::Chain,
+        };
         if Self::lex_free_servable(&val, crate::opcode::LexFreeKind::Scalar) {
             UnitReadProbe::Hit(val)
         } else {
@@ -127,21 +174,34 @@ impl Interpreter {
         let inv = frame.invocation_id;
         let name = Self::const_str(code, name_idx);
         let sym = code.const_sym(name_idx);
-        let cell = self
-            .unit_read_cell(name, sym)
-            .filter(|_| self.lexsub_free_cache_guards_hold(name));
+        if !self.lexsub_free_cache_guards_hold(name) {
+            self.unit_read_memo_record(code, name_idx, i, inv, MemoSource::Chain);
+            return None;
+        }
+        if let Some(env_val) = self.class_static_env_read(name, sym) {
+            let val = env_val.deref_clone();
+            let servable = Self::lex_free_servable(&val, crate::opcode::LexFreeKind::Scalar);
+            let source = if servable {
+                MemoSource::Env
+            } else {
+                MemoSource::Chain
+            };
+            // The answer depends on the site, not the activation: keep it
+            // for every later call of the method.
+            let owner = if servable { SITE_WIDE } else { inv };
+            self.unit_read_memo_record(code, name_idx, i, owner, source);
+            return servable.then_some(val);
+        }
+        let cell = self.unit_read_cell(name, sym);
         let val = cell
             .as_ref()
             .map(Value::deref_clone)
             .filter(|v| Self::lex_free_servable(v, crate::opcode::LexFreeKind::Scalar));
-        let generation = self.trir_outer_cache_gen();
-        self.lexicals.unit_read_memo.0[i] = UnitReadMemoEntry {
-            inv,
-            code: std::ptr::from_ref(code) as usize,
-            name_idx,
-            generation,
-            cell: if val.is_some() { cell } else { None },
+        let source = match cell {
+            Some(cell) if val.is_some() => MemoSource::Cell(cell),
+            _ => MemoSource::Chain,
         };
+        self.unit_read_memo_record(code, name_idx, i, inv, source);
         #[cfg(debug_assertions)]
         if let Some(v) = &val
             && !self.is_thread_clone()
@@ -157,6 +217,87 @@ impl Interpreter {
             );
         }
         val
+    }
+
+    /// Store entry `i` for the read of `name_idx` at `code` in activation
+    /// `inv`, stamped with the current outer-store generation.
+    // Cost: O(1).
+    fn unit_read_memo_record(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        i: usize,
+        inv: u64,
+        source: MemoSource,
+    ) {
+        let generation = self.trir_outer_cache_gen();
+        self.lexicals.unit_read_memo.0[i] = UnitReadMemoEntry {
+            inv,
+            code: std::ptr::from_ref(code) as usize,
+            name_idx,
+            generation,
+            source,
+        };
+    }
+
+    /// The running frame's env binding of the plain scalar `name` when it is
+    /// a class-body `my` static the by-name chain provably answers from the
+    /// env: the name is a package-block lexical (`package_lexicals`), and no
+    /// store the chain asks ahead of the env knows it. Those stores are the
+    /// compunit's file-scope lexicals (generation-guarded), the running
+    /// package's `our` scalar, and a unit module's imported lexicals; the
+    /// latter two cannot gain the name while the method runs without a
+    /// redeclaration of the class's own `my`. A debug build checks the
+    /// answer against the chain.
+    // Cost: O(1) hash probes, plus the `our` probe of the running package.
+    fn class_static_env_read(&self, name: &str, sym: crate::symbol::Symbol) -> Option<Value> {
+        if name.is_empty()
+            || name.starts_with(['@', '%', '&', '*', '?', '!', '.', '^', '=', '~'])
+            || crate::qualified::is_qualified(sym)
+            || !self.lexicals.package_lexicals.read().contains_name(name)
+            || self.lexicals.unit_lexicals.read().contains_name(name)
+            || self.running_code_routine_scoped(name, Some(sym))
+            || !self.class_static_frame_probes_miss(name, sym)
+        {
+            return None;
+        }
+        let val = self.env().get_sym(sym)?.clone();
+        #[cfg(debug_assertions)]
+        self.debug_check_env_answer(name, sym, &val);
+        Some(val)
+    }
+
+    /// Debug builds: the env binding `val` is what the by-name chain answers
+    /// for `name`.
+    #[cfg(debug_assertions)]
+    fn debug_check_env_answer(&self, name: &str, sym: crate::symbol::Symbol, val: &Value) {
+        if self.is_thread_clone()
+            || crate::value::container_lock::multi_mutator_threads_live()
+            || self.threads.shared_vars_active
+        {
+            return;
+        }
+        let by_name = self
+            .get_env_with_main_alias_sym(name, sym)
+            .unwrap_or(Value::NIL);
+        debug_assert!(
+            by_name.same_binding(val),
+            "GetUpvalue memo: the env binding of `{name}` is not what the by-name read answers"
+        );
+    }
+
+    /// Whether the probes of the by-name chain that a site-wide
+    /// [`MemoSource::Env`] entry does not cover miss `name`: a routine-nested
+    /// sub's alias of the running frame, a unit module's imported lexical,
+    /// and the running package's `our` scalar. Asked on every hit, so an
+    /// import or an alias that appears later is seen; the stores the
+    /// generation covers (`unit_lexicals`, `package_lexicals`) and the
+    /// running code's own scoping are not asked again.
+    // Cost: three hash probes.
+    fn class_static_frame_probes_miss(&self, name: &str, sym: crate::symbol::Symbol) -> bool {
+        !self.module.module_imported_lexical_names.contains_name(name)
+            && self.lexsub_alias_slot_sym(name, Some(sym)).is_none()
+            && self.our_package_scalar_cell(name).is_none()
     }
 
     /// The `unit_lexicals` cell a by-name read of the plain scalar `name`
