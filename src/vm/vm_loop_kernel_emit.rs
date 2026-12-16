@@ -550,6 +550,8 @@ impl Em<'_, '_> {
                 OpCode::CheckReadOnly(_)
                 | OpCode::CheckReadOnlyModify(_)
                 | OpCode::MarkArrayShareSource(_)
+                | OpCode::MarkConstantContext
+                | OpCode::SetTermMark { .. }
                 | OpCode::SetVarDynamic { .. } => {}
                 OpCode::ConcatAssignLocal(s, _) => {
                     let (v, k) = stack.pop()?;

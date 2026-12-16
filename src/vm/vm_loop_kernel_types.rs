@@ -410,7 +410,12 @@ pub(super) fn carried_slots(
                 | OpCode::JumpIfTrue(_)
                 | OpCode::CheckReadOnly(_)
                 | OpCode::CheckReadOnlyModify(_)
-                | OpCode::MarkArrayShareSource(_) => {}
+                | OpCode::MarkArrayShareSource(_)
+                // A sigilless `my \y = EXPR` (ADR-17376): the constant mark
+                // only steers a container-ref store, never a machine word's,
+                // and a lean term's mark writes nothing.
+                | OpCode::MarkConstantContext => {}
+                OpCode::SetTermMark { slot, .. } if code.lean_readonly_term_slot(*slot as usize) => {}
                 OpCode::GetGlobal(n)
                     if is_topic(code, *n) && shape.loop_var() == Some(LoopVar::Topic) => {}
                 _ => return None,
