@@ -44,6 +44,49 @@ pub(crate) enum SlotKind {
     /// which a bail restores by truncating to it (ADR-19681). Never an
     /// element kind.
     StrLen,
+    /// A plain instance the region never writes, read only as the receiver
+    /// or argument of an inlined method call or accessor read (ADR-22416
+    /// D1, a *carried* object). The kernel holds no word for it: each read
+    /// of an attribute goes through a helper on the slot itself. Never an
+    /// element or declaration kind.
+    Obj,
+}
+
+/// One op of an inlined method call or accessor read (ADR-22416 D4), over
+/// a stack of machine `Int`s and `Num`s.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum InlineOp {
+    Int(i64),
+    Num(f64),
+    /// The layout slot `attr` of the carried object in local `slot`, whose
+    /// layout must be `layout`: a body's `$!x` read, or a generated
+    /// accessor's lane slot. `num` says it is a `Num` (else an `Int`). Any
+    /// other value bails.
+    Read {
+        slot: u32,
+        layout: u32,
+        attr: u32,
+        num: bool,
+    },
+    Add,
+    Sub,
+    Mul,
+    /// `** k` on an `Int`.
+    Pow(u32),
+    Sqrt,
+    Negate,
+}
+
+/// A method call or accessor read on carried objects that a loop kernel
+/// computes inline (ADR-22416 D4): the borrowed call shape starting at the
+/// receiver's `GetLocal` at `ip` and ending at the `CallMethodMut` at
+/// `call_ip`, answered by `ops`, whose result is `result`.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ObjInline {
+    pub(crate) ip: u32,
+    pub(crate) call_ip: u32,
+    pub(crate) ops: Box<[InlineOp]>,
+    pub(crate) result: SlotKind,
 }
 
 /// A compiled loop kernel (ADR-19288 D5), specialized to the kinds its carried
@@ -82,6 +125,10 @@ pub(crate) struct LoopKernelInfo {
     /// free-variable reads. The entry fills each one's slot as the op's
     /// first read of a call would (`vm_kernel_upvalue`).
     pub(crate) lex_free_sites: Box<[u32]>,
+    /// The inlined method calls and accessor reads on carried objects
+    /// (ADR-22416), as resolved when the kernel was compiled. The entry runs
+    /// the kernel only when resolving them again gives the same answers.
+    pub(crate) obj_inlines: Box<[ObjInline]>,
 }
 
 /// An array local a loop kernel's body reads (`@a[$i]`) or stores into
@@ -117,6 +164,9 @@ pub(crate) struct LoopSite {
     pub(crate) carried: Option<std::sync::Arc<[u32]>>,
     /// The array locals the region reads or stores elements of.
     pub(crate) elems: std::sync::Arc<[ElemSlot]>,
+    /// The receiver `GetLocal` of each borrowed method-call shape in the
+    /// region: an inlined call when its receiver holds an object (ADR-22416).
+    pub(crate) obj_sites: std::sync::Arc<[u32]>,
     /// Compiled (or declined) variants, keyed by the carried slots' kinds.
     pub(crate) variants: Vec<LoopVariant>,
 }

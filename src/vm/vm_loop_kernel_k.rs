@@ -45,6 +45,9 @@ impl K {
             // Never read as a value: the typing pass declines every read of an
             // append-only `Str` slot (`Walk::readable`).
             SlotKind::StrLen => K::Sunk,
+            // Never read as a value either: only an inlined call reads a
+            // carried object (`Walk::readable`, ADR-22416 D3).
+            SlotKind::Obj => K::Sunk,
         }
     }
 

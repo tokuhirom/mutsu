@@ -71,6 +71,9 @@ pub(super) struct LoopCtx {
     /// moved out of the slot for the run (`vm_kernel_str`, ADR-19681 D6).
     /// Every exit, poll and general-path append puts it back.
     pub(super) str_held: super::vm_kernel_str::HeldStr,
+    /// What the inlined calls on carried objects were resolved under, which
+    /// each of their reads re-checks (`vm_loop_kernel_obj`, ADR-22416 D5).
+    pub(super) obj_guard: super::vm_loop_kernel_obj::ObjGuard,
 }
 
 const CTX_POLL: i32 = 0;
@@ -93,7 +96,7 @@ extern "C" fn loop_poll(ctx: *mut LoopCtx) {
 
 fn ty(k: SlotKind) -> types::Type {
     match k {
-        SlotKind::Int | SlotKind::StrLen => types::I64,
+        SlotKind::Int | SlotKind::StrLen | SlotKind::Obj => types::I64,
         SlotKind::Num => types::F64,
     }
 }
@@ -306,6 +309,7 @@ fn build(
         next_call: 0,
         elem_reads: elem_reads.to_vec(),
         elem,
+        obj_inlines: typed.obj_inlines.clone(),
     };
     em.poll();
     let body_blk = em.b.create_block();

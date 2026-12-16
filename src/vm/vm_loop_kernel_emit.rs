@@ -62,6 +62,8 @@ pub(super) struct Em<'f, 'c> {
     pub(super) elem_reads: Vec<super::vm_loop_kernel_types::ElemRead>,
     /// Element helper signatures and context offsets.
     pub(super) elem: super::vm_loop_kernel_emit_elem::ElemSigs,
+    /// The inlined calls on carried objects (ADR-22416 D4).
+    pub(super) obj_inlines: Vec<crate::opcode::kernel_slot::ObjInline>,
 }
 
 impl Em<'_, '_> {
@@ -72,7 +74,7 @@ impl Em<'_, '_> {
     }
 
     /// `v` of kind `k` as an `f64`.
-    fn as_f64(&mut self, v: ClValue, k: K) -> ClValue {
+    pub(super) fn as_f64(&mut self, v: ClValue, k: K) -> ClValue {
         if k == K::Int {
             self.b.ins().fcvt_from_sint(types::F64, v)
         } else {
@@ -84,7 +86,7 @@ impl Em<'_, '_> {
     /// square-and-multiply chain `i64::checked_pow` computes, each
     /// multiplication guarded, so an overflow bails.
     // Cost: O(log k) instructions.
-    fn int_pow_const(&mut self, x: ClValue, k: u32) -> ClValue {
+    pub(super) fn int_pow_const(&mut self, x: ClValue, k: u32) -> ClValue {
         let mut acc: Option<ClValue> = None;
         let mut base = x;
         let mut e = k;
@@ -261,6 +263,12 @@ impl Em<'_, '_> {
             }
             if !open {
                 i += 1;
+                continue;
+            }
+            if let Some(k) = self.obj_inlines.iter().position(|o| o.ip as usize == i) {
+                let inline = self.obj_inlines[k].clone();
+                stack.push(self.obj_inline(&inline)?);
+                i = inline.call_ip as usize + 1;
                 continue;
             }
             let op = &self.code.ops[i];
