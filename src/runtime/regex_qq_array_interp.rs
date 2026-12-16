@@ -195,8 +195,9 @@ impl Interpreter {
         }
         let mut body = raw_body.to_vec();
         for stmt in body.iter_mut() {
-            if let Stmt::Expr(Expr::Literal(v)) = stmt {
-                *v = crate::ast::Literal::from(with_scope_entries(v.value(), &thunks));
+            if let Some(v) = stmt.expr_constant() {
+                let rewritten = with_scope_entries(v, &thunks);
+                *stmt = Stmt::Expr(Expr::Host(crate::ast::HostValue::new(rewritten)));
             }
         }
         Ok(Some(body))
@@ -214,7 +215,7 @@ impl Interpreter {
     pub(crate) fn token_body_with_body_lexicals(&self, body: &[Stmt]) -> Option<Vec<Stmt>> {
         let mut out: Option<Vec<Stmt>> = None;
         for (i, stmt) in body.iter().enumerate() {
-            let Stmt::Expr(Expr::Literal(v)) = stmt else {
+            let Some(v) = stmt.expr_constant() else {
                 continue;
             };
             let pattern = match v.view() {
@@ -237,7 +238,7 @@ impl Interpreter {
                 continue;
             }
             let body_mut = out.get_or_insert_with(|| body.to_vec());
-            body_mut[i] = Stmt::Expr(Expr::Literal(crate::ast::Literal::from(with_scope_entries(v.value(), &scope))));
+            body_mut[i] = Stmt::Expr(Expr::Host(crate::ast::HostValue::new(with_scope_entries(v, &scope))));
         }
         out
     }

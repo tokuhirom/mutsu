@@ -36,10 +36,10 @@ thread_local! {
 
 /// The qq thunks on a rule body's regex value.
 fn body_qq_thunks(body: &[Stmt]) -> impl Iterator<Item = (String, Value)> {
-    let scope = body.iter().rev().find_map(|stmt| match stmt {
-        Stmt::Expr(Expr::Literal(v)) | Stmt::Return(Expr::Literal(v)) => v.value().regex_closure_scope(),
-        _ => None,
-    });
+    let scope = body
+        .iter()
+        .rev()
+        .find_map(|stmt| stmt.expr_or_return_constant()?.regex_closure_scope());
     let prefix = MetaNs::RegexQq.prefix();
     scope.into_iter().flat_map(move |scope| {
         scope

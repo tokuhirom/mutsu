@@ -37,8 +37,8 @@ pub(crate) fn note_token_capture() {
 /// The pattern text of a rule body: the regex value its declaration
 /// evaluates to.
 pub(crate) fn rule_body_pattern(body: &[Stmt]) -> Option<String> {
-    body.iter().rev().find_map(|stmt| match stmt {
-        Stmt::Expr(Expr::Literal(v)) | Stmt::Return(Expr::Literal(v)) => match v.view() {
+    body.iter().rev().find_map(|stmt| match stmt.expr_or_return_constant() {
+        Some(v) => match v.view() {
             ValueView::Regex(pat) => Some(pat.to_string()),
             ValueView::RegexWithAdverbs(a) => Some(a.pattern.to_string()),
             _ => None,

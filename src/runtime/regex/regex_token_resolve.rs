@@ -659,7 +659,8 @@ impl Interpreter {
         body.iter().all(|stmt| {
             matches!(
                 stmt,
-                crate::ast::Stmt::SetLine(..) | crate::ast::Stmt::Expr(crate::ast::Expr::Literal(_))
+                crate::ast::Stmt::SetLine(..)
+                    | crate::ast::Stmt::Expr(crate::ast::Expr::Literal(_) | crate::ast::Expr::Host(_))
             )
         })
     }

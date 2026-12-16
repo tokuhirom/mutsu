@@ -92,13 +92,12 @@ pub(crate) static ANY_RULE_READS_ROUTINE: AtomicBool = AtomicBool::new(false);
 /// when its declaration text mentions `&?ROUTINE`.
 // Cost: O(s), s = the declaration text length, until the flag is armed.
 pub(crate) fn note_token_def_routine_reads(body: &[crate::ast::Stmt]) {
-    use crate::ast::{Expr, Stmt};
     if ANY_RULE_READS_ROUTINE.load(Ordering::Relaxed) {
         return;
     }
     let reads = body.iter().any(|stmt| match stmt {
-        Stmt::Expr(Expr::Literal(v)) | Stmt::Return(Expr::Literal(v)) => {
-            v.value().regex_declared_source()
+        stmt if let Some(v) = stmt.expr_or_return_constant() => {
+            v.regex_declared_source()
                 .is_some_and(|text| text.contains("&?ROUTINE"))
                 || match v.view() {
                     crate::value::ValueView::Regex(p) => p.contains("&?ROUTINE"),
@@ -129,17 +128,20 @@ pub(crate) fn resolve_rule_routine_reads(body: &mut [crate::ast::Stmt], package:
         name.replace('\\', "\\\\").replace('"', "\\\"")
     );
     for stmt in body.iter_mut() {
-        let (Stmt::Expr(Expr::Literal(v)) | Stmt::Return(Expr::Literal(v))) = stmt else {
+        let (Stmt::Expr(e) | Stmt::Return(e)) = stmt else {
+            continue;
+        };
+        let Some(v) = e.constant_value() else {
             continue;
         };
         let rewritten = match v.view() {
             crate::value::ValueView::Regex(p) if p.contains(NEEDLE) => Value::regex_closure(
                 Arc::new(p.replace(NEEDLE, &lookup)),
-                v.value().regex_closure_scope(),
-                v.value().regex_signature(),
+                v.regex_closure_scope(),
+                v.regex_signature(),
                 None,
-                v.value().regex_captured_topic(),
-                v.value().regex_declared_source_arc(),
+                v.regex_captured_topic(),
+                v.regex_declared_source_arc(),
             ),
             crate::value::ValueView::RegexWithAdverbs(a) if a.pattern.contains(NEEDLE) => {
                 let mut adv = a.clone();
@@ -148,7 +150,7 @@ pub(crate) fn resolve_rule_routine_reads(body: &mut [crate::ast::Stmt], package:
             }
             _ => continue,
         };
-        *v = crate::ast::Literal::from(rewritten);
+        *e = Expr::Host(crate::ast::HostValue::new(rewritten));
     }
 }
 
