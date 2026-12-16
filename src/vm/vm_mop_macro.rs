@@ -88,9 +88,7 @@ impl Interpreter {
                     .unwrap_or_else(|| Ok(Value::NIL))
             }
             MopMacroKind::Repr => Ok(self.mu_repr_late(&target)),
-            MopMacroKind::Definite => Ok(Value::truth(crate::runtime::value_is_definite(
-                &target,
-            ))),
+            MopMacroKind::Definite => Ok(Value::truth(crate::runtime::value_is_definite(&target))),
         }
     }
 }
