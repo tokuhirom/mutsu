@@ -1077,6 +1077,13 @@ impl Compiler {
             }
         }
         self.emit_deferred_slips(&deferred_slips);
+        // `.VAR` (ADR-22082 D2): the op answers the invocant the target left
+        // on the stack, its container kept, or the Proxy itself.
+        if *name == crate::sym!("VAR") && args.is_empty() && modifier.is_none() && !quoted {
+            self.code
+                .emit(OpCode::MopMacro(crate::opcode::MopMacroKind::Var));
+            return;
+        }
         let name_idx = self.code.add_constant(Value::str(name.resolve()));
         let modifier_idx = modifier.map(|m| self.code.add_constant(Value::str(m.to_string())));
         self.code.emit(OpCode::CallMethod {

@@ -1170,14 +1170,8 @@ impl Compiler {
                 // inner method ignores the flag (identity `.VAR`, as before).
                 self.compile_expr(target);
                 self.mark_trailing_method_call_as_accessor_ref();
-                let name_idx = self.code.add_constant(Value::str("VAR".to_string()));
-                self.code.emit(OpCode::CallMethod {
-                    name_idx,
-                    arity: 0,
-                    modifier_idx: None,
-                    quoted: false,
-                    arg_sources_idx: None,
-                });
+                self.code
+                    .emit(OpCode::MopMacro(crate::opcode::MopMacroKind::Var));
             }
             // `S.AT-KEY(k)` on a sigilless binding: the receiver is read
             // through its raw slot so a missing element's deferred token
