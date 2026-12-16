@@ -251,31 +251,6 @@ impl Interpreter {
         .then_some(installed)
     }
 
-    /// The value-level half of [`Self::try_ctor_lane_kv_at_site`], for the plan
-    /// [`Self::ctor_lane_kv_class`] returned for `class_sym`.
-    // Cost: O(a + n), a = arguments, n = attributes.
-    pub(crate) fn try_ctor_lane_kv_with(
-        &mut self,
-        class_sym: crate::symbol::Symbol,
-        installed: &std::sync::Arc<crate::runtime::NativeCtorPlan>,
-        keys: &[crate::symbol::Symbol],
-        values: &[Value],
-    ) -> Option<Result<Value, RuntimeError>> {
-        if keys.is_empty() || keys.len() != values.len() || !Self::ctor_kv_values_plain(values) {
-            return None;
-        }
-        // What the gate a skipped `CallMethodMut` would have run clears.
-        self.caches.ctor_lane_candidate = None;
-        self.caches.plain_method_lane_candidate = None;
-        // The kernel evaluates no initializer (literals and memoized seeds
-        // only) and runs no BUILD/TWEAK here, so the caller's env needs no
-        // collapse and the construction stays pure.
-        let result = self.try_ctor_kernel_kv(class_sym, installed, keys, values)?;
-        self.dispatch.method_dispatch_pure = true;
-        crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "ctor-lane-kv");
-        Some(result)
-    }
-
     /// Whether no value is one the Pair-free lane leaves to the general path
     /// (a variable reference, a value that needs HLL-izing for a binding, a
     /// Junction).
@@ -314,6 +289,7 @@ impl Interpreter {
         class_sym: crate::symbol::Symbol,
         keys: &[crate::symbol::Symbol],
         values: &[Value],
+        lazy: bool,
     ) -> Option<Result<Value, RuntimeError>> {
         if self.accessor_ref().get() {
             return None;
@@ -337,8 +313,11 @@ impl Interpreter {
                 // registry or set a folded latch; if one did, the memo is
                 // simply never hit.
                 let direct = kernel.direct_slots(&plan, &order, keys.len());
+                let lazy_ok = Self::ctor_plan_runs_no_user_code(&plan)
+                    && !self.buildplan_replaced_in_mro(class_sym);
                 let memo = std::sync::Arc::new(crate::runtime::CtorKvSiteMemo {
                     direct,
+                    lazy_ok,
                     class: class_sym,
                     keys: keys.into(),
                     write_generation,
@@ -353,6 +332,9 @@ impl Interpreter {
                 memo
             }
         };
+        if lazy && !memo.lazy_ok {
+            return None;
+        }
         if let Some(slots) = memo.direct.as_deref()
             && let Some(inv) =
                 Self::run_ctor_kernel_direct(class_sym, &memo.plan, &memo.kernel, slots, values)

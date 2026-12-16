@@ -158,6 +158,7 @@ impl Interpreter {
                 class_sym,
                 &spec.keys,
                 &stack[target_idx + 1..],
+                false,
             );
             debug_assert!(
                 self.stack.is_empty(),
@@ -197,14 +198,10 @@ impl Interpreter {
         base: usize,
     ) -> Option<Result<Value, RuntimeError>> {
         const MAX_VALUES: usize = 8;
-        let OpCode::CallMethodMut { name_idx, .. } = code.ops[ip] else {
-            return None;
-        };
-        if spec.entries.len() > MAX_VALUES {
-            return None;
-        }
-        let installed = self.ctor_lane_kv_class(class_sym)?;
-        if !self.lazy_named_ctor_candidate(code, name_idx, None, false, base) {
+        if spec.entries.len() > MAX_VALUES
+            || self.caches.ctor_lane.is_empty()
+            || self.accessor_ref().get()
+        {
             return None;
         }
         let mut values: [Value; MAX_VALUES] = std::array::from_fn(|_| Value::NIL);
@@ -219,11 +216,14 @@ impl Interpreter {
                 None => on_stack.clone(),
             };
         }
-        self.try_ctor_lane_kv_with(
+        // The site memo keeps the class-level answers, the lazy route's gate
+        // on the class among them (`CtorKvSiteMemo::lazy_ok`).
+        self.try_ctor_lane_kv_at_site(
+            super::vm_method_site_ic::site_key(code, ip),
             class_sym,
-            &installed,
             &spec.keys,
             &values[..spec.entries.len()],
+            true,
         )
     }
 

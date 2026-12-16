@@ -159,25 +159,6 @@ impl Interpreter {
         self.try_ctor_kernel_args(class_name, plan, KernelArgs::Pairs(args))
     }
 
-    /// [`Self::try_ctor_kernel`] for named arguments passed as parallel key
-    /// and value slices, with no Pairs built. A BUILD or TWEAK binds from the
-    /// Pairs, so a class with either declines. The caller has asked
-    /// [`Self::ctor_kernel_class_ok`] for `plan` (the construction lane's
-    /// `ctor_lane_kv_class` does), and nothing has run since.
-    // Cost: as `try_ctor_kernel`.
-    pub(crate) fn try_ctor_kernel_kv(
-        &mut self,
-        class_name: Symbol,
-        plan: &Arc<NativeCtorPlan>,
-        keys: &[Symbol],
-        values: &[Value],
-    ) -> Option<Result<Value, RuntimeError>> {
-        if plan.has_build || plan.has_tweak || keys.len() != values.len() {
-            return None;
-        }
-        self.try_ctor_kernel_args(class_name, plan, KernelArgs::Kv(keys, values))
-    }
-
     // Cost: as `try_ctor_kernel`.
     fn try_ctor_kernel_args(
         &mut self,
@@ -207,7 +188,7 @@ impl Interpreter {
 
     /// The kernel and argument order a Pair-free call with `keys` takes for
     /// `class_name` (whose current plan is `plan`), for a call site to keep
-    /// (`ctor_kernel_site_memo`). `None` where [`Self::try_ctor_kernel_kv`]
+    /// (`ctor_kernel_site_memo`). `None` where the Pair-free lane
     /// would decline whatever the values.
     // Cost: as `ctor_kernel_for`.
     pub(crate) fn ctor_kernel_kv_lookup(
