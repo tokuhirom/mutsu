@@ -188,3 +188,133 @@ would also more than cover the ~2.7M gap to #12026's 20.6M target.
   than everything. Starting with everything is always sound.
 - Whether a pending alias should also cover a re-export (`use A` inside `B`, re-exported).
   Slice 3 starts by materializing on re-export, which is sound.
+
+## Amendment 2026-12-17: imports inside a module load, `sub`s in a class body, and `is native`
+
+- **Status**: Proposed (2026-12-17)
+- **Carrier issue**: [#18012](https://github.com/tokuhirom/mutsu/issues/18012) (ADR-18012 S2b).
+- **Changes**: §2.2 (which declarations defer) and §2.4 (which imports record a pending alias).
+  §2.1, §2.3, the kill switch and the debug assertions stay as they are.
+
+### A1. Why
+
+ADR-18012's 2026-12-16 amendments let a warm load skip a declaration's NativeCall `is native`
+trait until the declaration is first used. The trait is 72% of `use MagickWand` and about 56%
+of the Gnome::Gtk3 test in #18003. The simplest carrier for "run it at first use" is this
+ADR's deferred registration: the whole registration, trait included, waits for the first
+lookup of the name. A prototype (branch `perf/18012-s2b-defer-native-registration`) does that:
+
+- a listed `is native` declaration (ADR-18012 amendment 2's log entry, keyed by the plan's site)
+  passes §2.2 although it has a trait;
+- its signature's type aliases (`Pointer`, `N-GObject`: imported type terms) are resolved when
+  the op is deferred, in the declaring scope, and carried in the pending entry
+  (`ResolvedSignature`). Today a signature that names an alias never defers, because the replay
+  has no declaring scope;
+- the hoist pass's trait-less copy of the declaration defers with it.
+
+For a program that `use`s such a module directly, this is correct and the trait runs at first
+use. It does not help either target, for two reasons this ADR has to address.
+
+1. **MagickWand imports its native modules from another module.** `MagickWand.rakumod` does
+   `use MagickWand::NativeCall::Wand` and so on. §2.4 records a pending alias only for a
+   program's top-level `use` (`try_defer_import_alias` requires `module_load_stack` to be empty
+   or just the module imported). A module's own `use` therefore materializes all 670
+   declarations while it imports them. Lifting that one condition in the prototype took the
+   warm `use MagickWand` from 1.5 s to 0.095 s (rakudo 2026.11: 0.31 s). But it is not sound
+   as it stands: the second call of an imported routine from the importing module's method
+   dies with "Unknown function". This happens for a plain trait-less `sub` too.
+2. **Gnome::Gtk3 declares its native subs inside `unit class` bodies.** A class body runs as
+   its own code object (`run_class_body`), and `try_defer_registration` only defers ops of the
+   cache-served mainline itself. So none of Gtk's 941 listed declarations defer.
+
+### A2. Decision
+
+#### A2.1 Imports inside a module load record pending aliases (extends §2.4)
+
+An import that runs inside a module load records a pending alias under the same conditions §2.4
+uses for a program's top-level `use`, with one difference. The importing unit is a
+cache-served module mainline running under registration deferral, instead of the program.
+
+The failure above comes from bookkeeping, not from the import step. An eager import inside a
+module load writes its aliases while that load's import scope is open. The load's epilogue
+then records them as the importing module's routines (`module_registered_functions` and the
+import scope's own-imports set). That is why a later scope restore, such as the one at the exit
+of a method call, puts them back. A pending alias replayed during a method call writes the same
+keys, but nothing records them as the importing module's. So the method's scope exit drops
+them, and the next lookup finds neither the alias nor a pending entry.
+
+Two rules close that gap:
+
+- The pending alias captures the importing unit and the module whose load ran it, next to the
+  package, unit and load stack it already captures (`PendingImportContext`).
+- Its replay records the keys it installs as that module's routines, as the load epilogue would
+  have (§2.3's rule, applied to aliases). `reinstate_module_functions` then keeps them across
+  every later scope restore. `materialized_alias_keys`, today keyed for the program, becomes
+  keyed by importing unit.
+
+What still imports eagerly, as today:
+
+- an import into an ADR-8751 lexical import capture (a block-scoped `use`, or a module unit
+  whose imports bind lexically);
+- a re-export (§6's open question: a module that re-exports what it imported);
+- a `sub EXPORT` hook, operators, tokens, protos, and a family with a trait-modified exported
+  value (`exported_sub_values`).
+
+#### A2.2 A `sub` in a class body defers (extends §2.2)
+
+A `RegisterSub` op of a class body defers when the class body belongs to the cache-served
+mainline being run, and the class is that unit's own top-level class (`unit class`, or a
+`class` at the unit's top level). Every other §2.2 condition still applies. "Is this op's code
+the mainline" becomes "is this op's code the mainline or one of its top-level class bodies".
+The pending entry captures the class body's code object and the package it registered under.
+The replay re-enters that package, as it already re-enters the unit's package.
+
+A class body that composes, adds a method or runs a phaser is unaffected: only its plain `sub`
+registrations wait. A `my sub` that the class body's own code calls during composition is
+looked up by name during composition, so it materializes then, which is the same order as
+today.
+
+#### A2.3 `is native` declarations and their resolved signatures (extends §2.2)
+
+As in A1. A declaration whose only user trait is `is native`, listed by ADR-18012's log, defers
+when its trait argument only reads a value (a literal or a `&name`). Its alias pass runs when
+it is deferred, and the result is carried to the replay. ADR-18012 amendment 2's S2b plan
+(a private pending field on `D`, forcing accessors, a ratchet) is replaced by this: the
+pending registration is the private field, and §2.1's choke points are the forcing accessors.
+
+### A3. Soundness
+
+- A1's failing case (the second call from the importing module's method) becomes a test
+  under `t/modules/compunit/`. So do a `&name` read, a `.can`, an `&::("name")` lookup and an
+  `EVAL` from the importing module, each before and after a first call, each for a plain `sub`
+  and for an `is native` one, cold and warm.
+- The cold/warm/`MUTSU_EAGER_REGISTRATION=1` parity harness runs over MagickWand, Readline and
+  Gnome::Gtk3 (the three dists ADR-18012 measured).
+- A missed bookkeeping write is a wrong lookup, not a wrong value: the routine is either found
+  with its full registration (trait included) or reported missing. The kill switch turns all of
+  it off.
+
+### A4. Expected gain
+
+| load | today | with A2.1-A2.3 | rakudo |
+|---|---:|---:|---:|
+| `use MagickWand` (warm) | 1.5 s | about 0.1 s (prototype, A2.1 unsound) | 0.31 s |
+| Gtk `t/ApplicationWindow.rakutest` (warm) | 3.5-4.2 s | about 1.5-2 s (projected: the trait share, 49% + 7%) | 0.82 s |
+
+Both meet #18012's 3x close condition.
+
+### A5. Slices
+
+| slice | content | gate |
+|---|---|---|
+| 1 | A2.3 (the prototype): `is native` declarations of a mainline defer | parity tests for a program's direct `use`; t/ and roast |
+| 2 | A2.1: pending aliases inside a module load, per-unit materialized alias bookkeeping | A3's tests; MagickWand parity and warm timing in the PR |
+| 3 | A2.2: plain `sub`s of the mainline's top-level class bodies | Gtk parity and warm timing in the PR |
+
+### A6. Alternatives
+
+| option | verdict |
+|---|---|
+| ADR-18012's own S2b (a pending trait on `D`, forcing accessors) | rejected: the imported copies of `D` would each need the force, and they are plain values in the importer's tables and env. That is a new forcing path per copy, where this ADR's pending layer already has one choke point per lookup. |
+| Stop at ADR-18012 S2a | MagickWand and Gtk stay at 4.7x and 5.1x rakudo |
+| Defer only the trait, keep eager registration and eager import | the imported value must already be the decorated routine, so the import forces the trait: no gain (measured: the prototype without A2.1) |
