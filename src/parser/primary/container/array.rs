@@ -5,7 +5,6 @@ use crate::parser::parse_result::{PError, PResult, parse_char};
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
 use crate::value::Value;
-use crate::value::ValueView;
 
 /// Parse an array literal [...].
 pub(crate) fn array_literal(input: &str) -> PResult<'_, Expr> {
@@ -286,8 +285,8 @@ fn percent_hash_literal_inner(input: &str) -> PResult<'_, Expr> {
             } => {
                 let key = match *left {
                     Expr::Literal(lit) => match lit.view() {
-                        ValueView::Str(s) => s.to_string(),
-                        ValueView::Int(i) => i.to_string(),
+                        crate::ast::LitView::Str(s) => s.to_string(),
+                        crate::ast::LitView::Int(i) => i.to_string(),
                         _ => return Err(PError::expected("hash pair key")),
                     },
                     _ => return Err(PError::expected("hash pair key")),

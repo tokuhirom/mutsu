@@ -341,7 +341,7 @@ impl Compiler {
         match cond {
             Expr::Literal(lit)
                 if matches!(
-                    lit.view(),
+                    lit.value().view(),
                     ValueView::Regex(_) | ValueView::RegexWithAdverbs(..)
                 ) =>
             {
@@ -368,7 +368,7 @@ impl Compiler {
         } = expr
             && matches!(
                 left.as_ref(),
-                Expr::Literal(lit) if matches!(lit.view(), ValueView::Str(key) if key.as_str() == "tests")
+                Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Str(key) if key == "tests")
             )
         {
             return Some(right.as_ref());
@@ -5231,7 +5231,7 @@ impl Compiler {
                 if tags.len() == 1
                     && tags[0] == "from"
                     && matches!(arg, Some(Expr::Literal(v))
-                        if matches!(v.view(), ValueView::Str(s) if s.as_str() == "NQP")) => {}
+                        if matches!(v.view(), crate::ast::LitView::Str(s) if s == "NQP")) => {}
             Stmt::Use { module, .. } if module == "MONKEY-TYPING" || module == "MONKEY" => {
                 let name_idx = self.code.add_constant(Value::str(module.clone()));
                 self.code.emit(OpCode::UseModule {

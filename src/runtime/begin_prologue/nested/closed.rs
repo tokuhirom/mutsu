@@ -824,7 +824,7 @@ fn without_evals(body: &[Stmt]) -> Vec<Stmt> {
                     if crate::sym_in!(*name, "EVAL")
                         && args.is_empty()
                         && matches!(target.as_ref(), Expr::Literal(v)
-                            if matches!(v.view(), crate::value::ValueView::Str(_)))
+                            if matches!(v.view(), crate::ast::LitView::Str(_)))
             );
             if literal_method_eval || matches!(expr, Expr::Call { name, .. } if crate::sym_in!(*name, "EVAL")) {
                 *expr = Expr::Literal(crate::ast::Literal::NIL);

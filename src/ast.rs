@@ -4132,7 +4132,7 @@ pub(crate) mod host_value;
 pub(crate) mod literal;
 pub(crate) mod origin_hash;
 pub(crate) use host_value::HostValue;
-pub(crate) use literal::Literal;
+pub(crate) use literal::{LitView, Literal};
 pub(crate) mod atomic_op;
 pub(crate) mod attr_trait;
 pub(crate) mod attribute_list;
@@ -4250,7 +4250,7 @@ impl Expr {
     pub(crate) fn is_empty_import_list(&self) -> bool {
         match self {
             Expr::Literal(value) => {
-                matches!(value.view(), ValueView::Slip(items) if items.is_empty())
+                matches!(value.value().view(), ValueView::Slip(items) if items.is_empty())
             }
             Expr::Grouped(inner) => {
                 matches!(inner.as_ref(), Expr::ArrayLiteral(items) if items.is_empty())

@@ -7,7 +7,6 @@ use crate::ast::Expr;
 use crate::runtime::nqp_attr::{NqpAttrConv, NqpAttrName};
 use crate::trir::class_operand::ClassOperandSite;
 use crate::trir::{TrKind, TrOp};
-use crate::value::ValueView;
 
 impl TrirCompiler<'_> {
     /// Lower an attribute op with a literal name. `None`: not such a site,
@@ -31,10 +30,10 @@ impl TrirCompiler<'_> {
         let Expr::Literal(lit) = &args[2] else {
             return None;
         };
-        let ValueView::Str(name) = lit.view() else {
+        let crate::ast::LitView::Str(name) = lit.view() else {
             return None;
         };
-        let site = Box::new((NqpAttrName::new(&name), NqpAttrConv::of_op(op)));
+        let site = Box::new((NqpAttrName::new(name), NqpAttrConv::of_op(op)));
         // The operands in source order, minus the literal: evaluating a
         // string literal has no effect to preserve.
         if self.emit_attr_operands(args).is_none() {
@@ -62,7 +61,7 @@ impl TrirCompiler<'_> {
             if self.emit_attr_operands(&args[..3]).is_none() {
                 return Some(None);
             }
-            let read = Box::new((NqpAttrName::new(&name), NqpAttrConv::Obj));
+            let read = Box::new((NqpAttrName::new(name), NqpAttrConv::Obj));
             self.ops.push(TrOp::GetAttrC(read));
             self.store(slot, kind);
             self.load(slot, kind);

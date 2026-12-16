@@ -41,7 +41,7 @@ impl Compiler {
     /// value-preserving load need.
     pub(crate) fn is_synthesized_decl_default(expr: &Expr) -> bool {
         match expr {
-            Expr::Literal(lit) => match lit.view() {
+            Expr::Literal(lit) => match lit.value().view() {
                 crate::value::ValueView::Nil => true,
                 crate::value::ValueView::Array(ad, _) => ad.items().is_empty(),
                 _ => false,

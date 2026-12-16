@@ -99,7 +99,7 @@ impl Compiler {
             Expr::Literal(lit)
                 if matches!(
                     lit.view(),
-                    ValueView::Int(_) | ValueView::Num(_) | ValueView::Str(_) | ValueView::Bool(_) | ValueView::Rat(..)
+                    crate::ast::LitView::Int(_) | crate::ast::LitView::Num(_) | crate::ast::LitView::Str(_) | crate::ast::LitView::Bool(_) | crate::ast::LitView::Rat(..)
                 )
         );
         if smiley == Some('U') && is_concrete_literal {
@@ -110,7 +110,7 @@ impl Compiler {
         }
         let value_type = match expr {
             Expr::Literal(lit) => match lit.view() {
-                ValueView::Str(s) => {
+                crate::ast::LitView::Str(s) => {
                     if effective_constraint != "Str"
                         && effective_constraint != "Cool"
                         && effective_constraint != "Any"
@@ -119,10 +119,10 @@ impl Compiler {
                     }
                     return None;
                 }
-                ValueView::Int(_) => "Int",
-                ValueView::Num(_) => "Num",
-                ValueView::Bool(_) => "Bool",
-                ValueView::Nil => {
+                crate::ast::LitView::Int(_) => "Int",
+                crate::ast::LitView::Num(_) => "Num",
+                crate::ast::LitView::Bool(_) => "Bool",
+                crate::ast::LitView::Nil => {
                     // Nil is invalid for typed variables (Int, Str, etc.)
                     // but valid for untyped (Any, Mu) or explicitly Nil-accepting types
                     if effective_constraint != "Any"

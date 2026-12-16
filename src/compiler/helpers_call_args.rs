@@ -670,7 +670,11 @@ impl Compiler {
     pub(super) fn is_named_arg_expr(expr: &Expr) -> bool {
         match expr {
             Expr::Binary { op, .. } if *op == crate::token_kind::TokenKind::FatArrow => true,
-            Expr::Literal(lit) if matches!(lit.view(), crate::value::ValueView::Pair(..)) => true,
+            Expr::Literal(lit)
+                if matches!(lit.value().view(), crate::value::ValueView::Pair(..)) =>
+            {
+                true
+            }
             Expr::Unary { op, .. } if *op == crate::token_kind::TokenKind::Pipe => true,
             _ => false,
         }

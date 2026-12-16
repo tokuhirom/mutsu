@@ -31,7 +31,7 @@ pub(super) fn return_constraint(
         // quotes; any other is spelled single-quoted with `\\` and `\'`
         // escaped, which interpolates nothing.
         RakuAstClass::QuotedString => match lower_expr(names, node)? {
-            Expr::Literal(value) if matches!(value.view(), ValueView::Str(_)) => {
+            Expr::Literal(value) if matches!(value.view(), crate::ast::LitView::Str(_)) => {
                 let text = value.to_string_value();
                 let spelling =
                     if super::type_build::plain_string_literal(&format!("\"{text}\"")).is_some() {

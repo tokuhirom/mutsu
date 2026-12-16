@@ -166,8 +166,8 @@ impl<'ast> Visit<'ast> for StaticNameVisitor {
         let names = match expr {
             Expr::Literal(value) | Expr::LiteralSrc(value, _) => {
                 let name = match value.view() {
-                    ValueView::Int(n) => n.to_string(),
-                    ValueView::Str(s) => s.to_string(),
+                    crate::ast::LitView::Int(n) => n.to_string(),
+                    crate::ast::LitView::Str(s) => s.to_string(),
                     _ => return,
                 };
                 (name.len() <= STATIC_ENUM_BYTE_LIMIT).then_some(vec![name])

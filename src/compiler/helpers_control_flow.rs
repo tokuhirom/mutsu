@@ -1098,7 +1098,7 @@ impl Compiler {
             // A `/.../` literal is a Regex *object* the source still has to
             // build, and Rakudo treats it as computed: `given Any { when /x/ }`
             // is `Bool::False`, unlike `given Any { when 2 }`.
-            Expr::Literal(v) if !matches!(v.view(), crate::value::ValueView::Regex(_)) => {
+            Expr::Literal(v) if !matches!(v.value().view(), crate::value::ValueView::Regex(_)) => {
                 WhenMatcherKind::Literal
             }
             Expr::BareWord(_) => WhenMatcherKind::BareName,

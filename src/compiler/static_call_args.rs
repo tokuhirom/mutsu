@@ -8,7 +8,6 @@
 //! (`OpCode::CallFunc::static_arg_types`) and the binder picks the exception
 //! from it.
 use super::*;
-use crate::value::ValueView;
 
 impl Compiler {
     /// Whether every argument of a call has a type known at compile time: a
@@ -56,13 +55,13 @@ impl Compiler {
         match arg {
             Expr::Literal(v) => matches!(
                 v.view(),
-                ValueView::Int(_)
-                    | ValueView::BigInt(_)
-                    | ValueView::Num(_)
-                    | ValueView::Rat(..)
-                    | ValueView::Str(_)
-                    | ValueView::Bool(_)
-                    | ValueView::Nil
+                crate::ast::LitView::Int(_)
+                    | crate::ast::LitView::BigInt(_)
+                    | crate::ast::LitView::Num(_)
+                    | crate::ast::LitView::Rat(..)
+                    | crate::ast::LitView::Str(_)
+                    | crate::ast::LitView::Bool(_)
+                    | crate::ast::LitView::Nil
             ),
             // A type object (`F`). A bareword is also how a no-paren
             // zero-argument sub call parses, so only a name the parser
@@ -84,8 +83,8 @@ impl Compiler {
                 op: TokenKind::FatArrow,
                 ..
             } if matches!(left.as_ref(), Expr::Literal(v)
-                if matches!(v.view(), ValueView::Str(s)
-                    if s.as_str() == crate::parser::TEST_CALLSITE_LINE_KEY)) =>
+                if matches!(v.view(), crate::ast::LitView::Str(s)
+                    if s == crate::parser::TEST_CALLSITE_LINE_KEY)) =>
             {
                 true
             }
@@ -117,11 +116,11 @@ impl Compiler {
         let (Expr::Literal(key), Expr::Literal(line)) = (left.as_ref(), right.as_ref()) else {
             return None;
         };
-        let ValueView::Str(key) = key.view() else {
+        let crate::ast::LitView::Str(key) = key.view() else {
             return None;
         };
-        if key.as_str() != crate::parser::TEST_CALLSITE_LINE_KEY
-            || !matches!(line.view(), ValueView::Int(_))
+        if key != crate::parser::TEST_CALLSITE_LINE_KEY
+            || !matches!(line.view(), crate::ast::LitView::Int(_))
         {
             return None;
         }

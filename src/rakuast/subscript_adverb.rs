@@ -86,7 +86,7 @@ pub(super) fn postcircumfix_node(
             // The parser writes `[]:adverb` with a literal Whatever index;
             // a written `[*]:adverb` is `Expr::Whatever`. Rakudo keeps the
             // former as an empty SemiList, though both execute as a slice.
-            let dims = if matches!(index.as_ref(), Expr::Literal(value) if matches!(value.view(), ValueView::Whatever))
+            let dims = if matches!(index.as_ref(), Expr::Literal(value) if matches!(value.view(), crate::ast::LitView::Whatever))
             {
                 &[][..]
             } else {
@@ -198,7 +198,7 @@ pub(super) fn lower(
                     ..
                 } => match left.as_ref() {
                     Expr::Literal(key) => match key.view() {
-                        ValueView::Str(key) => Ok((key.to_string(), *right)),
+                        crate::ast::LitView::Str(key) => Ok((key.to_string(), *right)),
                         _ => Err(unsupported(node)),
                     },
                     _ => Err(unsupported(node)),
@@ -229,7 +229,7 @@ pub(super) fn lower_parsed(subscript: Expr, pairs: Vec<Expr>) -> Result<Expr, Ru
         let Expr::Literal(key) = *left else {
             return Err(RuntimeError::new("subscript adverb: the key is not a name"));
         };
-        let ValueView::Str(key) = key.view() else {
+        let crate::ast::LitView::Str(key) = key.view() else {
             return Err(RuntimeError::new("subscript adverb: the key is not a name"));
         };
         adverbs.push((key.to_string(), *right));
@@ -250,7 +250,7 @@ fn apply_adverbs(subscript: Expr, adverbs: &[(String, Expr)]) -> Option<Expr> {
     } = &subscript
         && matches!(index.as_ref(), Expr::HyperWhatever)
         && let [(key, Expr::Literal(value))] = adverbs
-        && matches!(value.view(), ValueView::Bool(true))
+        && matches!(value.view(), crate::ast::LitView::Bool(true))
         && let Some(adverb) = hyperslice::adverb(key)
     {
         return Some(Expr::HyperSlice {
@@ -298,7 +298,7 @@ fn apply_adverbs(subscript: Expr, adverbs: &[(String, Expr)]) -> Option<Expr> {
         let names = adverbs
             .iter()
             .map(|(key, value)| {
-                if matches!(value, Expr::Literal(v) if matches!(v.view(), ValueView::Bool(false))) {
+                if matches!(value, Expr::Literal(v) if matches!(v.view(), crate::ast::LitView::Bool(false))) {
                     format!("!{key}")
                 } else {
                     key.clone()

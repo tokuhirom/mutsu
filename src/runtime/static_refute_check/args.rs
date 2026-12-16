@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use crate::ast::{CallArg, Expr, ParamDef, Stmt};
-use crate::value::{Value, ValueView};
+use crate::value::Value;
 
 use super::Survey;
 
@@ -19,13 +19,13 @@ pub(super) fn static_arg(arg: &Expr, typed_vars: &HashMap<&str, &str>) -> Option
         Expr::Literal(value)
             if matches!(
                 value.view(),
-                ValueView::Int(_)
-                    | ValueView::BigInt(_)
-                    | ValueView::Num(_)
-                    | ValueView::Rat(..)
-                    | ValueView::Str(_)
-                    | ValueView::Bool(_)
-                    | ValueView::Nil
+                crate::ast::LitView::Int(_)
+                    | crate::ast::LitView::BigInt(_)
+                    | crate::ast::LitView::Num(_)
+                    | crate::ast::LitView::Rat(..)
+                    | crate::ast::LitView::Str(_)
+                    | crate::ast::LitView::Bool(_)
+                    | crate::ast::LitView::Nil
             ) =>
         {
             Some(crate::value::Value::from(value.clone()))
@@ -60,8 +60,8 @@ fn static_shaped(arg: &Expr) -> bool {
 fn is_callsite_marker(arg: &Expr) -> bool {
     matches!(arg, Expr::Binary { left, op: crate::token_kind::TokenKind::FatArrow, .. }
         if matches!(left.as_ref(), Expr::Literal(key)
-            if matches!(key.view(), ValueView::Str(key)
-                if key.as_str() == crate::parser::TEST_CALLSITE_LINE_KEY)))
+            if matches!(key.view(), crate::ast::LitView::Str(key)
+                if key == crate::parser::TEST_CALLSITE_LINE_KEY)))
 }
 
 // Cost: O(a), a = arguments.

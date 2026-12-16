@@ -4,7 +4,6 @@ use crate::parser::expr::expression;
 use crate::parser::helpers::split_angle_words;
 use crate::parser::parse_result::{PError, PResult, parse_char};
 use crate::parser::primary::string::{double_quoted_string, single_quoted_string};
-use crate::value::ValueView;
 
 /// Parse hash literal body: key => val, :name(val), ... }
 pub(crate) fn parse_hash_literal_body(input: &str) -> PResult<'_, Expr> {
@@ -227,20 +226,20 @@ fn parse_simple_hash_key(input: &str) -> PResult<'_, SimpleHashKey> {
         return Ok((r, (name, None)));
     }
     if let Ok((r, Expr::Literal(lit))) = crate::parser::primary::number::integer(input)
-        && let ValueView::Int(n) = lit.view()
+        && let crate::ast::LitView::Int(n) = lit.view()
     {
         let key = n.to_string();
         return Ok((r, (key, Some((Expr::Literal(lit), BinaryForm::Infix)))));
     }
     if let Ok((r, Expr::Literal(lit))) = crate::parser::primary::number::integer(input)
-        && let ValueView::BigInt(n) = lit.view()
+        && let crate::ast::LitView::BigInt(n) = lit.view()
     {
         let key = n.to_string();
         return Ok((r, (key, Some((Expr::Literal(lit), BinaryForm::Infix)))));
     }
     if let Ok((r, Expr::Literal(lit))) =
         single_quoted_string(input).or_else(|_| double_quoted_string(input))
-        && let ValueView::Str(s) = lit.view()
+        && let crate::ast::LitView::Str(s) = lit.view()
     {
         let key = s.to_string();
         return Ok((r, (key, Some((Expr::Literal(lit), BinaryForm::QuotedKey)))));
@@ -328,7 +327,7 @@ fn parse_colon_pair_entry(input: &str) -> PResult<'_, (String, Option<Expr>)> {
         form,
     } = pair
         && let Expr::Literal(key) = &*left
-        && let ValueView::Str(key) = key.view()
+        && let crate::ast::LitView::Str(key) = key.view()
     {
         let key = key.to_string();
         return Ok(match form {

@@ -24,7 +24,7 @@ use super::{
 };
 use crate::ast::parsed::ParsedStmt;
 use crate::ast::spelled::Spelling;
-use crate::ast::{AssignOp, Expr, ForMode, ParamDef, ParamTarget, Stmt};
+use crate::ast::{AssignOp, Expr, ForMode, LitView, ParamDef, ParamTarget, Stmt};
 use crate::op_names::token_kind_to_op_name;
 use crate::regex_tree::RegexTree;
 use crate::scope::NameScope;
@@ -351,10 +351,10 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
         // Term::Name argument for a bare label. Computed targets stay
         // ordinary expressions.
         Stmt::Goto(Expr::Literal(value) | Expr::LiteralSrc(value, _))
-            if let ValueView::Str(label) = value.view() =>
+            if let LitView::Str(label) = value.view() =>
         {
             Ok(Some(statement_expression(labelled_control_call(
-                "goto", &label,
+                "goto", label,
             ))))
         }
         Stmt::Goto(expr) => Ok(Some(statement_expression(control_call(
@@ -2595,7 +2595,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, RuntimeEr
         // A constant colonpair statement keeps its source for the sink warning
         // (`:a(7)` folded to a `Pair`); its node is the written colonpair.
         Expr::LiteralSrc(v, src)
-            if matches!(v.view(), ValueView::Pair(..))
+            if matches!(v.value().view(), ValueView::Pair(..))
                 && let Some(pair) = crate::parser::colonpair_source_expr(src) =>
         {
             view_expr(names, &pair)
@@ -3353,7 +3353,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, RuntimeEr
             form,
         } if *form != crate::ast::BinaryForm::QuotedKey
             && matches!(&**left,
-            Expr::Literal(v) | Expr::LiteralSrc(v, _) if matches!(v.view(), ValueView::Str(_))) =>
+            Expr::Literal(v) | Expr::LiteralSrc(v, _) if matches!(v.view(), LitView::Str(_))) =>
         {
             // A colonpair (`:a(1)`, `:a`, `:!a`, `:$a`) is its own node class;
             // one the helpers cannot render keeps the `=>` form below.
@@ -3363,7 +3363,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, RuntimeEr
             let (Expr::Literal(v) | Expr::LiteralSrc(v, _)) = &**left else {
                 unreachable!("guarded above")
             };
-            let ValueView::Str(key) = v.view() else {
+            let LitView::Str(key) = v.view() else {
                 unreachable!("guarded above")
             };
             Ok(RakuAstNode {
@@ -3407,7 +3407,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, RuntimeEr
             op: crate::token_kind::TokenKind::DotDotCaret,
             right,
             form: crate::ast::BinaryForm::CaretPrefix,
-        } if matches!(&**left, Expr::Literal(v) if matches!(v.view(), ValueView::Int(0))) => {
+        } if matches!(&**left, Expr::Literal(v) if matches!(v.view(), LitView::Int(0))) => {
             Ok(RakuAstNode {
                 origin: Default::default(),
                 class: RakuAstClass::ApplyPrefix,
@@ -3952,7 +3952,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, RuntimeEr
 /// converted node.
 pub(super) fn interp_segment(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, RuntimeError> {
     match expr {
-        Expr::Literal(v) | Expr::LiteralSrc(v, _) if matches!(v.view(), ValueView::Str(_)) => {
+        Expr::Literal(v) | Expr::LiteralSrc(v, _) if matches!(v.view(), LitView::Str(_)) => {
             Ok(RakuAstNode {
                 origin: Default::default(),
                 class: RakuAstClass::StrLiteral,
@@ -5430,7 +5430,7 @@ fn math_constant_spelling(v: &crate::ast::Literal, src: Option<&str>) -> Option<
     if let Some(src) = src {
         return NAMES.iter().copied().find(|n| *n == src);
     }
-    let ValueView::Num(n) = v.view() else {
+    let LitView::Num(n) = v.view() else {
         return None;
     };
     [
@@ -6019,7 +6019,7 @@ fn colonpair_number_expr(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, 
     let (Expr::Literal(key), Expr::Literal(value)) = (left.as_ref(), right.as_ref()) else {
         return Err(unsupported("colonpair number parts"));
     };
-    let ValueView::Str(key) = key.view() else {
+    let LitView::Str(key) = key.view() else {
         return Err(unsupported("colonpair number key"));
     };
     Ok(RakuAstNode {
@@ -6045,10 +6045,10 @@ fn colonpair_true_expr(expr: &Expr) -> Result<RakuAstNode, RuntimeError> {
     let (Expr::Literal(value) | Expr::LiteralSrc(value, _)) = left.as_ref() else {
         return Err(unsupported("colonpair true key"));
     };
-    let ValueView::Str(key) = value.view() else {
+    let LitView::Str(key) = value.view() else {
         return Err(unsupported("colonpair true key"));
     };
-    if !matches!(right.as_ref(), Expr::Literal(value) if matches!(value.view(), ValueView::Bool(true)))
+    if !matches!(right.as_ref(), Expr::Literal(value) if matches!(value.view(), LitView::Bool(true)))
     {
         return Err(unsupported("colonpair true value"));
     }
@@ -6075,10 +6075,10 @@ fn colonpair_false_expr(expr: &Expr) -> Result<RakuAstNode, RuntimeError> {
     let (Expr::Literal(value) | Expr::LiteralSrc(value, _)) = left.as_ref() else {
         return Err(unsupported("colonpair false key"));
     };
-    let ValueView::Str(key) = value.view() else {
+    let LitView::Str(key) = value.view() else {
         return Err(unsupported("colonpair false key"));
     };
-    if !matches!(right.as_ref(), Expr::Literal(value) if matches!(value.view(), ValueView::Bool(false)))
+    if !matches!(right.as_ref(), Expr::Literal(value) if matches!(value.view(), LitView::Bool(false)))
     {
         return Err(unsupported("colonpair false value"));
     }
@@ -6106,7 +6106,7 @@ fn colonpair_variable_expr(names: &NameScope, expr: &Expr) -> Result<RakuAstNode
     let (Expr::Literal(value) | Expr::LiteralSrc(value, _)) = left.as_ref() else {
         return Err(unsupported("colonpair variable key"));
     };
-    let ValueView::Str(key) = value.view() else {
+    let LitView::Str(key) = value.view() else {
         return Err(unsupported("colonpair variable key"));
     };
     let value = view_expr(names, right)?;
@@ -6153,10 +6153,10 @@ fn colonpair_value_node(
     let (Expr::Literal(value) | Expr::LiteralSrc(value, _)) = left.as_ref() else {
         return Err(unsupported("colonpair value key"));
     };
-    let ValueView::Str(key) = value.view() else {
+    let LitView::Str(key) = value.view() else {
         return Err(unsupported("colonpair value key"));
     };
-    if let Some(pair) = super::colon_pairs::sections_pair(names, &key, right)? {
+    if let Some(pair) = super::colon_pairs::sections_pair(names, key, right)? {
         return Ok(pair);
     }
     let value = match right.as_ref() {
@@ -6253,7 +6253,7 @@ pub(super) fn is_injected_named_arg(arg: &Expr) -> bool {
     };
     match left.as_ref() {
         Expr::Literal(v) | Expr::LiteralSrc(v, _) => match v.view() {
-            ValueView::Str(s) => is_desugar_marker(&s),
+            LitView::Str(s) => is_desugar_marker(s),
             _ => false,
         },
         _ => false,

@@ -2,7 +2,6 @@ use super::*;
 use crate::ast::Expr;
 use crate::parser::expr::expression;
 use crate::parser::parse_result::PError;
-use crate::value::ValueView;
 
 use super::helpers::literal_str;
 /// Assemble interpolation parts into a final expression.
@@ -15,7 +14,7 @@ pub(crate) fn finalize_interpolation(parts: Vec<Expr>, current: String) -> Expr 
             parts.push(Expr::Literal(literal_str(current)));
         }
         if parts.len() == 1
-            && matches!(&parts[0], Expr::Literal(v) if matches!(v.view(), ValueView::Str(_)))
+            && matches!(&parts[0], Expr::Literal(v) if matches!(v.view(), crate::ast::LitView::Str(_)))
         {
             return parts.into_iter().next().unwrap();
         }

@@ -628,10 +628,10 @@ impl Compiler {
         let Expr::Literal(lit) = &args[2] else {
             return None;
         };
-        let crate::value::ValueView::Str(attr) = lit.view() else {
+        let crate::ast::LitView::Str(attr) = lit.view() else {
             return None;
         };
-        if !matches!(attr.as_str(), "$!storage" | "$!reified") {
+        if !matches!(attr, "$!storage" | "$!reified") {
             return None;
         }
         if !matches!(
@@ -681,8 +681,8 @@ impl Compiler {
                     ..
                 },
             ] if matches!(left.as_ref(), Expr::Literal(v)
-                if matches!(v.view(), crate::value::ValueView::Str(s)
-                    if s.as_str() == crate::parser::TEST_CALLSITE_LINE_KEY)) =>
+                if matches!(v.view(), crate::ast::LitView::Str(s)
+                    if s == crate::parser::TEST_CALLSITE_LINE_KEY)) =>
             {
                 &[]
             }
@@ -761,10 +761,10 @@ impl Compiler {
         let Some(Expr::Literal(lit)) = args.get(2) else {
             return false;
         };
-        let crate::value::ValueView::Str(name) = lit.view() else {
+        let crate::ast::LitView::Str(name) = lit.view() else {
             return false;
         };
-        let Some(site) = crate::runtime::nqp_attr::NqpAttrSite::of_op(op, args.len(), &name) else {
+        let Some(site) = crate::runtime::nqp_attr::NqpAttrSite::of_op(op, args.len(), name) else {
             return false;
         };
         // A Scalar's `'$!descriptor'` belongs to the container, not to the
@@ -773,11 +773,11 @@ impl Compiler {
         // A plain slot holds the value itself, which has no Scalar to hook.
         // Only with the class `Scalar`: another class's `$!descriptor` is an
         // attribute of the object the variable holds.
-        if name.as_str() == "$!descriptor"
+        if name == "$!descriptor"
             && match &args[1] {
                 Expr::BareWord(class) => class == "Scalar",
                 Expr::Literal(class) => matches!(class.view(),
-                    crate::value::ValueView::Package(c) if c == crate::sym!("Scalar")),
+                    crate::ast::LitView::Package(c) if c == crate::sym!("Scalar")),
                 _ => false,
             }
             && let Expr::Var(var) = &args[0]

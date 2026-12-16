@@ -230,7 +230,7 @@ pub(in crate::parser::stmt) fn constant_decl(input: &str) -> PResult<'_, Stmt> {
         let expr = constant_value_at_parse(expr_input, &name, constant, anonymous, expr)?;
         // Track compile-time string constants for operator name resolution
         if let crate::ast::Expr::Literal(v) = &expr
-            && let crate::value::ValueView::Str(s) = v.view()
+            && let crate::ast::LitView::Str(s) = v.view()
         {
             super::super::simple::register_compile_time_constant(&name, s.to_string());
         }

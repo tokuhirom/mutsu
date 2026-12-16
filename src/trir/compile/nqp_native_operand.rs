@@ -6,7 +6,6 @@
 use super::TrirCompiler;
 use crate::ast::Expr;
 use crate::trir::{TrKind, TrOp};
-use crate::value::ValueView;
 
 impl TrirCompiler<'_> {
     /// After compiling operand `i` of `nqp::<op>` to `got`: when it is a typed
@@ -30,7 +29,8 @@ impl TrirCompiler<'_> {
         if idx != i {
             return Some(got);
         }
-        let num_literal = matches!(a, Expr::Literal(v) if matches!(v.view(), ValueView::Num(_)));
+        let num_literal =
+            matches!(a, Expr::Literal(v) if matches!(v.view(), crate::ast::LitView::Num(_)));
         match (got, to) {
             (TrKind::Int, 'n') => {
                 self.ops.push(TrOp::IntToNum);
@@ -66,7 +66,7 @@ impl TrirCompiler<'_> {
     // Cost: O(1).
     fn is_native_str_operand(&self, a: &Expr) -> bool {
         match a {
-            Expr::Literal(v) => matches!(v.view(), ValueView::Str(_)),
+            Expr::Literal(v) => matches!(v.view(), crate::ast::LitView::Str(_)),
             Expr::Var(n) => self
                 .binding_of(n)
                 .is_some_and(|b| b.kind == TrKind::Obj && self.native_str_slots.contains(&b.slot)),

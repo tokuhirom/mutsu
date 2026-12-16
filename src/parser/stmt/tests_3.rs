@@ -3,7 +3,6 @@
 use super::lowered_program as program;
 use super::*;
 use crate::ast::Expr;
-use crate::value::ValueView;
 
 #[test]
 fn parse_class_decl_with_also_is_rw_trait() {
@@ -314,7 +313,7 @@ fn parse_my_no_space() {
     if let Stmt::VarDecl { name, expr, .. } = &stmts[0] {
         assert_eq!(name, "a");
         assert!(
-            matches!(expr, Expr::Literal(v) if matches!(v.view(), ValueView::Int(0))),
+            matches!(expr, Expr::Literal(v) if matches!(v.view(), crate::ast::LitView::Int(0))),
             "Expected Int(0), got {:?}",
             expr
         );
@@ -408,9 +407,11 @@ fn assign_stmt_scalar_item_assignment_stops_at_comma() {
             assert!(matches!(
                 &items[0],
                 Expr::AssignExpr { name, expr, .. }
-                    if name == "x" && matches!(expr.as_ref(), Expr::Literal(v) if matches!(v.view(), ValueView::Int(1)))
+                    if name == "x" && matches!(expr.as_ref(), Expr::Literal(v) if matches!(v.view(), crate::ast::LitView::Int(1)))
             ));
-            assert!(matches!(&items[1], Expr::Literal(v) if matches!(v.view(), ValueView::Int(2))));
+            assert!(
+                matches!(&items[1], Expr::Literal(v) if matches!(v.view(), crate::ast::LitView::Int(2)))
+            );
         }
         other => panic!("expected comma-list expr statement, got {:?}", other),
     }
@@ -425,7 +426,7 @@ fn assign_stmt_scalar_plain_assignment_has_no_comma() {
     assert!(matches!(
         stmt,
         Stmt::Assign { name, expr, .. }
-            if name == "x" && matches!(&expr, Expr::Literal(v) if matches!(v.view(), ValueView::Int(1)))
+            if name == "x" && matches!(&expr, Expr::Literal(v) if matches!(v.view(), crate::ast::LitView::Int(1)))
     ));
 }
 

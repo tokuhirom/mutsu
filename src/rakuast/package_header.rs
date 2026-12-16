@@ -71,8 +71,8 @@ pub(super) fn apply(
             let value = match value {
                 // Keep the parser's compact representation for angle words:
                 // `:ver<1.2>` is a words quote in Rakudo's RakuAST.
-                Expr::Literal(value) if let ValueView::Str(text) = value.view() => {
-                    node_field(Some("value"), words_value(&text))
+                Expr::Literal(value) if let crate::ast::LitView::Str(text) = value.view() => {
+                    node_field(Some("value"), words_value(text))
                 }
                 value => node_field(Some("value"), super::view::view_expr(names, value)?),
             };

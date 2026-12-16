@@ -4,7 +4,6 @@ use super::lowered_program as program;
 use super::*;
 use crate::ast::{CallArg, Expr};
 use crate::token_kind::TokenKind;
-use crate::value::ValueView;
 
 #[test]
 fn parse_use_test() {
@@ -387,7 +386,7 @@ fn parse_parenthesized_assign_lvalue_stmt() {
                     if name == "x" && matches!(expr.as_ref(), Expr::Var(n) if n == "y")
             ));
             assert!(
-                matches!(&args[2], Expr::Literal(lit) if matches!(lit.view(), ValueView::Int(5)))
+                matches!(&args[2], Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Int(5)))
             );
         }
         other => panic!("expected the callable-lvalue assignment, got {:?}", other),

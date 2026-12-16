@@ -2,7 +2,6 @@
 
 use super::DeclTraitArg;
 use crate::ast::{Expr, Stmt};
-use crate::value::ValueView;
 
 /// Precompiled replacements for `CompiledAttrDecl::from_stmt`'s AST-only
 /// declaration-time expressions (defaults, constraints and custom traits),
@@ -279,8 +278,8 @@ fn attr_declared_shape(default: Option<&Expr>) -> (Option<Vec<usize>>, bool) {
             ..
         } = arg
             && let Expr::Literal(lit) = left.as_ref()
-            && let ValueView::Str(key) = lit.view()
-            && key.as_str() == "shape"
+            && let crate::ast::LitView::Str(key) = lit.view()
+            && key == "shape"
         {
             return (attr_shape_dims_from_expr(right), true);
         }
@@ -291,14 +290,14 @@ fn attr_declared_shape(default: Option<&Expr>) -> (Option<Vec<usize>>, bool) {
 fn attr_shape_dims_from_expr(expr: &Expr) -> Option<Vec<usize>> {
     match expr {
         Expr::Literal(lit) => match lit.view() {
-            ValueView::Int(n) if n >= 0 => Some(vec![n as usize]),
+            crate::ast::LitView::Int(n) if n >= 0 => Some(vec![n as usize]),
             _ => None,
         },
         Expr::ArrayLiteral(items) => {
             let mut dims = Vec::new();
             for item in items {
                 if let Expr::Literal(lit) = item
-                    && let ValueView::Int(n) = lit.view()
+                    && let crate::ast::LitView::Int(n) = lit.view()
                 {
                     if n >= 0 {
                         dims.push(n as usize);

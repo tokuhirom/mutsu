@@ -16,7 +16,7 @@
 
 use super::{ExistsAdverb, Expr, SUBSCRIPT_ASSOCIATIVE_MARKER, SUBSCRIPT_POSITIONAL_MARKER};
 use crate::symbol::Symbol;
-use crate::value::{Value, ValueView};
+use crate::value::Value;
 
 /// The builtin a value adverb (`:k` / `:v` / `:kv` / `:p`) lowers to.
 pub(crate) const SUBSCRIPT_ADVERB_FN: &str = "__mutsu_subscript_adverb";
@@ -35,7 +35,7 @@ pub(crate) fn pair_key(pair: &Expr) -> Option<String> {
     };
     match left.as_ref() {
         Expr::Literal(key) => match key.view() {
-            ValueView::Str(key) => Some(key.to_string()),
+            crate::ast::LitView::Str(key) => Some(key.to_string()),
             _ => None,
         },
         _ => None,
@@ -50,7 +50,7 @@ pub(crate) fn is_builtin_name(name: &str) -> bool {
 /// The descriptor an invalid subscript adverb reports for its index shape.
 // Cost: O(1).
 pub(crate) fn subscript_what(target: &Expr, index: &Expr) -> &'static str {
-    if matches!(index, Expr::Literal(lit) if matches!(lit.view(), ValueView::Whatever)) {
+    if matches!(index, Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Whatever)) {
         return if matches!(target, Expr::HashVar(_)) {
             "{} slice"
         } else {
@@ -97,7 +97,7 @@ pub(crate) fn named_adverb_call(subscript: &Expr, pairs: Vec<Expr>) -> Option<Ex
             is_positional,
             ..
         } => {
-            let zen = matches!(index.as_ref(), Expr::Literal(lit) if matches!(lit.view(), ValueView::Whatever))
+            let zen = matches!(index.as_ref(), Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Whatever))
                 || (!is_positional && matches!(index.as_ref(), Expr::Whatever));
             let shape = match (is_positional, zen) {
                 (true, false) => "[ ]",
@@ -468,11 +468,11 @@ const VALUE_ADVERBS: [(&str, &str, &str); 4] = [
 ];
 
 fn is_bool_literal(expr: &Expr, want: bool) -> bool {
-    matches!(expr, Expr::Literal(v) if matches!(v.view(), ValueView::Bool(b) if b == want))
+    matches!(expr, Expr::Literal(v) if matches!(v.view(), crate::ast::LitView::Bool(b) if b == want))
 }
 
 fn is_int_literal(expr: &Expr, want: i64) -> bool {
-    matches!(expr, Expr::Literal(v) if matches!(v.view(), ValueView::Int(i) if i == want))
+    matches!(expr, Expr::Literal(v) if matches!(v.view(), crate::ast::LitView::Int(i) if i == want))
 }
 
 /// A value adverb's runtime mode and condition, as the parser reads its

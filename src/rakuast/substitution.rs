@@ -508,7 +508,7 @@ pub(super) fn lower_substitution(
     // bound, which a constant never needs (#15157).
     let constant = match (&compound_op, &replacement) {
         (None, Expr::Literal(value)) => match value.view() {
-            ValueView::Str(text) if is_plain_qq_source(&text) => Some(text.to_string()),
+            crate::ast::LitView::Str(text) if is_plain_qq_source(text) => Some(text.to_string()),
             _ => None,
         },
         _ => None,
@@ -579,7 +579,7 @@ pub(super) fn lower_substitution(
 fn table_text(names: &NameScope, node: &RakuAstNode) -> Result<String, RuntimeError> {
     match lower_expr(names, node)? {
         Expr::Literal(v) | Expr::LiteralSrc(v, _) => match v.view() {
-            ValueView::Str(s) => Ok(s.to_string()),
+            crate::ast::LitView::Str(s) => Ok(s.to_string()),
             _ => Err(unsupported(node)),
         },
         _ => Err(unsupported(node)),

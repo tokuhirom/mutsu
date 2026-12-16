@@ -217,7 +217,7 @@ fn static_named_map(rhs: &Expr) -> Option<std::collections::HashMap<String, Expr
             } => {
                 let key = match left.as_ref() {
                     Expr::Literal(literal) => match literal.view() {
-                        ValueView::Str(key) => key.to_string(),
+                        crate::ast::LitView::Str(key) => key.to_string(),
                         _ => return None,
                     },
                     Expr::BareWord(key) => key.clone(),
@@ -226,7 +226,7 @@ fn static_named_map(rhs: &Expr) -> Option<std::collections::HashMap<String, Expr
                 map.insert(key, (**right).clone());
             }
             Expr::Literal(literal) => {
-                if let ValueView::Pair(key, value) = literal.view() {
+                if let ValueView::Pair(key, value) = literal.value().view() {
                     map.insert(
                         key.to_string(),
                         Expr::Literal(crate::ast::Literal::from(value.clone())),

@@ -4,7 +4,6 @@
 
 use crate::ast::{Expr, Stmt};
 use crate::ast_visit::{Visit, walk_expr, walk_stmt};
-use crate::value::ValueView;
 
 /// The statically named `require` targets a scope's own statements make, in
 /// source order and without repeats. Only the scope's own statements are
@@ -81,7 +80,7 @@ impl<'ast> Visit<'ast> for ScopeRequires {
         if let Expr::Call { name, args, .. } = expr
             && name.resolve() == "require"
             && let Some(Expr::Literal(target)) = args.first()
-            && let ValueView::Package(module) = target.view()
+            && let crate::ast::LitView::Package(module) = target.view()
         {
             let module = module.resolve();
             if !self.targets.contains(&module) {

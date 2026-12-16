@@ -5,7 +5,6 @@
 //! as MoarVM does, so a boxed value of the wrong type is still refused.
 
 use super::*;
-use crate::value::ValueView;
 
 impl Compiler {
     /// The native kind (`'i'`, `'n'`, `'s'`) `arg` holds at the call site,
@@ -15,9 +14,9 @@ impl Compiler {
     fn nqp_operand_native_kind(&self, arg: &Expr) -> Option<(char, bool)> {
         match arg {
             Expr::Literal(v) => match v.view() {
-                ValueView::Int(_) => Some(('i', true)),
-                ValueView::Num(_) => Some(('n', true)),
-                ValueView::Str(_) => Some(('s', true)),
+                crate::ast::LitView::Int(_) => Some(('i', true)),
+                crate::ast::LitView::Num(_) => Some(('n', true)),
+                crate::ast::LitView::Str(_) => Some(('s', true)),
                 _ => None,
             },
             Expr::Var(var) => self

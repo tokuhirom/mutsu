@@ -72,7 +72,7 @@ impl DeclScan {
                     && is_export_stash_package(&self.package) =>
             {
                 if let Expr::Literal(key) = index.as_ref() {
-                    if let crate::value::ValueView::Str(key) = key.view()
+                    if let crate::ast::LitView::Str(key) = key.view()
                         && let Some(routine) = key.strip_prefix('&')
                         && !routine.is_empty()
                     {
@@ -89,7 +89,7 @@ impl DeclScan {
             // `slack { ... }` is otherwise "two terms in a row").
             Expr::IndexAssign { target, index, .. } if matches!(target.as_ref(), Expr::HashVar(h) if h == "EXPORT") => {
                 if let Expr::Literal(key) = index.as_ref()
-                    && let crate::value::ValueView::Str(key) = key.view()
+                    && let crate::ast::LitView::Str(key) = key.view()
                     && let Some(routine) = key.strip_prefix('&')
                     && !routine.is_empty()
                 {
