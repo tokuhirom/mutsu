@@ -7,7 +7,6 @@ pending_call_arg_sources
 pending_call_topic_bare
 pending_call_topic_source
 pending_dispatch_error
-pending_raw_invocant
 recorded_free_var_writes
 shaped_decl_context
 subset_where_fail

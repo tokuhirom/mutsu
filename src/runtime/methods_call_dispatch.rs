@@ -619,7 +619,8 @@ impl Interpreter {
                 return result;
             }
             let invocant = self
-                .pending_raw_invocant
+                .dispatch
+                .raw_invocant_arrival
                 .as_ref()
                 .filter(|pending| pending.implicit_self && pending.method == method)
                 .map(|pending| pending.cell.clone())
