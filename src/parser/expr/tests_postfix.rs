@@ -7,7 +7,7 @@ fn parse_pair_lvalue_colonparen_form() {
     assert_eq!(rest, "");
     assert!(matches!(
         expr,
-        Expr::Literal(lit) if matches!(lit.value().view(), ValueView::Instance { class_name, .. } if class_name == crate::sym!("Signature"))
+        Expr::Host(host) if matches!(host.value().view(), ValueView::Instance { class_name, .. } if class_name == crate::sym!("Signature"))
     ));
 }
 
