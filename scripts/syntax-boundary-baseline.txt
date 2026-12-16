@@ -17,7 +17,6 @@ src/param_destructure.rs                         1
 src/parser/decl_doc.rs                           1
 src/parser/expr/tests_postfix.rs                 1
 src/parser/mod.rs                                6
-src/parser/primary/misc/anon_decl.rs             1
 src/parser/primary/misc/colonpair.rs             3
 src/parser/primary/string/interp_var.rs          1
 src/parser/stmt/simple.rs                        1
@@ -28,7 +27,6 @@ src/parser/stmt/simple/slang_hooks.rs            1
 src/parser/stmt/simple/slang_lang.rs             1
 src/parser/stmt/simple/slang_wrapper_block.rs    1
 src/parser/stmt/slang_statement_offer.rs         1
-src/parser/stmt/sub/param_validate.rs            1
 src/parser/stmt/tests_2.rs                       1
 src/parser/type_qualify.rs                       1
 src/rakuast/action_events.rs                     1

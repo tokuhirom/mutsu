@@ -335,7 +335,7 @@ pub(crate) fn param_display_name(name: &str) -> String {
 /// renders them (#11373).
 // Cost: O(|name|).
 fn param_def_spelling(pd: &ParamDef) -> String {
-    if crate::value::signature::is_anonymous_param_name(&pd.name) {
+    if crate::ast::is_anonymous_param_name(&pd.name) {
         return match pd.name.chars().next() {
             Some(sigil @ ('@' | '%' | '&')) => sigil.to_string(),
             _ if pd.name == "__ANON_ARRAY__" => "@".to_string(),
