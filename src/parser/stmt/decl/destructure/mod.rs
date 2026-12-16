@@ -98,21 +98,28 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
                 if let Some(outer) = &type_constraint
                     && outer != &tc
                 {
-                    let mut attrs = std::collections::HashMap::new();
+                    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
                     attrs.insert(
-                        "outer".to_string(),
-                        crate::value::Value::package(crate::symbol::Symbol::intern(outer)),
+                        "outer",
+                        crate::ast::compile_error::ErrAttr::package(crate::symbol::Symbol::intern(
+                            outer,
+                        )),
                     );
                     attrs.insert(
-                        "inner".to_string(),
-                        crate::value::Value::package(crate::symbol::Symbol::intern(&tc)),
+                        "inner",
+                        crate::ast::compile_error::ErrAttr::package(crate::symbol::Symbol::intern(
+                            &tc,
+                        )),
                     );
                     let msg = format!(
                         "X::Syntax::Variable::ConflictingTypes: Variable definition of type {} (from declaration) conflicts with type {} (from inner declaration)",
                         outer, tc
                     );
-                    attrs.insert("message".to_string(), crate::value::Value::str(msg.clone()));
-                    let exception = crate::value::Value::make_instance(
+                    attrs.insert(
+                        "message",
+                        crate::ast::compile_error::ErrAttr::str(msg.clone()),
+                    );
+                    let exception = crate::ast::compile_error::CompileError::make_instance(
                         crate::symbol::Symbol::intern("X::Syntax::Variable::ConflictingTypes"),
                         attrs,
                     );
@@ -330,13 +337,15 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
             rest = ws(inner)?.0;
         } else if let Some(r) = keyword("export", r) {
             if !is_our {
-                return Err(PError::from_typed(crate::value::RuntimeError::trait_scope(
-                    "is",
-                    "export",
-                    "variable",
-                    if is_state { "state" } else { "my" },
-                    &["our"],
-                )));
+                return Err(PError::from_typed(
+                    crate::ast::compile_error::CompileError::trait_scope(
+                        "is",
+                        "export",
+                        "variable",
+                        if is_state { "state" } else { "my" },
+                        &["our"],
+                    ),
+                ));
             }
             let (r, tags) = crate::parser::stmt::decl::helpers::parse_export_trait_tags(r)?;
             group_traits.is_export = true;
@@ -377,12 +386,14 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
     // bare `my \a`. Without one, rakudo rejects it at compile time with
     // X::Syntax::Term::MissingInitializer.
     if vars.iter().any(|v| v.sigilless) {
-        let mut attrs = std::collections::HashMap::new();
+        let mut attrs = crate::ast::compile_error::ErrAttrs::new();
         attrs.insert(
-            "message".to_string(),
-            crate::value::Value::str("Term definition requires an initializer".to_string()),
+            "message",
+            crate::ast::compile_error::ErrAttr::str(
+                "Term definition requires an initializer".to_string(),
+            ),
         );
-        let ex = crate::value::Value::make_instance(
+        let ex = crate::ast::compile_error::CompileError::make_instance(
             crate::symbol::Symbol::intern("X::Syntax::Term::MissingInitializer"),
             attrs,
         );
@@ -429,13 +440,13 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
         init: None,
         group_traits,
     };
-    let stmt = crate::rakuast::signature_expand::pending(decl).map_err(PError::from_typed)?;
+    let stmt = crate::rakuast::signature_expand::pending(decl).map_err(PError::from_runtime)?;
     match tail {
         Some(tail) => Ok((
             rest,
             crate::parser::stmt::word_logical_split::tail_stmt(stmt, tail),
         )),
-        None => Ok((rest, settle(stmt).map_err(PError::from_typed)?)),
+        None => Ok((rest, settle(stmt).map_err(PError::from_runtime)?)),
     }
 }
 
@@ -497,8 +508,8 @@ fn parse_destructuring_with_rhs(
         // before parsing the tail destroys the source form and prevents the
         // frontend from retaining the signature contracts.
         let seed = Expr::DoStmt(Box::new(
-            settle(crate::rakuast::signature_expand::pending(decl).map_err(PError::from_typed)?)
-                .map_err(PError::from_typed)?,
+            settle(crate::rakuast::signature_expand::pending(decl).map_err(PError::from_runtime)?)
+                .map_err(PError::from_runtime)?,
         ));
         let (r, tail) = crate::parser::expr::word_logical_tail_pub(r, seed)?;
         let (r_ws, _) = ws(r)?;
@@ -509,11 +520,11 @@ fn parse_destructuring_with_rhs(
             parse_statement_modifier(r_ws, stmt)
         };
     }
-    let block = crate::rakuast::signature_expand::pending(decl).map_err(PError::from_typed)?;
+    let block = crate::rakuast::signature_expand::pending(decl).map_err(PError::from_runtime)?;
     if has_following_block {
         // In `if my ($a, $b) = f() { ... }`, the braced block belongs to the
         // surrounding conditional, not to this declaration's modifier parser.
-        Ok((rest, settle(block).map_err(PError::from_typed)?))
+        Ok((rest, settle(block).map_err(PError::from_runtime)?))
     } else {
         parse_statement_modifier(rest, block)
     }
@@ -523,7 +534,9 @@ fn parse_destructuring_with_rhs(
 /// lowered expansion, or, for a parse that keeps the written nodes, the node
 /// once its lowering has been checked. Any other statement is returned as is.
 // Cost: O(n), n = size of the declaration.
-pub(in crate::parser::stmt) fn settle(stmt: Stmt) -> Result<Stmt, crate::value::RuntimeError> {
+pub(in crate::parser::stmt) fn settle(
+    stmt: Stmt,
+) -> Result<Stmt, crate::ast::parse_failure::ParseFailure> {
     match stmt {
         Stmt::Ast(node) if matches!(node.as_ref(), ParsedStmt::SignatureDecl(_)) => {
             super::super::control::parsed_block::finish(*node)

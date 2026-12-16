@@ -28,16 +28,16 @@ pub(crate) fn reserved_sym_colonpair_error(name: &str) -> Option<PError> {
         return None;
     }
     let message = "The :sym<> colonpair is reserved";
-    let mut attrs = std::collections::HashMap::new();
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
     attrs.insert(
-        "message".to_string(),
-        crate::value::Value::str(message.to_string()),
+        "message",
+        crate::ast::compile_error::ErrAttr::str(message.to_string()),
     );
     attrs.insert(
-        "reserved".to_string(),
-        crate::value::Value::str(":sym<>".to_string()),
+        "reserved",
+        crate::ast::compile_error::ErrAttr::str(":sym<>".to_string()),
     );
-    let exception = crate::value::Value::make_instance(
+    let exception = crate::ast::compile_error::CompileError::make_instance(
         crate::symbol::Symbol::intern("X::Syntax::Reserved"),
         attrs,
     );
@@ -144,9 +144,15 @@ pub(crate) fn operator_name_extension_error(
         let end = super::op_name::find_closing_bracket(after)?;
         let value = after[..end].trim();
         let message = format!("Colon pair value '{value}' too complex to use in name");
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("message".to_string(), Value::str(message.clone()));
-        let ex = Value::make_instance(Symbol::intern("X::Syntax::Extension::TooComplex"), attrs);
+        let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+        attrs.insert(
+            "message",
+            crate::ast::compile_error::ErrAttr::str(message.clone()),
+        );
+        let ex = crate::ast::compile_error::CompileError::make_instance(
+            Symbol::intern("X::Syntax::Extension::TooComplex"),
+            attrs,
+        );
         return Some(PError::fatal_with_exception(message, Box::new(ex)));
     }
     if !rest.starts_with(":<") && !rest.starts_with(":\u{ab}") {
@@ -160,10 +166,19 @@ pub(crate) fn operator_name_extension_error(
         return None;
     }
     let message = format!("Cannot add tokens of category '{name}'");
-    let mut attrs = std::collections::HashMap::new();
-    attrs.insert("message".to_string(), Value::str(message.clone()));
-    attrs.insert("category".to_string(), Value::str(name.to_string()));
-    let ex = Value::make_instance(Symbol::intern("X::Syntax::Extension::Category"), attrs);
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(message.clone()),
+    );
+    attrs.insert(
+        "category",
+        crate::ast::compile_error::ErrAttr::str(name.to_string()),
+    );
+    let ex = crate::ast::compile_error::CompileError::make_instance(
+        Symbol::intern("X::Syntax::Extension::Category"),
+        attrs,
+    );
     Some(PError::fatal_with_exception(message, Box::new(ex)))
 }
 
@@ -235,9 +250,15 @@ fn null_operator_detect(name: &str) -> Option<bool> {
 pub(crate) fn null_operator_error(name: &str) -> Option<PError> {
     null_operator_detect(name)?;
     let message = "Null operator is not allowed".to_string();
-    let mut attrs = std::collections::HashMap::new();
-    attrs.insert("message".to_string(), Value::str(message.clone()));
-    let ex = Value::make_instance(Symbol::intern("X::Syntax::Extension::Null"), attrs);
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(message.clone()),
+    );
+    let ex = crate::ast::compile_error::CompileError::make_instance(
+        Symbol::intern("X::Syntax::Extension::Null"),
+        attrs,
+    );
     Some(PError::fatal_with_exception(message, Box::new(ex)))
 }
 
@@ -249,11 +270,23 @@ pub(crate) fn null_operator_error(name: &str) -> Option<PError> {
 pub(crate) fn null_operator_group_error(name: &str, pre: &str, post: &str) -> Option<PError> {
     let emit_worry = null_operator_detect(name)?;
     let message = "Null operator is not allowed".to_string();
-    let mut panic_attrs = std::collections::HashMap::new();
-    panic_attrs.insert("message".to_string(), Value::str(message.clone()));
-    panic_attrs.insert("pre".to_string(), Value::str(pre.to_string()));
-    panic_attrs.insert("post".to_string(), Value::str(post.to_string()));
-    let panic = Value::make_instance(Symbol::intern("X::Syntax::Extension::Null"), panic_attrs);
+    let mut panic_attrs = crate::ast::compile_error::ErrAttrs::new();
+    panic_attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(message.clone()),
+    );
+    panic_attrs.insert(
+        "pre",
+        crate::ast::compile_error::ErrAttr::str(pre.to_string()),
+    );
+    panic_attrs.insert(
+        "post",
+        crate::ast::compile_error::ErrAttr::str(post.to_string()),
+    );
+    let panic = crate::ast::compile_error::CompileError::make_instance(
+        Symbol::intern("X::Syntax::Extension::Null"),
+        panic_attrs,
+    );
 
     // Without an accompanying worry, raku throws the bare panic rather than
     // bundling it into a single-element group.
@@ -265,12 +298,26 @@ pub(crate) fn null_operator_group_error(name: &str, pre: &str, post: &str) -> Op
                      use :('') to represent the null string, or :() to represent \
                      the empty list more accurately"
         .to_string();
-    let mut worry_attrs = std::collections::HashMap::new();
-    worry_attrs.insert("payload".to_string(), Value::str(worry_msg.clone()));
-    worry_attrs.insert("message".to_string(), Value::str(worry_msg));
-    let worry = Value::make_instance(Symbol::intern("X::AdHoc"), worry_attrs);
+    let mut worry_attrs = crate::ast::compile_error::ErrAttrs::new();
+    worry_attrs.insert(
+        "payload",
+        crate::ast::compile_error::ErrAttr::str(worry_msg.clone()),
+    );
+    worry_attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(worry_msg),
+    );
+    let worry = crate::ast::compile_error::CompileError::make_instance(
+        Symbol::intern("X::AdHoc"),
+        worry_attrs,
+    );
 
-    let group = Value::make_comp_group(message.clone(), Some(panic), vec![], vec![worry]);
+    let group = crate::ast::compile_error::CompileError::make_comp_group(
+        message.clone(),
+        Some(panic),
+        vec![],
+        vec![worry],
+    );
     Some(PError::fatal_with_exception(message, Box::new(group)))
 }
 

@@ -1,7 +1,6 @@
 use super::super::parse_result::{PError, PResult, parse_char, parse_tag};
 
 use crate::ast::Expr;
-use crate::value::Value;
 
 mod literal_value;
 pub(crate) use literal_value::{decimal_literal_value, numeric_literal_value};
@@ -44,26 +43,43 @@ fn make_radix_digit_error(base: u32, body: &str, pos: usize) -> PError {
         "Cannot convert string to number: malformed base-{} number in '{}'",
         base, body
     );
-    let mut attrs = std::collections::HashMap::new();
-    attrs.insert("pos".to_string(), Value::int(pos as i64));
-    attrs.insert("message".to_string(), Value::str(message.clone()));
-    attrs.insert("source".to_string(), Value::str(body.to_string()));
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert("pos", crate::ast::compile_error::ErrAttr::int(pos as i64));
     attrs.insert(
-        "reason".to_string(),
-        Value::str(format!("malformed base-{} number", base)),
+        "message",
+        crate::ast::compile_error::ErrAttr::str(message.clone()),
     );
-    let exception = Value::make_instance(crate::symbol::Symbol::intern("X::Str::Numeric"), attrs);
+    attrs.insert(
+        "source",
+        crate::ast::compile_error::ErrAttr::str(body.to_string()),
+    );
+    attrs.insert(
+        "reason",
+        crate::ast::compile_error::ErrAttr::str(format!("malformed base-{} number", base)),
+    );
+    let exception = crate::ast::compile_error::CompileError::make_instance(
+        crate::symbol::Symbol::intern("X::Str::Numeric"),
+        attrs,
+    );
     PError::fatal_with_exception(message, Box::new(exception))
 }
 
 /// Build a fatal parse error with X::Syntax::Confused exception.
 fn make_confused_error(reason: &str) -> PError {
     let message = format!("Confused: {}", reason);
-    let mut attrs = std::collections::HashMap::new();
-    attrs.insert("message".to_string(), Value::str(message.clone()));
-    attrs.insert("reason".to_string(), Value::str(reason.to_string()));
-    let exception =
-        Value::make_instance(crate::symbol::Symbol::intern("X::Syntax::Confused"), attrs);
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(message.clone()),
+    );
+    attrs.insert(
+        "reason",
+        crate::ast::compile_error::ErrAttr::str(reason.to_string()),
+    );
+    let exception = crate::ast::compile_error::CompileError::make_instance(
+        crate::symbol::Symbol::intern("X::Syntax::Confused"),
+        attrs,
+    );
     PError::fatal_with_exception(message, Box::new(exception))
 }
 
@@ -101,11 +117,17 @@ fn check_multi_underscore(input: &str) -> Result<(), PError> {
         let followed_by_digit = bytes.get(i).is_some_and(u8::is_ascii_digit);
         if run_len >= 2 && saw_digit && followed_by_digit {
             const COMPLAINT: &str = "Only isolated underscores are allowed inside numbers";
-            let sorrow = Value::make_exception(
+            let sorrow = crate::ast::compile_error::CompileError::make_exception(
                 "X::Comp::AdHoc",
                 &[
-                    ("message", Value::str(COMPLAINT.to_string())),
-                    ("payload", Value::str(COMPLAINT.to_string())),
+                    (
+                        "message",
+                        crate::ast::compile_error::ErrAttr::str(COMPLAINT.to_string()),
+                    ),
+                    (
+                        "payload",
+                        crate::ast::compile_error::ErrAttr::str(COMPLAINT.to_string()),
+                    ),
                 ],
             );
             return Err(PError::comp_group(
@@ -255,10 +277,16 @@ fn parse_prefixed_radix<'a>(
             if digit_end_offset > 0 && (after_frac.starts_with('e') || after_frac.starts_with('E'))
             {
                 let msg = "Ambiguous use of radix prefix with fractional exponent".to_string();
-                let mut attrs = std::collections::HashMap::new();
-                attrs.insert("what".to_string(), Value::str("postfix".to_string()));
-                attrs.insert("message".to_string(), Value::str(msg.clone()));
-                let exception = Value::make_instance(
+                let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+                attrs.insert(
+                    "what",
+                    crate::ast::compile_error::ErrAttr::str("postfix".to_string()),
+                );
+                attrs.insert(
+                    "message",
+                    crate::ast::compile_error::ErrAttr::str(msg.clone()),
+                );
+                let exception = crate::ast::compile_error::CompileError::make_instance(
                     crate::symbol::Symbol::intern("X::Syntax::Malformed"),
                     attrs,
                 );
@@ -303,11 +331,7 @@ pub(crate) fn wrap_divergent_literal(expr: Expr, source: &str) -> Expr {
                 .chars()
                 .any(|c| c == '(' || c == ')' || c.is_whitespace());
         if is_clean_token && trimmed != v.to_string_value() {
-            let value = v.clone();
-            return Expr::LiteralSrc(
-                crate::ast::Literal::from(value.into_value()),
-                trimmed.into(),
-            );
+            return Expr::LiteralSrc(v.clone(), trimmed.into());
         }
     }
     expr
@@ -612,12 +636,9 @@ pub(super) fn generic_radix(input: &str) -> PResult<'_, Expr> {
     if !(2..=36).contains(&base) {
         if r.starts_with('<') {
             let radix = base_clean.parse::<i64>().unwrap_or(base as i64);
-            let err = crate::value::RuntimeError::radix_out_of_range(radix);
-            let message = err.message.to_string();
-            let exception = err
-                .exception
-                .expect("radix_out_of_range always attaches its exception");
-            return Err(PError::fatal_with_exception(message, exception));
+            return Err(PError::from_typed(
+                crate::ast::compile_error::CompileError::radix_out_of_range(radix),
+            ));
         }
         return Err(PError::expected("generic radix base 2..36"));
     }
@@ -700,11 +721,19 @@ pub(super) fn generic_radix(input: &str) -> PResult<'_, Expr> {
                 "Cannot convert string to number: malformed base-{} number",
                 base
             );
-            let mut attrs = std::collections::HashMap::new();
-            attrs.insert("what".to_string(), Value::str("radix number".to_string()));
-            attrs.insert("message".to_string(), Value::str(msg.clone()));
-            let exception =
-                Value::make_instance(crate::symbol::Symbol::intern("X::Syntax::Malformed"), attrs);
+            let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+            attrs.insert(
+                "what",
+                crate::ast::compile_error::ErrAttr::str("radix number".to_string()),
+            );
+            attrs.insert(
+                "message",
+                crate::ast::compile_error::ErrAttr::str(msg.clone()),
+            );
+            let exception = crate::ast::compile_error::CompileError::make_instance(
+                crate::symbol::Symbol::intern("X::Syntax::Malformed"),
+                attrs,
+            );
             return Err(PError::fatal_with_exception(msg, Box::new(exception)));
         };
         if value >= base {

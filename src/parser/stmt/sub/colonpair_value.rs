@@ -37,7 +37,8 @@ pub(crate) fn parse_colonpair_paren_value(input: &str) -> Option<(&str, String)>
 // Cost: O(n) besides a compile-time run, n = size of `expr`.
 fn colonpair_value_text(expr: Expr) -> Option<String> {
     match &expr {
-        Expr::Literal(value) => return literal_text(value.value()),
+        Expr::Literal(value) => return written_text(value),
+        Expr::Host(value) => return literal_text(value.value()),
         Expr::BareWord(name) => {
             if let Some(value) = crate::parser::stmt::simple::lookup_compile_time_constant(name) {
                 return Some(value);
@@ -57,7 +58,7 @@ fn colonpair_value_text(expr: Expr) -> Option<String> {
     use crate::parser::stmt::simple::{UnitBeginValue, run_unit_begin_value};
     if let UnitBeginValue::Ran(ran) = run_unit_begin_value(&[Stmt::Expr(expr.clone())], true)
         && let Some(value) = ran.constant_value()
-        && let Some(text) = literal_text(value)
+        && let Some(text) = literal_text(&(value))
     {
         return Some(text);
     }
@@ -112,7 +113,19 @@ pub(crate) fn resolve_deferred_name(
     Ok(Some(out))
 }
 
-/// The `Str` of a literal colon-pair value.
+/// The `Str` of a colon-pair value written as a literal.
+// Cost: O(len) of the literal's text.
+fn written_text(value: &crate::ast::Literal) -> Option<String> {
+    match value.view() {
+        crate::ast::LitView::Str(s) => Some(s.to_string()),
+        crate::ast::LitView::Int(i) => Some(i.to_string()),
+        crate::ast::LitView::BigInt(i) => Some(i.to_string()),
+        crate::ast::LitView::Bool(b) => Some(if b { "True" } else { "False" }.to_string()),
+        _ => None,
+    }
+}
+
+/// The `Str` of a colon-pair value the host computed.
 // Cost: O(len) of the value's text.
 fn literal_text(value: &Value) -> Option<String> {
     match value.view() {

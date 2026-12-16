@@ -2,9 +2,13 @@ use super::*;
 
 pub(crate) fn syntax_exception(class_name: &str, message: impl Into<String>) -> PError {
     let message = message.into();
-    let mut attrs = HashMap::new();
-    attrs.insert("message".to_string(), Value::str(message.clone()));
-    let exception = Value::make_instance(Symbol::intern(class_name), attrs);
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(message.clone()),
+    );
+    let exception =
+        crate::ast::compile_error::CompileError::make_instance(Symbol::intern(class_name), attrs);
     PError::fatal_with_exception(message, Box::new(exception))
 }
 
@@ -13,10 +17,19 @@ pub(crate) fn worry_precedence_range(action: &str) -> PError {
         "To {} a range, parenthesize the whole range.\n(Or parenthesize the whole endpoint expression, if you meant that.)",
         action
     );
-    let mut attrs = HashMap::new();
-    attrs.insert("message".to_string(), Value::str(message.clone()));
-    attrs.insert("action".to_string(), Value::str(action.to_string()));
-    let exception = Value::make_instance(Symbol::intern("X::Worry::Precedence::Range"), attrs);
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(message.clone()),
+    );
+    attrs.insert(
+        "action",
+        crate::ast::compile_error::ErrAttr::str(action.to_string()),
+    );
+    let exception = crate::ast::compile_error::CompileError::make_instance(
+        Symbol::intern("X::Worry::Precedence::Range"),
+        attrs,
+    );
     PError::fatal_with_exception(message, Box::new(exception))
 }
 
@@ -59,11 +72,23 @@ pub(crate) fn non_associative_pair_error(left: &str, right: &str) -> PError {
         "Operators '{}' and '{}' are non-associative and require parentheses",
         left, right
     );
-    let mut attrs = HashMap::new();
-    attrs.insert("message".to_string(), Value::str(message.clone()));
-    attrs.insert("left".to_string(), Value::str(left.to_string()));
-    attrs.insert("right".to_string(), Value::str(right.to_string()));
-    let exception = Value::make_instance(Symbol::intern("X::Syntax::NonAssociative"), attrs);
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(message.clone()),
+    );
+    attrs.insert(
+        "left",
+        crate::ast::compile_error::ErrAttr::str(left.to_string()),
+    );
+    attrs.insert(
+        "right",
+        crate::ast::compile_error::ErrAttr::str(right.to_string()),
+    );
+    let exception = crate::ast::compile_error::CompileError::make_instance(
+        Symbol::intern("X::Syntax::NonAssociative"),
+        attrs,
+    );
     PError::fatal_with_exception(message, Box::new(exception))
 }
 
@@ -82,16 +107,31 @@ pub(crate) fn non_associative_pair_error(left: &str, right: &str) -> PError {
 pub(crate) fn cannot_meta_assign_diffy_error(op: &str, dba: &str, remaining_len: usize) -> PError {
     let message =
         format!("Cannot make assignment out of {op} because {dba} operators are too diffy");
-    let mut attrs = HashMap::new();
-    attrs.insert("message".to_string(), Value::str(message.clone()));
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
     attrs.insert(
-        "meta".to_string(),
-        Value::str("make assignment out of".to_string()),
+        "message",
+        crate::ast::compile_error::ErrAttr::str(message.clone()),
     );
-    attrs.insert("operator".to_string(), Value::str(op.to_string()));
-    attrs.insert("reason".to_string(), Value::str("too diffy".to_string()));
-    attrs.insert("dba".to_string(), Value::str(dba.to_string()));
-    let exception = Value::make_instance(Symbol::intern("X::Syntax::CannotMeta"), attrs);
+    attrs.insert(
+        "meta",
+        crate::ast::compile_error::ErrAttr::str("make assignment out of".to_string()),
+    );
+    attrs.insert(
+        "operator",
+        crate::ast::compile_error::ErrAttr::str(op.to_string()),
+    );
+    attrs.insert(
+        "reason",
+        crate::ast::compile_error::ErrAttr::str("too diffy".to_string()),
+    );
+    attrs.insert(
+        "dba",
+        crate::ast::compile_error::ErrAttr::str(dba.to_string()),
+    );
+    let exception = crate::ast::compile_error::CompileError::make_instance(
+        Symbol::intern("X::Syntax::CannotMeta"),
+        attrs,
+    );
     let mut err = PError::raw(
         format!("X::Syntax::CannotMeta: {message}"),
         Some(remaining_len),
@@ -111,10 +151,16 @@ pub(crate) fn cannot_meta_assign_diffy_error(op: &str, dba: &str, remaining_len:
 pub(crate) fn conditional_precedence_too_loose_error(op: &str) -> PError {
     let message =
         format!("Precedence of {op} is too loose to use inside ?? !!; please parenthesize");
-    let mut attrs = HashMap::new();
-    attrs.insert("message".to_string(), Value::str(message.clone()));
-    attrs.insert("operator".to_string(), Value::str(op.to_string()));
-    let exception = Value::make_instance(
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(message.clone()),
+    );
+    attrs.insert(
+        "operator",
+        crate::ast::compile_error::ErrAttr::str(op.to_string()),
+    );
+    let exception = crate::ast::compile_error::CompileError::make_instance(
         Symbol::intern("X::Syntax::ConditionalOperator::PrecedenceTooLoose"),
         attrs,
     );
@@ -128,13 +174,16 @@ pub(crate) fn conditional_precedence_too_loose_error(op: &str) -> PError {
 /// attribute.
 pub(crate) fn conditional_second_part_invalid_error(second_part: &str) -> PError {
     let message = format!("Please use !! rather than {second_part}");
-    let mut attrs = HashMap::new();
-    attrs.insert("message".to_string(), Value::str(message.clone()));
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
     attrs.insert(
-        "second-part".to_string(),
-        Value::str(second_part.to_string()),
+        "message",
+        crate::ast::compile_error::ErrAttr::str(message.clone()),
     );
-    let exception = Value::make_instance(
+    attrs.insert(
+        "second-part",
+        crate::ast::compile_error::ErrAttr::str(second_part.to_string()),
+    );
+    let exception = crate::ast::compile_error::CompileError::make_instance(
         Symbol::intern("X::Syntax::ConditionalOperator::SecondPartInvalid"),
         attrs,
     );

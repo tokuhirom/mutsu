@@ -24,6 +24,10 @@ const MAX_CARRIED: usize = 24;
 /// The most declarations a loop kernel's body makes.
 const MAX_DECLS: usize = 24;
 
+/// The most lanes of scalar-replaced objects a loop kernel's body
+/// declares, written back at exit after the declarations.
+const MAX_VIRT_LANES: usize = 16;
+
 /// The most arrays a loop kernel's body subscripts.
 const MAX_ELEMS: usize = super::vm_kernel_elem::ELEM_VIEWS;
 
@@ -91,7 +95,7 @@ impl Interpreter {
             return Ok(LoopOutcome::Declined);
         }
         // The site: its carried slots, decided once.
-        let (carried_slots_list, elems) = {
+        let (carried_slots_list, elems, obj_sites) = {
             let Ok(mut sites) = code.jit.loop_kernels.sites.lock() else {
                 return Ok(LoopOutcome::Declined);
             };
@@ -99,16 +103,17 @@ impl Interpreter {
                 Some(k) => k,
                 None => {
                     let region = carried_slots(code, &shape)
-                        .filter(|(c, e)| c.len() <= MAX_CARRIED && e.len() <= MAX_ELEMS);
-                    let (carried, elems) = match region {
-                        Some((c, e)) => (Some(c.into()), e.into()),
-                        None => (None, Vec::new().into()),
+                        .filter(|(c, e, _)| c.len() <= MAX_CARRIED && e.len() <= MAX_ELEMS);
+                    let (carried, elems, obj_sites) = match region {
+                        Some((c, e, o)) => (Some(c.into()), e.into(), o.into()),
+                        None => (None, Vec::new().into(), Vec::new().into()),
                     };
                     sites.push(LoopSite {
                         ip: ip as u32,
                         entries: 0,
                         carried,
                         elems,
+                        obj_sites,
                         variants: Vec::new(),
                     });
                     sites.len() - 1
@@ -122,7 +127,7 @@ impl Interpreter {
             if !hot && site.entries < LOOP_ENTRY_THRESHOLD && site.variants.is_empty() {
                 return Ok(LoopOutcome::Declined);
             }
-            (carried, site.elems.clone())
+            (carried, site.elems.clone(), site.obj_sites.clone())
         };
         // The carried slots' current values, each a plain Int or Num. Fixed
         // arrays: a kernel entry allocates nothing.
@@ -142,10 +147,22 @@ impl Interpreter {
                 ValueView::Str(s) if self.kernel_str_slot_ok(code, slot) => {
                     ((slot, SlotKind::StrLen), s.len() as u64)
                 }
+                // A plain instance only an inlined call may read (ADR-22416
+                // D1): the kernel holds no word for it.
+                ValueView::Instance { .. }
+                    if !obj_sites.is_empty() && v.plain_instance_class().is_some() =>
+                {
+                    ((slot, SlotKind::Obj), 0)
+                }
                 _ => return Ok(LoopOutcome::Declined),
             };
         }
         let carried = &carried[..n];
+        // The calls on carried objects, resolved now as their sites would
+        // answer them (ADR-22416 D4, D5).
+        let Some((objs, obj_guard, ctor_memos)) = self.loop_objs(code, &obj_sites, carried) else {
+            return Ok(LoopOutcome::Declined);
+        };
         // The arrays and hashes the body subscripts: each still served by its
         // element lane; a read one with the shape and element kind its reads
         // compile for; a stored one reachable through no other element name;
@@ -209,10 +226,15 @@ impl Interpreter {
         }
         let (elem_reads, elem_stores) = (&elem_reads[..nr], &elem_stores[..ns]);
         let Some(info) =
-            self.loop_kernel_variant(code, ip, &shape, carried, elem_reads, elem_stores)
+            self.loop_kernel_variant(code, ip, &shape, carried, (elem_reads, elem_stores), &objs)
         else {
             return Ok(LoopOutcome::Declined);
         };
+        // The kernel computes the calls it was compiled with; they must be the
+        // ones the sites answer now (ADR-22416 D5).
+        if info.objs != objs || (!objs.is_empty() && !self.loop_obj_entry_ok()) {
+            return Ok(LoopOutcome::Declined);
+        }
         // The kernel reads view `k` as `elem_reads[k]`'s, with no slot check
         // of its own (`Em::elem_read`).
         if !info
@@ -283,7 +305,7 @@ impl Interpreter {
             };
             callees[k] = kernel.entry;
         }
-        let mut buf = [0u64; 2 + MAX_CARRIED + MAX_DECLS];
+        let mut buf = [0u64; 2 + MAX_CARRIED + MAX_DECLS + MAX_VIRT_LANES];
         let KernelRange {
             start,
             end,
@@ -322,6 +344,7 @@ impl Interpreter {
             elem_views,
             elem_store_nodes: store_nodes.table(),
             str_held: super::vm_kernel_str::HeldStr::NONE,
+            obj_guard,
         };
         LOOP_KERNEL_ENTRIES.fetch_add(1, Relaxed);
         // SAFETY: `info.entry` is a finalized loop kernel compiled for this
@@ -385,6 +408,8 @@ impl Interpreter {
                 self.exec_set_local_op(code, slot)?;
                 self.publish_state_local(code, slot);
             }
+            // Each scalar-replaced object, built once from its lanes.
+            self.loop_virt_writeback(code, &info, &ctor_memos, &buf[base + info.decls.len()..])?;
             loan_env!(self, run_pending_instance_destroys())?;
         }
         Ok(LoopOutcome::Done)
@@ -398,8 +423,8 @@ impl Interpreter {
         ip: usize,
         shape: &LoopShape,
         carried: &[(u32, SlotKind)],
-        elem_reads: &[super::vm_loop_kernel_types::ElemRead],
-        elem_stores: &[(u32, bool)],
+        (elem_reads, elem_stores): (&[super::vm_loop_kernel_types::ElemRead], &[(u32, bool)]),
+        objs: &crate::opcode::kernel_slot::ObjPrograms,
     ) -> Option<std::sync::Arc<LoopKernelInfo>> {
         let mut sites = code.jit.loop_kernels.sites.lock().ok()?;
         let site = sites.iter_mut().find(|s| s.ip == ip as u32)?;
@@ -435,8 +460,16 @@ impl Interpreter {
         if site.variants.len() >= 4 {
             return None;
         }
-        let compiled = type_region(code, shape, carried, elem_reads, elem_stores)
-            .filter(|typed| typed.decls.len() <= MAX_DECLS)
+        let compiled = type_region(code, shape, carried, elem_reads, elem_stores, objs)
+            .filter(|typed| {
+                typed.decls.len() <= MAX_DECLS
+                    && typed
+                        .virt_decls
+                        .iter()
+                        .map(|d| typed.virt_lanes[&d.1].len())
+                        .sum::<usize>()
+                        <= MAX_VIRT_LANES
+            })
             .and_then(|typed| {
                 let entry = super::vm_loop_kernel_compile::compile(
                     code, shape, carried, elem_reads, &typed,
@@ -456,6 +489,12 @@ impl Interpreter {
                     elem_read_slots: elem_reads.iter().map(|r| r.0).collect(),
                     upvalue_index_reads: typed.upvalue_index_reads,
                     lex_free_sites: typed.lex_free_sites.clone().into_boxed_slice(),
+                    objs: objs.clone(),
+                    virt_decls: typed
+                        .virt_decls
+                        .iter()
+                        .map(|&(dip, slot)| (dip, slot, typed.virt_lanes[&slot].clone().into()))
+                        .collect(),
                 }))
             });
         if compiled.is_some() {
@@ -477,7 +516,7 @@ impl Interpreter {
         let (sample, expect) = match kind {
             SlotKind::Int => (Value::int(7), method.apply(7.0)),
             SlotKind::Num => (Value::num(7.5), method.apply(7.5)),
-            SlotKind::StrLen => return false,
+            SlotKind::StrLen | SlotKind::Obj => return false,
         };
         self.stack.push(sample);
         let answer = self.site_lane_answer(code, ip, name_idx, 0, target);

@@ -3,7 +3,6 @@ use super::*;
 use crate::ast::routine_trait::{self, ParentKind, RoutineTrait, TraitArgument};
 use crate::ast::{Expr, Stmt};
 use crate::symbol::Symbol;
-use crate::value::Value;
 
 use crate::parser::expr::expression;
 use crate::parser::helpers::{parse_trait_angle_arg, skip_balanced_parens, ws, ws1};
@@ -437,13 +436,19 @@ pub(crate) fn augment_class_decl(input: &str) -> PResult<'_, Stmt> {
     let package_kind = if is_role { "role" } else { "class" };
     if rest.starts_with('{') {
         let msg = format!("Cannot augment anonymous {}", package_kind);
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("message".to_string(), Value::str(msg.clone()));
+        let mut attrs = crate::ast::compile_error::ErrAttrs::new();
         attrs.insert(
-            "package-kind".to_string(),
-            Value::str(package_kind.to_string()),
+            "message",
+            crate::ast::compile_error::ErrAttr::str(msg.clone()),
         );
-        let ex = Value::make_instance(Symbol::intern("X::Anon::Augment"), attrs);
+        attrs.insert(
+            "package-kind",
+            crate::ast::compile_error::ErrAttr::str(package_kind.to_string()),
+        );
+        let ex = crate::ast::compile_error::CompileError::make_instance(
+            Symbol::intern("X::Anon::Augment"),
+            attrs,
+        );
         return Err(PError::fatal_with_exception(msg, Box::new(ex)));
     }
     let (rest, name) = qualified_ident(rest)?;
@@ -458,9 +463,15 @@ pub(crate) fn augment_class_decl(input: &str) -> PResult<'_, Stmt> {
             || adverb_rest.starts_with("api");
         if is_adverb {
             let msg = "Cannot put adverbs on a typename when augmenting".to_string();
-            let mut attrs = std::collections::HashMap::new();
-            attrs.insert("message".to_string(), Value::str(msg.clone()));
-            let ex = Value::make_instance(Symbol::intern("X::Syntax::Augment::Adverb"), attrs);
+            let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+            attrs.insert(
+                "message",
+                crate::ast::compile_error::ErrAttr::str(msg.clone()),
+            );
+            let ex = crate::ast::compile_error::CompileError::make_instance(
+                Symbol::intern("X::Syntax::Augment::Adverb"),
+                attrs,
+            );
             return Err(PError::fatal_with_exception(msg, Box::new(ex)));
         }
     }
@@ -863,9 +874,15 @@ pub(crate) fn class_decl_body_opt(
                 "Cannot use adverb {} on a type name (only 'ver', 'auth' and 'api' are understood)",
                 trait_name
             );
-            let mut attrs = std::collections::HashMap::new();
-            attrs.insert("message".to_string(), Value::str(msg.clone()));
-            let ex = Value::make_instance(Symbol::intern("X::Syntax::Type::Adverb"), attrs);
+            let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+            attrs.insert(
+                "message",
+                crate::ast::compile_error::ErrAttr::str(msg.clone()),
+            );
+            let ex = crate::ast::compile_error::CompileError::make_instance(
+                Symbol::intern("X::Syntax::Type::Adverb"),
+                attrs,
+            );
             return Err(PError::fatal_with_exception(msg, Box::new(ex)));
         }
     }

@@ -19,7 +19,7 @@ pub(crate) struct PError {
     pub messages: super::expected_list::Expected,
     pub remaining_len: Option<usize>,
     /// Optional structured exception (e.g., X::Attribute::Regex) to propagate through parsing.
-    pub exception: Option<Box<crate::value::Value>>,
+    pub exception: Option<Box<crate::ast::compile_error::CompileError>>,
 }
 
 /// Sentinel prefix for fatal (non-recoverable) parse errors.
@@ -97,14 +97,19 @@ impl PError {
         class_name: &str,
         what: &str,
     ) -> Self {
-        let text = crate::value::RuntimeError::split_typed_message_convention(&message)
+        let text = crate::ast::parse_failure::split_typed_message_convention(&message)
             .map(|(_, t)| t)
             .unwrap_or(message.as_str());
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("message".to_string(), crate::value::Value::str_from(text));
-        attrs.insert("what".to_string(), crate::value::Value::str_from(what));
-        let exception =
-            crate::value::Value::make_instance(crate::symbol::Symbol::intern(class_name), attrs);
+        let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+        attrs.insert(
+            "message",
+            crate::ast::compile_error::ErrAttr::str_from(text),
+        );
+        attrs.insert("what", crate::ast::compile_error::ErrAttr::str_from(what));
+        let exception = crate::ast::compile_error::CompileError::make_instance(
+            crate::symbol::Symbol::intern(class_name),
+            attrs,
+        );
         PError {
             messages: super::expected_list::Expected::one(message.into()),
             remaining_len,
@@ -135,10 +140,13 @@ impl PError {
     /// the correct one — has actually failed.
     pub fn infix_in_term_position(op: &str, input: &str) -> Self {
         let text = format!("Preceding context expects a term, but found infix {op} instead.");
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("infix".to_string(), crate::value::Value::str_from(op));
-        attrs.insert("message".to_string(), crate::value::Value::str_from(&text));
-        let exception = crate::value::Value::make_instance(
+        let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+        attrs.insert("infix", crate::ast::compile_error::ErrAttr::str_from(op));
+        attrs.insert(
+            "message",
+            crate::ast::compile_error::ErrAttr::str_from(&text),
+        );
+        let exception = crate::ast::compile_error::CompileError::make_instance(
             crate::symbol::Symbol::intern("X::Syntax::InfixInTermPosition"),
             attrs,
         );
@@ -177,7 +185,10 @@ impl PError {
     }
 
     /// Build a fatal parse error with a structured exception.
-    pub fn fatal_with_exception(message: String, exception: Box<crate::value::Value>) -> Self {
+    pub fn fatal_with_exception(
+        message: String,
+        exception: Box<crate::ast::compile_error::CompileError>,
+    ) -> Self {
         PError {
             messages: super::expected_list::Expected::one(
                 format!("{}{}", FATAL_PREFIX, message).into(),
@@ -198,7 +209,7 @@ impl PError {
     /// stay unset too.
     pub fn fatal_with_exception_at(
         message: String,
-        exception: Box<crate::value::Value>,
+        exception: Box<crate::ast::compile_error::CompileError>,
         input: &str,
     ) -> Self {
         PError {
@@ -221,16 +232,16 @@ impl PError {
     /// parser's generic "Confused."
     pub fn malformed(what: &str) -> Self {
         let message = format!("X::Syntax::Malformed: Malformed {}", what);
-        let mut attrs = std::collections::HashMap::new();
+        let mut attrs = crate::ast::compile_error::ErrAttrs::new();
         attrs.insert(
-            "message".to_string(),
-            crate::value::Value::str(format!("Malformed {}", what)),
+            "message",
+            crate::ast::compile_error::ErrAttr::str(format!("Malformed {}", what)),
         );
         attrs.insert(
-            "what".to_string(),
-            crate::value::Value::str(what.to_string()),
+            "what",
+            crate::ast::compile_error::ErrAttr::str(what.to_string()),
         );
-        let exception = crate::value::Value::make_instance(
+        let exception = crate::ast::compile_error::CompileError::make_instance(
             crate::symbol::Symbol::intern("X::Syntax::Malformed"),
             attrs,
         );
@@ -253,7 +264,7 @@ impl PError {
     /// `X::Syntax::Variable::ConflictingTypes`, and only the double-`of` form,
     /// which sorrows twice, is a group.
     pub fn comp_group(
-        complaint: crate::value::Value,
+        complaint: crate::ast::compile_error::CompileError,
         is_worry: bool,
         panic_message: &str,
         message: String,
@@ -261,16 +272,16 @@ impl PError {
         Self::comp_group_with_panic(
             complaint,
             is_worry,
-            crate::value::Value::make_exception(
+            crate::ast::compile_error::CompileError::make_exception(
                 "X::Comp::AdHoc",
                 &[
                     (
                         "message",
-                        crate::value::Value::str(panic_message.to_string()),
+                        crate::ast::compile_error::ErrAttr::str(panic_message.to_string()),
                     ),
                     (
                         "payload",
-                        crate::value::Value::str(panic_message.to_string()),
+                        crate::ast::compile_error::ErrAttr::str(panic_message.to_string()),
                     ),
                 ],
             ),
@@ -283,9 +294,9 @@ impl PError {
     /// end of the input looking for a closing delimiter, and carries the goal it
     /// was after.
     pub fn comp_group_with_panic(
-        complaint: crate::value::Value,
+        complaint: crate::ast::compile_error::CompileError,
         is_worry: bool,
-        panic: crate::value::Value,
+        panic: crate::ast::compile_error::CompileError,
         message: String,
     ) -> Self {
         let (sorrows, worries) = if is_worry {
@@ -293,8 +304,12 @@ impl PError {
         } else {
             (vec![complaint], Vec::new())
         };
-        let group =
-            crate::value::Value::make_comp_group(message.clone(), Some(panic), sorrows, worries);
+        let group = crate::ast::compile_error::CompileError::make_comp_group(
+            message.clone(),
+            Some(panic),
+            sorrows,
+            worries,
+        );
         Self::fatal_with_exception(message, Box::new(group))
     }
 
@@ -306,18 +321,27 @@ impl PError {
     /// reads. Every obsolete-syntax rejection goes through here so none of them
     /// arrives as a bare message with no attributes to match on.
     pub fn obsolete(old: &str, replacement: &str) -> Self {
-        Self::from_typed(crate::value::RuntimeError::obsolete(old, replacement))
+        Self::from_typed(crate::ast::compile_error::CompileError::obsolete(
+            old,
+            replacement,
+        ))
     }
 
-    /// Turn a typed [`crate::value::RuntimeError`] into a fatal parse error that
-    /// keeps its exception object.
+    /// Turn a typed [`CompileError`](crate::ast::compile_error::CompileError)
+    /// into a fatal parse error that keeps it.
     ///
-    /// The `RuntimeError` constructors in `src/value/error_typed.rs` are the one
-    /// place a given `X::` class's attributes and message are spelled out; a
-    /// parse-time raise of the same class goes through here instead of
-    /// re-deriving them, so the two cannot drift apart. A caller must pass a
-    /// *typed* error — an untyped one degrades to a plain fatal message.
-    pub fn from_typed(err: crate::value::RuntimeError) -> Self {
+    /// The constructors in `src/ast/compile_error_typed.rs` are the one place
+    /// a given `X::` class's attributes and message are spelled out, for the
+    /// parser and the runtime alike, so the two cannot drift apart.
+    pub fn from_typed(err: crate::ast::compile_error::CompileError) -> Self {
+        Self::fatal_with_exception(err.message(), Box::new(err))
+    }
+
+    /// A fatal parse error from an error the frontend's lowering reported,
+    /// keeping its exception object. Transitional: the frontend reports
+    /// runtime errors until it moves with the parser (ADR-21905 D5).
+    pub fn from_runtime(err: impl Into<crate::ast::parse_failure::ParseFailure>) -> Self {
+        let err = err.into();
         let message = err.message.to_string();
         match err.exception {
             Some(exception) => Self::fatal_with_exception(message, exception),
@@ -351,7 +375,7 @@ impl PError {
     ///   that `X::Syntax::Confused`, not `X::Syntax::Missing`.
     pub fn typed_convention_message(&self) -> Option<&str> {
         fn typed(m: &str) -> Option<&str> {
-            crate::value::RuntimeError::split_typed_message_convention(m).map(|_| m)
+            crate::ast::parse_failure::split_typed_message_convention(m).map(|_| m)
         }
         self.messages
             .iter()

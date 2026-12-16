@@ -13,7 +13,8 @@
 
 use super::walk_mut_expr::walk_expr_mut;
 use super::walk_mut_stmt::walk_stmts_mut;
-use crate::ast::{CallArg, Expr, HandleSpec, ParamCode, ParamDef, Stmt};
+use crate::ast::host_slot::HostCell;
+use crate::ast::{CallArg, Expr, HandleSpec, ParamDef, Stmt};
 use crate::regex_tree::{RegexNode, RegexTree, SubruleArgs};
 
 /// A mutable AST visitor. Every hook defaults to plain recursion, so an
@@ -47,7 +48,7 @@ pub(crate) trait VisitMut {
 }
 
 /// Visits a parameter's expressions and sub-signatures, then gives it a
-/// fresh, empty [`ParamCode`] slot: chunks compiled from the old default,
+/// fresh, empty `HostCell` slot: chunks compiled from the old default,
 /// `where` or shape expressions must not outlive a rewrite of them
 /// (ADR-0133, ADR-10499 §3).
 // Cost: O(n), n = size of the parameter's subtree.
@@ -99,7 +100,7 @@ pub(crate) fn walk_param_mut<V: VisitMut + ?Sized>(v: &mut V, p: &mut ParamDef) 
     if let Some(dims) = shape_constraints {
         exprs_mut(v, dims);
     }
-    *code = ParamCode::default();
+    *code = HostCell::default();
 }
 
 // Cost: O(n), n = size of the argument's subtree.

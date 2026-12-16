@@ -9,7 +9,6 @@ use super::super::parse_result::{PError, PResult, merge_expected_messages, opt_c
 use crate::ast::{Expr, PhaserKind, Stmt};
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
-use crate::value::Value;
 
 pub(super) use super::simple_expr_stmt::{expr_stmt, let_stmt, temp_stmt};
 

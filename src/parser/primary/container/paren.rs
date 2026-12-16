@@ -4,18 +4,25 @@ use crate::parser::helpers::ws;
 use crate::parser::parse_result::{PError, PResult, parse_char};
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
-use crate::value::Value;
-use std::collections::HashMap;
 
 /// `X::Syntax::Adverb`: a colonpair immediately follows a term that cannot
 /// take one. `spelled` is the term's own source text and appears in both the
 /// message and the `.what` attribute.
 pub(in crate::parser) fn adverb_not_allowed_error(spelled: &str) -> PError {
     let message = format!("You can't adverb {spelled}");
-    let mut attrs = HashMap::new();
-    attrs.insert("message".to_string(), Value::str(message.clone()));
-    attrs.insert("what".to_string(), Value::str(spelled.to_string()));
-    let exception = Value::make_instance(Symbol::intern("X::Syntax::Adverb"), attrs);
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(message.clone()),
+    );
+    attrs.insert(
+        "what",
+        crate::ast::compile_error::ErrAttr::str(spelled.to_string()),
+    );
+    let exception = crate::ast::compile_error::CompileError::make_instance(
+        Symbol::intern("X::Syntax::Adverb"),
+        attrs,
+    );
     PError::fatal_with_exception(message, Box::new(exception))
 }
 

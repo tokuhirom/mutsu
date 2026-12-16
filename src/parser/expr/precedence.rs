@@ -9,8 +9,6 @@ use super::super::stmt::assign::{
 use crate::ast::Expr;
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
-use crate::value::Value;
-use std::collections::HashMap;
 
 use super::contains_whatever;
 use super::operators::*;

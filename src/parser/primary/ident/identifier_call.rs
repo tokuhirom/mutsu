@@ -48,7 +48,6 @@ fn anon_method_declarator_keyword(input: &str) -> Option<(&str, RoutineDeclarato
 }
 
 use crate::symbol::Symbol;
-use crate::value::Value;
 
 /// Whether `s` starts with a hyper-prefix operator such as `+«`, `-«`, `~«`,
 /// `?«`, `!«`, `+^«`, or their ASCII `<<` forms (`+<<`, `-<<`, ...). A symbolic
@@ -2315,9 +2314,15 @@ pub(crate) fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
              please use whitespace before any arguments",
             name
         );
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("message".to_string(), Value::str(msg.clone()));
-        let exception = Value::make_instance(Symbol::intern("X::Syntax::Confused"), attrs);
+        let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+        attrs.insert(
+            "message",
+            crate::ast::compile_error::ErrAttr::str(msg.clone()),
+        );
+        let exception = crate::ast::compile_error::CompileError::make_instance(
+            Symbol::intern("X::Syntax::Confused"),
+            attrs,
+        );
         return Err(PError::fatal_with_exception(msg, Box::new(exception)));
     }
 
@@ -3030,7 +3035,8 @@ fn mark_bare_term(stmt: &mut crate::ast::Stmt) {
 /// `start { ... }` block, which takes no signature.
 // Cost: O(1).
 fn start_block_placeholder_error(placeholder: &str) -> PError {
-    let exception = crate::method_signature_shared::placeholder_scope_error("block", placeholder);
+    let exception =
+        crate::ast::compile_error::CompileError::placeholder_scope("block", placeholder);
     // Spell the message in the `"X::Type: text"` convention as well as
     // attaching the structured exception, so an expression-level caller that
     // rebuilds the error keeps the class (see
@@ -3135,13 +3141,19 @@ pub(crate) fn sub_after_keyword(rest: &str) -> Result<Option<(&str, Expr)>, PErr
         // 'block'). A *named* forward sub without a body (`sub foo;`) is a
         // separate X::UnitScope::Invalid handled by the statement path, so
         // only fire here for the anonymous case.
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("what".to_string(), Value::str("block".to_string()));
+        let mut attrs = crate::ast::compile_error::ErrAttrs::new();
         attrs.insert(
-            "message".to_string(),
-            Value::str("Missing block".to_string()),
+            "what",
+            crate::ast::compile_error::ErrAttr::str("block".to_string()),
         );
-        let ex = Value::make_instance(Symbol::intern("X::Syntax::Missing"), attrs);
+        attrs.insert(
+            "message",
+            crate::ast::compile_error::ErrAttr::str("Missing block".to_string()),
+        );
+        let ex = crate::ast::compile_error::CompileError::make_instance(
+            Symbol::intern("X::Syntax::Missing"),
+            attrs,
+        );
         return Err(PError::fatal_with_exception(
             "X::Syntax::Missing: Missing block".to_string(),
             Box::new(ex),

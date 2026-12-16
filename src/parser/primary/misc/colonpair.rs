@@ -356,14 +356,14 @@ pub(crate) fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
                         })
                         .collect();
                     if let Ok(n) = digit_string.parse::<num_bigint::BigInt>() {
-                        Value::bigint(n)
+                        crate::ast::Literal::bigint(n)
                     } else {
-                        Value::int(0)
+                        crate::ast::Literal::int(0)
                     }
-                } else if numeric_value.is_some() {
-                    Value::int(numeric_value.unwrap())
+                } else if let Some(n) = numeric_value {
+                    crate::ast::Literal::int(n)
                 } else {
-                    Value::int(0)
+                    crate::ast::Literal::int(0)
                 };
                 // Numeric adverb can't have an extra value: :69th($_) is an error
                 if rest.starts_with('(') {
@@ -376,7 +376,7 @@ pub(crate) fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
                     Expr::Binary {
                         left: Box::new(Expr::Literal(crate::ast::Literal::str(name.to_string()))),
                         op: crate::token_kind::TokenKind::FatArrow,
-                        right: Box::new(Expr::Literal(crate::ast::Literal::from(val))),
+                        right: Box::new(Expr::Literal(val)),
                         form: crate::ast::BinaryForm::ColonPairNumber,
                     },
                 ));
@@ -390,10 +390,16 @@ pub(crate) fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
         // X::Syntax::NegatedPair ("Argument not allowed on negated pair").
         if rest.starts_with('(') {
             let message = format!("Argument not allowed on negated pair with key '{}'", name);
-            let mut attrs = std::collections::HashMap::new();
-            attrs.insert("key".to_string(), Value::str(name.to_string()));
-            attrs.insert("message".to_string(), Value::str(message.clone()));
-            let ex = Value::make_instance(Symbol::intern("X::Syntax::NegatedPair"), attrs);
+            let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+            attrs.insert("key", crate::ast::compile_error::ErrAttr::str_from(name));
+            attrs.insert(
+                "message",
+                crate::ast::compile_error::ErrAttr::str(message.clone()),
+            );
+            let ex = crate::ast::compile_error::CompileError::make_instance(
+                Symbol::intern("X::Syntax::NegatedPair"),
+                attrs,
+            );
             return Err(PError::fatal_with_exception(message, Box::new(ex)));
         }
         return Ok((
@@ -767,8 +773,10 @@ pub(crate) fn wrap_colonpair_sink_source(expr: Expr, source: &str) -> Expr {
             Expr::Literal(v) | Expr::LiteralSrc(v, _) => v.clone(),
             _ => return expr,
         };
-        let pair = Value::pair(key.to_string(), val.into_value());
-        return Expr::LiteralSrc(crate::ast::Literal::from(pair), trimmed.into());
+        return Expr::LiteralSrc(
+            crate::ast::Literal::pair(key.to_string(), val),
+            trimmed.into(),
+        );
     }
     expr
 }

@@ -51,7 +51,9 @@ pub(super) fn return_constraint_node(
     names: &NameScope,
     t: &str,
 ) -> Result<RakuAstNode, RuntimeError> {
-    if let Some(value) = crate::parser::numeric_literal_value(t) {
+    if let Some(value) =
+        crate::parser::numeric_literal_value(t).map(crate::ast::Literal::into_value)
+    {
         return super::view::view_literal(names, &value);
     }
     if let Some(text) = string_literal_value(t) {

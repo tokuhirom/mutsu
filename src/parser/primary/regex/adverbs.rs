@@ -8,15 +8,9 @@ use crate::regex_syntax::parse::regex_parse::validate_regex_structurally;
 use crate::symbol::Symbol;
 use crate::value::Value;
 
-/// Validate a regex pattern at parse time, converting any RuntimeError to PError.
+/// Validate a regex pattern at parse time, converting any ParseFailure to PError.
 pub(super) fn validate_regex_pattern_or_perror(pattern: &str) -> Result<(), PError> {
-    validate_regex_structurally(pattern).map_err(|e| {
-        if let Some(ex) = e.exception {
-            PError::fatal_with_exception(e.message.into_owned(), ex)
-        } else {
-            PError::fatal(e.message.into_owned())
-        }
-    })
+    validate_regex_structurally(pattern).map_err(PError::from_runtime)
 }
 
 pub(super) fn regex_adverb_error(
@@ -25,13 +19,25 @@ pub(super) fn regex_adverb_error(
     message: impl Into<String>,
 ) -> PError {
     let message = message.into();
-    let mut attrs = std::collections::HashMap::new();
-    attrs.insert("message".to_string(), Value::str(message.clone()));
-    attrs.insert("adverb".to_string(), Value::str(adverb.to_string()));
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(message.clone()),
+    );
+    attrs.insert(
+        "adverb",
+        crate::ast::compile_error::ErrAttr::str(adverb.to_string()),
+    );
     if let Some(c) = construct {
-        attrs.insert("construct".to_string(), Value::str(c.to_string()));
+        attrs.insert(
+            "construct",
+            crate::ast::compile_error::ErrAttr::str(c.to_string()),
+        );
     }
-    let ex = Value::make_instance(Symbol::intern("X::Syntax::Regex::Adverb"), attrs);
+    let ex = crate::ast::compile_error::CompileError::make_instance(
+        Symbol::intern("X::Syntax::Regex::Adverb"),
+        attrs,
+    );
     PError::fatal_with_exception(message, Box::new(ex))
 }
 
@@ -167,12 +173,7 @@ pub(super) fn reject_trailing_p5_modifiers(rest: &str) -> Result<(), PError> {
                 "e" => "an EVAL block",
                 _ => "a Raku adverb",
             };
-            let err = crate::value::RuntimeError::obsolete(&old, replacement);
-            return Err(if let Some(ex) = err.exception {
-                PError::fatal_with_exception(err.message.into_owned(), ex)
-            } else {
-                PError::fatal(err.message.into_owned())
-            });
+            return Err(PError::obsolete(&old, replacement));
         }
     }
     Ok(())
@@ -282,9 +283,15 @@ pub(super) fn parse_match_adverbs<'a>(
                 "Adverb :{} takes its argument in parentheses, not square brackets",
                 name
             );
-            let mut attrs = std::collections::HashMap::new();
-            attrs.insert("message".to_string(), Value::str(message.clone()));
-            let ex = Value::make_instance(Symbol::intern("X::Comp::Group"), attrs);
+            let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+            attrs.insert(
+                "message",
+                crate::ast::compile_error::ErrAttr::str(message.clone()),
+            );
+            let ex = crate::ast::compile_error::CompileError::make_instance(
+                Symbol::intern("X::Comp::Group"),
+                attrs,
+            );
             return Err(PError::fatal_with_exception(message, Box::new(ex)));
         }
 
@@ -304,9 +311,15 @@ pub(super) fn parse_match_adverbs<'a>(
             && contains_dynamic_var(arg_src)
         {
             let message = format!("Adverb {} value must be known at compile time", name);
-            let mut attrs = std::collections::HashMap::new();
-            attrs.insert("message".to_string(), Value::str(message.clone()));
-            let ex = Value::make_instance(Symbol::intern("X::Value::Dynamic"), attrs);
+            let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+            attrs.insert(
+                "message",
+                crate::ast::compile_error::ErrAttr::str(message.clone()),
+            );
+            let ex = crate::ast::compile_error::CompileError::make_instance(
+                Symbol::intern("X::Value::Dynamic"),
+                attrs,
+            );
             return Err(PError::fatal_with_exception(message, Box::new(ex)));
         }
 

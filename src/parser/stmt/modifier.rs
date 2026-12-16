@@ -188,7 +188,7 @@ fn second_modifier_allowed(first: &str, next: &str) -> bool {
 pub(crate) fn parse_statement_modifier(input: &str, stmt: Stmt) -> PResult<'_, Stmt> {
     let (rest, stmt) = parse_statement_modifier_inner(input, stmt)?;
     // A signature declaration no modifier took stays as written until here.
-    let stmt = super::decl::destructure::settle(stmt).map_err(PError::from_typed)?;
+    let stmt = super::decl::destructure::settle(stmt).map_err(PError::from_runtime)?;
     Ok((rest, stmt))
 }
 
@@ -265,22 +265,22 @@ fn parse_statement_modifier_inner(input: &str, stmt: Stmt) -> PResult<'_, Stmt> 
             && let Some(&first) = parsed_kinds.first()
             && (parsed_kinds.len() >= 2 || !second_modifier_allowed(first, next_kw))
         {
-            let mut attrs = std::collections::HashMap::new();
+            let mut attrs = crate::ast::compile_error::ErrAttrs::new();
             attrs.insert(
-                "message".to_string(),
-                crate::value::Value::str("Missing semicolon".to_string()),
+                "message",
+                crate::ast::compile_error::ErrAttr::str("Missing semicolon".to_string()),
             );
             attrs.insert(
-                "reason".to_string(),
-                crate::value::Value::str("Missing semicolon".to_string()),
+                "reason",
+                crate::ast::compile_error::ErrAttr::str("Missing semicolon".to_string()),
             );
             // Reconstruct the source spans around the eject point (`rest` sits at
             // the offending second modifier) so the error carries `pre`/`post`.
             if let Some((pre, post)) = crate::parser::primary::source_span_at(rest) {
-                attrs.insert("pre".to_string(), crate::value::Value::str(pre));
-                attrs.insert("post".to_string(), crate::value::Value::str(post));
+                attrs.insert("pre", crate::ast::compile_error::ErrAttr::str(pre));
+                attrs.insert("post", crate::ast::compile_error::ErrAttr::str(post));
             }
-            let ex = crate::value::Value::make_instance(
+            let ex = crate::ast::compile_error::CompileError::make_instance(
                 crate::symbol::Symbol::intern("X::Syntax::Confused"),
                 attrs,
             );
@@ -325,7 +325,7 @@ fn parse_statement_modifier_inner(input: &str, stmt: Stmt) -> PResult<'_, Stmt> 
         loop_,
         body,
     });
-    let stmt = super::control::finish(node).map_err(PError::from_typed)?;
+    let stmt = super::control::finish(node).map_err(PError::from_runtime)?;
     Ok((rest, stmt))
 }
 

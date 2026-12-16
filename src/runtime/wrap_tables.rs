@@ -3,6 +3,7 @@
 //! by name only, the multi families' cells, and the static prototypes a
 //! parse-time `BEGIN` left.
 
+use crate::compiled_lazy::RoutineBodySlot;
 use super::*;
 /// The routine `.wrap` state of the program (ADR-17216: world, shared by
 /// every thread through [`super::dispatch_state::DispatchState::wraps`]). A routine's chain lives in
@@ -206,7 +207,7 @@ impl Interpreter {
             return data.routine_cell.family_cell(Default::default);
         }
         cand.routine_cell.family_cell(|| {
-            let Some(body) = cand.compiled.as_ref().map(|body| body.source()) else {
+            let Some(body) = cand.routine_body().map(|body| body.source()) else {
                 return Default::default();
             };
             let key = std::sync::Arc::as_ptr(body) as usize;

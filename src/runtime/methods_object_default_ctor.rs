@@ -153,7 +153,7 @@ impl Interpreter {
                 Some(lit_val) => {
                     let val = Self::itemize_attr_store_value(
                         *sigil,
-                        Self::coerce_attr_value_by_sigil(lit_val.clone(), *sigil),
+                        Self::coerce_attr_value_by_sigil(lit_val.into_owned(), *sigil),
                     );
                     if attr.default_is_seed {
                         attrs.insert_seed(attr_sym, val);

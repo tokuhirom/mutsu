@@ -6,4 +6,3 @@
 # trait, and re-cut with
 #   scripts/check-layer-deps.py --update
 
-src/parser/primary/container/allomorph.rs   1

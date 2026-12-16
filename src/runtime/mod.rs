@@ -2746,6 +2746,7 @@ const IMMUTABLE_BASE_DYNAMICS: &[&str] = &[
 mod tests {
     use super::Interpreter;
     use crate::ast::{Expr, Stmt};
+    use crate::compiled_lazy::RoutineBodySlot;
     use crate::env::Env;
     use crate::opcode::{CompiledCode, OpCode};
     use crate::symbol::Symbol;

@@ -29,6 +29,7 @@
 use super::*;
 use crate::ast::{Expr, ParamDef};
 use crate::ast_visit::{NameKind, Visit, walk_expr};
+use crate::param_code::ParamCode;
 use crate::vm::vm_method_frame_plan::LocalInit;
 
 /// One omitted parameter whose default the prologue evaluates.
@@ -48,7 +49,7 @@ pub(crate) struct DeferredDefault {
 pub(crate) fn default_prologue_shape_ok(pd: &ParamDef) -> bool {
     pd.default.as_ref().is_some_and(|default| {
         pd.code
-            .get()
+            .chunks()
             .is_some_and(|code| code.default_chunk.is_some())
             || crate::opcode::CompiledFunction::constant_default_value(default).is_some()
     }) && !pd.is_invocant

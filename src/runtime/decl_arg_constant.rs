@@ -25,7 +25,7 @@ impl Interpreter {
     pub(crate) fn decl_arg_constant<'a>(
         &self,
         arg: &'a crate::opcode::DeclTraitArg,
-    ) -> Option<&'a Value> {
+    ) -> Option<std::borrow::Cow<'a, Value>> {
         if let Some(value) = arg.literal() {
             return Some(value);
         }
@@ -40,6 +40,7 @@ impl Interpreter {
             crate::opcode::DeclTraitArg::Compiled(chunk) => chunk.shadowable_term()?,
             crate::opcode::DeclTraitArg::Literal(_) => return None,
         };
-        (!self.module.export_term_override_names.contains(&name)).then_some(fallback)
+        (!self.module.export_term_override_names.contains(&name))
+            .then_some(std::borrow::Cow::Borrowed(fallback))
     }
 }

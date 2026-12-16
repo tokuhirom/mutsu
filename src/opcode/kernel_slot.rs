@@ -44,7 +44,91 @@ pub(crate) enum SlotKind {
     /// which a bail restores by truncating to it (ADR-19681). Never an
     /// element kind.
     StrLen,
+    /// A plain instance the region never writes, read only as the receiver
+    /// or argument of an inlined method call or accessor read (ADR-22416
+    /// D1, a *carried* object). The kernel holds no word for it: each read
+    /// of an attribute goes through a helper on the slot itself. Never an
+    /// element or declaration kind.
+    Obj,
 }
+
+/// One op of an inlined method call or accessor read (ADR-22416 D4), over
+/// a stack of machine `Int`s and `Num`s.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum InlineOp {
+    Int(i64),
+    Num(f64),
+    /// The layout slot `attr` of the carried object in local `slot`, whose
+    /// layout must be `layout`: a body's `$!x` read, or a generated
+    /// accessor's lane slot. `num` says it is a `Num` (else an `Int`). Any
+    /// other value bails.
+    Read {
+        slot: u32,
+        layout: u32,
+        attr: u32,
+        num: bool,
+    },
+    Add,
+    Sub,
+    Mul,
+    /// `** k` on an `Int`.
+    Pow(u32),
+    Sqrt,
+    Negate,
+}
+
+/// A method call or accessor read on carried objects that a loop kernel
+/// computes inline (ADR-22416 D4): the borrowed call shape starting at the
+/// receiver's `GetLocal` at `ip` and ending at the `CallMethodMut` at
+/// `call_ip`, answered by `ops`, whose result is `result`.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ObjInline {
+    pub(crate) ip: u32,
+    pub(crate) call_ip: u32,
+    pub(crate) ops: Box<[InlineOp]>,
+    pub(crate) result: SlotKind,
+}
+
+/// A body-local `my $v = C.new(k => e, ...)` a loop kernel scalar-replaces
+/// (ADR-22416 D2): the object lives in one lane per argument, never
+/// allocated while the kernel runs.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ObjVirt {
+    /// The `GetBareWord` of the class.
+    pub(crate) bare_ip: u32,
+    /// The `CallMethodMut` of `.new`, whose next op stores into `slot`.
+    pub(crate) call_ip: u32,
+    /// The declared local.
+    pub(crate) slot: u32,
+    /// The instance's layout.
+    pub(crate) layout: u32,
+    /// The layout slot argument `k` is stored into: lane `k`.
+    pub(crate) attrs: Box<[u32]>,
+}
+
+/// What a loop kernel computes about objects (ADR-22416): the inlined calls
+/// and the scalar-replaced constructions, as the entry resolved them.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub(crate) struct ObjPrograms {
+    pub(crate) inlines: Box<[ObjInline]>,
+    pub(crate) virts: Box<[ObjVirt]>,
+}
+
+impl ObjPrograms {
+    /// Whether the region computes nothing about objects.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.inlines.is_empty() && self.virts.is_empty()
+    }
+
+    /// The construction scalar-replacing local `slot`, if any.
+    pub(crate) fn virt_of(&self, slot: u32) -> Option<&ObjVirt> {
+        self.virts.iter().find(|v| v.slot == slot)
+    }
+}
+
+/// A scalar-replaced declaration of a loop body: its `SetVarDynamic` ip, its
+/// slot and its lanes' kinds.
+pub(crate) type VirtDecl = (u32, u32, Box<[SlotKind]>);
 
 /// A compiled loop kernel (ADR-19288 D5), specialized to the kinds its carried
 /// slots held at entry.
@@ -82,6 +166,15 @@ pub(crate) struct LoopKernelInfo {
     /// free-variable reads. The entry fills each one's slot as the op's
     /// first read of a call would (`vm_kernel_upvalue`).
     pub(crate) lex_free_sites: Box<[u32]>,
+    /// The inlined method calls and accessor reads on objects and the
+    /// scalar-replaced constructions (ADR-22416), as resolved when the
+    /// kernel was compiled. The entry runs the kernel only when resolving
+    /// them again gives the same answers.
+    pub(crate) objs: ObjPrograms,
+    /// The body's scalar-replaced declarations `(SetVarDynamic ip, slot,
+    /// lane kinds)`, materialized from their lanes when the kernel finishes
+    /// the loop; their words follow `decls`' in the buffer.
+    pub(crate) virt_decls: Box<[VirtDecl]>,
 }
 
 /// An array local a loop kernel's body reads (`@a[$i]`) or stores into
@@ -117,6 +210,10 @@ pub(crate) struct LoopSite {
     pub(crate) carried: Option<std::sync::Arc<[u32]>>,
     /// The array locals the region reads or stores elements of.
     pub(crate) elems: std::sync::Arc<[ElemSlot]>,
+    /// The receiver `GetLocal` of each borrowed method-call shape in the
+    /// region (an inlined call when its receiver holds an object), and the
+    /// `CallMethodMut` of each `my $v = C.new(...)` (ADR-22416).
+    pub(crate) obj_sites: std::sync::Arc<[u32]>,
     /// Compiled (or declined) variants, keyed by the carried slots' kinds.
     pub(crate) variants: Vec<LoopVariant>,
 }

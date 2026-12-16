@@ -1,7 +1,6 @@
-use crate::ast::Expr;
+use crate::ast::{Expr, LitView, Literal};
 use crate::ast_visit::{Visit, walk_expr};
 use crate::token_kind::TokenKind;
-use crate::value::{Value, ValueView};
 use std::collections::HashMap;
 
 /// Record an enum's value names, so later parsing knows each is a *complete*
@@ -25,8 +24,8 @@ pub(super) fn register_enum_values(variants: &[(String, Option<Expr>)]) {
         let text = match value.as_ref().map(literal_value) {
             None => Some(name.clone()),
             Some(Some(value)) => match value.view() {
-                ValueView::Str(s) => Some(s.to_string()),
-                ValueView::Int(_) | ValueView::BigInt(_) => Some(name.clone()),
+                LitView::Str(s) => Some(s.to_string()),
+                LitView::Int(_) | LitView::BigInt(_) => Some(name.clone()),
                 _ => None,
             },
             Some(None) => None,
@@ -69,9 +68,9 @@ const STATIC_ENUM_NAME_LIMIT: usize = 4096;
 const STATIC_ENUM_BYTE_LIMIT: usize = 1_000_000;
 const STATIC_ENUM_DEPTH_LIMIT: usize = 16;
 
-fn literal_value(expr: &Expr) -> Option<&Value> {
+fn literal_value(expr: &Expr) -> Option<&Literal> {
     match expr.peel_parens() {
-        Expr::Literal(value) | Expr::LiteralSrc(value, _) => Some(value.value()),
+        Expr::Literal(value) | Expr::LiteralSrc(value, _) => Some(value),
         _ => None,
     }
 }
@@ -79,7 +78,7 @@ fn literal_value(expr: &Expr) -> Option<&Value> {
 fn range_names(left: &Expr, right: &Expr) -> Option<Vec<String>> {
     let start = literal_value(left)?;
     let end = literal_value(right)?;
-    if let (ValueView::Int(start), ValueView::Int(end)) = (start.view(), end.view()) {
+    if let (LitView::Int(start), LitView::Int(end)) = (start.view(), end.view()) {
         let count = usize::try_from(end.checked_sub(start)?.checked_add(1)?.max(0)).ok()?;
         if count > STATIC_ENUM_NAME_LIMIT {
             return None;
@@ -88,7 +87,7 @@ fn range_names(left: &Expr, right: &Expr) -> Option<Vec<String>> {
         return (names.iter().map(String::len).sum::<usize>() <= STATIC_ENUM_BYTE_LIMIT)
             .then_some(names);
     }
-    let (ValueView::Str(start), ValueView::Str(end)) = (start.view(), end.view()) else {
+    let (LitView::Str(start), LitView::Str(end)) = (start.view(), end.view()) else {
         return None;
     };
     if start.len() != 1 || end.len() != 1 {

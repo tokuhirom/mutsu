@@ -3,34 +3,7 @@ use super::ValueView;
 use crate::symbol::Symbol;
 use crate::value::ValueMap;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RuntimeErrorCode {
-    ParseUnparsed,
-    ParseExpected,
-    ParseGeneric,
-}
-
-impl std::fmt::Display for RuntimeErrorCode {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let name = match self {
-            RuntimeErrorCode::ParseUnparsed => "PARSE_UNPARSED",
-            RuntimeErrorCode::ParseExpected => "PARSE_EXPECTED",
-            RuntimeErrorCode::ParseGeneric => "PARSE_GENERIC",
-        };
-        write!(f, "{}", name)
-    }
-}
-
-impl RuntimeErrorCode {
-    pub fn is_parse(self) -> bool {
-        matches!(
-            self,
-            RuntimeErrorCode::ParseUnparsed
-                | RuntimeErrorCode::ParseExpected
-                | RuntimeErrorCode::ParseGeneric
-        )
-    }
-}
+pub use crate::ast::parse_failure::RuntimeErrorCode;
 
 /// A non-error control-flow signal carried by an `Err(RuntimeError)`.
 ///
@@ -797,30 +770,6 @@ impl RuntimeError {
         let mut err = Self::new(msg);
         err.exception = Some(Box::new(ex));
         err
-    }
-
-    pub(crate) fn with_location(
-        message: impl Into<std::borrow::Cow<'static, str>>,
-        code: RuntimeErrorCode,
-        line: usize,
-        column: usize,
-    ) -> Self {
-        Self {
-            message: message.into(),
-            cold: Some(Box::new(RuntimeErrorCold {
-                code: Some(code),
-                line: Some(line),
-                column: Some(column),
-                ..Default::default()
-            })),
-            return_value: None,
-            control: None,
-            fail_handled: false,
-            is_leave: false,
-            return_origin: ReturnOrigin::Routine,
-            label: None,
-            exception: None,
-        }
     }
 
     pub(crate) fn last_signal() -> Self {

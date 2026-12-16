@@ -29,4 +29,5 @@ pub(crate) fn parse_prelude_source(src: &str) -> Result<(Vec<Stmt>, Option<Strin
     // (#22317).
     let _suspended = crate::parser::unit_state::suspend();
     crate::anon_names::with_content_unit(session, || crate::parse_dispatch::parse_source(src))
+        .map_err(Into::into)
 }

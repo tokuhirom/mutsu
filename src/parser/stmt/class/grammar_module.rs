@@ -451,9 +451,15 @@ fn reject_attribute_in_regex_decl(pattern: &str) -> Result<(), PError> {
         return Ok(());
     };
     let message = crate::regex_source_scan::regex_attribute_error_message(&symbol);
-    let mut attrs = std::collections::HashMap::new();
-    attrs.insert("message".to_string(), Value::str(message.clone()));
-    attrs.insert("symbol".to_string(), Value::str(symbol));
-    let ex = Value::make_instance(Symbol::intern("X::Attribute::Regex"), attrs);
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(message.clone()),
+    );
+    attrs.insert("symbol", crate::ast::compile_error::ErrAttr::str(symbol));
+    let ex = crate::ast::compile_error::CompileError::make_instance(
+        Symbol::intern("X::Attribute::Regex"),
+        attrs,
+    );
     Err(PError::fatal_with_exception(message, Box::new(ex)))
 }

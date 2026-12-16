@@ -1,4 +1,5 @@
 use super::*;
+use crate::compiled_lazy::RoutineBodySlot;
 use crate::symbol::Symbol;
 
 /// Process-global L2 behind the per-interpreter `otf_compile_cache`, keyed by

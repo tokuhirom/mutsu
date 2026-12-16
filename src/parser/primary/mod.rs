@@ -32,7 +32,6 @@ use rustc_hash::FxHashMap as HashMap;
 use std::cell::RefCell;
 
 use crate::ast::Expr;
-use crate::value::Value;
 
 thread_local! {
     static PRIMARY_MEMO_TLS: RefCell<HashMap<MemoKey, MemoEntry<Expr>>> = RefCell::new(HashMap::default());
@@ -545,12 +544,9 @@ pub(crate) fn consumed_len(text: &str, rest: &str) -> usize {
     }
 }
 
-pub(crate) fn angle_word_value(word: &str) -> Value {
-    container::angle_word_value(word)
-}
-
 pub(crate) use container::{
-    angle_word_is_numeric_literal, angle_words_expr, item_statements_expr, item_statements_parts,
+    angle_word_is_numeric_literal, angle_word_literal, angle_words_expr, item_statements_expr,
+    item_statements_parts,
 };
 pub(crate) use string::{
     QuoteWordsPart, normalized_quote, quotewords_spelled_parts, word_quote_items,
@@ -1623,7 +1619,7 @@ mod tests {
         let (rest, expr) = primary("token { <foo> }").unwrap();
         assert_eq!(rest, "");
         assert!(
-            matches!(&expr, Expr::Literal(lit) if matches!(lit.value().view(), ValueView::Regex(s) if s.as_str().trim_end() == ":ratchet <foo>"))
+            matches!(&expr, Expr::Literal(lit) if matches!(lit.to_value().view(), ValueView::Regex(s) if s.as_str().trim_end() == ":ratchet <foo>"))
         );
     }
 
@@ -1632,7 +1628,7 @@ mod tests {
         let (rest, expr) = primary("regex { <foo> }").unwrap();
         assert_eq!(rest, "");
         assert!(
-            matches!(&expr, Expr::Literal(lit) if matches!(lit.value().view(), ValueView::Regex(s) if s.as_str().trim_end() == "<foo>"))
+            matches!(&expr, Expr::Literal(lit) if matches!(lit.to_value().view(), ValueView::Regex(s) if s.as_str().trim_end() == "<foo>"))
         );
     }
 
@@ -1645,8 +1641,9 @@ mod tests {
         let Expr::Literal(lit) = &expr else {
             panic!("expected a literal, got {expr:?}");
         };
-        assert!(matches!(lit.value().view(), ValueView::Regex(_)));
-        let sig = lit.value().regex_signature().expect("signature is carried");
+        let value = lit.to_value();
+        assert!(matches!(value.view(), ValueView::Regex(_)));
+        let sig = value.regex_signature().expect("signature is carried");
         assert_eq!(sig.len(), 1);
         assert_eq!(sig[0].name, "x");
     }

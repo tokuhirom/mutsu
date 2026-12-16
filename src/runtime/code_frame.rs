@@ -1,3 +1,4 @@
+use crate::compiled_lazy::RoutineBodySlot;
 use super::*;
 
 /// The code object a call frame exposes through `callframe().code`,

@@ -81,10 +81,19 @@ fn loop_header_item(input: &str) -> PResult<'_, Stmt> {
 /// `what` is the `loop spec (...)` description matched by the roast tests.
 fn malformed_loop_spec_error(what: &str) -> PError {
     let message = format!("X::Syntax::Malformed: Malformed {}.", what);
-    let mut attrs = std::collections::HashMap::new();
-    attrs.insert("message".to_string(), Value::str(message.clone()));
-    attrs.insert("what".to_string(), Value::str(what.to_string()));
-    let exception = Value::make_instance(Symbol::intern("X::Syntax::Malformed"), attrs);
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(message.clone()),
+    );
+    attrs.insert(
+        "what",
+        crate::ast::compile_error::ErrAttr::str(what.to_string()),
+    );
+    let exception = crate::ast::compile_error::CompileError::make_instance(
+        Symbol::intern("X::Syntax::Malformed"),
+        attrs,
+    );
     PError::fatal_with_exception(message, Box::new(exception))
 }
 
@@ -327,7 +336,7 @@ fn finish_loop(
         label: None,
         bare_term: false,
     }))
-    .map_err(PError::from_typed)
+    .map_err(PError::from_runtime)
 }
 
 /// `repeat while COND -> $p { }` / `repeat until COND { }`: the loop with its

@@ -10,7 +10,7 @@ use crate::ast::Expr;
 pub(crate) fn walk_expr<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, e: &'ast Expr) {
     match e {
         Expr::Ast(node) => super::walk_parsed_expr(v, node),
-        Expr::Literal(value) => walk_literal(v, value.value()),
+        Expr::Literal(value) => walk_literal(v, &(value.to_value())),
         Expr::Host(value) => walk_literal(v, value.value()),
         Expr::ShadowableTermKeyword { name, value } => {
             v.visit_name(name.as_str(), NameKind::Term);
@@ -24,7 +24,7 @@ pub(crate) fn walk_expr<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, e: &'ast Expr)
             walk_literal(v, value);
             walk_regex_tree(v, tree);
         }
-        Expr::LiteralSrc(value, _source) => walk_literal(v, value.value()),
+        Expr::LiteralSrc(value, _source) => walk_literal(v, &(value.to_value())),
         Expr::Spelled(spelled) => {
             let crate::ast::spelled::Spelled { expr, spelling: _ } = spelled.as_ref();
             v.visit_expr(expr);

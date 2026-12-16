@@ -12,7 +12,6 @@ use super::parse_decl_type_constraint;
 use crate::ast::attr_trait::AttrTrait;
 use crate::ast::{Expr, Stmt};
 use crate::symbol::Symbol;
-use crate::value::Value;
 
 use super::super::sub::parse_type_constraint_expr;
 
@@ -215,22 +214,43 @@ pub(in crate::parser::stmt) fn scope_declaration_error(scope: &str, rest: &str) 
     ];
 
     if keyword("multi", rest).is_some() {
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("scope".to_string(), Value::str(scope.to_string()));
+        let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+        attrs.insert(
+            "scope",
+            crate::ast::compile_error::ErrAttr::str(scope.to_string()),
+        );
         let message = format!("Cannot use '{}' with a multi declaration", scope);
-        attrs.insert("message".to_string(), Value::str(message.clone()));
-        let ex = Value::make_instance(Symbol::intern("X::Declaration::Scope::Multi"), attrs);
+        attrs.insert(
+            "message",
+            crate::ast::compile_error::ErrAttr::str(message.clone()),
+        );
+        let ex = crate::ast::compile_error::CompileError::make_instance(
+            Symbol::intern("X::Declaration::Scope::Multi"),
+            attrs,
+        );
         return Some(PError::fatal_with_exception(message, Box::new(ex)));
     }
 
     for (kw, decl) in DECLARATORS {
         if keyword(kw, rest).is_some() {
-            let mut attrs = std::collections::HashMap::new();
-            attrs.insert("scope".to_string(), Value::str(scope.to_string()));
-            attrs.insert("declaration".to_string(), Value::str((*decl).to_string()));
+            let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+            attrs.insert(
+                "scope",
+                crate::ast::compile_error::ErrAttr::str(scope.to_string()),
+            );
+            attrs.insert(
+                "declaration",
+                crate::ast::compile_error::ErrAttr::str((*decl).to_string()),
+            );
             let message = format!("Cannot use '{}' with {} declaration", scope, decl);
-            attrs.insert("message".to_string(), Value::str(message.clone()));
-            let ex = Value::make_instance(Symbol::intern("X::Declaration::Scope"), attrs);
+            attrs.insert(
+                "message",
+                crate::ast::compile_error::ErrAttr::str(message.clone()),
+            );
+            let ex = crate::ast::compile_error::CompileError::make_instance(
+                Symbol::intern("X::Declaration::Scope"),
+                attrs,
+            );
             return Some(PError::fatal_with_exception(message, Box::new(ex)));
         }
     }
@@ -1099,10 +1119,16 @@ pub(in crate::parser::stmt) fn has_decl(input: &str) -> PResult<'_, Stmt> {
             "Cannot use placeholder parameter {} in an attribute initializer",
             ph
         );
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("placeholder".to_string(), Value::str(ph));
-        attrs.insert("message".to_string(), Value::str(message.clone()));
-        let ex = Value::make_instance(Symbol::intern("X::Placeholder::Attribute"), attrs);
+        let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+        attrs.insert("placeholder", crate::ast::compile_error::ErrAttr::str(ph));
+        attrs.insert(
+            "message",
+            crate::ast::compile_error::ErrAttr::str(message.clone()),
+        );
+        let ex = crate::ast::compile_error::CompileError::make_instance(
+            Symbol::intern("X::Placeholder::Attribute"),
+            attrs,
+        );
         return Err(PError::fatal_with_exception(message, Box::new(ex)));
     }
 
@@ -1117,10 +1143,16 @@ pub(in crate::parser::stmt) fn has_decl(input: &str) -> PResult<'_, Stmt> {
             "Virtual method call {} may not be used on partially constructed object (maybe you mean {} for direct attribute access here?)",
             call, direct
         );
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("call".to_string(), Value::str(call));
-        attrs.insert("message".to_string(), Value::str(message.clone()));
-        let ex = Value::make_instance(Symbol::intern("X::Syntax::VirtualCall"), attrs);
+        let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+        attrs.insert("call", crate::ast::compile_error::ErrAttr::str(call));
+        attrs.insert(
+            "message",
+            crate::ast::compile_error::ErrAttr::str(message.clone()),
+        );
+        let ex = crate::ast::compile_error::CompileError::make_instance(
+            Symbol::intern("X::Syntax::VirtualCall"),
+            attrs,
+        );
         return Err(PError::fatal_with_exception(message, Box::new(ex)));
     }
 
@@ -1166,16 +1198,19 @@ pub(in crate::parser::stmt) fn has_decl(input: &str) -> PResult<'_, Stmt> {
         } else {
             "Any:D".to_string()
         };
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("type".to_string(), Value::str(tc_display));
-        attrs.insert("name".to_string(), Value::str(format!("$!{}", name)));
+        let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+        attrs.insert("type", crate::ast::compile_error::ErrAttr::str(tc_display));
+        attrs.insert(
+            "name",
+            crate::ast::compile_error::ErrAttr::str(format!("$!{}", name)),
+        );
         if smiley_from_pragma {
             attrs.insert(
-                "implicit".to_string(),
-                Value::str(":D by pragma".to_string()),
+                "implicit",
+                crate::ast::compile_error::ErrAttr::str(":D by pragma".to_string()),
             );
         }
-        let ex = Value::make_instance(
+        let ex = crate::ast::compile_error::CompileError::make_instance(
             Symbol::intern("X::Syntax::Variable::MissingInitializer"),
             attrs,
         );
@@ -1247,20 +1282,23 @@ pub(in crate::parser::stmt) fn has_decl(input: &str) -> PResult<'_, Stmt> {
         && let Some(first) = rest.chars().next()
         && (first.is_alphabetic() || first == '_' || matches!(first, '$' | '@' | '%' | '&'))
     {
-        let mut attrs = std::collections::HashMap::new();
+        let mut attrs = crate::ast::compile_error::ErrAttrs::new();
         attrs.insert(
-            "message".to_string(),
-            Value::str("Two terms in a row".to_string()),
+            "message",
+            crate::ast::compile_error::ErrAttr::str("Two terms in a row".to_string()),
         );
         attrs.insert(
-            "reason".to_string(),
-            Value::str("Two terms in a row".to_string()),
+            "reason",
+            crate::ast::compile_error::ErrAttr::str("Two terms in a row".to_string()),
         );
         if let Some((pre, post)) = crate::parser::primary::source_span_at(rest) {
-            attrs.insert("pre".to_string(), Value::str(pre));
-            attrs.insert("post".to_string(), Value::str(post));
+            attrs.insert("pre", crate::ast::compile_error::ErrAttr::str(pre));
+            attrs.insert("post", crate::ast::compile_error::ErrAttr::str(post));
         }
-        let ex = Value::make_instance(Symbol::intern("X::Syntax::Confused"), attrs);
+        let ex = crate::ast::compile_error::CompileError::make_instance(
+            Symbol::intern("X::Syntax::Confused"),
+            attrs,
+        );
         return Err(PError::fatal_with_exception_at(
             "Confused. Two terms in a row".to_string(),
             Box::new(ex),
@@ -1330,7 +1368,7 @@ pub(in crate::parser::stmt) fn has_decl(input: &str) -> PResult<'_, Stmt> {
                 source: rhs,
             },
         )
-        .map_err(PError::from_typed)?,
+        .map_err(PError::from_runtime)?,
         None => decl,
     };
     let (rest, stmt) = if has_modifier {
@@ -1373,7 +1411,7 @@ pub(in crate::parser::stmt) fn has_decl(input: &str) -> PResult<'_, Stmt> {
                         ..moved.body
                     },
                 });
-                crate::parser::stmt::control::finish(node).map_err(PError::from_typed)?
+                crate::parser::stmt::control::finish(node).map_err(PError::from_runtime)?
             }
             None => stmt,
         }
@@ -1447,10 +1485,19 @@ fn has_type_method_decl<'a>(input: &'a str, has_type: &str) -> PResult<'a, Stmt>
                 "X::Redeclaration: Redeclaration of return type for '{}' (previous return type was {}).",
                 name, existing_rt
             );
-            let mut attrs = std::collections::HashMap::new();
-            attrs.insert("symbol".to_string(), Value::str(name.to_string()));
-            attrs.insert("what".to_string(), Value::str("return type".to_string()));
-            let ex = Value::make_instance(Symbol::intern("X::Redeclaration"), attrs);
+            let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+            attrs.insert(
+                "symbol",
+                crate::ast::compile_error::ErrAttr::str(name.to_string()),
+            );
+            attrs.insert(
+                "what",
+                crate::ast::compile_error::ErrAttr::str("return type".to_string()),
+            );
+            let ex = crate::ast::compile_error::CompileError::make_instance(
+                Symbol::intern("X::Redeclaration"),
+                attrs,
+            );
             return Err(PError::fatal_with_exception(msg, Box::new(ex)));
         }
         *return_type = Some(has_type.to_string());

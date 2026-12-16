@@ -2,7 +2,6 @@ use super::*;
 use crate::ast::{Expr, spelled::Spelling};
 use crate::parser::parse_result::{PError, PResult};
 use crate::symbol::Symbol;
-use crate::value::Value;
 
 use super::helpers::literal_str;
 /// Find the newline that ends the *logical* source line starting at `r`.
@@ -252,11 +251,17 @@ pub(crate) fn parse_to_heredoc_with_flags<'a>(
 // Cost: O(len(delimiter)).
 fn heredoc_terminator_missing(delimiter: &str) -> PError {
     let message = format!("Ending delimiter {delimiter} not found");
-    let exception = Value::make_exception(
+    let exception = crate::ast::compile_error::CompileError::make_exception(
         "X::Comp::AdHoc",
         &[
-            ("message", Value::str(message.clone())),
-            ("payload", Value::str(message.clone())),
+            (
+                "message",
+                crate::ast::compile_error::ErrAttr::str(message.clone()),
+            ),
+            (
+                "payload",
+                crate::ast::compile_error::ErrAttr::str(message.clone()),
+            ),
         ],
     );
     PError::fatal_with_exception(message, Box::new(exception))

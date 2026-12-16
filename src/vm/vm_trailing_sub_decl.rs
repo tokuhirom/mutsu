@@ -1,4 +1,5 @@
 use super::*;
+use crate::compiled_lazy::RoutineBodySlot;
 
 impl Interpreter {
     /// The value of a routine body whose last statement is a `sub`

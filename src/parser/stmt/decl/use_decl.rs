@@ -5,7 +5,6 @@ use super::super::{ident, keyword, qualified_ident};
 use super::helpers::normalize_language_version;
 use crate::ast::{Expr, Stmt};
 use crate::symbol::Symbol;
-use crate::value::Value;
 
 /// Where a unit's leading language-version pragma (`use v6.c;`, after any
 /// whitespace, comments and Pod) ends in `source`, or `0` when the unit does
@@ -38,9 +37,12 @@ pub(crate) fn leading_version_pragma_end(source: &str) -> usize {
 fn too_late_to_switch_version() -> PError {
     let message = "Too late to switch language version. Must be used as the very first statement."
         .to_string();
-    let ex = Value::make_instance(
+    let ex = crate::ast::compile_error::CompileError::make_instance(
         Symbol::intern("X::Language::TooLate"),
-        std::collections::HashMap::from([("message".to_string(), Value::str(message.clone()))]),
+        crate::ast::compile_error::ErrAttrs::from([(
+            "message".to_string(),
+            crate::ast::compile_error::ErrAttr::str(message.clone()),
+        )]),
     );
     PError::fatal_with_exception(message, Box::new(ex))
 }
@@ -117,7 +119,7 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
         let (rest, arg) = super::super::super::primary::colonpair_expr(rest)?;
         if let Expr::Binary { left, right, .. } = &arg
             && let (Expr::Literal(name), Expr::Literal(value)) = (left.as_ref(), right.as_ref())
-            && value.value().as_bool() == Some(true)
+            && matches!(value.view(), crate::ast::LitView::Bool(true))
             && let Some(newline) = match name.as_str() {
                 Some("lf") => Some("\n"),
                 Some("cr") => Some("\r"),
@@ -522,7 +524,7 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
             && let Err(error) = super::super::simple::import_unit_use(&use_stmt, &own_routines)
         {
             let message = error.message.to_string();
-            crate::compile_time_loader::note_failure(error);
+            crate::compile_time_loader::note_failure(error.into());
             return Err(PError::fatal_at(message, input));
         }
     }
@@ -562,7 +564,7 @@ fn literal_use_args(arg: &Expr) -> Option<Vec<crate::value::Value>> {
     // A `&name` of a routine the unit installed at parse time is its value
     // (`use M &handler`, ADR-19959 slice 1), or of a block's own (#20289).
     let value_of = |item: &Expr| match item.peel_parens() {
-        Expr::Literal(value) => Some(value.value().clone()),
+        Expr::Literal(value) => Some(value.to_value()),
         Expr::CodeVar(name) => super::super::simple::begin_scope_vars::code_arg_value(name),
         Expr::Var(name) => super::super::simple::begin_at_parse::begin_time_value(name),
         _ => None,
@@ -633,16 +635,22 @@ fn parse_use_smiley_pragma<'a>(input: &'a str, pragma_name: &'a str) -> PResult<
 
     // No argument → X::Pragma::MustOneOf
     if rest.starts_with(';') || rest.is_empty() || rest.starts_with('}') {
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("name".to_string(), Value::str(pragma_name.to_string()));
+        let mut attrs = crate::ast::compile_error::ErrAttrs::new();
         attrs.insert(
-            "message".to_string(),
-            Value::str(format!(
+            "name",
+            crate::ast::compile_error::ErrAttr::str(pragma_name.to_string()),
+        );
+        attrs.insert(
+            "message",
+            crate::ast::compile_error::ErrAttr::str(format!(
                 "Must use one of :D, :U, :_ with '{}' pragma",
                 pragma_name
             )),
         );
-        let ex = Value::make_instance(Symbol::intern("X::Pragma::MustOneOf"), attrs);
+        let ex = crate::ast::compile_error::CompileError::make_instance(
+            Symbol::intern("X::Pragma::MustOneOf"),
+            attrs,
+        );
         return Err(PError::fatal_with_exception(
             format!("Must use one of :D, :U, :_ with '{}' pragma", pragma_name),
             Box::new(ex),
@@ -654,8 +662,11 @@ fn parse_use_smiley_pragma<'a>(input: &'a str, pragma_name: &'a str) -> PResult<
         // String argument like `use variables "bar"` → X::Pragma::UnknownArg
         let (r, arg_expr) = expression(rest)?;
         let arg_str = format!("{:?}", arg_expr);
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("name".to_string(), Value::str(pragma_name.to_string()));
+        let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+        attrs.insert(
+            "name",
+            crate::ast::compile_error::ErrAttr::str(pragma_name.to_string()),
+        );
         // Try to extract string value from the expression
         let arg_val = if let Expr::Literal(ref lit) = arg_expr
             && let crate::ast::LitView::Str(s) = lit.view()
@@ -664,15 +675,21 @@ fn parse_use_smiley_pragma<'a>(input: &'a str, pragma_name: &'a str) -> PResult<
         } else {
             arg_str
         };
-        attrs.insert("arg".to_string(), Value::str(arg_val.clone()));
         attrs.insert(
-            "message".to_string(),
-            Value::str(format!(
+            "arg",
+            crate::ast::compile_error::ErrAttr::str(arg_val.clone()),
+        );
+        attrs.insert(
+            "message",
+            crate::ast::compile_error::ErrAttr::str(format!(
                 "Unknown argument '{}' to '{}' pragma",
                 arg_val, pragma_name
             )),
         );
-        let ex = Value::make_instance(Symbol::intern("X::Pragma::UnknownArg"), attrs);
+        let ex = crate::ast::compile_error::CompileError::make_instance(
+            Symbol::intern("X::Pragma::UnknownArg"),
+            attrs,
+        );
         let _ = r;
         return Err(PError::fatal_with_exception(
             format!("Unknown argument '{}' to '{}' pragma", arg_val, pragma_name),
@@ -702,9 +719,15 @@ fn parse_use_smiley_pragma<'a>(input: &'a str, pragma_name: &'a str) -> PResult<
 
     // Validate smileys
     if smileys.is_empty() {
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("name".to_string(), Value::str(pragma_name.to_string()));
-        let ex = Value::make_instance(Symbol::intern("X::Pragma::MustOneOf"), attrs);
+        let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+        attrs.insert(
+            "name",
+            crate::ast::compile_error::ErrAttr::str(pragma_name.to_string()),
+        );
+        let ex = crate::ast::compile_error::CompileError::make_instance(
+            Symbol::intern("X::Pragma::MustOneOf"),
+            attrs,
+        );
         return Err(PError::fatal_with_exception(
             format!("Must use one of :D, :U, :_ with '{}' pragma", pragma_name),
             Box::new(ex),
@@ -714,16 +737,19 @@ fn parse_use_smiley_pragma<'a>(input: &'a str, pragma_name: &'a str) -> PResult<
     // Check for invalid smileys
     for s in &smileys {
         if s != "D" && s != "U" && s != "_" {
-            let mut attrs = std::collections::HashMap::new();
-            attrs.insert("name".to_string(), Value::str(s.clone()));
+            let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+            attrs.insert("name", crate::ast::compile_error::ErrAttr::str(s.clone()));
             attrs.insert(
-                "message".to_string(),
-                Value::str(format!(
+                "message",
+                crate::ast::compile_error::ErrAttr::str(format!(
                     "Invalid type smiley ':{}' used, only ':D', ':U' and ':_' are allowed",
                     s
                 )),
             );
-            let ex = Value::make_instance(Symbol::intern("X::InvalidTypeSmiley"), attrs);
+            let ex = crate::ast::compile_error::CompileError::make_instance(
+                Symbol::intern("X::InvalidTypeSmiley"),
+                attrs,
+            );
             return Err(PError::fatal_with_exception(
                 format!(
                     "Invalid type smiley ':{}' used, only ':D', ':U' and ':_' are allowed",
@@ -736,16 +762,22 @@ fn parse_use_smiley_pragma<'a>(input: &'a str, pragma_name: &'a str) -> PResult<
 
     // Multiple smileys → X::Pragma::OnlyOne
     if smileys.len() > 1 {
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("name".to_string(), Value::str(pragma_name.to_string()));
+        let mut attrs = crate::ast::compile_error::ErrAttrs::new();
         attrs.insert(
-            "message".to_string(),
-            Value::str(format!(
+            "name",
+            crate::ast::compile_error::ErrAttr::str(pragma_name.to_string()),
+        );
+        attrs.insert(
+            "message",
+            crate::ast::compile_error::ErrAttr::str(format!(
                 "Can only use one of :D, :U, :_ with '{}' pragma",
                 pragma_name
             )),
         );
-        let ex = Value::make_instance(Symbol::intern("X::Pragma::OnlyOne"), attrs);
+        let ex = crate::ast::compile_error::CompileError::make_instance(
+            Symbol::intern("X::Pragma::OnlyOne"),
+            attrs,
+        );
         return Err(PError::fatal_with_exception(
             format!(
                 "Can only use one of :D, :U, :_ with '{}' pragma",
@@ -884,14 +916,25 @@ pub(in crate::parser::stmt) fn no_stmt(input: &str) -> PResult<'_, Stmt> {
 
     // `no attributes` is not allowed — throw X::Pragma::CannotWhat
     if module == "attributes" {
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("what".to_string(), Value::str("no".to_string()));
-        attrs.insert("name".to_string(), Value::str("attributes".to_string()));
+        let mut attrs = crate::ast::compile_error::ErrAttrs::new();
         attrs.insert(
-            "message".to_string(),
-            Value::str("Cannot use 'no' with the 'attributes' pragma".to_string()),
+            "what",
+            crate::ast::compile_error::ErrAttr::str("no".to_string()),
         );
-        let ex = Value::make_instance(Symbol::intern("X::Pragma::CannotWhat"), attrs);
+        attrs.insert(
+            "name",
+            crate::ast::compile_error::ErrAttr::str("attributes".to_string()),
+        );
+        attrs.insert(
+            "message",
+            crate::ast::compile_error::ErrAttr::str(
+                "Cannot use 'no' with the 'attributes' pragma".to_string(),
+            ),
+        );
+        let ex = crate::ast::compile_error::CompileError::make_instance(
+            Symbol::intern("X::Pragma::CannotWhat"),
+            attrs,
+        );
         return Err(PError::fatal_with_exception(
             "Cannot use 'no' with the 'attributes' pragma".to_string(),
             Box::new(ex),
@@ -900,14 +943,25 @@ pub(in crate::parser::stmt) fn no_stmt(input: &str) -> PResult<'_, Stmt> {
 
     // `no variables` is not allowed — throw X::Pragma::CannotWhat
     if module == "variables" {
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("what".to_string(), Value::str("no".to_string()));
-        attrs.insert("name".to_string(), Value::str("variables".to_string()));
+        let mut attrs = crate::ast::compile_error::ErrAttrs::new();
         attrs.insert(
-            "message".to_string(),
-            Value::str("Cannot use 'no' with the 'variables' pragma".to_string()),
+            "what",
+            crate::ast::compile_error::ErrAttr::str("no".to_string()),
         );
-        let ex = Value::make_instance(Symbol::intern("X::Pragma::CannotWhat"), attrs);
+        attrs.insert(
+            "name",
+            crate::ast::compile_error::ErrAttr::str("variables".to_string()),
+        );
+        attrs.insert(
+            "message",
+            crate::ast::compile_error::ErrAttr::str(
+                "Cannot use 'no' with the 'variables' pragma".to_string(),
+            ),
+        );
+        let ex = crate::ast::compile_error::CompileError::make_instance(
+            Symbol::intern("X::Pragma::CannotWhat"),
+            attrs,
+        );
         return Err(PError::fatal_with_exception(
             "Cannot use 'no' with the 'variables' pragma".to_string(),
             Box::new(ex),

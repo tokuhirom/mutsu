@@ -3,6 +3,7 @@
 use super::ValueView;
 use super::expected_type_object;
 use super::{RuntimeError, Value};
+use crate::ast::compile_error::CompileError;
 use crate::value::ValueMap;
 use std::collections::HashMap;
 
@@ -13,17 +14,7 @@ impl RuntimeError {
     /// both, and `roast/S32-exceptions/misc2.t` matches `radix => 45`.
     /// Verified against `raku -e ':45<abcd>'` and `raku -e '"z".parse-base(45)'`.
     pub(crate) fn radix_out_of_range(radix: i64) -> Self {
-        let msg = format!("Radix {radix} out of range (allowed: 2..36)");
-        let mut attrs = ValueMap::default();
-        attrs.insert("radix".to_string(), Value::int(radix));
-        attrs.insert("message".to_string(), Value::str(msg.clone()));
-        let ex = Value::make_instance(
-            crate::symbol::Symbol::intern("X::Syntax::Number::RadixOutOfRange"),
-            attrs,
-        );
-        let mut err = Self::new(msg);
-        err.exception = Some(Box::new(ex));
-        err
+        Self::from_compile_error(CompileError::radix_out_of_range(radix))
     }
 
     /// X::Method::InvalidQualifier - `1.List::join`: a qualified method call
@@ -227,33 +218,9 @@ impl RuntimeError {
         Self::typed("X::Method::NotFound", attrs)
     }
 
-    /// `X::Obsolete` for a Perl 5 dereference block (`${$x}`, `@{$x}`, `%{$x}`).
-    ///
-    /// rakudo names the *written* construct rather than a placeholder, and
-    /// offers both Raku spellings — the hard ref and the symbolic ref — so
-    /// `.old`/`.replacement` (which roast matches on) read e.g.
-    /// `${$scalar}` / `$($scalar) for hard ref or $::($scalar) for symbolic ref`.
-    pub(crate) fn obsolete_p5_deref(sigil: char, inner: &str) -> Self {
-        Self::obsolete(
-            &format!("{sigil}{{{inner}}}"),
-            &format!("{sigil}({inner}) for hard ref or {sigil}::({inner}) for symbolic ref"),
-        )
-    }
-
     /// X::Obsolete - Obsolete syntax
     pub(crate) fn obsolete(old: &str, replacement: &str) -> Self {
-        let msg = format!(
-            "Unsupported use of {}. In Raku please use: {}.",
-            old, replacement
-        );
-        let mut attrs = ValueMap::default();
-        attrs.insert("old".to_string(), Value::str(old.to_string()));
-        attrs.insert(
-            "replacement".to_string(),
-            Value::str(replacement.to_string()),
-        );
-        attrs.insert("message".to_string(), Value::str(msg));
-        Self::typed("X::Obsolete", attrs)
+        Self::from_compile_error(CompileError::obsolete(old, replacement))
     }
 
     /// X::Syntax::Variable::MissingInitializer - a `:D` declaration with no value.
@@ -280,82 +247,6 @@ impl RuntimeError {
         }
         attrs.insert("message".to_string(), Value::str(msg));
         Self::typed("X::Syntax::Variable::MissingInitializer", attrs)
-    }
-
-    /// X::Syntax::WithoutElse - `without` followed by an `else`-family keyword.
-    pub(crate) fn without_else(keyword: &str) -> Self {
-        let msg = format!("\"without\" does not take \"{keyword}\", please rewrite using \"with\"");
-        let mut attrs = ValueMap::default();
-        attrs.insert("keyword".to_string(), Value::str(keyword.to_string()));
-        attrs.insert("message".to_string(), Value::str(msg));
-        Self::typed("X::Syntax::WithoutElse", attrs)
-    }
-
-    /// X::Syntax::DuplicatedPrefix - a run of the same prefix character where a
-    /// term was expected (`~~1`, `^^5`). rakudo reports the run in `prefixes`,
-    /// which `roast/S03-operators/misc.t` matches on, and suggests the spaced
-    /// spelling in a second line.
-    pub(crate) fn duplicated_prefix(prefixes: &str) -> Self {
-        let single = prefixes
-            .chars()
-            .next()
-            .map(String::from)
-            .unwrap_or_default();
-        let msg = format!(
-            "Expected a term, but found either infix {prefixes} or redundant prefix {single}\n  \
-             (to suppress this message, please use a space like {single} {single})"
-        );
-        let mut attrs = ValueMap::default();
-        attrs.insert("prefixes".to_string(), Value::str(prefixes.to_string()));
-        attrs.insert("message".to_string(), Value::str(msg));
-        Self::typed("X::Syntax::DuplicatedPrefix", attrs)
-    }
-
-    /// X::Syntax::UnlessElse - `unless` followed by an `else`-family keyword.
-    /// The `without` twin of this is [`Self::without_else`]; roast matches the
-    /// `keyword` attribute on both (`S04-statements/unless.t`).
-    pub(crate) fn unless_else(keyword: &str) -> Self {
-        let msg = format!("\"unless\" does not take \"{keyword}\", please rewrite using \"if\"");
-        let mut attrs = ValueMap::default();
-        attrs.insert("keyword".to_string(), Value::str(keyword.to_string()));
-        attrs.insert("message".to_string(), Value::str(msg));
-        Self::typed("X::Syntax::UnlessElse", attrs)
-    }
-
-    /// X::Comp::Trait::Scope - a trait applied under a scope that does not take it.
-    ///
-    /// `type`/`subtype` split the trait (`is` / `export`), `declaring` names what
-    /// carries it, `scope` the declarator used, and `supported` the list of
-    /// declarators that would have worked — all four are matched by
-    /// `roast/S11-modules/import.t`.
-    pub(crate) fn trait_scope(
-        trait_type: &str,
-        subtype: &str,
-        declaring: &str,
-        scope: &str,
-        supported: &[&str],
-    ) -> Self {
-        let supported_list = supported.join(", ");
-        let msg = format!(
-            "Can't apply trait '{trait_type} {subtype}' on a {scope} scoped {declaring}. \
-             Only {supported_list} scoped {declaring}s are supported."
-        );
-        let mut attrs = ValueMap::default();
-        attrs.insert("type".to_string(), Value::str(trait_type.to_string()));
-        attrs.insert("subtype".to_string(), Value::str(subtype.to_string()));
-        attrs.insert("declaring".to_string(), Value::str(declaring.to_string()));
-        attrs.insert("scope".to_string(), Value::str(scope.to_string()));
-        attrs.insert(
-            "supported".to_string(),
-            Value::array(
-                supported
-                    .iter()
-                    .map(|s| Value::str(s.to_string()))
-                    .collect(),
-            ),
-        );
-        attrs.insert("message".to_string(), Value::str(msg));
-        Self::typed("X::Comp::Trait::Scope", attrs)
     }
 
     /// X::Adverb - an adverb the callee does not accept.

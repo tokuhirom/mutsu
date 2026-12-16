@@ -621,7 +621,7 @@ impl Interpreter {
     /// the list positive means a new `Value` kind has to be admitted here
     /// explicitly rather than inherited by accident.
     pub(super) fn constant_stmt_value(stmts: &[crate::ast::Stmt]) -> Option<Value> {
-        let mut found: Option<&Value> = None;
+        let mut found: Option<Value> = None;
         for stmt in stmts {
             match stmt {
                 crate::ast::Stmt::SetLine(..) => {}
@@ -636,7 +636,7 @@ impl Interpreter {
             }
         }
         let v = found?;
-        Self::is_plain_scalar_value(v).then(|| v.clone())
+        Self::is_plain_scalar_value(&v).then_some(v)
     }
 
     pub(in crate::runtime) fn eval_regex_expr_value(

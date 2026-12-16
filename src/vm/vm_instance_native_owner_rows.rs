@@ -3,6 +3,26 @@
 use super::*;
 
 impl Interpreter {
+    /// Reuse the opcode's native entry for argumentless built-in Iterator
+    /// calls that reach the compiled resolver.
+    // Cost: O(1) to select the row, plus the iterator operation.
+    pub(super) fn try_internal_iterator_row(
+        &mut self,
+        target: &Value,
+        method: Symbol,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        if !args.is_empty()
+            || !Self::native_iterator_row_available(target, method, args)
+            || self.accessor_ref().get()
+            || self.wrap_chains_may_reach(target)
+            || crate::runtime::find_method_intercept::any_user_find_method()
+        {
+            return None;
+        }
+        self.try_native_method(target, method, args)
+    }
+
     /// The Match rows used by internal calls, including grammar cursors.
     // Cost: row lookup, plus the Match-family check and the handler's cost.
     pub(super) fn try_internal_match_row(

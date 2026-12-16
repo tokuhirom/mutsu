@@ -311,3 +311,78 @@ that passes the proof. Cold loads are unchanged. The per-application slices (#22
 | S2a | `TraitWatch` and the `DeferredTrait` record in the begin log; record only, no deferral yet | parity harness green, and the log lists MagickWand's 675 traits as deferrable |
 | S2b | the private pending field, the forcing accessors and the ratchet; deferral on | parity harness plus one test per use site; MagickWand and Gtk warm timings in the PR |
 | S2c | optional: defer the argument when it is a `constant`, a literal or a `&name` read | the Gtk `eval_decl_trait_arg` share |
+
+## Amendment 2026-12-16 (2): the confinement proof is an allow-list of the shipped NativeCall `is native` candidate
+
+- **Status**: Accepted (2026-12-16, by tokuhirom, as proposed).
+  Replaces item 3 ("Confinement proof", the `TraitWatch`) of the previous amendment and its
+  S2a row. The rest of that amendment stays: the `DeferredTrait` record, how first use runs the
+  trait, errors, the kill switch, soundness and the measurements.
+
+### Why not the general `TraitWatch`
+
+The S2a design pass on #18012 (2026-12-16) listed the write funnels a deny-by-default watch
+would have to hook:
+- the registry guards;
+- cells, arrays, hashes, instances and `Env`;
+- output, dynamics, threads, `EVAL` and `require`.
+
+It also found that the trait we need to defer would fail such a watch even though nothing
+outside `D` can see its writes:
+- `check_routine_sanity` declares a nested `my sub`, which is re-registered through
+  `routines_mut()` on every call;
+- the dispatch and bareword memos write to interpreter caches.
+
+Each such write would need its own argument that it is unobservable. That is several days of
+classification, and the payoff is a single trait: every slow load measured in §"Measurements"
+is upstream NativeCall's `is native`.
+
+### Decision
+
+A trait application is deferrable only when **all** of these hold:
+
+1. The candidate that accepts it is the `multi trait_mod:<is>(Routine $r, :$native!)` of the
+   NativeCall that mutsu ships (`modules/Rakudo-Core/lib/NativeCall.rakumod`).
+2. That file's content hash equals the hash pinned in the source next to the allow-list.
+   A test computes the hash of the file in the tree and fails when the two differ, so any
+   edit to `NativeCall.rakumod` forces a new review of the candidate and an update of the
+   pin in the same PR.
+3. The application is not combined with another trait on `D` that runs code, such as
+   `is symbol(...)` with a non-literal argument or a user trait. Literal-argument companions
+   that NativeCall reads at setup time, such as `is symbol('x')` and `is mangled`, stay
+   allowed, because the candidate reads them from `D` when it runs.
+4. The recording run, which is the cold load, completed the application without an
+   exception.
+
+**The reviewed confinement argument for the pinned candidate** goes in a comment at the
+allow-list:
+- `check_routine_sanity($r)` only reads `$r`'s signature. It throws or returns; its nested
+  `my sub` is frame-local.
+- `$r does Native[$r, $lib]` composes onto `D`. The pun class it registers is keyed by `D`'s
+  identity. The role body's `INIT my Lock` creates an object that only `D`'s mixin reaches.
+- `$r.setup-nativecall` writes `D`'s `$!name`. It binds `D`'s `$!do` to a closure over
+  `self` (= `D`) and renames that closure's code. It reads the module constant
+  `$use-dispatcher` and the dynamic `$*W`, which is unset in mutsu.
+- Every write that depends on the environment (`$mangler-for-lib`, the library lookup)
+  happens in `!setup`, which runs at the first *call* in any case, not at trait time.
+
+A trait that fails any of conditions 1–4 runs at registration, as today. User traits and
+other modules' traits are not deferred; a later amendment can widen the list case by case,
+each with its own pinned hash and review.
+
+### Consequences
+
+- **Smaller surface.** The interpreter needs no write hooks, and the hot paths pay nothing.
+- **The allow-list must track the shipped NativeCall.** Re-vendoring or editing
+  `NativeCall.rakumod` turns deferral off for every routine until the pin is updated. The
+  test from condition 2 makes that visible in the same PR. Correctness is never at risk,
+  only the speed-up.
+- **Covered loads:** every NativeCall binding, including MagickWand, Gnome::*, Readline and
+  the REA native modules. The expected gain in §"Expected gain" is unchanged.
+
+### Implementation plan (replaces S2a and S2b)
+
+| slice | content | gate |
+|---|---|---|
+| S2a | the allow-list with the pinned hash and its test; the `DeferredTrait` record written by the cold load; no deferral yet | the log lists MagickWand's 675 traits; the hash test fails on an edited copy |
+| S2b | the private pending field, the forcing accessors and the ratchet; deferral on | the cold/warm/kill-switch parity harness over MagickWand, Readline and Gnome::Gtk3, plus one test per use site; warm timings in the PR |

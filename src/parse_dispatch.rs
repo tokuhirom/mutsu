@@ -1,6 +1,6 @@
 use crate::ast::Stmt;
+use crate::ast::parse_failure::ParseFailure;
 use crate::parser;
-use crate::value::RuntimeError;
 
 /// Parse source code as a *nested* sub-parse (EVAL, an embedded `{...}` block in
 /// a regex, a prelude injection, a `.AST` round-trip, ...).
@@ -14,7 +14,7 @@ use crate::value::RuntimeError;
 /// grammar `.parse` Failure, ...) back to 6.d.
 ///
 /// Returns `(statements, Option<finish_content>)`.
-pub(crate) fn parse_source(input: &str) -> Result<(Vec<Stmt>, Option<String>), RuntimeError> {
+pub(crate) fn parse_source(input: &str) -> Result<(Vec<Stmt>, Option<String>), ParseFailure> {
     let saved_language_version = parser::current_language_version();
     let result = parser::parse_program(input);
     parser::set_current_language_version(&saved_language_version);
@@ -26,7 +26,7 @@ pub(crate) fn parse_source(input: &str) -> Result<(Vec<Stmt>, Option<String>), R
 /// caller.
 pub(crate) fn parse_source_unfinalized(
     input: &str,
-) -> Result<(Vec<Stmt>, Option<String>), RuntimeError> {
+) -> Result<(Vec<Stmt>, Option<String>), ParseFailure> {
     let saved_language_version = parser::current_language_version();
     let result = parser::parse_program_unfinalized(input);
     parser::set_current_language_version(&saved_language_version);
@@ -40,7 +40,7 @@ pub(crate) fn parse_source_unfinalized(
 /// a compilation unit: its statements are not in mainline sink context, so it
 /// raises no "Useless use of ... in sink context" warnings of its own, and it
 /// leaves the enclosing unit's already-collected warnings intact.
-pub(crate) fn parse_fragment(input: &str) -> Result<(Vec<Stmt>, Option<String>), RuntimeError> {
+pub(crate) fn parse_fragment(input: &str) -> Result<(Vec<Stmt>, Option<String>), ParseFailure> {
     let saved_language_version = parser::current_language_version();
     let result = parser::parse_fragment(input);
     parser::set_current_language_version(&saved_language_version);
@@ -61,7 +61,7 @@ pub(crate) fn parse_fragment(input: &str) -> Result<(Vec<Stmt>, Option<String>),
 #[inline(never)]
 pub(crate) fn parse_compilation_unit_of(
     input: &str,
-) -> Result<(Vec<Stmt>, Option<String>), RuntimeError> {
+) -> Result<(Vec<Stmt>, Option<String>), ParseFailure> {
     let (stmts, finish) =
         parse_retaining_unit_syntax(input, || parser::parse_program_unfinalized(input))?;
     Ok((crate::rakuast::frontend::finish_unit(stmts)?, finish))
@@ -74,8 +74,8 @@ pub(crate) fn parse_compilation_unit_of(
 // Cost: the parse, plus O(n) to retain and strip a captured tree, n = its size.
 pub(crate) fn parse_retaining_unit_syntax(
     input: &str,
-    parse: impl FnOnce() -> Result<(Vec<Stmt>, Option<String>), RuntimeError>,
-) -> Result<(Vec<Stmt>, Option<String>), RuntimeError> {
+    parse: impl FnOnce() -> Result<(Vec<Stmt>, Option<String>), ParseFailure>,
+) -> Result<(Vec<Stmt>, Option<String>), ParseFailure> {
     // `BEGIN` is an ASCII grammar token. Its parse-time execution can replace
     // written syntax, so it still uses the source conversion path. An import
     // stays in the parser tree; the typed AST check in `publish_parsed_unit`
@@ -104,8 +104,6 @@ pub(crate) fn parse_retaining_unit_syntax(
 /// body that is not lexically a `"..."` literal (notably the `s///` / `S///`
 /// replacement, which Raku also treats as a `qq` quote) must come through here
 /// rather than growing a second, partial interpolator.
-pub(crate) fn parse_qq_interpolation(
-    content: &str,
-) -> Result<crate::ast::Expr, crate::value::RuntimeError> {
+pub(crate) fn parse_qq_interpolation(content: &str) -> Result<crate::ast::Expr, ParseFailure> {
     parser::interpolate_qq_content(content)
 }

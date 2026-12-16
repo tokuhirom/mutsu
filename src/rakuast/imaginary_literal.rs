@@ -19,6 +19,7 @@ pub(super) fn spelled(text: &str) -> Result<RakuAstNode, RuntimeError> {
         (RakuAstClass::NumLiteral, Value::num(n))
     } else if text.contains('.') {
         let rat = crate::parser::decimal_literal_value(text)
+            .map(crate::ast::Literal::into_value)
             .ok_or_else(|| unsupported("imaginary literal without a decimal spelling"))?;
         (RakuAstClass::RatLiteral, rat)
     } else {
@@ -55,6 +56,7 @@ pub(super) fn from_value(im: f64) -> Result<RakuAstNode, RuntimeError> {
     } else {
         let spelling = format!("{im}");
         let rat = crate::parser::decimal_literal_value(&spelling)
+            .map(crate::ast::Literal::into_value)
             .ok_or_else(|| unsupported("imaginary literal without a decimal spelling"))?;
         RakuAstNode {
             origin: Default::default(),

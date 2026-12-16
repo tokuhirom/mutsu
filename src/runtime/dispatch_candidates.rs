@@ -1,3 +1,4 @@
+use crate::compiled_lazy::RoutineBodySlot;
 use super::multi_rank::{self, MultiRank, RankProfile, prune_to_maximal};
 use super::multi_type_walk::WalkOwner;
 use super::*;
@@ -75,8 +76,7 @@ impl Interpreter {
                 let line = def
                     .source_line
                     .or_else(|| {
-                        def.compiled
-                            .as_ref()
+                        def.routine_body()
                             .and_then(|body| body.get().code.source_line)
                     })
                     .map_or("<unknown>".to_string(), |l| l.to_string());

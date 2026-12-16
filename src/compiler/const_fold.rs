@@ -248,7 +248,7 @@ impl Compiler {
     fn const_operand_mode(&self, expr: &Expr, begin_time: bool) -> Option<Value> {
         match expr {
             Expr::Literal(v) | Expr::LiteralSrc(v, _) => {
-                const_scalar(v.value()).then(|| v.value().clone())
+                const_scalar(&(v.to_value())).then(|| v.to_value().clone())
             }
             Expr::RegexLiteral { value, .. } => const_scalar(value).then(|| value.clone()),
             Expr::Grouped(inner) => self.const_operand_mode(inner, begin_time),

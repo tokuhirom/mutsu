@@ -29,9 +29,14 @@ pub(super) fn clty(k: K) -> types::Type {
         // The row index a grid's first subscript applied.
         K::Row(_) => types::I64,
         // A placeholder word, and a `"prefix$i"` key's Int.
-        K::StrConst(_) | K::IntKey(_) | K::IntWrap(..) | K::StrSlot(_) | K::StrItem | K::Sunk => {
-            types::I64
-        }
+        K::StrConst(_)
+        | K::IntKey(_)
+        | K::IntWrap(..)
+        | K::StrSlot(_)
+        | K::StrItem
+        | K::Sunk
+        | K::Ctor(_)
+        | K::Virt(_) => types::I64,
     }
 }
 
@@ -62,6 +67,10 @@ pub(super) struct Em<'f, 'c> {
     pub(super) elem_reads: Vec<super::vm_loop_kernel_types::ElemRead>,
     /// Element helper signatures and context offsets.
     pub(super) elem: super::vm_loop_kernel_emit_elem::ElemSigs,
+    /// The inlined calls and scalar-replaced constructions (ADR-22416).
+    pub(super) objs: crate::opcode::kernel_slot::ObjPrograms,
+    /// The lanes of each scalar-replaced slot, in argument order.
+    pub(super) virt_vars: BTreeMap<u32, Vec<(Variable, K)>>,
 }
 
 impl Em<'_, '_> {
@@ -72,7 +81,7 @@ impl Em<'_, '_> {
     }
 
     /// `v` of kind `k` as an `f64`.
-    fn as_f64(&mut self, v: ClValue, k: K) -> ClValue {
+    pub(super) fn as_f64(&mut self, v: ClValue, k: K) -> ClValue {
         if k == K::Int {
             self.b.ins().fcvt_from_sint(types::F64, v)
         } else {
@@ -84,7 +93,7 @@ impl Em<'_, '_> {
     /// square-and-multiply chain `i64::checked_pow` computes, each
     /// multiplication guarded, so an overflow bails.
     // Cost: O(log k) instructions.
-    fn int_pow_const(&mut self, x: ClValue, k: u32) -> ClValue {
+    pub(super) fn int_pow_const(&mut self, x: ClValue, k: u32) -> ClValue {
         let mut acc: Option<ClValue> = None;
         let mut base = x;
         let mut e = k;
@@ -261,6 +270,10 @@ impl Em<'_, '_> {
             }
             if !open {
                 i += 1;
+                continue;
+            }
+            if let Some(next) = self.obj_emit(i, &mut stack)? {
+                i = next;
                 continue;
             }
             let op = &self.code.ops[i];

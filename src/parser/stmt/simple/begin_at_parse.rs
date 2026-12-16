@@ -699,7 +699,7 @@ pub(in crate::parser) fn note_parse_time_use(use_stmt: &Stmt) {
 pub(in crate::parser) fn import_unit_use(
     use_stmt: &Stmt,
     own_routines: &std::collections::HashSet<String>,
-) -> Result<(), crate::value::RuntimeError> {
+) -> Result<(), crate::ast::parse_failure::ParseFailure> {
     if super::in_nested_scope()
         || crate::parser::in_fragment_parse()
         || super::statement_package().is_some()
@@ -721,6 +721,7 @@ pub(in crate::parser) fn import_unit_use(
         return Ok(());
     }
     crate::compile_time_loader::import_use(use_stmt)
+        .map_err(crate::ast::parse_failure::ParseFailure::from)
 }
 
 /// What became of a unit-level `BEGIN` the parser finished.
@@ -1068,7 +1069,7 @@ fn value_replay(
                 expr,
                 op: crate::ast::AssignOp::Bind,
                 ..
-            } if bound == name => expr.constant_value().cloned(),
+            } if bound == name => expr.constant_value(),
             _ => None,
         })
     {
@@ -1114,7 +1115,7 @@ fn value_replay(
     // A routine it gives is the object it made, which the RakuAST
     // conversion carries as it is.
     if let Some(value) = value.constant_value() {
-        crate::rakuast::begin_left::record(value);
+        crate::rakuast::begin_left::record(&(value));
     }
     if replay.is_empty() {
         return value;

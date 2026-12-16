@@ -2,7 +2,6 @@ use super::super::super::expr::expression;
 use super::super::super::parse_result::{PError, PResult, parse_char};
 use super::ws;
 use crate::ast::Expr;
-use crate::value::Value;
 
 pub(super) fn is_supported_variable_trait(trait_name: &str) -> bool {
     if matches!(trait_name, "default" | "export" | "dynamic") {
@@ -305,10 +304,19 @@ pub(super) fn is_parser_keyword(name: &str) -> bool {
 /// with exactly this message.
 pub(in crate::parser::stmt) fn attribute_bind_initializer_error() -> PError {
     const MSG: &str = "Cannot use := to initialize an attribute";
-    let mut attrs = std::collections::HashMap::new();
-    attrs.insert("message".to_string(), Value::str(MSG.to_string()));
-    attrs.insert("payload".to_string(), Value::str(MSG.to_string()));
-    let ex = Value::make_instance(crate::symbol::Symbol::intern("X::Comp::AdHoc"), attrs);
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(MSG.to_string()),
+    );
+    attrs.insert(
+        "payload",
+        crate::ast::compile_error::ErrAttr::str(MSG.to_string()),
+    );
+    let ex = crate::ast::compile_error::CompileError::make_instance(
+        crate::symbol::Symbol::intern("X::Comp::AdHoc"),
+        attrs,
+    );
     PError::fatal_with_exception(MSG.to_string(), Box::new(ex))
 }
 

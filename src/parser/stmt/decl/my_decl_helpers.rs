@@ -8,7 +8,6 @@ use super::{parse_decl_type_constraint, parse_statement_modifier};
 use crate::ast::{Expr, Stmt};
 use crate::parser::stmt::assign::parse_colon_args;
 use crate::symbol::Symbol;
-use crate::value::Value;
 
 use super::super::sub::parse_type_constraint_expr;
 use super::parse_assign_expr_or_comma;
@@ -38,7 +37,7 @@ fn sigilless_decl(
             },
         )),
     )
-    .map_err(PError::from_typed)
+    .map_err(PError::from_runtime)
 }
 
 /// Parse a sigilless variable declaration: `my \name = expr`
@@ -143,12 +142,17 @@ pub(super) fn parse_sigilless_decl(
     // A sigilless term declaration (`my \foo`) requires an initializer; there
     // is no implicit default like a sigilled variable has. rakudo rejects this
     // at compile time with X::Syntax::Term::MissingInitializer.
-    let mut attrs = std::collections::HashMap::new();
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
     attrs.insert(
-        "message".to_string(),
-        Value::str("Term definition requires an initializer".to_string()),
+        "message",
+        crate::ast::compile_error::ErrAttr::str(
+            "Term definition requires an initializer".to_string(),
+        ),
     );
-    let ex = Value::make_instance(Symbol::intern("X::Syntax::Term::MissingInitializer"), attrs);
+    let ex = crate::ast::compile_error::CompileError::make_instance(
+        Symbol::intern("X::Syntax::Term::MissingInitializer"),
+        attrs,
+    );
     Err(PError::fatal_with_exception(
         "Term definition requires an initializer".to_string(),
         Box::new(ex),

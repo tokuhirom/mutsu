@@ -1,3 +1,4 @@
+use crate::compiled_lazy::RoutineBodySlot;
 use super::*;
 use crate::meta_ns::MetaNs;
 use crate::symbol::Symbol;
@@ -1539,7 +1540,7 @@ impl Interpreter {
             scope_depth: crate::runtime::compile_time_use::parse_scope_depth(custom_traits),
             parse_order: crate::runtime::compile_time_use::parse_decl_order(custom_traits)
                 .or_else(|| crate::runtime::compile_time_use::parse_scope_order(custom_traits)),
-            compiled: None,
+            compiled: Default::default(),
             dispatchee: None,
             // Seed the structural fingerprint eagerly from the plan (ADR-0019
             // C6e-3): the lazy fill re-hashes `def.body` on a miss, which a
@@ -1600,7 +1601,7 @@ impl Interpreter {
         if let Some(compiled) = compiled {
             // Decoded and adapted to this def when the routine is first used
             // (ADR-12026 §2.2).
-            new_def.compiled = Some(std::sync::Arc::new(
+            new_def.compiled = crate::ast::host_slot::HostSlot::new(std::sync::Arc::new(
                 crate::compiled_lazy::RoutineBody::adapted_to(
                     compiled.clone(),
                     crate::compiled_lazy::AdaptInputs::of(&new_def),
@@ -2768,8 +2769,10 @@ impl Interpreter {
                 decl_order: crate::runtime::resolution::next_decl_order(),
                 scope_depth: 0,
                 parse_order: None,
-                compiled: compiled.map(|lazy| {
-                    std::sync::Arc::new(crate::compiled_lazy::RoutineBody::plain(lazy.clone()))
+                compiled: compiled.map_or_else(Default::default, |lazy| {
+                    crate::ast::host_slot::HostSlot::new(std::sync::Arc::new(
+                        crate::compiled_lazy::RoutineBody::plain(lazy.clone()),
+                    ))
                 }),
                 dispatchee: None,
                 body_fp_cache: std::sync::OnceLock::new(),
@@ -2854,8 +2857,10 @@ impl Interpreter {
                 decl_order: crate::runtime::resolution::next_decl_order(),
                 scope_depth: 0,
                 parse_order: None,
-                compiled: compiled.map(|lazy| {
-                    std::sync::Arc::new(crate::compiled_lazy::RoutineBody::plain(lazy.clone()))
+                compiled: compiled.map_or_else(Default::default, |lazy| {
+                    crate::ast::host_slot::HostSlot::new(std::sync::Arc::new(
+                        crate::compiled_lazy::RoutineBody::plain(lazy.clone()),
+                    ))
                 }),
                 dispatchee: None,
                 body_fp_cache: std::sync::OnceLock::new(),

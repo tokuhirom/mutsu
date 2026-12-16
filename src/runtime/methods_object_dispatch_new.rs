@@ -2042,7 +2042,7 @@ impl Interpreter {
                         // like `has uint32 $.a` which generate `default: Int(0)`)
                         // don't need env manipulation or self-binding.
                         if let Some(lit_val) = arg.literal() {
-                            Self::coerce_attr_value_by_sigil(lit_val.clone(), sigil)
+                            Self::coerce_attr_value_by_sigil(lit_val.into_owned(), sigil)
                         } else {
                             // Before BUILD the evaluation context is the
                             // instance itself, carrying the attributes settled
@@ -2262,7 +2262,7 @@ impl Interpreter {
                         let val = if let Some(lit_val) = default.as_ref().and_then(|a| a.literal())
                         {
                             // Fast path: simple literal defaults
-                            Self::coerce_attr_value_by_sigil(lit_val.clone(), sigil)
+                            Self::coerce_attr_value_by_sigil(lit_val.into_owned(), sigil)
                         } else if let Some(arg) = default {
                             // `self` is the constructed object itself, holding
                             // the attributes settled so far.

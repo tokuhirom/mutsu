@@ -4,7 +4,6 @@ use super::super::parse_result::{MISSING_BLOCK, PError, PResult, opt_char, parse
 
 use crate::ast::{Expr, ParamDef, Stmt, collect_placeholders_shallow};
 use crate::symbol::Symbol;
-use crate::value::Value;
 
 use super::decl::parse_array_shape_suffix;
 use super::sub;
@@ -131,10 +130,15 @@ fn looks_like_p5_foreach(input: &str) -> bool {
 
 fn p5_foreach_error() -> PError {
     let msg = "This appears to be Perl code".to_string();
-    let mut attrs = std::collections::HashMap::new();
-    attrs.insert("message".to_string(), crate::value::Value::str(msg.clone()));
-    let ex =
-        crate::value::Value::make_instance(crate::symbol::Symbol::intern("X::Syntax::P5"), attrs);
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(msg.clone()),
+    );
+    let ex = crate::ast::compile_error::CompileError::make_instance(
+        crate::symbol::Symbol::intern("X::Syntax::P5"),
+        attrs,
+    );
     PError::fatal_with_exception(msg, Box::new(ex))
 }
 

@@ -457,16 +457,22 @@ pub(crate) fn reject_attr_params_in_sub(params: &[ParamDef]) -> Result<(), PErro
                 "X::Syntax::NoSelf: Variable {} used where no 'self' is available",
                 variable
             );
-            let mut attrs = std::collections::HashMap::new();
+            let mut attrs = crate::ast::compile_error::ErrAttrs::new();
             attrs.insert(
-                "message".to_string(),
-                Value::str(format!(
+                "message",
+                crate::ast::compile_error::ErrAttr::str(format!(
                     "Variable {} used where no 'self' is available",
                     variable
                 )),
             );
-            attrs.insert("variable".to_string(), Value::str(variable));
-            let ex = Value::make_instance(Symbol::intern("X::Syntax::NoSelf"), attrs);
+            attrs.insert(
+                "variable",
+                crate::ast::compile_error::ErrAttr::str(variable),
+            );
+            let ex = crate::ast::compile_error::CompileError::make_instance(
+                Symbol::intern("X::Syntax::NoSelf"),
+                attrs,
+            );
             return Err(PError::fatal_with_exception(msg, Box::new(ex)));
         }
     }
@@ -487,9 +493,12 @@ pub(crate) fn reject_invocant_in_sub(params: &[ParamDef]) -> Result<(), PError> 
 pub(crate) fn invocant_not_allowed_error() -> PError {
     let text = "Can only use the : invocant marker in the signature for a method";
     let msg = format!("X::Syntax::Signature::InvocantNotAllowed: {}", text);
-    let mut attrs = std::collections::HashMap::new();
-    attrs.insert("message".to_string(), Value::str(text.to_string()));
-    let ex = Value::make_instance(
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(text.to_string()),
+    );
+    let ex = crate::ast::compile_error::CompileError::make_instance(
         Symbol::intern("X::Syntax::Signature::InvocantNotAllowed"),
         attrs,
     );
@@ -525,13 +534,22 @@ fn trait_spans(start: &str, end: &str) -> crate::ast::parsed::TraitSpans {
 fn experimental_cached_error(input: &str) -> PError {
     let message =
         "Use of the 'is cached' trait is experimental; please 'use experimental :cached;'";
-    let mut attrs = std::collections::HashMap::new();
-    attrs.insert("message".to_string(), Value::str(message.to_string()));
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
     attrs.insert(
-        "feature".to_string(),
-        Value::str("the 'is cached' trait".to_string()),
+        "message",
+        crate::ast::compile_error::ErrAttr::str(message.to_string()),
     );
-    attrs.insert("use".to_string(), Value::str("cached".to_string()));
-    let ex = Value::make_instance(Symbol::intern("X::Experimental"), attrs);
+    attrs.insert(
+        "feature",
+        crate::ast::compile_error::ErrAttr::str("the 'is cached' trait".to_string()),
+    );
+    attrs.insert(
+        "use",
+        crate::ast::compile_error::ErrAttr::str("cached".to_string()),
+    );
+    let ex = crate::ast::compile_error::CompileError::make_instance(
+        Symbol::intern("X::Experimental"),
+        attrs,
+    );
     PError::fatal_with_exception_at(message.to_string(), Box::new(ex), input)
 }

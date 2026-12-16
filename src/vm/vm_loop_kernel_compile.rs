@@ -19,7 +19,7 @@
 
 use super::vm_jit_compile::with_engine;
 use super::vm_loop_kernel_emit::Em;
-use super::vm_loop_kernel_types::{ListKind, LoopShape, LoopVar};
+use super::vm_loop_kernel_types::{K, ListKind, LoopShape, LoopVar};
 use super::vm_loop_kernel_typing::Typed;
 use super::*;
 use crate::opcode::kernel_slot::SlotKind;
@@ -71,6 +71,9 @@ pub(super) struct LoopCtx {
     /// moved out of the slot for the run (`vm_kernel_str`, ADR-19681 D6).
     /// Every exit, poll and general-path append puts it back.
     pub(super) str_held: super::vm_kernel_str::HeldStr,
+    /// What the inlined calls on carried objects were resolved under, which
+    /// each of their reads re-checks (`vm_loop_kernel_obj`, ADR-22416 D5).
+    pub(super) obj_guard: super::vm_loop_kernel_obj::ObjGuard,
 }
 
 const CTX_POLL: i32 = 0;
@@ -93,7 +96,7 @@ extern "C" fn loop_poll(ctx: *mut LoopCtx) {
 
 fn ty(k: SlotKind) -> types::Type {
     match k {
-        SlotKind::Int | SlotKind::StrLen => types::I64,
+        SlotKind::Int | SlotKind::StrLen | SlotKind::Obj => types::I64,
         SlotKind::Num => types::F64,
     }
 }
@@ -256,6 +259,22 @@ fn build(
         b.def_var(v, init);
         vars.insert(slot, (v, k));
     }
+    // The lanes of each scalar-replaced object (ADR-22416 D2).
+    let mut virt_vars: std::collections::BTreeMap<u32, Vec<(Variable, K)>> = Default::default();
+    for (&slot, kinds) in &typed.virt_lanes {
+        let mut lanes = Vec::with_capacity(kinds.len());
+        for &k in kinds {
+            let v = b.declare_var(ty(k));
+            let init = if k == SlotKind::Num {
+                b.ins().f64const(0.0)
+            } else {
+                b.ins().iconst(types::I64, 0)
+            };
+            b.def_var(v, init);
+            lanes.push((v, K::of(k)));
+        }
+        virt_vars.insert(slot, lanes);
+    }
     // Carried slots in, after the two counter words.
     for (i, (slot, k)) in carried.iter().enumerate() {
         let off = 8 * (2 + i as i32);
@@ -306,6 +325,8 @@ fn build(
         next_call: 0,
         elem_reads: elem_reads.to_vec(),
         elem,
+        objs: typed.objs.clone(),
+        virt_vars,
     };
     em.poll();
     let body_blk = em.b.create_block();
@@ -380,6 +401,15 @@ fn build(
         let v = em.b.use_var(em.vars.get(slot)?.0);
         em.b.ins()
             .store(mf, v, buf, 8 * (2 + carried.len() as i32 + j as i32));
+    }
+    // Then each scalar-replaced declaration's lanes, materialized by the entry.
+    let mut word = 2 + carried.len() + typed.decls.len();
+    for (_, slot) in &typed.virt_decls {
+        for &(var, _) in em.virt_vars.get(slot)?.clone().iter() {
+            let v = em.b.use_var(var);
+            em.b.ins().store(mf, v, buf, 8 * word as i32);
+            word += 1;
+        }
     }
     let ok = em.b.ins().iconst(types::I32, 0);
     em.b.ins().return_(&[ok]);

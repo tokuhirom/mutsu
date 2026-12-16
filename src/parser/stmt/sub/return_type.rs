@@ -15,16 +15,16 @@ pub(crate) fn skip_return_type_annotation(input: &str) -> Result<&str, PError> {
 fn malformed_return_value_error() -> PError {
     const WHAT: &str = "return value (return constraints only allowed at the end of the signature)";
     let message = format!("Malformed {}", WHAT);
-    let mut attrs = std::collections::HashMap::new();
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
     attrs.insert(
-        "message".to_string(),
-        crate::value::Value::str(message.clone()),
+        "message",
+        crate::ast::compile_error::ErrAttr::str(message.clone()),
     );
     attrs.insert(
-        "what".to_string(),
-        crate::value::Value::str(WHAT.to_string()),
+        "what",
+        crate::ast::compile_error::ErrAttr::str(WHAT.to_string()),
     );
-    let exception = crate::value::Value::make_instance(
+    let exception = crate::ast::compile_error::CompileError::make_instance(
         crate::symbol::Symbol::intern("X::Syntax::Malformed"),
         attrs,
     );

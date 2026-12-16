@@ -243,7 +243,7 @@ impl Interpreter {
             decl_order: crate::runtime::resolution::next_decl_order(),
             scope_depth: 0,
             parse_order: None,
-            compiled: None,
+            compiled: Default::default(),
             dispatchee: Some(code.clone()),
             body_fp_cache,
             captured_readonly: None,

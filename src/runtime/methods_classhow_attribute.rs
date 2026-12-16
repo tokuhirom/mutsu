@@ -316,7 +316,7 @@ impl Interpreter {
         {
             meta.insert("__mutsu_has_build".to_string(), Value::TRUE);
             if let Some(v) = default_arg.literal() {
-                meta.insert("build".to_string(), v.clone());
+                meta.insert("build".to_string(), v.into_owned());
             } else {
                 // Wrap the default expression in a Sub closure so .build returns Code.
                 // A `Compiled` chunk (ADR-0019 D2c-4) carries its own bytecode

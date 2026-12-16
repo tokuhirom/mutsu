@@ -235,7 +235,7 @@ impl Interpreter {
             decl_order: crate::runtime::resolution::next_decl_order(),
             scope_depth: 0,
             parse_order: None,
-            compiled: None,
+            compiled: Default::default(),
             dispatchee: None,
             body_fp_cache: std::sync::OnceLock::new(),
             captured_readonly: None,
@@ -245,7 +245,7 @@ impl Interpreter {
         // The forwarding body is compiled once here, so a call of the exported
         // sub runs bytecode instead of recompiling the AST (#14572).
         let compiled = self.otf_compile_function_def_in_sets(&def, &[]);
-        def.compiled = Some(std::sync::Arc::new(crate::compiled_lazy::RoutineBody::plain(
+        def.compiled = crate::ast::host_slot::HostSlot::new(std::sync::Arc::new(crate::compiled_lazy::RoutineBody::plain(
             crate::compiled_lazy::LazyFn::owned(compiled),
         )));
         // Register as a typed multi candidate under the class package, mirroring

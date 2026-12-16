@@ -2600,7 +2600,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, RuntimeEr
         {
             view_expr(names, &pair)
         }
-        _ if let Some(v) = expr.written_constant() => view_literal(names, v),
+        _ if let Some(v) = expr.written_constant() => view_literal(names, &(v)),
         // A CORE term keyword the parser left shadowable (#9047) is the same
         // node as the plain keyword; lowering decides again whether it is.
         // `last` / `next` / `redo` in expression position (`COND or next`):
@@ -3885,7 +3885,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, RuntimeEr
                     && let Some(exception) =
                         crate::parser::placeholder_signature_exception(body, param_defs)
                 {
-                    return Err(RuntimeError::from_exception_value(exception));
+                    return Err(RuntimeError::from_compile_error(exception));
                 }
                 // `sub ($x) { }` / `method ($x) { }` — an anonymous *routine*,
                 // not a block. raku renders it as a nameless `RakuAST::Sub`
@@ -6027,7 +6027,7 @@ fn colonpair_number_expr(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, 
         class: RakuAstClass::ColonPairNumber,
         fields: vec![
             leaf_field(Some("key"), Value::str(key.to_string())),
-            node_field(Some("value"), view_literal(names, value.value())?),
+            node_field(Some("value"), view_literal(names, &(value.to_value()))?),
         ],
     })
 }

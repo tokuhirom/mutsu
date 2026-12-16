@@ -241,3 +241,26 @@ impl RoutineBody {
         }
     }
 }
+
+/// Typed access to [`FunctionDef::compiled`](crate::ast::FunctionDef::compiled), the
+/// erased slot the AST keeps the routine's [`RoutineBody`] in (ADR-21905 D3).
+pub(crate) trait RoutineBodySlot {
+    /// The body the declaration plan installed, if any.
+    fn routine_body(&self) -> Option<&RoutineBody>;
+
+    /// The plan-compiled bytecode of this routine, adapted to the def and decoded
+    /// from the precompilation cache on the first call (ADR-12026 §2.2).
+    // Cost: O(n) on the first call, n = size of the body's metadata; O(1) after.
+    #[inline]
+    fn compiled_fn(&self) -> Option<&Arc<CompiledFunction>> {
+        self.routine_body().map(RoutineBody::get)
+    }
+}
+
+impl RoutineBodySlot for crate::ast::FunctionDef {
+    // Cost: O(1).
+    #[inline]
+    fn routine_body(&self) -> Option<&RoutineBody> {
+        self.compiled.get::<RoutineBody>()
+    }
+}

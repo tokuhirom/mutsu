@@ -16,6 +16,7 @@
 //! candidate choice is the proto's.
 
 use super::*;
+use crate::compiled_lazy::RoutineBodySlot;
 
 impl Interpreter {
     /// Run `def`, the resolved winner of a trivial proto, through the positional

@@ -15,6 +15,7 @@
 //! predicates, each of which reads nothing but the argument itself, so this
 //! path runs exactly those and declines everything else back to the general
 //! walk.
+use crate::param_code::ParamCode;
 use super::*;
 
 impl Interpreter {
@@ -129,8 +130,7 @@ impl Interpreter {
     /// the earlier ones bound, which only the general walk does.
     pub(crate) fn simple_where_reads_no_parameter(param_defs: &[ParamDef]) -> bool {
         !param_defs.iter().any(|pd| {
-            pd.code
-                .get()
+            pd.code.chunks()
                 .and_then(|chunks| chunks.where_chunk.as_ref())
                 .is_some_and(|chunk| {
                     chunk.code.free_var_syms.iter().any(|sym| {
@@ -146,7 +146,7 @@ impl Interpreter {
     pub(crate) fn simple_where_holds(&mut self, pd: &ParamDef, value: Value) -> bool {
         // `where * < 10_000`: one comparison against a literal, answered
         // without binding `$_` or running the chunk (`crate::predicate_shape`).
-        if let Some(cmp) = pd.code.get().and_then(|chunks| chunks.where_int_compare)
+        if let Some(cmp) = pd.code.chunks().and_then(|chunks| chunks.where_int_compare)
             && let Some(verdict) = self.topic_int_compare_holds(cmp, &value)
         {
             return verdict;
@@ -237,8 +237,7 @@ impl Interpreter {
             })
             && (pd.where_constraint.is_none()
                 || pd
-                    .code
-                    .get()
+                    .code.chunks()
                     .is_some_and(|chunks| chunks.where_inline_predicate))
     }
 }

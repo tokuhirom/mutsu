@@ -170,7 +170,7 @@ impl Compiler {
                 let topic = self.regex_literal_topic_capture_for_rx(&value);
                 self.compile_literal_constant_with_topic(&value, topic);
             }
-            Expr::Literal(v) => self.compile_constant_value(v.value()),
+            Expr::Literal(v) => self.compile_constant_value(&(v.to_value())),
             // A value the host put into the tree compiles like a literal.
             Expr::Host(v) => self.compile_constant_value(v.value()),
             // Grouped (parenthesized) expression — transparent wrapper
@@ -1371,7 +1371,7 @@ impl Compiler {
                 super::compile_inputs::mark_uncacheable("compile-time heredoc interpolation");
                 match crate::parser::interpolate_heredoc_content(content) {
                     Ok(resolved) => self.compile_expr(&resolved),
-                    Err(error) => self.emit_deferred_error(error),
+                    Err(error) => self.emit_deferred_error(error.into()),
                 }
             }
             // String interpolation

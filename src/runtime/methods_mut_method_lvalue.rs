@@ -1646,7 +1646,7 @@ impl Interpreter {
             && let Some((index_expr, is_pos)) = Self::rw_method_self_index_target(&method_def.body)
         {
             let idx_val = match &index_expr {
-                Expr::Literal(v) => v.value().clone(),
+                Expr::Literal(v) => v.to_value().clone(),
                 Expr::Var(param) => match method_def
                     .params
                     .iter()

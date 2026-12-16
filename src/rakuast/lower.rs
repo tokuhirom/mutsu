@@ -75,7 +75,7 @@ pub(super) fn finish_unit(stmts: &mut [Stmt]) -> Result<(), RuntimeError> {
     // whose initializer reads the binding it declares (`__init_sees_self`),
     // and reports the compile-time errors of a redeclaration or of `my $x = $x`.
     if let Some(diagnostic) = crate::parser::find_scope_diagnostic(stmts) {
-        return Err(crate::parser::scope_diagnostic_error(diagnostic));
+        return Err(crate::parser::scope_diagnostic_error(diagnostic).into());
     }
     Ok(())
 }
@@ -5894,7 +5894,7 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
                 RakuAstClass::Postfix
                     if leaf_str(postfix, "operator").is_ok_and(|op| op == "i")
                         && let Expr::Literal(number) = &operand
-                        && let Some(im) = imaginary_part(number.value()) =>
+                        && let Some(im) = imaginary_part(&(number.to_value())) =>
                 {
                     Ok(Expr::Literal(crate::ast::Literal::complex(0.0, im)))
                 }

@@ -71,6 +71,7 @@ impl Interpreter {
                 if !trimmed.contains(['[', '(', ' '])
                     && crate::qualified::is_qualified_str(trimmed)
                     && let Ok(value) = crate::parse_dispatch::parse_fragment(expr)
+                        .map_err(RuntimeError::from)
                         .and_then(|(stmts, _)| self.eval_block_value(&stmts))
                     && matches!(value.view(), ValueView::Enum { .. })
                 {
@@ -97,6 +98,7 @@ impl Interpreter {
                 }
             };
             match crate::parse_dispatch::parse_fragment(eval_expr)
+                .map_err(RuntimeError::from)
                 .and_then(|(stmts, _)| self.eval_block_value(&stmts))
             {
                 Ok(value) => values.push(Self::namify_reparsed_colonpair_role_arg(expr, value)),

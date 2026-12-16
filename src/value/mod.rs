@@ -634,6 +634,7 @@ pub(crate) use dispatch_shape::{
     ROLES_WITH_ROWS, const_str_eq, cool_numeric_method,
 };
 pub(crate) use varref_declared::VarRefDeclared;
+mod compile_error_value;
 mod display;
 /// Deferred vivification path steps ([`EntryStep`] / [`EntryTerminal`]).
 mod entry_path;
@@ -641,6 +642,7 @@ mod enum_display;
 mod error;
 mod error_construct;
 mod error_typed;
+mod literal_value;
 mod type_rename_display;
 pub(crate) use error_typed::is_nominal_type_object_of;
 pub(crate) mod exception_message;
@@ -2505,21 +2507,7 @@ pub(crate) fn make_reduced_rat(num: i64, den: i64) -> Value {
 }
 
 pub fn make_rat(num: i64, den: i64) -> Value {
-    if den == 0 {
-        if num == 0 {
-            return Value::Rat(0, 0); // NaN
-        } else if num > 0 {
-            return Value::Rat(1, 0); // Inf
-        } else {
-            return Value::Rat(-1, 0); // -Inf
-        }
-    }
-    let g = gcd(num, den);
-    let (mut n, mut d) = (num / g, den / g);
-    if d < 0 {
-        n = -n;
-        d = -d;
-    }
+    let (n, d) = crate::ast::literal::normalize_rat(num, den);
     Value::Rat(n, d)
 }
 

@@ -196,8 +196,8 @@ pub(in crate::parser) fn reject_mop_macro_misuse(
 /// one more attribute, `extra`, reported at `at`.
 // Cost: O(1).
 fn fatal_exception(class: &str, extra: (&str, String), message: String, at: &str) -> PError {
-    let str_value = crate::value::Value::str;
-    let exception = crate::value::Value::make_exception(
+    let str_value = crate::ast::compile_error::ErrAttr::str;
+    let exception = crate::ast::compile_error::CompileError::make_exception(
         class,
         &[
             ("message", str_value(message.clone())),

@@ -1,11 +1,11 @@
 //! Bound the tree copied into a declaration's written-source record.
 
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, ParamDef, Stmt};
 use crate::ast_visit::{
     Visit, walk_expr, walk_param, walk_regex_node, walk_routine_traits, walk_signature_var,
     walk_stmt, walk_stmts,
 };
-use crate::value::RuntimeError;
 
 const MAX_NODES: usize = 16_384;
 const MAX_DEPTH: usize = 128;
@@ -72,7 +72,7 @@ impl<'ast> Visit<'ast> for Budget {
 }
 
 // Cost: O(n), n = copied nodes; recursion and accepted copies are bounded.
-pub(crate) fn check(cond: &Expr, params: &[ParamDef], body: &[Stmt]) -> Result<(), RuntimeError> {
+pub(crate) fn check(cond: &Expr, params: &[ParamDef], body: &[Stmt]) -> Result<(), ParseFailure> {
     let mut budget = Budget::default();
     budget.visit_expr(cond);
     for param in params {
@@ -80,7 +80,7 @@ pub(crate) fn check(cond: &Expr, params: &[ParamDef], body: &[Stmt]) -> Result<(
     }
     walk_stmts(&mut budget, body);
     if budget.exceeded {
-        Err(RuntimeError::new(
+        Err(ParseFailure::new(
             "Control signature source form exceeds its size or depth limit",
         ))
     } else {
@@ -89,11 +89,11 @@ pub(crate) fn check(cond: &Expr, params: &[ParamDef], body: &[Stmt]) -> Result<(
 }
 
 // Cost: O(n), n = signature nodes; traversal and accepted allocation are bounded.
-pub(crate) fn check_signature(decl: &crate::ast::SignatureDecl) -> Result<(), RuntimeError> {
+pub(crate) fn check_signature(decl: &crate::ast::SignatureDecl) -> Result<(), ParseFailure> {
     let mut budget = Budget::default();
     budget.visit_signature_decl(decl);
     if budget.exceeded {
-        Err(RuntimeError::new(
+        Err(ParseFailure::new(
             "Signature declaration source form exceeds its size or depth limit",
         ))
     } else {
