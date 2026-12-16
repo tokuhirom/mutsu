@@ -813,6 +813,19 @@ impl Interpreter {
                 // A kept type whose body has per-entry statements runs them
                 // (#18070); a purely declarative body has nothing to run.
                 if body_runs || !code.class_decl_plans[idx as usize].reentry_is_static() {
+                    // A package the parse composed takes the bodies the unit
+                    // compiled for it, as one with no run-time part does
+                    // above: the prologue edited them (a lifted tail
+                    // `BEGIN` reads its value slot, #20022).
+                    if body_runs
+                        && self.adopt_unit_compiled_methods(
+                            &storage_name,
+                            method_decls,
+                            compiled_fns,
+                        )
+                    {
+                        self.registry_mut().bump_method_generation();
+                    }
                     self.reenter_class_decl(&storage_name, modifiers)?;
                 }
                 Vec::new()
