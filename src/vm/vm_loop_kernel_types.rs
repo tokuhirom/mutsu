@@ -274,6 +274,38 @@ pub(super) fn num_method_call(
     Some((name_idx, target, method))
 }
 
+/// The array slot of an `@a.elems` call whose `GetLocal` is at `code.ops[ip]`:
+/// `GetLocal(s); CallMethodMut { "elems", arity 0, target_slot: Some(s) }`
+/// with no modifier, quoting, arguments or named spec. The kernel answers
+/// it from the run's element view of `s` (#14633); the entry checks that the
+/// built-in row answers the same length (`elems_site_is_builtin`).
+// Cost: O(1).
+pub(super) fn elems_call(code: &CompiledCode, ip: usize) -> Option<u32> {
+    let OpCode::GetLocal(s) = code.ops.get(ip)? else {
+        return None;
+    };
+    let OpCode::CallMethodMut {
+        name_idx,
+        arity: 0,
+        target_slot: Some(t),
+        modifier_idx: None,
+        quoted: false,
+        arg_sources_idx: None,
+        named_spec_idx: None,
+        ..
+    } = code.ops.get(ip + 1)?
+    else {
+        return None;
+    };
+    if t != s {
+        return None;
+    }
+    match code.constants.get(*name_idx as usize).map(|v| v.view()) {
+        Some(ValueView::Str(n)) if &**n == "elems" => Some(*s),
+        _ => None,
+    }
+}
+
 /// The largest constant exponent `**` takes in a kernel: the method
 /// kernel's bound (`vm_method_kernel`'s `MAX_INT_POW`).
 pub(super) const MAX_INT_POW: i64 = 30;
@@ -353,6 +385,14 @@ pub(super) fn carried_slots(
                 continue;
             }
             if num_method_call(code, op).is_some() {
+                continue;
+            }
+            // `@a.elems` on a read array: its length from the element view.
+            if let Some(s) = elems_call(code, i).filter(|&s| array_slot(s))
+                && i + 1 < end
+            {
+                elem(s, 0, false, false)?;
+                k += 1;
                 continue;
             }
             // `my $v = C.new(k => e, ...)`: a construction the typing pass

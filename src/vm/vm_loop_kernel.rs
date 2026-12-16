@@ -283,6 +283,13 @@ impl Interpreter {
                 return Ok(LoopOutcome::Declined);
             }
         }
+        // Each `@a.elems` site must reach the built-in row, answering the
+        // length the kernel reads from the array's view.
+        for &site_ip in info.elems_sites.iter() {
+            if !self.elems_site_is_builtin(code, site_ip as usize) {
+                return Ok(LoopOutcome::Declined);
+            }
+        }
         // Each sub call must reach a sub kernel, as the generic call would.
         let mut callees = [0usize; super::vm_loop_kernel_compile::MAX_CALLS];
         for (k, &(call_ip, arity)) in info.calls.iter().enumerate() {
@@ -484,6 +491,7 @@ impl Interpreter {
                         .collect(),
                     readonly_checks: typed.readonly_checks.clone().into_boxed_slice(),
                     num_sites: typed.num_sites.clone().into_boxed_slice(),
+                    elems_sites: typed.elems_sites.clone().into_boxed_slice(),
                     calls: typed.calls.clone().into_boxed_slice(),
                     str_keys: typed.str_keys,
                     elem_read_slots: elem_reads.iter().map(|r| r.0).collect(),
@@ -502,6 +510,30 @@ impl Interpreter {
         }
         site.variants.push((kinds, compiled.clone()));
         compiled
+    }
+
+    /// Whether the `@a.elems` call whose `GetLocal` is at `ip` is answered by
+    /// the built-in row with the array's current length: the borrowed
+    /// built-in site call (`vm_builtin_site_call`, which refuses a wrapped,
+    /// augmented, `find_method`-intercepted or composed receiver) is run once
+    /// here and its answer compared with the element view's length. A kernel
+    /// runs no user code and never resizes an array it reads, so the answer
+    /// holds for the whole run.
+    // Cost: O(1) plus the row (`elems` is O(1) on a reified array).
+    fn elems_site_is_builtin(&mut self, code: &CompiledCode, ip: usize) -> bool {
+        let Some(slot) = super::vm_loop_kernel_types::elems_call(code, ip) else {
+            return false;
+        };
+        let Some(view) = super::vm_kernel_elem::kernel_elem_view(self, slot) else {
+            return false;
+        };
+        let depth = self.stack.len();
+        if self.builtin_site_call(code, ip, slot).is_none() {
+            return false;
+        }
+        let answer = self.stack.pop();
+        debug_assert_eq!(self.stack.len(), depth);
+        matches!(answer.as_ref().map(Value::view), Some(ValueView::Int(n)) if usize::try_from(n) == Ok(view.len))
     }
 
     /// Whether the `.Num` call at `ip` on a receiver of `kind` is answered by
