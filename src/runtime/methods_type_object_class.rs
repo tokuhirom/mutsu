@@ -14,7 +14,7 @@ impl Interpreter {
     /// message. A user method of the type object wins.
     // Cost: O(1) for a name no class-method row has; otherwise O(d) for a MRO of
     // depth d, plus the row's own.
-    pub(super) fn type_object_class_method(
+    pub(crate) fn type_object_class_method(
         &mut self,
         target: &Value,
         method: &str,

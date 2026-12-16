@@ -258,6 +258,16 @@ impl Interpreter {
         {
             return result;
         }
+        // A class method of a built-in type (`Supply.on-demand`,
+        // `Promise.in`, `Thread.start`, ...) is a row of the method table:
+        // the by-name dispatch's own class-method lookup, asked directly
+        // (#20195).
+        if !accessor_wins
+            && !args.iter().any(Value::is_junction_value)
+            && let Some(result) = self.type_object_class_method(&target, method, &args)
+        {
+            return result;
+        }
         // Full method dispatch runs on the frame's env as it is, scoped or not:
         // a closure built from it captures up to its frame root
         // (`layered_capture`), and the callee chains its own frame over it
