@@ -701,7 +701,6 @@ pub(in crate::parser) fn import_unit_use(
         return Ok(());
     }
     crate::compile_time_loader::import_use(use_stmt)
-        .map_err(crate::ast::parse_failure::ParseFailure::from)
 }
 
 /// What became of a unit-level `BEGIN` the parser finished.

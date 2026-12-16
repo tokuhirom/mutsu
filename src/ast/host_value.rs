@@ -125,12 +125,15 @@ impl std::hash::Hash for HostValue {
     }
 }
 
+/// A shared host object.
+pub(crate) type SharedHostObject = Arc<dyn HostObject>;
+
 /// How the host encodes a [`HostValue`] inside a serialized AST.
 pub(crate) struct HostValueCodec {
     /// The object as bytes, or an error message when it cannot be stored.
     pub(crate) encode: fn(&dyn HostObject) -> Result<Vec<u8>, String>,
     /// The object rebuilt from bytes `encode` wrote.
-    pub(crate) decode: fn(&[u8]) -> Result<Arc<dyn HostObject>, String>,
+    pub(crate) decode: fn(&[u8]) -> Result<SharedHostObject, String>,
 }
 
 static HOST_VALUE_CODEC: OnceLock<&'static HostValueCodec> = OnceLock::new();

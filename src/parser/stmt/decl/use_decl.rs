@@ -524,7 +524,7 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
             && let Err(error) = super::super::simple::import_unit_use(&use_stmt, &own_routines)
         {
             let message = error.message.to_string();
-            crate::compile_time_loader::note_failure(error.into());
+            crate::compile_time_loader::note_failure(error);
             return Err(PError::fatal_at(message, input));
         }
     }
