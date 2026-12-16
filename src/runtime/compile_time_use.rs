@@ -443,9 +443,9 @@ impl Interpreter {
     /// run, with this interpreter as its compile-time loader. A parse that failed because
     /// a `use` failed to load reports the load's error.
     // Cost: O(1) besides `parse`.
-    pub(crate) fn parse_with_loader<T>(
+    pub(crate) fn parse_with_loader<T, E: Into<RuntimeError>>(
         &mut self,
-        parse: impl FnOnce() -> Result<T, RuntimeError>,
+        parse: impl FnOnce() -> Result<T, E>,
     ) -> (Result<T, RuntimeError>, usize) {
         crate::runtime::compile_time_begin::with_parse_kind(
             crate::runtime::compile_time_begin::ParseKind::Eval,
@@ -460,9 +460,9 @@ impl Interpreter {
     /// packages compose when the parser closes them if a declarator slang
     /// action ran in their body (ADR-19959 slice 4).
     // Cost: O(1) besides `parse`.
-    pub(crate) fn parse_module_with_loader<T>(
+    pub(crate) fn parse_module_with_loader<T, E: Into<RuntimeError>>(
         &mut self,
-        parse: impl FnOnce() -> Result<T, RuntimeError>,
+        parse: impl FnOnce() -> Result<T, E>,
     ) -> Result<T, RuntimeError> {
         crate::runtime::compile_time_begin::with_parse_kind(
             crate::runtime::compile_time_begin::ParseKind::Module,
@@ -474,9 +474,9 @@ impl Interpreter {
     /// unit-level `BEGIN`s run at parse time on this interpreter and stay in
     /// the tree marked as run (ADR-18342 D1, D3).
     // Cost: O(1) besides `parse`.
-    pub(crate) fn parse_ast_unit_with_loader<T>(
+    pub(crate) fn parse_ast_unit_with_loader<T, E: Into<RuntimeError>>(
         &mut self,
-        parse: impl FnOnce() -> Result<T, RuntimeError>,
+        parse: impl FnOnce() -> Result<T, E>,
     ) -> Result<T, RuntimeError> {
         crate::runtime::compile_time_begin::with_ast_unit_parse(|| {
             self.parse_unit_with_loader(parse)
@@ -486,9 +486,9 @@ impl Interpreter {
     /// [`Interpreter::parse_with_loader`] for the program's own unit, whose
     /// unit-level `BEGIN`s may also run at parse time (ADR-17558 slice 5).
     // Cost: O(1) besides `parse`.
-    pub(crate) fn parse_program_with_loader<T>(
+    pub(crate) fn parse_program_with_loader<T, E: Into<RuntimeError>>(
         &mut self,
-        parse: impl FnOnce() -> Result<T, RuntimeError>,
+        parse: impl FnOnce() -> Result<T, E>,
     ) -> Result<T, RuntimeError> {
         let result = crate::runtime::compile_time_begin::with_parse_kind(
             crate::runtime::compile_time_begin::ParseKind::Program,
@@ -500,9 +500,9 @@ impl Interpreter {
     }
 
     // Cost: O(1) besides `parse`.
-    fn parse_unit_with_loader<T>(
+    fn parse_unit_with_loader<T, E: Into<RuntimeError>>(
         &mut self,
-        parse: impl FnOnce() -> Result<T, RuntimeError>,
+        parse: impl FnOnce() -> Result<T, E>,
     ) -> Result<T, RuntimeError> {
         let loader: *mut dyn CompileTimeLoader = self as *mut Self;
         crate::compile_time_loader::take_failure();
@@ -512,7 +512,7 @@ impl Interpreter {
         // borrowed by this call), so only `compile_time_loader::load_use`
         // re-borrows the interpreter while the guard lives.
         let guard = unsafe { LoaderGuard::push(loader) };
-        let result = parse();
+        let result = parse().map_err(Into::into);
         drop(guard);
         let failure = crate::compile_time_loader::take_failure();
         match (result, failure) {

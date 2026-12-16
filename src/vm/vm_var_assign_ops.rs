@@ -614,7 +614,7 @@ impl Interpreter {
                     let fill = arr.gap_fill(Value::package(crate::symbol::wk::any()));
                     Self::autoviv_grow(arr, i + 1, fill)?;
                     arr.replace_elem_raw(i, value.take().unwrap_or(Value::NIL));
-                    Ok(())
+                    Ok::<(), RuntimeError>(())
                 }) {
                     res?;
                     return Ok(());
@@ -645,7 +645,7 @@ impl Interpreter {
                 let fill = arr.gap_fill(Value::package(crate::symbol::wk::any()));
                 Self::autoviv_grow(arr, i + 1, fill)?;
                 arr.replace_elem_raw(i, value);
-                Ok(())
+                Ok::<(), RuntimeError>(())
             }) else {
                 return Err(RuntimeError::assignment_ro(None));
             };

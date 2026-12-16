@@ -201,20 +201,7 @@ impl RuntimeError {
     /// (`"X::Match::Bool"`) counts too — its text is the class name, matching
     /// what `typed()` does when no `message` attribute is supplied.
     pub(crate) fn split_typed_message_convention(message: &str) -> Option<(&str, &str)> {
-        if !message.starts_with("X::") {
-            return None;
-        }
-        let (name, text) = match message.find(": ") {
-            Some(i) => (&message[..i], &message[i + 2..]),
-            None => (message, message),
-        };
-        // Every `::`-separated segment has to look like a type name, so an
-        // ordinary sentence that merely opens with `X::` is left alone.
-        let well_formed = crate::qualified::text_segments(name).all(|seg| {
-            seg.starts_with(|c: char| c.is_ascii_uppercase())
-                && seg.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-        });
-        well_formed.then_some((name, text))
+        crate::ast::parse_failure::split_typed_message_convention(message)
     }
 
     /// The class to fall back on when the error carries neither a structured

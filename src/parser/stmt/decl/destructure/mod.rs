@@ -534,7 +534,9 @@ fn parse_destructuring_with_rhs(
 /// lowered expansion, or, for a parse that keeps the written nodes, the node
 /// once its lowering has been checked. Any other statement is returned as is.
 // Cost: O(n), n = size of the declaration.
-pub(in crate::parser::stmt) fn settle(stmt: Stmt) -> Result<Stmt, crate::value::RuntimeError> {
+pub(in crate::parser::stmt) fn settle(
+    stmt: Stmt,
+) -> Result<Stmt, crate::ast::parse_failure::ParseFailure> {
     match stmt {
         Stmt::Ast(node) if matches!(node.as_ref(), ParsedStmt::SignatureDecl(_)) => {
             super::super::control::parsed_block::finish(*node)

@@ -404,7 +404,7 @@ pub(crate) fn imported_value_term_names() -> Vec<String> {
 /// specifies as `qq`-quoted but that is not lexically a `"..."` literal — a
 /// heredoc body, an `s///` replacement — must route through here rather than
 /// grow its own partial interpolator.
-pub(crate) fn interpolate_qq_content(content: &str) -> Result<crate::ast::Expr, RuntimeError> {
+pub(crate) fn interpolate_qq_content(content: &str) -> Result<crate::ast::Expr, ParseFailure> {
     primary::quote_adverbs::process_content_with_flags(
         content,
         &primary::quote_adverbs::QuoteFlags::qq_double(),
@@ -414,7 +414,7 @@ pub(crate) fn interpolate_qq_content(content: &str) -> Result<crate::ast::Expr, 
 
 /// Parse a heredoc body string as an interpolated (qq-style) string expression.
 /// Used by the compiler to defer heredoc interpolation to compile time.
-pub(crate) fn interpolate_heredoc_content(content: &str) -> Result<crate::ast::Expr, RuntimeError> {
+pub(crate) fn interpolate_heredoc_content(content: &str) -> Result<crate::ast::Expr, ParseFailure> {
     interpolate_qq_content(content)
 }
 
@@ -644,8 +644,9 @@ pub(crate) fn set_current_language_version(version: &str) {
 use std::cell::RefCell;
 
 use crate::ast::Stmt;
-use crate::value::RuntimeErrorCode;
-use crate::value::{RuntimeError, Value};
+use crate::ast::parse_failure::ParseFailure;
+use crate::ast::parse_failure::RuntimeErrorCode;
+use crate::value::Value;
 
 thread_local! {
     /// Collected parse warnings, tagged with the source file being parsed at
@@ -723,7 +724,7 @@ fn take_suppress_sink_warnings() -> bool {
 pub(crate) fn parse_fragment_at(
     input: &str,
     unit_offset: usize,
-) -> Result<(Vec<Stmt>, Option<String>), RuntimeError> {
+) -> Result<(Vec<Stmt>, Option<String>), ParseFailure> {
     primary::lend_span_base(Some(unit_offset));
     let result = parse_fragment_unfinalized(input);
     primary::clear_span_base();
@@ -743,7 +744,7 @@ pub(crate) fn parse_fragment_at(
 pub(crate) fn parse_nested_block_fragment(
     input: &str,
     unit_offset: Option<usize>,
-) -> Result<(Vec<Stmt>, Option<String>), RuntimeError> {
+) -> Result<(Vec<Stmt>, Option<String>), ParseFailure> {
     if let Some(offset) = unit_offset {
         primary::fragment_attempts::lend_attempts(offset);
         primary::lend_line_base(offset);
@@ -827,7 +828,7 @@ pub(in crate::parser) fn in_fragment_parse() -> bool {
 /// spurious `Useless use of constant value Int`. And because `parse_program`
 /// clears the warning buffer up front, an unguarded nested parse also *dropped*
 /// the enclosing unit's real warnings, so they are saved and restored here.
-pub(crate) fn parse_fragment(input: &str) -> Result<(Vec<Stmt>, Option<String>), RuntimeError> {
+pub(crate) fn parse_fragment(input: &str) -> Result<(Vec<Stmt>, Option<String>), ParseFailure> {
     let (stmts, finish) = parse_fragment_unfinalized(input)?;
     Ok((crate::rakuast::frontend::finish_unit(stmts)?, finish))
 }
@@ -837,7 +838,7 @@ pub(crate) fn parse_fragment(input: &str) -> Result<(Vec<Stmt>, Option<String>),
 /// [`parse_program_unfinalized`]).
 pub(crate) fn parse_fragment_unfinalized(
     input: &str,
-) -> Result<(Vec<Stmt>, Option<String>), RuntimeError> {
+) -> Result<(Vec<Stmt>, Option<String>), ParseFailure> {
     // See the matching call in `parse_program`.
     crate::opcode::note_dispatcher_mention(input);
     crate::parser::static_outer_latch::note_mention(input);
@@ -990,7 +991,7 @@ fn take_vcs_conflict_markers() -> Vec<i64> {
 /// marker becomes a bare `X::Comp::AdHoc`; two or more become an
 /// `X::Comp::Group` whose `sorrows` hold all but the last marker and whose
 /// `panic` is the last one. Each carries `payload`/`message`/`line`.
-fn build_vcs_conflict_error(lines: &[i64]) -> RuntimeError {
+fn build_vcs_conflict_error(lines: &[i64]) -> ParseFailure {
     const PAYLOAD: &str = "Found a version control conflict marker";
     let make_adhoc = |line: i64| -> crate::ast::compile_error::CompileError {
         let mut attrs = crate::ast::compile_error::ErrAttrs::new();
@@ -1009,12 +1010,12 @@ fn build_vcs_conflict_error(lines: &[i64]) -> RuntimeError {
         )
     };
 
-    let mut err = RuntimeError::new(PAYLOAD);
+    let mut err = ParseFailure::new(PAYLOAD);
     err.set_code(Some(RuntimeErrorCode::ParseGeneric));
     if lines.len() <= 1 {
         let line = lines.first().copied().unwrap_or(1);
         err.set_line(Some(line as usize));
-        err.exception = Some(Box::new(Value::from_compile_error(&make_adhoc(line))));
+        err.exception = Some(Box::new(make_adhoc(line)));
         return err;
     }
 
@@ -1034,18 +1035,18 @@ fn build_vcs_conflict_error(lines: &[i64]) -> RuntimeError {
         crate::ast::compile_error::ErrAttr::str(PAYLOAD.to_string()),
     );
     err.set_line(Some(*panic_line as usize));
-    err.exception = Some(Box::new(Value::from_compile_error(
-        &crate::ast::compile_error::CompileError::make_instance(
+    err.exception = Some(Box::new(
+        crate::ast::compile_error::CompileError::make_instance(
             crate::symbol::Symbol::intern("X::Comp::Group"),
             group_attrs,
         ),
-    )));
+    ));
     err
 }
 
 /// Build the compile-time error a `use`d module's `EXPORTHOW` raises:
 /// `X::EXPORTHOW::Conflict` or `X::EXPORTHOW::NothingToSupersede`.
-fn build_exporthow_error(error: stmt::simple::ExportHowError) -> RuntimeError {
+fn build_exporthow_error(error: stmt::simple::ExportHowError) -> ParseFailure {
     use stmt::simple::ExportHowError;
     let mut attrs = crate::ast::compile_error::ErrAttrs::new();
     let (class, message) = match &error {
@@ -1083,20 +1084,20 @@ fn build_exporthow_error(error: stmt::simple::ExportHowError) -> RuntimeError {
         "message",
         crate::ast::compile_error::ErrAttr::str(message.clone()),
     );
-    let mut err = RuntimeError::new(message);
+    let mut err = ParseFailure::new(message);
     err.set_code(Some(RuntimeErrorCode::ParseGeneric));
-    err.exception = Some(Box::new(Value::from_compile_error(
-        &crate::ast::compile_error::CompileError::make_instance(
+    err.exception = Some(Box::new(
+        crate::ast::compile_error::CompileError::make_instance(
             crate::symbol::Symbol::intern(class),
             attrs,
         ),
-    )));
+    ));
     err
 }
 
 /// Build the compile-time error rakudo raises when a `whenever` block appears
 /// outside the lexical scope of a `supply`/`react` block: `X::Comp::WheneverOutOfScope`.
-fn build_whenever_out_of_scope_error(line: i64) -> RuntimeError {
+fn build_whenever_out_of_scope_error(line: i64) -> ParseFailure {
     const MESSAGE: &str =
         "Cannot have a 'whenever' block outside the scope of a 'supply' or 'react' block";
     let mut attrs = crate::ast::compile_error::ErrAttrs::new();
@@ -1111,17 +1112,17 @@ fn build_whenever_out_of_scope_error(line: i64) -> RuntimeError {
     if line > 0 {
         attrs.insert("line", crate::ast::compile_error::ErrAttr::int(line));
     }
-    let mut err = RuntimeError::new(MESSAGE);
+    let mut err = ParseFailure::new(MESSAGE);
     err.set_code(Some(RuntimeErrorCode::ParseGeneric));
     if line > 0 {
         err.set_line(Some(line as usize));
     }
-    err.exception = Some(Box::new(Value::from_compile_error(
-        &crate::ast::compile_error::CompileError::make_instance(
+    err.exception = Some(Box::new(
+        crate::ast::compile_error::CompileError::make_instance(
             crate::symbol::Symbol::intern("X::Comp::WheneverOutOfScope"),
             attrs,
         ),
-    )));
+    ));
     err
 }
 
@@ -1307,14 +1308,14 @@ fn parse_error_hint(message: &str) -> Option<&'static str> {
     }
 }
 
-fn with_parse_hint(mut err: RuntimeError) -> RuntimeError {
+fn with_parse_hint(mut err: ParseFailure) -> ParseFailure {
     if let Some(hint) = parse_error_hint(&err.message) {
         err.set_hint(Some(hint.to_string()));
     }
     err
 }
 
-/// Render one parser failure into the `RuntimeError` every consumer sees: its
+/// Render one parser failure into the `ParseFailure` every consumer sees: its
 /// position in `source`, the `X::`-typed message where one of the failed
 /// alternatives diagnosed the input precisely, rakudo's `.pre`/`.post` context,
 /// and a hint where the message shape admits one.
@@ -1329,10 +1330,10 @@ fn with_parse_hint(mut err: RuntimeError) -> RuntimeError {
 ///
 /// The caller decides what a *fatal* diagnosis means; this only builds the
 /// error.
-fn render_parse_error(source: &str, e: PError) -> RuntimeError {
+fn render_parse_error(source: &str, e: PError) -> ParseFailure {
     if e.is_fatal() {
         // Fatal parse errors (e.g. bare say/print/put) pass through directly
-        let mut err = RuntimeError::new(format!("{}", e));
+        let mut err = ParseFailure::new(format!("{}", e));
         err.set_code(Some(RuntimeErrorCode::ParseGeneric));
         // A fatal raised with `fatal_at` carries the failure position;
         // surface it as line/column so the CLI/`is_run` render the
@@ -1362,7 +1363,7 @@ fn render_parse_error(source: &str, e: PError) -> RuntimeError {
             }
         }
         if let Some(ex) = e.exception {
-            let ex = Box::new(Value::from_compile_error(&ex));
+            let mut ex = ex;
             // A fatal diagnosis's own exception (built far from here,
             // e.g. `pod_begin_without_identifier_error`) usually carries
             // only `message`. `err.set_line` above computed the real
@@ -1375,23 +1376,19 @@ fn render_parse_error(source: &str, e: PError) -> RuntimeError {
             // file (`build_vcs_conflict_error`, etc.) set `line` on their
             // exception's attrs by hand at construction; this generalizes
             // that for every site that instead relies on `remaining_len`.
-            if let crate::value::ValueView::Instance { attributes, .. } = ex.view() {
-                if let Some(line) = err.line() {
-                    attributes.insert_if_absent(
-                        "line".to_string(),
-                        crate::value::Value::int(line as i64),
-                    );
-                }
-                if let Some(column) = err.column() {
-                    attributes.insert_if_absent(
-                        "column".to_string(),
-                        crate::value::Value::int(column as i64),
-                    );
-                }
-                if let Some(pos) = err.parse_pos() {
-                    attributes
-                        .insert_if_absent("pos".to_string(), crate::value::Value::int(pos as i64));
-                }
+            let attrs = &mut ex.attrs;
+            if let Some(line) = err.line() {
+                attrs
+                    .insert_if_absent("line", crate::ast::compile_error::ErrAttr::int(line as i64));
+            }
+            if let Some(column) = err.column() {
+                attrs.insert_if_absent(
+                    "column",
+                    crate::ast::compile_error::ErrAttr::int(column as i64),
+                );
+            }
+            if let Some(pos) = err.parse_pos() {
+                attrs.insert_if_absent("pos", crate::ast::compile_error::ErrAttr::int(pos as i64));
             }
             err.exception = Some(ex);
         }
@@ -1433,7 +1430,7 @@ fn render_parse_error(source: &str, e: PError) -> RuntimeError {
             e.typed_convention_message()
         };
         if let Some(typed) = typed_message {
-            let mut err = RuntimeError::with_location(
+            let mut err = ParseFailure::with_location(
                 typed.to_string(),
                 RuntimeErrorCode::ParseExpected,
                 line_num,
@@ -1447,7 +1444,7 @@ fn render_parse_error(source: &str, e: PError) -> RuntimeError {
             // `throws-like …, X::…, what => …` matched the class and
             // then died on `No such method 'what'`.
             if let Some(ex) = e.exception {
-                err.exception = Some(Box::new(Value::from_compile_error(&ex)));
+                err.exception = Some(ex);
             }
             // rakudo's X::Comp family also carries `.pre`/`.post` (the
             // source text immediately around the eject point, current
@@ -1460,7 +1457,7 @@ fn render_parse_error(source: &str, e: PError) -> RuntimeError {
             err.set_parse_pos(pos);
             with_parse_hint(err)
         } else if let Some(context) = near_snippet(tail, 60) {
-            let mut err = RuntimeError::with_location(
+            let mut err = ParseFailure::with_location(
                 format!(
                     "Confused. parse error at line {}, column {}: {} — near: {:?}",
                     line_num, col_num, e, context
@@ -1472,7 +1469,7 @@ fn render_parse_error(source: &str, e: PError) -> RuntimeError {
             err.set_parse_pos(source[..near_offset].chars().count());
             with_parse_hint(err)
         } else {
-            let mut err = RuntimeError::with_location(
+            let mut err = ParseFailure::with_location(
                 format!(
                     "Confused. parse error at line {}, column {}: {}",
                     line_num, col_num, e
@@ -1485,7 +1482,7 @@ fn render_parse_error(source: &str, e: PError) -> RuntimeError {
             with_parse_hint(err)
         }
     } else {
-        let mut err = RuntimeError::new(format!("Confused. parse error: {}", e));
+        let mut err = ParseFailure::new(format!("Confused. parse error: {}", e));
         err.set_code(Some(RuntimeErrorCode::ParseGeneric));
         with_parse_hint(err)
     }
@@ -1587,7 +1584,7 @@ fn heredoc_delimiters(line: &str) -> Vec<String> {
 
 /// Parse a full program using the nom-based parser.
 /// Returns `(statements, Option<finish_content>)`.
-pub(crate) fn parse_program(input: &str) -> Result<(Vec<Stmt>, Option<String>), RuntimeError> {
+pub(crate) fn parse_program(input: &str) -> Result<(Vec<Stmt>, Option<String>), ParseFailure> {
     let (stmts, finish) = parse_program_unfinalized(input)?;
     Ok((crate::rakuast::frontend::finish_unit(stmts)?, finish))
 }
@@ -1599,7 +1596,7 @@ pub(crate) fn parse_program(input: &str) -> Result<(Vec<Stmt>, Option<String>), 
 /// (ADR-12199); an executing parse builds none (ADR-15760 §2.4).
 pub(crate) fn parse_program_unfinalized(
     input: &str,
-) -> Result<(Vec<Stmt>, Option<String>), RuntimeError> {
+) -> Result<(Vec<Stmt>, Option<String>), ParseFailure> {
     let _origins = term_origins::begin(true);
     // Re-entrant (a nested EVAL or module load parses from inside a running
     // program), which the claim-at-exit rule handles without a depth counter.
@@ -1639,7 +1636,7 @@ pub(crate) fn parse_program_unfinalized(
     let (source, finish_content) = split_finish_section(input);
     let _doc_unit = decl_doc::begin_unit(source);
     // A REPL line parsed in the language an earlier line left (`$?LANG`).
-    stmt::simple::apply_slang_preseed().map_err(RuntimeError::new)?;
+    stmt::simple::apply_slang_preseed().map_err(ParseFailure::new)?;
     let result = match stmt::program(source) {
         Ok((rest, mut stmts)) => {
             // The CORE type fold (ADR-0115) is settled once every scope's
@@ -1658,7 +1655,7 @@ pub(crate) fn parse_program_unfinalized(
                 let near_offset = consumed + leading_ws_bytes(rest);
                 let (line_num, col_num) = line_col_at_offset(source, near_offset);
                 let context: String = rest_trimmed.chars().take(60).collect();
-                let mut err = RuntimeError::with_location(
+                let mut err = ParseFailure::with_location(
                     format!(
                         "Confused. parse error: unparsed input at line {}, column {}: {:?}",
                         line_num, col_num, context
@@ -1724,7 +1721,7 @@ fn settle_unit(
     source: &str,
     mut passes: unit_passes::UnitPasses,
     stmts: &mut [Stmt],
-) -> Result<(), RuntimeError> {
+) -> Result<(), ParseFailure> {
     if let Some(line) = passes.whenever_out_of_scope()
         && !current_language_version_starts_with("6.c")
     {
@@ -1800,7 +1797,7 @@ pub(crate) fn parse_program_with_operators_and_user_subs(
     user_sub_names: &[String],
     user_type_names: &[String],
     user_value_term_names: &[String],
-) -> Result<(Vec<Stmt>, Option<String>), RuntimeError> {
+) -> Result<(Vec<Stmt>, Option<String>), ParseFailure> {
     // Set pre-seed operators before calling parse_program.
     // parse_program will call reset_user_subs, then we re-register after.
     stmt::set_eval_operator_preseed(operator_names.to_vec());
@@ -1840,7 +1837,7 @@ pub(crate) fn parse_program_with_operators_and_user_subs(
 pub(crate) fn parse_regex_code_with_user_subs(
     input: &str,
     user_sub_names: &[String],
-) -> Result<(Vec<Stmt>, Option<String>), RuntimeError> {
+) -> Result<(Vec<Stmt>, Option<String>), ParseFailure> {
     stmt::set_eval_user_sub_preseed(user_sub_names.to_vec());
     let saved_language_version = stmt::simple::current_language_version();
     let result = parse_program(input);
@@ -1872,7 +1869,7 @@ pub(crate) fn parse_program_partial_with_operators(
 }
 
 /// Best-effort parse: keeps every statement that parsed, skips the ones that
-/// did not, and reports each skipped one as a rendered `RuntimeError`.
+/// did not, and reports each skipped one as a rendered `ParseFailure`.
 ///
 /// Used for loading `.rakumod` modules that may contain syntax mutsu does not
 /// yet support (which wants only the statements — see [`parse_program_partial`])
@@ -1885,12 +1882,12 @@ pub(crate) fn parse_program_partial_with_operators(
 /// refusal among the errors.
 pub(crate) fn parse_program_recovering(
     input: &str,
-) -> (Vec<Stmt>, Option<String>, Vec<RuntimeError>) {
+) -> (Vec<Stmt>, Option<String>, Vec<ParseFailure>) {
     let (stmts, finish_content, mut errors) = parse_program_recovering_unfinalized(input);
     match crate::rakuast::frontend::finish_unit(stmts) {
         Ok(lowered) => (lowered, finish_content, errors),
         Err(refusal) => {
-            errors.push(refusal);
+            errors.push(refusal.into());
             (Vec::new(), finish_content, errors)
         }
     }
@@ -1898,7 +1895,7 @@ pub(crate) fn parse_program_recovering(
 
 fn parse_program_recovering_unfinalized(
     input: &str,
-) -> (Vec<Stmt>, Option<String>, Vec<RuntimeError>) {
+) -> (Vec<Stmt>, Option<String>, Vec<ParseFailure>) {
     let _origins = term_origins::begin(true);
     let memo_enabled = parse_memo_enabled();
     if memo_enabled {
@@ -1996,8 +1993,8 @@ mod spelling_mode_tests;
 #[cfg(test)]
 mod tests {
     use super::parse_program;
+    use crate::ast::parse_failure::RuntimeErrorCode;
     use crate::ast::{Expr, Stmt};
-    use crate::value::RuntimeErrorCode;
 
     /// Filter out SetLine statements from parsed output for test assertions.
     fn filter_setline(stmts: Vec<Stmt>) -> Vec<Stmt> {
@@ -2247,10 +2244,10 @@ is_run q<use lib '> ~ $pkg-path ~ q<'; use GH2897-B; (^3).map( { my-counter } ).
         let err = parse_program(src).expect_err("expected do...for parse error");
         // The class lives in the attached exception object, not in the message
         // text — see `PError::obsolete`.
-        let class = match err.exception.as_ref().map(|ex| ex.view()) {
-            Some(crate::value::ValueView::Instance { class_name, .. }) => class_name.to_string(),
-            _ => String::new(),
-        };
+        let class = err
+            .exception
+            .as_ref()
+            .map_or(String::new(), |ex| ex.class_name().to_string());
         assert_eq!(class, "X::Obsolete", "{err:?}");
     }
 

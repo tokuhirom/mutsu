@@ -3987,6 +3987,7 @@ pub(crate) mod host_slot;
 pub(crate) mod host_value;
 pub(crate) mod literal;
 pub(crate) mod origin_hash;
+pub mod parse_failure;
 pub(crate) use host_value::HostValue;
 pub(crate) use literal::{LitView, Literal};
 pub(crate) mod atomic_op;

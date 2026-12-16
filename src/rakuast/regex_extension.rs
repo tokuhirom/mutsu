@@ -318,7 +318,7 @@ fn lower_quote(node: &RakuAstNode) -> Option<Result<RegexNode, RuntimeError>> {
     }
     let expr = match crate::parser::interpolate_qq_content(&source) {
         Ok(expr) => expr,
-        Err(error) => return Some(Err(error)),
+        Err(error) => return Some(Err(error.into())),
     };
     Some(Ok(RegexNode::Extension(
         RegexExtension::InterpolatedQuote {

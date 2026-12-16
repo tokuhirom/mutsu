@@ -97,7 +97,7 @@ impl PError {
         class_name: &str,
         what: &str,
     ) -> Self {
-        let text = crate::value::RuntimeError::split_typed_message_convention(&message)
+        let text = crate::ast::parse_failure::split_typed_message_convention(&message)
             .map(|(_, t)| t)
             .unwrap_or(message.as_str());
         let mut attrs = crate::ast::compile_error::ErrAttrs::new();
@@ -340,15 +340,11 @@ impl PError {
     /// A fatal parse error from an error the frontend's lowering reported,
     /// keeping its exception object. Transitional: the frontend reports
     /// runtime errors until it moves with the parser (ADR-21905 D5).
-    pub fn from_runtime(err: crate::value::RuntimeError) -> Self {
+    pub fn from_runtime(err: impl Into<crate::ast::parse_failure::ParseFailure>) -> Self {
+        let err = err.into();
         let message = err.message.to_string();
         match err.exception {
-            Some(exception) => Self::fatal_with_exception(
-                message,
-                Box::new(crate::ast::compile_error::CompileError::from_exception(
-                    *exception,
-                )),
-            ),
+            Some(exception) => Self::fatal_with_exception(message, exception),
             None => Self::fatal(message),
         }
     }
@@ -379,7 +375,7 @@ impl PError {
     ///   that `X::Syntax::Confused`, not `X::Syntax::Missing`.
     pub fn typed_convention_message(&self) -> Option<&str> {
         fn typed(m: &str) -> Option<&str> {
-            crate::value::RuntimeError::split_typed_message_convention(m).map(|_| m)
+            crate::ast::parse_failure::split_typed_message_convention(m).map(|_| m)
         }
         self.messages
             .iter()

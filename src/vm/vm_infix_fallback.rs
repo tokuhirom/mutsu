@@ -410,7 +410,7 @@ impl Interpreter {
         left: &Value,
         right: &Value,
     ) -> Result<Option<Value>, RuntimeError> {
-        let as_range = |this: &mut Self, value: &Value| {
+        let as_range = |this: &mut Self, value: &Value| -> Result<Option<_>, RuntimeError> {
             let ValueView::Instance { class_name, .. } = value.view() else {
                 return Ok(None);
             };

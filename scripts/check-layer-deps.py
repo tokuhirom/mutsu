@@ -107,7 +107,7 @@ SYNTAX = [
     "builtin_enum_consts", "signal_table", "op_names", "lvalue_call",
     "whatever_curry", "with_desugar", "chain_compare", "placeholder_order",
     "predicate_shape", "param_destructure", "parse_dispatch", "var_trait_lift",
-    "module_display_files",
+    "module_display_files", "word_wrap",
     # The parse-time execution seams; they become the `ParseHost` trait
     # (ADR-21905 D6), which the syntax crate defines.
     "compile_time_loader", "slang_link", "slang_replay",

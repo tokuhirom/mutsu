@@ -30,7 +30,7 @@ pub use symbols::{Symbol, SymbolKind, symbols};
 
 use crate::ast::Stmt;
 use crate::interpreter::Interpreter;
-use crate::value::{RuntimeError, RuntimeErrorCode};
+use crate::value::RuntimeErrorCode;
 
 /// How much a [`Diagnostic`] should be believed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -151,7 +151,7 @@ fn code_name(code: RuntimeErrorCode) -> &'static str {
 }
 
 /// Turn a parse failure into the single diagnostic it is.
-fn diagnostic_from_parse_error(err: &RuntimeError) -> Diagnostic {
+fn diagnostic_from_parse_error(err: &crate::ast::parse_failure::ParseFailure) -> Diagnostic {
     let mut message = err.message.to_string();
     if let Some(hint) = err.hint() {
         message.push_str("\nhint: ");
