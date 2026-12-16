@@ -71,7 +71,7 @@ impl Interpreter {
             && matches!(
                 method,
                 "clone" | "BUILDALL" | "POPULATE" | "gist" | "Str" | "raku" | "perl" | "defined" | "Bool" | "so"
-                    | "not" | "WHICH" | "WHERE"
+                    | "not" | "WHICH" | "WHERE" | "WHAT" | "HOW" | "WHO"
             )
         {
             remaining.push(super::DeferralEntry::Native {

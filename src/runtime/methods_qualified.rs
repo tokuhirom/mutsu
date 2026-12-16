@@ -979,6 +979,22 @@ impl Interpreter {
             return Some(res);
         }
 
+        // `$obj.Mu::WHAT`, `$obj.Mu::HOW`, ...: a `Mu` row answers any
+        // receiver as it is, so it runs on the receiver itself. Viewing it as
+        // a plain `Mu` instance (the fallback below) would describe `Mu`
+        // (ADR-22082 D4).
+        if qualifier == "Mu"
+            && let Some(result) = crate::builtins::method_table::invoke_owner(
+                self,
+                &["Mu"],
+                actual_method,
+                &args,
+                || target.clone(),
+            )
+        {
+            return Some(result);
+        }
+
         // `self.Mu::bless(|%_)` from a class's own `bless` override, made on
         // an EXISTING instance (`Point.new.bless-via-new`): Mu's `bless`
         // creates an instance of the RECEIVER's class, bypassing the

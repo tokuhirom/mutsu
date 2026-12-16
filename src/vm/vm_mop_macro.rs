@@ -40,6 +40,9 @@ impl Interpreter {
         } else {
             self.auto_fetch_proxy(&target)?
         };
+        // A routine or an aggregate that `does` composed roles onto is seen
+        // through every holder (ADR-11827, ADR-20967).
+        let target = Self::composed_current_view(&target).unwrap_or(target);
         // A raw VM collection (`nqp::list()`, a `BOOT*` type object) and an
         // `IterationBuffer` view answer the meta questions themselves.
         if let Some(answer) = Self::vm_collection_method(&target, kind.name()) {
