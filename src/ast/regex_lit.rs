@@ -17,8 +17,15 @@ use std::sync::Arc;
 pub(crate) type RegexSourceAdverbs = Arc<Vec<(String, Option<String>)>>;
 
 /// A regex literal: its execution pattern and what kind of regex it is.
+/// One shared handle, so a tree node holding it stays small and clones
+/// cheaply.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub(crate) struct RegexLit {
+#[serde(transparent)]
+pub(crate) struct RegexLit(Arc<RegexLitData>);
+
+/// The contents of a [`RegexLit`].
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub(crate) struct RegexLitData {
     /// The pattern execution reads (inline adverb prefixes included).
     pub(crate) pattern: Arc<String>,
     /// The parser's structural tree of the pattern, when it built one.
@@ -73,78 +80,102 @@ impl RegexLit {
     /// A plain regex over `pattern`.
     // Cost: O(1) (one allocation; the pattern is moved).
     pub(crate) fn plain(pattern: String) -> Self {
-        RegexLit {
+        RegexLit(Arc::new(RegexLitData {
             pattern: Arc::new(pattern),
             source_tree: None,
             declared_source: None,
             kind: RegexLitKind::Plain,
-        }
+        }))
     }
 
     /// A regex over `pattern` written with `adverbs`.
     // Cost: O(1).
     pub(crate) fn adverbed(pattern: String, adverbs: RegexLitAdverbs) -> Self {
-        RegexLit {
+        RegexLit(Arc::new(RegexLitData {
             pattern: Arc::new(pattern),
             source_tree: None,
             declared_source: None,
             kind: RegexLitKind::Adverbs(Box::new(adverbs)),
-        }
+        }))
     }
 
     /// An anonymous declarator term's regex, with its declared signature.
     // Cost: O(1).
     pub(crate) fn anon_code(pattern: String, signature: Option<Vec<ParamDef>>) -> Self {
-        RegexLit {
+        RegexLit(Arc::new(RegexLitData {
             pattern: Arc::new(pattern),
             source_tree: None,
             declared_source: None,
             kind: RegexLitKind::Code {
                 signature: signature.map(Arc::new),
             },
-        }
+        }))
     }
 
     /// This literal with `tree` as its source tree.
     // Cost: O(1) plus the clone of the adverbs, if any.
     pub(crate) fn with_source_tree(&self, tree: RegexTree) -> Self {
-        RegexLit {
-            pattern: Arc::clone(&self.pattern),
+        RegexLit(Arc::new(RegexLitData {
+            pattern: Arc::clone(&self.0.pattern),
             source_tree: Some(Arc::new(tree)),
-            declared_source: self.declared_source.clone(),
-            kind: self.kind.clone(),
-        }
+            declared_source: self.0.declared_source.clone(),
+            kind: self.0.kind.clone(),
+        }))
     }
 
     /// This literal with `source` as its declaration text.
     // Cost: O(|source|).
     pub(crate) fn with_declared_source(mut self, source: &str) -> Self {
-        self.declared_source = Some(Arc::from(source));
+        Arc::make_mut(&mut self.0).declared_source = Some(Arc::from(source));
         self
     }
 
     /// The declaration text, for a declared or declarator-term regex.
     // Cost: O(1).
     pub(crate) fn declared_source(&self) -> Option<&str> {
-        self.declared_source.as_deref()
+        self.0.declared_source.as_deref()
     }
 
     /// The execution pattern.
     // Cost: O(1).
     pub(crate) fn pattern(&self) -> &str {
-        &self.pattern
+        &self.0.pattern
+    }
+
+    /// The execution pattern, as a shared handle.
+    // Cost: O(1).
+    pub(crate) fn pattern_arc(&self) -> &Arc<String> {
+        &self.0.pattern
+    }
+
+    /// The source tree as a shared handle.
+    // Cost: O(1).
+    pub(crate) fn source_tree_arc(&self) -> Option<&Arc<RegexTree>> {
+        self.0.source_tree.as_ref()
+    }
+
+    /// The declaration text as a shared handle.
+    // Cost: O(1).
+    pub(crate) fn declared_source_arc(&self) -> Option<&Arc<str>> {
+        self.0.declared_source.as_ref()
+    }
+
+    /// What kind of regex this is.
+    // Cost: O(1).
+    pub(crate) fn kind(&self) -> &RegexLitKind {
+        &self.0.kind
     }
 
     /// The source tree, when the parser built one.
     // Cost: O(1).
     pub(crate) fn source_tree(&self) -> Option<&RegexTree> {
-        self.source_tree.as_deref()
+        self.0.source_tree.as_deref()
     }
 
     /// The adverbs, for a literal written with them.
     // Cost: O(1).
     pub(crate) fn adverbs(&self) -> Option<&RegexLitAdverbs> {
-        match &self.kind {
+        match &self.0.kind {
             RegexLitKind::Adverbs(a) => Some(a),
             _ => None,
         }
@@ -153,17 +184,18 @@ impl RegexLit {
     /// Whether the run-time value views as a plain `Regex` (no adverbs).
     // Cost: O(1).
     pub(crate) fn is_plain(&self) -> bool {
-        !matches!(self.kind, RegexLitKind::Adverbs(_))
+        !matches!(self.0.kind, RegexLitKind::Adverbs(_))
     }
 }
 
 impl std::hash::Hash for RegexLit {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.pattern.hash(state);
-        self.source_tree.hash(state);
-        self.declared_source.hash(state);
-        std::mem::discriminant(&self.kind).hash(state);
-        if let RegexLitKind::Adverbs(a) = &self.kind {
+        let d = &*self.0;
+        d.pattern.hash(state);
+        d.source_tree.hash(state);
+        d.declared_source.hash(state);
+        std::mem::discriminant(&d.kind).hash(state);
+        if let RegexLitKind::Adverbs(a) = &d.kind {
             a.hash(state);
         }
     }

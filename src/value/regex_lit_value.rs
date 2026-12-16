@@ -11,25 +11,25 @@ impl RegexLit {
     /// stay shared with the literal.
     // Cost: O(1) (shared handles; one or two allocations).
     pub(crate) fn to_value(&self) -> Value {
-        match &self.kind {
+        match self.kind() {
             RegexLitKind::Plain => Value::regex_closure(
-                Arc::clone(&self.pattern),
+                Arc::clone(self.pattern_arc()),
                 None,
                 None,
-                self.source_tree.clone(),
+                self.source_tree_arc().cloned(),
                 None,
-                self.declared_source.clone(),
+                self.declared_source_arc().cloned(),
             ),
             RegexLitKind::Code { signature } => Value::regex_closure(
-                Arc::clone(&self.pattern),
+                Arc::clone(self.pattern_arc()),
                 None,
                 signature.clone(),
-                self.source_tree.clone(),
+                self.source_tree_arc().cloned(),
                 None,
-                self.declared_source.clone(),
+                self.declared_source_arc().cloned(),
             ),
             RegexLitKind::Adverbs(adverbs) => {
-                Value::regex_with_adverbs(regex_adverbs(&self.pattern, adverbs, self))
+                Value::regex_with_adverbs(regex_adverbs(self.pattern_arc(), adverbs, self))
             }
         }
     }
@@ -40,7 +40,7 @@ impl RegexLit {
     /// the tree is attached when the literal itself has none.
     // Cost: O(1) when the literal has its tree; O(|tree|) otherwise.
     pub(crate) fn to_value_with_tree(&self, tree: &crate::regex_tree::RegexTree) -> Value {
-        if self.source_tree.is_some() {
+        if self.source_tree().is_some() {
             self.to_value()
         } else {
             self.with_source_tree(tree.clone()).to_value()
@@ -72,7 +72,7 @@ fn regex_adverbs(pattern: &Arc<String>, a: &RegexLitAdverbs, lit: &RegexLit) -> 
         // pattern embeds code; a parsed literal never carries a scope.
         captured: None,
         topic: None,
-        source_tree: lit.source_tree.clone(),
+        source_tree: lit.source_tree_arc().cloned(),
         id: Default::default(),
         name: Default::default(),
     }

@@ -55,7 +55,7 @@ pub(crate) enum Repr {
     /// A `<...>` word that reads as a number: its text and its number.
     Allomorph(Arc<str>, Box<Literal>),
     /// A regex literal; the host builds its code object.
-    Regex(Arc<super::regex_lit::RegexLit>),
+    Regex(super::regex_lit::RegexLit),
     Host(HostValue),
 }
 
@@ -78,7 +78,7 @@ impl std::hash::Hash for Literal {
                 key.hash(state);
                 value.hash(state);
             }
-            Repr::Regex(lit) => lit.pattern.hash(state),
+            Repr::Regex(lit) => lit.hash(state),
             Repr::Host(value) => value.hash(state),
         }
     }
@@ -350,7 +350,7 @@ impl Literal {
     /// A regex literal.
     #[inline]
     pub(crate) fn regex_lit(lit: super::regex_lit::RegexLit) -> Self {
-        Literal(Repr::Regex(Arc::new(lit)))
+        Literal(Repr::Regex(lit))
     }
 
     /// A plain regex literal over `pattern`.
