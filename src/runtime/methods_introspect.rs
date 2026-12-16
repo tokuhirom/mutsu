@@ -246,7 +246,7 @@ impl Interpreter {
                 return Ok(Value::package(Symbol::intern(&name)));
             }
             ValueView::Scalar(inner) => {
-                return self.dispatch_what(&inner, args.clone());
+                return self.dispatch_what(inner, args.clone());
             }
             ValueView::LazyThunk(thunk_data) => {
                 let cache = thunk_data.cache.lock().unwrap();

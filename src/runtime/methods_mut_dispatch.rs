@@ -706,10 +706,7 @@ impl Interpreter {
                     Some(prev) => self.env.insert(temp_var.clone(), prev),
                     None => self.env.remove(&temp_var),
                 };
-                let result = match result {
-                    Ok(result) => result,
-                    Err(err) => return Err(err),
-                };
+                let result = result?;
                 // A Proxy attribute keeps its Proxy: the fetched value is not stored back.
                 if let Some(cell) = attr_cell.filter(|_| !was_proxy) {
                     let _ = cell.store(updated_delegate);
