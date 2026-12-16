@@ -63,7 +63,7 @@ pub(super) fn expression_name(expr: &Expr) -> Option<String> {
         {
             Some(name.clone())
         }
-        Expr::Literal(value) => crate::value::label::label_name(value.value()),
+        Expr::Literal(_) | Expr::Host(_) => crate::value::label::label_name(expr.constant_value()?),
         _ => None,
     }
 }

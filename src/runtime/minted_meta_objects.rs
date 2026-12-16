@@ -39,8 +39,5 @@ pub(crate) fn adopted_routine_cell(
     custom_traits
         .iter()
         .find(|(name, _)| name == MINTED_ROUTINE_TRAIT)
-        .and_then(|(_, arg)| match arg.as_ref()? {
-            Expr::Literal(stand_in) => routine_cell_of(stand_in.value()),
-            _ => None,
-        })
+        .and_then(|(_, arg)| routine_cell_of(arg.as_ref()?.constant_value()?))
 }

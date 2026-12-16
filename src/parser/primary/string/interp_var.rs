@@ -106,7 +106,7 @@ fn obsolete_p5_deref_throw(sigil: char, inner: &str) -> Expr {
     };
     Expr::Call {
         name: Symbol::intern("die"),
-        args: vec![Expr::Literal(crate::ast::Literal::from(payload))],
+        args: vec![crate::ast::Expr::Host(crate::ast::HostValue::new(payload))],
         listop: false,
     }
 }

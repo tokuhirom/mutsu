@@ -496,7 +496,10 @@ pub(crate) fn scalar_var(input: &str) -> PResult<'_, Expr> {
     if full_name == "?LANG"
         && let Some(lang) = crate::parser::stmt::simple::comp_lang_value()
     {
-        return Ok((rest, Expr::Literal(crate::ast::Literal::from(lang))));
+        return Ok((
+            rest,
+            crate::ast::Expr::Host(crate::ast::HostValue::new(lang)),
+        ));
     }
     // $?TABSTOP is a compile-time constant: hardcoded to 8
     if full_name == "?TABSTOP" {

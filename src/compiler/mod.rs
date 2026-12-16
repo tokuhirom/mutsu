@@ -5194,9 +5194,11 @@ impl Compiler {
             // short, like an unpassed optional in a routine call.
             let missing_expr = match params_def.get(i) {
                 Some(d) if d.default.is_some() => Some(d.default.clone().unwrap()),
-                Some(d) if d.optional_marker => Some(Expr::Literal(crate::ast::Literal::from(
-                    crate::runtime::Interpreter::missing_optional_param_value(d),
-                ))),
+                Some(d) if d.optional_marker => {
+                    Some(crate::ast::Expr::Host(crate::ast::HostValue::new(
+                        crate::runtime::Interpreter::missing_optional_param_value(d),
+                    )))
+                }
                 _ => None,
             };
             let has_fallback = missing_expr.is_some();
