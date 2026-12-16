@@ -269,13 +269,13 @@ fn literal_term_constant(stmt: &Stmt) -> Option<&Value> {
     match stmt {
         Stmt::VarDecl {
             constant: Some(crate::ast::ConstantSigil::Term | crate::ast::ConstantSigil::Code),
-            expr: crate::ast::Expr::Literal(value),
+            expr,
             type_constraint: None,
             is_export: false,
             custom_traits,
             where_constraint: None,
             ..
-        } if custom_traits.is_empty() => Some(value.value()),
+        } if custom_traits.is_empty() => expr.constant_value(),
         _ => None,
     }
 }
