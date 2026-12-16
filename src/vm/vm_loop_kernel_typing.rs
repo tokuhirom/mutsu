@@ -116,7 +116,7 @@ impl Walk<'_> {
                 continue;
             }
             let op = &self.code.ops[i];
-            if let Some((_, _)) = num_method_call(self.code, op) {
+            if num_method_call(self.code, op).is_some() {
                 let k = stack.pop()?.slot_kind()?;
                 self.t.num_sites.push((i as u32, k));
                 stack.push(K::Num);
@@ -306,6 +306,21 @@ impl Walk<'_> {
                     stack.push(K::StrConst(*c))
                 }
                 OpCode::LoadConst(c) => stack.push(num_const(self.code, *c)?.0),
+                // `$x ** k` on an Int with a small constant exponent, as the
+                // method kernel takes it (`KOp::PowConst`): checked
+                // multiplication, whose overflow bails to the big-integer
+                // path. The exponent must be the constant pushed right before
+                // (no jump lands between them).
+                OpCode::Pow => {
+                    super::vm_loop_kernel_types::pow_const_exponent(self.code, i)?;
+                    if incoming.contains_key(&i)
+                        || stack.pop()? != K::Int
+                        || stack.pop()? != K::Int
+                    {
+                        return None;
+                    }
+                    stack.push(K::Int);
+                }
                 OpCode::Add | OpCode::Sub | OpCode::Mul => {
                     let y = stack.pop()?;
                     let x = stack.pop()?;
