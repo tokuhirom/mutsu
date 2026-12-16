@@ -100,10 +100,11 @@ pub(super) type ElemRead = (u32, ElemShape, SlotKind);
 /// The variant-key code of a carried slot's kind.
 pub(super) fn carried_code(k: SlotKind) -> u8 {
     // `StrLen` is clear of the element codes (2..) and the list markers.
-    if k == SlotKind::StrLen {
-        u8::MAX - 2
-    } else {
-        k as u8
+    match k {
+        SlotKind::StrLen => u8::MAX - 2,
+        // Clear of the element codes and the list markers too.
+        SlotKind::Obj => u8::MAX - 3,
+        _ => k as u8,
     }
 }
 
@@ -300,7 +301,7 @@ pub(super) fn pow_const_exponent(code: &CompiledCode, ip: usize) -> Option<u32> 
 pub(super) fn carried_slots(
     code: &CompiledCode,
     shape: &LoopShape,
-) -> Option<(Vec<u32>, Vec<ElemSlot>)> {
+) -> Option<(Vec<u32>, Vec<ElemSlot>, Vec<u32>)> {
     let mut elems: Vec<ElemSlot> = Vec::new();
     let mut elem = |slot: u32, name_idx: u32, store: bool, hash: bool| -> Option<()> {
         match elems.iter().find(|e| e.slot == slot) {
@@ -331,8 +332,26 @@ pub(super) fn carried_slots(
     // A named element store next to a captured array's read: the rerun of a
     // bailed iteration would read what the first run stored.
     let (mut named_store, mut upvalue_index) = (false, false);
+    // The receiver `GetLocal` of each borrowed call shape (ADR-22416): an
+    // inlined call when its receiver holds an object, otherwise its ops are
+    // typed one by one as before.
+    let mut obj_sites = Vec::new();
     for (start, end, _) in shape.segments() {
-        for op in code.ops.get(start..end)? {
+        let ops = code.ops.get(start..end)?;
+        let mut k = 0;
+        while let Some(op) = ops.get(k) {
+            let i = start + k;
+            k += 1;
+            if code.borrow_call_sites().starts_at(i)
+                && let Some(call) = code.borrow_call_site(i)
+                && (call.call_ip as usize) < end
+                && !call.slots().iter().any(|&s| array_slot(s) || hash_slot(s))
+            {
+                used.extend_from_slice(call.slots());
+                obj_sites.push(i as u32);
+                k = call.call_ip as usize + 1 - start;
+                continue;
+            }
             if num_method_call(code, op).is_some() {
                 continue;
             }
@@ -501,5 +520,5 @@ pub(super) fn carried_slots(
     if !out.iter().filter(|s| written.contains(s)).all(writable) || !declared.iter().all(untyped) {
         return None;
     }
-    Some((out, elems))
+    Some((out, elems, obj_sites))
 }

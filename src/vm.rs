@@ -483,6 +483,8 @@ mod vm_loop_kernel_emit_str;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_k;
 #[cfg(feature = "jit")]
+mod vm_loop_kernel_obj;
+#[cfg(feature = "jit")]
 mod vm_loop_kernel_types;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_typing;

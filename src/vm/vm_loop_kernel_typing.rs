@@ -15,7 +15,7 @@ use super::vm_loop_kernel_types::{
     num_method_call, plain_decl,
 };
 use super::*;
-use crate::opcode::kernel_slot::SlotKind;
+use crate::opcode::kernel_slot::{ObjInline, SlotKind};
 use std::collections::BTreeMap;
 
 /// What the typing pass settled.
@@ -44,6 +44,8 @@ pub(super) struct Typed {
     pub(super) upvalue_index_reads: bool,
     /// The ips of the region's scalar `GetLexFree` reads.
     pub(super) lex_free_sites: Vec<u32>,
+    /// The inlined calls on carried objects the region was typed with.
+    pub(super) obj_inlines: Vec<ObjInline>,
 }
 
 struct Walk<'c> {
@@ -65,12 +67,17 @@ struct Walk<'c> {
     elem_reads: &'c [ElemRead],
     /// The arrays and hashes the region stores into (`true` = a hash).
     elem_stores: &'c [(u32, bool)],
+    /// The inlined calls on carried objects, settled at entry (ADR-22416).
+    obj_inlines: &'c [ObjInline],
 }
 
 impl Walk<'_> {
     fn readable(&self, s: u32) -> Option<SlotKind> {
         let k = *self.t.slot_kind.get(&s)?;
-        if k == SlotKind::StrLen || (self.declared.contains(&s) && !self.live.contains(&s)) {
+        // A carried object is read only by an inlined call (ADR-22416 D3).
+        if matches!(k, SlotKind::StrLen | SlotKind::Obj)
+            || (self.declared.contains(&s) && !self.live.contains(&s))
+        {
             return None;
         }
         Some(k)
@@ -113,6 +120,17 @@ impl Walk<'_> {
             }
             if !open {
                 i += 1;
+                continue;
+            }
+            // An inlined call on carried objects (ADR-22416 D4): its whole
+            // borrowed shape, which no jump may enter, pushes its result.
+            if let Some(inline) = self.obj_inlines.iter().find(|o| o.ip as usize == i) {
+                let call_ip = inline.call_ip as usize;
+                if incoming.range(i + 1..=call_ip).next().is_some() {
+                    return None;
+                }
+                stack.push(K::of(inline.result));
+                i = call_ip + 1;
                 continue;
             }
             let op = &self.code.ops[i];
@@ -489,6 +507,7 @@ pub(super) fn type_region(
     carried: &[(u32, SlotKind)],
     elem_reads: &[ElemRead],
     elem_stores: &[(u32, bool)],
+    obj_inlines: &[ObjInline],
 ) -> Option<Typed> {
     let mut w = Walk {
         code,
@@ -513,6 +532,7 @@ pub(super) fn type_region(
             str_keys: false,
             upvalue_index_reads: false,
             lex_free_sites: Vec::new(),
+            obj_inlines: obj_inlines.to_vec(),
         },
         loop_vars: Vec::new(),
         declared: Vec::new(),
@@ -520,6 +540,7 @@ pub(super) fn type_region(
         depth: 0,
         elem_reads,
         elem_stores,
+        obj_inlines,
     };
     if let Some(LoopVar::Slot(s)) = shape.loop_var() {
         // A `Str` list's variable holds no machine value (`K::StrItem`).

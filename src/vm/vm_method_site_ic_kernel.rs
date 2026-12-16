@@ -75,7 +75,7 @@ impl Interpreter {
     /// own conditions; `try_method_kernel` asks whether kernels may run).
     // Cost: O(1).
     #[inline]
-    fn method_site_ic_kernel_of<'p>(
+    pub(super) fn method_site_ic_kernel_of<'p>(
         arity: usize,
         arg_keys: &[Symbol],
         plan: &'p super::vm_method_call_plan::MethodCallPlan,

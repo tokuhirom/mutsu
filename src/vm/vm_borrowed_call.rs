@@ -167,7 +167,7 @@ impl Interpreter {
     /// a disabled one, kernels off for the process) is noted on `shape`, so
     /// the next call at the site skips this probe.
     // Cost: O(1): one hash probe and the generation and gate reads.
-    fn method_site_ic_borrowing_entry(
+    pub(super) fn method_site_ic_borrowing_entry(
         &self,
         shape: &crate::opcode::BorrowCallShape,
         key: (usize, u32),
