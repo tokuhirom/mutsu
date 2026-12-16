@@ -1830,6 +1830,55 @@ pub(crate) struct GatherScope {
     fixtures_mark: Option<usize>,
 }
 
+impl crate::runtime::async_state::AsyncState {
+    pub(crate) fn gather_items_len(&self) -> usize {
+        self.gather_items.len()
+    }
+
+    pub(crate) fn push_gather_items(&mut self, items: Vec<Value>) {
+        self.gather_items.push(items);
+    }
+
+    pub(crate) fn pop_gather_items(&mut self) -> Option<Vec<Value>> {
+        self.gather_items.pop()
+    }
+
+    /// The take collector at `depth` on the gather-items stack.
+    pub(crate) fn gather_items_at(&self, depth: usize) -> Option<&[Value]> {
+        self.gather_items.get(depth).map(Vec::as_slice)
+    }
+
+    pub(crate) fn current_gather_items(&self) -> Vec<Value> {
+        self.gather_items
+            .last()
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn push_gather_take_limit(&mut self, limit: Option<usize>) {
+        self.gather_take_limits.push(limit);
+    }
+
+    pub(crate) fn pop_gather_take_limit(&mut self) {
+        self.gather_take_limits.pop();
+    }
+
+    /// The next routine-invocation id (see `RoutineFrame::invocation_id`), taken
+    /// from this interpreter's claimed block. Refills from the process-global
+    /// block allocator only when the block runs out.
+    #[inline]
+    pub(crate) fn take_invocation_id(&mut self) -> u64 {
+        if self.next_invocation_id == self.invocation_id_block_end {
+            let base = crate::runtime::claim_invocation_id_block();
+            self.next_invocation_id = base;
+            self.invocation_id_block_end = base + crate::runtime::INVOCATION_ID_BLOCK;
+        }
+        let id = self.next_invocation_id;
+        self.next_invocation_id += 1;
+        id
+    }
+}
+
 #[cfg(test)]
 mod call_site_file_tests {
     use super::*;
@@ -1901,54 +1950,5 @@ mod call_site_file_tests {
             interp.executing_source_file_sym(),
             interp.current_source_file_sym()
         );
-    }
-}
-
-impl crate::runtime::async_state::AsyncState {
-    pub(crate) fn gather_items_len(&self) -> usize {
-        self.gather_items.len()
-    }
-
-    pub(crate) fn push_gather_items(&mut self, items: Vec<Value>) {
-        self.gather_items.push(items);
-    }
-
-    pub(crate) fn pop_gather_items(&mut self) -> Option<Vec<Value>> {
-        self.gather_items.pop()
-    }
-
-    /// The take collector at `depth` on the gather-items stack.
-    pub(crate) fn gather_items_at(&self, depth: usize) -> Option<&[Value]> {
-        self.gather_items.get(depth).map(Vec::as_slice)
-    }
-
-    pub(crate) fn current_gather_items(&self) -> Vec<Value> {
-        self.gather_items
-            .last()
-            .cloned()
-            .unwrap_or_default()
-    }
-
-    pub(crate) fn push_gather_take_limit(&mut self, limit: Option<usize>) {
-        self.gather_take_limits.push(limit);
-    }
-
-    pub(crate) fn pop_gather_take_limit(&mut self) {
-        self.gather_take_limits.pop();
-    }
-
-    /// The next routine-invocation id (see `RoutineFrame::invocation_id`), taken
-    /// from this interpreter's claimed block. Refills from the process-global
-    /// block allocator only when the block runs out.
-    #[inline]
-    pub(crate) fn take_invocation_id(&mut self) -> u64 {
-        if self.next_invocation_id == self.invocation_id_block_end {
-            let base = crate::runtime::claim_invocation_id_block();
-            self.next_invocation_id = base;
-            self.invocation_id_block_end = base + crate::runtime::INVOCATION_ID_BLOCK;
-        }
-        let id = self.next_invocation_id;
-        self.next_invocation_id += 1;
-        id
     }
 }
