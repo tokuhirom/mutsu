@@ -471,12 +471,12 @@ impl Interpreter {
     /// with the Num the kernel would compute.
     // Cost: O(1), one lane probe.
     fn num_site_is_builtin(&mut self, code: &CompiledCode, ip: usize, kind: SlotKind) -> bool {
-        let Some((name_idx, target)) = num_method_call(code, &code.ops[ip]) else {
+        let Some((name_idx, target, method)) = num_method_call(code, &code.ops[ip]) else {
             return false;
         };
         let (sample, expect) = match kind {
-            SlotKind::Int => (Value::int(7), 7.0),
-            SlotKind::Num => (Value::num(7.5), 7.5),
+            SlotKind::Int => (Value::int(7), method.apply(7.0)),
+            SlotKind::Num => (Value::num(7.5), method.apply(7.5)),
             SlotKind::StrLen => return false,
         };
         self.stack.push(sample);

@@ -8,7 +8,7 @@
 //! outermost iteration's start.
 
 use super::vm_loop_kernel_types::{
-    K, LoopVar, nested_range, nested_while, num_const, num_method_call,
+    K, LoopVar, NumMethod, nested_range, nested_while, num_const, num_method_call,
 };
 use super::*;
 use crate::opcode::kernel_slot::SlotKind;
@@ -78,6 +78,38 @@ impl Em<'_, '_> {
         } else {
             v
         }
+    }
+
+    /// `x ** k` for a constant `k` (at most `MAX_INT_POW`): the
+    /// square-and-multiply chain `i64::checked_pow` computes, each
+    /// multiplication guarded, so an overflow bails.
+    // Cost: O(log k) instructions.
+    fn int_pow_const(&mut self, x: ClValue, k: u32) -> ClValue {
+        let mut acc: Option<ClValue> = None;
+        let mut base = x;
+        let mut e = k;
+        while e > 0 {
+            if e & 1 == 1 {
+                acc = Some(match acc {
+                    None => base,
+                    Some(a) => self.checked_mul(a, base),
+                });
+            }
+            e >>= 1;
+            if e > 0 {
+                base = self.checked_mul(base, base);
+            }
+        }
+        acc.unwrap_or_else(|| self.b.ins().iconst(types::I64, 1))
+    }
+
+    /// `x * y` on two i64s, bailing on overflow.
+    // Cost: O(1).
+    fn checked_mul(&mut self, x: ClValue, y: ClValue) -> ClValue {
+        let (r, of) = self.b.ins().smul_overflow(x, y);
+        let ok = self.b.ins().icmp_imm_s(IntCC::Equal, of, 0);
+        self.guard(ok);
+        r
     }
 
     /// The truthiness of `v` of kind `k` as a branch condition.
@@ -232,9 +264,13 @@ impl Em<'_, '_> {
                 continue;
             }
             let op = &self.code.ops[i];
-            if num_method_call(self.code, op).is_some() {
+            if let Some((_, _, method)) = num_method_call(self.code, op) {
                 let (v, k) = stack.pop()?;
                 let v = self.as_f64(v, k);
+                let v = match method {
+                    NumMethod::Num => v,
+                    NumMethod::Sqrt => self.b.ins().sqrt(v),
+                };
                 stack.push((v, K::Num));
                 i += 1;
                 continue;
@@ -430,6 +466,15 @@ impl Em<'_, '_> {
                         };
                         stack.push((r, K::Num));
                     }
+                }
+                // `$x ** k`, k a constant (typing): square and multiply,
+                // each step overflow-guarded, as `i64::checked_pow`.
+                OpCode::Pow => {
+                    let k = super::vm_loop_kernel_types::pow_const_exponent(self.code, i)?;
+                    stack.pop()?;
+                    let (x, _) = stack.pop()?;
+                    let r = self.int_pow_const(x, k);
+                    stack.push((r, K::Int));
                 }
                 // `int` arithmetic: wrapping, so no overflow guard (#8819).
                 OpCode::NativeIntArithmetic { op: nop, .. } => {
