@@ -1,42 +1,4 @@
-# Existing Interpreter fields classified as lexicals by ADR-10779 D2.
-amp_param_shadowed_names
-atomic_var_seen
-block_declared_vars
-class_body_static_names
-composed_nested_method_captures
-constant_var_names_seen
-escaped_our_lexical_cells
-escaped_our_sub_names
-escaping_our_env_param_names
-escaping_our_lexical_names
-frame_lexical_closure_bodies
-frame_lexical_routines
-hll_syms
-hoist_pending_cells
-hoisted_unreached_decls
-lexsub_free_aliases
-lexsub_latest_cells
-mainline_lexical_subs
-nested_capture_owners
-nested_method_captures
-our_scalar_cell_names
-our_var_unqualified
-our_vars
-package_lexicals
-pending_nested_state_scope
-process_dynamics
-readonly_frames
-readonly_rw_tail
-readonly_undo
-readonly_vars
-sigilless_alias_seen
-state_scope_id
-state_vars
-state_vars_unmigrated
-unit_lexical_gen
-unit_lexicals
-var_bindings
-var_dynamic_flags
+# ADR-10779 lexicals subsystem: LexicalState (src/runtime/lexical_state.rs).
 lexicals
 # ADR-21711 E4: refiled from handoff (a monotonic gate on the array-share markers).
 array_share_active

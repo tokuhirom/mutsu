@@ -324,3 +324,21 @@ these preconditions:
 - D3, `inline_control_env_writes` (2026-11-17): one field fewer. Only its length was ever read,
   and it never shrank; it is `ControlState::inline_env_write_gen`, a counter of resumed
   CONTROL handlers' env writes that a closure call compares with its value at entry.
+- D3 end (2026-12-16): ADR-21711 converted or refiled the last 23 `handoff` fields (`CallSite`
+  facts, the `ACCESSOR_REF` mark bit, `SlotCoherence`, refilings to `frame`/`lexicals`/
+  `TypeState`/`EvalState`), and `handoff.txt` was deleted (#22393).
+- State on 2026-12-17 (main 63bf0064): `check-layer-deps` has **0** upward references
+  (#20250 moved the regex pattern parser below the parser; the D5 compile-time host and
+  `scheduler_host` carry the essential upward calls). `Interpreter` has **53** direct fields:
+  38 `frame` fields (D1's execution core) and one holder per other subsystem (`lexicals` also
+  keeps the `array_share_active` gate, `module` the `DeclaratorDocs` sibling). The D1 field
+  shape is reached. The 200 names of removed fields were dropped from
+  `scripts/interp-fields.d`, so a removed field cannot come back unnoticed.
+- What D1 has not reached yet is the method half: "receives the `Interpreter` methods that touch
+  only its own state, as its own methods". A scan of the 1,425 files with an
+  `impl Interpreter` block (9,506 `fn`s) found 397 methods whose only `self` state is one
+  holder and that call no other `self` method (module 93, types 66, lexicals 50, dispatch 41,
+  control 26, async 24, caches 22, io 21, threads 15, regex 11, eval 10, others 18), 676 more
+  that touch one holder but also call other `Interpreter` methods, and 2,509 that touch no
+  `self` state at all. The crate split (D7) needs this half, because an inherent `impl` cannot
+  leave the crate that defines its type.
