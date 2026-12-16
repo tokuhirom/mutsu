@@ -206,4 +206,34 @@ impl Interpreter {
         )?;
         Some(self.settle_native_warning(result))
     }
+    /// A method of one of the runtime's own Supply pipeline classes
+    /// (`__SupplyDerive`, `__SupplyCollector`, ...), which its shims call by
+    /// name: the class's native handler, run directly. No user code can
+    /// subclass, augment or wrap these classes, so the by-name dispatcher
+    /// would reach the same handler (#20195).
+    // Cost: O(1) to classify, plus the handler's cost.
+    pub(super) fn try_internal_pipeline_method(
+        &mut self,
+        target: &Value,
+        method: Symbol,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        let ValueView::Instance { class_name, .. } = target.view() else {
+            return None;
+        };
+        if !crate::sym_in!(
+            class_name,
+            "__ScheduledTapPump"
+                | "__SupplyCollector"
+                | "__SupplyQuitForwarder"
+                | "__SupplyDerive"
+                | "__SupplyDeriveMulti"
+                | "__ChannelSupply"
+                | "__PromiseSupply"
+        ) || !self.is_native_method(class_name.as_str(), method.as_str())
+        {
+            return None;
+        }
+        self.native_owner_call(target, method.as_str(), args.to_vec(), false)
+    }
 }
