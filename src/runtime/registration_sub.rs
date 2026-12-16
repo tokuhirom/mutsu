@@ -2257,7 +2257,19 @@ impl Interpreter {
             if let Some(fp) = hidden_from_usage_fp {
                 crate::runtime::cow_table_mut(&mut self.eval.main_hidden_from_usage).insert(fp);
             }
-            for (trait_name, trait_arg) in custom_traits.iter().filter(|(t, _)| {
+            // ADR-18012 S2a: a recording mainline lists the declaration's
+            // `is native` as deferrable when it is the only user routine trait
+            // and the pinned NativeCall candidate applied it.
+            let deferrable_decl = site_fingerprint.filter(|_| {
+                has_trait_mod
+                    && crate::runtime::begin_replay::recording()
+                    && custom_traits
+                        .iter()
+                        .filter(|(t, _)| is_user_routine_trait(t))
+                        .map(|(t, _)| t.as_str())
+                        .eq(["native"])
+            });
+            for (trait_index, (trait_name, trait_arg)) in custom_traits.iter().filter(|(t, _)| {
                 !t.starts_with("__")
                     && t != "default"
                     && !t.starts_with("DEPRECATED")
@@ -2271,7 +2283,7 @@ impl Interpreter {
                     // routine trait now recorded on the def via
                     // `is_implementation_detail` (`Code.is-implementation-detail`).
                     && *t != "implementation-detail"
-            }) {
+            }).enumerate() {
                 if !has_trait_mod {
                     // `test-assertion` is a builtin trait (mutsu's parser
                     // already recorded it on the def via `is_test_assertion`);
@@ -2369,6 +2381,23 @@ impl Interpreter {
                     })
                 };
                 self.types.trait_capture.key = None;
+                if let Some(decl_site) = deferrable_decl
+                    && trait_name == "native"
+                    && call_result.is_ok()
+                    && let Ok(trait_index) = u32::try_from(trait_index)
+                    && self
+                        .imported_trait_dispatcher("trait_mod:<is>")
+                        .is_some_and(|d| {
+                            crate::runtime::begin_replay::native_trait::dispatcher_is_pinned_nativecall(&d)
+                        })
+                {
+                    crate::runtime::begin_replay::record_deferred_trait(
+                        crate::runtime::begin_replay::DeferredTrait {
+                            decl_site,
+                            trait_index,
+                        },
+                    );
+                }
                 // Check if the trait_mod returned a Mixin or if the
                 // trait_mod modified the routine parameter via `$r does Role`.
                 // The writeback mechanism captures the Mixin from DoesVar

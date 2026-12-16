@@ -32,6 +32,7 @@
 //! before this module).
 
 pub(crate) mod faithful;
+pub(crate) mod native_trait;
 pub(crate) mod scan;
 pub(crate) mod watch;
 
@@ -63,10 +64,25 @@ pub(crate) struct SiteRecord {
     inputs: Vec<(u32, Vec<u8>)>,
 }
 
+/// A routine trait of the mainline that a warm load may apply at the
+/// declaration's first use instead of at its declaration (ADR-18012 S2,
+/// amendment 2): the cold run applied it through the pinned NativeCall `is
+/// native` candidate ([`native_trait`]), without an error, and it was the
+/// declaration's only user routine trait.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct DeferredTrait {
+    /// The declaration's compile-time site fingerprint.
+    pub(crate) decl_site: u64,
+    /// The trait's position among the declaration's user routine traits.
+    pub(crate) trait_index: u32,
+}
+
 /// The log of one module mainline.
 #[derive(serde::Serialize, serde::Deserialize, Default)]
 struct BeginLog {
     sites: Vec<SiteRecord>,
+    /// S2a records these; nothing is deferred yet (S2b).
+    deferred_traits: Vec<DeferredTrait>,
 }
 
 /// What a module mainline run does with its `BEGIN` expressions.
@@ -92,8 +108,23 @@ impl Plan {
                 checksum,
             });
         };
-        let (log, _): (BeginLog, usize) =
-            bincode::serde::decode_from_slice(&body, crate::precomp::decode_config()).ok()?;
+        // A log this build cannot decode (one written before a format
+        // change under the same interpreter version) is recorded afresh.
+        let Ok((log, _)): Result<(BeginLog, usize), _> =
+            bincode::serde::decode_from_slice(&body, crate::precomp::decode_config())
+        else {
+            trace("stored log does not decode: recording a new one");
+            return Some(Plan::Record {
+                source_path,
+                checksum,
+            });
+        };
+        if !log.deferred_traits.is_empty() {
+            trace(&format!(
+                "log lists {} deferrable trait(s)",
+                log.deferred_traits.len()
+            ));
+        }
         Some(Plan::Replay {
             sites: log.sites.into_iter().map(|s| (s.site_id, s)).collect(),
         })
@@ -115,6 +146,7 @@ struct Frame {
     code: usize,
     plan: Plan,
     recorded: Vec<SiteRecord>,
+    deferred_traits: Vec<DeferredTrait>,
     /// A `BEGIN` of the mainline had already run in this process (during the
     /// module's compile) when the mainline reached it, so this run could not
     /// record it. A log missing it would make later loads neither replay nor
@@ -143,6 +175,7 @@ pub(crate) fn begin_mainline(code: &CompiledCode, plan: Option<Plan>) -> Mainlin
             code: code_key(code),
             plan,
             recorded: Vec::new(),
+            deferred_traits: Vec::new(),
             missed: false,
         });
     });
@@ -172,8 +205,15 @@ impl MainlineGuard {
             checksum,
         } = frame.plan
         {
+            if !frame.deferred_traits.is_empty() {
+                trace(&format!(
+                    "recorded {} deferrable trait(s)",
+                    frame.deferred_traits.len()
+                ));
+            }
             let log = BeginLog {
                 sites: frame.recorded,
+                deferred_traits: frame.deferred_traits,
             };
             if let Ok(body) = bincode::serde::encode_to_vec(&log, bincode::config::standard()) {
                 crate::precomp::begin_log::save_begin_log(&source_path, checksum, &body);
@@ -257,6 +297,30 @@ pub(crate) fn note_site_missed(site_id: u64) {
     });
 }
 
+/// Whether the innermost mainline run is a recording one (a trait applied
+/// now may be listed with [`record_deferred_trait`]).
+// Cost: O(1).
+pub(crate) fn recording() -> bool {
+    FRAMES.with(|frames| {
+        frames
+            .borrow()
+            .last()
+            .is_some_and(|f| matches!(f.plan, Plan::Record { .. }))
+    })
+}
+
+/// List `trait_` as deferrable in the innermost recording mainline's log.
+// Cost: O(1).
+pub(crate) fn record_deferred_trait(trait_: DeferredTrait) {
+    FRAMES.with(|frames| {
+        if let Some(frame) = frames.borrow_mut().last_mut()
+            && matches!(frame.plan, Plan::Record { .. })
+        {
+            frame.deferred_traits.push(trait_);
+        }
+    });
+}
+
 /// `MUTSU_PRECOMP_TRACE`: one stderr line per recorded or replayed `BEGIN`.
 // Cost: O(1) when tracing is off.
 pub(crate) fn trace(what: &str) {
@@ -313,4 +377,31 @@ pub(crate) fn record_site(
 pub(crate) fn encoding_of(value: &Value) -> Option<Vec<u8>> {
     let portable = PortableValue::from_value(value).ok()?;
     bincode::serde::encode_to_vec(&portable, bincode::config::standard()).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BeginLog, DeferredTrait};
+
+    /// The deferred traits survive the log's encoding (S2b reads them back).
+    #[test]
+    fn deferred_traits_round_trip_through_the_log() {
+        let log = BeginLog {
+            sites: Vec::new(),
+            deferred_traits: vec![
+                DeferredTrait {
+                    decl_site: 0xdead_beef_0123_4567,
+                    trait_index: 0,
+                },
+                DeferredTrait {
+                    decl_site: 7,
+                    trait_index: 2,
+                },
+            ],
+        };
+        let body = bincode::serde::encode_to_vec(&log, bincode::config::standard()).unwrap();
+        let (back, _): (BeginLog, usize) =
+            bincode::serde::decode_from_slice(&body, crate::precomp::decode_config()).unwrap();
+        assert_eq!(back.deferred_traits, log.deferred_traits);
+    }
 }
