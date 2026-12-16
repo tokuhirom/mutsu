@@ -74,8 +74,7 @@ impl Interpreter {
         // The aggregate `GetLocal` fast path's conditions (see the module
         // doc), less the cell, which it reads through and this declines.
         if self.rw_return_context
-            || (code.slot_frame_body
-                && super::vm_method_slot_frame::slot_attr_read(code, idx))
+            || (code.slot_frame_body && super::vm_method_slot_frame::slot_attr_read(code, idx))
         {
             return None;
         }
