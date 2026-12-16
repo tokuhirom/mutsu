@@ -144,7 +144,7 @@ pub(crate) fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
             attrs.insert("gist".to_string(), Value::str_from(":()"));
             return Ok((
                 r,
-                Expr::Literal(crate::ast::Literal::from(Value::make_instance(
+                crate::ast::Expr::Host(crate::ast::HostValue::new(Value::make_instance(
                     Symbol::intern("Signature"),
                     attrs,
                 ))),
@@ -229,7 +229,7 @@ pub(crate) fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
             attrs.insert("gist".to_string(), Value::str(sig));
             return Ok((
                 r_end,
-                Expr::Literal(crate::ast::Literal::from(Value::make_instance(
+                crate::ast::Expr::Host(crate::ast::HostValue::new(Value::make_instance(
                     Symbol::intern("Signature"),
                     attrs,
                 ))),
@@ -942,7 +942,7 @@ pub(crate) fn signature_literal_expr(
     // parameter type in a bare `:(...)` signature literal is left unresolved
     // (see resolve_subset_base in value/signature.rs).
     let sig_info = param_defs_to_sig_info(&param_defs, return_type);
-    Expr::Literal(crate::ast::Literal::from(make_signature_value(
+    crate::ast::Expr::Host(crate::ast::HostValue::new(make_signature_value(
         sig_info, None,
     )))
 }

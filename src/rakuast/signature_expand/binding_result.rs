@@ -42,7 +42,7 @@ pub(super) fn binding_result(decl: &SignatureDecl) -> Expr {
         .collect();
     let info =
         crate::value::signature::param_defs_to_sig_info(&params, decl.type_constraint.clone());
-    Expr::Literal(crate::ast::Literal::from(
+    crate::ast::Expr::Host(crate::ast::HostValue::new(
         crate::value::signature::make_signature_value(info, None),
     ))
 }
