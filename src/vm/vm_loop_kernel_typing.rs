@@ -313,9 +313,7 @@ impl Walk<'_> {
                 // (no jump lands between them).
                 OpCode::Pow => {
                     super::vm_loop_kernel_types::pow_const_exponent(self.code, i)?;
-                    if incoming.contains_key(&i)
-                        || stack.pop()? != K::Int
-                        || stack.pop()? != K::Int
+                    if incoming.contains_key(&i) || stack.pop()? != K::Int || stack.pop()? != K::Int
                     {
                         return None;
                     }
