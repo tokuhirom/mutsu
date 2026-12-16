@@ -8,7 +8,7 @@
 //! outermost iteration's start.
 
 use super::vm_loop_kernel_types::{
-    K, LoopVar, NumMethod, elems_call, nested_range, nested_while, num_const, num_method_call,
+    K, LoopVar, NumMethod, nested_range, nested_while, num_const, num_method_call,
 };
 use super::*;
 use crate::opcode::kernel_slot::SlotKind;
@@ -288,7 +288,7 @@ impl Em<'_, '_> {
                 i += 1;
                 continue;
             }
-            if let Some(s) = elems_call(self.code, i) {
+            if let Some(s) = super::vm_loop_kernel_elems::elems_call(self.code, i) {
                 let len = self.elems_len(s)?;
                 stack.push((len, K::Int));
                 i += 2;

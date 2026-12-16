@@ -512,30 +512,6 @@ impl Interpreter {
         compiled
     }
 
-    /// Whether the `@a.elems` call whose `GetLocal` is at `ip` is answered by
-    /// the built-in row with the array's current length: the borrowed
-    /// built-in site call (`vm_builtin_site_call`, which refuses a wrapped,
-    /// augmented, `find_method`-intercepted or composed receiver) is run once
-    /// here and its answer compared with the element view's length. A kernel
-    /// runs no user code and never resizes an array it reads, so the answer
-    /// holds for the whole run.
-    // Cost: O(1) plus the row (`elems` is O(1) on a reified array).
-    fn elems_site_is_builtin(&mut self, code: &CompiledCode, ip: usize) -> bool {
-        let Some(slot) = super::vm_loop_kernel_types::elems_call(code, ip) else {
-            return false;
-        };
-        let Some(view) = super::vm_kernel_elem::kernel_elem_view(self, slot) else {
-            return false;
-        };
-        let depth = self.stack.len();
-        if self.builtin_site_call(code, ip, slot).is_none() {
-            return false;
-        }
-        let answer = self.stack.pop();
-        debug_assert_eq!(self.stack.len(), depth);
-        matches!(answer.as_ref().map(Value::view), Some(ValueView::Int(n)) if usize::try_from(n) == Ok(view.len))
-    }
-
     /// Whether the `.Num` call at `ip` on a receiver of `kind` is answered by
     /// the built-in method: the method-site lane (which refuses an augmented,
     /// wrapped or `find_method`-intercepted call) answers a sample receiver

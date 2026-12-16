@@ -12,7 +12,7 @@
 
 use super::vm_loop_kernel_types::{
     ElemRead, ElemShape, K, LoopShape, LoopVar, is_topic, nested_range, nested_while, num_const,
-    elems_call, num_method_call, plain_decl,
+    num_method_call, plain_decl,
 };
 use super::*;
 use crate::opcode::kernel_slot::{ObjPrograms, SlotKind};
@@ -144,7 +144,7 @@ impl Walk<'_> {
                 continue;
             }
             // `@a.elems`: the length of a read array's view, an `Int`.
-            if let Some(s) = elems_call(self.code, i) {
+            if let Some(s) = super::vm_loop_kernel_elems::elems_call(self.code, i) {
                 let &(_, shape, _) = self.elem_reads.iter().find(|e| e.0 == s)?;
                 if shape != ElemShape::Array {
                     return None;
