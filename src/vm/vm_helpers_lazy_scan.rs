@@ -74,8 +74,17 @@ impl Interpreter {
             // (ADR-11678): the Seq is cached and stays readable. Both arms
             // append only the new elements, so a pull per element is linear.
             ValueView::Seq(body) => {
-                if idx >= body.len() && body.unpulled_iterator().is_some() {
-                    body.extend_from_iterator(idx + 1, |iterator, count, out| {
+                if idx >= body.len()
+                    && let Some(iterator) = body.unpulled_iterator()
+                {
+                    // A lazy `comb(Regex)` has no side effects to pace, so a
+                    // stage walking it reads every match at once (#9929).
+                    let want = if crate::value::is_regex_comb_iterator(&iterator) {
+                        usize::MAX
+                    } else {
+                        idx + 1
+                    };
+                    body.extend_from_iterator(want, |iterator, count, out| {
                         self.pull_iterator_prefix_into(iterator, count, out)
                     })?;
                 } else if idx >= body.len() && body.is_gather_source() {

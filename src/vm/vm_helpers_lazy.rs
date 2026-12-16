@@ -128,6 +128,12 @@ impl Interpreter {
             out.produced.extend(items);
             return Ok(());
         }
+        // A lazy `Str.comb(Regex)` (#9929): resume the regex scan.
+        if crate::runtime::comb_regex_lazy::is_regex_comb_iterator(iterator) {
+            let items = self.pull_regex_comb(iterator, limit)?;
+            out.produced.extend(items);
+            return Ok(());
+        }
         // A lazy `Seq.new($iterator).head(n)`: pull the wrapped iterator only
         // while the shared remaining-count allows, as rakudo's head iterator
         // does, so nothing is pulled before the result is consumed.
@@ -852,7 +858,9 @@ impl Interpreter {
         // `.pairs` / `.antipairs` / `.rotor` / ... on a `Seq.new($iterator)`
         // nothing has pulled are lazy stages over it as well (#16132): the
         // iterator is pulled by the stage's consumer, not by the call.
-        if body.unpulled_iterator().is_some()
+        if body
+            .unpulled_iterator()
+            .is_some_and(|it| !crate::value::is_regex_comb_iterator(&it))
             && crate::builtins::method_table::lazy_stream::stream_of(&target, method).is_some()
         {
             return Ok(target);
