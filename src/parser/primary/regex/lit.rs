@@ -110,21 +110,33 @@ fn delim_commits_to_regex(open_ch: char) -> bool {
 /// `X::Str::Numeric`). Pinned by `t/unterminated-regex.t`.
 fn unterminated_regex_error(close_ch: char) -> PError {
     const SORROW: &str = "Regex not terminated.";
-    let sorrow = Value::make_exception(
+    let sorrow = crate::ast::compile_error::CompileError::make_exception(
         "X::Comp::AdHoc",
         &[
-            ("message", Value::str(SORROW.to_string())),
-            ("payload", Value::str(SORROW.to_string())),
+            (
+                "message",
+                crate::ast::compile_error::ErrAttr::str(SORROW.to_string()),
+            ),
+            (
+                "payload",
+                crate::ast::compile_error::ErrAttr::str(SORROW.to_string()),
+            ),
         ],
     );
     let goal = close_ch.to_string();
     let panic_message = format!("Couldn't find terminator {goal}");
-    let panic = Value::make_exception(
+    let panic = crate::ast::compile_error::CompileError::make_exception(
         "X::Comp::FailGoal",
         &[
-            ("goal", Value::str(goal)),
-            ("message", Value::str(panic_message.clone())),
-            ("payload", Value::str(panic_message)),
+            ("goal", crate::ast::compile_error::ErrAttr::str(goal)),
+            (
+                "message",
+                crate::ast::compile_error::ErrAttr::str(panic_message.clone()),
+            ),
+            (
+                "payload",
+                crate::ast::compile_error::ErrAttr::str(panic_message),
+            ),
         ],
     );
     PError::comp_group_with_panic(sorrow, false, panic, SORROW.to_string())

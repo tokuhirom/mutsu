@@ -12,7 +12,6 @@ use super::{
 };
 use crate::ast::{AssignOp, Expr, Stmt};
 use crate::symbol::Symbol;
-use crate::value::Value;
 
 /// Handle the assignment/binding/default portion of a `my`/`our`/`state`
 /// variable declaration, after the variable name, type constraint, and
@@ -315,7 +314,7 @@ pub(super) fn my_decl_assign_or_default(input: &str, s: MyDeclState) -> PResult<
                                 init,
                             },
                         )
-                        .map_err(PError::from_typed)?
+                        .map_err(PError::from_runtime)?
                     }
                     (stmt, _) => {
                         crate::ast::var_does::expand(&s.name, stmt, op, role_operand, init_stmt)
@@ -395,7 +394,7 @@ fn handle_compound_assign(stripped: &str, s: MyDeclState, op: DeclCompoundOp) ->
                 source: rhs,
             },
         )
-        .map_err(PError::from_typed)?,
+        .map_err(PError::from_runtime)?,
         DeclCompoundOp::ZipAssign => crate::parser::stmt::control::parsed_block::finish(
             crate::ast::parsed::ParsedStmt::DeclCompound {
                 decl: Box::new(decl_stmt),
@@ -403,7 +402,7 @@ fn handle_compound_assign(stripped: &str, s: MyDeclState, op: DeclCompoundOp) ->
                 source: rhs,
             },
         )
-        .map_err(PError::from_typed)?,
+        .map_err(PError::from_runtime)?,
     };
     if s.apply_modifier {
         return parse_statement_modifier(rest, stmt);
@@ -1025,10 +1024,16 @@ fn handle_binding(input: &str, s: MyDeclState) -> PResult<'_, Stmt> {
             "Cannot bind to natively typed variable '{}'; use assignment instead",
             display
         );
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("name".to_string(), Value::str(display));
-        attrs.insert("message".to_string(), Value::str(msg.clone()));
-        let ex = Value::make_instance(Symbol::intern("X::Bind::NativeType"), attrs);
+        let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+        attrs.insert("name", crate::ast::compile_error::ErrAttr::str(display));
+        attrs.insert(
+            "message",
+            crate::ast::compile_error::ErrAttr::str(msg.clone()),
+        );
+        let ex = crate::ast::compile_error::CompileError::make_instance(
+            Symbol::intern("X::Bind::NativeType"),
+            attrs,
+        );
         return Err(PError::fatal_with_exception(msg, Box::new(ex)));
     }
     let custom_traits = s.custom_traits.clone();
@@ -1054,7 +1059,7 @@ fn handle_binding(input: &str, s: MyDeclState) -> PResult<'_, Stmt> {
             where_constraint: s.where_constraint.clone(),
         })),
     )
-    .map_err(PError::from_typed)?;
+    .map_err(PError::from_runtime)?;
     if s.apply_modifier {
         let seed = crate::parser::stmt::word_logical_split::seed_read_expr(&bound_name);
         let (rest, stmt) =

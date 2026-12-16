@@ -507,7 +507,7 @@ pub(super) fn program(input: &str) -> PResult<'_, Vec<Stmt>> {
 #[cfg(test)]
 pub(super) fn lowered_program(input: &str) -> PResult<'_, Vec<Stmt>> {
     let (rest, stmts) = program(input)?;
-    let stmts = crate::rakuast::frontend::finish_unit(stmts).map_err(PError::from_typed)?;
+    let stmts = crate::rakuast::frontend::finish_unit(stmts).map_err(PError::from_runtime)?;
     Ok((rest, stmts))
 }
 

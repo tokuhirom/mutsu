@@ -663,11 +663,17 @@ fn sub_decl_body_parsed(
             "X::Redeclaration: Redeclaration of return type for '{}' (previous return type was {}).",
             name, inner
         );
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("symbol".to_string(), Value::str(name));
-        attrs.insert("what".to_string(), Value::str("return type".to_string()));
+        let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+        attrs.insert("symbol", crate::ast::compile_error::ErrAttr::str(name));
+        attrs.insert(
+            "what",
+            crate::ast::compile_error::ErrAttr::str("return type".to_string()),
+        );
         let _ = trait_rt;
-        let ex = Value::make_instance(Symbol::intern("X::Redeclaration"), attrs);
+        let ex = crate::ast::compile_error::CompileError::make_instance(
+            Symbol::intern("X::Redeclaration"),
+            attrs,
+        );
         return Err(PError::fatal_with_exception(msg, Box::new(ex)));
     }
     let merged_return_type = return_type.or(traits.return_type);

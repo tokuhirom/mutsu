@@ -10,7 +10,6 @@ use crate::parser::parse_result::{PError, PResult};
 use crate::parser::stmt::assign::parse_meta_compound_assign_op;
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
-use crate::value::Value;
 
 use super::meta_bracket::{
     BracketInfix, block_newline_terminates, op_str_to_token_kind, parse_bracket_infix_op,
@@ -531,16 +530,18 @@ fn autoincrement_expr(
                 PrefixUnaryOp::PreDec => "prefix:<-->",
                 _ => unreachable!(),
             };
-            let mut attrs = std::collections::HashMap::new();
+            let mut attrs = crate::ast::compile_error::ErrAttrs::new();
             attrs.insert(
-                "message".to_string(),
-                Value::str(format!(
+                "message",
+                crate::ast::compile_error::ErrAttr::str(format!(
                     "Non-associative operator '{}' cannot be chained",
                     message
                 )),
             );
-            let exception =
-                Value::make_instance(Symbol::intern("X::Syntax::NonAssociative"), attrs);
+            let exception = crate::ast::compile_error::CompileError::make_instance(
+                Symbol::intern("X::Syntax::NonAssociative"),
+                attrs,
+            );
             return Err(PError::fatal_with_exception(
                 format!("Non-associative operator '{}' cannot be chained", message),
                 Box::new(exception),

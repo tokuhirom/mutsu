@@ -1,20 +1,30 @@
 //! Committed syntax errors for brace-scoped package declarators.
 
 use crate::parser::parse_result::PError;
-use crate::{symbol::Symbol, value::Value};
+use crate::symbol::Symbol;
 
 /// All declarators describe this action as `package name`.
 pub(crate) fn check_pseudo_package_in_decl(name: &str) -> Result<(), PError> {
     if crate::parser::primary::var::is_pseudo_package(name) {
         let action = "package name";
         let message = format!("Cannot use pseudo package {name} in {action}");
-        let attrs = std::collections::HashMap::from([
-            ("pseudo-package".to_string(), Value::str(name.to_string())),
-            ("action".to_string(), Value::str(action.to_string())),
-            ("message".to_string(), Value::str(message.clone())),
-        ]);
-        let exception =
-            Value::make_instance(Symbol::intern("X::PseudoPackage::InDeclaration"), attrs);
+        let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+        attrs.insert(
+            "pseudo-package",
+            crate::ast::compile_error::ErrAttr::str_from(name),
+        );
+        attrs.insert(
+            "action",
+            crate::ast::compile_error::ErrAttr::str_from(action),
+        );
+        attrs.insert(
+            "message",
+            crate::ast::compile_error::ErrAttr::str(message.clone()),
+        );
+        let exception = crate::ast::compile_error::CompileError::make_instance(
+            Symbol::intern("X::PseudoPackage::InDeclaration"),
+            attrs,
+        );
         return Err(PError::fatal_with_exception(message, Box::new(exception)));
     }
     Ok(())

@@ -256,11 +256,17 @@ fn for_stmt_with_mode(input: &str, mode: crate::ast::ForMode) -> PResult<'_, Stm
     // (`for 1, 2` → X::Syntax::Missing, what => 'block'). Fail fatally so the
     // statement dispatcher does not fall back to reparsing `for` as a term.
     if !rest.starts_with('{') {
-        let panic = Value::make_exception(
+        let panic = crate::ast::compile_error::CompileError::make_exception(
             "X::Syntax::Missing",
             &[
-                ("what", Value::str("block".to_string())),
-                ("message", Value::str("Missing block".to_string())),
+                (
+                    "what",
+                    crate::ast::compile_error::ErrAttr::str("block".to_string()),
+                ),
+                (
+                    "message",
+                    crate::ast::compile_error::ErrAttr::str("Missing block".to_string()),
+                ),
             ],
         );
         // When the iterable expression parsed a block term (e.g.
@@ -268,14 +274,16 @@ fn for_stmt_with_mode(input: &str, mode: crate::ast::ForMode) -> PResult<'_, Stm
         // raku reports an additional X::Syntax::BlockGobbled sorrow alongside the
         // X::Syntax::Missing panic, bundled in an X::Comp::Group.
         if iterable_gobbled_block {
-            let sorrow = Value::make_exception(
+            let sorrow = crate::ast::compile_error::CompileError::make_exception(
                 "X::Syntax::BlockGobbled",
                 &[(
                     "message",
-                    Value::str("Expression needs parens to avoid gobbling block".to_string()),
+                    crate::ast::compile_error::ErrAttr::str(
+                        "Expression needs parens to avoid gobbling block".to_string(),
+                    ),
                 )],
             );
-            let group = Value::make_comp_group(
+            let group = crate::ast::compile_error::CompileError::make_comp_group(
                 "Expression needs parens to avoid gobbling block\nMissing block (apparently claimed by expression)".to_string(),
                 Some(panic),
                 vec![sorrow],

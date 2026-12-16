@@ -917,7 +917,7 @@ pub(crate) fn block_stmt(input: &str) -> PResult<'_, Stmt> {
     if matches!(&stmt, Stmt::Block(body) if body.is_empty()) {
         let stmt =
             crate::parser::stmt::control::finish(crate::ast::parsed::ParsedStmt::BareBlock(block))
-                .map_err(PError::from_typed)?;
+                .map_err(PError::from_runtime)?;
         return Ok((after, stmt));
     }
     parse_statement_modifier(rest, Stmt::Block(block.body))

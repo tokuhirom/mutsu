@@ -109,9 +109,12 @@ pub(crate) fn parse_raku_ident<'a>(input: &'a str) -> PResult<'a, &'a str> {
 /// `Foo::::Bar` or `$a::::b`.
 pub(super) fn name_null_error() -> PError {
     let msg = "Name component may not be null".to_string();
-    let mut attrs = std::collections::HashMap::new();
-    attrs.insert("message".to_string(), crate::value::Value::str(msg.clone()));
-    let ex = crate::value::Value::make_instance(
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(msg.clone()),
+    );
+    let ex = crate::ast::compile_error::CompileError::make_instance(
         crate::symbol::Symbol::intern("X::Syntax::Name::Null"),
         attrs,
     );

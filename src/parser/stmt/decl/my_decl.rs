@@ -24,15 +24,18 @@ use super::super::sub_param::parse_of_type_constraint_chain;
 /// attributes (e.g. `twigil`, `scope`).
 fn illegal_my_var_error(class: &str, message: &str, extra_attrs: &[(&str, &str)]) -> PError {
     let full_msg = format!("{}: {}.", class, message);
-    let mut attrs = std::collections::HashMap::new();
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
     attrs.insert(
-        "message".to_string(),
-        crate::value::Value::str(full_msg.clone()),
+        "message",
+        crate::ast::compile_error::ErrAttr::str(full_msg.clone()),
     );
     for (k, v) in extra_attrs {
-        attrs.insert((*k).to_string(), crate::value::Value::str((*v).to_string()));
+        attrs.insert(*k, crate::ast::compile_error::ErrAttr::str_from(v));
     }
-    let exception = crate::value::Value::make_instance(crate::symbol::Symbol::intern(class), attrs);
+    let exception = crate::ast::compile_error::CompileError::make_instance(
+        crate::symbol::Symbol::intern(class),
+        attrs,
+    );
     PError::fatal_with_exception(full_msg, Box::new(exception))
 }
 
@@ -542,13 +545,15 @@ fn parse_variable_traits<'a>(
             }
             if trait_name == "export" {
                 if !is_our {
-                    return Err(PError::from_typed(crate::value::RuntimeError::trait_scope(
-                        "is",
-                        "export",
-                        "variable",
-                        "my",
-                        &["our"],
-                    )));
+                    return Err(PError::from_typed(
+                        crate::ast::compile_error::CompileError::trait_scope(
+                            "is",
+                            "export",
+                            "variable",
+                            "my",
+                            &["our"],
+                        ),
+                    ));
                 }
                 has_export_trait = true;
                 let (r3, tags) = parse_export_trait_tags(r2)?;
@@ -590,21 +595,28 @@ fn parse_variable_traits<'a>(
                 .is_some_and(|c| c.is_ascii_uppercase());
             if is_uppercase_start {
                 if let Some(ref outer) = first_type_trait {
-                    let mut attrs = std::collections::HashMap::new();
+                    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
                     attrs.insert(
-                        "outer".to_string(),
-                        crate::value::Value::package(crate::symbol::Symbol::intern(outer)),
+                        "outer",
+                        crate::ast::compile_error::ErrAttr::package(crate::symbol::Symbol::intern(
+                            outer,
+                        )),
                     );
                     attrs.insert(
-                        "inner".to_string(),
-                        crate::value::Value::package(crate::symbol::Symbol::intern(&trait_name)),
+                        "inner",
+                        crate::ast::compile_error::ErrAttr::package(crate::symbol::Symbol::intern(
+                            &trait_name,
+                        )),
                     );
                     let msg = format!(
                         "{} not allowed here; variable list already declared with type {}",
                         trait_name, outer
                     );
-                    attrs.insert("message".to_string(), crate::value::Value::str(msg.clone()));
-                    let ex = crate::value::Value::make_instance(
+                    attrs.insert(
+                        "message",
+                        crate::ast::compile_error::ErrAttr::str(msg.clone()),
+                    );
+                    let ex = crate::ast::compile_error::CompileError::make_instance(
                         crate::symbol::Symbol::intern("X::Syntax::Variable::ConflictingTypes"),
                         attrs,
                     );
@@ -742,7 +754,7 @@ fn parse_variable_traits<'a>(
     // `X::Comp::Group` while the single one is a plain
     // `X::Syntax::Variable::ConflictingTypes` (roast S04-declarations/my-6e.t).
     // Collect them here and decide at the end rather than throwing on the first.
-    let mut type_conflicts: Vec<(crate::value::Value, String)> = Vec::new();
+    let mut type_conflicts: Vec<(crate::ast::compile_error::CompileError, String)> = Vec::new();
     loop {
         let mut progressed = false;
         if let Some(after_of) = keyword("of", rest) {
@@ -750,22 +762,27 @@ fn parse_variable_traits<'a>(
             let (r, tc) = parse_type_constraint_expr(r).ok_or_else(|| PError::expected("type"))?;
             let (r, _) = ws(r)?;
             if let Some(outer) = type_constraint.as_ref() {
-                let mut attrs = std::collections::HashMap::new();
+                let mut attrs = crate::ast::compile_error::ErrAttrs::new();
                 attrs.insert(
-                    "outer".to_string(),
-                    crate::value::Value::package(crate::symbol::Symbol::intern(outer)),
+                    "outer",
+                    crate::ast::compile_error::ErrAttr::package(crate::symbol::Symbol::intern(
+                        outer,
+                    )),
                 );
                 attrs.insert(
-                    "inner".to_string(),
-                    crate::value::Value::package(crate::symbol::Symbol::intern(&tc)),
+                    "inner",
+                    crate::ast::compile_error::ErrAttr::package(crate::symbol::Symbol::intern(&tc)),
                 );
                 let msg = format!(
                     "{} not allowed here; variable list already declared with type {}",
                     tc, outer
                 );
-                attrs.insert("message".to_string(), crate::value::Value::str(msg.clone()));
+                attrs.insert(
+                    "message",
+                    crate::ast::compile_error::ErrAttr::str(msg.clone()),
+                );
                 type_conflicts.push((
-                    crate::value::Value::make_instance(
+                    crate::ast::compile_error::CompileError::make_instance(
                         crate::symbol::Symbol::intern("X::Syntax::Variable::ConflictingTypes"),
                         attrs,
                     ),
@@ -843,7 +860,12 @@ fn parse_variable_traits<'a>(
             .collect::<Vec<_>>()
             .join("\n");
         let sorrows = type_conflicts.iter().map(|(v, _)| v.clone()).collect();
-        let group = crate::value::Value::make_comp_group(rendered, None, sorrows, Vec::new());
+        let group = crate::ast::compile_error::CompileError::make_comp_group(
+            rendered,
+            None,
+            sorrows,
+            Vec::new(),
+        );
         return Err(PError::fatal_with_exception(
             format!("X::Comp::Group: {}", first_msg),
             Box::new(group),

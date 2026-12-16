@@ -191,7 +191,7 @@ pub(crate) fn itemized_brace_expr(input: &str) -> PResult<'_, Expr> {
             .and_then(|s| s.strip_suffix('}'))
             .unwrap_or("expr");
         Err(crate::parser::parse_result::PError::from_typed(
-            crate::value::RuntimeError::obsolete_p5_deref('$', deref_inner),
+            crate::ast::compile_error::CompileError::obsolete_p5_deref('$', deref_inner),
         ))
     }
 }

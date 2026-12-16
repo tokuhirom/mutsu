@@ -5,7 +5,6 @@ use crate::meta_ns::MetaNs;
 
 use crate::ast::{Expr, ParamDef, Stmt};
 use crate::symbol::Symbol;
-use crate::value::Value;
 
 use crate::parser::expr::expression;
 use crate::parser::helpers::{parse_trait_angle_arg, skip_balanced_parens, ws, ws1};
@@ -162,10 +161,19 @@ pub(crate) fn parse_optional_role_type_params(
                     "X::Parameter::InvalidType: Invalid type '{}' in role parameter list",
                     tc
                 );
-                let mut attrs = std::collections::HashMap::new();
-                attrs.insert("type".to_string(), Value::str(tc.to_string()));
-                attrs.insert("message".to_string(), Value::str(msg.clone()));
-                let ex = Value::make_instance(Symbol::intern("X::Parameter::InvalidType"), attrs);
+                let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+                attrs.insert(
+                    "type",
+                    crate::ast::compile_error::ErrAttr::str(tc.to_string()),
+                );
+                attrs.insert(
+                    "message",
+                    crate::ast::compile_error::ErrAttr::str(msg.clone()),
+                );
+                let ex = crate::ast::compile_error::CompileError::make_instance(
+                    Symbol::intern("X::Parameter::InvalidType"),
+                    attrs,
+                );
                 return Err(PError::fatal_with_exception(msg, Box::new(ex)));
             }
         }

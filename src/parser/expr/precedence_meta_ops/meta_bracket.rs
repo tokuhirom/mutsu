@@ -354,25 +354,28 @@ fn cannot_meta_error(
 ) -> crate::parser::parse_result::PError {
     let message =
         format!("Cannot {meta_word} {operand_text} because {dba} operators are too fiddly");
-    let mut attrs = std::collections::HashMap::new();
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
     attrs.insert(
-        "message".to_string(),
-        crate::value::Value::str(message.clone()),
+        "message",
+        crate::ast::compile_error::ErrAttr::str(message.clone()),
     );
     attrs.insert(
-        "meta".to_string(),
-        crate::value::Value::str(meta_word.to_string()),
+        "meta",
+        crate::ast::compile_error::ErrAttr::str(meta_word.to_string()),
     );
     attrs.insert(
-        "operator".to_string(),
-        crate::value::Value::str(operand_text.to_string()),
+        "operator",
+        crate::ast::compile_error::ErrAttr::str(operand_text.to_string()),
     );
     attrs.insert(
-        "reason".to_string(),
-        crate::value::Value::str("too fiddly".to_string()),
+        "reason",
+        crate::ast::compile_error::ErrAttr::str("too fiddly".to_string()),
     );
-    attrs.insert("dba".to_string(), crate::value::Value::str(dba.to_string()));
-    let exception = crate::value::Value::make_instance(
+    attrs.insert(
+        "dba",
+        crate::ast::compile_error::ErrAttr::str(dba.to_string()),
+    );
+    let exception = crate::ast::compile_error::CompileError::make_instance(
         crate::symbol::Symbol::intern("X::Syntax::CannotMeta"),
         attrs,
     );

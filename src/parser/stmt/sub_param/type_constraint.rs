@@ -1,7 +1,6 @@
 use crate::parser::helpers::ws;
 use crate::parser::parse_result::{PError, PResult};
 use crate::symbol::Symbol;
-use crate::value::Value;
 
 /// Position of the smiley colon in a type constraint, if it has one.
 ///
@@ -56,16 +55,22 @@ pub(crate) fn check_invalid_type_smiley(type_constraint: &Option<String>) -> Res
             && smiley != "_"
             && smiley.chars().next().is_some_and(|c| c.is_alphabetic())
         {
-            let mut attrs = std::collections::HashMap::new();
-            attrs.insert("name".to_string(), Value::str(smiley.to_string()));
+            let mut attrs = crate::ast::compile_error::ErrAttrs::new();
             attrs.insert(
-                "message".to_string(),
-                Value::str(format!(
+                "name",
+                crate::ast::compile_error::ErrAttr::str(smiley.to_string()),
+            );
+            attrs.insert(
+                "message",
+                crate::ast::compile_error::ErrAttr::str(format!(
                     "Invalid type smiley ':{}' used, only ':D', ':U' and ':_' are allowed",
                     smiley
                 )),
             );
-            let ex = Value::make_instance(Symbol::intern("X::InvalidTypeSmiley"), attrs);
+            let ex = crate::ast::compile_error::CompileError::make_instance(
+                Symbol::intern("X::InvalidTypeSmiley"),
+                attrs,
+            );
             return Err(PError::fatal_with_exception(
                 format!(
                     "Invalid type smiley ':{}' used, only ':D', ':U' and ':_' are allowed",

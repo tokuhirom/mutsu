@@ -4,7 +4,6 @@ use crate::parser::helpers::ws;
 use crate::parser::parse_result::{PError, PResult, parse_char};
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
-use crate::value::Value;
 
 /// Parse an array literal [...].
 pub(crate) fn array_literal(input: &str) -> PResult<'_, Expr> {
@@ -210,10 +209,19 @@ pub(crate) fn finalize_array_sections(
 fn two_terms_confused() -> PError {
     let reason = "Two terms in a row";
     let message = format!("Confused: {}", reason);
-    let mut attrs = std::collections::HashMap::new();
-    attrs.insert("message".to_string(), Value::str(message.clone()));
-    attrs.insert("reason".to_string(), Value::str(reason.to_string()));
-    let exception = Value::make_instance(Symbol::intern("X::Syntax::Confused"), attrs);
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(message.clone()),
+    );
+    attrs.insert(
+        "reason",
+        crate::ast::compile_error::ErrAttr::str(reason.to_string()),
+    );
+    let exception = crate::ast::compile_error::CompileError::make_instance(
+        Symbol::intern("X::Syntax::Confused"),
+        attrs,
+    );
     PError::fatal_with_exception(message, Box::new(exception))
 }
 
@@ -234,15 +242,27 @@ pub(crate) fn fail_goal_error_at(dba: &str, goal: &str, pos: Option<&str>) -> PE
         "Unable to parse expression in {}; couldn't find final {} (corresponding starter was at line 1)",
         dba, goal
     );
-    let mut attrs = std::collections::HashMap::new();
-    attrs.insert("message".to_string(), Value::str(message.clone()));
-    attrs.insert("dba".to_string(), Value::str(dba.to_string()));
-    attrs.insert("goal".to_string(), Value::str(goal.to_string()));
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(message.clone()),
+    );
+    attrs.insert(
+        "dba",
+        crate::ast::compile_error::ErrAttr::str(dba.to_string()),
+    );
+    attrs.insert(
+        "goal",
+        crate::ast::compile_error::ErrAttr::str(goal.to_string()),
+    );
     if let Some(pos) = pos {
         let line = crate::parser::primary::current_line_number(pos);
-        attrs.insert("line".to_string(), Value::int(line));
+        attrs.insert("line", crate::ast::compile_error::ErrAttr::int(line));
     }
-    let exception = Value::make_instance(Symbol::intern("X::Comp::FailGoal"), attrs);
+    let exception = crate::ast::compile_error::CompileError::make_instance(
+        Symbol::intern("X::Comp::FailGoal"),
+        attrs,
+    );
     PError::fatal_with_exception(message, Box::new(exception))
 }
 

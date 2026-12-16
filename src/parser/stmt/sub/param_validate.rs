@@ -371,9 +371,12 @@ pub(crate) fn validate_signature_params(params: &[ParamDef]) -> Result<(), PErro
         if pd.is_invocant {
             let msg = "Can only use : as invocant marker in a signature after the first parameter"
                 .to_string();
-            let mut attrs = std::collections::HashMap::new();
-            attrs.insert("message".to_string(), crate::value::Value::str(msg.clone()));
-            let ex = crate::value::Value::make_instance(
+            let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+            attrs.insert(
+                "message",
+                crate::ast::compile_error::ErrAttr::str(msg.clone()),
+            );
+            let ex = crate::ast::compile_error::CompileError::make_instance(
                 crate::symbol::Symbol::intern("X::Syntax::Signature::InvocantMarker"),
                 attrs,
             );
@@ -391,9 +394,12 @@ pub(crate) fn validate_signature_params(params: &[ParamDef]) -> Result<(), PErro
                 "X::Parameter::Twigil: In signature parameter $?{}, it is illegal to use the '?' twigil",
                 pd.name.strip_prefix('?').unwrap_or(&pd.name)
             );
-            let mut attrs = std::collections::HashMap::new();
-            attrs.insert("message".to_string(), crate::value::Value::str(msg.clone()));
-            let ex = crate::value::Value::make_instance(
+            let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+            attrs.insert(
+                "message",
+                crate::ast::compile_error::ErrAttr::str(msg.clone()),
+            );
+            let ex = crate::ast::compile_error::CompileError::make_instance(
                 crate::symbol::Symbol::intern("X::Parameter::Twigil"),
                 attrs,
             );
@@ -435,22 +441,28 @@ pub(crate) fn validate_signature_params(params: &[ParamDef]) -> Result<(), PErro
             } else {
                 format!("Cannot use 'is rw' on {declaring} '{display_name}'.")
             };
-            let mut attrs = std::collections::HashMap::new();
-            attrs.insert("message".to_string(), crate::value::Value::str(msg.clone()));
-            attrs.insert("name".to_string(), crate::value::Value::str(display_name));
+            let mut attrs = crate::ast::compile_error::ErrAttrs::new();
             attrs.insert(
-                "type".to_string(),
-                crate::value::Value::str("is".to_string()),
+                "message",
+                crate::ast::compile_error::ErrAttr::str(msg.clone()),
             );
             attrs.insert(
-                "subtype".to_string(),
-                crate::value::Value::str("rw".to_string()),
+                "name",
+                crate::ast::compile_error::ErrAttr::str(display_name),
             );
             attrs.insert(
-                "declaring".to_string(),
-                crate::value::Value::str(declaring.to_string()),
+                "type",
+                crate::ast::compile_error::ErrAttr::str("is".to_string()),
             );
-            let ex = crate::value::Value::make_instance(
+            attrs.insert(
+                "subtype",
+                crate::ast::compile_error::ErrAttr::str("rw".to_string()),
+            );
+            attrs.insert(
+                "declaring",
+                crate::ast::compile_error::ErrAttr::str(declaring.to_string()),
+            );
+            let ex = crate::ast::compile_error::CompileError::make_instance(
                 crate::symbol::Symbol::intern("X::Trait::Invalid"),
                 attrs,
             );
@@ -482,13 +494,16 @@ pub(crate) fn validate_signature_params(params: &[ParamDef]) -> Result<(), PErro
                 "Slurpy {} parameters with type constraints are not supported",
                 kind
             );
-            let mut attrs = std::collections::HashMap::new();
+            let mut attrs = crate::ast::compile_error::ErrAttrs::new();
             attrs.insert(
-                "kind".to_string(),
-                crate::value::Value::str(kind.to_string()),
+                "kind",
+                crate::ast::compile_error::ErrAttr::str(kind.to_string()),
             );
-            attrs.insert("message".to_string(), crate::value::Value::str(msg.clone()));
-            let ex = crate::value::Value::make_instance(
+            attrs.insert(
+                "message",
+                crate::ast::compile_error::ErrAttr::str(msg.clone()),
+            );
+            let ex = crate::ast::compile_error::CompileError::make_instance(
                 crate::symbol::Symbol::intern("X::Parameter::TypedSlurpy"),
                 attrs,
             );
@@ -517,14 +532,20 @@ pub(crate) fn validate_signature_params(params: &[ParamDef]) -> Result<(), PErro
                     let message = format!("Cannot put default on required parameter {}", param);
                     ("required", param, message)
                 };
-                let mut attrs = std::collections::HashMap::new();
-                attrs.insert("how".to_string(), crate::value::Value::str(how.to_string()));
-                attrs.insert("parameter".to_string(), crate::value::Value::str(parameter));
+                let mut attrs = crate::ast::compile_error::ErrAttrs::new();
                 attrs.insert(
-                    "message".to_string(),
-                    crate::value::Value::str(message.clone()),
+                    "how",
+                    crate::ast::compile_error::ErrAttr::str(how.to_string()),
                 );
-                let ex = crate::value::Value::make_instance(
+                attrs.insert(
+                    "parameter",
+                    crate::ast::compile_error::ErrAttr::str(parameter),
+                );
+                attrs.insert(
+                    "message",
+                    crate::ast::compile_error::ErrAttr::str(message.clone()),
+                );
+                let ex = crate::ast::compile_error::CompileError::make_instance(
                     crate::symbol::Symbol::intern("X::Parameter::Default"),
                     attrs,
                 );
@@ -589,18 +610,24 @@ pub(crate) fn validate_signature_params(params: &[ParamDef]) -> Result<(), PErro
                 "Cannot put {} parameter {} after {} parameters",
                 misplaced, display, after
             );
-            let mut attrs = std::collections::HashMap::new();
+            let mut attrs = crate::ast::compile_error::ErrAttrs::new();
             attrs.insert(
-                "misplaced".to_string(),
-                crate::value::Value::str(misplaced.to_string()),
+                "misplaced",
+                crate::ast::compile_error::ErrAttr::str(misplaced.to_string()),
             );
             attrs.insert(
-                "after".to_string(),
-                crate::value::Value::str(after.to_string()),
+                "after",
+                crate::ast::compile_error::ErrAttr::str(after.to_string()),
             );
-            attrs.insert("parameter".to_string(), crate::value::Value::str(display));
-            attrs.insert("message".to_string(), crate::value::Value::str(msg.clone()));
-            let ex = crate::value::Value::make_instance(
+            attrs.insert(
+                "parameter",
+                crate::ast::compile_error::ErrAttr::str(display),
+            );
+            attrs.insert(
+                "message",
+                crate::ast::compile_error::ErrAttr::str(msg.clone()),
+            );
+            let ex = crate::ast::compile_error::CompileError::make_instance(
                 crate::symbol::Symbol::intern("X::Parameter::WrongOrder"),
                 attrs,
             );
@@ -620,7 +647,7 @@ pub(crate) fn validate_signature_params(params: &[ParamDef]) -> Result<(), PErro
 pub(crate) fn placeholder_signature_exception(
     body: &[Stmt],
     param_defs: &[ParamDef],
-) -> Option<Value> {
+) -> Option<crate::ast::compile_error::CompileError> {
     placeholder_overrides_signature_error(body, param_defs)
         .and_then(|error| error.exception)
         .map(|exception| *exception)
@@ -668,11 +695,17 @@ pub(crate) fn placeholder_overrides_signature_error(
                 "Placeholder variable '{}' cannot override existing signature",
                 ph
             );
-            let mut attrs = std::collections::HashMap::new();
-            attrs.insert("placeholder".to_string(), Value::str(ph));
-            attrs.insert("line".to_string(), Value::int(line));
-            attrs.insert("message".to_string(), Value::str(message.clone()));
-            let ex = Value::make_instance(Symbol::intern("X::Signature::Placeholder"), attrs);
+            let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+            attrs.insert("placeholder", crate::ast::compile_error::ErrAttr::str(ph));
+            attrs.insert("line", crate::ast::compile_error::ErrAttr::int(line));
+            attrs.insert(
+                "message",
+                crate::ast::compile_error::ErrAttr::str(message.clone()),
+            );
+            let ex = crate::ast::compile_error::CompileError::make_instance(
+                Symbol::intern("X::Signature::Placeholder"),
+                attrs,
+            );
             // Spell the parse-error message in the `"X::Type: text"` convention
             // as well as attaching the structured exception: an expression-level
             // caller (a pointy block nested in an `anon sub` argument list, say)

@@ -243,9 +243,12 @@ pub(super) fn skip_declarator_doc_comment(input: &str) -> Option<&str> {
 fn pod_begin_without_identifier_error(construct: &str) -> PError {
     let msg =
         "=begin must be followed by an identifier; (did you mean \"=begin pod\"?)".to_string();
-    let mut attrs = std::collections::HashMap::new();
-    attrs.insert("message".to_string(), crate::value::Value::str(msg.clone()));
-    let ex = crate::value::Value::make_instance(
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(msg.clone()),
+    );
+    let ex = crate::ast::compile_error::CompileError::make_instance(
         crate::symbol::Symbol::intern("X::Syntax::Pod::BeginWithoutIdentifier"),
         attrs,
     );
@@ -258,9 +261,12 @@ fn pod_begin_without_identifier_error(construct: &str) -> PError {
 // Cost: O(1).
 fn pod_begin_with_directive_error(construct: &str, keyword: &str, directive: &str) -> PError {
     let msg = format!("={keyword} may not be followed by directive '{directive}'");
-    let mut attrs = std::collections::HashMap::new();
-    attrs.insert("message".to_string(), crate::value::Value::str(msg.clone()));
-    let ex = crate::value::Value::make_instance(
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(msg.clone()),
+    );
+    let ex = crate::ast::compile_error::CompileError::make_instance(
         crate::symbol::Symbol::intern("X::Syntax::Pod::BeginWithDirective"),
         attrs,
     );

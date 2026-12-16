@@ -1,7 +1,6 @@
 use crate::parser::helpers::consume_unspace;
 use crate::parser::parse_result::PError;
 use crate::symbol::Symbol;
-use crate::value::Value;
 
 /// Check if input looks like it contains a binding operator `:=` or `::=`
 /// before a statement terminator. Used to decide whether `try STMT` should
@@ -749,16 +748,40 @@ pub(crate) fn keyword_as_function_error(word: &str) -> PError {
          Please use whitespace instead of parentheses.",
         word, word
     );
-    let mut sorrow_attrs = std::collections::HashMap::new();
-    sorrow_attrs.insert("word".to_string(), Value::str(word.to_string()));
-    sorrow_attrs.insert("needparens".to_string(), Value::FALSE);
-    sorrow_attrs.insert("message".to_string(), Value::str(msg.clone()));
-    let sorrow = Value::make_instance(Symbol::intern("X::Syntax::KeywordAsFunction"), sorrow_attrs);
-    let mut group_attrs = std::collections::HashMap::new();
-    group_attrs.insert("sorrows".to_string(), Value::array(vec![sorrow]));
-    group_attrs.insert("worries".to_string(), Value::array(vec![]));
-    group_attrs.insert("panic".to_string(), Value::NIL);
-    group_attrs.insert("message".to_string(), Value::str(msg.clone()));
-    let exception = Value::make_instance(Symbol::intern("X::Comp::Group"), group_attrs);
+    let mut sorrow_attrs = crate::ast::compile_error::ErrAttrs::new();
+    sorrow_attrs.insert(
+        "word",
+        crate::ast::compile_error::ErrAttr::str(word.to_string()),
+    );
+    sorrow_attrs.insert(
+        "needparens",
+        crate::ast::compile_error::ErrAttr::truth(false),
+    );
+    sorrow_attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(msg.clone()),
+    );
+    let sorrow = crate::ast::compile_error::CompileError::make_instance(
+        Symbol::intern("X::Syntax::KeywordAsFunction"),
+        sorrow_attrs,
+    );
+    let mut group_attrs = crate::ast::compile_error::ErrAttrs::new();
+    group_attrs.insert(
+        "sorrows",
+        crate::ast::compile_error::ErrAttr::array(vec![sorrow.into()]),
+    );
+    group_attrs.insert("worries", crate::ast::compile_error::ErrAttr::array(vec![]));
+    group_attrs.insert(
+        "panic",
+        crate::ast::compile_error::ErrAttr::Lit(crate::ast::Literal::NIL),
+    );
+    group_attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(msg.clone()),
+    );
+    let exception = crate::ast::compile_error::CompileError::make_instance(
+        Symbol::intern("X::Comp::Group"),
+        group_attrs,
+    );
     PError::fatal_with_exception(msg, Box::new(exception))
 }

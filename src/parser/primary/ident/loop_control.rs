@@ -22,7 +22,6 @@ use crate::parser::helpers::ws;
 use crate::parser::parse_result::{PError, PResult, parse_char};
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
-use crate::value::Value;
 
 /// `last |c` / `next |c` / `redo |c`: the loop-control term applied to a slipped
 /// argument list (Rakudo resolves it as `last(|c)`). Returns the slipped term.
@@ -218,14 +217,28 @@ fn never_work_error(name: &str, types: &[String], at: &str) -> PError {
         "Calling {name}({}) will never work with any of these multi signatures:\n{signatures}",
         types.join(", ")
     );
-    let mut attrs = std::collections::HashMap::new();
-    attrs.insert("message".to_string(), Value::str(message.clone()));
-    attrs.insert("objname".to_string(), Value::str(name.to_string()));
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
     attrs.insert(
-        "arguments".to_string(),
-        Value::array(types.iter().map(|t| Value::str(t.clone())).collect()),
+        "message",
+        crate::ast::compile_error::ErrAttr::str(message.clone()),
     );
-    let exception = Value::make_instance(Symbol::intern("X::TypeCheck::Argument"), attrs);
+    attrs.insert(
+        "objname",
+        crate::ast::compile_error::ErrAttr::str(name.to_string()),
+    );
+    attrs.insert(
+        "arguments",
+        crate::ast::compile_error::ErrAttr::array(
+            types
+                .iter()
+                .map(|t| crate::ast::compile_error::ErrAttr::str(t.clone()))
+                .collect(),
+        ),
+    );
+    let exception = crate::ast::compile_error::CompileError::make_instance(
+        Symbol::intern("X::TypeCheck::Argument"),
+        attrs,
+    );
     PError::fatal_with_exception_at(message, Box::new(exception), at)
 }
 

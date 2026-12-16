@@ -3981,6 +3981,8 @@ pub(crate) enum AssignOp {
 }
 
 pub(crate) mod anon_state;
+pub(crate) mod compile_error;
+pub(crate) mod compile_error_typed;
 pub(crate) mod host_slot;
 pub(crate) mod host_value;
 pub(crate) mod literal;

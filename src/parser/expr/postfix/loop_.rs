@@ -26,7 +26,6 @@ use crate::parser::primary::ident::predicates::next_is_bareword_fat_arrow_pair;
 use crate::parser::primary::{colonpair_expr, parse_block_body, parse_call_arg_list, primary};
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
-use crate::value::Value;
 
 thread_local! {
     /// The precedence level of the user-defined *prefix* operator whose operand is
@@ -192,7 +191,7 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
     // place, and `duplicated_prefix_run` below is free to claim it.
     if let Some(prefixes) = duplicated_prefix_run(input) {
         return Err(PError::from_typed(
-            crate::value::RuntimeError::duplicated_prefix(prefixes),
+            crate::ast::compile_error::CompileError::duplicated_prefix(prefixes),
         ));
     }
     // A single `!` prefix in front of the run is still the same ambiguity, and
@@ -207,7 +206,7 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
         && let Some(prefixes) = duplicated_prefix_run(after_bang)
     {
         return Err(PError::from_typed(
-            crate::value::RuntimeError::duplicated_prefix(prefixes),
+            crate::ast::compile_error::CompileError::duplicated_prefix(prefixes),
         ));
     }
     if let Some(rest) = input.strip_prefix("++⚛") {
@@ -856,7 +855,7 @@ pub(in crate::parser) fn brace_newline_state(consumed: &str) -> (bool, bool) {
 /// `X::Comp::Group` (verified against `raku` for all four spellings).
 fn illegal_decimal_point_sorrow() -> PError {
     const MSG: &str = "Decimal point must be followed by digit";
-    PError::from_typed(crate::value::RuntimeError::typed_msg(
+    PError::from_typed(crate::ast::compile_error::CompileError::typed_msg(
         "X::Syntax::Number::IllegalDecimal",
         MSG,
     ))
@@ -866,15 +865,24 @@ fn illegal_decimal_point_error() -> PError {
     const MSG: &str = "Decimal point must be followed by digit";
     const PANIC_WHAT: &str = "postfix call";
     let panic_message = format!("Malformed {PANIC_WHAT}");
-    let sorrow = Value::make_exception(
+    let sorrow = crate::ast::compile_error::CompileError::make_exception(
         "X::Syntax::Number::IllegalDecimal",
-        &[("message", Value::str(MSG.to_string()))],
+        &[(
+            "message",
+            crate::ast::compile_error::ErrAttr::str(MSG.to_string()),
+        )],
     );
-    let panic = Value::make_exception(
+    let panic = crate::ast::compile_error::CompileError::make_exception(
         "X::Syntax::Malformed",
         &[
-            ("message", Value::str(panic_message.clone())),
-            ("what", Value::str(PANIC_WHAT.to_string())),
+            (
+                "message",
+                crate::ast::compile_error::ErrAttr::str(panic_message.clone()),
+            ),
+            (
+                "what",
+                crate::ast::compile_error::ErrAttr::str(PANIC_WHAT.to_string()),
+            ),
         ],
     );
     let group_message = format!("{MSG}\n{panic_message}");

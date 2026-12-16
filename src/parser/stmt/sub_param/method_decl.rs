@@ -2,8 +2,6 @@ use crate::ast::{ParamDef, Stmt, collect_placeholders_shallow};
 use crate::parser::helpers::{ws, ws1};
 use crate::parser::parse_result::{PError, PResult, parse_char};
 use crate::symbol::Symbol;
-use crate::value::Value;
-use std::collections::HashMap;
 
 pub(crate) fn mark_params_as_invocant(params: &mut [ParamDef]) {
     for param in params {
@@ -156,10 +154,16 @@ fn method_decl_body_with_my(
                         "X::Syntax::VirtualCall: Virtual method call {} may not be used on partially constructed object",
                         call
                     );
-                    let mut attrs = HashMap::new();
-                    attrs.insert("message".to_string(), Value::str(msg.clone()));
-                    attrs.insert("call".to_string(), Value::str(call));
-                    let ex = Value::make_instance(Symbol::intern("X::Syntax::VirtualCall"), attrs);
+                    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+                    attrs.insert(
+                        "message",
+                        crate::ast::compile_error::ErrAttr::str(msg.clone()),
+                    );
+                    attrs.insert("call", crate::ast::compile_error::ErrAttr::str(call));
+                    let ex = crate::ast::compile_error::CompileError::make_instance(
+                        Symbol::intern("X::Syntax::VirtualCall"),
+                        attrs,
+                    );
                     return Err(PError::fatal_with_exception(msg, Box::new(ex)));
                 }
             }

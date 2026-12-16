@@ -9,7 +9,6 @@ use super::{
 };
 use crate::ast::Stmt;
 use crate::symbol::Symbol;
-use crate::value::Value;
 
 /// A `my <Type> sub f(--> OtherType)` declares the return type twice, which is
 /// X::Redeclaration of the return type.
@@ -19,10 +18,19 @@ fn return_type_redeclaration(name: &Symbol, previous: &str) -> PError {
         name.resolve(),
         previous
     );
-    let mut attrs = std::collections::HashMap::new();
-    attrs.insert("symbol".to_string(), Value::str(name.resolve()));
-    attrs.insert("what".to_string(), Value::str("return type".to_string()));
-    let ex = Value::make_instance(Symbol::intern("X::Redeclaration"), attrs);
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "symbol",
+        crate::ast::compile_error::ErrAttr::str(name.resolve()),
+    );
+    attrs.insert(
+        "what",
+        crate::ast::compile_error::ErrAttr::str("return type".to_string()),
+    );
+    let ex = crate::ast::compile_error::CompileError::make_instance(
+        Symbol::intern("X::Redeclaration"),
+        attrs,
+    );
     PError::fatal_with_exception(msg, Box::new(ex))
 }
 

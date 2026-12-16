@@ -3,8 +3,6 @@ use crate::parser::helpers::ws;
 use crate::parser::parse_result::{PError, PResult};
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
-use crate::value::Value;
-use std::collections::HashMap;
 
 pub(crate) fn parse_where_constraint_expr(input: &str) -> PResult<'_, Expr> {
     let (r, _) = ws(input)?;
@@ -45,10 +43,19 @@ pub(crate) fn parse_optional_where(input: &str) -> PResult<'_, Option<Box<Expr>>
 
 pub(crate) fn malformed_double_closure_error() -> PError {
     let msg = "Malformed double closure; WhateverCode is already a closure without curlies, so either remove the curlies or use valid parameter syntax instead of *".to_string();
-    let mut attrs = HashMap::new();
-    attrs.insert("message".to_string(), Value::str(msg.clone()));
-    attrs.insert("what".to_string(), Value::str("closure".to_string()));
-    let ex = Value::make_instance(Symbol::intern("X::Syntax::Malformed"), attrs);
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(msg.clone()),
+    );
+    attrs.insert(
+        "what",
+        crate::ast::compile_error::ErrAttr::str("closure".to_string()),
+    );
+    let ex = crate::ast::compile_error::CompileError::make_instance(
+        Symbol::intern("X::Syntax::Malformed"),
+        attrs,
+    );
     PError::fatal_with_exception(msg, Box::new(ex))
 }
 
@@ -75,10 +82,19 @@ pub(crate) fn reject_numeric_param(input: &str) -> Result<(), PError> {
         return Ok(());
     }
     let msg = "Cannot declare a numeric parameter".to_string();
-    let mut attrs = HashMap::new();
-    attrs.insert("message".to_string(), Value::str(msg.clone()));
-    attrs.insert("what".to_string(), Value::str("parameter".to_string()));
-    let ex = Value::make_instance(Symbol::intern("X::Syntax::Variable::Numeric"), attrs);
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(msg.clone()),
+    );
+    attrs.insert(
+        "what",
+        crate::ast::compile_error::ErrAttr::str("parameter".to_string()),
+    );
+    let ex = crate::ast::compile_error::CompileError::make_instance(
+        Symbol::intern("X::Syntax::Variable::Numeric"),
+        attrs,
+    );
     Err(PError::fatal_with_exception(
         format!("X::Syntax::Variable::Numeric: {msg}"),
         Box::new(ex),
@@ -111,13 +127,19 @@ pub(crate) fn reject_placeholder_or_twigil_param(input: &str) -> Result<(), PErr
     let name = &after[..end];
     let parameter = format!("{sigil}{twigil}{name}");
 
-    let mut attrs = HashMap::new();
-    attrs.insert("parameter".to_string(), Value::str(parameter.clone()));
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "parameter",
+        crate::ast::compile_error::ErrAttr::str(parameter.clone()),
+    );
 
     let (class, msg) = match twigil {
         ':' => {
             let right = format!(":{sigil}{name}");
-            attrs.insert("right".to_string(), Value::str(right.clone()));
+            attrs.insert(
+                "right",
+                crate::ast::compile_error::ErrAttr::str(right.clone()),
+            );
             (
                 "X::Parameter::Placeholder",
                 format!(
@@ -127,7 +149,10 @@ pub(crate) fn reject_placeholder_or_twigil_param(input: &str) -> Result<(), PErr
         }
         '^' => {
             let right = format!("{sigil}{name}");
-            attrs.insert("right".to_string(), Value::str(right.clone()));
+            attrs.insert(
+                "right",
+                crate::ast::compile_error::ErrAttr::str(right.clone()),
+            );
             (
                 "X::Parameter::Placeholder",
                 format!(
@@ -136,7 +161,10 @@ pub(crate) fn reject_placeholder_or_twigil_param(input: &str) -> Result<(), PErr
             )
         }
         _ => {
-            attrs.insert("twigil".to_string(), Value::str(twigil.to_string()));
+            attrs.insert(
+                "twigil",
+                crate::ast::compile_error::ErrAttr::str(twigil.to_string()),
+            );
             (
                 "X::Parameter::Twigil",
                 format!(
@@ -145,8 +173,11 @@ pub(crate) fn reject_placeholder_or_twigil_param(input: &str) -> Result<(), PErr
             )
         }
     };
-    attrs.insert("message".to_string(), Value::str(msg.clone()));
-    let ex = Value::make_instance(Symbol::intern(class), attrs);
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(msg.clone()),
+    );
+    let ex = crate::ast::compile_error::CompileError::make_instance(Symbol::intern(class), attrs);
     Err(PError::fatal_with_exception(msg, Box::new(ex)))
 }
 

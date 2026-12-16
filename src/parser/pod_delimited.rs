@@ -102,9 +102,12 @@ fn misplaced_end_error(construct: &str, target: &str) -> PError {
 /// The RakuDoc syntax error rakudo raises as `X::Syntax::InfixInTermPosition`.
 // Cost: O(1).
 fn syntax_error(construct: &str, msg: String) -> PError {
-    let mut attrs = std::collections::HashMap::new();
-    attrs.insert("message".to_string(), crate::value::Value::str(msg.clone()));
-    let ex = crate::value::Value::make_instance(
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(msg.clone()),
+    );
+    let ex = crate::ast::compile_error::CompileError::make_instance(
         crate::symbol::Symbol::intern("X::Syntax::InfixInTermPosition"),
         attrs,
     );

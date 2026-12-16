@@ -3,7 +3,6 @@ use crate::ast_visit::{NameKind, Visit, walk_expr, walk_stmt};
 use crate::parser::parse_result::PError;
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
-use crate::value::Value;
 
 /// Whether `expr` mentions an attribute through its twigil (`$!a`, `$.a`,
 /// `@!a`, ...) somewhere a missing `self` makes that an
@@ -85,9 +84,15 @@ impl<'ast> Visit<'ast> for AttrTwigilScan {
 
 pub(crate) fn no_self_error() -> PError {
     let msg = "X::Syntax::NoSelf".to_string();
-    let mut attrs = std::collections::HashMap::new();
-    attrs.insert("message".to_string(), Value::str(msg.clone()));
-    let ex = Value::make_instance(Symbol::intern("X::Syntax::NoSelf"), attrs);
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(msg.clone()),
+    );
+    let ex = crate::ast::compile_error::CompileError::make_instance(
+        Symbol::intern("X::Syntax::NoSelf"),
+        attrs,
+    );
     PError::fatal_with_exception(msg, Box::new(ex))
 }
 
@@ -95,9 +100,15 @@ pub(crate) fn no_self_error() -> PError {
 /// `regex foo { }`) is a null regex, rejected by Raku at parse time.
 pub(crate) fn null_regex_error() -> PError {
     let msg = "Null regex not allowed".to_string();
-    let mut attrs = std::collections::HashMap::new();
-    attrs.insert("message".to_string(), Value::str(msg.clone()));
-    let ex = Value::make_instance(Symbol::intern("X::Syntax::Regex::NullRegex"), attrs);
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(msg.clone()),
+    );
+    let ex = crate::ast::compile_error::CompileError::make_instance(
+        Symbol::intern("X::Syntax::Regex::NullRegex"),
+        attrs,
+    );
     PError::fatal_with_exception(msg, Box::new(ex))
 }
 

@@ -565,14 +565,14 @@ fn parse_block_body_with_line_tracking(
         if let Some(after) = trimmed.strip_prefix("YOU_ARE_HERE") {
             let after_trimmed = after.trim_start();
             if after_trimmed.starts_with('}') {
-                let mut attrs = std::collections::HashMap::new();
+                let mut attrs = crate::ast::compile_error::ErrAttrs::new();
                 attrs.insert(
-                    "message".to_string(),
-                    crate::value::Value::str(
+                    "message",
+                    crate::ast::compile_error::ErrAttr::str(
                         "The use of {YOU_ARE_HERE} outside of a setting is reserved".to_string(),
                     ),
                 );
-                let exc = crate::value::Value::make_instance(
+                let exc = crate::ast::compile_error::CompileError::make_instance(
                     crate::symbol::Symbol::intern("X::Syntax::Reserved"),
                     attrs,
                 );
