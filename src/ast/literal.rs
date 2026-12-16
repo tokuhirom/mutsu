@@ -61,6 +61,42 @@ impl Literal {
         Literal(Value::truth(b))
     }
 
+    /// A type-object literal naming a package.
+    #[inline]
+    pub(crate) fn package(sym: crate::symbol::Symbol) -> Self {
+        Literal(Value::package(sym))
+    }
+
+    /// A rational literal (`1/3`, `0.5`).
+    #[inline]
+    pub(crate) fn rat(num: i64, den: i64) -> Self {
+        Literal(crate::value::make_rat(num, den))
+    }
+
+    /// A rational literal whose parts do not fit in 64 bits.
+    #[inline]
+    pub(crate) fn big_rat(num: num_bigint::BigInt, den: num_bigint::BigInt) -> Self {
+        Literal(crate::value::make_big_rat(num, den))
+    }
+
+    /// A complex literal (`3i`, `1+2i`).
+    #[inline]
+    pub(crate) fn complex(re: f64, im: f64) -> Self {
+        Literal(Value::complex(re, im))
+    }
+
+    /// A version literal (`v1.2.3`).
+    #[inline]
+    pub(crate) fn version(text: &str) -> Self {
+        Literal(Value::version_from_str(text))
+    }
+
+    /// A regex literal with no adverbs, from its pattern text.
+    #[inline]
+    pub(crate) fn regex(pattern: String) -> Self {
+        Literal(Value::regex(pattern))
+    }
+
     /// The runtime value this literal stands for.
     #[inline]
     pub(crate) fn value(&self) -> &Value {

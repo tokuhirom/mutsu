@@ -22,10 +22,9 @@ fn decimal_digit_value(c: char) -> Option<u32> {
 /// `RatLiteral`, `3e2i` a `NumLiteral`).
 // Cost: O(t), t = length of the text.
 fn imaginary(text: &str, im: f64) -> Expr {
-    Expr::spelled(
-        Expr::Literal(crate::ast::Literal::from(Value::complex(0.0, im))),
-        || crate::ast::spelled::Spelling::Imaginary(text.into()),
-    )
+    Expr::spelled(Expr::Literal(crate::ast::Literal::complex(0.0, im)), || {
+        crate::ast::spelled::Spelling::Imaginary(text.into())
+    })
 }
 
 fn strip_imaginary_suffix(rest: &str) -> Option<&str> {
@@ -489,9 +488,7 @@ pub(super) fn decimal(input: &str) -> PResult<'_, Expr> {
             let numer = int_val * &denom + frac_val;
             return Ok((
                 rest,
-                Expr::Literal(crate::ast::Literal::from(crate::value::make_big_rat(
-                    numer, denom,
-                ))),
+                Expr::Literal(crate::ast::Literal::big_rat(numer, denom)),
             ));
         }
         let denom = 10i64.pow(frac_digits);
@@ -511,12 +508,7 @@ pub(super) fn decimal(input: &str) -> PResult<'_, Expr> {
                     .and_then(|v| v.checked_add(frac_val))
             });
         match numer {
-            Some(numer) => Ok((
-                rest,
-                Expr::Literal(crate::ast::Literal::from(crate::value::make_rat(
-                    numer, denom,
-                ))),
-            )),
+            Some(numer) => Ok((rest, Expr::Literal(crate::ast::Literal::rat(numer, denom)))),
             None => {
                 // Does not fit an i64 — use BigInt for an exact Rat.
                 use num_bigint::BigInt;
@@ -526,9 +518,7 @@ pub(super) fn decimal(input: &str) -> PResult<'_, Expr> {
                 let numer_big = int_val * &denom_big + frac_val;
                 Ok((
                     rest,
-                    Expr::Literal(crate::ast::Literal::from(crate::value::make_big_rat(
-                        numer_big, denom_big,
-                    ))),
+                    Expr::Literal(crate::ast::Literal::big_rat(numer_big, denom_big)),
                 ))
             }
         }
@@ -587,21 +577,16 @@ pub(super) fn dot_decimal(input: &str) -> PResult<'_, Expr> {
             10i64.checked_pow(frac_digits),
             frac_clean.parse::<i64>().ok(),
         ) {
-            (Some(denom), Some(numer)) => Ok((
-                rest,
-                Expr::Literal(crate::ast::Literal::from(crate::value::make_rat(
-                    numer, denom,
-                ))),
-            )),
+            (Some(denom), Some(numer)) => {
+                Ok((rest, Expr::Literal(crate::ast::Literal::rat(numer, denom))))
+            }
             _ => {
                 use num_bigint::BigInt;
                 let numer: BigInt = frac_clean.parse().unwrap_or_default();
                 let denom: BigInt = BigInt::from(10).pow(frac_digits);
                 Ok((
                     rest,
-                    Expr::Literal(crate::ast::Literal::from(crate::value::make_big_rat(
-                        numer, denom,
-                    ))),
+                    Expr::Literal(crate::ast::Literal::big_rat(numer, denom)),
                 ))
             }
         }
@@ -794,10 +779,7 @@ pub(super) fn generic_radix(input: &str) -> PResult<'_, Expr> {
 
     Ok((
         &r[close_pos + 1..],
-        Expr::Literal(crate::ast::Literal::from(crate::value::make_big_rat(
-            numerator,
-            denominator,
-        ))),
+        Expr::Literal(crate::ast::Literal::big_rat(numerator, denominator)),
     ))
 }
 
@@ -831,10 +813,7 @@ pub(super) fn unicode_numeric_literal(input: &str) -> PResult<'_, Expr> {
         return Err(PError::expected("unicode numeric literal"));
     }
     if let Some((n, d)) = crate::ucd::numeric::unicode_rat_value(first) {
-        return Ok((
-            rest,
-            Expr::Literal(crate::ast::Literal::from(crate::value::make_rat(n, d))),
-        ));
+        return Ok((rest, Expr::Literal(crate::ast::Literal::rat(n, d))));
     }
     if let Some(n) = crate::ucd::numeric::unicode_numeric_int_value(first) {
         return Ok((rest, Expr::Literal(crate::ast::Literal::int(n))));

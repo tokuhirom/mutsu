@@ -2069,8 +2069,8 @@ impl Compiler {
                     })
                     .flatten()
                     .map(|tc| {
-                        Expr::Literal(crate::ast::Literal::from(Value::package(
-                            crate::symbol::Symbol::intern(tc),
+                        Expr::Literal(crate::ast::Literal::package(crate::symbol::Symbol::intern(
+                            tc,
                         )))
                     });
                     let rhs_expr = if let Some(default) = parametric_callable_default.as_ref() {

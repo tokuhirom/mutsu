@@ -853,7 +853,7 @@ impl Compiler {
                     target: Box::new(Expr::Var("_".to_string())),
                     name: Symbol::intern("subst"),
                     args: vec![
-                        Expr::Literal(crate::ast::Literal::from(Value::regex(pattern))),
+                        Expr::Literal(crate::ast::Literal::regex(pattern)),
                         Expr::AnonSub {
                             body: vec![Stmt::Expr(value.clone())],
                             is_rw: false,

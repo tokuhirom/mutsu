@@ -5902,9 +5902,7 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
                         && let Expr::Literal(number) = &operand
                         && let Some(im) = imaginary_part(number.value()) =>
                 {
-                    Ok(Expr::Literal(crate::ast::Literal::from(Value::complex(
-                        0.0, im,
-                    ))))
+                    Ok(Expr::Literal(crate::ast::Literal::complex(0.0, im)))
                 }
                 // `(1 + 2)i` / `$x\i`: the imaginary-unit operator over a term
                 // is the call the parser builds for it.

@@ -263,9 +263,9 @@ mod param_fill_tests {
             Some(Value::NIL)
         );
         let mut pd = param("$y");
-        pd.default = Some(Expr::Literal(crate::ast::Literal::from(Value::package(
+        pd.default = Some(Expr::Literal(crate::ast::Literal::package(
             crate::symbol::Symbol::intern("Any"),
-        ))));
+        )));
         assert!(CompiledFunction::const_fill_for_param(&pd).is_some());
 
         // `*` and an empty capture literal are constants as well.
