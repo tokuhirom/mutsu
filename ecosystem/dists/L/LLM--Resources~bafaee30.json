@@ -63,7 +63,7 @@
     "date": "2026-12-16",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "799316f6",
+    "mutsu_commit": "415b5805",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -72,7 +72,7 @@
   "schema": 1,
   "source": {
     "index": "fez",
-    "url": "https://360.zef.pm/L/LM/LLM_RESOURCES/f7acee1280b8ff95ec3aafe0c6fcbdbfe83997d1.tar.gz"
+    "url": "https://360.zef.pm/L/LM/LLM_RESOURCES/bd4f1da6861a363dab84509ca493c1a417d95fff.tar.gz"
   },
   "status": "no_baseline",
   "totals": {
@@ -82,5 +82,5 @@
     "parity_files": 0,
     "regressed_files": 0
   },
-  "version": "0.0.5"
+  "version": "0.0.6"
 }

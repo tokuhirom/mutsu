@@ -17,7 +17,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.17,
+        "secs": 0.1,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -25,9 +25,9 @@
       "path": "t/01-basic.rakutest",
       "raku": {
         "nok": 0,
-        "ok": 15,
-        "plan": 15,
-        "secs": 0.9,
+        "ok": 17,
+        "plan": 17,
+        "secs": 0.76,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -40,7 +40,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.12,
+        "secs": 0.07,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -63,7 +63,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.12,
+        "secs": 0.11,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -73,7 +73,7 @@
         "nok": 0,
         "ok": 38,
         "plan": 38,
-        "secs": 2.02,
+        "secs": 1.86,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -87,7 +87,7 @@
         "nok": 0,
         "ok": 14,
         "plan": null,
-        "secs": 1.64,
+        "secs": 1.53,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -101,7 +101,7 @@
         "nok": 0,
         "ok": 6,
         "plan": null,
-        "secs": 1.03,
+        "secs": 0.96,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -115,7 +115,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.95,
+        "secs": 0.62,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -125,11 +125,11 @@
       "cmp": "no_baseline",
       "path": "t/06-staged.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/reku-staged-2-1797392224' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/reku-staged-2-1797414631' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": 5,
-        "secs": 0.57,
+        "secs": 0.69,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -139,11 +139,11 @@
       "cmp": "no_baseline",
       "path": "t/07-cli-e2e.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /home/runner/.cache/mutsu-ecosystem/run/ecosweep-okg4cqwg/dist/t/tmp-e2e/.reku-baseline.json: No such file or directory",
-        "nok": 6,
-        "ok": 0,
+        "first_failure": "Failed to open file /home/runner/.cache/mutsu-ecosystem/run/ecosweep-z06sjbfo/dist/t/tmp-e2e/.reku-baseline.json: No such file or directory",
+        "nok": 10,
+        "ok": 1,
         "plan": null,
-        "secs": 1.52,
+        "secs": 2.9,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -153,11 +153,11 @@
       "cmp": "no_baseline",
       "path": "t/08-cache.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/reku-cache-2-1797392231' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/reku-cache-2-1797414642' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.79,
+        "secs": 0.92,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -167,11 +167,11 @@
       "cmp": "no_baseline",
       "path": "t/09-policy.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/reku-policy-2-1797392234' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/reku-policy-2-1797414645' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 21,
         "plan": null,
-        "secs": 0.97,
+        "secs": 1.16,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -184,7 +184,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.13,
+        "secs": 0.11,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -194,10 +194,24 @@
         "nok": 0,
         "ok": 22,
         "plan": 22,
-        "secs": 1.4,
+        "secs": 1.39,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/11-reach.rakutest",
+      "raku": {
+        "first_failure": "at end of input: expected a json object",
+        "nok": 11,
+        "ok": 10,
+        "plan": null,
+        "secs": 3.78,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
       }
     }
   ],
@@ -212,6 +226,7 @@
     "Reku::Fmt::Source": "ok",
     "Reku::Lint": "ok",
     "Reku::Parse": "ok",
+    "Reku::Reach": "ok",
     "Reku::SourceFiles": "ok",
     "Reku::Stubs": "ok",
     "Reku::Suppress": "ok",
@@ -223,7 +238,7 @@
     "date": "2026-12-16",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "799316f6",
+    "mutsu_commit": "415b5805",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -232,15 +247,15 @@
   "schema": 1,
   "source": {
     "index": "fez",
-    "url": "https://360.zef.pm/R/EK/REKU/8ee60d8d7c5209f309115fba4b1ceca7528cd336.tar.gz"
+    "url": "https://360.zef.pm/R/EK/REKU/fd74e0db8ca8c8d64bb7b50760508607b4d04272.tar.gz"
   },
   "status": "red",
   "totals": {
-    "baseline_assertions": 111,
+    "baseline_assertions": 113,
     "baseline_files": 4,
     "mutsu_assertions": 0,
     "parity_files": 0,
     "regressed_files": 4
   },
-  "version": "1.3.3"
+  "version": "1.5.1"
 }
