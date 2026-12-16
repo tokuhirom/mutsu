@@ -1,6 +1,6 @@
 # ADR-21905: The tokenizer, parser and RakuAST frontend in their own crate (`mutsu-syntax`) for external tools
 
-- **Status**: Accepted
+- **Status**: Accepted (Amendment 1 Proposed)
 - **Date**: 2026-12-13
 - **Deciders**: tokuhirom, Claude
 - **Issue**: [#21905](https://github.com/tokuhirom/mutsu/issues/21905)
@@ -304,3 +304,46 @@ that a caller should parse on a thread with a large stack (it provides the helpe
 - Whether `mutsu-syntax` gets its own `0.x` version (ties into ADR-20842 §5).
 - For `NodeOrigin`'s runtime facts, `HostValue` on the node or a side table in `mutsu`: decided in
   slice 7 by measurement.
+
+## Amendment 1 (2026-12-16, Proposed): RakuAST is the public tree
+
+**Status**: Proposed.
+
+**Change to D9.** The supported entry points of `mutsu-syntax` are:
+
+- `parse(source, &ParseOptions) -> Parsed` (non-executing, recovering), returning the
+  **RakuAST** tree (`RakuAstNode`), its diagnostics and source positions;
+- the RakuAST node types and a walk over them;
+- the RakuAST JSON rendering (the shape of [#20733](https://github.com/tokuhirom/mutsu/pull/20733):
+  each node as the constructor call Rakudo's `.AST.raku` writes for it, with `line`/`from`/`to`).
+
+mutsu's internal AST (`ast::Stmt` / `ast::Expr`) and `ast_visit` stay `pub` only for `mutsu`'s
+own use and are `#[doc(hidden)]`, like `HostValue`, `HostSlot` and `ParseHost`. They are not a
+supported way in; an external tool that reaches them gets no notice when they change.
+
+This also answers §5's first open question.
+
+**Why.** The maintainer asked whether handing tools RakuAST is the more natural choice
+(2026-12-16), and it is:
+
+- RakuAST is the tree Raku itself defines (Rakudo's `.AST`), so a tool reads a structure that is
+  documented by the language, not by mutsu's internals. #20733 already matches Rakudo's
+  `.AST.raku` text on 107 of the 131 sampled files Rakudo could parse.
+- mutsu's internal AST is shaped by the interpreter's needs (the BEGIN replays and `Expr::Host`
+  of D2, lowering marks, compiler-only nodes) and keeps changing. Exposing only RakuAST leaves it
+  free to change.
+- It costs almost nothing extra: D5 already moves the RakuAST frontend (node tree, lowering,
+  `finish_unit`, the AST-to-RakuAST conversion and its JSON rendering) into the crate, because the
+  parser calls it mid-parse. The extra work is the public `parse` returning RakuAST and the JSON
+  entry point.
+- The requester (cccc, [#20734](https://github.com/tokuhirom/mutsu/issues/20734)) said walking
+  mutsu's AST was "good enough for now" and switching to RakuAST later is fine, so leading with
+  RakuAST does not block them.
+
+**What does not change.** The order of D8, the boundary ratchet (D7) and slices 3–7 are the same.
+Slice 8 documents and tests the RakuAST entry points instead of `ast_visit`, and measures the
+binary of a program that parses a file and prints the RakuAST JSON.
+
+**Consequence.** Whatever the non-executing parse cannot express in RakuAST is not visible to a
+tool (D3's known limits stay: a module's exported types are unknown without loading it, a
+slang's syntax is not parsed). Nodes mutsu cannot yet convert are reported the way #20733 does.
