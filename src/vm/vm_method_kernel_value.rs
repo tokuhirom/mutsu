@@ -3,7 +3,8 @@
 //!
 //! A kernel value is a machine `Int` or `Num`, a plain `Str` value, a `Bool`,
 //! or an undefined built-in value (`Nil`, a built-in type object such as an
-//! unset `Str` attribute's). Every
+//! unset `Str` attribute's), or a plain object passed through untouched
+//! (`method parent { $!parent }`, `method me { self }`). Every
 //! operator here is the built-in operator's own answer on such operands, or
 //! `None` where the generic path would do something a kernel cannot (widen to
 //! a big integer, dispatch a coercion), so the kernel bails and the call runs
@@ -28,6 +29,10 @@ pub(super) enum KV {
     /// A user type object is not one: its class could declare `defined` or
     /// `Bool`.
     U(Value),
+    /// A plain object `Instance` (no lazy `Match`): only passed through to
+    /// the result. Every operator, truth test and `.defined` bails on it,
+    /// since its class may declare `Bool`, `defined` or a coercion.
+    O(Value),
 }
 
 impl KV {
@@ -53,6 +58,8 @@ impl KV {
             Some(KV::S(v.clone()))
         } else if v.is_nil() || v.type_object_shape().is_some() {
             Some(KV::U(v.clone()))
+        } else if v.plain_instance_class().is_some() {
+            Some(KV::O(v.clone()))
         } else {
             None
         }
@@ -64,24 +71,26 @@ impl KV {
         match self {
             KV::I(v) => Value::int(v),
             KV::F(f) => Value::num(f),
-            KV::S(s) | KV::U(s) => s,
+            KV::S(s) | KV::U(s) | KV::O(s) => s,
             KV::B(b) => Value::truth(b),
         }
     }
 
     /// The value's truth, as `.Bool` answers it for these built-in values:
     /// a `Str` is false only when empty (`"0"` is true), a number when zero,
-    /// an undefined value always.
+    /// an undefined value always; `None` (a bail) for an object, whose class
+    /// may declare `Bool`.
     // Cost: O(1).
-    pub(super) fn truthy(&self) -> bool {
-        match self {
+    pub(super) fn truthy(&self) -> Option<bool> {
+        Some(match self {
             KV::I(v) => *v != 0,
             // `NaN` is true, as `NaN != 0e0`.
             KV::F(f) => *f != 0.0,
             KV::S(s) => s.as_str().is_some_and(|s| !s.is_empty()),
             KV::B(b) => *b,
             KV::U(_) => false,
-        }
+            KV::O(_) => return None,
+        })
     }
 }
 
@@ -139,7 +148,7 @@ impl KV {
         match self {
             KV::I(v) => Some(Num::I(*v)),
             KV::F(f) => Some(Num::F(*f)),
-            KV::S(_) | KV::B(_) | KV::U(_) => None,
+            KV::S(_) | KV::B(_) | KV::U(_) | KV::O(_) => None,
         }
     }
 }
@@ -216,7 +225,10 @@ pub(super) fn num_sqrt(n: Num) -> Num {
 pub(super) fn concat_n(pieces: &mut [KV]) -> Option<KV> {
     // A `Bool` stringifies through its enum and an undefined value warns:
     // the generic path's business.
-    if pieces.iter().any(|p| matches!(p, KV::B(_) | KV::U(_))) {
+    if pieces
+        .iter()
+        .any(|p| matches!(p, KV::B(_) | KV::U(_) | KV::O(_)))
+    {
         return None;
     }
     if let Some(joined) = crate::builtins::str_prim::Joiner::join_plain_pieces(pieces) {
@@ -238,7 +250,7 @@ impl crate::builtins::str_prim::PlainPiece for KV {
         match self {
             KV::I(i) => Some(Piece::Int(*i)),
             KV::S(v) => Some(Piece::Val(v)),
-            KV::F(_) | KV::B(_) | KV::U(_) => None,
+            KV::F(_) | KV::B(_) | KV::U(_) | KV::O(_) => None,
         }
     }
 
