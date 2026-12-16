@@ -94,9 +94,13 @@ impl Interpreter {
             let prefix = format!("{}::", cx.name);
             let new_keys: Vec<String> = {
                 let registry = self.routines();
+                // An import the cache-served class deferred (ADR-21203
+                // amendment A2.1) installs its key at the first lookup: it
+                // counts as the class's routine already.
                 registry
                     .functions
                     .keys_materialized()
+                    .chain(registry.functions.alias_keys())
                     .filter_map(|k| {
                         let ks = k.resolve();
                         (ks.starts_with(&prefix) && !saved_functions_keys.contains(&ks))
