@@ -237,4 +237,3 @@ impl Interpreter {
         self.native_owner_call(target, method.as_str(), args.to_vec(), false)
     }
 }
-
