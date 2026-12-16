@@ -390,7 +390,7 @@ fn preempt_flat(
         )
     ) && Interpreter::flat_may_hold_iterable_instance(target)
     {
-        match interp.user_shadows_builtin(target, crate::sym!("flat"), args, false) {
+        match interp.user_shadows_builtin(target, crate::sym!("flat"), args) {
             Ok(true) => return None,
             Ok(false) => {}
             Err(err) => return Some(Err(err)),

@@ -260,7 +260,7 @@ fn method_value(
             return Some(Ok(method));
         }
         let class = Value::package(Symbol::intern(&owner));
-        let how = match interp.call_method_with_values(class.clone(), "HOW", Vec::new()) {
+        let how = match interp.dispatch_how(&class, &[]) {
             Ok(how) => how,
             Err(err) => return Some(Err(err)),
         };

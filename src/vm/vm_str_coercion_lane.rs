@@ -66,10 +66,7 @@ impl Interpreter {
         let target = target.clone();
         if target_name.is_some_and(|n| self.shared_array_lane_applies(n, &target))
             || self.native_lever_a_user_override_sym(&target, name)
-            || !matches!(
-                self.user_shadows_builtin(&target, name, &[], false),
-                Ok(false)
-            )
+            || !matches!(self.user_shadows_builtin(&target, name, &[]), Ok(false))
         {
             return None;
         }

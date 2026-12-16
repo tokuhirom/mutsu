@@ -83,7 +83,6 @@ impl Interpreter {
         target: &Value,
         args: &[Value],
         modifier: Option<&str>,
-        quoted: bool,
         want_ref: bool,
         method_sym: crate::symbol::Symbol,
     ) -> Option<crate::runtime::PlainMethodLaneKey> {
@@ -92,9 +91,7 @@ impl Interpreter {
         // and its replay re-runs the private dispatch arm that installed it
         // (`try_private_compiled_mut_dispatch`), including that arm's
         // calling-context permission check.
-        if !matches!(modifier, None | Some("!"))
-            || Self::quoting_matters(quoted, method_sym.as_str())
-        {
+        if !matches!(modifier, None | Some("!")) {
             return None;
         }
         // A call on a type object (`C.make(...)`, `self!p` inside `C.m`) is
@@ -144,19 +141,6 @@ impl Interpreter {
             arg_keys.push(super::vm_method_call_plan::type_object_marker());
         }
         Some((class_name, method_sym, arg_keys))
-    }
-
-    /// Whether a quoted spelling (`$obj."name"()`, or a run-time name) can
-    /// dispatch differently from the bare one. Only for `.VAR`, which a quoted
-    /// call sends to a user method of that name instead of the container view
-    /// (`user_shadows_builtin`, `skip_pseudo_method_native`); the other MOP
-    /// macros never reach a method call unquoted (they compile to the
-    /// `MopMacro` op, ADR-22082), and for every other name the two spellings
-    /// run the same stretch, so a quoted call shares the plain-method lane
-    /// (#17811: `self."$name"()` in SBOM::CycloneDX's `Map`).
-    // Cost: O(1).
-    pub(super) fn quoting_matters(quoted: bool, method: &str) -> bool {
-        quoted && method == "VAR"
     }
 
     /// Whether the prefix has already been proven inert for this key.

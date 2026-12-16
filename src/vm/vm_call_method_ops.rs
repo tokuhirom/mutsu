@@ -48,17 +48,12 @@ impl Interpreter {
         method_sym: crate::symbol::Symbol,
         args: &[Value],
         has_modifier: bool,
-        quoted: bool,
         want_ref: bool,
     ) -> Option<Result<Value, RuntimeError>> {
         // A quoted name (`$obj."$name"()`) addresses the same accessor as the
-        // bare one, except for a MOP pseudo-method name, which a quoted call
-        // sends to a user method of that name: that one is taken here only
-        // when a container was asked for, which nothing but this path can
-        // hand back.
+        // bare one.
         let method = method_sym.as_str();
-        if !args.is_empty() || has_modifier || (Self::quoting_matters(quoted, method) && !want_ref)
-        {
+        if !args.is_empty() || has_modifier {
             return None;
         }
         // A lazy Match reads on only for a declared accessor of its grammar
@@ -536,16 +531,6 @@ impl Interpreter {
             self.stack.push(result?);
             return Ok(());
         }
-        // ADR-15829: an unquoted `.WHAT` / `.HOW` on a plain value or type
-        // object is answered without the probe chain below. Ahead of the
-        // accessor-ref marker take, which the lane requires to be unset.
-        if modifier_idx.is_none()
-            && let Some(result) =
-                self.try_pseudo_method_lane(name.raw, arity, modifier_idx, quoted, arg_sources_idx)
-        {
-            self.stack.push(result?);
-            return Ok(());
-        }
         // A reading metamethod of a plain `Attribute` (`vm_attribute_meta_lane`).
         if let Some(result) = self.try_attribute_meta_lane(
             code,
@@ -872,7 +857,6 @@ impl Interpreter {
                 method_sym,
                 args: &args,
                 modifier,
-                quoted,
             },
         )? {
             self.stack.push(answer);
@@ -935,7 +919,6 @@ impl Interpreter {
             method_sym,
             &args,
             modifier_idx.is_some(),
-            quoted,
             want_ref,
         ) {
             // Pure attribute read: touches no env (see comment above), so it does
@@ -986,7 +969,7 @@ impl Interpreter {
         // A declaration of the program that takes the call from the built-in
         // row, `.VAR`, or a carried-state owner sends it to the interpreter's
         // resolution (ADR-11276 §2.3, ADR-21132 D5).
-        let mut skip_native = self.call_skips_rows(&target, method_sym, &args, quoted)?;
+        let mut skip_native = self.call_skips_rows(&target, method_sym, &args)?;
         // Auto-FETCH Proxy containers for reads, including `.WHAT`: type
         // introspection describes the fetched value, not the Proxy container.
         // Skip auto-FETCH for Proxy subclass attribute access and decontainerized proxies
@@ -1007,7 +990,7 @@ impl Interpreter {
                 // `Blob`-doing class's own `Str`) takes the call from the
                 // built-in row exactly as it does without the Proxy.
                 if !skip_native {
-                    skip_native = self.user_shadows_builtin(&fetched, method_sym, &args, quoted)?;
+                    skip_native = self.user_shadows_builtin(&fetched, method_sym, &args)?;
                 }
                 fetched
             }
