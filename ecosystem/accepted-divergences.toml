@@ -356,3 +356,102 @@ through its compile-time closure. mutsu applies the trait when the block is ente
 clone of a trait-applied compile-time object, an ADR-sized change with regression risk for one \
 subtest (maintainer policy 2026-12-13: a dist that relies on a rakudo implementation detail is \
 graded accepted)."""
+
+# REA-only sweep (#22246): every file below was investigated on run 49550679201 (2026-12-15) and
+# is out of scope under the maintainer's standing rules (2026-12-13): a REA dist that depends on
+# rakudo internals (NQP, rakudo's precompilation classes, undocumented core internals) is graded
+# accepted without a new issue, and mutsu does not copy behaviour a dist only gets by accident
+# of rakudo's implementation.
+
+[[divergence]]
+dist = "CompUnit::Repository::Lib"
+file = "t/files.rakutest"
+shape = { verdict = "fail", ok = 0, nok = 5, plan = 5, first_failure = "name-path only" }
+issue = 22246
+reason = """a custom `CompUnit::Repository` built on rakudo's precompilation internals: it \
+instantiates `CompUnit::PrecompilationRepository::Default` and reads `$COMPILER_CONFIG` through \
+`nqp::`. Out of scope (rakudo internals, maintainer rule 2026-12-13)."""
+
+[[divergence]]
+dist = "CompUnit::Repository::Lib"
+file = "t/require-name.rakutest"
+shape = { verdict = "die", ok = 0, nok = 0, plan = 2, first_failure = "Type check failed for return value; expected CompUnit::PrecompilationRepository but got CompUnit::PrecompilationRepository::Default (CompUnit::Precompila...)" }
+issue = 22246
+reason = """same as t/files.rakutest: the repository returns rakudo's own \
+`CompUnit::PrecompilationRepository::Default` (rakudo internals, maintainer rule 2026-12-13)."""
+
+[[divergence]]
+dist = "CompUnit::Repository::Lib"
+file = "t/use.rakutest"
+shape = { verdict = "fail", ok = 0, nok = 2, plan = 2, first_failure = "require module with no external dependencies" }
+issue = 22246
+reason = """same as t/files.rakutest: loading through the custom repository needs rakudo's \
+precompilation internals (maintainer rule 2026-12-13)."""
+
+[[divergence]]
+dist = "Coro::Simple"
+file = "t/fibonacci.t"
+shape = { verdict = "die", ok = 0, nok = 0, plan = 3, first_failure = "memory allocation of 27992 bytes failed" }
+issue = 21994
+reason = """the coroutine `take`s inside a routine that the gather body calls, in an endless \
+loop. Only a stackful gather suspends there; the maintainer declined stackful gather (#21994, \
+closed not planned 2026-12-13), so the callee's loop runs until memory runs out."""
+
+[[divergence]]
+dist = "Coro::Simple"
+file = "t/multiple.t"
+shape = { verdict = "die", ok = 0, nok = 0, plan = 7, first_failure = "Too few positionals passed; expected 3 arguments but got 1" }
+issue = 21994
+reason = """same as t/fibonacci.t: needs a `take` in a called routine's loop to suspend the \
+gather (stackful gather, declined in #21994)."""
+
+[[divergence]]
+dist = "Coro::Simple"
+file = "t/purity.t"
+shape = { verdict = "die", ok = 0, nok = 0, plan = 10, first_failure = "Too deep recursion (out of stack space)" }
+issue = 21994
+reason = """same as t/fibonacci.t: needs a `take` in a called routine to suspend the gather \
+(stackful gather, declined in #21994)."""
+
+[[divergence]]
+dist = "GraphQL"
+file = "t/03-schemafull.t"
+shape = { verdict = "fail", ok = 16, nok = 9, plan = 25, first_failure = "Compare Interface Entity" }
+issue = 22246
+reason = """the test relies on `CORE::<&infix:<eqv>>.add_dispatchee(...)` changing what \
+`is-deeply` compares, an undocumented rakudo internal of the proto's dispatcher (maintainer rule \
+2026-12-13). The other 11 files match rakudo."""
+
+[[divergence]]
+dist = "IConv"
+file = "t/02-conversion.t"
+shape = { verdict = "fail", ok = 2, nok = 1, plan = 3, first_failure = "errno is 0" }
+issue = 22246
+reason = """the test reads glibc `errno` after a successful `iconv` call, where POSIX leaves it \
+unspecified; rakudo happens to leave it 0. A bug in the dist's assumption, not in mutsu \
+(maintainer rule 2026-12-13: do not accommodate a module's own bugs)."""
+
+[[divergence]]
+dist = "NativeHelpers::iovec"
+file = "t/01-basic.rakutest"
+shape = { verdict = "die", ok = 4, nok = 0, first_failure = ["munmap_chunk(): invalid pointer", "re:.*(free|munmap|double free|corrupt).*"] }
+issue = 21683
+reason = """the dist frees the body of its own CStruct with libc `free`, memory it never \
+allocated with `malloc`; MoarVM happens to tolerate it. A bug in the dist (maintainer decision \
+2026-12-13 on #21683: do not accommodate it)."""
+
+[[divergence]]
+dist = "Pod::To::Cached"
+file = "t/007-load-precompile.t"
+shape = { verdict = "die", ok = 0, nok = 0, first_failure = "No such method 'precompile' for invocant of type" }
+issue = 22246
+reason = """subclasses rakudo's `CompUnit::PrecompilationRepository::Default` and reads the \
+compiled unit with `nqp::atkey` (rakudo internals, maintainer rule 2026-12-13)."""
+
+[[divergence]]
+dist = "raku-pod-from-cache"
+file = "t/45-compile-ok.t"
+shape = { verdict = "fail", ok = 0, nok = 1, plan = 1, first_failure = "No compile errors" }
+issue = 22246
+reason = """drives rakudo's precompilation repository and reads the unit with `nqp::atkey` \
+(rakudo internals, maintainer rule 2026-12-13)."""
