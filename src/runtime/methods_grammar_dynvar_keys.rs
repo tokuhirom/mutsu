@@ -117,6 +117,9 @@ impl Interpreter {
         }
     }
 
+}
+
+impl crate::runtime::regex_grammar_state::RegexGrammarState {
     /// The declarations a proto candidate adds when it is entered: those of
     /// `name:sym<sym>`, without the proto body's, which its call entered.
     // Cost: O(n + d), n = the name's length, d = the declarations copied.
@@ -125,7 +128,7 @@ impl Interpreter {
         name: &str,
         sym: Option<&str>,
     ) -> Option<Vec<String>> {
-        let table = &self.regex_state.grammar_rule_dynvar_decls;
+        let table = &self.grammar_rule_dynvar_decls;
         if table.is_empty() || name.contains(':') {
             return None;
         }

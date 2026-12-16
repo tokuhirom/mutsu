@@ -37,7 +37,7 @@ impl Interpreter {
         if !on_caller_env {
             self.drop_inherited_topic_constraint();
         }
-        let invocation_id = self.take_invocation_id();
+        let invocation_id = self.async_state.take_invocation_id();
         let frame = super::RoutineFrame {
             package,
             lexical_package: Some(lexical_package),

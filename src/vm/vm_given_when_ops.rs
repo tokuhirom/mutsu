@@ -391,11 +391,11 @@ impl Interpreter {
             // counted only while a parkable `start` body runs here.
             let counted = !self.async_state.task_park.active.is_empty();
             if counted {
-                self.enter_task_range();
+                self.async_state.enter_task_range();
             }
             let step = self.exec_one_backedge_polled(code, &mut inner_ip, compiled_fns, polls);
             if counted {
-                self.leave_task_range();
+                self.async_state.leave_task_range();
             }
             if let Err(e) = step {
                 if e.is_succeed() {
@@ -638,7 +638,7 @@ impl Interpreter {
         let end = body_end as usize;
         // A lazy-gather pull that suspended inside the matched body re-enters
         // here: the clause already matched, so continue the body (#20566).
-        if let Some(run_start) = self.take_try_catch_gather_resume(code, when_ip) {
+        if let Some(run_start) = self.async_state.take_try_catch_gather_resume(code, when_ip) {
             return self.exec_when_body(code, run_start, end, statement_modifier, ip, compiled_fns);
         }
         let cond_val = self.stack.pop().unwrap();

@@ -4800,7 +4800,7 @@ impl Interpreter {
                 // join the chain of frames a park saves.
                 self.arm_task_root_method(code);
                 let r = self.exec_call_method_site(code, *ip);
-                self.disarm_task_root_call();
+                self.async_state.disarm_task_root_call();
                 if let Err(e) = r {
                     return Err(self.method_call_failed(code, *ip, e));
                 }
@@ -4886,7 +4886,7 @@ impl Interpreter {
             OpCode::CallMethodMut { .. } => {
                 self.arm_task_root_method(code);
                 let r = self.exec_call_method_mut_site(code, *ip);
-                self.disarm_task_root_call();
+                self.async_state.disarm_task_root_call();
                 if let Err(e) = r {
                     return Err(self.method_call_failed(code, *ip, e));
                 }
@@ -4926,7 +4926,7 @@ impl Interpreter {
                     *bare_args,
                     compiled_fns,
                 );
-                self.disarm_task_root_call();
+                self.async_state.disarm_task_root_call();
                 if let Err(e) = r {
                     return Err(self.closure_call_failed(code, *ip, e));
                 }
@@ -4958,7 +4958,7 @@ impl Interpreter {
                     },
                     compiled_fns,
                 );
-                self.disarm_task_root_call();
+                self.async_state.disarm_task_root_call();
                 if let Err(e) = r {
                     return Err(self.closure_call_failed(code, *ip, e));
                 }

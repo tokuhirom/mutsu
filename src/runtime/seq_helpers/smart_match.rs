@@ -815,7 +815,7 @@ impl Interpreter {
                 if let Some(regex) = captured {
                     let text = self.regex_match_text(left);
                     // Push routine frame so &?ROUTINE resolves inside code blocks
-                    let invocation_id = self.take_invocation_id();
+                    let invocation_id = self.async_state.take_invocation_id();
                     let frame = super::super::RoutineFrame {
                         package,
                         lexical_package: None,

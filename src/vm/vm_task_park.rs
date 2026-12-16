@@ -161,18 +161,6 @@ impl Interpreter {
         self.arm_call(code, CallKind::Closure);
     }
 
-    /// Whether a parkable frame's routine call site is armed: the routine it
-    /// enters must run where it can join the chain (not in TRIR).
-    // Cost: O(1).
-    #[inline]
-    pub(crate) fn task_routine_call_armed(&self) -> bool {
-        self.async_state
-            .task_park
-            .armed_call
-            .as_ref()
-            .is_some_and(|call| call.kind == CallKind::Routine)
-    }
-
     /// At a static-name method call op (`CallMethod` / `CallMethodMut`) of
     /// `code`: arm it, so the compiled method it enters may join the chain
     /// (ADR-19820 §5). Disarmed by [`Self::disarm_task_root_call`].
@@ -201,16 +189,6 @@ impl Interpreter {
             e.set_take_suspend_site(Some((code.ops.as_ptr() as usize, ip)));
         }
         e
-    }
-
-    // Cost: O(1).
-    #[inline]
-    pub(super) fn disarm_task_root_call(&mut self) {
-        if !self.async_state.task_park.active.is_empty() {
-            let park = &mut self.async_state.task_park;
-            park.armed_call = None;
-            park.arm_scratch.clear();
-        }
     }
 
     /// A closure call op at `ip` of `code` failed with `e`. A park coming out
@@ -272,7 +250,8 @@ impl Interpreter {
     // Cost: O(1).
     #[inline]
     pub(super) fn leave_task_frame<T>(&mut self, result: &Result<T, RuntimeError>) {
-        self.leave_task_root(result.as_ref().is_err_and(Self::is_await_park));
+        self.async_state
+            .leave_task_root(result.as_ref().is_err_and(Self::is_await_park));
     }
 
     // Cost: O(l), l = the frame's locals.
@@ -365,19 +344,6 @@ impl Interpreter {
         self.stack.extend(body);
     }
 
-    /// Enter / leave a nested interpreter range (see `TaskPark::ranges`).
-    // Cost: O(1).
-    #[inline]
-    pub(super) fn enter_task_range(&mut self) {
-        self.async_state.task_park.ranges += 1;
-    }
-
-    // Cost: O(1).
-    #[inline]
-    pub(super) fn leave_task_range(&mut self) {
-        self.async_state.task_park.ranges -= 1;
-    }
-
     /// Run `f`, a construct that runs its body as one nested range at a time
     /// and can resume a parked `await` inside it exactly: a `for` over a
     /// list or an integer range, a `try` region (see `TaskPark::capable`).
@@ -388,5 +354,41 @@ impl Interpreter {
         let r = f(self);
         self.async_state.task_park.capable -= 1;
         r
+    }
+}
+
+impl crate::runtime::async_state::AsyncState {
+    /// Whether a parkable frame's routine call site is armed: the routine it
+    /// enters must run where it can join the chain (not in TRIR).
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn task_routine_call_armed(&self) -> bool {
+        self.task_park
+            .armed_call
+            .as_ref()
+            .is_some_and(|call| call.kind == CallKind::Routine)
+    }
+
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn disarm_task_root_call(&mut self) {
+        if !self.task_park.active.is_empty() {
+            let park = &mut self.task_park;
+            park.armed_call = None;
+            park.arm_scratch.clear();
+        }
+    }
+
+    /// Enter / leave a nested interpreter range (see `TaskPark::ranges`).
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn enter_task_range(&mut self) {
+        self.task_park.ranges += 1;
+    }
+
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn leave_task_range(&mut self) {
+        self.task_park.ranges -= 1;
     }
 }

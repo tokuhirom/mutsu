@@ -259,7 +259,7 @@ impl Interpreter {
         }
 
         // Push gather items collector with the take limit
-        let saved_gather_len = self.gather_items_len();
+        let saved_gather_len = self.async_state.gather_items_len();
         // A stale deferred-suspension flag from an enclosing pull must not
         // fire this run's first loop boundary.
         self.async_state.gather_suspend_pending = false;
@@ -273,14 +273,14 @@ impl Interpreter {
         let already_cached = if has_prior_state {
             let items = list.cache.lock().unwrap().take().unwrap_or_default();
             let len = items.len();
-            self.push_gather_items(items);
+            self.async_state.push_gather_items(items);
             len
         } else {
-            self.push_gather_items(Vec::new());
+            self.async_state.push_gather_items(Vec::new());
             0
         };
         Self::set_gather_running_collector(list, Some(saved_gather_len));
-        self.push_gather_take_limit(Some(needed));
+        self.async_state.push_gather_take_limit(Some(needed));
         // The body's own frame counts in the recorded depths below.
         let gather_scope = self.enter_gather_defining_unit(list);
         // Record this pull's VM and interpreter routine depths so `take_value`
@@ -383,12 +383,12 @@ impl Interpreter {
         // into an unrelated later loop.
         self.async_state.gather_suspend_pending = false;
         // Collect gather items
-        let items = self.pop_gather_items().unwrap_or_default();
-        self.pop_gather_take_limit();
+        let items = self.async_state.pop_gather_items().unwrap_or_default();
+        self.async_state.pop_gather_take_limit();
 
-        while self.gather_items_len() > saved_gather_len {
-            self.pop_gather_items();
-            self.pop_gather_take_limit();
+        while self.async_state.gather_items_len() > saved_gather_len {
+            self.async_state.pop_gather_items();
+            self.async_state.pop_gather_take_limit();
         }
 
         // Sync locals back to env, by their pre-interned symbols (this runs

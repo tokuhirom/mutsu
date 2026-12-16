@@ -19,7 +19,7 @@ impl Interpreter {
         stmts: &[Stmt],
         docs: Vec<DocComment>,
     ) {
-        self.install_doc_comments(docs);
+        self.declarator_docs.install_doc_comments(docs);
         let mut declarants = ValueMap::default();
         // Only a declarator block reads a declarant: a unit without one needs
         // none, and building them clones every routine body.

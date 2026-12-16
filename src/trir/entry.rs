@@ -114,7 +114,7 @@ impl Interpreter {
         // Every caller resolved `cf` past its wrap chain already (see
         // `any_scope_routine_prototype`), so only a pending scope prototype
         // keeps the chunk out here.
-        if self.any_scope_routine_prototype() || self.task_routine_call_armed() {
+        if self.any_scope_routine_prototype() || self.async_state.task_routine_call_armed() {
             return None;
         }
         let chunk = cf.trir.as_ref()?.clone();

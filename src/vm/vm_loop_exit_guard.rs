@@ -37,6 +37,7 @@ impl Interpreter {
         // A lazy-gather pull that suspended inside the body re-enters here:
         // continue where it stopped instead of replaying the body.
         let mut run_start = self
+            .async_state
             .take_try_catch_gather_resume(code, guard_ip)
             .unwrap_or(guard_ip + 1);
         let err = loop {

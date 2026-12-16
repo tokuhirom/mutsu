@@ -75,25 +75,6 @@ impl Interpreter {
             .insert(name);
     }
 
-    /// Whether `unit` is a unit of a REPL session, or an `EVAL` nested in one.
-    // Cost: O(1) with no session; otherwise O(d), d = EVAL nesting of `unit`
-    // (at most 64).
-    pub(crate) fn unit_in_repl_session(&self, unit: Symbol) -> bool {
-        if self.eval.repl_compiler.session_units.is_empty() {
-            return false;
-        }
-        let mut unit = Some(unit);
-        for _ in 0..64 {
-            let Some(sym) = unit else {
-                return false;
-            };
-            if self.eval.repl_compiler.session_units.contains(&sym) {
-                return true;
-            }
-            unit = crate::runtime::eval_unit_parent(sym);
-        }
-        false
-    }
 
     /// Whether the bare type name `name` is one the main program declared and
     /// code of the compilation unit `unit` therefore does not see, `unit`
@@ -107,7 +88,7 @@ impl Interpreter {
                 .world.module_visibility.read()
                 .main_declared_types
                 .contains(&name)
-            && self.unit_in_repl_session(unit)
+            && self.eval.unit_in_repl_session(unit)
     }
 
     /// The lexical (`my`) type `env` binds the bare name `name` to here, under
@@ -138,7 +119,7 @@ impl Interpreter {
     // Cost: O(1) with no session; otherwise O(d + t), d = EVAL nesting of the
     // running unit, t = recorded main-program types.
     pub(crate) fn session_hidden_type_names(&self) -> Option<HashSet<String>> {
-        if !self.unit_in_repl_session(self.current_unit) {
+        if !self.eval.unit_in_repl_session(self.current_unit) {
             return None;
         }
         Some(
@@ -149,5 +130,27 @@ impl Interpreter {
                 .map(|name| name.as_str().to_string())
                 .collect(),
         )
+    }
+}
+
+impl crate::runtime::eval_state::EvalState {
+    /// Whether `unit` is a unit of a REPL session, or an `EVAL` nested in one.
+    // Cost: O(1) with no session; otherwise O(d), d = EVAL nesting of `unit`
+    // (at most 64).
+    pub(crate) fn unit_in_repl_session(&self, unit: Symbol) -> bool {
+        if self.repl_compiler.session_units.is_empty() {
+            return false;
+        }
+        let mut unit = Some(unit);
+        for _ in 0..64 {
+            let Some(sym) = unit else {
+                return false;
+            };
+            if self.repl_compiler.session_units.contains(&sym) {
+                return true;
+            }
+            unit = crate::runtime::eval_unit_parent(sym);
+        }
+        false
     }
 }

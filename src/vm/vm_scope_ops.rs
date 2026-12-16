@@ -21,7 +21,7 @@ impl Interpreter {
         self.sync_env_from_locals(code);
 
         // Enter react mode: whenever blocks will register subscriptions
-        self.enter_react();
+        self.async_state.enter_react();
         let saved_depth = self.stack.len();
         // A bare `done` written directly in the react body's own top level
         // (not inside a `whenever`) is handled by the `body_done` check just
@@ -63,7 +63,7 @@ impl Interpreter {
         self.push_catch_marker();
         let event_result = if body_done {
             // Drain any queued subscriptions so they don't leak
-            self.run_react_event_loop_drain();
+            self.async_state.run_react_event_loop_drain();
             Ok(())
         } else {
             self.run_react_event_loop()

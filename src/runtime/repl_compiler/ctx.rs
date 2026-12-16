@@ -33,7 +33,7 @@ impl Interpreter {
         let env = self.env.flattened();
         let outers = self.env.enclosing_scopes();
         let static_id = self.running_code_static_id();
-        self.new_eval_context(EvalContext {
+        self.eval.new_eval_context(EvalContext {
             env,
             caller,
             outers,
@@ -70,7 +70,7 @@ impl Interpreter {
                 ..EvalContext::default()
             },
         };
-        Ok(self.new_eval_context(outer))
+        Ok(self.eval.new_eval_context(outer))
     }
 
     /// A context over `env`, as `nqp::p6getouterctx` answers it for the scope a
@@ -78,7 +78,7 @@ impl Interpreter {
     /// with no known caller.
     // Cost: O(v), v = variables visible in `env` (flattened into the snapshot).
     pub(crate) fn nqp_ctx_of_env(&mut self, env: &Env) -> Value {
-        self.new_eval_context(EvalContext {
+        self.eval.new_eval_context(EvalContext {
             env: env.flattened(),
             unit: Some(self.current_unit),
             ..EvalContext::default()

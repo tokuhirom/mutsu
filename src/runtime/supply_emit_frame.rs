@@ -84,12 +84,37 @@ impl std::ops::DerefMut for EmitFrame {
 }
 
 impl Interpreter {
+
+
+}
+
+impl Interpreter {
+    /// `emit $value`, and `Mu.emit` (`emit self`): the value goes to the
+    /// innermost *dynamically* enclosing supply's emitter, else into the
+    /// innermost emit-buffer frame; outside any supply block it is a
+    /// `CX::Emit` control exception that a `CONTROL` block can observe.
+    // Cost: O(1) to buffer it; an emitter's `emit` runs its taps.
+    pub(crate) fn emit_to_supply(&mut self, value: Value) -> Result<Value, RuntimeError> {
+        if let Some(emitter) = self.async_state.active_supply_emitters.last().cloned() {
+            return self
+                .call_method_with_values(emitter, "emit", vec![value])
+                .map(|_| Value::NIL);
+        }
+        if let Some(buf) = self.async_state.supply_emit_buffer.last_mut() {
+            buf.push(value);
+            return Ok(Value::NIL);
+        }
+        Err(RuntimeError::emit_signal(value))
+    }
+}
+
+impl crate::runtime::async_state::AsyncState {
     /// The emit-buffer frame an emission on the supplier `sid` belongs to:
     /// the innermost frame, unless that frame is owned by an on-demand body
     /// whose emitter is a different supplier.
     // Cost: O(1).
     pub(super) fn supply_emit_frame_for(&mut self, sid: Option<u64>) -> Option<&mut Vec<Value>> {
-        let frame = self.async_state.supply_emit_buffer.last_mut()?;
+        let frame = self.supply_emit_buffer.last_mut()?;
         match frame.owner {
             Some(owner) if sid != Some(owner) => None,
             _ => Some(&mut frame.values),
@@ -108,9 +133,7 @@ impl Interpreter {
     // Cost: O(d + t), d = depth of the emit-buffer stack (nested supply
     // bodies), t = taps of the supplier.
     pub(super) fn defer_on_demand_quit(&mut self, sid: u64, reason: &Value) -> bool {
-        let Some(frame) = self
-            .async_state
-            .supply_emit_buffer
+        let Some(frame) = self.supply_emit_buffer
             .iter_mut()
             .rev()
             .find(|f| f.owner == Some(sid))
@@ -135,31 +158,10 @@ impl Interpreter {
     // Cost: O(d), d = depth of the emit-buffer stack (nested supply bodies).
     pub(super) fn on_demand_quit_pending(&self, sid: Option<u64>) -> bool {
         let Some(sid) = sid else { return false };
-        self.async_state
-            .supply_emit_buffer
+        self.supply_emit_buffer
             .iter()
             .rev()
             .find(|f| f.owner == Some(sid))
             .is_some_and(|f| f.quit_seen)
-    }
-}
-
-impl Interpreter {
-    /// `emit $value`, and `Mu.emit` (`emit self`): the value goes to the
-    /// innermost *dynamically* enclosing supply's emitter, else into the
-    /// innermost emit-buffer frame; outside any supply block it is a
-    /// `CX::Emit` control exception that a `CONTROL` block can observe.
-    // Cost: O(1) to buffer it; an emitter's `emit` runs its taps.
-    pub(crate) fn emit_to_supply(&mut self, value: Value) -> Result<Value, RuntimeError> {
-        if let Some(emitter) = self.async_state.active_supply_emitters.last().cloned() {
-            return self
-                .call_method_with_values(emitter, "emit", vec![value])
-                .map(|_| Value::NIL);
-        }
-        if let Some(buf) = self.async_state.supply_emit_buffer.last_mut() {
-            buf.push(value);
-            return Ok(Value::NIL);
-        }
-        Err(RuntimeError::emit_signal(value))
     }
 }

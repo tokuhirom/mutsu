@@ -130,12 +130,6 @@ pub(crate) struct StartRuleInvocant {
 }
 
 impl Interpreter {
-    /// Arm `invocant` as the start rule's for the parse in progress, handing
-    /// back what was armed before (a parse inside a code block nests).
-    // Cost: O(1).
-    pub(crate) fn arm_start_rule_invocant(&mut self, invocant: Option<Value>) -> Option<Value> {
-        std::mem::replace(&mut self.regex_state.start_invocant.armed, invocant)
-    }
 
     /// The built invocant `.parse` hands the start rule of grammar `pkg`
     /// (`pkg.new`), positioned at `pos` of `text` as rakudo's is: its cursor
@@ -189,17 +183,23 @@ impl Interpreter {
         Ok(invocant)
     }
 
-    /// Take the armed invocant for a compiled run's root frame; hand it back
-    /// with [`Self::restore_rx_start_invocant`] when the run ends.
+
+
+
+}
+
+impl crate::runtime::regex_grammar_state::RegexGrammarState {
+    /// Arm `invocant` as the start rule's for the parse in progress, handing
+    /// back what was armed before (a parse inside a code block nests).
     // Cost: O(1).
-    pub(super) fn take_rx_start_invocant(&mut self) -> Option<Value> {
-        self.regex_state.start_invocant.armed.take()
+    pub(crate) fn arm_start_rule_invocant(&mut self, invocant: Option<Value>) -> Option<Value> {
+        std::mem::replace(&mut self.start_invocant.armed, invocant)
     }
 
     // Cost: O(1).
     pub(super) fn restore_rx_start_invocant(&mut self, invocant: Option<Value>) {
         if invocant.is_some() {
-            self.regex_state.start_invocant.armed = invocant;
+            self.start_invocant.armed = invocant;
         }
     }
 
@@ -207,13 +207,20 @@ impl Interpreter {
     /// [`StartRuleInvocant::rx_code`]).
     // Cost: O(1).
     pub(super) fn publish_rx_code_invocant(&mut self, invocant: Option<Value>) {
-        self.regex_state.start_invocant.rx_code = Some(invocant);
+        self.start_invocant.rx_code = Some(invocant);
     }
 
     /// The invocant a code block at the current point runs on when it is the
     /// start rule's own: the compiled engine's publication for this op.
     // Cost: O(1).
     pub(super) fn code_block_start_invocant(&mut self) -> Option<Value> {
-        self.regex_state.start_invocant.rx_code.take().flatten()
+        self.start_invocant.rx_code.take().flatten()
+    }
+
+    /// Take the armed invocant for a compiled run's root frame; hand it back
+    /// with [`Self::restore_rx_start_invocant`] when the run ends.
+    // Cost: O(1).
+    pub(super) fn take_rx_start_invocant(&mut self) -> Option<Value> {
+        self.start_invocant.armed.take()
     }
 }

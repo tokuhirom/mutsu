@@ -117,13 +117,6 @@ pub(crate) struct ReplCompilerState {
 }
 
 impl Interpreter {
-    fn new_eval_context(&mut self, ctx: EvalContext) -> Value {
-        let id = self.eval.repl_compiler.contexts.len();
-        self.eval.repl_compiler.contexts.push(ctx);
-        let mut attrs = HashMap::new();
-        attrs.insert(CONTEXT_ID_ATTR.to_string(), Value::int(id as i64));
-        Value::make_instance(Symbol::intern(CONTEXT_CLASS), attrs)
-    }
 
     fn eval_context_id(value: &Value) -> Option<usize> {
         match value.view() {
@@ -189,26 +182,6 @@ impl Interpreter {
         result
     }
 
-    /// `nqp::bindcomp($name, $compiler)`: register `$compiler` as the
-    /// compiler object of language `$name`, which `nqp::getcomp($name)` then
-    /// answers. Binding `Raku` replaces the built-in compiler object. Answers
-    /// `$compiler`.
-    // Cost: O(n), n = chars of the name (hashed).
-    pub(crate) fn nqp_bindcomp(&mut self, args: &[Value]) -> Value {
-        let name = args
-            .first()
-            .map(|v| v.to_string_value())
-            .unwrap_or_default();
-        let compiler = args.get(1).cloned().unwrap_or(Value::NIL);
-        if name == "Raku" {
-            self.eval.repl_compiler.compiler = Some(compiler.clone());
-        } else {
-            self.eval.repl_compiler
-                .bound_compilers
-                .insert(name, compiler.clone());
-        }
-        compiler
-    }
 
     /// `nqp::getcomp($name)`: the compiler object for `Raku`, one registered
     /// by `nqp::bindcomp`, or null (as `nqp::null` answers it) for any other
@@ -401,13 +374,6 @@ impl Interpreter {
         Ok(value)
     }
 
-    /// Whether `name` is a caller cell seeded into the running
-    /// `Perl6::Compiler.eval` unit, which its code does not see as declared.
-    // Cost: O(1) expected; one hashed probe when a unit seeded any cell.
-    pub(crate) fn repl_unit_hides(&self, name: &str) -> bool {
-        !self.eval.repl_compiler.seeded_hidden.is_empty()
-            && self.eval.repl_compiler.seeded_hidden.contains(&Symbol::intern(name))
-    }
 
     /// Put an outer context's lexical routines back in scope for one unit.
     fn install_context_routines(&mut self, ctx: &EvalContext) {
@@ -442,10 +408,6 @@ impl Interpreter {
         }
     }
 
-    /// Called after the unit's mainline returned.
-    pub(crate) fn end_unit_capture(&mut self) {
-        self.eval.repl_compiler.capture_depth = None;
-    }
 
     /// Called by `eval_block_value_inner` when a body's scope is about to be
     /// unwound -- its lexical subs rolled out of the registry, its `&name`
@@ -493,5 +455,49 @@ impl Interpreter {
             routines,
             infix_ops,
         });
+    }
+}
+
+impl crate::runtime::eval_state::EvalState {
+    fn new_eval_context(&mut self, ctx: EvalContext) -> Value {
+        let id = self.repl_compiler.contexts.len();
+        self.repl_compiler.contexts.push(ctx);
+        let mut attrs = HashMap::new();
+        attrs.insert(CONTEXT_ID_ATTR.to_string(), Value::int(id as i64));
+        Value::make_instance(Symbol::intern(CONTEXT_CLASS), attrs)
+    }
+
+    /// `nqp::bindcomp($name, $compiler)`: register `$compiler` as the
+    /// compiler object of language `$name`, which `nqp::getcomp($name)` then
+    /// answers. Binding `Raku` replaces the built-in compiler object. Answers
+    /// `$compiler`.
+    // Cost: O(n), n = chars of the name (hashed).
+    pub(crate) fn nqp_bindcomp(&mut self, args: &[Value]) -> Value {
+        let name = args
+            .first()
+            .map(|v| v.to_string_value())
+            .unwrap_or_default();
+        let compiler = args.get(1).cloned().unwrap_or(Value::NIL);
+        if name == "Raku" {
+            self.repl_compiler.compiler = Some(compiler.clone());
+        } else {
+            self.repl_compiler
+                .bound_compilers
+                .insert(name, compiler.clone());
+        }
+        compiler
+    }
+
+    /// Whether `name` is a caller cell seeded into the running
+    /// `Perl6::Compiler.eval` unit, which its code does not see as declared.
+    // Cost: O(1) expected; one hashed probe when a unit seeded any cell.
+    pub(crate) fn repl_unit_hides(&self, name: &str) -> bool {
+        !self.repl_compiler.seeded_hidden.is_empty()
+            && self.repl_compiler.seeded_hidden.contains(&Symbol::intern(name))
+    }
+
+    /// Called after the unit's mainline returned.
+    pub(crate) fn end_unit_capture(&mut self) {
+        self.repl_compiler.capture_depth = None;
     }
 }

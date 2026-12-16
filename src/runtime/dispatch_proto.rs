@@ -293,7 +293,7 @@ impl Interpreter {
                 return Err(e);
             }
         };
-        let invocation_id = self.take_invocation_id();
+        let invocation_id = self.async_state.take_invocation_id();
         let frame = RoutineFrame {
             package: def.package,
             lexical_package: None,
