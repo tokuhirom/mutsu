@@ -180,9 +180,9 @@ mainline without compiling anything, so it records the whole log.
 
 `MUTSU_BEGIN_REPLAY=0` turns S1 off.
 
-## Amendment 2026-12-16: S2 defers a confined trait to its declaration's first use (Proposed)
+## Amendment 2026-12-16: S2 defers a confined trait to its declaration's first use
 
-- **Status**: Proposed (2026-12-16). Replaces §2.2-2 (trait results as replayed records) and the
+- **Status**: Accepted (2026-12-16, by tokuhirom, as proposed). Replaces §2.2-2 (trait results as replayed records) and the
   S2 row of §4. S1 and its 2026-11-22 amendment are unchanged.
 
 ### Why §2.2-2 does not work as written
