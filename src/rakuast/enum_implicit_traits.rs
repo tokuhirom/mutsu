@@ -76,8 +76,13 @@ fn numeric_value(value: &Expr) -> Option<bool> {
     };
     match value.view() {
         crate::ast::LitView::Str(_) => Some(false),
-        crate::ast::LitView::Int(_) | crate::ast::LitView::Num(_) => Some(true),
-        _ if value.value().is_numeric() => Some(true),
+        crate::ast::LitView::Int(_)
+        | crate::ast::LitView::BigInt(_)
+        | crate::ast::LitView::Num(_)
+        | crate::ast::LitView::Rat(..)
+        | crate::ast::LitView::FatRat
+        | crate::ast::LitView::BigRat
+        | crate::ast::LitView::Whatever => Some(true),
         _ => None,
     }
 }

@@ -41,7 +41,7 @@ pub(crate) fn block_newline_terminates(
     // `regex`/`token`/`rule { ... }` declarator is a literal too, but its
     // `}` is a block's: it carries its declared source, a quote does not.
     let is_regex_declarator = match left {
-        Expr::Literal(v) | Expr::LiteralSrc(v, ..) => v.value().regex_declared_source().is_some(),
+        Expr::Literal(v) | Expr::LiteralSrc(v, ..) => v.regex_declared_source().is_some(),
         _ => false,
     };
     if !is_regex_declarator

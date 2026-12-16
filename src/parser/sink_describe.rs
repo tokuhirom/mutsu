@@ -4,27 +4,23 @@
 
 use crate::ast::Expr;
 use crate::token_kind::TokenKind;
-use crate::value::Value;
-use crate::value::ValueView;
 
-pub(super) fn describe_literal(v: &Value) -> Option<String> {
+pub(super) fn describe_literal(v: &crate::ast::Literal) -> Option<String> {
+    use crate::ast::LitView;
     match v.view() {
-        ValueView::Int(n) => Some(format!("constant integer {}", n)),
-        ValueView::BigInt(n) => Some(format!("constant integer {}", *n)),
-        ValueView::Num(_) => Some(format!(
+        LitView::Int(n) => Some(format!("constant integer {}", n)),
+        LitView::BigInt(n) => Some(format!("constant integer {}", *n)),
+        LitView::Num(_) => Some(format!(
             "constant floating-point number {}",
             v.to_string_value()
         )),
-        ValueView::Rat(..) | ValueView::FatRat(..) | ValueView::BigRat(..) => {
+        LitView::Rat(..) | LitView::FatRat | LitView::BigRat => {
             Some(format!("constant rational {}", v.to_string_value()))
         }
-        ValueView::Str(s) => Some(format!("constant string \"{}\"", *s)),
-        ValueView::Complex(..) => Some(format!("constant value {}", v.to_string_value())),
-        ValueView::Package(_) => Some(format!("constant value {}", v.to_string_value())),
-        ValueView::Mixin(inner, _) => {
-            // `<123.456>` etc. parse to a Mixin carrying a Str representation;
-            // describe by the inner value's category but the stringified whole.
-            describe_literal(inner).map(|_| format!("constant value {}", v.to_string_value()))
+        LitView::Str(s) => Some(format!("constant string \"{}\"", s)),
+        // `<123.456>` etc. are allomorphs: described by the stringified whole.
+        LitView::Complex(..) | LitView::Package(_) | LitView::Allomorph { .. } => {
+            Some(format!("constant value {}", v.to_string_value()))
         }
         _ => None,
     }
@@ -33,13 +29,14 @@ pub(super) fn describe_literal(v: &Value) -> Option<String> {
 /// Like [`describe_literal`], but substitutes the literal's original source text
 /// for the canonical number rendering, keeping the user's radix / scientific /
 /// Unicode format in the warning.
-pub(super) fn describe_literal_with_src(v: &Value, src: &str) -> Option<String> {
+pub(super) fn describe_literal_with_src(v: &crate::ast::Literal, src: &str) -> Option<String> {
+    use crate::ast::LitView;
     match v.view() {
-        ValueView::Int(_) | ValueView::BigInt(_) => Some(format!("constant integer {}", src)),
-        ValueView::Num(_) => Some(format!("constant floating-point number {}", src)),
+        LitView::Int(_) | LitView::BigInt(_) => Some(format!("constant integer {}", src)),
+        LitView::Num(_) => Some(format!("constant floating-point number {}", src)),
         // A source-preserving colonpair (`:foo(42)`): echo the original syntax
         // quoted, matching Raku's `Useless use of ":foo(42)" in sink context`.
-        ValueView::Pair(..) | ValueView::ValuePair(..) => Some(format!("\"{}\"", src)),
+        LitView::Pair(_) => Some(format!("\"{}\"", src)),
         _ => describe_literal(v),
     }
 }

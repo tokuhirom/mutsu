@@ -341,7 +341,7 @@ impl<'ast> crate::ast_visit::Visit<'ast> for HandleTerms {
             Expr::Whatever if self.depth == 1 => self.specs.push(HandleSpec::Wildcard),
             Expr::BareWord(name) => self.specs.push(HandleSpec::Name(name.clone())),
             Expr::Literal(value) => {
-                if let Some(name) = handle_method_name(value.value()) {
+                if let Some(name) = handle_method_name(value) {
                     self.specs.push(HandleSpec::Name(name));
                 } else {
                     self.valid = false;
@@ -355,11 +355,11 @@ impl<'ast> crate::ast_visit::Visit<'ast> for HandleTerms {
             } => {
                 let exposed = match left.as_ref() {
                     Expr::BareWord(name) => Some(name.clone()),
-                    Expr::Literal(value) => handle_method_name(value.value()),
+                    Expr::Literal(value) => handle_method_name(value),
                     _ => None,
                 };
                 let target = match right.as_ref() {
-                    Expr::Literal(value) => handle_method_name(value.value()),
+                    Expr::Literal(value) => handle_method_name(value),
                     _ => None,
                 };
                 if let (Some(exposed), Some(target)) = (exposed, target) {
@@ -398,18 +398,14 @@ impl<'ast> crate::ast_visit::Visit<'ast> for HandleTerms {
     }
 }
 
-fn handle_method_name(value: &crate::value::Value) -> Option<String> {
-    if let Some(name) = value.as_str() {
-        return Some(name.to_string());
+fn handle_method_name(value: &crate::ast::Literal) -> Option<String> {
+    match value.view() {
+        crate::ast::LitView::Str(name) => Some(name.to_string()),
+        // Numeric quote words are Str allomorphs: keep their written name rather
+        // than the numeric component (for example, `<1e2>` names `1e2`).
+        crate::ast::LitView::Allomorph { text } => Some(text.to_string()),
+        _ => None,
     }
-    // Numeric quote words are Str allomorphs: keep their written name rather
-    // than the numeric component (for example, `<1e2>` names `1e2`).
-    if let crate::value::ValueView::Mixin(inner, mixins) = value.view()
-        && crate::value::types::allomorph_type_name(inner, mixins).is_some()
-    {
-        return mixins.get("Str")?.as_str().map(str::to_string);
-    }
-    None
 }
 
 #[cfg(test)]

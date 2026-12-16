@@ -9,7 +9,7 @@ src/ast.rs                                           23
 src/ast/anon_state.rs                                 2
 src/ast/fingerprint_tests.rs                          1
 src/ast/host_value.rs                                 1
-src/ast/literal.rs                                    1
+src/ast/literal.rs                                    3
 src/ast/parsed.rs                                     2
 src/ast/regex_placeholders.rs                         1
 src/ast/signature_bind.rs                             3
@@ -38,7 +38,7 @@ src/parser/primary/container/paren.rs                 1
 src/parser/primary/container/sigil_context.rs         1
 src/parser/primary/ident/anon_regex.rs                1
 src/parser/primary/ident/identifier_call.rs           2
-src/parser/primary/ident/loop_control.rs              2
+src/parser/primary/ident/loop_control.rs              1
 src/parser/primary/ident/predicates.rs                1
 src/parser/primary/ident/term_literals.rs             1
 src/parser/primary/misc/anon_decl.rs                  1
@@ -54,7 +54,6 @@ src/parser/primary/string/heredoc.rs                  1
 src/parser/primary/string/interp_var.rs               1
 src/parser/primary/string/q_string.rs                 1
 src/parser/primary/var/sigil_vars.rs                  4
-src/parser/sink_describe.rs                           2
 src/parser/stmt/class/attr_checks.rs                  1
 src/parser/stmt/class/class_decl.rs                   1
 src/parser/stmt/class/grammar_module.rs               1
@@ -67,8 +66,7 @@ src/parser/stmt/control/source_body.rs                1
 src/parser/stmt/control/with_stmt.rs                  1
 src/parser/stmt/decl/constant_subset.rs               1
 src/parser/stmt/decl/destructure/mod.rs               8
-src/parser/stmt/decl/enum_decl/static_names.rs        1
-src/parser/stmt/decl/handles.rs                       4
+src/parser/stmt/decl/handles.rs                       1
 src/parser/stmt/decl/has_decl.rs                      1
 src/parser/stmt/decl/helpers.rs                       1
 src/parser/stmt/decl/my_decl.rs                      14
