@@ -489,7 +489,7 @@ fn bool_keyword(argument: &Expr) -> Option<bool> {
             _ => None,
         },
         Expr::ShadowableTermKeyword { value, .. } => match value.view() {
-            ValueView::Bool(b) => Some(b),
+            crate::ast::LitView::Bool(b) => Some(b),
             _ => None,
         },
         _ => None,

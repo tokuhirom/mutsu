@@ -54,6 +54,8 @@ pub(crate) enum Repr {
     EmptySlip,
     /// A `<...>` word that reads as a number: its text and its number.
     Allomorph(Arc<str>, Box<Literal>),
+    /// A regex literal; the host builds its code object.
+    Regex(Arc<super::regex_lit::RegexLit>),
     Host(HostValue),
 }
 
@@ -76,6 +78,7 @@ impl std::hash::Hash for Literal {
                 key.hash(state);
                 value.hash(state);
             }
+            Repr::Regex(lit) => lit.pattern.hash(state),
             Repr::Host(value) => value.hash(state),
         }
     }
@@ -320,6 +323,9 @@ impl Literal {
             Repr::EmptySlip => LitView::Slip { empty: true },
             Repr::Allomorph(text, _) => LitView::Allomorph { text },
             Repr::Version(_) | Repr::Uni(..) | Repr::EmptySet => LitView::Other,
+            Repr::Regex(lit) => LitView::Regex {
+                adverbs: !lit.is_plain(),
+            },
             Repr::Host(value) => value.object().lit_view(),
         }
     }
@@ -339,6 +345,27 @@ impl Literal {
     #[inline]
     pub(crate) fn from_host(value: HostValue) -> Self {
         Literal(Repr::Host(value))
+    }
+
+    /// A regex literal.
+    #[inline]
+    pub(crate) fn regex_lit(lit: super::regex_lit::RegexLit) -> Self {
+        Literal(Repr::Regex(Arc::new(lit)))
+    }
+
+    /// A plain regex literal over `pattern`.
+    #[inline]
+    pub(crate) fn regex(pattern: String) -> Self {
+        Literal::regex_lit(super::regex_lit::RegexLit::plain(pattern))
+    }
+
+    /// The regex this literal holds, if it is one.
+    #[inline]
+    pub(crate) fn as_regex(&self) -> Option<&super::regex_lit::RegexLit> {
+        match &self.0 {
+            Repr::Regex(lit) => Some(lit),
+            _ => None,
+        }
     }
 
     /// The host value this literal holds, if the host built it.
@@ -365,6 +392,7 @@ impl Literal {
     #[inline]
     pub(crate) fn regex_declared_source(&self) -> Option<&str> {
         match &self.0 {
+            Repr::Regex(lit) => lit.declared_source(),
             Repr::Host(value) => value.object().regex_declared_source(),
             _ => None,
         }

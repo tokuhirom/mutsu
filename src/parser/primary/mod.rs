@@ -1541,7 +1541,7 @@ mod tests {
                     &expr,
                     Expr::MatchRegexDynamicAdverbs { value: v, x_expr: Some(x), nth_expr: None, .. }
                         if matches!(x.as_ref(), Expr::Literal(n) if n.as_int() == Some(2))
-                            && matches!(v.view(), ValueView::RegexWithAdverbs(a) if a.pattern.as_str() == "ab" && !a.exhaustive && a.repeat.is_none())
+                            && v.pattern() == "ab" && v.adverbs().is_some_and(|a| !a.exhaustive)
                 ),
                 "{src}: {expr:?}"
             );
@@ -1591,7 +1591,7 @@ mod tests {
         assert!(matches!(
             &expr,
             Expr::MatchRegexTree { value: v, tree }
-                if tree.adverbs.len() == 1 && matches!(v.view(), ValueView::RegexWithAdverbs(a) if a.pattern.as_str() == ":s ab cd" && a.sigspace)
+                if tree.adverbs.len() == 1 && v.pattern() == ":s ab cd" && v.adverbs().is_some_and(|a| a.sigspace)
         ));
     }
 
@@ -1602,7 +1602,7 @@ mod tests {
         assert!(matches!(
             &expr,
             Expr::MatchRegexTree { value: v, .. }
-                if matches!(v.view(), ValueView::RegexWithAdverbs(a) if a.pattern.as_str() == " s o+ " && a.exhaustive && a.repeat.is_none())
+                if v.pattern() == " s o+ " && v.adverbs().is_some_and(|a| a.exhaustive)
         ));
     }
 

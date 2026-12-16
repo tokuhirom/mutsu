@@ -1,6 +1,5 @@
 use super::*;
 use crate::ast::{LvaluePeel, LvalueRoot};
-use crate::value::ValueView;
 
 impl Compiler {
     /// Emit the op a `key => value` builds its result with: `MakeNamedArg`
@@ -36,9 +35,9 @@ impl Compiler {
     pub(super) fn rhs_is_plain_regex_literal(expr: &Expr) -> bool {
         match expr {
             Expr::Literal(v) => matches!(v.view(), crate::ast::LitView::Regex { adverbs: false }),
-            Expr::MatchRegex(v) => matches!(v.view(), ValueView::Regex(_)),
-            Expr::RegexLiteral { value, .. } => matches!(value.view(), ValueView::Regex(_)),
-            Expr::MatchRegexTree { value, .. } => matches!(value.view(), ValueView::Regex(_)),
+            Expr::MatchRegex(v) => v.is_plain(),
+            Expr::RegexLiteral { value, .. } => value.is_plain(),
+            Expr::MatchRegexTree { value, .. } => value.is_plain(),
             _ => false,
         }
     }
@@ -477,7 +476,7 @@ impl Compiler {
                         self.compile_match_regex(&(value.to_value()))
                     }
                     Expr::RegexLiteral { value, .. } | Expr::MatchRegex(value) => {
-                        self.compile_match_regex(value)
+                        self.compile_match_regex(&value.to_value())
                     }
                     _ => self.compile_expr(right),
                 }
@@ -693,7 +692,7 @@ impl Compiler {
                 // SmartMatchExpr already handles the matching against LHS
                 match right {
                     Expr::MatchRegex(v) | Expr::MatchRegexTree { value: v, .. } => {
-                        self.compile_match_regex_rhs_value(v);
+                        self.compile_match_regex_rhs_value(&v.to_value());
                     }
                     Expr::MatchRegexDynamicAdverbs { .. } => {
                         let (value, adverbs) = super::expr_helpers::DynamicMatchAdverbs::of(right)

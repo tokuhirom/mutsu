@@ -137,29 +137,6 @@ impl Value {
         }))
     }
 
-    /// The value of an anonymous `token`/`regex`/`rule` declarator term.
-    ///
-    /// It is a code object, so it always gets the closure payload: that is
-    /// where `Code.set_name` keeps the name (`Regex.name`). A declared
-    /// signature rides on it too — `<&$re('a')>` binds these parameters before
-    /// the pattern is matched; without them the declarator's arguments would
-    /// be silently discarded.
-    pub(crate) fn anon_regex_code(
-        pattern: String,
-        params: Option<Vec<crate::ast::ParamDef>>,
-    ) -> Self {
-        Value::RegexCaptured(Arc::new(crate::value::RegexClosure {
-            pattern: Arc::new(pattern),
-            scope: None,
-            source_tree: None,
-            signature: params.map(Arc::new),
-            topic: None,
-            declared_source: None,
-            id: Default::default(),
-            name: Default::default(),
-        }))
-    }
-
     /// This regex with `params` as its signature, when it carries none: the
     /// body literal of a named `token`/`rule` declared with parameters,
     /// captured by a `&name` reference (`Value::routine_token_capture`), so

@@ -386,12 +386,14 @@ impl<'ast> crate::ast_visit::Visit<'ast> for HandleTerms {
             {
                 self.specs.push(HandleSpec::Expr(Box::new(term.clone())))
             }
-            Expr::RegexLiteral { value, .. } if self.depth == 1 => match value.view() {
-                crate::value::ValueView::Regex(pattern) => {
-                    self.specs.push(HandleSpec::Regex(pattern.to_string()));
+            Expr::RegexLiteral { value, .. } if self.depth == 1 => {
+                if value.is_plain() {
+                    self.specs
+                        .push(HandleSpec::Regex(value.pattern().to_string()));
+                } else {
+                    self.valid = false;
                 }
-                _ => self.valid = false,
-            },
+            }
             _ => self.valid = false,
         }
         self.depth -= 1;
