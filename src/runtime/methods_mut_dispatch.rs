@@ -275,6 +275,13 @@ impl Interpreter {
             // ADR-21433 D2: the container the name is bound to right now.
             let mut cell_id = self.var_reflection_cell_id(target_var);
             if let Some(existing) = self.var_meta_value(target_var) {
+                // A role mixed into the descriptor (`$x.VAR does R`) caches
+                // the mixin; its identity and name are the descriptor
+                // instance's inside it (#22367).
+                let descriptor = match existing.view() {
+                    ValueView::Mixin(inner, _) => (**inner).clone(),
+                    _ => existing.clone(),
+                };
                 // The cached meta instance goes stale when the SAME param name
                 // is re-bound differently on a later call of the sub (call 1
                 // unsupplied -> "element", call 2 supplied -> the param /
@@ -282,7 +289,7 @@ impl Interpreter {
                 // variable, #11196): only reuse it when its recorded name
                 // matches the current binding's descriptor name.
                 let expected = display_name.clone();
-                let cached_name = match existing.view() {
+                let cached_name = match descriptor.view() {
                     ValueView::Instance { attributes, .. } => attributes
                         .as_map()
                         .get("name")
@@ -293,7 +300,7 @@ impl Interpreter {
                 // A rebind (`$a := $b`) keeps the descriptor name `$b` but
                 // moves the name to another container (ADR-21433 D2).
                 let mut same_container = cell_id.is_none_or(|id| {
-                    matches!(existing.view(), ValueView::Instance { id: cached, .. } if cached == id)
+                    matches!(descriptor.view(), ValueView::Instance { id: cached, .. } if cached == id)
                 });
                 // The name was boxed into a cell at run time after this
                 // reflection was minted (an `EVAL`'d closure over it): the
@@ -301,7 +308,7 @@ impl Interpreter {
                 // id (#22042).
                 if !same_container
                     && cached_name == expected
-                    && let ValueView::Instance { id: cached, .. } = existing.view()
+                    && let ValueView::Instance { id: cached, .. } = descriptor.view()
                     && self.adopt_reflection_identity(target_var, cached)
                 {
                     same_container = true;
@@ -315,7 +322,7 @@ impl Interpreter {
                     // 2. Written in place through the shared attribute cell so
                     // the instance keeps its identity (ADR-0057) and any role
                     // mixed into it by `trait_mod:<does>`.
-                    if let ValueView::Instance { attributes, .. } = existing.view() {
+                    if let ValueView::Instance { attributes, .. } = descriptor.view() {
                         attributes.insert(
                             "__mutsu_var_value",
                             self.var_meta_contained_snapshot(target_var, &target),
