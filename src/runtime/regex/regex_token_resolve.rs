@@ -684,7 +684,7 @@ impl Interpreter {
         self.run_regex_sub_eval(env, Some(def.package), |interp| {
             let mut out = Vec::new();
             interp.bind_function_args_values(&def.param_defs, &def.params, arg_values)?;
-            let invocation_id = interp.take_invocation_id();
+            let invocation_id = interp.async_state.take_invocation_id();
             let frame = super::super::RoutineFrame {
                 package: def.package,
                 lexical_package: None,

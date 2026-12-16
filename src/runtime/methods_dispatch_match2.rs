@@ -416,7 +416,7 @@ impl Interpreter {
         // not containers, so the callback's topic is decided per element, as
         // for an immutable `List` (#19839).
         let bare_values_source = matches!(target.view(), ValueView::Seq(body) if body.has_bare_values());
-        let (chain, target) = self.map_grep_receiver_chain(target, self.gather_items_len() == 0)?;
+        let (chain, target) = self.map_grep_receiver_chain(target, self.async_state.gather_items_len() == 0)?;
         if let Some(items) = chain {
             return Ok(Value::seq_deferred(crate::value::SeqSource::MapGrep {
                 items,
@@ -444,7 +444,7 @@ impl Interpreter {
         // itself: `@a.map(&f).head(3)` must not copy `@a`.
         let live_array = matches!(target.view(), ValueView::Array(..))
             && !crate::runtime::utils::is_shaped_array(&target)
-            && self.gather_items_len() == 0;
+            && self.async_state.gather_items_len() == 0;
         let items = if live_array {
             Vec::new()
         } else if matches!(target.view(), ValueView::Mixin(..))
@@ -475,7 +475,7 @@ impl Interpreter {
         // yielded value survives the coroutine suspension (Dan's
         // `sliced-slices` helper is the concrete shape). The surrounding
         // gather pull still bounds suspension and resumes the compiled frame.
-        if self.gather_items_len() > 0 {
+        if self.async_state.gather_items_len() > 0 {
             let result = self.eval_map_over_items(args.first().cloned(), items)?;
             return Ok(Value::seq(crate::runtime::utils::value_to_list(&result)));
         }

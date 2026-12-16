@@ -1235,7 +1235,7 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
         entry_poll: bool,
     ) -> Result<(), RuntimeError> {
-        self.enter_task_range();
+        self.async_state.enter_task_range();
         #[cfg(feature = "jit")]
         let r = if self.in_task_root_frame(code) {
             None
@@ -1249,7 +1249,7 @@ impl Interpreter {
         };
         #[cfg(not(feature = "jit"))]
         let r = self.run_range_from(code, start, start, end, compiled_fns, entry_poll);
-        self.leave_task_range();
+        self.async_state.leave_task_range();
         r
     }
 

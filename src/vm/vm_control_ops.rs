@@ -544,33 +544,6 @@ impl Interpreter {
         Ok(())
     }
 
-    /// The ip a resumed loop iteration re-enters its body at. A suspension from
-    /// a loop nested in the body leaves that loop's resume state chained, and
-    /// the nested loop op is where execution stopped: replaying the body from
-    /// its first statement would run the statements before it a second time
-    /// (`my $d = @q.shift; for ... { take ... }` shifted again on every
-    /// resume). `None` when the iteration was not part-way through, or the
-    /// chained state has no loop op in this body to jump to.
-    // Cost: O(1).
-    pub(super) fn nested_loop_entry(
-        &self,
-        code: &CompiledCode,
-        in_body: bool,
-        body_start: usize,
-        loop_end: usize,
-    ) -> Option<usize> {
-        if !in_body {
-            return None;
-        }
-        let (code_id, op_ip) = self
-            .async_state
-            .gather_for_loop_resume
-            .as_ref()?
-            .resume_op_site();
-        (code_id == code.ops.as_ptr() as usize && (body_start..loop_end).contains(&op_ip))
-            .then_some(op_ip)
-    }
-
     /// Pop a loop condition's value and test it (ADR-8819 D2). The
     /// condition is a boolean context like `if`'s: a user `Bool` method
     /// decides it (`while self`), and a Failure tested there is handled. A
@@ -653,7 +626,9 @@ impl Interpreter {
             {
                 resume_in_body = in_body;
                 self.async_state.gather_for_loop_resume = inner.map(|b| *b);
-                body_entry = self.nested_loop_entry(code, resume_in_body, body_start, loop_end);
+                body_entry =
+                    self.async_state
+                        .nested_loop_entry(code, resume_in_body, body_start, loop_end);
                 if let Some(body_ip) = self.cond_loop_resume_entry(
                     code,
                     cond_start - 1,
@@ -947,5 +922,30 @@ impl Interpreter {
         }
         *ip = loop_end;
         Ok(())
+    }
+}
+
+impl crate::runtime::async_state::AsyncState {
+    /// The ip a resumed loop iteration re-enters its body at. A suspension from
+    /// a loop nested in the body leaves that loop's resume state chained, and
+    /// the nested loop op is where execution stopped: replaying the body from
+    /// its first statement would run the statements before it a second time
+    /// (`my $d = @q.shift; for ... { take ... }` shifted again on every
+    /// resume). `None` when the iteration was not part-way through, or the
+    /// chained state has no loop op in this body to jump to.
+    // Cost: O(1).
+    pub(super) fn nested_loop_entry(
+        &self,
+        code: &CompiledCode,
+        in_body: bool,
+        body_start: usize,
+        loop_end: usize,
+    ) -> Option<usize> {
+        if !in_body {
+            return None;
+        }
+        let (code_id, op_ip) = self.gather_for_loop_resume.as_ref()?.resume_op_site();
+        (code_id == code.ops.as_ptr() as usize && (body_start..loop_end).contains(&op_ip))
+            .then_some(op_ip)
     }
 }

@@ -20,38 +20,6 @@ impl Interpreter {
         e.message == Self::LAZY_GATHER_TAKE_LIMIT_SIGNAL
     }
 
-    /// On (re-)entry to the `TryCatch` op at `try_ip`: when a suspended pull
-    /// parked a continuation for THIS region, consume it, restore the chained
-    /// inner state into the resume slot, and return the ip to continue the
-    /// protected body at. `None` is a fresh entry (run the body from its start).
-    // Cost: O(1).
-    pub(super) fn take_try_catch_gather_resume(
-        &mut self,
-        code: &CompiledCode,
-        try_ip: usize,
-    ) -> Option<usize> {
-        let code_id = code.ops.as_ptr() as usize;
-        if !matches!(
-            self.async_state.gather_for_loop_resume,
-            Some(ForLoopResumeState::TryCatch { code_id: cid, loop_ip, .. })
-                if cid == code_id && loop_ip == try_ip
-        ) {
-            return None;
-        }
-        let Some(ForLoopResumeState::TryCatch {
-            resume_ip,
-            body_stack,
-            inner,
-            ..
-        }) = self.async_state.gather_for_loop_resume.take()
-        else {
-            unreachable!("checked above");
-        };
-        self.async_state.gather_for_loop_resume = inner.map(|b| *b);
-        self.async_state.gather_resume_body_stack = body_stack;
-        Some(resume_ip)
-    }
-
     /// The protected body `[try_ip + 1, body_end)` of the `TryCatch` op at
     /// `try_ip` unwound with the take-limit signal `e`. Park where the body
     /// must continue on resume — right after a `take` directly in the body,
@@ -124,7 +92,10 @@ impl Interpreter {
         scope_ip: usize,
         compiled_fns: &CompiledFns,
     ) -> Result<usize, RuntimeError> {
-        let Some(resume_ip) = self.take_try_catch_gather_resume(code, scope_ip) else {
+        let Some(resume_ip) = self
+            .async_state
+            .take_try_catch_gather_resume(code, scope_ip)
+        else {
             return Ok(scope_ip + 1);
         };
         for op_ip in scope_ip + 1..resume_ip {
@@ -134,5 +105,39 @@ impl Interpreter {
             self.exec_register_decl_op(code, idx, compiled_fns)?;
         }
         Ok(resume_ip)
+    }
+}
+
+impl crate::runtime::async_state::AsyncState {
+    /// On (re-)entry to the `TryCatch` op at `try_ip`: when a suspended pull
+    /// parked a continuation for THIS region, consume it, restore the chained
+    /// inner state into the resume slot, and return the ip to continue the
+    /// protected body at. `None` is a fresh entry (run the body from its start).
+    // Cost: O(1).
+    pub(super) fn take_try_catch_gather_resume(
+        &mut self,
+        code: &CompiledCode,
+        try_ip: usize,
+    ) -> Option<usize> {
+        let code_id = code.ops.as_ptr() as usize;
+        if !matches!(
+            self.gather_for_loop_resume,
+            Some(ForLoopResumeState::TryCatch { code_id: cid, loop_ip, .. })
+                if cid == code_id && loop_ip == try_ip
+        ) {
+            return None;
+        }
+        let Some(ForLoopResumeState::TryCatch {
+            resume_ip,
+            body_stack,
+            inner,
+            ..
+        }) = self.gather_for_loop_resume.take()
+        else {
+            unreachable!("checked above");
+        };
+        self.gather_for_loop_resume = inner.map(|b| *b);
+        self.gather_resume_body_stack = body_stack;
+        Some(resume_ip)
     }
 }

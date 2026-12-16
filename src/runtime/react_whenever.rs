@@ -164,11 +164,6 @@ impl Interpreter {
 }
 
 impl Interpreter {
-    /// Enter react mode: whenever blocks will register subscriptions
-    /// instead of executing immediately.
-    pub(crate) fn enter_react(&mut self) {
-        self.async_state.supply_emit_buffer.push(EmitFrame::react()); // Use supply_emit_buffer as react subscription storage marker
-    }
 
     /// Run the body of a cold `supply { }` source now, keeping the result for
     /// `build_react_subscriptions` (see `PreRunOnDemand` in `async_state`). A source backed by
@@ -655,5 +650,13 @@ impl Interpreter {
         let mut attributes = attributes.as_map().clone();
         attributes.insert("whenever_id".to_string(), Value::int(whenever_id as i64));
         Value::make_instance(class_name, attributes)
+    }
+}
+
+impl crate::runtime::async_state::AsyncState {
+    /// Enter react mode: whenever blocks will register subscriptions
+    /// instead of executing immediately.
+    pub(crate) fn enter_react(&mut self) {
+        self.supply_emit_buffer.push(EmitFrame::react()); // Use supply_emit_buffer as react subscription storage marker
     }
 }

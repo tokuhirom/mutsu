@@ -221,7 +221,7 @@ impl UndeclaredVars<'_> {
         {
             return names.contains(&crate::symbol::Symbol::intern(name));
         }
-        self.interp.env().contains_key(name) && !self.interp.repl_unit_hides(name)
+        self.interp.env().contains_key(name) && !self.interp.eval.repl_unit_hides(name)
     }
 
     /// Whether a static scope around the `EVAL` call declares `name`, here or

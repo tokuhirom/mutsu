@@ -419,7 +419,7 @@ impl Interpreter {
         unit_scoped: bool,
     ) {
         self.drop_inherited_topic_constraint();
-        let invocation_id = self.take_invocation_id();
+        let invocation_id = self.async_state.take_invocation_id();
         let lexical_package = self.lexical_package_for_frame(def_file);
         // Decided once per symbol (`src/qualified.rs`): this runs on every
         // routine call, and the `rsplit_once("::")` it replaces built a
@@ -509,7 +509,7 @@ impl Interpreter {
         def_file: Option<Symbol>,
         is_inlined: bool,
     ) {
-        let invocation_id = self.take_invocation_id();
+        let invocation_id = self.async_state.take_invocation_id();
         // A block without a declaring file of its own (a `try` body, an
         // inlined bare block) belongs to the routine that lexically encloses
         // it: it inherits that frame's lexical package, so a name the
@@ -1445,38 +1445,12 @@ impl Interpreter {
         outside_vm_call && outside_interpreter_call
     }
 
-    pub(crate) fn gather_items_len(&self) -> usize {
-        self.async_state.gather_items.len()
-    }
 
-    pub(crate) fn push_gather_items(&mut self, items: Vec<Value>) {
-        self.async_state.gather_items.push(items);
-    }
 
-    pub(crate) fn pop_gather_items(&mut self) -> Option<Vec<Value>> {
-        self.async_state.gather_items.pop()
-    }
 
-    /// The take collector at `depth` on the gather-items stack.
-    pub(crate) fn gather_items_at(&self, depth: usize) -> Option<&[Value]> {
-        self.async_state.gather_items.get(depth).map(Vec::as_slice)
-    }
 
-    pub(crate) fn current_gather_items(&self) -> Vec<Value> {
-        self.async_state
-            .gather_items
-            .last()
-            .cloned()
-            .unwrap_or_default()
-    }
 
-    pub(crate) fn push_gather_take_limit(&mut self, limit: Option<usize>) {
-        self.async_state.gather_take_limits.push(limit);
-    }
 
-    pub(crate) fn pop_gather_take_limit(&mut self) {
-        self.async_state.gather_take_limits.pop();
-    }
 
     /// The package currently in scope, as an owned `String`. Prefer
     /// [`Self::current_package_str`] or [`Self::current_package_sym`] on a hot
@@ -1554,24 +1528,10 @@ impl Interpreter {
         }
     }
 
+
     /// The current package as an interned `Symbol`, read from the atomic mirror
     /// of `current_package`. Cheap enough (one relaxed load) for per-call use on
     /// the hot dispatch path, where `current_package()`'s `String` clone is not.
-    /// The next routine-invocation id (see `RoutineFrame::invocation_id`), taken
-    /// from this interpreter's claimed block. Refills from the process-global
-    /// block allocator only when the block runs out.
-    #[inline]
-    pub(crate) fn take_invocation_id(&mut self) -> u64 {
-        if self.async_state.next_invocation_id == self.async_state.invocation_id_block_end {
-            let base = crate::runtime::claim_invocation_id_block();
-            self.async_state.next_invocation_id = base;
-            self.async_state.invocation_id_block_end = base + crate::runtime::INVOCATION_ID_BLOCK;
-        }
-        let id = self.async_state.next_invocation_id;
-        self.async_state.next_invocation_id += 1;
-        id
-    }
-
     pub(crate) fn current_package_sym(&self) -> Symbol {
         Symbol::from_id(
             self.current_package_sym
@@ -1868,6 +1828,55 @@ impl Drop for CurrentPackageGuard {
 pub(crate) struct GatherScope {
     package: Option<Symbol>,
     fixtures_mark: Option<usize>,
+}
+
+impl crate::runtime::async_state::AsyncState {
+    pub(crate) fn gather_items_len(&self) -> usize {
+        self.gather_items.len()
+    }
+
+    pub(crate) fn push_gather_items(&mut self, items: Vec<Value>) {
+        self.gather_items.push(items);
+    }
+
+    pub(crate) fn pop_gather_items(&mut self) -> Option<Vec<Value>> {
+        self.gather_items.pop()
+    }
+
+    /// The take collector at `depth` on the gather-items stack.
+    pub(crate) fn gather_items_at(&self, depth: usize) -> Option<&[Value]> {
+        self.gather_items.get(depth).map(Vec::as_slice)
+    }
+
+    pub(crate) fn current_gather_items(&self) -> Vec<Value> {
+        self.gather_items
+            .last()
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn push_gather_take_limit(&mut self, limit: Option<usize>) {
+        self.gather_take_limits.push(limit);
+    }
+
+    pub(crate) fn pop_gather_take_limit(&mut self) {
+        self.gather_take_limits.pop();
+    }
+
+    /// The next routine-invocation id (see `RoutineFrame::invocation_id`), taken
+    /// from this interpreter's claimed block. Refills from the process-global
+    /// block allocator only when the block runs out.
+    #[inline]
+    pub(crate) fn take_invocation_id(&mut self) -> u64 {
+        if self.next_invocation_id == self.invocation_id_block_end {
+            let base = crate::runtime::claim_invocation_id_block();
+            self.next_invocation_id = base;
+            self.invocation_id_block_end = base + crate::runtime::INVOCATION_ID_BLOCK;
+        }
+        let id = self.next_invocation_id;
+        self.next_invocation_id += 1;
+        id
+    }
 }
 
 #[cfg(test)]

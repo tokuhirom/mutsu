@@ -108,7 +108,7 @@ impl Interpreter {
         let root_cursor: RefCell<Option<Value>> = RefCell::new(None);
         // The built invocant of `.parse`'s start rule, when this run is the
         // start rule's own (#10848): its root frame's code blocks run on it.
-        let root_invocant = self.take_rx_start_invocant();
+        let root_invocant = self.regex_state.take_rx_start_invocant();
         // The register window and package of the frame being run.
         let mut base = 0usize;
         let mut pkg = root_pkg;
@@ -1046,10 +1046,10 @@ impl Interpreter {
                                         self.regex_state.code_atom_rule =
                                             Some(name.spec().lookup_sym);
                                     }
-                                    self.publish_rx_code_invocant(None)
+                                    self.regex_state.publish_rx_code_invocant(None)
                                 }
                                 None if root_invocant.is_some() => {
-                                    self.publish_rx_code_invocant(root_invocant.clone())
+                                    self.regex_state.publish_rx_code_invocant(root_invocant.clone())
                                 }
                                 None => {}
                             }
@@ -1468,7 +1468,7 @@ impl Interpreter {
             frames.clear();
         }
         self.rx_scopes_unwind(&mut scopes);
-        self.restore_rx_start_invocant(root_invocant);
+        self.regex_state.restore_rx_start_invocant(root_invocant);
         result
     }
 }

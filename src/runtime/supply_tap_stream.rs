@@ -138,7 +138,7 @@ impl Interpreter {
             None => false,
         };
         if !streams {
-            if let Some(buf) = self.supply_emit_frame_for(sid) {
+            if let Some(buf) = self.async_state.supply_emit_frame_for(sid) {
                 buf.push(value.clone());
             }
             return Ok(());

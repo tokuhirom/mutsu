@@ -603,7 +603,7 @@ impl Interpreter {
         // A session's unit: its first one (no outer context), or one run in
         // the context a session unit left (`runtime::repl_session_scope`).
         if let Some(ReplUnit { parent }) = repl_unit
-            && parent.is_none_or(|p| self.unit_in_repl_session(p))
+            && parent.is_none_or(|p| self.eval.unit_in_repl_session(p))
         {
             self.eval.repl_compiler.session_units.insert(unit_sym);
         }
