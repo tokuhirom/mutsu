@@ -8,7 +8,7 @@ use crate::regex_syntax::parse::regex_parse::validate_regex_structurally;
 use crate::symbol::Symbol;
 use crate::value::Value;
 
-/// Validate a regex pattern at parse time, converting any RuntimeError to PError.
+/// Validate a regex pattern at parse time, converting any ParseFailure to PError.
 pub(super) fn validate_regex_pattern_or_perror(pattern: &str) -> Result<(), PError> {
     validate_regex_structurally(pattern).map_err(PError::from_runtime)
 }

@@ -218,16 +218,6 @@ impl RuntimeError {
         Self::typed("X::Method::NotFound", attrs)
     }
 
-    /// `X::Obsolete` for a Perl 5 dereference block (`${$x}`, `@{$x}`, `%{$x}`).
-    ///
-    /// rakudo names the *written* construct rather than a placeholder, and
-    /// offers both Raku spellings — the hard ref and the symbolic ref — so
-    /// `.old`/`.replacement` (which roast matches on) read e.g.
-    /// `${$scalar}` / `$($scalar) for hard ref or $::($scalar) for symbolic ref`.
-    pub(crate) fn obsolete_p5_deref(sigil: char, inner: &str) -> Self {
-        Self::from_compile_error(CompileError::obsolete_p5_deref(sigil, inner))
-    }
-
     /// X::Obsolete - Obsolete syntax
     pub(crate) fn obsolete(old: &str, replacement: &str) -> Self {
         Self::from_compile_error(CompileError::obsolete(old, replacement))

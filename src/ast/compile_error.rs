@@ -108,6 +108,14 @@ impl ErrAttrs {
         }
     }
 
+    /// Set `name` to `value` unless it is already set.
+    // Cost: O(n), n = attributes already set.
+    pub(crate) fn insert_if_absent(&mut self, name: &str, value: ErrAttr) {
+        if self.get(name).is_none() {
+            self.insert(name, value);
+        }
+    }
+
     /// The value of `name`, if set.
     // Cost: O(n), n = attributes set.
     pub(crate) fn get(&self, name: &str) -> Option<&ErrAttr> {

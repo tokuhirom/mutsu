@@ -178,7 +178,7 @@ pub(crate) fn unless_stmt(input: &str) -> PResult<'_, Stmt> {
     // (roast S04-statements/unless.t matches on it). mutsu used to lower it to
     // a runtime `Stmt::Die` whose message merely *spelled* the class, which
     // arrived as a plain `X::AdHoc` — and let the rest of the file compile.
-    // The `without` twin already goes through `RuntimeError::without_else`.
+    // The `without` twin already goes through `CompileError::without_else`.
     let (check, _) = ws(rest)?;
     for kw in &["else", "elsif", "orwith"] {
         if keyword(kw, check).is_some() {

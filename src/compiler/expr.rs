@@ -1371,7 +1371,7 @@ impl Compiler {
                 super::compile_inputs::mark_uncacheable("compile-time heredoc interpolation");
                 match crate::parser::interpolate_heredoc_content(content) {
                     Ok(resolved) => self.compile_expr(&resolved),
-                    Err(error) => self.emit_deferred_error(error),
+                    Err(error) => self.emit_deferred_error(error.into()),
                 }
             }
             // String interpolation

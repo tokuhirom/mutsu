@@ -179,3 +179,22 @@ impl CompileError {
         CompileError::typed("X::Syntax::Number::RadixOutOfRange", attrs, msg)
     }
 }
+
+/// The message of `X::Syntax::Heredoc::AmbiguousName` / `::HiddenName` for
+/// the heredoc body name `symbol`; `None` for any other class.
+// Cost: O(n), n = length of the message.
+pub(crate) fn heredoc_name_message(class_name: &str, symbol: &str) -> Option<String> {
+    let text = match class_name {
+        "X::Syntax::Heredoc::AmbiguousName" => format!(
+            "Name '{symbol}' in a heredoc body is ambiguous: it means one declaration where the \
+             heredoc starts and another where its body is written"
+        ),
+        "X::Syntax::Heredoc::HiddenName" => format!(
+            "Name '{symbol}' in a heredoc body is declared only inside a block that closes on the \
+             heredoc's line, before the body. Move the closing brace of the block after the \
+             body to use it"
+        ),
+        _ => return None,
+    };
+    Some(crate::word_wrap::naive_word_wrap(&text, 72))
+}

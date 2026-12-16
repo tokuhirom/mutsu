@@ -12,7 +12,16 @@ impl Value {
     // Cost: O(n), n = total size of the attributes.
     pub(crate) fn from_compile_error(err: &CompileError) -> Value {
         if let Some(host) = &err.host {
-            return host.value().clone();
+            // Attributes the parser added after taking the object (the
+            // failure's `line`/`column`/`pos`) are copied onto it.
+            let value = host.value().clone();
+            if let super::ValueView::Instance { attributes, .. } = value.view() {
+                for (name, attr) in err.attrs.iter() {
+                    attributes
+                        .insert_if_absent(name.as_str().to_string(), Value::from_err_attr(attr));
+                }
+            }
+            return value;
         }
         let mut map: ValueMap = ValueMap::default();
         for (name, value) in err.attrs.iter() {
@@ -66,5 +75,97 @@ impl CompileError {
         let mut err = CompileError::make_instance(class, attrs);
         err.host = Some(HostValue::new(exception));
         err
+    }
+}
+
+impl From<crate::ast::parse_failure::ParseFailure> for RuntimeError {
+    /// The runtime error a failed parse raises: the interpreter's own error
+    /// when parse-time code raised one, otherwise one built from the failure.
+    // Cost: O(n), n = total size of the exception's attributes.
+    fn from(failure: crate::ast::parse_failure::ParseFailure) -> Self {
+        let detail = failure.detail.map(|d| *d).unwrap_or_default();
+        if let Some(host) = detail.host {
+            let Ok(err) = host.downcast::<RuntimeError>() else {
+                unreachable!("a parse failure's host error is a RuntimeError")
+            };
+            let mut err = *err;
+            // What the parse learned about the failure after taking it (where
+            // it happened, the file it was in) fills what the error lacks.
+            if err.code().is_none() && detail.code.is_some() {
+                err.set_code(detail.code);
+            }
+            if err.line().is_none() && detail.line.is_some() {
+                err.set_line(detail.line);
+            }
+            if err.column().is_none() && detail.column.is_some() {
+                err.set_column(detail.column);
+            }
+            if err.parse_pos().is_none()
+                && let Some(pos) = detail.parse_pos
+            {
+                err.set_parse_pos(pos);
+            }
+            if err.source_text().is_none()
+                && let Some((file, text)) = detail.source_file_text
+            {
+                err.set_source_file_text(file, text);
+            }
+            return err;
+        }
+        let mut err = RuntimeError::new(failure.message);
+        if let Some(exception) = &failure.exception {
+            err.exception = Some(Box::new(Value::from_compile_error(exception)));
+        }
+        if detail.code.is_some() {
+            err.set_code(detail.code);
+        }
+        if detail.line.is_some() {
+            err.set_line(detail.line);
+        }
+        if detail.column.is_some() {
+            err.set_column(detail.column);
+        }
+        if let Some((line, column)) = detail.echo {
+            err.set_echo_position(line, column);
+        }
+        if detail.hint.is_some() {
+            err.set_hint(detail.hint);
+        }
+        if let Some((pre, post)) = detail.pre_post {
+            err.set_pre_post_context(pre, post);
+        }
+        if let Some(pos) = detail.parse_pos {
+            err.set_parse_pos(pos);
+        }
+        if let Some((file, text)) = detail.source_file_text {
+            err.set_source_file_text(file, text);
+        }
+        err
+    }
+}
+
+impl From<RuntimeError> for crate::ast::parse_failure::ParseFailure {
+    /// A runtime error raised during a parse (by `BEGIN`-time code, a module
+    /// load), carried through the parse unchanged.
+    // Cost: O(n), n = length of the message.
+    fn from(err: RuntimeError) -> Self {
+        let mut failure =
+            crate::ast::parse_failure::ParseFailure::new(err.message.clone().into_owned());
+        if let Some(exception) = &err.exception {
+            failure.exception = Some(Box::new(CompileError::from_exception(
+                (**exception).clone(),
+            )));
+        }
+        let detail = failure.detail_mut();
+        detail.code = err.code();
+        detail.line = err.line();
+        detail.column = err.column();
+        detail.parse_pos = err.parse_pos();
+        detail.hint = err.hint().map(str::to_string);
+        if let (Some(file), Some(text)) = (err.source_file(), err.source_text()) {
+            detail.source_file_text = Some((file.to_string(), text.to_string()));
+        }
+        detail.host = Some(Box::new(err));
+        failure
     }
 }

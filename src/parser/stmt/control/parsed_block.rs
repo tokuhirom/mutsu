@@ -121,7 +121,7 @@ fn statement_list_span(body: &[Stmt], blockoid: SrcSpan) -> SrcSpan {
 /// shape for the conversion. The node is lowered once here as well, so the
 /// compile-time errors of the construct are raised at parse time.
 // Cost: O(n), n = size of the construct (twice).
-pub(crate) fn finish(node: ParsedStmt) -> Result<Stmt, crate::value::RuntimeError> {
+pub(crate) fn finish(node: ParsedStmt) -> Result<Stmt, crate::ast::parse_failure::ParseFailure> {
     // The parse-time lowering only raises the construct's compile-time errors;
     // the unit's own declarations are not known yet, so it runs in no scope.
     crate::rakuast::lower_parsed_stmt(&crate::scope::NameScope::default(), node.clone())?;
