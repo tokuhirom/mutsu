@@ -13,7 +13,6 @@ src/ast/literal.rs                                    1
 src/ast/parsed.rs                                     2
 src/ast/regex_placeholders.rs                         1
 src/ast/signature_bind.rs                             3
-src/ast/subscript_adverb.rs                           1
 src/ast_visit/mod.rs                                  1
 src/builtin_enum_consts.rs                            1
 src/compile_time_loader.rs                           11
@@ -47,7 +46,7 @@ src/parser/primary/misc/anon_decl.rs                  1
 src/parser/primary/misc/colonpair.rs                  3
 src/parser/primary/misc/lambda.rs                     2
 src/parser/primary/mod.rs                             1
-src/parser/primary/number.rs                          3
+src/parser/primary/number.rs                          2
 src/parser/primary/regex/adverbs.rs                   3
 src/parser/primary/regex/lit.rs                       1
 src/parser/primary/regex/subst_source.rs              1

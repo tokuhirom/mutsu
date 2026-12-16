@@ -16,7 +16,6 @@
 
 use super::{ExistsAdverb, Expr, SUBSCRIPT_ASSOCIATIVE_MARKER, SUBSCRIPT_POSITIONAL_MARKER};
 use crate::symbol::Symbol;
-use crate::value::Value;
 
 /// The builtin a value adverb (`:k` / `:v` / `:kv` / `:p`) lowers to.
 pub(crate) const SUBSCRIPT_ADVERB_FN: &str = "__mutsu_subscript_adverb";
@@ -190,10 +189,10 @@ pub(crate) fn conditional_delete(cond: Expr, deleting: Expr, plain: Expr) -> Exp
 /// The `delete => True` flag a `:delete` adds to a value-adverb call
 /// (`@a[0]:k:delete`).
 pub(crate) fn delete_flag() -> Expr {
-    Expr::Literal(crate::ast::Literal::from(Value::pair(
+    Expr::Literal(crate::ast::Literal::pair(
         "delete".into(),
-        Value::TRUE,
-    )))
+        crate::ast::Literal::TRUE,
+    ))
 }
 
 /// The deleting form of a single-dimension subscript's read, `read` being

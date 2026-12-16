@@ -5132,9 +5132,7 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
         // The `*` whatever term — the *value* leaf (`1..*`, `@a[*]`).
         RakuAstClass::TermWhatever => Ok(Expr::Whatever),
         // `∅`: the parser's literal empty Set.
-        RakuAstClass::TermEmptySet => Ok(Expr::Literal(crate::ast::Literal::from(Value::set(
-            std::collections::HashSet::new(),
-        )))),
+        RakuAstClass::TermEmptySet => Ok(Expr::Literal(crate::ast::Literal::empty_set())),
         RakuAstClass::TermRand => Ok(Expr::Call {
             name: Symbol::intern("rand"),
             args: vec![],

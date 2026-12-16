@@ -97,6 +97,24 @@ impl Literal {
         Literal(Value::regex(pattern))
     }
 
+    /// An integer literal of any size, kept in 64 bits when it fits.
+    #[inline]
+    pub(crate) fn integer(n: num_bigint::BigInt) -> Self {
+        Literal(Value::from_bigint(n))
+    }
+
+    /// A pair literal with a string key (`delete => True`).
+    #[inline]
+    pub(crate) fn pair(key: String, value: Literal) -> Self {
+        Literal(Value::pair(key, value.0))
+    }
+
+    /// `∅`, the empty `Set`.
+    #[inline]
+    pub(crate) fn empty_set() -> Self {
+        Literal(Value::set(std::collections::HashSet::new()))
+    }
+
     /// An empty `@`-sigil default (`[]`).
     #[inline]
     pub(crate) fn empty_array() -> Self {

@@ -771,9 +771,7 @@ pub(super) fn generic_radix(input: &str) -> PResult<'_, Expr> {
     if frac_is_zero && num_traits::Zero::is_zero(&(&numerator % &denominator)) {
         return Ok((
             &r[close_pos + 1..],
-            Expr::Literal(crate::ast::Literal::from(crate::value::Value::from_bigint(
-                numerator / denominator,
-            ))),
+            Expr::Literal(crate::ast::Literal::integer(numerator / denominator)),
         ));
     }
 
