@@ -401,6 +401,7 @@ impl Walk<'_> {
                 OpCode::MarkArrayShareSource(_) => {
                     stack.last()?.slot_kind()?;
                 }
+                OpCode::MarkConstantContext | OpCode::SetTermMark { .. } => {}
                 OpCode::SetLocal(s) => {
                     let v = stack.pop()?.slot_kind()?;
                     if self.loop_vars.contains(s) || self.t.slot_kind.get(s) != Some(&v) {
