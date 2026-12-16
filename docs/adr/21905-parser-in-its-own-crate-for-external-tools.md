@@ -1,6 +1,6 @@
 # ADR-21905: The tokenizer, parser and RakuAST frontend in their own crate (`mutsu-syntax`) for external tools
 
-- **Status**: Accepted (Amendment 1 Proposed)
+- **Status**: Accepted (Amendment 1 accepted 2026-12-16)
 - **Date**: 2026-12-13
 - **Deciders**: tokuhirom, Claude
 - **Issue**: [#21905](https://github.com/tokuhirom/mutsu/issues/21905)
@@ -305,9 +305,9 @@ that a caller should parse on a thread with a large stack (it provides the helpe
 - For `NodeOrigin`'s runtime facts, `HostValue` on the node or a side table in `mutsu`: decided in
   slice 7 by measurement.
 
-## Amendment 1 (2026-12-16, Proposed): RakuAST is the public tree
+## Amendment 1 (2026-12-16): RakuAST is the public tree
 
-**Status**: Proposed.
+**Status**: Accepted (maintainer, 2026-12-16 12:53 JST).
 
 **Change to D9.** The supported entry points of `mutsu-syntax` are:
 
