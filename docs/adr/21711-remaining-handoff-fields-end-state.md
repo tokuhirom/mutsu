@@ -341,3 +341,12 @@ lanes, plus a saved copy across every wrapper and Seq reification. That is the "
 through every call path" cost the ADR rejected for groups 2 and 3, for about 800 call sites. And
 a reader that runs after user code would still need the channel.
 
+
+## Outcome (2026-12-16)
+
+E5's last step landed in #22391. No `Interpreter` field is classified `handoff` any more. The
+ten names that `scripts/interp-fields.d/handoff.txt` still listed had all stopped being fields,
+moved earlier by other slices. The file and the `handoff` rule in
+`scripts/interp-field-matrix.py` are removed, as the Decision's accounting foresaw. A new field
+that would have matched that rule is now unclassified, and `make check-interp-fields` makes its
+author place it deliberately.
