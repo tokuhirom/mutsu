@@ -6,7 +6,7 @@ use Test;
 # The `.from-identifier` constructor builds a Name node whose gist round-trips.
 # Verified against Rakudo; this file passes under BOTH mutsu and raku.
 
-plan 3;
+plan 5;
 
 is RakuAST::Name.from-identifier("x").gist, 'RakuAST::Name.from-identifier("x")',
     'Name.from-identifier gist round-trips';
@@ -19,3 +19,11 @@ is RakuAST::Name.from-identifier("foo").^name, 'RakuAST::Name',
 # we just confirm the node is a first-class RakuAST value.)
 ok RakuAST::Name.from-identifier("x") ~~ RakuAST::Node,
     'a constructed Name isa RakuAST::Node';
+
+my $name-type = RakuAST::Name;
+is $name-type.from-identifier("x").gist, 'RakuAST::Name.from-identifier("x")',
+    'a named type receiver constructs a Name';
+my $literal-type = RakuAST::Literal;
+my $constructor = 'from-value';
+is $literal-type."$constructor"(42).value, 42,
+    'a runtime constructor name builds a literal from its value';

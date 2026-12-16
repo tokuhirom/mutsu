@@ -809,7 +809,7 @@ impl Interpreter {
             return Ok(result);
         }
         if !lever_a_blocked
-            && let Some(result) = self.try_internal_rakuast_new(&target, method_sym, &args)
+            && let Some(result) = self.try_internal_rakuast_constructor(&target, method_sym, &args)
         {
             return result;
         }

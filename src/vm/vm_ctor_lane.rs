@@ -56,13 +56,13 @@ impl Interpreter {
     /// A built-in RakuAST type builds its node directly. User declarations,
     /// metamodel hooks and junction arguments keep ordinary method dispatch.
     // Cost: O(a + n), a = arguments, n = node constructor input.
-    pub(super) fn try_internal_rakuast_new(
+    pub(super) fn try_internal_rakuast_constructor(
         &mut self,
         target: &Value,
         method: Symbol,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        if method != crate::symbol::wk::new_method() {
+        if !crate::sym_in!(method, "new" | "from-identifier" | "from-value") {
             return None;
         }
         let class = target.package_symbol()?;
@@ -71,7 +71,7 @@ impl Interpreter {
             || self.types.user_declared_classes.contains(name)
             || self.registry().class_has_custom_how(name)
             || crate::runtime::find_method_intercept::any_user_find_method()
-            || self.registry().method_name_ever_wrapped("new")
+            || self.registry().method_name_ever_wrapped(method.as_str())
             || self.accessor_ref().get()
             || self.native_lever_a_user_override_sym(target, method)
             || args.iter().any(|arg| {
@@ -87,8 +87,13 @@ impl Interpreter {
         {
             return None;
         }
-        crate::rakuast::construct(&crate::scope::NameScope::default(), name, "new", args)
-            .transpose()
+        crate::rakuast::construct(
+            &crate::scope::NameScope::default(),
+            name,
+            method.as_str(),
+            args,
+        )
+        .transpose()
     }
 
     /// Use the shared default constructor for named arguments or for
