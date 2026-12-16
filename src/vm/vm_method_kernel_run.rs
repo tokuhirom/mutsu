@@ -149,6 +149,10 @@ impl Interpreter {
                     stack[sp] = self.kernel_attr_read(body, idx as usize, receiver)?;
                     sp += 1;
                 }
+                KOp::SelfValue => {
+                    stack[sp] = KV::of(receiver)?;
+                    sp += 1;
+                }
                 KOp::ParamAccessor(i, name, memo) => {
                     stack[sp] = match self.kernel_accessor_read(
                         kernel,
@@ -197,10 +201,15 @@ impl Interpreter {
                     stack[sp - 1] = kv::str_eq(&stack[sp - 1], &stack[sp], negate)?;
                 }
                 KOp::Not => {
-                    stack[sp - 1] = KV::B(!stack[sp - 1].truthy());
+                    stack[sp - 1] = KV::B(!stack[sp - 1].truthy()?);
                 }
                 KOp::Defined => {
-                    stack[sp - 1] = KV::B(!matches!(stack[sp - 1], KV::U(_)));
+                    stack[sp - 1] = match stack[sp - 1] {
+                        // Its class may declare `defined`.
+                        KV::O(_) => return None,
+                        KV::U(_) => KV::B(false),
+                        _ => KV::B(true),
+                    };
                 }
                 KOp::Dup => {
                     stack[sp] = stack[sp - 1].clone();
@@ -213,12 +222,12 @@ impl Interpreter {
                 KOp::JumpIfFalse(t) => {
                     sp -= 1;
                     let cond = std::mem::replace(&mut stack[sp], KV::I(0));
-                    if !cond.truthy() {
+                    if !cond.truthy()? {
                         pc = usize::from(t);
                     }
                 }
                 KOp::JumpIfTrue(t) => {
-                    if stack[sp - 1].truthy() {
+                    if stack[sp - 1].truthy()? {
                         pc = usize::from(t);
                     }
                 }

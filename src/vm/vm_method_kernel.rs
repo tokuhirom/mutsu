@@ -84,6 +84,9 @@ pub(super) enum KOp {
     /// holds one, otherwise the kernel of the leaf method its plan holds. The
     /// last field indexes the kernel's accessor-slot memo.
     SelfMethod(Symbol, u16),
+    /// The receiver itself (`self` not followed by a call): a plain object,
+    /// which only a kernel whose result it is can use.
+    SelfValue,
     Add,
     Sub,
     Mul,
@@ -208,6 +211,7 @@ impl MethodKernel {
                             accessors += 1;
                             KOp::SelfMethod(name, accessors - 1)
                         }
+                        (LocalInit::Invocant, None) => KOp::SelfValue,
                         _ if super::vm_method_slot_frame::slot_attr_read(cc, *idx as usize) => {
                             KOp::Attr(*idx)
                         }
@@ -391,7 +395,8 @@ fn fuse_concats(ops: &[KOp]) -> Vec<KOp> {
             | KOp::Param(_)
             | KOp::Attr(_)
             | KOp::ParamAccessor(..)
-            | KOp::SelfMethod(..) => {
+            | KOp::SelfMethod(..)
+            | KOp::SelfValue => {
                 producers.push(out.len());
                 out.push(op);
             }
@@ -458,7 +463,8 @@ fn stack_effect(op: KOp) -> (usize, usize) {
         | KOp::Param(_)
         | KOp::Attr(_)
         | KOp::ParamAccessor(..)
-        | KOp::SelfMethod(..) => (0, 1),
+        | KOp::SelfMethod(..)
+        | KOp::SelfValue => (0, 1),
         KOp::Add | KOp::Sub | KOp::Mul | KOp::NumCmp(_) | KOp::StrEq(_) => (2, 1),
         KOp::ConcatN(n) => (usize::from(n), 1),
         KOp::PowConst(_) | KOp::Sqrt | KOp::Negate | KOp::Not | KOp::Defined => (1, 1),
