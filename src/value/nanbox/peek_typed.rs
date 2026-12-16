@@ -169,6 +169,31 @@ impl NanBox {
         }
     }
 
+    /// Whether this is a plain object `Instance` that a `$` scalar store keeps
+    /// exactly as it is: no declared slot can hold an Array/Hash subclass's
+    /// backing store and nothing lives outside the slots, so
+    /// `Interpreter::itemize_scalar_store_value` has no renderer mark to
+    /// record and returns it unchanged (its Instance arm asks the same two
+    /// facts first), and it is no Array, so it cannot be an identity re-store.
+    /// A lazy `Match` answers `false` without being forced.
+    // Cost: O(1): one tag test and a read of the attribute map's layout.
+    #[inline]
+    pub(in crate::value) fn is_inert_instance_store_payload(&self) -> bool {
+        let bits = self.0.get();
+        if !word_is_kind(bits, Kind::Instance) {
+            return false;
+        }
+        // SAFETY: Instance words carry a Gc<InstanceAttrs>, live for the
+        // &self borrow.
+        let attrs = unsafe { peek_gc::<InstanceAttrs>(bits) };
+        attrs.peek(|map| {
+            !map.has_undeclared()
+                && map
+                    .layout()
+                    .is_some_and(|layout| !layout.declares_container_storage())
+        })
+    }
+
     /// The fields of a word that views as `ValueView::Instance`: an
     /// `Instance`, or a lazy `Match`, which (exactly as `view()` does) is
     /// forced one level to present as one.
