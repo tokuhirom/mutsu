@@ -100,7 +100,8 @@ impl Interpreter {
     /// is itself, decontainerized, so the next method call does not FETCH; a
     /// variable reference (an `is rw` routine's returned variable) asks the
     /// variable's descriptor (ADR-0064); an element cell or an item container
-    /// answers a `.VAR` view of itself, which reports `Scalar`; any other
+    /// answers a `.VAR` view of itself, which reports `Scalar`, and so does an
+    /// itemized aggregate; any other
     /// operand is its own `.VAR`.
     // Cost: O(1), plus the descriptor lookup for a variable reference.
     fn mop_var_answer(&mut self, operand: Value) -> Result<Value, RuntimeError> {
@@ -119,6 +120,17 @@ impl Interpreter {
         }
         if let ValueView::Scalar(inner) = operand.view() {
             let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(inner.clone()));
+            return Ok(Value::container_view(cell));
+        }
+        // `$(...)` and `$(%h)`: an itemized aggregate is a `Scalar` container
+        // sharing the aggregate's storage (#18349).
+        let itemized = match operand.view() {
+            ValueView::Array(_, kind) => kind.is_itemized(),
+            ValueView::Hash(_) => operand.hash_is_itemized(),
+            _ => false,
+        };
+        if itemized {
+            let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(operand));
             return Ok(Value::container_view(cell));
         }
         Ok(operand)
