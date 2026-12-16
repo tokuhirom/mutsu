@@ -37,7 +37,6 @@ src/parser/primary/container/array.rs                 1
 src/parser/primary/container/paren.rs                 1
 src/parser/primary/container/sigil_context.rs         1
 src/parser/primary/ident/anon_regex.rs                1
-src/parser/primary/ident/circumfix.rs                 1
 src/parser/primary/ident/identifier_call.rs           2
 src/parser/primary/ident/loop_control.rs              2
 src/parser/primary/ident/predicates.rs                1

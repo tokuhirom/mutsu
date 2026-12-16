@@ -5376,8 +5376,8 @@ impl Compiler {
             // items, and those are containers (`for [1,2]` parses as
             // `BracketArray`, but a folded constant could reach here).
             Expr::Literal(v) => !matches!(
-                v.value().view(),
-                crate::value::ValueView::Array(..) | crate::value::ValueView::Hash(..)
+                v.view(),
+                crate::ast::LitView::Array { .. } | crate::ast::LitView::Hash { .. }
             ),
             // A LIST literal. raku builds a `List` whose elements are exactly
             // the item expressions' containers, so an item that denotes a
@@ -5576,8 +5576,8 @@ impl Compiler {
             // A container-valued literal is excluded: `[1,2]`/`{a=>1}` are
             // containers whose elements stay assignable.
             Expr::Literal(v) => !matches!(
-                v.value().view(),
-                crate::value::ValueView::Array(..) | crate::value::ValueView::Hash(..)
+                v.view(),
+                crate::ast::LitView::Array { .. } | crate::ast::LitView::Hash { .. }
             ),
             Expr::Unary { op, expr, .. } => {
                 matches!(op, TokenKind::Minus | TokenKind::Plus | TokenKind::Bang)

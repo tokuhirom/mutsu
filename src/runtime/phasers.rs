@@ -539,10 +539,10 @@ fn stmt_is_hoist_safe(stmt: &Stmt) -> bool {
 /// True if a `VarDecl` initializer is the synthesized empty/absent default
 /// (`my $x;` / `my @a;` / `my %h;`), i.e. the declaration has no real init.
 fn is_empty_vardecl_init(expr: &Expr) -> bool {
-    use crate::value::ValueView;
+    
     match expr {
         Expr::Literal(v) if v.is_nil() => true,
-        Expr::Literal(v) => matches!(v.value().view(), ValueView::Array(items, _) if items.is_empty()),
+        Expr::Literal(v) => matches!(v.view(), crate::ast::LitView::Array { empty: true }),
         Expr::Hash(items, _) => items.is_empty(),
         _ => false,
     }
@@ -790,9 +790,8 @@ pub(crate) fn is_literal_default_trait(trait_name: &str, arg: Option<&Expr>) -> 
 // Cost: O(1).
 fn is_default_literal(expr: &Expr) -> bool {
     match expr {
-        Expr::Literal(v) => match v.value().view() {
-            crate::value::ValueView::Array(items, _) => items.is_empty(),
-            crate::value::ValueView::Hash(map) => map.is_empty(),
+        Expr::Literal(v) => match v.view() {
+            crate::ast::LitView::Array { empty } | crate::ast::LitView::Hash { empty } => empty,
             _ => true,
         },
         // Signature declarations predeclare an array target with this AST

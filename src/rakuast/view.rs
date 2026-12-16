@@ -2595,7 +2595,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, RuntimeEr
         // A constant colonpair statement keeps its source for the sink warning
         // (`:a(7)` folded to a `Pair`); its node is the written colonpair.
         Expr::LiteralSrc(v, src)
-            if matches!(v.value().view(), ValueView::Pair(..))
+            if matches!(v.view(), LitView::Pair(_))
                 && let Some(pair) = crate::parser::colonpair_source_expr(src) =>
         {
             view_expr(names, &pair)

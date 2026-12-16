@@ -35,7 +35,7 @@ impl Compiler {
     /// keep the conservative mark.
     pub(super) fn rhs_is_plain_regex_literal(expr: &Expr) -> bool {
         match expr {
-            Expr::Literal(v) => matches!(v.value().view(), ValueView::Regex(_)),
+            Expr::Literal(v) => matches!(v.view(), crate::ast::LitView::Regex { adverbs: false }),
             Expr::MatchRegex(v) => matches!(v.view(), ValueView::Regex(_)),
             Expr::RegexLiteral { value, .. } => matches!(value.view(), ValueView::Regex(_)),
             Expr::MatchRegexTree { value, .. } => matches!(value.view(), ValueView::Regex(_)),
@@ -468,7 +468,12 @@ impl Compiler {
                 // observably wrong for callers that consume the match after
                 // the predicate (for example `Str.first: { ... }`).
                 match right {
-                    Expr::Literal(value) if matches!(value.value().view(), ValueView::Regex(_)) => {
+                    Expr::Literal(value)
+                        if matches!(
+                            value.view(),
+                            crate::ast::LitView::Regex { adverbs: false }
+                        ) =>
+                    {
                         self.compile_match_regex(value.value())
                     }
                     Expr::RegexLiteral { value, .. } | Expr::MatchRegex(value) => {

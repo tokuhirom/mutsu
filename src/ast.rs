@@ -1,7 +1,7 @@
 use crate::symbol::Symbol;
 pub(crate) mod quote_processing;
 use crate::token_kind::TokenKind;
-use crate::value::{Value, ValueView};
+use crate::value::Value;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
@@ -4250,7 +4250,7 @@ impl Expr {
     pub(crate) fn is_empty_import_list(&self) -> bool {
         match self {
             Expr::Literal(value) => {
-                matches!(value.value().view(), ValueView::Slip(items) if items.is_empty())
+                matches!(value.view(), crate::ast::LitView::Slip { empty: true })
             }
             Expr::Grouped(inner) => {
                 matches!(inner.as_ref(), Expr::ArrayLiteral(items) if items.is_empty())

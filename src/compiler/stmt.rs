@@ -339,12 +339,7 @@ impl Compiler {
 
     pub(super) fn compile_condition_expr(&mut self, cond: &Expr) {
         match cond {
-            Expr::Literal(lit)
-                if matches!(
-                    lit.value().view(),
-                    ValueView::Regex(_) | ValueView::RegexWithAdverbs(..)
-                ) =>
-            {
+            Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Regex { .. }) => {
                 self.compile_expr(&Expr::MatchRegex(match cond {
                     Expr::Literal(v) => crate::value::Value::from(v.clone()),
                     _ => unreachable!(),
