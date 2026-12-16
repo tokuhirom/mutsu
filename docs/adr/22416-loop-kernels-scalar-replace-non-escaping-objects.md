@@ -13,7 +13,7 @@
   - [ADR-19399](19399-construction-kernel.md): the construction kernel, whose direct-slot form
     (`CtorKernel::direct_slots`) gives the attribute lanes (§D2).
   - [ADR-19540](19540-deoptimization-is-not-ruled-out.md): deopt is permitted. This design does
-    not need it (§3).
+    not need it (§4).
   - [ADR-12814](12814-concurrency-memory-safety-follows-rakudo.md): concurrency (§D6).
 
 ## 1. Context
@@ -180,10 +180,24 @@ iteration, and the generic path continues from there.
 
 ### D6. Bail, exit and threads
 
-- **Bail.** ADR-19288 D5's per-iteration rerun holds unchanged. A virtual object is created in
-  the iteration that uses it, so rerunning the iteration from its start recreates it. The only
-  extra step is the slot's own state at the iteration's start: the previous iteration's object.
-  See the next item.
+- **Bail.** ADR-19288 D5's per-iteration rerun holds unchanged, and so does the invariant it
+  rests on. A bail anywhere in an iteration is unobservable because an admitted loop region has
+  only two kinds of effect:
+  - **slot writes**, which live in the kernel's registers until exit; on a bail the kernel writes
+    back the slots' values from the start of the iteration (ADR-19288 D5);
+  - **element stores** into arrays and hashes (`vm_loop_kernel_emit_elem`), which are idempotent
+    on replay: a store either writes or declines with no mutation, and the region never reads an
+    array it stores into (`carried_slots` declines that), so the rerun rewrites the same elements
+    with the same values.
+
+  Everything else on the op list is pure: no I/O, no call into generic code (a `CallFunc` must
+  reach a sub kernel, which is itself pure, ADR-19288 D1/D3), and no allocation the program can
+  see. This ADR adds no effect to that list. A virtual construction is lane assignments; an
+  inlined numeric kernel only reads (lanes or a carried instance's attributes through the lock)
+  and computes. A carried attribute read is a read. So the iteration that bails has done nothing
+  that the generic rerun would see twice. A virtual object is created in the iteration that uses
+  it, so the rerun recreates it. The only extra step is the slot's own state at the iteration's
+  start, which is the previous iteration's object; see the next item.
 - **Exit and bail writeback.** A virtual slot is written back as a real instance, built from its
   lanes by the direct-slot kernel (`run_ctor_kernel_direct`). That is one allocation per kernel
   exit or bail, never per iteration. The frame afterwards is what the generic path would have
@@ -203,7 +217,17 @@ iteration, and the generic path continues from there.
 - Attributes of kinds other than `Int`/`Num` (`Str`, objects, aggregates). They can be added
   later as lane kinds; until then such a class is not virtual.
 
-## 3. Deopt is not needed
+## 3. Cost and benefit
+
+The gain is about 6,500 Ir per iteration of a loop that builds and consumes a small object
+(`method-call`: ~6,600 to ≤ 100 Ir, roughly the 23x rakupp now has), and smaller gains for loops
+that only call leaf methods or read accessors of carried objects (E1). The downside is the risk of
+a silent miscompile: an escape or a source of change the closed lists miss would give a wrong
+answer with no error. It is bounded by admitting only listed uses (an unlisted use declines),
+reusing existing guards, and the E3 differential, stress and double-execution tests, but it is
+the reason every stage lands separately behind `MUTSU_KERNEL=off`.
+
+## 4. Deopt is not needed
 
 | situation | handled by |
 |---|---|
@@ -214,7 +238,7 @@ iteration, and the generic path continues from there.
 
 No frame is reconstructed mid-iteration, so no frame-state map is needed.
 
-## 4. Stages
+## 5. Stages
 
 Each stage is its own PR, measured with callgrind per the `perf-tuning` skill, and lands only when
 its target is met.
@@ -224,12 +248,12 @@ its target is met.
 | E0 | `** k` (constant `k`) and `.sqrt` on `Int`/`Num` in loop kernels | `$s += ($_ - 3) ** 2` and `($_*$_+1).sqrt` loops native |
 | E1 | carried objects; accessor reads and inlined numeric method kernels on them (D3, D4) with entry and poll guards (D5) | `$s += $p.x` and `$s += $p.m($_)` loops native |
 | E2 | virtual objects (D2), `GetBareWord` type values, the exit/bail materialization (D6) | `method-call`'s loop ≤ 100 Ir per iteration |
-| E3 | `MUTSU_KERNEL=off` differential over `t/oo` and roast S12, a guard-stress mode (every guard fails once per entry) and an invalidation matrix (augment, `add_method`, wrap, MRO change, `EVAL` of a subclass, a rebinding of the class name) applied mid-loop, single- and multi-threaded | part of E1 and E2's PRs |
+| E3 | `MUTSU_KERNEL=off` differential over `t/oo` and roast S12, a guard-stress mode (every guard fails once per entry) and an invalidation matrix (augment, `add_method`, wrap, MRO change, `EVAL` of a subclass, a rebinding of the class name) applied mid-loop, single- and multi-threaded. A double-execution matrix: an iteration that stores an element, updates a carried slot and builds a virtual object, then bails late (an `Int` overflow in an inlined kernel, a poll-time guard change), must leave the same arrays, slots and output as the generic loop | part of E1 and E2's PRs |
 
 The close condition is `method-call@section+jit` ≤ 2x rakupp on the bench CI median, at least
 3 commits after E2 lands.
 
-## 5. Alternatives considered
+## 6. Alternatives considered
 
 - **ADR-19537 S4 alone**, inlining leaf kernels at each call site. Not chosen as the main path:
   it removes about 1,500 of 6,600 Ir here, and the construction and declaration stay. Its
@@ -246,7 +270,7 @@ The close condition is `method-call@section+jit` ≤ 2x rakupp on the bench CI m
 - **Do nothing.** mutsu is within 3x of rakupp where objects escape, and ahead on polymorphic
   sites. The maintainer chose to pursue elision (2026-12-16).
 
-## 6. Risks
+## 7. Risks
 
 1. **An escape the closed list misses.** The list is of admitted uses, not of escapes: a use
    it does not name declines. E3's differential and the invalidation matrix test it.
@@ -261,7 +285,7 @@ The close condition is `method-call@section+jit` ≤ 2x rakupp on the bench CI m
    change, which no Raku program can observe except through `DESTROY` or a profiler. The profiler
    already disables kernels (ADR-19288 D2).
 
-## 7. Open questions
+## 8. Open questions
 
 - Whether E2 should admit a virtual object stored into a second body-local slot (`my $q = $v`),
   which rakupp handles. The first version declines it.
