@@ -27,6 +27,12 @@ impl HostValue {
 
     /// The wrapped runtime value.
     #[inline]
+    pub(crate) fn into_value(self) -> Value {
+        self.0
+    }
+
+    /// The value the host placed.
+    #[inline]
     pub(crate) fn value(&self) -> &Value {
         &self.0
     }

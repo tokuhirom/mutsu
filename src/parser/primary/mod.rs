@@ -1623,7 +1623,7 @@ mod tests {
         let (rest, expr) = primary("token { <foo> }").unwrap();
         assert_eq!(rest, "");
         assert!(
-            matches!(&expr, Expr::Literal(lit) if matches!(lit.value().view(), ValueView::Regex(s) if s.as_str().trim_end() == ":ratchet <foo>"))
+            matches!(&expr, Expr::Literal(lit) if matches!(lit.to_value().view(), ValueView::Regex(s) if s.as_str().trim_end() == ":ratchet <foo>"))
         );
     }
 
@@ -1632,7 +1632,7 @@ mod tests {
         let (rest, expr) = primary("regex { <foo> }").unwrap();
         assert_eq!(rest, "");
         assert!(
-            matches!(&expr, Expr::Literal(lit) if matches!(lit.value().view(), ValueView::Regex(s) if s.as_str().trim_end() == "<foo>"))
+            matches!(&expr, Expr::Literal(lit) if matches!(lit.to_value().view(), ValueView::Regex(s) if s.as_str().trim_end() == "<foo>"))
         );
     }
 
@@ -1645,8 +1645,9 @@ mod tests {
         let Expr::Literal(lit) = &expr else {
             panic!("expected a literal, got {expr:?}");
         };
-        assert!(matches!(lit.value().view(), ValueView::Regex(_)));
-        let sig = lit.value().regex_signature().expect("signature is carried");
+        let value = lit.to_value();
+        assert!(matches!(value.view(), ValueView::Regex(_)));
+        let sig = value.regex_signature().expect("signature is carried");
         assert_eq!(sig.len(), 1);
         assert_eq!(sig[0].name, "x");
     }

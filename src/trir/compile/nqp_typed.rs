@@ -71,7 +71,7 @@ impl TrirCompiler<'_> {
                 // call site, a native int is stringified.
                 if let Expr::Literal(value) = &args[1]
                     && let Some(native) =
-                        crate::runtime::nqp_ops_text::nqp_string_literal(value.value())
+                        crate::runtime::nqp_ops_text::nqp_string_literal(&(value.to_value()))
                 {
                     let idx = self.add_const(native);
                     self.ops.push(TrOp::ConstObj(idx));

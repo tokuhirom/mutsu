@@ -137,7 +137,7 @@ impl Compiler {
                 ),
             ) if Self::is_plain_lexical_name(name) => Some((*name_idx, *slot)),
             (Expr::Literal(v), Some([OpCode::LoadConst(_), OpCode::ContainerizePair]))
-                if !v.value().is_any_pair_value() =>
+                if !v.to_value().is_any_pair_value() =>
             {
                 None
             }

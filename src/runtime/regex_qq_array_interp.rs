@@ -196,7 +196,7 @@ impl Interpreter {
         let mut body = raw_body.to_vec();
         for stmt in body.iter_mut() {
             if let Some(v) = stmt.expr_constant() {
-                let rewritten = with_scope_entries(v, &thunks);
+                let rewritten = with_scope_entries(&(v), &thunks);
                 *stmt = Stmt::Expr(Expr::Host(crate::ast::HostValue::new(rewritten)));
             }
         }
@@ -238,7 +238,7 @@ impl Interpreter {
                 continue;
             }
             let body_mut = out.get_or_insert_with(|| body.to_vec());
-            body_mut[i] = Stmt::Expr(Expr::Host(crate::ast::HostValue::new(with_scope_entries(v, &scope))));
+            body_mut[i] = Stmt::Expr(Expr::Host(crate::ast::HostValue::new(with_scope_entries(&(v), &scope))));
         }
         out
     }

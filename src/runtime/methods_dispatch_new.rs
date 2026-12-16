@@ -653,7 +653,7 @@ impl Interpreter {
                 // defaults like Int(0)) don't need interpretation. A `Nil`
                 // initializer (`has $.n = Nil`) resets the Scalar to its
                 // default, as `.new` does.
-                let val = Self::coerce_attr_value_by_sigil(lit_val.clone(), *sigil);
+                let val = Self::coerce_attr_value_by_sigil(lit_val.into_owned(), *sigil);
                 if *sigil == '$' && val.is_nil() {
                     self.attr_store_nil_default(cn_resolved, attr_name, '$', val)
                 } else {

@@ -249,7 +249,7 @@ impl Interpreter {
     // Cost: O(1) plus building the attribute's meta-object.
     fn attribute_default_payload(&self, attr: &ClassAttributeDef, owner: &str) -> Value {
         if let Some(value) = attr.default.as_ref().and_then(|d| d.literal()) {
-            return value.clone();
+            return value.into_owned();
         }
         let object = self.make_attribute_object(attr, owner);
         Self::nqp_attr_value(&object, "$!build").unwrap_or(Value::NIL)

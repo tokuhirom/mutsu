@@ -225,7 +225,8 @@ pub(crate) fn interpreter_version() -> String {
     // 114: `OpCode::SetUpvalue` (#18274).
     // 115: `Expr` gained `Host` (ADR-21905 D2).
     // 116: `OpCode::MopMacro` (ADR-22082).
-    const CACHE_FORMAT_VERSION: u32 = 116;
+    // 117: `Literal` holds common kinds natively, not as a `Value` (ADR-21905 D2).
+    const CACHE_FORMAT_VERSION: u32 = 117;
     // The exe mtime cannot change while this process runs, so stat it once —
     // every cache validation used to re-stat the (large) binary per module.
     static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();

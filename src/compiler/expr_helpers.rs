@@ -1074,7 +1074,7 @@ impl Compiler {
     ) -> Option<std::sync::Arc<Vec<(Symbol, u32)>>> {
         for stmt in body {
             if let Some(v) = stmt.expr_constant()
-                && let Some(captures) = self.regex_literal_closure_captures(v)
+                && let Some(captures) = self.regex_literal_closure_captures(&(v))
             {
                 return Some(std::sync::Arc::new(captures));
             }

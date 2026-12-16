@@ -1062,8 +1062,8 @@ impl Compiler {
             // `Regex.Bool` against this block's topic, as a returned
             // `RegexLiteral` does. A regex merely stored in a variable
             // (`my $r := rx/.../`) keeps `Regex.Bool` dynamic.
-            let topic = self.regex_literal_topic_capture_for_rx(v.value());
-            self.compile_literal_constant_with_topic(v.value(), topic);
+            let topic = self.regex_literal_topic_capture_for_rx(&(v.to_value()));
+            self.compile_literal_constant_with_topic(&(v.to_value()), topic);
         } else {
             self.with_stmt_root(|c| c.compile_expr(expr));
             // A `.map` callback whose tail is a call (`{ { ...; $_ }($q) }`)

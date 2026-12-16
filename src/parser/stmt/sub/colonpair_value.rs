@@ -58,7 +58,7 @@ fn colonpair_value_text(expr: Expr) -> Option<String> {
     use crate::parser::stmt::simple::{UnitBeginValue, run_unit_begin_value};
     if let UnitBeginValue::Ran(ran) = run_unit_begin_value(&[Stmt::Expr(expr.clone())], true)
         && let Some(value) = ran.constant_value()
-        && let Some(text) = literal_text(value)
+        && let Some(text) = literal_text(&(value))
     {
         return Some(text);
     }

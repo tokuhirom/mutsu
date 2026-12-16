@@ -170,7 +170,7 @@ impl Compiler {
                 let topic = self.regex_literal_topic_capture_for_rx(&value);
                 self.compile_literal_constant_with_topic(&value, topic);
             }
-            Expr::Literal(v) => self.compile_constant_value(v.value()),
+            Expr::Literal(v) => self.compile_constant_value(&(v.to_value())),
             // A value the host put into the tree compiles like a literal.
             Expr::Host(v) => self.compile_constant_value(v.value()),
             // Grouped (parenthesized) expression — transparent wrapper

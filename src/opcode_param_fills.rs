@@ -128,9 +128,9 @@ impl CompiledFunction {
             Expr::Literal(_) | Expr::Host(_)
                 if default
                     .constant_value()
-                    .is_some_and(Self::is_immutable_scalar_literal) =>
+                    .is_some_and(|value| Self::is_immutable_scalar_literal(&value)) =>
             {
-                default.constant_value().cloned()
+                default.constant_value()
             }
             Expr::Whatever | Expr::WhateverArg => Some(Value::WHATEVER),
             Expr::CaptureLiteral(items, _) if items.is_empty() => Some(Value::capture(

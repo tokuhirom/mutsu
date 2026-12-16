@@ -409,7 +409,7 @@ impl Interpreter {
                 // A literal needs no evaluation context at all — the same fast
                 // path the pre-BUILD pass takes for parser-generated zeroes.
                 if let Some(lit_val) = arg.literal() {
-                    Self::coerce_attr_value_by_sigil(lit_val.clone(), d.sigil)
+                    Self::coerce_attr_value_by_sigil(lit_val.into_owned(), d.sigil)
                 } else {
                     let attrs = cell.to_map();
                     let val = self.eval_attr_default_expr(

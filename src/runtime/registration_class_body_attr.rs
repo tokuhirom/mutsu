@@ -161,9 +161,13 @@ impl Interpreter {
             },
             _ => None,
         };
-        let Some(val) = bare_type.as_ref().or_else(|| default.and_then(|d| d.literal())) else {
+        let Some(val) = bare_type
+            .map(std::borrow::Cow::Owned)
+            .or_else(|| default.and_then(|d| d.literal()))
+        else {
             return Ok(());
         };
+        let val = &*val;
         // A type-object default (`= Int`) is decidable too: it can never
         // satisfy a `:D` constraint, nor a constraint its type does not match
         // (`has Int $.a = Str`). Any other undefined default (`Nil`, which

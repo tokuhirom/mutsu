@@ -1068,7 +1068,7 @@ fn value_replay(
                 expr,
                 op: crate::ast::AssignOp::Bind,
                 ..
-            } if bound == name => expr.constant_value().cloned(),
+            } if bound == name => expr.constant_value(),
             _ => None,
         })
     {
@@ -1114,7 +1114,7 @@ fn value_replay(
     // A routine it gives is the object it made, which the RakuAST
     // conversion carries as it is.
     if let Some(value) = value.constant_value() {
-        crate::rakuast::begin_left::record(value);
+        crate::rakuast::begin_left::record(&(value));
     }
     if replay.is_empty() {
         return value;

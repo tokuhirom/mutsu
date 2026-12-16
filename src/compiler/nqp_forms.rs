@@ -707,7 +707,7 @@ impl Compiler {
             if ((op == "push_s" && i == 1) || (op == "bindpos_s" && i == 2))
                 && let Expr::Literal(value) = arg
                 && let Some(native) =
-                    crate::runtime::nqp_ops_text::nqp_string_literal(value.value())
+                    crate::runtime::nqp_ops_text::nqp_string_literal(&(value.to_value()))
             {
                 let idx = self.code.add_constant(native);
                 self.code.emit(OpCode::LoadConst(idx));
