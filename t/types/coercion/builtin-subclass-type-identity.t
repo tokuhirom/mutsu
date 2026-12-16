@@ -17,9 +17,16 @@ use RoundedMod;
 #  2. `my @a is Alias` baked the trait name literally and probed the class
 #     registry with it, so a `constant` alias for a class never tied.
 
-plan 20;
+plan 22;
 
 class R is Array {}
+
+{
+    my $type = R;
+    my $value = $type.new(3, 4);
+    is $value.^name, 'R', 'a named type receiver constructs the subclass';
+    is-deeply $value.List, (3, 4), 'the named constructor retains its positional elements';
+}
 
 # --- 1. type identity is the receiver's own, in every call form -------------
 {

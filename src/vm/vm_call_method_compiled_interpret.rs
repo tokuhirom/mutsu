@@ -807,7 +807,22 @@ impl Interpreter {
             return Ok(result);
         }
         if !lever_a_blocked
+            && let Some(result) = self.try_internal_rakuast_new(&target, method_sym, &args)
+        {
+            return result;
+        }
+        if !lever_a_blocked
             && let Some(result) = self.try_internal_default_new(&target, method_sym, &args)
+        {
+            return result;
+        }
+        // A class method of a built-in type (`Supply.on-demand`,
+        // `Promise.in`, `Thread.start`, ...) is a row of the method table:
+        // the by-name dispatch's own class-method lookup, asked directly
+        // (#20195).
+        if !lever_a_blocked
+            && !args.iter().any(Value::is_junction_value)
+            && let Some(result) = self.type_object_class_method(&target, method, &args)
         {
             return result;
         }

@@ -7,7 +7,7 @@ use Test;
 # `todo/deep/immutable-lvalues-that-mutsu-still-lets-you-assign-to.md` section B
 # producer 4.
 
-plan 12;
+plan 14;
 
 {
     my @a = 1, 2, 3;
@@ -43,4 +43,11 @@ plan 12;
 {
     my @a = <a b c>;
     is @a.first(/b/), 'b', '.first with a regex matcher';
+}
+
+{
+    my @a = 1, 2, 3;
+    my $method = 'first';
+    is @a."$method"({ $_ += 10; $_ > 11 }), 12, 'a dynamically named first returns the match';
+    is-deeply @a, [11, 12, 3], 'only the elements first scanned are written back';
 }

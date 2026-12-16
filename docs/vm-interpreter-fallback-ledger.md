@@ -57,6 +57,10 @@ markers cover multiple paths. The tables below describe the dispatch families.
   as expression receivers when the writeback and shadow checks allow it.
 - Internal Failure calls use the same ordered protocol as method opcodes,
   and buffer mutations use rows with a named or detached receiver place.
+- The compiled named-receiver dispatcher sends plain Array `.grep` and
+  `.first` callbacks to the same rows that iterate the live source. A
+  runtime method name therefore preserves element writeback without entering
+  the generic mutable dispatcher for these calls.
 
 ## §1 — True fallbacks in method dispatch (`call_method_with_values` / `_mut_`)
 
