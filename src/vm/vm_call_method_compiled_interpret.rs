@@ -813,6 +813,9 @@ impl Interpreter {
         {
             return result;
         }
+        if let Some(result) = self.try_internal_pipeline_method(&target, method_sym, &args) {
+            return result;
+        }
         // A class method of a built-in type (`Supply.on-demand`,
         // `Promise.in`, `Thread.start`, ...) is a row of the method table:
         // the by-name dispatch's own class-method lookup, asked directly
