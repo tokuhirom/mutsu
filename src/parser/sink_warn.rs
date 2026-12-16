@@ -393,11 +393,11 @@ fn describe_useless(expr: &Expr) -> Option<String> {
         Expr::Grouped(inner) => describe_useless(inner),
         Expr::Spelled(spelled) => describe_useless(&spelled.expr),
         Expr::PositionalPair(inner) => describe_useless(inner),
-        Expr::Literal(v) => describe_literal(v.value()),
+        Expr::Literal(v) => describe_literal(v),
         // A source-preserving numeric literal: describe by the inner value's
         // category but render the number using the original source text so the
         // warning keeps the radix / scientific / Unicode form the user wrote.
-        Expr::LiteralSrc(v, src) => describe_literal_with_src(v.value(), src),
+        Expr::LiteralSrc(v, src) => describe_literal_with_src(v, src),
         // A `Var` node whose name already carries a sigil (`@a`, `%h`) is a
         // synthetic artifact of `:=` bind desugaring — the trailing result
         // expression a container bind leaves in its SyntheticBlock — not a

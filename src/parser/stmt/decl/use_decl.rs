@@ -117,7 +117,7 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
         let (rest, arg) = super::super::super::primary::colonpair_expr(rest)?;
         if let Expr::Binary { left, right, .. } = &arg
             && let (Expr::Literal(name), Expr::Literal(value)) = (left.as_ref(), right.as_ref())
-            && value.value().as_bool() == Some(true)
+            && matches!(value.view(), crate::ast::LitView::Bool(true))
             && let Some(newline) = match name.as_str() {
                 Some("lf") => Some("\n"),
                 Some("cr") => Some("\r"),
@@ -562,7 +562,7 @@ fn literal_use_args(arg: &Expr) -> Option<Vec<crate::value::Value>> {
     // A `&name` of a routine the unit installed at parse time is its value
     // (`use M &handler`, ADR-19959 slice 1), or of a block's own (#20289).
     let value_of = |item: &Expr| match item.peel_parens() {
-        Expr::Literal(value) => Some(value.value().clone()),
+        Expr::Literal(value) => Some(value.to_value()),
         Expr::CodeVar(name) => super::super::simple::begin_scope_vars::code_arg_value(name),
         Expr::Var(name) => super::super::simple::begin_at_parse::begin_time_value(name),
         _ => None,

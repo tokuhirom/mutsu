@@ -415,7 +415,7 @@ fn constant_truth(mut expr: &Expr) -> Option<bool> {
                         | crate::ast::LitView::Str(_)
                         | crate::ast::LitView::Bool(_)
                 )
-                .then(|| value.value().truthy() != negated);
+                .then(|| value.truthy() != negated);
             }
             _ => return None,
         }

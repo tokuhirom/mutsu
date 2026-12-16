@@ -141,6 +141,32 @@ impl Literal {
         LitView::of(&self.0)
     }
 
+    /// The runtime value this literal stands for, owned: what a host-side
+    /// consumer (an import list, a slang host, the compiler) is handed.
+    #[inline]
+    pub(crate) fn to_value(&self) -> Value {
+        self.0.clone()
+    }
+
+    /// The literal's truthiness (`so`).
+    #[inline]
+    pub(crate) fn truthy(&self) -> bool {
+        self.0.truthy()
+    }
+
+    /// The literal's type name (`Int`, `Str`, `Rat`, ...).
+    #[inline]
+    pub(crate) fn type_name(&self) -> String {
+        crate::value::what_type_name(&self.0)
+    }
+
+    /// The source text of an anonymous `regex`/`token`/`rule` declarator's
+    /// literal, if this is one.
+    #[inline]
+    pub(crate) fn regex_declared_source(&self) -> Option<&str> {
+        self.0.regex_declared_source()
+    }
+
     /// The value of a pair literal.
     #[inline]
     pub(crate) fn pair_value(&self) -> Option<Literal> {
@@ -233,6 +259,11 @@ pub(crate) enum LitView<'a> {
     Slip {
         empty: bool,
     },
+    /// A `<...>` word that reads as a number (`IntStr`, `RatStr`, ...), with
+    /// its written text.
+    Allomorph {
+        text: &'a str,
+    },
     Other,
 }
 
@@ -264,6 +295,14 @@ impl<'a> LitView<'a> {
             ValueView::Slip(items) => LitView::Slip {
                 empty: items.is_empty(),
             },
+            ValueView::Mixin(inner, mixins)
+                if crate::value::types::allomorph_type_name(inner, mixins).is_some() =>
+            {
+                mixins
+                    .get("Str")
+                    .and_then(Value::as_str)
+                    .map_or(LitView::Other, |text| LitView::Allomorph { text })
+            }
             _ => LitView::Other,
         }
     }
