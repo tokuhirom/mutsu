@@ -433,9 +433,9 @@ pub(super) fn lower_stmt_kept(names: &NameScope, node: &RakuAstNode) -> Result<S
     // A package whose type its `meta-object` already declared is not declared
     // again: the statement is that type (ADR-17472).
     if let Some(declared) = super::declared_ahead::declared_type(node) {
-        return Ok(Stmt::Expr(Expr::Literal(crate::ast::Literal::from(
-            declared,
-        ))));
+        return Ok(Stmt::Expr(crate::ast::Expr::Host(
+            crate::ast::HostValue::new(declared),
+        )));
     }
     // A unit variable a package declared ahead closes over: bind the shared
     // container, then assign the initializer through it (#17522).
@@ -2133,7 +2133,7 @@ fn lower_method(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeEr
     if let Some(stand_in) = super::minted::minted_stand_in(node) {
         custom_traits.push((
             super::minted::MINTED_ROUTINE_TRAIT.to_string(),
-            Some(Expr::Literal(crate::ast::Literal::from(stand_in))),
+            Some(crate::ast::Expr::Host(crate::ast::HostValue::new(stand_in))),
         ));
     }
     Ok(Stmt::MethodDecl {

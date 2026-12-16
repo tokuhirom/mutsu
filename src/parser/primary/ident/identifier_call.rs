@@ -1740,9 +1740,10 @@ pub(crate) fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
     {
         return Ok((
             rest,
-            Expr::spelled(Expr::Literal(crate::ast::Literal::from(label)), || {
-                crate::ast::spelled::Spelling::LabelTerm(name.into_boxed_str())
-            }),
+            Expr::spelled(
+                crate::ast::Expr::Host(crate::ast::HostValue::new(label)),
+                || crate::ast::spelled::Spelling::LabelTerm(name.into_boxed_str()),
+            ),
         ));
     }
 

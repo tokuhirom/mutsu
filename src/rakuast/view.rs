@@ -2462,7 +2462,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, RuntimeEr
                 })
             }
             Spelling::LabelTerm(name) => {
-                let Expr::Literal(value) = &spelled.expr else {
+                let Some(value) = spelled.expr.constant_value() else {
                     return Err(unsupported("label spelling without a label value"));
                 };
                 Ok(RakuAstNode {
@@ -2470,7 +2470,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, RuntimeEr
                     class: RakuAstClass::TermName,
                     fields: vec![
                         node_field(None, name_from_identifier(name)),
-                        leaf_field(Some("label-value"), value.clone().into_value()),
+                        leaf_field(Some("label-value"), value.clone()),
                     ],
                 })
             }
