@@ -167,6 +167,27 @@ impl Interpreter {
     }
 }
 
+impl crate::runtime::resolution_caches::ResolutionCaches {
+    pub(crate) fn plain_fn_resolve_memo_get(
+        &self,
+        key: &PlainFnResolveKey,
+    ) -> Option<Arc<FunctionDef>> {
+        self.plain_fn_resolve_memo
+            .get(self.fn_resolve_gen, key)
+            .cloned()
+    }
+
+    pub(crate) fn plain_fn_resolve_memo_insert(
+        &mut self,
+        key: PlainFnResolveKey,
+        def: &Arc<FunctionDef>,
+    ) {
+        let generation = self.fn_resolve_gen;
+        self.plain_fn_resolve_memo
+            .insert(generation, key, def.clone());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -214,26 +235,5 @@ mod tests {
         let _ = resolve(&mut i, "m");
         let key = i.plain_fn_resolve_key("m").expect("keyable name");
         assert!(i.caches.plain_fn_resolve_memo_get(&key).is_none());
-    }
-}
-
-impl crate::runtime::resolution_caches::ResolutionCaches {
-    pub(crate) fn plain_fn_resolve_memo_get(
-        &self,
-        key: &PlainFnResolveKey,
-    ) -> Option<Arc<FunctionDef>> {
-        self.plain_fn_resolve_memo
-            .get(self.fn_resolve_gen, key)
-            .cloned()
-    }
-
-    pub(crate) fn plain_fn_resolve_memo_insert(
-        &mut self,
-        key: PlainFnResolveKey,
-        def: &Arc<FunctionDef>,
-    ) {
-        let generation = self.fn_resolve_gen;
-        self.plain_fn_resolve_memo
-            .insert(generation, key, def.clone());
     }
 }

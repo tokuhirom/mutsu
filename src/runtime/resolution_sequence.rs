@@ -857,6 +857,18 @@ impl Interpreter {
     }
 }
 
+impl crate::runtime::resolution_caches::ResolutionCaches {
+    /// Whether the candidate sequence [`Interpreter::resolve_via_sequence_cache`]
+    /// cached for `(cn, method_sym)` holds no candidate at all, so that every
+    /// argument list resolves to nothing. `false` when no sequence is cached.
+    // Cost: O(1) expected.
+    pub(crate) fn method_sequence_is_empty(&self, cn: &str, method_sym: Symbol) -> bool {
+        self.resolved_seq_cache
+            .get(&(TypeId::intern(cn), method_sym))
+            .is_some_and(|seq| seq.candidates.is_empty())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1178,16 +1190,4 @@ mod tests {
         );
     }
 
-}
-
-impl crate::runtime::resolution_caches::ResolutionCaches {
-    /// Whether the candidate sequence [`Interpreter::resolve_via_sequence_cache`]
-    /// cached for `(cn, method_sym)` holds no candidate at all, so that every
-    /// argument list resolves to nothing. `false` when no sequence is cached.
-    // Cost: O(1) expected.
-    pub(crate) fn method_sequence_is_empty(&self, cn: &str, method_sym: Symbol) -> bool {
-        self.resolved_seq_cache
-            .get(&(TypeId::intern(cn), method_sym))
-            .is_some_and(|seq| seq.candidates.is_empty())
-    }
 }

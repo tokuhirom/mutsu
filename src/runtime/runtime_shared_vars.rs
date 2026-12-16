@@ -791,18 +791,6 @@ impl Interpreter {
     }
 }
 
-#[cfg(test)]
-#[path = "runtime_shared_vars_tests.rs"]
-mod tests;
-
-impl crate::runtime::resolution_caches::ResolutionCaches {
-    pub(crate) fn clear_private_zeroarg_method_cache(&mut self) {
-        self.private_zeroarg_method_cache.clear();
-        self.private_resolve_cache.clear();
-        self.private_type_cacheable.clear();
-    }
-}
-
 impl crate::runtime::thread_sharing::ThreadSharing {
     /// Leave a critical section.
     pub(crate) fn leave_critical_section(&mut self) {
@@ -848,3 +836,15 @@ impl crate::runtime::thread_sharing::ThreadSharing {
         }
     }
 }
+
+impl crate::runtime::resolution_caches::ResolutionCaches {
+    pub(crate) fn clear_private_zeroarg_method_cache(&mut self) {
+        self.private_zeroarg_method_cache.clear();
+        self.private_resolve_cache.clear();
+        self.private_type_cacheable.clear();
+    }
+}
+
+#[cfg(test)]
+#[path = "runtime_shared_vars_tests.rs"]
+mod tests;

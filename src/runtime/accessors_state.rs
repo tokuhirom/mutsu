@@ -2126,6 +2126,78 @@ impl Interpreter {
     }
 }
 
+impl crate::runtime::control_state::ControlState {
+    /// The shared cross-thread `once` result store (see [`Interpreter::once_scope_key`]).
+    pub(crate) fn once_store(&self) -> &std::sync::Arc<crate::runtime::once_store::OnceStore> {
+        &self.once_values
+    }
+
+    pub(crate) fn push_once_scope(&mut self, scope: u64) {
+        self.once_scope_stack.push(scope);
+    }
+
+    pub(crate) fn pop_once_scope(&mut self) {
+        self.once_scope_stack.pop();
+    }
+
+    pub(crate) fn next_once_scope_id(&mut self) -> u64 {
+        let scope = self.next_once_scope_id;
+        self.next_once_scope_id += 1;
+        scope
+    }
+}
+
+impl crate::runtime::thread_sharing::ThreadSharing {
+    /// Track C: get-or-create a shared `ContainerRef` cell for a `state` variable
+    /// in `shared_vars` (the cross-thread store), keyed by `key`. Used while a
+    /// thread is running so that concurrent calls to the same routine — e.g.
+    /// `await (^3).map: { start f() }` where `f` has `state $n` — share one live
+    /// cell instead of each thread initializing its own snapshot. The get-or-init
+    /// is atomic under the `shared_vars` write lock, so the first caller seeds the
+    /// cell (from `initial`) and the rest observe it. Returns the cell value.
+    pub(crate) fn get_or_init_shared_state_cell(&self, key: &str, initial: Value) -> Value {
+        self.shared_vars.get_or_init_cell(key, || {
+            // Track B slice 3: aggregates are celled at StateVarInit in every mode,
+            // so the pre-thread seed may already BE a cell — adopt it rather than
+            // double-wrapping (a cell inside a cell would break every deref path).
+            if initial.is_container_ref() {
+                initial
+            } else {
+                initial.into_container_ref()
+            }
+        })
+    }
+}
+
+impl crate::runtime::topic_state::TopicState {
+    pub(crate) fn when_matched(&self) -> bool {
+        self.when_matched.get()
+    }
+
+    pub(crate) fn set_when_matched(&self, v: bool) {
+        self.when_matched.set(v);
+    }
+}
+
+impl crate::runtime::resolution_caches::ResolutionCaches {
+    /// Structural fingerprint of a method body, memoized by its body-`Arc`
+    /// pointer (see `method_body_fp_cache`). Use this instead of calling
+    /// `function_body_fingerprint` directly on the method-redispatch hot path
+    /// (`nextsame`/`samewith`/multi-method deferral): the raw call
+    /// Debug-traverses the entire body AST every time, which a perf profile of a
+    /// samewith-tight loop showed dominating the redispatch cost.
+    pub(crate) fn method_def_fingerprint(&mut self, def: &MethodDef) -> u64 {
+        let key = Arc::as_ptr(&def.body) as usize;
+        if let Some((_, fp)) = self.method_body_fp_cache.get(&key) {
+            return *fp;
+        }
+        let fp = crate::ast::function_body_fingerprint(&def.params, &def.param_defs, &def.body);
+        self.method_body_fp_cache
+            .insert(key, (def.body.clone(), fp));
+        fp
+    }
+}
+
 #[cfg(test)]
 mod func_multi_cache_generation_tests {
     use super::*;
@@ -2218,77 +2290,5 @@ mod func_multi_cache_generation_tests {
         // (not multi). If the stale `true` entry survived, this would wrongly
         // return `true` instead.
         assert!(!i.func_multi_dispatch_type_cacheable(pkg, name, "f"));
-    }
-}
-
-impl crate::runtime::resolution_caches::ResolutionCaches {
-    /// Structural fingerprint of a method body, memoized by its body-`Arc`
-    /// pointer (see `method_body_fp_cache`). Use this instead of calling
-    /// `function_body_fingerprint` directly on the method-redispatch hot path
-    /// (`nextsame`/`samewith`/multi-method deferral): the raw call
-    /// Debug-traverses the entire body AST every time, which a perf profile of a
-    /// samewith-tight loop showed dominating the redispatch cost.
-    pub(crate) fn method_def_fingerprint(&mut self, def: &MethodDef) -> u64 {
-        let key = Arc::as_ptr(&def.body) as usize;
-        if let Some((_, fp)) = self.method_body_fp_cache.get(&key) {
-            return *fp;
-        }
-        let fp = crate::ast::function_body_fingerprint(&def.params, &def.param_defs, &def.body);
-        self.method_body_fp_cache
-            .insert(key, (def.body.clone(), fp));
-        fp
-    }
-}
-
-impl crate::runtime::topic_state::TopicState {
-    pub(crate) fn when_matched(&self) -> bool {
-        self.when_matched.get()
-    }
-
-    pub(crate) fn set_when_matched(&self, v: bool) {
-        self.when_matched.set(v);
-    }
-}
-
-impl crate::runtime::thread_sharing::ThreadSharing {
-    /// Track C: get-or-create a shared `ContainerRef` cell for a `state` variable
-    /// in `shared_vars` (the cross-thread store), keyed by `key`. Used while a
-    /// thread is running so that concurrent calls to the same routine — e.g.
-    /// `await (^3).map: { start f() }` where `f` has `state $n` — share one live
-    /// cell instead of each thread initializing its own snapshot. The get-or-init
-    /// is atomic under the `shared_vars` write lock, so the first caller seeds the
-    /// cell (from `initial`) and the rest observe it. Returns the cell value.
-    pub(crate) fn get_or_init_shared_state_cell(&self, key: &str, initial: Value) -> Value {
-        self.shared_vars.get_or_init_cell(key, || {
-            // Track B slice 3: aggregates are celled at StateVarInit in every mode,
-            // so the pre-thread seed may already BE a cell — adopt it rather than
-            // double-wrapping (a cell inside a cell would break every deref path).
-            if initial.is_container_ref() {
-                initial
-            } else {
-                initial.into_container_ref()
-            }
-        })
-    }
-}
-
-impl crate::runtime::control_state::ControlState {
-    /// The shared cross-thread `once` result store (see [`Interpreter::once_scope_key`]).
-    pub(crate) fn once_store(&self) -> &std::sync::Arc<crate::runtime::once_store::OnceStore> {
-        &self.once_values
-    }
-
-    pub(crate) fn push_once_scope(&mut self, scope: u64) {
-        self.once_scope_stack.push(scope);
-    }
-
-    pub(crate) fn pop_once_scope(&mut self) {
-        self.once_scope_stack.pop();
-    }
-
-    pub(crate) fn next_once_scope_id(&mut self) -> u64 {
-        let scope = self.next_once_scope_id;
-        self.next_once_scope_id += 1;
-        scope
     }
 }

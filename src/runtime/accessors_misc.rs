@@ -619,36 +619,6 @@ fn key_ends_with_any_as_qualified_tail(key: &str, names: &std::collections::Hash
         .any(|i| bytes[i] == b':' && bytes[i + 1] == b':' && names.contains(&key[i + 2..]))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::key_ends_with_any_as_qualified_tail;
-    use std::collections::HashSet;
-
-    /// The per-name `format!` + `ends_with` form this replaced.
-    fn reference(key: &str, names: &HashSet<String>) -> bool {
-        names.iter().any(|name| key.ends_with(&format!("::{name}")))
-    }
-
-    #[test]
-    fn matches_the_format_and_ends_with_form() {
-        let names: HashSet<String> = ["Foo", "Bar::Baz", "B", "x"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
-        for key in [
-            "", ":", "::", "Foo", "A::Foo", "A::B::Foo", "Foo::A", "A::Bar::Baz", "Bar::Baz",
-            "Q::Bar::Baz", "A:::B", "A::::B", "A::b", "::Foo", "X::Y::x", "naïve::Foo",
-            "A::Foo::", "A::\u{1F600}", "$A::Foo", "GLOBAL::Foo",
-        ] {
-            assert_eq!(
-                key_ends_with_any_as_qualified_tail(key, &names),
-                reference(key, &names),
-                "key {key:?}"
-            );
-        }
-    }
-}
-
 impl crate::runtime::control_state::ControlState {
     /// Push a saved variable value for `let`/`temp` scope management.
     /// `is_temp`: true for `temp` (always restore), false for `let` (restore on failure only).
@@ -742,5 +712,35 @@ impl crate::runtime::control_state::ControlState {
     /// Discard let_saves from `mark` without restoring (block succeeded).
     pub(crate) fn discard_let_saves(&mut self, mark: usize) {
         self.let_saves.truncate(mark);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::key_ends_with_any_as_qualified_tail;
+    use std::collections::HashSet;
+
+    /// The per-name `format!` + `ends_with` form this replaced.
+    fn reference(key: &str, names: &HashSet<String>) -> bool {
+        names.iter().any(|name| key.ends_with(&format!("::{name}")))
+    }
+
+    #[test]
+    fn matches_the_format_and_ends_with_form() {
+        let names: HashSet<String> = ["Foo", "Bar::Baz", "B", "x"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        for key in [
+            "", ":", "::", "Foo", "A::Foo", "A::B::Foo", "Foo::A", "A::Bar::Baz", "Bar::Baz",
+            "Q::Bar::Baz", "A:::B", "A::::B", "A::b", "::Foo", "X::Y::x", "naïve::Foo",
+            "A::Foo::", "A::\u{1F600}", "$A::Foo", "GLOBAL::Foo",
+        ] {
+            assert_eq!(
+                key_ends_with_any_as_qualified_tail(key, &names),
+                reference(key, &names),
+                "key {key:?}"
+            );
+        }
     }
 }

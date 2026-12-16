@@ -1804,80 +1804,6 @@ pub(crate) struct GatherScope {
     fixtures_mark: Option<usize>,
 }
 
-#[cfg(test)]
-mod call_site_file_tests {
-    use super::*;
-    use crate::runtime::Interpreter;
-
-    fn frame(name: &str, def_file: Option<Symbol>, is_block: bool) -> super::super::RoutineFrame {
-        super::super::RoutineFrame {
-            package: Symbol::intern("Module"),
-            lexical_package: None,
-            name: Symbol::intern(name),
-            line: Some(1),
-            file: None,
-            is_method: false,
-            is_submethod: false,
-            is_block,
-            is_inlined_block: false,
-            is_hidden_from_backtrace: false,
-            def_file,
-            invocation_id: 1,
-            callable_id: 0,
-            code: 0,
-            fixtures: 0,
-            unit_scoped: false,
-            fixtures_floor: 0,
-            value_only_result: false,
-        }
-    }
-
-    /// The call site of a routine invoked from inside a `use`d module's own
-    /// body is that module's file -- not the dynamically-scoped `?FILE`,
-    /// which has already reverted to whatever script `use`d the module by
-    /// the time one of the module's OWN routines calls another (#8743).
-    /// `executing_source_file_sym` is what every `push_*_routine_with_location`
-    /// call site now uses instead of `current_source_file_sym` for exactly
-    /// this reason.
-    #[test]
-    fn call_site_is_the_lexical_file_of_the_calling_routine() {
-        let mut interp = Interpreter::new();
-        let module = Symbol::intern("Module.rakumod");
-        interp
-            .routine_stack
-            .push(frame("outer", Some(module), false));
-        assert_eq!(interp.executing_source_file_sym(), Some(module));
-    }
-
-    /// A block frame with no `def_file` of its own (an inlined bare block)
-    /// belongs to whichever routine lexically encloses it, so a call made
-    /// from inside it is still attributed to that routine's file.
-    #[test]
-    fn an_inlined_block_inherits_its_enclosing_routines_file() {
-        let mut interp = Interpreter::new();
-        let module = Symbol::intern("Module.rakumod");
-        interp
-            .routine_stack
-            .push(frame("outer", Some(module), false));
-        interp.routine_stack.push(frame("", None, true));
-        assert_eq!(interp.executing_source_file_sym(), Some(module));
-    }
-
-    /// With no enclosing routine at all, the call site is whatever mainline
-    /// is currently running -- exactly what the dynamically-scoped `?FILE`
-    /// tracks correctly (module loading scopes it for the duration of that
-    /// module's own mainline), so the walk falls back to it.
-    #[test]
-    fn with_no_enclosing_routine_the_call_site_is_the_running_mainline() {
-        let interp = Interpreter::new();
-        assert!(interp.routine_stack().is_empty());
-        assert_eq!(
-            interp.executing_source_file_sym(),
-            interp.current_source_file_sym()
-        );
-    }
-}
-
 impl crate::runtime::async_state::AsyncState {
     pub(crate) fn gather_items_len(&self) -> usize {
         self.gather_items.len()
@@ -1953,5 +1879,79 @@ impl crate::runtime::resolution_caches::ResolutionCaches {
         self.light_call_cache.clear();
         self.pos_light_call_cache.clear();
         self.otf_call_cache.clear();
+    }
+}
+
+#[cfg(test)]
+mod call_site_file_tests {
+    use super::*;
+    use crate::runtime::Interpreter;
+
+    fn frame(name: &str, def_file: Option<Symbol>, is_block: bool) -> super::super::RoutineFrame {
+        super::super::RoutineFrame {
+            package: Symbol::intern("Module"),
+            lexical_package: None,
+            name: Symbol::intern(name),
+            line: Some(1),
+            file: None,
+            is_method: false,
+            is_submethod: false,
+            is_block,
+            is_inlined_block: false,
+            is_hidden_from_backtrace: false,
+            def_file,
+            invocation_id: 1,
+            callable_id: 0,
+            code: 0,
+            fixtures: 0,
+            unit_scoped: false,
+            fixtures_floor: 0,
+            value_only_result: false,
+        }
+    }
+
+    /// The call site of a routine invoked from inside a `use`d module's own
+    /// body is that module's file -- not the dynamically-scoped `?FILE`,
+    /// which has already reverted to whatever script `use`d the module by
+    /// the time one of the module's OWN routines calls another (#8743).
+    /// `executing_source_file_sym` is what every `push_*_routine_with_location`
+    /// call site now uses instead of `current_source_file_sym` for exactly
+    /// this reason.
+    #[test]
+    fn call_site_is_the_lexical_file_of_the_calling_routine() {
+        let mut interp = Interpreter::new();
+        let module = Symbol::intern("Module.rakumod");
+        interp
+            .routine_stack
+            .push(frame("outer", Some(module), false));
+        assert_eq!(interp.executing_source_file_sym(), Some(module));
+    }
+
+    /// A block frame with no `def_file` of its own (an inlined bare block)
+    /// belongs to whichever routine lexically encloses it, so a call made
+    /// from inside it is still attributed to that routine's file.
+    #[test]
+    fn an_inlined_block_inherits_its_enclosing_routines_file() {
+        let mut interp = Interpreter::new();
+        let module = Symbol::intern("Module.rakumod");
+        interp
+            .routine_stack
+            .push(frame("outer", Some(module), false));
+        interp.routine_stack.push(frame("", None, true));
+        assert_eq!(interp.executing_source_file_sym(), Some(module));
+    }
+
+    /// With no enclosing routine at all, the call site is whatever mainline
+    /// is currently running -- exactly what the dynamically-scoped `?FILE`
+    /// tracks correctly (module loading scopes it for the duration of that
+    /// module's own mainline), so the walk falls back to it.
+    #[test]
+    fn with_no_enclosing_routine_the_call_site_is_the_running_mainline() {
+        let interp = Interpreter::new();
+        assert!(interp.routine_stack().is_empty());
+        assert_eq!(
+            interp.executing_source_file_sym(),
+            interp.current_source_file_sym()
+        );
     }
 }
