@@ -43,6 +43,12 @@ impl Interpreter {
     /// used by `nqp::hllize` and method-call results.
     // Cost: O(1).
     pub(crate) fn hllize_value(value: Value) -> Value {
+        // A small `Int`/`Num` or a payload-free kind (`Bool`, `Nil`, a type
+        // object) is neither a BOOT box nor a VM collection: one tag test
+        // answers the common method result (#14633).
+        if value.is_payload_free_word() {
+            return value;
+        }
         Self::unbox_boot_scalar(&value).unwrap_or_else(|| value.hllize_vm_collection())
     }
 
