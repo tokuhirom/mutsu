@@ -225,7 +225,10 @@ pub(super) fn num_sqrt(n: Num) -> Num {
 pub(super) fn concat_n(pieces: &mut [KV]) -> Option<KV> {
     // A `Bool` stringifies through its enum and an undefined value warns:
     // the generic path's business.
-    if pieces.iter().any(|p| matches!(p, KV::B(_) | KV::U(_) | KV::O(_))) {
+    if pieces
+        .iter()
+        .any(|p| matches!(p, KV::B(_) | KV::U(_) | KV::O(_)))
+    {
         return None;
     }
     if let Some(joined) = crate::builtins::str_prim::Joiner::join_plain_pieces(pieces) {
