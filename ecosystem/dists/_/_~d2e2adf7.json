@@ -14,7 +14,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 0.07,
+        "secs": 0.08,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -24,7 +24,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 4.37,
+        "secs": 4.17,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -46,7 +46,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 2.76,
+        "secs": 2.64,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -60,7 +60,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 2,
-        "secs": 0.69,
+        "secs": 0.61,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -82,7 +82,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 2.77,
+        "secs": 2.7,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -96,7 +96,7 @@
         "nok": 1,
         "ok": 9,
         "plan": 10,
-        "secs": 2.66,
+        "secs": 2.69,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -118,7 +118,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 3.7,
+        "secs": 4.14,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -130,7 +130,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 0.05,
+        "secs": 0.06,
         "skip": 1,
         "todo": 0,
         "verdict": "pass"
@@ -140,7 +140,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 4.66,
+        "secs": 5.19,
         "skip": 1,
         "todo": 0,
         "verdict": "pass"
@@ -162,7 +162,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 2.23,
+        "secs": 2.13,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -184,7 +184,7 @@
         "nok": 0,
         "ok": 7,
         "plan": 7,
-        "secs": 2.23,
+        "secs": 2.2,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -206,7 +206,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 2.73,
+        "secs": 2.93,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -242,7 +242,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 3.13,
+        "secs": 3.31,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -252,11 +252,11 @@
       "cmp": "no_baseline",
       "path": "t/TextWrap/02-basic.rakutest",
       "raku": {
-        "first_failure": "in test::fluent::block <unit> at /home/runner/.cache/mutsu-ecosystem/run/ecosweep-059iis3x/dist/dist/t/TextWrap/02-basic.rakutest line 38",
+        "first_failure": "in test::fluent::block <unit> at /home/runner/.cache/mutsu-ecosystem/run/ecosweep-uxachlz7/dist/dist/t/TextWrap/02-basic.rakutest line 38",
         "nok": 0,
         "ok": 0,
         "plan": 4,
-        "secs": 2.71,
+        "secs": 2.48,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -270,7 +270,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 1,
-        "secs": 2.62,
+        "secs": 2.53,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -289,10 +289,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-15",
+    "date": "2026-12-16",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "83ea6df2",
+    "mutsu_commit": "799316f6",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",

@@ -21,7 +21,7 @@
         "nok": 1,
         "ok": 0,
         "plan": 1,
-        "secs": 1.03,
+        "secs": 0.95,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -35,7 +35,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 2,
-        "secs": 0.59,
+        "secs": 0.76,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -45,11 +45,11 @@
       "cmp": "no_baseline",
       "path": "t/02-epub.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/h7axNjUpPM' with mode '0o700': Failed to mkdir: read-only file system",
+        "first_failure": "Unable to open temporary dir after 10 attempts within \"/tmp\"",
         "nok": 0,
         "ok": 0,
         "plan": 7,
-        "secs": 0.8,
+        "secs": 0.79,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -64,10 +64,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-15",
+    "date": "2026-12-16",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "83ea6df2",
+    "mutsu_commit": "799316f6",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",

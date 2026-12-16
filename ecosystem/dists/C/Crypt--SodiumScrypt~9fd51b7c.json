@@ -18,7 +18,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 0.1,
+        "secs": 0.17,
         "skip": 1,
         "todo": 0,
         "verdict": "pass"
@@ -28,30 +28,29 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 0.6,
+        "secs": 0.51,
         "skip": 1,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "partial",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "with interactive profile",
-        "nok": 2,
-        "ok": 0,
+        "nok": 0,
+        "ok": 2,
         "plan": 2,
-        "secs": 0.28,
+        "secs": 11.51,
         "skip": 0,
         "todo": 0,
-        "verdict": "fail"
+        "verdict": "pass"
       },
       "path": "t/030-hash.t",
       "raku": {
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 12.85,
+        "secs": 13.86,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -63,10 +62,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-15",
+    "date": "2026-12-16",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "83ea6df2",
+    "mutsu_commit": "799316f6",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -77,13 +76,13 @@
     "index": "fez",
     "url": "https://360.zef.pm/C/RY/CRYPT_SODIUMSCRYPT/ce8a4becb6b263c978a6a5926257ab270330fb4e.tar.gz"
   },
-  "status": "partial",
+  "status": "green",
   "totals": {
     "baseline_assertions": 3,
     "baseline_files": 2,
-    "mutsu_assertions": 1,
-    "parity_files": 1,
-    "regressed_files": 1
+    "mutsu_assertions": 3,
+    "parity_files": 2,
+    "regressed_files": 0
   },
   "version": "0.0.5"
 }
