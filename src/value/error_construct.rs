@@ -842,10 +842,4 @@ impl RuntimeError {
 /// line 1\n"`. The error's own text (what the uncaught report prints) is
 /// left as it is.
 // Cost: O(n), n = length of `text`.
-pub(crate) fn exception_message_text(class_name: &str, text: &str) -> String {
-    if class_name == "X::Undeclared::Symbols" && !text.ends_with('\n') {
-        format!("{text}\n")
-    } else {
-        text.to_string()
-    }
-}
+pub(crate) use crate::ast::compile_error_typed::exception_message_text;

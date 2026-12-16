@@ -37,7 +37,7 @@ pub(crate) fn if_stmt(input: &str) -> PResult<'_, Stmt> {
         else_block,
     };
     let stmt = super::parsed_block::finish(crate::ast::parsed::ParsedStmt::Conditional(node))
-        .map_err(PError::from_typed)?;
+        .map_err(PError::from_runtime)?;
     Ok((rest, stmt))
 }
 
@@ -59,9 +59,12 @@ fn if_clause_block(input: &str) -> PResult<'_, ParsedBlock> {
 /// `X::Syntax::Malformed::Elsif` with Raku's exact diagnostic message.
 fn malformed_elsif_error() -> PError {
     let msg = "In Raku, please use \"elsif' instead of \"else if\"".to_string();
-    let mut attrs = std::collections::HashMap::new();
-    attrs.insert("message".to_string(), crate::value::Value::str(msg.clone()));
-    let ex = crate::value::Value::make_instance(
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(msg.clone()),
+    );
+    let ex = crate::ast::compile_error::CompileError::make_instance(
         crate::symbol::Symbol::intern("X::Syntax::Malformed::Elsif"),
         attrs,
     );
@@ -179,9 +182,9 @@ pub(crate) fn unless_stmt(input: &str) -> PResult<'_, Stmt> {
     let (check, _) = ws(rest)?;
     for kw in &["else", "elsif", "orwith"] {
         if keyword(kw, check).is_some() {
-            return Err(PError::from_typed(crate::value::RuntimeError::unless_else(
-                kw,
-            )));
+            return Err(PError::from_typed(
+                crate::ast::compile_error::CompileError::unless_else(kw),
+            ));
         }
     }
     let node = Conditional {

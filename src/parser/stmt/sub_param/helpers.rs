@@ -2,7 +2,6 @@ use crate::ast::{Expr, ParamDef};
 use crate::parser::parse_result::{PError, PResult};
 use crate::symbol::Symbol;
 use crate::value::Value;
-use std::collections::HashMap;
 
 /// Fold a parenthesised pointy parameter list into what `-> (...)` actually
 /// declares.
@@ -38,12 +37,27 @@ pub(crate) fn after_default_error(kind: &str, modifier: &str, default: &str) -> 
     let msg = format!(
         "The {kind} '{modifier}' came after the default value.  Did you mean: ...{modifier} = {default} ?"
     );
-    let mut attrs = HashMap::new();
-    attrs.insert("message".to_string(), Value::str(msg.clone()));
-    attrs.insert("type".to_string(), Value::str(kind.to_string()));
-    attrs.insert("modifier".to_string(), Value::str(modifier.to_string()));
-    attrs.insert("default".to_string(), Value::str(default.to_string()));
-    let ex = Value::make_instance(Symbol::intern("X::Parameter::AfterDefault"), attrs);
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(msg.clone()),
+    );
+    attrs.insert(
+        "type",
+        crate::ast::compile_error::ErrAttr::str(kind.to_string()),
+    );
+    attrs.insert(
+        "modifier",
+        crate::ast::compile_error::ErrAttr::str(modifier.to_string()),
+    );
+    attrs.insert(
+        "default",
+        crate::ast::compile_error::ErrAttr::str(default.to_string()),
+    );
+    let ex = crate::ast::compile_error::CompileError::make_instance(
+        Symbol::intern("X::Parameter::AfterDefault"),
+        attrs,
+    );
     PError::fatal_with_exception(msg, Box::new(ex))
 }
 

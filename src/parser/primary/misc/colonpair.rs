@@ -390,10 +390,16 @@ pub(crate) fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
         // X::Syntax::NegatedPair ("Argument not allowed on negated pair").
         if rest.starts_with('(') {
             let message = format!("Argument not allowed on negated pair with key '{}'", name);
-            let mut attrs = std::collections::HashMap::new();
-            attrs.insert("key".to_string(), Value::str(name.to_string()));
-            attrs.insert("message".to_string(), Value::str(message.clone()));
-            let ex = Value::make_instance(Symbol::intern("X::Syntax::NegatedPair"), attrs);
+            let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+            attrs.insert("key", crate::ast::compile_error::ErrAttr::str_from(name));
+            attrs.insert(
+                "message",
+                crate::ast::compile_error::ErrAttr::str(message.clone()),
+            );
+            let ex = crate::ast::compile_error::CompileError::make_instance(
+                Symbol::intern("X::Syntax::NegatedPair"),
+                attrs,
+            );
             return Err(PError::fatal_with_exception(message, Box::new(ex)));
         }
         return Ok((

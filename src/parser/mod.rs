@@ -992,12 +992,21 @@ fn take_vcs_conflict_markers() -> Vec<i64> {
 /// `panic` is the last one. Each carries `payload`/`message`/`line`.
 fn build_vcs_conflict_error(lines: &[i64]) -> RuntimeError {
     const PAYLOAD: &str = "Found a version control conflict marker";
-    let make_adhoc = |line: i64| -> Value {
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("payload".to_string(), Value::str(PAYLOAD.to_string()));
-        attrs.insert("message".to_string(), Value::str(PAYLOAD.to_string()));
-        attrs.insert("line".to_string(), Value::int(line));
-        Value::make_instance(crate::symbol::Symbol::intern("X::Comp::AdHoc"), attrs)
+    let make_adhoc = |line: i64| -> crate::ast::compile_error::CompileError {
+        let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+        attrs.insert(
+            "payload",
+            crate::ast::compile_error::ErrAttr::str(PAYLOAD.to_string()),
+        );
+        attrs.insert(
+            "message",
+            crate::ast::compile_error::ErrAttr::str(PAYLOAD.to_string()),
+        );
+        attrs.insert("line", crate::ast::compile_error::ErrAttr::int(line));
+        crate::ast::compile_error::CompileError::make_instance(
+            crate::symbol::Symbol::intern("X::Comp::AdHoc"),
+            attrs,
+        )
     };
 
     let mut err = RuntimeError::new(PAYLOAD);
@@ -1005,22 +1014,31 @@ fn build_vcs_conflict_error(lines: &[i64]) -> RuntimeError {
     if lines.len() <= 1 {
         let line = lines.first().copied().unwrap_or(1);
         err.set_line(Some(line as usize));
-        err.exception = Some(Box::new(make_adhoc(line)));
+        err.exception = Some(Box::new(Value::from_compile_error(&make_adhoc(line))));
         return err;
     }
 
     let (panic_line, sorrow_lines) = lines.split_last().unwrap();
-    let sorrows: Vec<Value> = sorrow_lines.iter().map(|&l| make_adhoc(l)).collect();
+    let sorrows: Vec<crate::ast::compile_error::ErrAttr> =
+        sorrow_lines.iter().map(|&l| make_adhoc(l).into()).collect();
     let panic = make_adhoc(*panic_line);
-    let mut group_attrs = std::collections::HashMap::new();
-    group_attrs.insert("sorrows".to_string(), Value::array(sorrows));
-    group_attrs.insert("worries".to_string(), Value::array(vec![]));
-    group_attrs.insert("panic".to_string(), panic);
-    group_attrs.insert("message".to_string(), Value::str(PAYLOAD.to_string()));
+    let mut group_attrs = crate::ast::compile_error::ErrAttrs::new();
+    group_attrs.insert(
+        "sorrows",
+        crate::ast::compile_error::ErrAttr::array(sorrows),
+    );
+    group_attrs.insert("worries", crate::ast::compile_error::ErrAttr::array(vec![]));
+    group_attrs.insert("panic", panic.into());
+    group_attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(PAYLOAD.to_string()),
+    );
     err.set_line(Some(*panic_line as usize));
-    err.exception = Some(Box::new(Value::make_instance(
-        crate::symbol::Symbol::intern("X::Comp::Group"),
-        group_attrs,
+    err.exception = Some(Box::new(Value::from_compile_error(
+        &crate::ast::compile_error::CompileError::make_instance(
+            crate::symbol::Symbol::intern("X::Comp::Group"),
+            group_attrs,
+        ),
     )));
     err
 }
@@ -1029,14 +1047,20 @@ fn build_vcs_conflict_error(lines: &[i64]) -> RuntimeError {
 /// `X::EXPORTHOW::Conflict` or `X::EXPORTHOW::NothingToSupersede`.
 fn build_exporthow_error(error: stmt::simple::ExportHowError) -> RuntimeError {
     use stmt::simple::ExportHowError;
-    let mut attrs = std::collections::HashMap::new();
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
     let (class, message) = match &error {
         ExportHowError::Conflict {
             directive,
             declarator,
         } => {
-            attrs.insert("directive".to_string(), Value::str(directive.to_string()));
-            attrs.insert("declarator".to_string(), Value::str(declarator.clone()));
+            attrs.insert(
+                "directive",
+                crate::ast::compile_error::ErrAttr::str(directive.to_string()),
+            );
+            attrs.insert(
+                "declarator",
+                crate::ast::compile_error::ErrAttr::str(declarator.clone()),
+            );
             (
                 "X::EXPORTHOW::Conflict",
                 format!(
@@ -1045,19 +1069,27 @@ fn build_exporthow_error(error: stmt::simple::ExportHowError) -> RuntimeError {
             )
         }
         ExportHowError::NothingToSupersede { declarator } => {
-            attrs.insert("declarator".to_string(), Value::str(declarator.clone()));
+            attrs.insert(
+                "declarator",
+                crate::ast::compile_error::ErrAttr::str(declarator.clone()),
+            );
             (
                 "X::EXPORTHOW::NothingToSupersede",
                 format!("There is no package declarator '{declarator}' to supersede"),
             )
         }
     };
-    attrs.insert("message".to_string(), Value::str(message.clone()));
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(message.clone()),
+    );
     let mut err = RuntimeError::new(message);
     err.set_code(Some(RuntimeErrorCode::ParseGeneric));
-    err.exception = Some(Box::new(Value::make_instance(
-        crate::symbol::Symbol::intern(class),
-        attrs,
+    err.exception = Some(Box::new(Value::from_compile_error(
+        &crate::ast::compile_error::CompileError::make_instance(
+            crate::symbol::Symbol::intern(class),
+            attrs,
+        ),
     )));
     err
 }
@@ -1067,20 +1099,28 @@ fn build_exporthow_error(error: stmt::simple::ExportHowError) -> RuntimeError {
 fn build_whenever_out_of_scope_error(line: i64) -> RuntimeError {
     const MESSAGE: &str =
         "Cannot have a 'whenever' block outside the scope of a 'supply' or 'react' block";
-    let mut attrs = std::collections::HashMap::new();
-    attrs.insert("message".to_string(), Value::str(MESSAGE.to_string()));
-    attrs.insert("payload".to_string(), Value::str(MESSAGE.to_string()));
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(MESSAGE.to_string()),
+    );
+    attrs.insert(
+        "payload",
+        crate::ast::compile_error::ErrAttr::str(MESSAGE.to_string()),
+    );
     if line > 0 {
-        attrs.insert("line".to_string(), Value::int(line));
+        attrs.insert("line", crate::ast::compile_error::ErrAttr::int(line));
     }
     let mut err = RuntimeError::new(MESSAGE);
     err.set_code(Some(RuntimeErrorCode::ParseGeneric));
     if line > 0 {
         err.set_line(Some(line as usize));
     }
-    err.exception = Some(Box::new(Value::make_instance(
-        crate::symbol::Symbol::intern("X::Comp::WheneverOutOfScope"),
-        attrs,
+    err.exception = Some(Box::new(Value::from_compile_error(
+        &crate::ast::compile_error::CompileError::make_instance(
+            crate::symbol::Symbol::intern("X::Comp::WheneverOutOfScope"),
+            attrs,
+        ),
     )));
     err
 }
@@ -1322,6 +1362,7 @@ fn render_parse_error(source: &str, e: PError) -> RuntimeError {
             }
         }
         if let Some(ex) = e.exception {
+            let ex = Box::new(Value::from_compile_error(&ex));
             // A fatal diagnosis's own exception (built far from here,
             // e.g. `pod_begin_without_identifier_error`) usually carries
             // only `message`. `err.set_line` above computed the real
@@ -1406,7 +1447,7 @@ fn render_parse_error(source: &str, e: PError) -> RuntimeError {
             // `throws-like …, X::…, what => …` matched the class and
             // then died on `No such method 'what'`.
             if let Some(ex) = e.exception {
-                err.exception = Some(ex);
+                err.exception = Some(Box::new(Value::from_compile_error(&ex)));
             }
             // rakudo's X::Comp family also carries `.pre`/`.post` (the
             // source text immediately around the eject point, current
@@ -1740,7 +1781,7 @@ fn settle_soft_sorries(source: &str, has_check: bool) -> Option<PError> {
             return pending.into_iter().next();
         };
         let at = source.len().saturating_sub(remaining);
-        queued.push(((**exception).clone(), at));
+        queued.push((Value::from_compile_error(exception), at));
     }
     for (exception, at) in queued {
         if !crate::unit_diagnostics::add_parse_sorry(&exception, source, at) {

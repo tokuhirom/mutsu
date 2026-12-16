@@ -9,7 +9,6 @@ use super::parse_comma_or_expr;
 use super::parse_statement_modifier;
 use crate::ast::{Expr, Stmt};
 use crate::symbol::Symbol;
-use crate::value::Value;
 
 use super::super::sub::parse_type_constraint_expr;
 
@@ -306,7 +305,7 @@ pub(in crate::parser::stmt) fn constant_stmt(input: &str) -> PResult<'_, Stmt> {
 /// X::Syntax::Missing for a `constant` declaration that has no initializer.
 fn missing_initializer_error() -> PError {
     let msg = "X::Syntax::Missing: Missing initializer on constant declaration".to_string();
-    let mut attrs = std::collections::HashMap::new();
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
     // rakudo's `X::Syntax::Missing` message IS `Missing {what}`, so `.what` is
     // the whole tail — not just "initializer".
     // `roast/S32-exceptions/misc2.t` matches BOTH `what => /initializer/` (for
@@ -314,11 +313,17 @@ fn missing_initializer_error() -> PError {
     // this same diagnosis, which only the full phrase satisfies. Verified
     // against `raku -e 'constant * = 3;'`.
     attrs.insert(
-        "what".to_string(),
-        Value::str("initializer on constant declaration".to_string()),
+        "what",
+        crate::ast::compile_error::ErrAttr::str("initializer on constant declaration".to_string()),
     );
-    attrs.insert("message".to_string(), Value::str(msg.clone()));
-    let ex = Value::make_instance(Symbol::intern("X::Syntax::Missing"), attrs);
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(msg.clone()),
+    );
+    let ex = crate::ast::compile_error::CompileError::make_instance(
+        Symbol::intern("X::Syntax::Missing"),
+        attrs,
+    );
     PError::fatal_with_exception(msg, Box::new(ex))
 }
 
@@ -329,10 +334,19 @@ fn constant_twigil_nyi_error(twigil: char) -> PError {
         "Constants with a '{}' twigil not yet implemented. Sorry.",
         twigil
     );
-    let mut attrs = std::collections::HashMap::new();
-    attrs.insert("feature".to_string(), Value::str(msg.clone()));
-    attrs.insert("message".to_string(), Value::str(msg.clone()));
-    let ex = Value::make_instance(Symbol::intern("X::Comp::NYI"), attrs);
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "feature",
+        crate::ast::compile_error::ErrAttr::str(msg.clone()),
+    );
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(msg.clone()),
+    );
+    let ex = crate::ast::compile_error::CompileError::make_instance(
+        Symbol::intern("X::Comp::NYI"),
+        attrs,
+    );
     PError::fatal_with_exception(msg, Box::new(ex))
 }
 

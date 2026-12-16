@@ -22,7 +22,7 @@ fn temporize(is_temp: bool, target: Target, assigned: Assigned) -> Result<Stmt, 
             assigned,
         }),
     ))
-    .map_err(PError::from_typed)
+    .map_err(PError::from_runtime)
 }
 
 /// A `let`/`temp` whose variable is followed by a COMPOUND assignment

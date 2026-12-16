@@ -22,7 +22,7 @@ pub(crate) fn with_stmt(input: &str) -> PResult<'_, Stmt> {
         for kw in &["else", "orwith", "elsif"] {
             if keyword(kw, rest).is_some() {
                 return Err(PError::from_typed(
-                    crate::value::RuntimeError::without_else(kw),
+                    crate::ast::compile_error::CompileError::without_else(kw),
                 ));
             }
         }
@@ -59,6 +59,6 @@ pub(crate) fn with_stmt(input: &str) -> PResult<'_, Stmt> {
         else_block,
     };
     let stmt = super::parsed_block::finish(crate::ast::parsed::ParsedStmt::Conditional(node))
-        .map_err(PError::from_typed)?;
+        .map_err(PError::from_runtime)?;
     Ok((rest, stmt))
 }

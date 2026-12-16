@@ -13,7 +13,6 @@
 //! the same pattern D2b established for `CompiledAttrDecl`.
 
 use crate::ast::{Expr, ParamDef, Stmt};
-use crate::symbol::Symbol;
 use crate::value::Value;
 
 /// Build an `X::Placeholder::Mainline` (`kind == "mainline"`) or
@@ -23,31 +22,10 @@ use crate::value::Value;
 /// shapes) and this module's own [`direct_positional_placeholder_die_body`]
 /// (the direct-in-a-method-body shape).
 pub(crate) fn placeholder_scope_error(kind: &str, placeholder: &str) -> Value {
-    let (type_name, message) = if kind == "mainline" {
-        (
-            "X::Placeholder::Mainline",
-            format!(
-                "Cannot use placeholder parameter {} outside of a sub or block",
-                placeholder
-            ),
-        )
-    } else {
-        (
-            "X::Placeholder::Block",
-            format!(
-                "Placeholder variable '{}' may not be used here because the \
-                 surrounding block does not take a signature.",
-                placeholder
-            ),
-        )
-    };
-    let mut attrs = std::collections::HashMap::new();
-    attrs.insert("message".to_string(), Value::str(message));
-    attrs.insert(
-        "placeholder".to_string(),
-        Value::str(placeholder.to_string()),
-    );
-    Value::make_instance(Symbol::intern(type_name), attrs)
+    Value::from_compile_error(&crate::ast::compile_error::CompileError::placeholder_scope(
+        kind,
+        placeholder,
+    ))
 }
 
 /// The synthetic single-statement body ("die with `X::Placeholder::Block`")

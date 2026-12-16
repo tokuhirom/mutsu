@@ -63,7 +63,7 @@ pub(super) fn offer_statement(
         None => {
             let span = crate::parser::primary::statement_span(start, rest);
             let offered = crate::rakuast::slang_statement_action::offer(&stmt, span)
-                .map_err(PError::from_typed)?;
+                .map_err(PError::from_runtime)?;
             if let Some(key) = key {
                 RUNS_TLS.with(|m| m.borrow_mut().insert(key, offered.clone()));
             }

@@ -352,7 +352,7 @@ pub(crate) fn array_var(input: &str) -> PResult<'_, Expr> {
                 .and_then(|s| s.strip_suffix('}'))
                 .unwrap_or("expr");
             return Err(PError::from_typed(
-                crate::value::RuntimeError::obsolete_p5_deref('@', deref_inner),
+                crate::ast::compile_error::CompileError::obsolete_p5_deref('@', deref_inner),
             ));
         }
     }
@@ -744,11 +744,17 @@ pub(crate) fn code_var(input: &str) -> PResult<'_, Expr> {
             && !crate::parser::stmt::simple::is_user_defined_infix(op_name)
         {
             let message = "Missing infix inside []".to_string();
-            let exception = crate::value::Value::make_exception(
+            let exception = crate::ast::compile_error::CompileError::make_exception(
                 "X::Syntax::Missing",
                 &[
-                    ("what", crate::value::Value::str("infix".to_string())),
-                    ("message", crate::value::Value::str(message.clone())),
+                    (
+                        "what",
+                        crate::ast::compile_error::ErrAttr::str("infix".to_string()),
+                    ),
+                    (
+                        "message",
+                        crate::ast::compile_error::ErrAttr::str(message.clone()),
+                    ),
                 ],
             );
             return Err(PError::fatal_with_exception(message, Box::new(exception)));

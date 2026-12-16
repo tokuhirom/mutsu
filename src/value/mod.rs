@@ -634,6 +634,7 @@ pub(crate) use dispatch_shape::{
     ROLES_WITH_ROWS, const_str_eq, cool_numeric_method,
 };
 pub(crate) use varref_declared::VarRefDeclared;
+mod compile_error_value;
 mod display;
 /// Deferred vivification path steps ([`EntryStep`] / [`EntryTerminal`]).
 mod entry_path;

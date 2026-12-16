@@ -3885,7 +3885,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, RuntimeEr
                     && let Some(exception) =
                         crate::parser::placeholder_signature_exception(body, param_defs)
                 {
-                    return Err(RuntimeError::from_exception_value(exception));
+                    return Err(RuntimeError::from_compile_error(exception));
                 }
                 // `sub ($x) { }` / `method ($x) { }` — an anonymous *routine*,
                 // not a block. raku renders it as a nameless `RakuAST::Sub`

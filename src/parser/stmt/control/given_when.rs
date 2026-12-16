@@ -28,7 +28,7 @@ pub(crate) fn given_stmt(input: &str) -> PResult<'_, Stmt> {
     };
     let (rest, block) = super::parsed_block::parsed_block(start, rest, params)?;
     let stmt = super::parsed_block::finish(crate::ast::parsed::ParsedStmt::Given { topic, block })
-        .map_err(PError::from_typed)?;
+        .map_err(PError::from_runtime)?;
     Ok((rest, stmt))
 }
 
@@ -73,7 +73,7 @@ pub(crate) fn when_stmt(input: &str) -> PResult<'_, Stmt> {
         condition: cond,
         block,
     })
-    .map_err(PError::from_typed)?;
+    .map_err(PError::from_runtime)?;
     Ok((rest, stmt))
 }
 
@@ -169,30 +169,38 @@ fn bareword_names_known_term(name: &str) -> bool {
 /// `LibCurl::Easy` dependency is absent) said nothing about where to look. raku
 /// names the routine and the line; now so does mutsu.
 fn gobbled_block_error(name: &str, remaining_len: usize) -> PError {
-    let sorrow = Value::make_exception(
+    let sorrow = crate::ast::compile_error::CompileError::make_exception(
         "X::Syntax::BlockGobbled",
         &[
-            ("what", Value::str(name.to_string())),
+            (
+                "what",
+                crate::ast::compile_error::ErrAttr::str(name.to_string()),
+            ),
             (
                 "message",
-                Value::str(format!(
+                crate::ast::compile_error::ErrAttr::str(format!(
                     "Function '{name}' needs parens to avoid gobbling block \
                      (or perhaps it's a class that's not declared or available in this scope?)"
                 )),
             ),
         ],
     );
-    let panic = Value::make_exception(
+    let panic = crate::ast::compile_error::CompileError::make_exception(
         "X::Syntax::Missing",
         &[
-            ("what", Value::str("block".to_string())),
+            (
+                "what",
+                crate::ast::compile_error::ErrAttr::str("block".to_string()),
+            ),
             (
                 "message",
-                Value::str(format!("Missing block (apparently claimed by '{name}')")),
+                crate::ast::compile_error::ErrAttr::str(format!(
+                    "Missing block (apparently claimed by '{name}')"
+                )),
             ),
         ],
     );
-    let group = Value::make_comp_group(
+    let group = crate::ast::compile_error::CompileError::make_comp_group(
         format!(
             "Function '{name}' needs parens to avoid gobbling block \
              (or perhaps it's a class that's not declared or available in this scope?)\n\
@@ -220,6 +228,6 @@ pub(crate) fn default_stmt(input: &str) -> PResult<'_, Stmt> {
     let (rest, block) =
         super::parsed_block::parsed_block(rest, rest, crate::ast::parsed::BlockParams::None)?;
     let stmt = super::parsed_block::finish(crate::ast::parsed::ParsedStmt::Default(block))
-        .map_err(PError::from_typed)?;
+        .map_err(PError::from_runtime)?;
     Ok((rest, stmt))
 }

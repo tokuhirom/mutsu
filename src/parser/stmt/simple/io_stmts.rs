@@ -15,11 +15,17 @@ fn check_bare_io_func<'a>(name: &str, rest: &'a str) -> PResult<'a, ()> {
              or use an explicit invocant or argument, \
              or use &{name} to refer to the function as a noun."
         );
-        let worry = Value::make_exception(
+        let worry = crate::ast::compile_error::CompileError::make_exception(
             "X::Comp::AdHoc",
             &[
-                ("message", Value::str(advice.clone())),
-                ("payload", Value::str(advice.clone())),
+                (
+                    "message",
+                    crate::ast::compile_error::ErrAttr::str(advice.clone()),
+                ),
+                (
+                    "payload",
+                    crate::ast::compile_error::ErrAttr::str(advice.clone()),
+                ),
             ],
         );
         return Err(PError::comp_group(

@@ -2,7 +2,6 @@ use super::*;
 
 use crate::ast::Stmt;
 use crate::symbol::Symbol;
-use crate::value::Value;
 
 use super::package_unit_meta::{header_adverbs, name_only_spans, with_header};
 use crate::parser::helpers::{parse_trait_angle_arg, skip_balanced_parens, ws, ws1};
@@ -13,10 +12,16 @@ use crate::parser::stmt::{keyword, qualified_ident};
 pub(crate) fn export_name_clash_error(name: &str) -> PError {
     let symbol = format!("&{}", name);
     let msg = format!("A symbol '{}' has already been exported", symbol);
-    let mut attrs = std::collections::HashMap::new();
-    attrs.insert("symbol".to_string(), Value::str(symbol));
-    attrs.insert("message".to_string(), Value::str(msg.clone()));
-    let ex = Value::make_instance(Symbol::intern("X::Export::NameClash"), attrs);
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert("symbol", crate::ast::compile_error::ErrAttr::str(symbol));
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(msg.clone()),
+    );
+    let ex = crate::ast::compile_error::CompileError::make_instance(
+        Symbol::intern("X::Export::NameClash"),
+        attrs,
+    );
     PError::fatal_with_exception(msg, Box::new(ex))
 }
 

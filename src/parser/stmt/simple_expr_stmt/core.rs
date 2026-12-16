@@ -454,16 +454,18 @@ pub(crate) fn expr_stmt(input: &str) -> PResult<'_, Stmt> {
                 _ => "Array",
             };
             let message = format!("Cannot bind to {} zen slice", type_name);
-            let ex = crate::value::Value::make_instance(
+            let ex = crate::ast::compile_error::CompileError::make_instance(
                 crate::symbol::Symbol::intern("X::Bind::ZenSlice"),
-                std::collections::HashMap::from([
+                crate::ast::compile_error::ErrAttrs::from([
                     (
                         "type".to_string(),
-                        crate::value::Value::package(crate::symbol::Symbol::intern(type_name)),
+                        crate::ast::compile_error::ErrAttr::package(crate::symbol::Symbol::intern(
+                            type_name,
+                        )),
                     ),
                     (
                         "message".to_string(),
-                        crate::value::Value::str(message.clone()),
+                        crate::ast::compile_error::ErrAttr::str(message.clone()),
                     ),
                 ]),
             );
@@ -474,16 +476,16 @@ pub(crate) fn expr_stmt(input: &str) -> PResult<'_, Stmt> {
             && is_pseudo_package(name)
         {
             let message = format!("Cannot bind to pseudo-package {}", name);
-            let ex = crate::value::Value::make_instance(
+            let ex = crate::ast::compile_error::CompileError::make_instance(
                 crate::symbol::Symbol::intern("X::Bind"),
-                std::collections::HashMap::from([
+                crate::ast::compile_error::ErrAttrs::from([
                     (
                         "message".to_string(),
-                        crate::value::Value::str(message.clone()),
+                        crate::ast::compile_error::ErrAttr::str(message.clone()),
                     ),
                     (
                         "target".to_string(),
-                        crate::value::Value::str(name.to_string()),
+                        crate::ast::compile_error::ErrAttr::str(name.to_string()),
                     ),
                 ]),
             );
@@ -492,11 +494,11 @@ pub(crate) fn expr_stmt(input: &str) -> PResult<'_, Stmt> {
         // Reject binding to a literal (`0 := 1`) or a function call (`f() := 2`)
         // — neither is a bindable container. → X::Bind
         if is_literal_expr(&expr) || matches!(expr, Expr::Call { .. }) {
-            let ex = crate::value::Value::make_instance(
+            let ex = crate::ast::compile_error::CompileError::make_instance(
                 crate::symbol::Symbol::intern("X::Bind"),
-                std::collections::HashMap::from([(
+                crate::ast::compile_error::ErrAttrs::from([(
                     "message".to_string(),
-                    crate::value::Value::str(
+                    crate::ast::compile_error::ErrAttr::str(
                         "Cannot use bind operator with this left-hand side".to_string(),
                     ),
                 )]),

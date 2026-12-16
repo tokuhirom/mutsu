@@ -3,15 +3,20 @@ pub(crate) use super::word_result::{
 };
 use crate::parser::parse_result::{PError, PResult};
 use crate::symbol::Symbol;
-use crate::value::Value;
 
 /// Build the structured `X::Backslash::UnrecognizedSequence` parse error for an
 /// unknown backslash escape (e.g. `\u`) inside an interpolating string.
 pub(crate) fn unrecognized_backslash_perror(seq: char) -> PError {
     let msg = format!("Unrecognized backslash sequence: '\\{seq}'");
-    let mut attrs = std::collections::HashMap::new();
-    attrs.insert("sequence".to_string(), Value::str(seq.to_string()));
-    let ex = Value::make_instance(Symbol::intern("X::Backslash::UnrecognizedSequence"), attrs);
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "sequence",
+        crate::ast::compile_error::ErrAttr::str(seq.to_string()),
+    );
+    let ex = crate::ast::compile_error::CompileError::make_instance(
+        Symbol::intern("X::Backslash::UnrecognizedSequence"),
+        attrs,
+    );
     PError::fatal_with_exception(msg, Box::new(ex))
 }
 
@@ -19,9 +24,15 @@ pub(crate) fn unrecognized_backslash_perror(seq: char) -> PError {
 /// `$` inside an interpolating string that does not introduce a variable.
 pub(crate) fn non_variable_dollar_perror() -> PError {
     let msg = "Non-variable $ must be backslashed".to_string();
-    let mut attrs = std::collections::HashMap::new();
-    attrs.insert("message".to_string(), Value::str(msg.clone()));
-    let ex = Value::make_instance(Symbol::intern("X::Backslash::NonVariableDollar"), attrs);
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(msg.clone()),
+    );
+    let ex = crate::ast::compile_error::CompileError::make_instance(
+        Symbol::intern("X::Backslash::NonVariableDollar"),
+        attrs,
+    );
     PError::fatal_with_exception(msg, Box::new(ex))
 }
 

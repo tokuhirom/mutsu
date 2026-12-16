@@ -5,10 +5,19 @@ use super::*;
 /// (`Int:D $x`). Raku reports the smiley letter as a bogus typename.
 pub(crate) fn invalid_param_smiley_error(smiley: &str) -> PError {
     let msg = format!("Invalid typename '{}' in parameter declaration.", smiley);
-    let mut attrs = std::collections::HashMap::new();
-    attrs.insert("message".to_string(), Value::str(msg.clone()));
-    attrs.insert("typename".to_string(), Value::str(smiley.to_string()));
-    let ex = Value::make_instance(Symbol::intern("X::Parameter::InvalidType"), attrs);
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(msg.clone()),
+    );
+    attrs.insert(
+        "typename",
+        crate::ast::compile_error::ErrAttr::str(smiley.to_string()),
+    );
+    let ex = crate::ast::compile_error::CompileError::make_instance(
+        Symbol::intern("X::Parameter::InvalidType"),
+        attrs,
+    );
     PError::fatal_with_exception(msg, Box::new(ex))
 }
 
@@ -144,10 +153,19 @@ pub(crate) fn check_duplicate_params(params: &[ParamDef]) -> Result<(), PError> 
                 "X::Redeclaration: Redeclaration of symbol '{}'",
                 display_name
             );
-            let mut attrs = std::collections::HashMap::new();
-            attrs.insert("symbol".to_string(), Value::str(display_name));
-            attrs.insert("what".to_string(), Value::str("symbol".to_string()));
-            let ex = Value::make_instance(Symbol::intern("X::Redeclaration"), attrs);
+            let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+            attrs.insert(
+                "symbol",
+                crate::ast::compile_error::ErrAttr::str(display_name),
+            );
+            attrs.insert(
+                "what",
+                crate::ast::compile_error::ErrAttr::str("symbol".to_string()),
+            );
+            let ex = crate::ast::compile_error::CompileError::make_instance(
+                Symbol::intern("X::Redeclaration"),
+                attrs,
+            );
             return Err(PError::fatal_with_exception(msg, Box::new(ex)));
         }
 
@@ -167,11 +185,16 @@ pub(crate) fn check_duplicate_params(params: &[ParamDef]) -> Result<(), PError> 
                             "X::Signature::NameClash: Name {} used for more than one named parameter",
                             base
                         );
-                        let mut attrs = std::collections::HashMap::new();
-                        attrs.insert("name".to_string(), Value::str(base));
-                        attrs.insert("message".to_string(), Value::str(msg.clone()));
-                        let ex =
-                            Value::make_instance(Symbol::intern("X::Signature::NameClash"), attrs);
+                        let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+                        attrs.insert("name", crate::ast::compile_error::ErrAttr::str(base));
+                        attrs.insert(
+                            "message",
+                            crate::ast::compile_error::ErrAttr::str(msg.clone()),
+                        );
+                        let ex = crate::ast::compile_error::CompileError::make_instance(
+                            Symbol::intern("X::Signature::NameClash"),
+                            attrs,
+                        );
                         return Err(PError::fatal_with_exception(msg, Box::new(ex)));
                     }
                 } else {
@@ -207,10 +230,19 @@ pub(crate) fn check_duplicate_params(params: &[ParamDef]) -> Result<(), PError> 
                         "X::Signature::NameClash: Name {} used for more than one named parameter",
                         outer_base
                     );
-                    let mut attrs = std::collections::HashMap::new();
-                    attrs.insert("name".to_string(), Value::str(outer_base.to_string()));
-                    attrs.insert("message".to_string(), Value::str(msg.clone()));
-                    let ex = Value::make_instance(Symbol::intern("X::Signature::NameClash"), attrs);
+                    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+                    attrs.insert(
+                        "name",
+                        crate::ast::compile_error::ErrAttr::str(outer_base.to_string()),
+                    );
+                    attrs.insert(
+                        "message",
+                        crate::ast::compile_error::ErrAttr::str(msg.clone()),
+                    );
+                    let ex = crate::ast::compile_error::CompileError::make_instance(
+                        Symbol::intern("X::Signature::NameClash"),
+                        attrs,
+                    );
                     return Err(PError::fatal_with_exception(msg, Box::new(ex)));
                 }
             }
@@ -223,10 +255,19 @@ pub(crate) fn check_duplicate_params(params: &[ParamDef]) -> Result<(), PError> 
     for vn in &all_var_names {
         if !var_seen.insert(vn.clone()) {
             let msg = format!("X::Redeclaration: Redeclaration of symbol '{}'", vn);
-            let mut attrs = std::collections::HashMap::new();
-            attrs.insert("symbol".to_string(), Value::str(vn.clone()));
-            attrs.insert("what".to_string(), Value::str("symbol".to_string()));
-            let ex = Value::make_instance(Symbol::intern("X::Redeclaration"), attrs);
+            let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+            attrs.insert(
+                "symbol",
+                crate::ast::compile_error::ErrAttr::str(vn.clone()),
+            );
+            attrs.insert(
+                "what",
+                crate::ast::compile_error::ErrAttr::str("symbol".to_string()),
+            );
+            let ex = crate::ast::compile_error::CompileError::make_instance(
+                Symbol::intern("X::Redeclaration"),
+                attrs,
+            );
             return Err(PError::fatal_with_exception(msg, Box::new(ex)));
         }
     }

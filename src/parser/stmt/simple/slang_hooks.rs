@@ -736,7 +736,7 @@ pub(crate) fn parse_slang_shim_production<'a>(
                     block,
                 ))
                 .map(|stmt| (rest, stmt))
-                .map_err(PError::from_typed)
+                .map_err(PError::from_runtime)
             }),
         ),
         // `<routine-def=.key-origin('routine-def', 'sub')>`: the rest of a `sub`
