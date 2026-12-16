@@ -243,7 +243,7 @@ impl Interpreter {
             return Ok(value);
         }
         if !accessor_wins
-            && let Some(result) = self.try_internal_rakuast_new(&target, method_sym, &args)
+            && let Some(result) = self.try_internal_rakuast_constructor(&target, method_sym, &args)
         {
             return result;
         }
@@ -275,12 +275,11 @@ impl Interpreter {
         // a closure built from it captures up to its frame root
         // (`layered_capture`), and the callee chains its own frame over it
         // (#12882).
-        // TODO: compile to bytecode — unresolved native mutating methods (ledger §1).
-        // User-defined methods run as bytecode (compiled at registration or on
-        // demand above); what remains is native receiver dispatch blocked on
-        // ③ state ownership / first-class container Phase 2.
+        // TODO: compile to bytecode — remaining native receiver shapes (#21132).
+        // This also carries reflection and compile-time calls (ledger §C).
         crate::vm::vm_stats::record_method_fallback(method);
-        self.vm_call_method_mut_with_values(target_name, target, method, args)
+        crate::vm::vm_stats_slow_path_sites::record(std::panic::Location::caller(), method);
+        self.loan_env_for(|i| i.call_method_mut_with_values(target_name, target, method, args))
     }
 
     /// What a compiled user-method call does with its answer on return:

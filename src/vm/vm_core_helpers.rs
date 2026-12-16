@@ -253,19 +253,6 @@ impl Interpreter {
     }
 
     #[inline]
-    #[track_caller]
-    pub(crate) fn vm_call_method_mut_with_values(
-        &mut self,
-        target_var: &str,
-        target: Value,
-        method: &str,
-        args: Vec<Value>,
-    ) -> Result<Value, RuntimeError> {
-        crate::vm::vm_stats_slow_path_sites::record(std::panic::Location::caller(), method);
-        self.loan_env_for(|i| i.call_method_mut_with_values(target_var, target, method, args))
-    }
-
-    #[inline]
     pub(crate) fn vm_set_var_type_constraint(&mut self, name: &str, constraint: Option<String>) {
         self.vm_set_var_type_constraint_for(name, None, constraint)
     }
