@@ -446,34 +446,12 @@ impl Interpreter {
     // Cost: O(1).
     fn write_throw_env(&mut self, k: crate::symbol::Symbol, v: Value) {
         if self.coherence.carrier_writes.is_some() {
-            k.with_str(|name| self.note_caller_env_write(name));
+            k.with_str(|name| self.coherence.note_caller_env_write(name));
         }
         self.env_mut().insert_sym(k, v);
     }
 
-    /// Set aside the throw site's carrier log while a handler runs on an env
-    /// of its own (`enter_handler_env`): the handler's by-name writes belong to
-    /// the installing activation, and logged there they would make the frame
-    /// that threw reconcile its same-named slot from an env that does not hold
-    /// that variable. `None` (nothing set aside) when the handler runs on the
-    /// throw site's env. Undone by [`Self::resume_carrier_after_handler`].
-    // Cost: O(1).
-    pub(crate) fn suspend_carrier_for_handler(
-        &mut self,
-        own_env: bool,
-    ) -> Option<Option<std::collections::HashSet<String>>> {
-        own_env.then(|| self.coherence.carrier_writes.take())
-    }
 
-    // Cost: O(1).
-    pub(crate) fn resume_carrier_after_handler(
-        &mut self,
-        saved: Option<Option<std::collections::HashSet<String>>>,
-    ) {
-        if let Some(log) = saved {
-            self.coherence.carrier_writes = log;
-        }
-    }
 }
 
 /// The throw site's env, set aside while an inline handler runs in the
@@ -490,4 +468,30 @@ pub(crate) struct HandlerEnv {
     /// site, so `leave_installing_frame` writes the handler's changes to its
     /// own locals straight into them and no env needs to carry them.
     live_slots: bool,
+}
+
+impl crate::runtime::slot_coherence::SlotCoherence {
+    /// Set aside the throw site's carrier log while a handler runs on an env
+    /// of its own (`enter_handler_env`): the handler's by-name writes belong to
+    /// the installing activation, and logged there they would make the frame
+    /// that threw reconcile its same-named slot from an env that does not hold
+    /// that variable. `None` (nothing set aside) when the handler runs on the
+    /// throw site's env. Undone by [`Self::resume_carrier_after_handler`].
+    // Cost: O(1).
+    pub(crate) fn suspend_carrier_for_handler(
+        &mut self,
+        own_env: bool,
+    ) -> Option<Option<std::collections::HashSet<String>>> {
+        own_env.then(|| self.carrier_writes.take())
+    }
+
+    // Cost: O(1).
+    pub(crate) fn resume_carrier_after_handler(
+        &mut self,
+        saved: Option<Option<std::collections::HashSet<String>>>,
+    ) {
+        if let Some(log) = saved {
+            self.carrier_writes = log;
+        }
+    }
 }

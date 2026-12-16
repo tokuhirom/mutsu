@@ -176,7 +176,7 @@ impl Interpreter {
         // writeback metadata so building a frame cannot run its predicates again.
         let winner = chosen.map(|(owner, def)| MethodDispatchWinner {
             owner,
-            fingerprint: self.method_def_fingerprint(def),
+            fingerprint: self.caches.method_def_fingerprint(def),
             rw_params: def.rw_scalar_positionals(),
         });
         // Resolved only past the `dispatcher_possible` exit: a program with no

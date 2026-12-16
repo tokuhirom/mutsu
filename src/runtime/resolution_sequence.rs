@@ -256,16 +256,6 @@ impl Interpreter {
         )
     }
 
-    /// Whether the candidate sequence [`Self::resolve_via_sequence_cache`]
-    /// cached for `(cn, method_sym)` holds no candidate at all, so that every
-    /// argument list resolves to nothing. `false` when no sequence is cached.
-    // Cost: O(1) expected.
-    pub(crate) fn method_sequence_is_empty(&self, cn: &str, method_sym: Symbol) -> bool {
-        self.caches
-            .resolved_seq_cache
-            .get(&(TypeId::intern(cn), method_sym))
-            .is_some_and(|seq| seq.candidates.is_empty())
-    }
 
     /// Build the ordered user-candidate sequence for `chain` (an E1 TypeId MRO,
     /// most-derived first) and `name`: every non-private, non-submethod-shadowed
@@ -842,7 +832,7 @@ impl Interpreter {
         let mut shadow_fps: Vec<u64> = Vec::new();
         let mut skipped_chosen = false;
         for (owner, def) in &matched {
-            let fp = self.method_def_fingerprint(def);
+            let fp = self.caches.method_def_fingerprint(def);
             if !skipped_chosen && Some(fp) == chosen_fp {
                 skipped_chosen = true;
                 continue;
@@ -854,7 +844,7 @@ impl Interpreter {
         }
         let real_fps: Vec<u64> = real_remaining
             .iter()
-            .map(|(_, def)| self.method_def_fingerprint(def))
+            .map(|(_, def)| self.caches.method_def_fingerprint(def))
             .collect();
         let matched = shadow_fps == real_fps;
         crate::vm::vm_stats::record_deferral_shadow_check(matched, || {
@@ -1188,4 +1178,16 @@ mod tests {
         );
     }
 
+}
+
+impl crate::runtime::resolution_caches::ResolutionCaches {
+    /// Whether the candidate sequence [`Interpreter::resolve_via_sequence_cache`]
+    /// cached for `(cn, method_sym)` holds no candidate at all, so that every
+    /// argument list resolves to nothing. `false` when no sequence is cached.
+    // Cost: O(1) expected.
+    pub(crate) fn method_sequence_is_empty(&self, cn: &str, method_sym: Symbol) -> bool {
+        self.resolved_seq_cache
+            .get(&(TypeId::intern(cn), method_sym))
+            .is_some_and(|seq| seq.candidates.is_empty())
+    }
 }

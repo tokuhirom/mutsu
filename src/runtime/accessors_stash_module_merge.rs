@@ -126,7 +126,7 @@ impl Interpreter {
     ) -> bool {
         def.source_file
             .as_deref()
-            .is_some_and(|file| units.contains(&self.unit_of_source(Some(file))))
+            .is_some_and(|file| units.contains(&self.io.unit_of_source(Some(file))))
     }
 
     /// Drop from a `GLOBAL` stash build the entries a module merge put there:

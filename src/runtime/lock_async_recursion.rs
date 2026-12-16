@@ -107,7 +107,7 @@ impl Interpreter {
         self.threads.lock_async_recursion.push(lock_id);
         let result = self.call_sub_value(code_val.clone(), vec![]);
         self.threads.lock_async_recursion.pop();
-        self.leave_critical_section();
+        self.threads.leave_critical_section();
         let _ = crate::runtime::native_methods::release_lock(&lock, me);
         result
     }

@@ -81,7 +81,7 @@ impl Interpreter {
         let name_sym = Symbol::intern(name);
         let mut decl_units: HashSet<Symbol> = defs
             .into_iter()
-            .map(|def| self.unit_of_source(def.source_file.as_deref()))
+            .map(|def| self.io.unit_of_source(def.source_file.as_deref()))
             .collect();
         if !create {
             let Some(families) = self.module.operator_import_units.get(&name_sym) else {
@@ -174,7 +174,7 @@ impl Interpreter {
         let Some(families) = self.module.operator_import_units.get(&name_sym) else {
             return true;
         };
-        let decl_unit = self.unit_of_source(def.source_file.as_deref());
+        let decl_unit = self.io.unit_of_source(def.source_file.as_deref());
         let Some(importers) = families.get(&decl_unit) else {
             return true;
         };

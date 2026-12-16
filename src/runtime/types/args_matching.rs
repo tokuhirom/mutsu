@@ -317,7 +317,7 @@ impl Interpreter {
         file: &str,
         f: impl FnOnce(&mut Self) -> T,
     ) -> T {
-        let unit = self.unit_of_source(Some(file));
+        let unit = self.io.unit_of_source(Some(file));
         let depth = self.routine_stack().len();
         let saved_scope = self.lexicals.candidate_scope_unit.replace((unit, depth));
         let saved_unit = std::mem::replace(&mut self.current_unit, unit);

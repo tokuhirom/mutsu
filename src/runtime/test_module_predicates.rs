@@ -17,12 +17,6 @@
 use super::*;
 
 impl Interpreter {
-    /// Returns true when the Test module has been loaded (plan or test
-    /// state exists), indicating that test function names should be resolved
-    /// as function calls rather than bare words.
-    pub(crate) fn test_mode_active(&self) -> bool {
-        self.io.tap.active()
-    }
 
     /// True when a `Test` (or `Test::*`) module is loaded. Unlike
     /// [`Self::test_mode_active`] it is already true for the very first test
@@ -80,5 +74,14 @@ impl Interpreter {
                 | "subtest"
                 | "warns-like"
         )
+    }
+}
+
+impl crate::runtime::io_state::IoState {
+    /// Returns true when the Test module has been loaded (plan or test
+    /// state exists), indicating that test function names should be resolved
+    /// as function calls rather than bare words.
+    pub(crate) fn test_mode_active(&self) -> bool {
+        self.tap.active()
     }
 }

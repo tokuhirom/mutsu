@@ -85,22 +85,6 @@ impl Interpreter {
         })
     }
 
-    /// Take this dispatch's bless-lane nomination for `class_sym`: whether the
-    /// gate nominated exactly this class for `self.bless(...)` on its type
-    /// object. Asked where the chain reaches the native `bless`, before it
-    /// runs: a BUILD/TWEAK body makes calls of its own, whose gates clear the
-    /// candidate, and they are not part of the chain the memo proves.
-    // Cost: O(1).
-    pub(crate) fn take_bless_lane_nomination(&mut self, target: &Value, class_sym: Symbol) -> bool {
-        if self.caches.ctor_lane_candidate != Some((class_sym, crate::symbol::wk::bless_method()))
-            || !matches!(target.view(), ValueView::Package(_))
-        {
-            return false;
-        }
-        self.caches.ctor_lane_candidate = None;
-        true
-    }
-
     /// Record that the whole chain was inert for `self.bless(...)` on
     /// `class_sym`, for a dispatch that held the nomination
     /// ([`Self::take_bless_lane_nomination`]) and whose `bless` succeeded.
@@ -256,5 +240,23 @@ impl Interpreter {
             return None;
         }
         self.try_bless_early_lane(code, method_sym, 0, None, false, None)
+    }
+}
+
+impl crate::runtime::resolution_caches::ResolutionCaches {
+    /// Take this dispatch's bless-lane nomination for `class_sym`: whether the
+    /// gate nominated exactly this class for `self.bless(...)` on its type
+    /// object. Asked where the chain reaches the native `bless`, before it
+    /// runs: a BUILD/TWEAK body makes calls of its own, whose gates clear the
+    /// candidate, and they are not part of the chain the memo proves.
+    // Cost: O(1).
+    pub(crate) fn take_bless_lane_nomination(&mut self, target: &Value, class_sym: Symbol) -> bool {
+        if self.ctor_lane_candidate != Some((class_sym, crate::symbol::wk::bless_method()))
+            || !matches!(target.view(), ValueView::Package(_))
+        {
+            return false;
+        }
+        self.ctor_lane_candidate = None;
+        true
     }
 }

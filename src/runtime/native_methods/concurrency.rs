@@ -67,7 +67,7 @@ impl Interpreter {
         // critical section (mirrors Semaphore.acquire).
         self.enter_critical_section();
         let result = run(self, &args[0]);
-        self.leave_critical_section();
+        self.threads.leave_critical_section();
         let _ = release_lock(&lock, me);
         result
     }
@@ -93,7 +93,7 @@ impl Interpreter {
         if is_async(attributes) {
             async_release_lock(&lock)?;
         } else {
-            self.leave_critical_section();
+            self.threads.leave_critical_section();
             release_lock(&lock, current_thread_id())?;
         }
         Ok(Value::NIL)
@@ -198,7 +198,7 @@ impl Interpreter {
         attributes: &AttrMap,
     ) -> Result<Value, RuntimeError> {
         let rt = Self::semaphore_of(attributes, "release")?;
-        self.leave_critical_section();
+        self.threads.leave_critical_section();
         semaphore_release(&rt)?;
         Ok(Value::NIL)
     }

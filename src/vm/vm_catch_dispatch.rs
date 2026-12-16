@@ -57,7 +57,7 @@ impl Interpreter {
                 // Mirror the non-inline path's `set_when_matched(saved_when ||
                 // when_handled)`, so an enclosing CATCH region can still see that
                 // a nested one handled the exception.
-                self.set_when_matched(true);
+                self.topic_state.set_when_matched(true);
                 // A handled exception ends the region with `Nil`, the same value
                 // the non-inline path leaves (the compiled CATCH range ends in
                 // `LoadNil`). `$!` was already restored to its pre-throw value by
@@ -176,8 +176,8 @@ impl Interpreter {
         // unhandled (an implicit `try` trap swallows it into `$!`).
         self.env_mut().assign_error_var(Value::NIL);
         self.env_mut().insert("_".to_string(), err_val.clone());
-        let saved_when = self.when_matched();
-        loan_env!(self, set_when_matched(false));
+        let saved_when = self.topic_state.when_matched();
+        loan_env!(self, topic_state.set_when_matched(false));
         let catch_stack_base = self.stack.len();
         let when_handled = match self.run_handler_range(
             code,
@@ -186,7 +186,7 @@ impl Interpreter {
             compiled_fns,
             Some(err_val.clone()),
         ) {
-            Ok(()) => self.when_matched(),
+            Ok(()) => self.topic_state.when_matched(),
             // succeed from `when` inside CATCH means exception was handled
             Err(catch_err) if catch_err.is_succeed() => {
                 // Truncate values left by default body, then push its result.
@@ -203,7 +203,7 @@ impl Interpreter {
             // .resume called inside CATCH: resume execution after the die
             Err(catch_err) if catch_err.is_resume() => {
                 self.stack.truncate(catch_stack_base);
-                loan_env!(self, set_when_matched(saved_when));
+                loan_env!(self, topic_state.set_when_matched(saved_when));
                 if let Some(v) = saved_topic {
                     self.env_mut().insert("_".to_string(), v);
                 } else {
@@ -247,7 +247,8 @@ impl Interpreter {
         // Propagate when_handled upward so an enclosing CATCH region
         // can detect that this nested CATCH (e.g., a CATCH inside a
         // CATCH) handled the exception.
-        self.set_when_matched(saved_when || when_handled);
+        self.topic_state
+            .set_when_matched(saved_when || when_handled);
         if let Some(v) = saved_topic {
             self.env_mut().insert("_".to_string(), v);
         } else {

@@ -264,7 +264,7 @@ impl Interpreter {
             // Cost: O(1).
             (RESOLVER_CLASS, "find-attach-target") => {
                 let name = args.first().map(Value::to_string_value).unwrap_or_default();
-                Some(Ok(self.find_attach_target(target, &name)))
+                Some(Ok(self.control.find_attach_target(target, &name)))
             }
             // Cost: O(1) plus the phaser's `meta-object` call.
             (ATTACH_TARGET_CLASS, "add-leave-phaser") => {
@@ -286,7 +286,7 @@ impl Interpreter {
             // `use`s are preloaded. A module body's own BEGIN is no hook.
             (RESOLVER_CLASS, "current-scope")
                 if match int_attr(target, "depth") {
-                    Some(d) if d >= 0 => !self.find_attach_target(target, "block").is_nil(),
+                    Some(d) if d >= 0 => !self.control.find_attach_target(target, "block").is_nil(),
                     _ => !self.module.export_hook_importer_envs.is_empty(),
                 } =>
             {
@@ -338,33 +338,6 @@ impl Interpreter {
         }
     }
 
-    fn find_attach_target(&self, resolver: &Value, name: &str) -> Value {
-        let depth = int_attr(resolver, "depth").unwrap_or(-1);
-        let compunit = int_attr(resolver, "compunit").unwrap_or(0).max(0) as usize;
-        if depth < 0 {
-            // The preload's EXPORT run: see the module docs.
-            return match name {
-                "block" | "compunit" => target_handle("discard", 0),
-                _ => Value::NIL,
-            };
-        }
-        let depth = depth as usize;
-        match name {
-            "block" => {
-                let base = compunit
-                    .checked_sub(1)
-                    .and_then(|i| self.control.compunit_leave_frames.get(i))
-                    .map_or(0, |frame| frame.import_base);
-                if depth > base {
-                    target_handle("block", depth)
-                } else {
-                    Value::NIL
-                }
-            }
-            "compunit" => target_handle("compunit", compunit),
-            _ => Value::NIL,
-        }
-    }
 
     fn add_leave_phaser(&mut self, target: &Value, phaser: Value) -> Result<Value, RuntimeError> {
         let kind = match target.view() {
@@ -589,5 +562,35 @@ impl Interpreter {
         self.types.trait_capture.key = saved_key;
         let written = std::mem::replace(&mut self.types.trait_capture.value, saved_value);
         result.map(|()| written)
+    }
+}
+
+impl crate::runtime::control_state::ControlState {
+    fn find_attach_target(&self, resolver: &Value, name: &str) -> Value {
+        let depth = int_attr(resolver, "depth").unwrap_or(-1);
+        let compunit = int_attr(resolver, "compunit").unwrap_or(0).max(0) as usize;
+        if depth < 0 {
+            // The preload's EXPORT run: see the module docs.
+            return match name {
+                "block" | "compunit" => target_handle("discard", 0),
+                _ => Value::NIL,
+            };
+        }
+        let depth = depth as usize;
+        match name {
+            "block" => {
+                let base = compunit
+                    .checked_sub(1)
+                    .and_then(|i| self.compunit_leave_frames.get(i))
+                    .map_or(0, |frame| frame.import_base);
+                if depth > base {
+                    target_handle("block", depth)
+                } else {
+                    Value::NIL
+                }
+            }
+            "compunit" => target_handle("compunit", compunit),
+            _ => Value::NIL,
+        }
     }
 }

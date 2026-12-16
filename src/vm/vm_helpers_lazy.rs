@@ -1478,7 +1478,7 @@ impl Interpreter {
                 Ok(()) => {}
                 Err(e) if e.is_last() && e.label.is_none() => break,
                 Err(e) if e.is_warn() => {
-                    if !self.warning_suppressed() {
+                    if !self.io.warning_suppressed() {
                         self.write_warn_to_stderr(&e.message);
                     }
                     if let Some(v) = e.return_value {
@@ -1574,7 +1574,8 @@ impl Interpreter {
         // slots, exactly like a `map`/`grep` callback. Without this the gather
         // case relied solely on the blanket `env_dirty` reconcile (the surface
         // docs/captured-outer-cell-sharing.md is retiring).
-        self.record_eager_block_free_var_writeback(cc.as_ref(), &[]);
+        self.coherence
+            .record_eager_block_free_var_writeback(cc.as_ref(), &[]);
 
         // Restore Interpreter state
         self.lexicals.state_scope_id.set(saved_state_scope);

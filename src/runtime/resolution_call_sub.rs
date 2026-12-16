@@ -328,54 +328,6 @@ impl Interpreter {
             .and_then(Value::into_array)
             .is_some_and(|(candidates, _)| self.captured_candidates_are_live(name, &candidates))
     }
-    /// A captured candidate's env is a clone of the one live when `&name` was
-    /// evaluated, so it has no `&name`: a by-name call in its body (`b($n-1)`)
-    /// cannot reach its own family once the declaring scope is gone. Bind the
-    /// dispatcher being called under `&name` for this call (the Subs are
-    /// immutable once built, so a standing back-reference is not an option).
-    // Cost: O(e), e = size of the candidate's captured env (only when it lacks `&name`).
-    // Cost: O(1) for a pair bound before; else O(e) to copy the candidate,
-    // e = its env entries.
-    pub(super) fn bind_family_dispatcher(
-        &mut self,
-        candidate: &Value,
-        family: Option<&str>,
-        dispatcher: &Value,
-    ) -> Value {
-        let (Some(family), ValueView::Sub(cand)) = (family, candidate.view()) else {
-            return candidate.clone();
-        };
-        let key = match dispatcher.view() {
-            ValueView::Sub(disp) => Some((
-                crate::gc::Gc::as_ptr(&cand) as usize,
-                crate::gc::Gc::as_ptr(&disp) as usize,
-            )),
-            _ => None,
-        };
-        if let Some(key) = key
-            && let Some((_, _, bound)) = self.caches.bound_family_dispatchers.get(&key)
-        {
-            return bound.clone();
-        }
-        let amp = format!("&{family}");
-        if cand.env.contains_key(&amp) {
-            return candidate.clone();
-        }
-        let mut next: crate::value::SubData = (**cand).clone();
-        next.env.insert(amp, dispatcher.clone());
-        let bound = Value::sub_value(crate::gc::Gc::new(next));
-        if let Some(key) = key {
-            // Bounded: a program that keeps minting operator scopes starts over.
-            if self.caches.bound_family_dispatchers.len() >= 256 {
-                self.caches.bound_family_dispatchers.clear();
-            }
-            self.caches.bound_family_dispatchers.insert(
-                key,
-                (candidate.clone(), dispatcher.clone(), bound.clone()),
-            );
-        }
-        bound
-    }
 
     /// A Junction argument that no candidate of a captured family takes as a
     /// whole is autothreaded, one call of the family per eigenstate -- as a
@@ -499,7 +451,7 @@ impl Interpreter {
             if let ValueView::Sub(cand_data) = candidate.view()
                 && cand_data.param_defs.iter().any(|pd| pd.slurpy)
             {
-                let candidate = self.bind_family_dispatcher(candidate, family_name, func);
+                let candidate = self.caches.bind_family_dispatcher(candidate, family_name, func);
                 self.set_pending_call_arg_sources_shared(arg_sources);
                 return self.call_sub_value(candidate, call_args);
             }
@@ -532,7 +484,7 @@ impl Interpreter {
             return Err(self.multi_no_match_error(family, &call_args));
         }
         if let Some(candidate) = candidates.first() {
-            let candidate = self.bind_family_dispatcher(candidate, family_name, func);
+            let candidate = self.caches.bind_family_dispatcher(candidate, family_name, func);
             self.set_pending_call_arg_sources_shared(arg_sources);
             return self.call_sub_value(candidate, call_args);
         }
@@ -1182,7 +1134,7 @@ impl Interpreter {
                     if self.operator_has_import_scope(&name)
                         && let Some(unit) = candidates.first().and_then(|c| match c.view() {
                             ValueView::Sub(d) => {
-                                Some(self.unit_of_source(d.source_file.as_deref()))
+                                Some(self.io.unit_of_source(d.source_file.as_deref()))
                             }
                             _ => None,
                         })
@@ -1324,7 +1276,7 @@ impl Interpreter {
             // `vm_call_on_value` does for the same value: a NativeCall
             // callback reaches it through here (Cairo's PNG stream writer).
             if !data.body.is_empty() {
-                let (cc, own_fns) = self.value_call_compiled_body(&data);
+                let (cc, own_fns) = self.caches.value_call_compiled_body(&data);
                 self.dispatch.suppress_binding_error_enhance = true;
                 return self.call_compiled_closure(&data, &cc, sanitized_args, &own_fns);
             }
@@ -1361,4 +1313,55 @@ fn is_same_candidate(captured: &Value, live: &FunctionDef) -> bool {
                     _ => true,
                 }
     )
+}
+
+impl crate::runtime::resolution_caches::ResolutionCaches {
+    /// A captured candidate's env is a clone of the one live when `&name` was
+    /// evaluated, so it has no `&name`: a by-name call in its body (`b($n-1)`)
+    /// cannot reach its own family once the declaring scope is gone. Bind the
+    /// dispatcher being called under `&name` for this call (the Subs are
+    /// immutable once built, so a standing back-reference is not an option).
+    // Cost: O(e), e = size of the candidate's captured env (only when it lacks `&name`).
+    // Cost: O(1) for a pair bound before; else O(e) to copy the candidate,
+    // e = its env entries.
+    pub(super) fn bind_family_dispatcher(
+        &mut self,
+        candidate: &Value,
+        family: Option<&str>,
+        dispatcher: &Value,
+    ) -> Value {
+        let (Some(family), ValueView::Sub(cand)) = (family, candidate.view()) else {
+            return candidate.clone();
+        };
+        let key = match dispatcher.view() {
+            ValueView::Sub(disp) => Some((
+                crate::gc::Gc::as_ptr(&cand) as usize,
+                crate::gc::Gc::as_ptr(&disp) as usize,
+            )),
+            _ => None,
+        };
+        if let Some(key) = key
+            && let Some((_, _, bound)) = self.bound_family_dispatchers.get(&key)
+        {
+            return bound.clone();
+        }
+        let amp = format!("&{family}");
+        if cand.env.contains_key(&amp) {
+            return candidate.clone();
+        }
+        let mut next: crate::value::SubData = (**cand).clone();
+        next.env.insert(amp, dispatcher.clone());
+        let bound = Value::sub_value(crate::gc::Gc::new(next));
+        if let Some(key) = key {
+            // Bounded: a program that keeps minting operator scopes starts over.
+            if self.bound_family_dispatchers.len() >= 256 {
+                self.bound_family_dispatchers.clear();
+            }
+            self.bound_family_dispatchers.insert(
+                key,
+                (candidate.clone(), dispatcher.clone(), bound.clone()),
+            );
+        }
+        bound
+    }
 }

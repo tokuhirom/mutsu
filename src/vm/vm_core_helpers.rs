@@ -277,11 +277,6 @@ impl Interpreter {
         }
     }
 
-    /// Override the source variable used when mutating `$_` in Interpreter execution.
-    pub(crate) fn set_topic_source_var(&mut self, name: Option<String>) {
-        self.topic_state.topic_source_var = name;
-    }
-
     /// A `with LITERAL { ... }` block desugars to `$_ = (literal marked
     /// __mutsu_topic_ro__)`, which *establishes a fresh topic scope* rather than
     /// mutating an outer `given`/`with`'s aliased topic. When such an assignment
@@ -291,5 +286,12 @@ impl Interpreter {
     /// `with $x { with 12345 { } }` would clobber `$x` with `12345`).
     pub(super) fn is_topic_ro_assignment(val: &Value) -> bool {
         matches!(val.view(), ValueView::Mixin(_, ov) if ov.contains_key("__mutsu_topic_ro__"))
+    }
+}
+
+impl crate::runtime::topic_state::TopicState {
+    /// Override the source variable used when mutating `$_` in Interpreter execution.
+    pub(crate) fn set_topic_source_var(&mut self, name: Option<String>) {
+        self.topic_source_var = name;
     }
 }

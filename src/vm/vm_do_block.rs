@@ -29,9 +29,9 @@ impl Interpreter {
         let end = body_end as usize;
         let label = label.clone();
         let stack_base = self.stack.len();
-        let saved_when_matched = self.when_matched();
-        let once_scope = self.next_once_scope_id();
-        self.push_once_scope(once_scope);
+        let saved_when_matched = self.topic_state.when_matched();
+        let once_scope = self.control.next_once_scope_id();
+        self.control.push_once_scope(once_scope);
         self.push_enum_scope();
         // A `do { ... }` block is a block, so a routine declared directly in it
         // is lexical to it: it must not leak out, and an outer routine of the
@@ -144,7 +144,7 @@ impl Interpreter {
                 Err(e) if e.is_succeed() => {
                     self.stack.truncate(stack_base);
                     self.stack.push(e.return_value.unwrap_or(Value::NIL));
-                    loan_env!(self, set_when_matched(saved_when_matched));
+                    loan_env!(self, topic_state.set_when_matched(saved_when_matched));
                     Ok(())
                 }
                 Err(e) => Err(e),
@@ -153,7 +153,7 @@ impl Interpreter {
             self.routine_stack_side_mut().leave(saved);
         }
         self.pop_enum_scope();
-        self.pop_once_scope();
+        self.control.pop_once_scope();
         if scope_routines {
             self.pop_block_scope_depth();
         }

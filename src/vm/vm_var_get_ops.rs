@@ -1118,7 +1118,7 @@ impl Interpreter {
         {
             self.vm_call_on_value(callable, Vec::new(), Some(compiled_fns))?
         } else if Interpreter::is_test_function_name(name)
-            && self.test_mode_active()
+            && self.io.test_mode_active()
             // Only try test function dispatch for hyphenated names (e.g.
             // `make-temp-dir`, `done-testing`). Single-word names like
             // `run`, `is`, `ok` are either builtins or need args, so they

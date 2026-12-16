@@ -736,7 +736,8 @@ impl Interpreter {
                     && name != "_"
             })
             .collect();
-        self.push_loop_local_scope(loop_param_names.clone(), loop_rw_param_names);
+        self.topic_state
+            .push_loop_local_scope(loop_param_names.clone(), loop_rw_param_names);
         // ADR-0027: the for-loop's own pointy parameter(s) are a genuine
         // per-iteration fresh binding but, unlike an ordinary loop-body `my`
         // declaration, are bound via a direct env/slot store (below) that

@@ -122,15 +122,6 @@ impl Interpreter {
         Some(ty)
     }
 
-    /// The cached result of [`Self::meta_parameterized_type`], without
-    /// evaluating a spelling that has not been seen yet.
-    // Cost: O(1) expected, one hash probe.
-    pub(crate) fn cached_meta_parameterized_type(&self, constraint: &str) -> Option<Value> {
-        self.caches
-            .meta_parameterized_types
-            .get(constraint)
-            .cloned()
-    }
 
     /// Evaluate every `C[T]` type a routine declaration names -- its
     /// parameters' and its return type -- so that a later `Signature` value,
@@ -271,5 +262,16 @@ mod tests {
         assert_eq!(split_parameterization("C"), None);
         assert_eq!(split_parameterization("C[]"), None);
         assert_eq!(split_parameterization("C[Str]:D"), None);
+    }
+}
+
+impl crate::runtime::resolution_caches::ResolutionCaches {
+    /// The cached result of [`Interpreter::meta_parameterized_type`], without
+    /// evaluating a spelling that has not been seen yet.
+    // Cost: O(1) expected, one hash probe.
+    pub(crate) fn cached_meta_parameterized_type(&self, constraint: &str) -> Option<Value> {
+        self.meta_parameterized_types
+            .get(constraint)
+            .cloned()
     }
 }

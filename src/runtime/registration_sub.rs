@@ -2239,7 +2239,7 @@ impl Interpreter {
             Some(self.nested_sub_trait_key(name, registration_identity(&def)))
         })
         .flatten();
-        let at_begin = self.in_begin_time();
+        let at_begin = self.control.in_begin_time();
         let replayed = match &nested_trait_key {
             Some(key) if !at_begin => self.replay_nested_sub_traits(key, name),
             _ => role_trait_key

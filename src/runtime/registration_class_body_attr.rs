@@ -124,7 +124,7 @@ impl Interpreter {
         self.registry_mut()
             .classes
             .insert(class_name.to_string(), class_def);
-        self.clear_private_zeroarg_method_cache();
+        self.caches.clear_private_zeroarg_method_cache();
         Ok(())
     }
 

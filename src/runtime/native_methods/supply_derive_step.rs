@@ -447,7 +447,7 @@ impl Interpreter {
             StepState::Decode { encoding, carry } => {
                 let bytes = self.supply_chunk_to_bytes(&value, encoding);
                 let decoded = self.decode_bytes_for_supply(&bytes, encoding)?;
-                let normalized = self.translate_newlines_for_decode_native(&decoded);
+                let normalized = self.io.translate_newlines_for_decode_native(&decoded);
                 let mut merged = std::mem::take(carry);
                 merged.push_str(&normalized);
                 // The last grapheme may still combine with the next chunk.

@@ -63,7 +63,8 @@ impl Interpreter {
         let plan = if replacement_thunk {
             SubstReplPlan::Thunk(self.stack.pop().unwrap_or(Value::NIL))
         } else {
-            self.subst_replacement_plan(Self::const_str(code, replacement_idx))?
+            self.caches
+                .subst_replacement_plan(Self::const_str(code, replacement_idx))?
         };
         let start_pos = match &start_value {
             Some(v) => Self::subst_start_position(v)?,
@@ -503,7 +504,7 @@ impl Interpreter {
         if !topic_is_cell {
             self.update_local_if_exists(code, "_", &result);
         }
-        self.note_caller_env_write("_");
+        self.coherence.note_caller_env_write("_");
         // Inside a smartmatch RHS (`$frag ~~ s///`) the topic is temporarily the
         // smartmatch LHS, not the enclosing `given`/`for` source — mirroring
         // there would clobber the source scalar with the substitution result
@@ -517,7 +518,7 @@ impl Interpreter {
         {
             self.set_env_with_main_alias(&source_var, result.clone());
             self.update_local_if_exists(code, &source_var, &result);
-            self.note_caller_env_write(&source_var);
+            self.coherence.note_caller_env_write(&source_var);
         }
         Ok(())
     }

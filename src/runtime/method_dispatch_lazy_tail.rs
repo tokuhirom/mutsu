@@ -87,7 +87,7 @@ impl Interpreter {
         }
         Ok(DeferralTail::Lazy(Box::new(LazyDeferralTail {
             method_name: Symbol::intern(method_name),
-            chosen_fp: self.method_def_fingerprint(chosen_def),
+            chosen_fp: self.caches.method_def_fingerprint(chosen_def),
             invocant: invocant.clone(),
             drop_if_empty,
         })))

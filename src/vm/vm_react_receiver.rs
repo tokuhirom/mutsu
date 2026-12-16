@@ -324,11 +324,11 @@ impl Interpreter {
         quit_cb: Value,
         reason: Value,
     ) -> Result<(), RuntimeError> {
-        let saved_when = self.when_matched();
-        loan_env!(self, set_when_matched(false));
+        let saved_when = self.topic_state.when_matched();
+        loan_env!(self, topic_state.set_when_matched(false));
         let result = self.call_react_callback(&quit_cb, vec![reason.clone()]);
-        let matched = self.when_matched();
-        loan_env!(self, set_when_matched(saved_when));
+        let matched = self.topic_state.when_matched();
+        loan_env!(self, topic_state.set_when_matched(saved_when));
         match result {
             Ok(_) if matched => Ok(()),
             Ok(_) => Err(crate::runtime::Interpreter::runtime_error_from_supply_reason(reason)),

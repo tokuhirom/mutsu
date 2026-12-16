@@ -119,7 +119,7 @@ impl Interpreter {
                     target: IoHandleTarget::Socket,
                     mode: IoHandleMode::ReadWrite,
                     path: Some(path.clone()),
-                    line_separators: self.default_line_separators(),
+                    line_separators: self.io.default_line_separators(),
                     line_chomp: true,
                     encoding: "utf-8".to_string(),
                     file: None,
@@ -139,7 +139,7 @@ impl Interpreter {
                     close_on_exhaust: false,
                     seq_reader: None,
                 };
-                let id = self.insert_handle_state(state);
+                let id = self.io.insert_handle_state(state);
                 let mut attrs = HashMap::new();
                 attrs.insert("handle".to_string(), Value::int(id as i64));
                 attrs.insert("localport".to_string(), Value::int(0i64));
@@ -165,7 +165,7 @@ impl Interpreter {
                 target: IoHandleTarget::Socket,
                 mode: IoHandleMode::ReadWrite,
                 path: None,
-                line_separators: self.default_line_separators(),
+                line_separators: self.io.default_line_separators(),
                 line_chomp: true,
                 encoding: "utf-8".to_string(),
                 file: None,
@@ -185,7 +185,7 @@ impl Interpreter {
                 close_on_exhaust: false,
                 seq_reader: None,
             };
-            let id = self.insert_handle_state(state);
+            let id = self.io.insert_handle_state(state);
             let mut attrs = HashMap::new();
             attrs.insert("handle".to_string(), Value::int(id as i64));
             attrs.insert("localport".to_string(), Value::int(actual_port as i64));
@@ -221,7 +221,7 @@ impl Interpreter {
                     target: IoHandleTarget::Socket,
                     mode: IoHandleMode::ReadWrite,
                     path: None,
-                    line_separators: self.default_line_separators(),
+                    line_separators: self.io.default_line_separators(),
                     line_chomp: true,
                     encoding: "utf-8".to_string(),
                     file: None,
@@ -241,7 +241,7 @@ impl Interpreter {
                     close_on_exhaust: false,
                     seq_reader: None,
                 };
-                let id = self.insert_handle_state(state);
+                let id = self.io.insert_handle_state(state);
                 let mut attrs = HashMap::new();
                 attrs.insert("handle".to_string(), Value::int(id as i64));
                 attrs.insert("host".to_string(), Value::str(path));

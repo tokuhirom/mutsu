@@ -82,43 +82,6 @@ pub(crate) struct ValueCallCompileCache {
 }
 
 impl Interpreter {
-    /// The closure bytecode (and its nested-routine table) a compile-on-the-fly
-    /// `Sub` runs, compiled on the first call and reused afterwards.
-    // The keys hash and compare by `Arc` address only, so the interior
-    // mutability clippy sees inside the AST (a doc slot's `OnceLock`) can
-    // never move an entry.
-    #[allow(clippy::mutable_key_type)]
-    // Cost: O(1) amortized on a hit; O(body) for the compile on a miss.
-    pub(crate) fn value_call_compiled_body(
-        &mut self,
-        data: &SubData,
-    ) -> (Arc<CompiledCode>, Arc<CompiledFns>) {
-        let key = ValueCallCompileKey {
-            body: data.body.clone(),
-            params: data.params.clone(),
-            param_defs: data.param_defs.clone(),
-            is_rw: data.is_rw || data.is_raw,
-        };
-        let cache = &mut self.caches.value_call_compile_cache.compiled;
-        if let Some((cc, fns)) = cache.get(&key) {
-            return (cc.clone(), fns.clone());
-        }
-        let mut compiler = crate::compiler::Compiler::new();
-        // A routine closure body, so a `return` inside the routine works.
-        let cc = Arc::new(compiler.compile_routine_closure_body(
-            &data.params,
-            &data.param_defs,
-            &data.body,
-            key.is_rw,
-        ));
-        let fns = Arc::new(compiler.take_compiled_functions());
-        let cache = &mut self.caches.value_call_compile_cache.compiled;
-        if cache.len() >= MAX_ENTRIES {
-            cache.clear();
-        }
-        cache.insert(key, (cc.clone(), fns.clone()));
-        (cc, fns)
-    }
 
     /// The signature of the callable `nextcallee` returns for a method
     /// candidate: an invocant parameter typed by `owner` (unless the method
@@ -158,5 +121,45 @@ impl Interpreter {
         }
         cache.insert(key, sig.clone());
         sig
+    }
+}
+
+impl crate::runtime::resolution_caches::ResolutionCaches {
+    /// The closure bytecode (and its nested-routine table) a compile-on-the-fly
+    /// `Sub` runs, compiled on the first call and reused afterwards.
+    // The keys hash and compare by `Arc` address only, so the interior
+    // mutability clippy sees inside the AST (a doc slot's `OnceLock`) can
+    // never move an entry.
+    #[allow(clippy::mutable_key_type)]
+    // Cost: O(1) amortized on a hit; O(body) for the compile on a miss.
+    pub(crate) fn value_call_compiled_body(
+        &mut self,
+        data: &SubData,
+    ) -> (Arc<CompiledCode>, Arc<CompiledFns>) {
+        let key = ValueCallCompileKey {
+            body: data.body.clone(),
+            params: data.params.clone(),
+            param_defs: data.param_defs.clone(),
+            is_rw: data.is_rw || data.is_raw,
+        };
+        let cache = &mut self.value_call_compile_cache.compiled;
+        if let Some((cc, fns)) = cache.get(&key) {
+            return (cc.clone(), fns.clone());
+        }
+        let mut compiler = crate::compiler::Compiler::new();
+        // A routine closure body, so a `return` inside the routine works.
+        let cc = Arc::new(compiler.compile_routine_closure_body(
+            &data.params,
+            &data.param_defs,
+            &data.body,
+            key.is_rw,
+        ));
+        let fns = Arc::new(compiler.take_compiled_functions());
+        let cache = &mut self.value_call_compile_cache.compiled;
+        if cache.len() >= MAX_ENTRIES {
+            cache.clear();
+        }
+        cache.insert(key, (cc.clone(), fns.clone()));
+        (cc, fns)
     }
 }

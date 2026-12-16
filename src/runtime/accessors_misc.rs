@@ -390,77 +390,8 @@ impl Interpreter {
         self.block_scope_depth = self.block_scope_depth.saturating_sub(1);
     }
 
-    /// Push a saved variable value for `let`/`temp` scope management.
-    /// `is_temp`: true for `temp` (always restore), false for `let` (restore on failure only).
-    pub(crate) fn let_saves_push(
-        &mut self,
-        name: String,
-        value: Value,
-        is_temp: bool,
-        slot: Option<u32>,
-    ) {
-        // Take an independent snapshot: an instance value must be deep-copied so
-        // a later in-place mutation through its shared cell does not corrupt the
-        // saved-for-restore value (Phase 3, Stage 1).
-        //
-        // Not for a dynamic scalar (`temp $*OUT = $fh`): what it temporizes is
-        // the binding, and the restore must put back the very handle object
-        // that was bound — a copy would detach it from every other holder (the
-        // `$orig` a capture helper restores later, the process stash).
-        let value = if name.starts_with('*') {
-            value
-        } else {
-            value.into_temp_snapshot()
-        };
-        self.control.let_saves.push(super::LetSaveEntry {
-            name,
-            value,
-            is_temp,
-            slot,
-            elem: None,
-            method_attr: None,
-        });
-    }
 
-    /// Push a method-attribute save: `value` is what `invocant.method(args)`
-    /// held, assigned back through the same rw accessor at scope exit.
-    // Cost: O(1) amortized, plus the snapshot `into_temp_snapshot` takes.
-    pub(crate) fn let_saves_push_method_attr(
-        &mut self,
-        invocant: Value,
-        method: String,
-        args: Vec<Value>,
-        value: Value,
-        is_temp: bool,
-    ) {
-        self.control.let_saves.push(super::LetSaveEntry {
-            name: String::new(),
-            value: value.into_temp_snapshot(),
-            is_temp,
-            slot: None,
-            elem: None,
-            method_attr: Some(Box::new((invocant, method, args))),
-        });
-    }
 
-    /// Push an element save: `value` is what `container[key]` held, restored
-    /// into that element in place at scope exit (see [`super::LetSaveEntry::elem`]).
-    pub(crate) fn let_saves_push_elem(
-        &mut self,
-        container: Value,
-        key: Value,
-        value: Value,
-        is_temp: bool,
-    ) {
-        self.control.let_saves.push(super::LetSaveEntry {
-            name: String::new(),
-            value: value.into_temp_snapshot(),
-            is_temp,
-            slot: None,
-            elem: Some((container, key)),
-            method_attr: None,
-        });
-    }
 
     /// Restore one save: an element save writes its element, a variable save
     /// its variable.
@@ -623,23 +554,6 @@ impl Interpreter {
         self.control.let_saves.len()
     }
 
-    /// Discard `let_saves` entries pushed since `mark`, for panic-unwind
-    /// recovery (`Interpreter::recover_call_frames_after_panic`).
-    ///
-    /// Deliberately a bare truncate, NOT [`Self::restore_let_saves`]: that
-    /// method writes each saved old value back into `self.env()`, but by the
-    /// time panic recovery runs, `self.env()` has already been reset to the
-    /// boundary's caller env (via the `call_frames` pop-loop) -- writing a
-    /// panicking callee's stale `temp`/`let` values into it would corrupt the
-    /// now-restored caller's env instead of cleaning it up. Just dropping the
-    /// bookkeeping entries is correct: the frame whose env they were meant to
-    /// restore no longer exists. See
-    /// `todo/deep/panic-unwind-leaks-side-channel-call-state.md`.
-    pub(crate) fn truncate_let_saves(&mut self, mark: usize) {
-        self.control
-            .let_saves
-            .truncate(mark.min(self.control.let_saves.len()));
-    }
 
     /// Resolve the value to restore, applying `is default(...)` when restoring Nil.
     fn resolve_restore_value(&self, name: &str, val: &Value) -> Value {
@@ -689,10 +603,6 @@ impl Interpreter {
         self.control.let_saves.truncate(mark);
     }
 
-    /// Discard let_saves from `mark` without restoring (block succeeded).
-    pub(crate) fn discard_let_saves(&mut self, mark: usize) {
-        self.control.let_saves.truncate(mark);
-    }
 }
 
 /// Whether `key` ends in `::<name>` for some `name` in `names`: equal to asking
@@ -736,5 +646,101 @@ mod tests {
                 "key {key:?}"
             );
         }
+    }
+}
+
+impl crate::runtime::control_state::ControlState {
+    /// Push a saved variable value for `let`/`temp` scope management.
+    /// `is_temp`: true for `temp` (always restore), false for `let` (restore on failure only).
+    pub(crate) fn let_saves_push(
+        &mut self,
+        name: String,
+        value: Value,
+        is_temp: bool,
+        slot: Option<u32>,
+    ) {
+        // Take an independent snapshot: an instance value must be deep-copied so
+        // a later in-place mutation through its shared cell does not corrupt the
+        // saved-for-restore value (Phase 3, Stage 1).
+        //
+        // Not for a dynamic scalar (`temp $*OUT = $fh`): what it temporizes is
+        // the binding, and the restore must put back the very handle object
+        // that was bound — a copy would detach it from every other holder (the
+        // `$orig` a capture helper restores later, the process stash).
+        let value = if name.starts_with('*') {
+            value
+        } else {
+            value.into_temp_snapshot()
+        };
+        self.let_saves.push(super::LetSaveEntry {
+            name,
+            value,
+            is_temp,
+            slot,
+            elem: None,
+            method_attr: None,
+        });
+    }
+
+    /// Push a method-attribute save: `value` is what `invocant.method(args)`
+    /// held, assigned back through the same rw accessor at scope exit.
+    // Cost: O(1) amortized, plus the snapshot `into_temp_snapshot` takes.
+    pub(crate) fn let_saves_push_method_attr(
+        &mut self,
+        invocant: Value,
+        method: String,
+        args: Vec<Value>,
+        value: Value,
+        is_temp: bool,
+    ) {
+        self.let_saves.push(super::LetSaveEntry {
+            name: String::new(),
+            value: value.into_temp_snapshot(),
+            is_temp,
+            slot: None,
+            elem: None,
+            method_attr: Some(Box::new((invocant, method, args))),
+        });
+    }
+
+    /// Push an element save: `value` is what `container[key]` held, restored
+    /// into that element in place at scope exit (see [`super::LetSaveEntry::elem`]).
+    pub(crate) fn let_saves_push_elem(
+        &mut self,
+        container: Value,
+        key: Value,
+        value: Value,
+        is_temp: bool,
+    ) {
+        self.let_saves.push(super::LetSaveEntry {
+            name: String::new(),
+            value: value.into_temp_snapshot(),
+            is_temp,
+            slot: None,
+            elem: Some((container, key)),
+            method_attr: None,
+        });
+    }
+
+    /// Discard `let_saves` entries pushed since `mark`, for panic-unwind
+    /// recovery (`Interpreter::recover_call_frames_after_panic`).
+    ///
+    /// Deliberately a bare truncate, NOT [`Interpreter::restore_let_saves`]: that
+    /// method writes each saved old value back into `self.env()`, but by the
+    /// time panic recovery runs, `self.env()` has already been reset to the
+    /// boundary's caller env (via the `call_frames` pop-loop) -- writing a
+    /// panicking callee's stale `temp`/`let` values into it would corrupt the
+    /// now-restored caller's env instead of cleaning it up. Just dropping the
+    /// bookkeeping entries is correct: the frame whose env they were meant to
+    /// restore no longer exists. See
+    /// `todo/deep/panic-unwind-leaks-side-channel-call-state.md`.
+    pub(crate) fn truncate_let_saves(&mut self, mark: usize) {
+        self.let_saves
+            .truncate(mark.min(self.let_saves.len()));
+    }
+
+    /// Discard let_saves from `mark` without restoring (block succeeded).
+    pub(crate) fn discard_let_saves(&mut self, mark: usize) {
+        self.let_saves.truncate(mark);
     }
 }

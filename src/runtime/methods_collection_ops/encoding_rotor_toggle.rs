@@ -63,7 +63,7 @@ impl Interpreter {
             user_type: Some(encoding_val),
         };
 
-        match self.register_encoding(entry) {
+        match self.io.register_encoding(entry) {
             Ok(()) => Ok(Value::NIL),
             Err(conflicting_name) => {
                 let mut ex_attrs = HashMap::new();

@@ -79,7 +79,7 @@ impl Interpreter {
         let Some(def) = self.routines_mut().functions_mut().remove(&key) else {
             return;
         };
-        let unit = self.unit_of_source(source_path.or(def.source_file.as_deref()));
+        let unit = self.io.unit_of_source(source_path.or(def.source_file.as_deref()));
         crate::runtime::cow_table_mut(&mut self.module.world.unit_private_routines.write_guard())
             .entry(unit)
             .or_default()
@@ -113,7 +113,7 @@ impl Interpreter {
         role_name: &str,
         source_path: Option<&str>,
     ) {
-        let unit = self.unit_of_source(source_path);
+        let unit = self.io.unit_of_source(source_path);
         let removed = crate::runtime::cow_table_mut(&mut self.module.world.unit_private_routines.write_guard())
             .get_mut(&unit)
             .and_then(|routines| routines.remove(&Symbol::intern(name)));
@@ -235,7 +235,7 @@ impl Interpreter {
             // in it (zef's `sub DEBUG` inside `role Zef::Pluggable`) registers
             // during THIS load while remaining lexical to the role's file --
             // which is exactly where the role's methods look for it.
-            let unit = self.unit_of_source(Some(def.source_file.as_deref().unwrap_or(source_path)));
+            let unit = self.io.unit_of_source(Some(def.source_file.as_deref().unwrap_or(source_path)));
             crate::runtime::cow_table_mut(&mut self.module.world.unit_private_routines.write_guard())
                 .entry(unit)
                 .or_default()
@@ -314,7 +314,7 @@ impl Interpreter {
                 Self::toplevel_global_routine_name(head).map(str::to_string)
             })
             .collect();
-        let unit = self.unit_of_source(Some(source_path));
+        let unit = self.io.unit_of_source(Some(source_path));
         let mut moved = false;
         for (key, name_sym) in candidates {
             if multi_names.contains(name_sym.resolve().as_str())

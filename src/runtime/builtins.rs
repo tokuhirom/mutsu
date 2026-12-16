@@ -985,7 +985,7 @@ impl Interpreter {
                 if is_callable {
                     self.push_warn_suppression();
                     let result = self.call_sub_value(first, Vec::new());
-                    self.pop_warn_suppression();
+                    self.io.pop_warn_suppression();
                     match result {
                         Err(e) if e.is_warn() => Ok(Value::NIL),
                         other => other,

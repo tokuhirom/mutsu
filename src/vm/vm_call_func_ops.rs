@@ -3406,9 +3406,9 @@ impl Interpreter {
         // a real value, so the writeback must be explicit
         // (t/require-expression.t `BEGIN try EVAL`).
         let reg_gen_before = self.registry_write_generation();
-        let carrier_saved = self.begin_carrier();
+        let carrier_saved = self.coherence.begin_carrier();
         let result = self.vm_call_function_at(name, args, site);
-        let written = self.end_carrier(carrier_saved);
+        let written = self.coherence.end_carrier(carrier_saved);
         self.writeback_carrier_writes(code, &written);
         self.set_pending_call_arg_sources(None);
         // Interpreter function calls (e.g. `require`) may register

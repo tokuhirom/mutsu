@@ -1171,9 +1171,9 @@ impl Interpreter {
         // enclosing block would break early, skipping the rest of its statements
         // (e.g. `given $x { $r = f(); say $r }` never runs the `say`). Reset it
         // for the routine body and restore the caller's value on exit.
-        let saved_when_matched = self.when_matched();
+        let saved_when_matched = self.topic_state.when_matched();
         if cf.code.is_routine {
-            self.set_when_matched(false);
+            self.topic_state.set_when_matched(false);
         }
         // Panic-unwind safety: this fast path bypasses `push_call_frame`, so
         // none of the caller-side state saved above (`self.locals`,
@@ -1334,7 +1334,7 @@ impl Interpreter {
                 self.pop_routine();
                 self.pop_light_call_caller_frame(pushed_caller_frame);
                 if cf.code.is_routine {
-                    self.set_when_matched(saved_when_matched);
+                    self.topic_state.set_when_matched(saved_when_matched);
                 }
                 self.restore_pragma_state(saved_pragmas);
                 self.stack.truncate(saved_stack_depth.min(self.stack.len()));
@@ -1385,7 +1385,7 @@ impl Interpreter {
         // Restore the caller's `when_matched` — a bare `when` inside this
         // routine body must not leak its match state to an enclosing given/with.
         if cf.code.is_routine {
-            self.set_when_matched(saved_when_matched);
+            self.topic_state.set_when_matched(saved_when_matched);
         }
         // Restore the caller's pragma state (fatal/strict/newline/monkey-typing).
         self.restore_pragma_state(saved_pragmas);

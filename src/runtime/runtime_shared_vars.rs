@@ -114,11 +114,11 @@ impl Interpreter {
             // dirty set on every element write).
             let dirty_marker = MetaNs::SharedDirty.owned_key_for_str(key);
             if !self.env.contains_key(&dirty_marker) {
-                self.mark_shared_var_dirty(key);
+                self.threads.mark_shared_var_dirty(key);
                 self.env.insert(dirty_marker, Value::TRUE);
             }
         } else {
-            self.mark_shared_var_dirty(key);
+            self.threads.mark_shared_var_dirty(key);
             self.env.insert(key.to_string(), result);
         }
         Some(value)
@@ -212,11 +212,11 @@ impl Interpreter {
         if is_thread_clone {
             let dirty_marker = MetaNs::SharedDirty.owned_key_for_str(key);
             if !self.env.contains_key(&dirty_marker) {
-                self.mark_shared_var_dirty(key);
+                self.threads.mark_shared_var_dirty(key);
                 self.env.insert(dirty_marker, Value::TRUE);
             }
         } else {
-            self.mark_shared_var_dirty(key);
+            self.threads.mark_shared_var_dirty(key);
             self.env.insert(key.to_string(), result);
         }
         Some(value)
@@ -293,15 +293,7 @@ impl Interpreter {
         self.sync_critical_shared_scalars_to_env();
     }
 
-    /// Leave a critical section.
-    pub(crate) fn leave_critical_section(&mut self) {
-        self.threads.critical_section_depth = self.threads.critical_section_depth.saturating_sub(1);
-    }
 
-    /// True while this interpreter holds at least one critical section.
-    pub(crate) fn in_critical_section(&self) -> bool {
-        self.threads.critical_section_depth > 0
-    }
 
     /// Write the current local value of `name` back to the shared store when a
     /// critical section is held. Used after an in-place element mutation of a
@@ -317,27 +309,6 @@ impl Interpreter {
         }
     }
 
-    /// Record that `key` was written while a critical section was held, so the
-    /// next holder re-reads it on entry. Covers scalars and `@`/`%` aggregates
-    /// (whole-container round-trip through the shared store, serialized by the
-    /// lock); internal `__mutsu_` bookkeeping keys manage their own propagation.
-    pub(crate) fn mark_critical_dirty(&self, key: &str) {
-        if key.starts_with("__mutsu_") {
-            return;
-        }
-        if self
-            .threads
-            .shared_critical_dirty
-            .read()
-            .ok()
-            .is_some_and(|d| d.contains(key))
-        {
-            return;
-        }
-        if let Ok(mut d) = self.threads.shared_critical_dirty.write() {
-            d.insert(key.to_string());
-        }
-    }
 
     /// Refresh this thread's env copies of *scalar* shared variables that some
     /// thread wrote while holding a critical section, so a bare
@@ -394,21 +365,6 @@ impl Interpreter {
         ) && crate::vm::vm_method_dispatch::cheaply_unchanged(old, new)
     }
 
-    pub(crate) fn mark_shared_var_dirty(&self, key: &str) {
-        if self
-            .threads
-            .shared_vars_dirty
-            .read()
-            .ok()
-            .is_some_and(|dirty| dirty.contains(key))
-        {
-            return;
-        }
-        if let Ok(mut dirty) = self.threads.shared_vars_dirty.write() {
-            dirty.insert(key.to_string());
-            crate::spec_gate::note_change();
-        }
-    }
 
     /// Write a shared variable. Updates both the local env and shared_vars.
     pub(crate) fn set_shared_var(&mut self, key: &str, value: Value) {
@@ -506,11 +462,11 @@ impl Interpreter {
                 self.threads.shared_vars.set(key, value);
                 // Mark this key as explicitly updated so sync_shared_vars_to_env
                 // knows to propagate it (vs keys only initialized by spawn_clone).
-                self.mark_shared_var_dirty(key);
+                self.threads.mark_shared_var_dirty(key);
                 // Writes performed inside a critical section are re-read by the
                 // next holder on entry (see `enter_critical_section`).
-                if self.in_critical_section() {
-                    self.mark_critical_dirty(key);
+                if self.threads.in_critical_section() {
+                    self.threads.mark_critical_dirty(key);
                 }
             }
         }
@@ -705,11 +661,6 @@ impl Interpreter {
         }
     }
 
-    pub(crate) fn clear_private_zeroarg_method_cache(&mut self) {
-        self.caches.private_zeroarg_method_cache.clear();
-        self.caches.private_resolve_cache.clear();
-        self.caches.private_type_cacheable.clear();
-    }
 
     pub(crate) fn reset_atomic_var_key(&mut self, name: &str) {
         // No atomic variable has ever been registered under this name, so no
@@ -843,3 +794,57 @@ impl Interpreter {
 #[cfg(test)]
 #[path = "runtime_shared_vars_tests.rs"]
 mod tests;
+
+impl crate::runtime::resolution_caches::ResolutionCaches {
+    pub(crate) fn clear_private_zeroarg_method_cache(&mut self) {
+        self.private_zeroarg_method_cache.clear();
+        self.private_resolve_cache.clear();
+        self.private_type_cacheable.clear();
+    }
+}
+
+impl crate::runtime::thread_sharing::ThreadSharing {
+    /// Leave a critical section.
+    pub(crate) fn leave_critical_section(&mut self) {
+        self.critical_section_depth = self.critical_section_depth.saturating_sub(1);
+    }
+
+    /// True while this interpreter holds at least one critical section.
+    pub(crate) fn in_critical_section(&self) -> bool {
+        self.critical_section_depth > 0
+    }
+
+    /// Record that `key` was written while a critical section was held, so the
+    /// next holder re-reads it on entry. Covers scalars and `@`/`%` aggregates
+    /// (whole-container round-trip through the shared store, serialized by the
+    /// lock); internal `__mutsu_` bookkeeping keys manage their own propagation.
+    pub(crate) fn mark_critical_dirty(&self, key: &str) {
+        if key.starts_with("__mutsu_") {
+            return;
+        }
+        if self.shared_critical_dirty
+            .read()
+            .ok()
+            .is_some_and(|d| d.contains(key))
+        {
+            return;
+        }
+        if let Ok(mut d) = self.shared_critical_dirty.write() {
+            d.insert(key.to_string());
+        }
+    }
+
+    pub(crate) fn mark_shared_var_dirty(&self, key: &str) {
+        if self.shared_vars_dirty
+            .read()
+            .ok()
+            .is_some_and(|dirty| dirty.contains(key))
+        {
+            return;
+        }
+        if let Ok(mut dirty) = self.shared_vars_dirty.write() {
+            dirty.insert(key.to_string());
+            crate::spec_gate::note_change();
+        }
+    }
+}

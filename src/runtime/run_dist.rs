@@ -401,17 +401,17 @@ mod tests {
         );
         assert!(result.is_ok(), "run failed: {:?}", result.err());
         assert!(
-            interp.output_sink().output.contains("1..1"),
+            interp.io.output_sink().output.contains("1..1"),
             "output: {}",
-            interp.output_sink().output
+            interp.io.output_sink().output
         );
         assert!(
             interp
-                .output_sink()
+                .io.output_sink()
                 .output
                 .contains("ok 1 - q-bracket eval"),
             "output: {}",
-            interp.output_sink().output
+            interp.io.output_sink().output
         );
     }
 
@@ -429,7 +429,7 @@ mod tests {
         // A passing `#?rakudo todo` keeps the annotation: mutsu reports it the
         // way rakudo's own `Test` does (#7566).
         assert_eq!(
-            interp.output_sink().output,
+            interp.io.output_sink().output,
             "1..1\nok 1 - pass # TODO NYI\n"
         );
     }
@@ -447,11 +447,11 @@ mod tests {
         assert!(result.is_ok(), "run failed: {:?}", result.err());
         assert!(
             interp
-                .output_sink()
+                .io.output_sink()
                 .output
                 .starts_with("1..1\nnot ok 1 - fail # TODO NYI\n"),
             "output: {}",
-            interp.output_sink().output
+            interp.io.output_sink().output
         );
     }
 
@@ -466,7 +466,7 @@ mod tests {
         interp.set_immediate_stdout(false);
         let result = interp.run("END { say 'end-ran' }; die 'boom';");
         assert!(result.is_err(), "die should propagate as error");
-        assert_eq!(interp.output_sink().output, "end-ran\n");
+        assert_eq!(interp.io.output_sink().output, "end-ran\n");
     }
 
     #[test]
@@ -475,7 +475,7 @@ mod tests {
         interp.set_immediate_stdout(false);
         let result = interp.run("END { say 'end-ran' }; exit;");
         assert!(result.is_ok());
-        assert_eq!(interp.output_sink().output, "end-ran\n");
+        assert_eq!(interp.io.output_sink().output, "end-ran\n");
     }
 
     #[test]
@@ -485,7 +485,7 @@ mod tests {
         let result = interp.run("END { say 'end-ran' }; exit(5);");
         assert!(result.is_ok());
         assert_eq!(interp.exit_code(), 5);
-        assert_eq!(interp.output_sink().output, "end-ran\n");
+        assert_eq!(interp.io.output_sink().output, "end-ran\n");
     }
 
     #[test]
@@ -494,7 +494,7 @@ mod tests {
         interp.set_immediate_stdout(false);
         let result = interp.run("END { print 'A' }; END { print 'B' }; END { print 'C' };");
         assert!(result.is_ok());
-        assert_eq!(interp.output_sink().output, "CBA");
+        assert_eq!(interp.io.output_sink().output, "CBA");
     }
 
     #[test]
@@ -503,7 +503,7 @@ mod tests {
         interp.set_immediate_stdout(false);
         let result = interp.run("END { print 'A' }; END { print 'B' }; die 'x';");
         assert!(result.is_err());
-        assert_eq!(interp.output_sink().output, "BA");
+        assert_eq!(interp.io.output_sink().output, "BA");
     }
 
     #[test]
@@ -512,7 +512,7 @@ mod tests {
         interp.set_immediate_stdout(false);
         let result = interp.run("say 'hello'; END { say 'end' };");
         assert!(result.is_ok());
-        assert_eq!(interp.output_sink().output, "hello\nend\n");
+        assert_eq!(interp.io.output_sink().output, "hello\nend\n");
     }
 
     #[test]

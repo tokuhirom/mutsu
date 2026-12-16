@@ -52,7 +52,7 @@ impl Interpreter {
             }
             let cell = cur.clone().into_container_ref();
             self.env_mut().insert_sym(*sym, cell);
-            sym.with_str(|name| self.note_caller_env_write(name));
+            sym.with_str(|name| self.coherence.note_caller_env_write(name));
         }
     }
 }

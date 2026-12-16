@@ -87,7 +87,7 @@ impl Interpreter {
         source_path: &str,
         before_body: &Arc<crate::runtime::function_table::FunctionTable>,
     ) {
-        let decl_unit = self.unit_of_source(Some(source_path));
+        let decl_unit = self.io.unit_of_source(Some(source_path));
         let mut own = OwnFamilies::default();
         {
             let registry = self.routines();
@@ -120,7 +120,7 @@ impl Interpreter {
                     .and_then(|tail| tail.strip_prefix(base))
                     .is_some_and(|rest| rest.starts_with('/'))
                     && crate::qualified::is_global_package(def.package)
-                    && self.unit_of_source(def.source_file.as_deref()) == decl_unit
+                    && self.io.unit_of_source(def.source_file.as_deref()) == decl_unit
                     && scoped(base_sym)
                 {
                     own.functions.push((*key, def.clone()));
@@ -129,7 +129,7 @@ impl Interpreter {
             for (key, def) in registry.proto_functions.iter() {
                 let ks = key.as_str();
                 if Self::toplevel_global_routine_name(ks).is_some()
-                    && self.unit_of_source(def.source_file.as_deref()) == decl_unit
+                    && self.io.unit_of_source(def.source_file.as_deref()) == decl_unit
                     && scoped(function_key_base_sym(*key))
                 {
                     own.protos.push((*key, def.clone()));
@@ -216,7 +216,7 @@ impl Interpreter {
     // Cost: O(r + p), r = registered functions, p = registered protos; once per
     // module load.
     pub(crate) fn scope_unit_multi_families(&mut self, source_path: &str) {
-        let decl_unit = self.unit_of_source(Some(source_path));
+        let decl_unit = self.io.unit_of_source(Some(source_path));
         self.scope_multi_families_of_unit(decl_unit, |_| true);
     }
 
@@ -271,7 +271,7 @@ impl Interpreter {
                         .map(|(key, def)| (key, def, false)),
                 );
             for (key, def, is_candidate_map) in routines {
-                if self.unit_of_source(def.source_file.as_deref()) != decl_unit {
+                if self.io.unit_of_source(def.source_file.as_deref()) != decl_unit {
                     continue;
                 }
                 let ks = key.as_str();
@@ -309,7 +309,7 @@ impl Interpreter {
                     .and_then(|tail| tail.strip_prefix(base))
                     .is_some_and(|rest| rest.starts_with('/'))
                     && crate::qualified::is_global_package(def.package)
-                    && self.unit_of_source(def.source_file.as_deref()) == main
+                    && self.io.unit_of_source(def.source_file.as_deref()) == main
                 {
                     contested_main.insert(base_sym);
                 }
@@ -374,7 +374,7 @@ impl Interpreter {
             .iter_materialized()
             .filter(|(key, def)| {
                 function_key_base_sym(**key).as_str() == name && {
-                    let decl_unit = self.unit_of_source(def.source_file.as_deref());
+                    let decl_unit = self.io.unit_of_source(def.source_file.as_deref());
                     decl_unit != unit
                         && families
                             .get(&decl_unit)

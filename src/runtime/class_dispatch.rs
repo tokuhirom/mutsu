@@ -665,7 +665,7 @@ impl Interpreter {
         crate::alloc_scope_end!(_sc_cc);
         crate::alloc_scope_named!(_sc_call, "resolved-method-celled:call");
         let saved_unit = self.current_unit;
-        self.current_unit = self.unit_of_source(method_def.source_file.as_deref());
+        self.current_unit = self.io.unit_of_source(method_def.source_file.as_deref());
         let call_result = self.call_compiled_method(
             receiver_class_name,
             owner_sym,
