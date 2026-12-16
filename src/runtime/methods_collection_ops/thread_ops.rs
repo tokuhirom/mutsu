@@ -159,7 +159,7 @@ impl Interpreter {
                 // wasm has no readable process stdout, so leftovers go to the
                 // shared buffer `Thread.finish` drains (see `OutputSink::emit`).
                 #[cfg(target_arch = "wasm32")]
-                if let Some(shared) = thread_interp.output_sink().shared_thread_output.clone() {
+                if let Some(shared) = thread_interp.io.output_sink().shared_thread_output.clone() {
                     shared.lock().unwrap().push_str(&output);
                 }
                 #[cfg(not(target_arch = "wasm32"))]
