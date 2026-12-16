@@ -179,3 +179,135 @@ ran during the module's own compile. That run stores no log at all. The next loa
 mainline without compiling anything, so it records the whole log.
 
 `MUTSU_BEGIN_REPLAY=0` turns S1 off.
+
+## Amendment 2026-12-16: S2 defers a confined trait to its declaration's first use (Proposed)
+
+- **Status**: Proposed (2026-12-16). Replaces §2.2-2 (trait results as replayed records) and the
+  S2 row of §4. S1 and its 2026-11-22 amendment are unchanged.
+
+### Why §2.2-2 does not work as written
+
+The 2026-12-14 step-0 measurement on #18012 found that one upstream NativeCall
+`is native` application leaves three things on its routine `D` that §2.2-2's record
+("D does R with arguments A") cannot hold:
+
+1. `setup-nativecall` binds `D`'s `$!do` to a fresh closure (`-> |c { ... }`) that closes over
+   `self`;
+2. composing the role body runs `INIT my Lock $setup-lock .= new`, a new `Lock` per routine;
+3. the composition registers a pun class per routine (`Native[$r,$lib]` keyed by `D`'s `WHICH`).
+
+Recording them would need a closure-instantiation record, a fresh-object record and a
+registry-delta record for a class. Each one widens what replay rebuilds from the cache: a
+captured environment, an object identity, a class. Replaying through `compose_role_on_value`,
+as §2.2-2 says, keeps paying the composition, which is 63% of one application. So the saving
+is about 37% of the trait work.
+
+### Measurements (2026-12-16, profiling build of main, warm, rakudo 2026.11 warm)
+
+| load | mutsu | rakudo | ratio | trait share of mutsu's load (callgrind, inclusive) |
+|---|---:|---:|---:|---|
+| `use Readline` | 0.84 s | 0.46 s | 1.8x | already within the 3x close condition |
+| `use MagickWand` | 1.46 s | 0.31 s | 4.7x | `try_imported_trait_mod` 72.5% of 5.21G Ir, 675 traits |
+| Gnome::Gtk3 `t/ApplicationWindow.rakutest` (#18003) | 4.2 s | 0.82 s | 5.1x | `try_imported_trait_mod` 48.9% of 14.4G Ir, plus `eval_decl_trait_arg` 7.3%, 1,105 traits |
+
+A module like these declares hundreds of native routines, and a program calls a few of them.
+
+### Decision
+
+A trait application whose effects the recording run proves **confined to its declaration** is
+not run at registration on a warm load. It is recorded as *pending* on `D` and runs, exactly
+as written, the first time anything uses `D`. A trait that is not proven confined runs at
+registration, as today.
+
+1. **What is recorded.** A `DeferredTrait { decl_site, trait_index }` per application:
+   - `decl_site` is the ADR-11756 stable site id of `D`;
+   - `trait_index` is the position of the trait among `D`'s traits.
+
+   Nothing else is recorded. No value, closure, object or class comes from the cache. At the
+   first use, the trait call is rebuilt from the compiled declaration, with the same handler
+   lookup and the same `with_trait_dynamics` that registration uses today.
+2. **The argument.** The trait's argument (`&library`, `&gtk-lib`) is still evaluated at
+   registration and kept with the pending entry, so its side effects keep their order. A
+   later slice may defer it too, when the recording run shows the expression is a read of a
+   `constant`, a literal or a `&name`.
+3. **Confinement proof.** The recording run is a cold load. It runs each trait under a
+   `TraitWatch`, which is deny by default like S1's watch. An application is deferrable only
+   when every effect falls in one of these classes:
+   - a `does`/`but` on `D`, together with the pun class that composition registers under
+     `D`'s identity;
+   - attribute writes on `D` or its mixin;
+   - wrap-chain edits of `D` (`$!do`);
+   - objects created during the trait and reachable only from `D` (the role body's `Lock`);
+   - reads of `D`, of the trait's own arguments and parameters, and of the dynamic
+     variables `with_trait_dynamics` sets.
+
+   Any other effect makes the application eager, for that application only. That includes
+   a stash, `our` or dynamic write, output, a write to a lexical outside the trait's frames,
+   `EVAL`/`require`, a thread or Promise, and a read of a dynamic variable registration does
+   not set. So does a throw. The hook list is an enumeration, and an unhooked effect counts
+   as "not confined".
+4. **First use runs it.** The pending entry is reachable only through the accessors that
+   hand out `D`. That is a structural guarantee: the field is private to one module, and a
+   ratchet test fails on any other reader. The places to cover are:
+   - the call path's read of `D`'s body (ADR-12026's lazy `compiled` handle);
+   - `sub_value_from_function_def` and every `&name` binding (lexical, `our`, export
+     tables, `unit_imported_callables`);
+   - `.candidates` of a multi;
+   - `trait_capture`'s write-back.
+
+   Forcing runs the trait once, under a once-cell. The trait's own touches of `D` see the
+   undecorated routine, as they do today. Another thread waits for the cell.
+5. **Errors.** A trait that throws on its deferred run raises the same exception at that
+   first use, not at load. The recording run already proved that it did not throw with that
+   source and those dependencies. So this happens only when the trait reads something that
+   changed between loads. Rakudo freezes the trait at precompilation, so it would not throw
+   there either.
+6. **Kill switch.** `MUTSU_BEGIN_REPLAY=0` turns deferral off, as it does S1.
+
+### Soundness
+
+A deferred trait runs the same code on the same `D` with the same arguments and dynamics. Its
+effects are confined to `D`, so nothing can tell whether it ran at load or at first use:
+anything that could tell has to use `D`, and using `D` runs it first. Trust is unchanged
+(§2.5). The cache now holds only site ids and indices, which are checked against the compiled
+declaration. A mismatch is a cache miss. Replay builds no object from cache bytes and
+`EVAL`s nothing.
+
+### Expected gain
+
+The saving is the trait share above, minus the traits of the routines a program actually uses:
+
+- `use MagickWand`: about 1.46 s to about 0.45 s, roughly 1.4x rakudo.
+- The Gtk test: about 4.2 s to about 2.1 s, roughly 2.6x rakudo.
+
+Both come under #18012's 3x close condition. The same applies to any module whose trait
+decorates many routines: every NativeCall binding and any `is cached`-style wrapper trait
+that passes the proof. Cold loads are unchanged. The per-application slices (#22235, #22250,
+#22261) still help those.
+
+### Costs and risks
+
+- **A missed use site** would let a program see `D` undecorated. Mitigations: the private
+  field plus the ratchet, a test per use site, and the cold/warm/kill-switch parity harness
+  of the 12-12 plan run over MagickWand, Readline and Gnome::Gtk3.
+- **The timing of a trait's work moves** to the first use. `--profile` and `--trace` show the
+  trait under the first call, not under the `use`.
+- **Memory.** A pending entry holds the argument value and the declaration's site id. That is
+  about 1,100 entries for Gtk.
+
+### Alternatives considered
+
+| option | gain | verdict |
+|---|---|---|
+| Defer confined traits to first use (this amendment) | the trait share: 49-73% of these loads | proposed |
+| §2.2-2 as written, replaying through `compose_role_on_value` | about 37% of the trait share | rejected: does not reach 3x |
+| Record the closure, the `Lock` and the pun class, and replay without composing | close to the trait share, minus the decode | rejected: three new record kinds that rebuild a captured environment, an object identity and a class from cache bytes (§2.3's surface) |
+| Keep shaving the per-application cost | 5-10% per slice so far | kept as independent `todo:perf` work; cannot reach 3x alone |
+
+### Implementation plan (replaces the S2 row of §4)
+
+| slice | content | gate |
+|---|---|---|
+| S2a | `TraitWatch` and the `DeferredTrait` record in the begin log; record only, no deferral yet | parity harness green, and the log lists MagickWand's 675 traits as deferrable |
+| S2b | the private pending field, the forcing accessors and the ratchet; deferral on | parity harness plus one test per use site; MagickWand and Gtk warm timings in the PR |
+| S2c | optional: defer the argument when it is a `constant`, a literal or a `&name` read | the Gtk `eval_decl_trait_arg` share |
