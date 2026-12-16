@@ -4202,6 +4202,16 @@ pub(crate) use virtual_call::first_virtual_call_in_expr;
 pub(crate) const ONLYSTAR_DISPATCH: &str = "__PROTO_DISPATCH__";
 
 impl Expr {
+    /// Like [`Expr::constant_value`], also for a literal that keeps its source
+    /// spelling ([`Expr::LiteralSrc`]).
+    #[inline]
+    pub(crate) fn written_constant(&self) -> Option<&Value> {
+        match self {
+            Expr::LiteralSrc(lit, _) => Some(lit.value()),
+            other => other.constant_value(),
+        }
+    }
+
     /// The constant value of a source literal ([`Expr::Literal`]) or of a value
     /// the host put into the tree ([`Expr::Host`]), for readers that treat both
     /// as "a constant" (a parameter default rendered or bound as a value).

@@ -2600,8 +2600,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, RuntimeEr
         {
             view_expr(names, &pair)
         }
-        Expr::Literal(v) | Expr::LiteralSrc(v, _) => view_literal(names, v.value()),
-        Expr::Host(v) => view_literal(names, v.value()),
+        _ if let Some(v) = expr.written_constant() => view_literal(names, v),
         // A CORE term keyword the parser left shadowable (#9047) is the same
         // node as the plain keyword; lowering decides again whether it is.
         // `last` / `next` / `redo` in expression position (`COND or next`):
