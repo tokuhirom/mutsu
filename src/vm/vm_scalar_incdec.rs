@@ -139,17 +139,29 @@ impl Interpreter {
         slot: usize,
         k: IncDec,
     ) -> Option<(i64, i64)> {
+        self.native_int_add_in_place(code, slot, if k.increment { 1 } else { -1 })
+    }
+
+    /// [`Self::native_int_step_in_place`] by any `delta`: the narrow arm of a
+    /// whole `$i = $i + k` / `$i = $i - k` statement on a proven `my int`
+    /// local (the JIT's fused update, `vm_jit_native_int_step::native_int_update`).
+    /// Declines as the `++`/`--` arm declines, also when `slot + delta`
+    /// leaves the `i64` range (the generic op wraps it).
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn native_int_add_in_place(
+        &mut self,
+        code: &CompiledCode,
+        slot: usize,
+        delta: i64,
+    ) -> Option<(i64, i64)> {
         if !code.native_int_step_slot(slot) || code.mirrors_all_params() {
             return None;
         }
         let Some(ValueView::Int(old)) = self.locals.get(slot).map(Value::view) else {
             return None;
         };
-        let new = if k.increment {
-            old.checked_add(1)
-        } else {
-            old.checked_sub(1)
-        }?;
+        let new = old.checked_add(delta)?;
         if !self.set_local_scalar_fast_metadata_clear_except_type(code, slot) {
             return None;
         }
