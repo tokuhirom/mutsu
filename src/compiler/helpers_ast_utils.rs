@@ -963,7 +963,7 @@ impl Compiler {
             && matches!(
                 stmt,
                 Stmt::VarDecl {
-                    expr: Expr::Literal(_),
+                    expr: Expr::Literal(_) | Expr::Host(_),
                     ..
                 }
             )

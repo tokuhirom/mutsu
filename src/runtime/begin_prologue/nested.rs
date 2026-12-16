@@ -506,7 +506,7 @@ impl Walker<'_> {
         matches!(
             body,
             [Stmt::VarDecl {
-                expr: Expr::Literal(_),
+                expr: Expr::Literal(_) | Expr::Host(_),
                 custom_traits,
                 where_constraint: None,
                 is_dynamic: false,

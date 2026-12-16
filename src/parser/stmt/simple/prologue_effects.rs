@@ -95,7 +95,7 @@ impl<'ast> Visit<'ast> for Finder {
                 ..
             } => {
                 (constant.is_some()
-                    && !matches!(expr, Expr::Literal(_))
+                    && !matches!(expr, Expr::Literal(_) | Expr::Host(_))
                     && !matches!(expr, Expr::BareWord(word) if names_type(word))
                     && !matches!(expr, Expr::PhaserExpr { kind: PhaserKind::Begin, body } if is_replay(body)))
                     // An `is default(...)` of a literal on a scalar is the
@@ -203,12 +203,12 @@ pub(super) fn is_replay(body: &[Stmt]) -> bool {
     };
     let binds = |name: &str| {
         body.iter().any(|stmt| {
-            matches!(stmt, Stmt::Assign { name: bound, expr: Expr::Literal(_), op: crate::ast::AssignOp::Bind, .. } if bound == name)
+            matches!(stmt, Stmt::Assign { name: bound, expr: Expr::Literal(_) | Expr::Host(_), op: crate::ast::AssignOp::Bind, .. } if bound == name)
         })
     };
     // The value, or a variable the replay binds, whose container it hands out.
     let tail_ok = match tail {
-        Expr::Literal(_) => true,
+        Expr::Literal(_) | Expr::Host(_) => true,
         Expr::Var(name) => binds(name),
         Expr::ArrayVar(name) => binds(&format!("@{name}")),
         Expr::HashVar(name) => binds(&format!("%{name}")),
@@ -219,7 +219,7 @@ pub(super) fn is_replay(body: &[Stmt]) -> bool {
             matches!(
                 stmt,
                 Stmt::Assign {
-                    expr: Expr::Literal(_),
+                    expr: Expr::Literal(_) | Expr::Host(_),
                     op: crate::ast::AssignOp::Bind,
                     ..
                 }
