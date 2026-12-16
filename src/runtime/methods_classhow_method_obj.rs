@@ -419,9 +419,7 @@ impl Interpreter {
                 .contains(&key)
                 .then(|| format!("token {name} {{*}}"));
         };
-        let Some(lit) = first.body.first().and_then(crate::ast::Stmt::expr_constant) else {
-            return None;
-        };
+        let lit = first.body.first().and_then(crate::ast::Stmt::expr_constant)?;
         if let Some(src) = lit.regex_declared_source() {
             return Some(src.to_string());
         }

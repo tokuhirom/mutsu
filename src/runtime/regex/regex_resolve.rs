@@ -630,9 +630,7 @@ impl Interpreter {
                     while let crate::ast::Expr::Grouped(g) = inner {
                         inner = g;
                     }
-                    match inner {
-                        other => found = Some(other.constant_value()?),
-                    }
+                    found = Some(inner.constant_value()?);
                 }
                 _ => return None,
             }
