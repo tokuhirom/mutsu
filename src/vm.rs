@@ -425,6 +425,8 @@ mod vm_jit_state_init_step;
 #[cfg(feature = "jit")]
 mod vm_jit_step_run;
 #[cfg(feature = "jit")]
+mod vm_jit_str_eq_step;
+#[cfg(feature = "jit")]
 mod vm_jit_support;
 #[cfg(feature = "jit")]
 mod vm_jit_tier_b;
