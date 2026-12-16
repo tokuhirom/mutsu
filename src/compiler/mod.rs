@@ -6416,7 +6416,7 @@ impl Compiler {
             } => custom_traits.is_empty(),
             Stmt::VarDecl {
                 constant: Some(crate::ast::ConstantSigil::Code),
-                expr: Expr::Literal(_),
+                expr: Expr::Literal(_) | Expr::Host(_),
                 type_constraint: None,
                 is_state: false,
                 is_our: false,

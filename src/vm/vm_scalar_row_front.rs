@@ -203,7 +203,7 @@ impl Interpreter {
     pub(super) fn finish_scalar_row_front(&mut self, code: &CompiledCode, value: Value) {
         crate::vm::vm_stats::record_method_dispatch();
         self.set_pending_call_arg_sources(None);
-        self.pending_call_arg_source_slots.clear();
+        self.dispatch.call_arg_source_slots.clear();
         self.caches.ctor_lane_candidate = None;
         self.caches.method_site_ic_site = None;
         self.dispatch.method_dispatch_pure = true;

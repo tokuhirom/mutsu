@@ -333,7 +333,7 @@ impl Interpreter {
                 || self.registry().roles.contains_key(name))
         {
             let arg_traces_to_a_variable = self
-                .pending_call_arg_sources
+                .dispatch.call_arg_sources
                 .as_ref()
                 .and_then(|sources| sources.first())
                 .is_some_and(|source| source.is_some());

@@ -122,7 +122,7 @@ impl Interpreter {
         // The one-shot channels the general binder consumes on every call
         // (see `closure_light_def_bind`).
         self.discard_pending_call_arg_sources();
-        self.pending_call_arg_source_slots.clear();
+        self.dispatch.call_arg_source_slots.clear();
 
         if Self::call_owns_args_array(data) {
             let plain: Vec<Value> = args.iter().map(|a| a.unwrap_varref().clone()).collect();

@@ -199,7 +199,7 @@ impl Interpreter {
                 // A receiver call: its receiver read is on the stack, its
                 // result was computed on entry.
                 self.stack.pop();
-                self.pending_call_arg_source_slots.clear();
+                self.dispatch.call_arg_source_slots.clear();
                 self.set_pending_call_arg_sources(None);
                 ip += 1;
                 match call_results.next() {
@@ -374,7 +374,7 @@ impl Interpreter {
         let ValueView::Instance { class_name, .. } = target.view() else {
             return None;
         };
-        if self.pending_raw_invocant.is_some() || self.has_any_wrap_chains() {
+        if self.dispatch.raw_invocant_arrival.is_some() || self.has_any_wrap_chains() {
             return None;
         }
         let arg_keys = self.multi_arg_type_keys_with_named(args)?;

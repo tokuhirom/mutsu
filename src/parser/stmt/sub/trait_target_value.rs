@@ -50,7 +50,7 @@ pub(super) fn evaluated_precedence_target(arg: &str) -> Option<String> {
         let seen = take_unit_effects_seen();
         restore_unit_effects_seen(seen);
         match crate::parser::stmt::simple::run_unit_begin_value(&[Stmt::Expr(expr)], true) {
-            UnitBeginValue::Ran(Expr::Literal(value)) => value.into_value(),
+            UnitBeginValue::Ran(ran) if let Some(value) = ran.constant_value().cloned() => value,
             UnitBeginValue::Ran(_) | UnitBeginValue::Failed(_) | UnitBeginValue::Kept => {
                 restore_unit_effects_seen(seen);
                 return None;

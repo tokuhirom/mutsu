@@ -8,7 +8,7 @@ impl Interpreter {
     pub(super) fn call_site_source_cell(&self, index: usize) -> Option<&Value> {
         let name = self.pending_call_arg_sources()?.get(index)?.as_deref()?;
         let slot = self
-            .pending_call_arg_source_slots
+            .dispatch.call_arg_source_slots
             .get(&crate::symbol::Symbol::intern(name));
         slot.and_then(|slot| self.locals.get(*slot as usize))
             .or_else(|| self.env().get(name))

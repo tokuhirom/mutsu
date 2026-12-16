@@ -238,8 +238,8 @@ impl Interpreter {
         if self.pending_call_arg_sources().is_some() {
             self.discard_pending_call_arg_sources();
         }
-        if !self.pending_call_arg_source_slots.is_empty() {
-            self.pending_call_arg_source_slots.clear();
+        if !self.dispatch.call_arg_source_slots.is_empty() {
+            self.dispatch.call_arg_source_slots.clear();
         }
         if !self.coherence.pending_rw_writeback_sources.is_empty() {
             self.coherence.pending_rw_writeback_sources.clear();

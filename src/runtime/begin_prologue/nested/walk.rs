@@ -456,13 +456,13 @@ impl Walker<'_> {
                 // bindings lift as a statement-form `BEGIN`, and the site
                 // keeps the container itself, which a value slot would
                 // decontainerize.
-                if let Some((Stmt::Expr(tail @ Expr::Literal(_)), binds)) = body.split_last()
+                if let Some((Stmt::Expr(tail @ (Expr::Literal(_) | Expr::Host(_))), binds)) = body.split_last()
                     && !binds.is_empty()
                     && binds.iter().all(|stmt| {
                         matches!(
                             stmt,
                             Stmt::Assign {
-                                expr: Expr::Literal(_),
+                                expr: Expr::Literal(_) | Expr::Host(_),
                                 op: crate::ast::AssignOp::Bind,
                                 ..
                             }

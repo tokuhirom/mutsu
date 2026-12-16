@@ -59,7 +59,7 @@ impl Interpreter {
         let method_args = method_args.to_vec();
 
         let source_name = self
-            .pending_call_arg_sources
+            .dispatch.call_arg_sources
             .as_ref()
             .and_then(|sources| sources.first())
             .and_then(|s| s.as_deref());

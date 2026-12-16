@@ -110,7 +110,7 @@ impl Interpreter {
         let target = self.stack.pop()?;
         self.sync_source_line(code, ip);
         if arity == 0 {
-            self.pending_call_arg_source_slots.clear();
+            self.dispatch.call_arg_source_slots.clear();
             self.set_pending_call_arg_sources(None);
         } else {
             self.set_pending_call_arg_sources_shared(decoded.map(|(names, _)| names));

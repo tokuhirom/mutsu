@@ -326,17 +326,7 @@ impl Interpreter {
         ip: usize,
         answer: SiteLaneAnswer,
     ) -> Result<(), RuntimeError> {
-        crate::vm::vm_stats::record_method_dispatch();
-        self.set_pending_call_arg_sources(None);
-        self.pending_call_arg_source_slots.clear();
-        // An inert scalar receiver answered under an accessor-ref request
-        // consumes it, as the full path does.
-        self.accessor_ref().set(false);
-        self.caches.ctor_lane_candidate = None;
-        self.dispatch.method_dispatch_pure = true;
-        if crate::vm::vm_stats::enabled() {
-            self.record_method_site_lane_stats(answer.row);
-        }
+        self.method_site_lane_entry_bookkeeping(answer.row);
         // The one way the lane runs user code: settling a warning runs a
         // CONTROL handler inline.
         let warned = matches!(&answer.result, Err(e) if e.is_warn());
@@ -373,6 +363,25 @@ impl Interpreter {
                 self.record_call_resume_point(code, ip, &e);
                 Err(e)
             }
+        }
+    }
+
+    /// What every lane answer does before its result is settled: no argument
+    /// sources left pending, an accessor-ref request consumed (an inert
+    /// scalar receiver answered under one consumes it, as the full path
+    /// does), and the call recorded as a pure native dispatch. Shared with
+    /// `vm_builtin_site_call`, which answers a lane row without the stack.
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn method_site_lane_entry_bookkeeping(&mut self, row: RowId) {
+        crate::vm::vm_stats::record_method_dispatch();
+        self.set_pending_call_arg_sources(None);
+        self.dispatch.call_arg_source_slots.clear();
+        self.accessor_ref().set(false);
+        self.caches.ctor_lane_candidate = None;
+        self.dispatch.method_dispatch_pure = true;
+        if crate::vm::vm_stats::enabled() {
+            self.record_method_site_lane_stats(row);
         }
     }
 

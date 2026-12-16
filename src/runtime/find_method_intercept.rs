@@ -98,7 +98,7 @@ impl Interpreter {
         // The call's argument sources and the caller's containers belong to
         // the FOUND method's parameters; the metamethod binds its own
         // arguments first and would consume them.
-        let sources = self.pending_call_arg_sources.take();
+        let sources = self.dispatch.call_arg_sources.take();
         // The metamethod path expects the type argument prepended (see the
         // `^`-method branch of `call_method_with_values`); like Rakudo, the
         // receiver itself is passed as `type`.
@@ -193,13 +193,13 @@ impl Interpreter {
         // with the receiver first, whose slot has no source. A looked-up Method
         // object dispatches by name and takes them as they are.
         if !matches!(found.view(), ValueView::Instance { .. })
-            && let Some(names) = self.pending_call_arg_sources.take()
+            && let Some(names) = self.dispatch.call_arg_sources.take()
             && names.len() == args.len()
         {
             let mut with_invocant = Vec::with_capacity(names.len() + 1);
             with_invocant.push(None);
             with_invocant.extend(names.iter().cloned());
-            self.pending_call_arg_sources = Some(std::sync::Arc::new(with_invocant));
+            self.dispatch.call_arg_sources = Some(std::sync::Arc::new(with_invocant));
         }
         self.vm_call_on_value(found, call_args, None)
     }

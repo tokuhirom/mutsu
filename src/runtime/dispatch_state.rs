@@ -192,6 +192,29 @@ pub(crate) struct DispatchState {
     /// #13183). Taken like [`Self::nominal_verified_candidate`], and handed to
     /// that call's bind as `CalleeArgsUsage::skip_constraint_recheck`.
     pub(crate) constraint_verified_candidate: Option<u64>,
+    /// ADR-0067 slice 3b: the caller's container for the invocant of the
+    /// method call currently being dispatched, staged by
+    /// `Interpreter::arm_raw_invocant_arrival` and consumed by whichever of
+    /// the two compiled-method binders runs. Always `None` outside the window
+    /// between one method-call opcode's arm and its matching disarm. Extent
+    /// state of the dispatch, not a call-site fact: a proto body, a wrapper
+    /// or a user `^find_method` can run between the arm and the bind
+    /// (ADR-21711 Amendment 1).
+    pub(crate) raw_invocant_arrival:
+        Option<Box<crate::vm::vm_raw_invocant_arrival::PendingRawInvocant>>,
+    /// The source names of the arguments of the call currently being
+    /// dispatched (`dd $x`, `=:=`, `reduce`, a callee's `is rw` diagnostics),
+    /// set by the call opcode and taken by the bind or the builtin that reads
+    /// them. Extent state of the dispatch, not a call-site fact: it reaches
+    /// method, closure, builtin and re-dispatch paths that no `CallSite`
+    /// carries (ADR-21711 Amendment 2). The named-sub path hands them in
+    /// its `CallSite` instead.
+    pub(crate) call_arg_sources: Option<std::sync::Arc<Vec<Option<String>>>>,
+    /// Companion to [`Self::call_arg_sources`]: the compiler-baked
+    /// `arg-source name -> caller local slot` for the current call, decoded
+    /// from the `Pair(name, Int(slot))` arg-source entries. Set alongside the
+    /// names by `decode_arg_sources`, taken with them by the bind.
+    pub(crate) call_arg_source_slots: rustc_hash::FxHashMap<crate::symbol::Symbol, u32>,
     /// One-shot, armed by `call_compiled_closure_in_unit` immediately before
     /// the winner's bind and taken at the bind's entry: this bind may skip the
     /// nominal `type_matches_value` of each plain parameter (the verdict was

@@ -1,6 +1,6 @@
 # ADR-21711: End state of the remaining `handoff` fields
 
-- **Status**: Accepted (2026-12-13, by the maintainer); Amendment 1 Accepted (2026-12-16, by the maintainer)
+- **Status**: Accepted (2026-12-13, by the maintainer); Amendment 1 Accepted (2026-12-16, by the maintainer); Amendment 2 Accepted (2026-12-16, by the maintainer)
 - **Issue**: [#21711](https://github.com/tokuhirom/mutsu/issues/21711)
 - **Amends**: [ADR-10779](10779-interpreter-subsystems-and-upward-call-traits.md) D3 for the 23
   fields listed below. D1, D2, D4-D7 and the rest of D3 are unchanged.
@@ -297,3 +297,56 @@ and needs no `bench-det` A/B beyond confirming the move adds no instructions on 
 contexts. It removes no hazard the name and parameter checks do not already remove, and it
 costs every method call a wider signature.
 
+## Amendment 2 (Accepted, 2026-12-16): the argument sources stay a channel past the named-sub path
+
+E1's last step moves `arg_sources` and `arg_source_slots` into `CallSite`. The first slice did
+that for the named-sub path (#22375): the five `CallFunc` paths that reach
+`call_compiled_function_named` hand the names to the bind in `CallSite::arg_sources`, and the
+binder reads them as `ArgSourcesFrom::Site`. Surveying the rest found the same obstacle as
+Amendment 1, on a larger scale.
+
+**Where the rest of the readers are.** `pending_call_arg_sources` has about 125 writers in 43
+files and about 47 non-consuming readers (`pending_call_arg_sources()`, `..._handle()`,
+`arg_source_is_scalar_var`, `container_of_arg_source`) besides the binder. The remaining
+writers publish the names for a callee reached through:
+
+- `call_method_with_values` (520 call sites) and the method lanes (`vm_*_lane.rs`,
+  `vm_method_straight.rs`, `vm_user_new_*.rs`), for every method call;
+- `call_sub_value` (238 call sites) and `vm_call_on_value_at`, for a value call, whose branches
+  include a wrap chain and a captured dispatcher that run user code before the bind;
+- `call_function_compiled_first` and the built-in dispatcher, for the built-ins that read the
+  names (`dd`, `map`, `grep`, `classify`, `=:=`, `tail`) or hold them while they call user
+  blocks (`reduce`: #8614 is the binder's length check against exactly that);
+- the re-dispatches (`nextsame`, a proto's `{*}`), which re-publish a saved copy.
+
+The same table is also read *across* user code on purpose: `without_pending_call_arg_sources`
+exists because a Seq receiver's reification runs a user method between the publish and the
+consumer (#17935). That is extent state, the case Amendment 1 settled for `raw_invocant`.
+
+**Decision.**
+
+1. The named-sub path keeps `CallSite::arg_sources` (#22375). A future slice may convert another
+   path whose callee is bound directly by the op (no user code in between, no generic entry),
+   when it is measured to pay for itself. There is no plan to convert all of them.
+2. `pending_call_arg_sources` and `pending_call_arg_source_slots` are refiled, unchanged, as
+   extent state of the `dispatch` subsystem (`DispatchState::call_arg_sources`,
+   `DispatchState::call_arg_source_slots`), with their accessor methods. They leave
+   `handoff.txt`. The binder's take-at-entry and the length check stay as they are.
+3. E5 step 5 ends with this refiling. With Amendment 1 and this one, `handoff.txt` holds none
+   of the 23 fields this ADR covers.
+
+**Alternative rejected.** Continue E1 as written: a `CallSite` (or an `arg_sources` argument)
+through `call_method_with_values`, `call_sub_value`, the built-in dispatcher and the method
+lanes, plus a saved copy across every wrapper and Seq reification. That is the "thread it
+through every call path" cost the ADR rejected for groups 2 and 3, for about 800 call sites. And
+a reader that runs after user code would still need the channel.
+
+
+## Outcome (2026-12-16)
+
+E5's last step landed in #22391. No `Interpreter` field is classified `handoff` any more. The
+ten names that `scripts/interp-fields.d/handoff.txt` still listed had all stopped being fields,
+moved earlier by other slices. The file and the `handoff` rule in
+`scripts/interp-field-matrix.py` are removed, as the Decision's accounting foresaw. A new field
+that would have matched that rule is now unclassified, and `make check-interp-fields` makes its
+author place it deliberately.

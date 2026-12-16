@@ -117,7 +117,7 @@ impl Interpreter {
         }
         let func = self.stack.pop()?;
         self.stack.pop();
-        self.pending_call_arg_source_slots.clear();
+        self.dispatch.call_arg_source_slots.clear();
         self.set_pending_call_arg_sources(None);
         crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "map-rw-lane");
         Some(self.map_rw_writeback_seq(&target, std::slice::from_ref(&func)))

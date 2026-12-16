@@ -2019,19 +2019,6 @@ pub struct Interpreter {
     current_package_sym: Arc<AtomicU32>,
     routine_stack: routine_stack::RoutineStack,
     callframe_stack: callframe_stack::CallFrameStack,
-    pending_call_arg_sources: Option<std::sync::Arc<Vec<Option<String>>>>,
-    /// ADR-0067 slice 3b: the caller's container for the invocant of the method
-    /// call currently being dispatched, staged by
-    /// `Interpreter::arm_raw_invocant_arrival` and consumed by whichever of the
-    /// two compiled-method binders runs. Always `None` outside the window
-    /// between one method-call opcode's arm and its matching disarm.
-    pub(crate) pending_raw_invocant:
-        Option<Box<crate::vm::vm_raw_invocant_arrival::PendingRawInvocant>>,
-    /// Companion to `pending_call_arg_sources` (§1.4/§1.5): the compiler-baked
-    /// `arg-source name -> caller local slot` for the current call, decoded from the
-    /// `Pair(name, Int(slot))` arg-source entries. Set alongside the names by
-    /// `decode_arg_sources`, taken with them by `bind_function_args_values`.
-    pub(crate) pending_call_arg_source_slots: rustc_hash::FxHashMap<crate::symbol::Symbol, u32>,
     /// The callsite line a pending test assertion should report, set by every
     /// call dispatch and cleared by `exec_nqp_op`.
     ///

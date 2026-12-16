@@ -62,7 +62,7 @@ impl Interpreter {
         }
         let name = self.stack.pop()?;
         let target = self.stack.pop()?;
-        self.pending_call_arg_source_slots.clear();
+        self.dispatch.call_arg_source_slots.clear();
         self.set_pending_call_arg_sources(None);
         crate::vm::vm_stats::record_dispatch_entry_outcome("callmethod", "caret-can");
         Some(self.mop_can(vec![target, name]))
