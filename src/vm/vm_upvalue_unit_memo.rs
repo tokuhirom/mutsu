@@ -295,7 +295,10 @@ impl Interpreter {
     /// running code's own scoping are not asked again.
     // Cost: three hash probes.
     fn class_static_frame_probes_miss(&self, name: &str, sym: crate::symbol::Symbol) -> bool {
-        !self.module.module_imported_lexical_names.contains_name(name)
+        !self
+            .module
+            .module_imported_lexical_names
+            .contains_name(name)
             && self.lexsub_alias_slot_sym(name, Some(sym)).is_none()
             && self.our_package_scalar_cell(name).is_none()
     }
