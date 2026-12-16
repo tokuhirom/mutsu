@@ -1,7 +1,7 @@
 use Test;
 
 # From the RedFactory distribution: `Metamodel::ClassHOW.new.new_type: :name(..)`.
-plan 6;
+plan 7;
 
 my $how = Metamodel::ClassHOW.new;
 ok $how.defined, 'Metamodel::ClassHOW.new is a defined HOW instance';
@@ -17,3 +17,7 @@ T.^compose;
 lives-ok { T.new }, 'the minted type composes with an added attribute and instantiates';
 my \E = Metamodel::EnumHOW.new;
 ok E.defined, 'Metamodel::EnumHOW.new does not die';
+
+my $method = 'new_type';
+my \V = $how."$method"(:name<DynamicFactory>);
+is V.^name, 'DynamicFactory', 'a runtime method name mints the requested type';

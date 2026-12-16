@@ -235,6 +235,26 @@ impl Interpreter {
         Some(self.dispatch_classhow_method(meta_method, how_args))
     }
 
+    /// Answer a direct call of `new_type` on a standalone HOW instance.
+    // Cost: O(a), a = arguments, plus the existing HOW constructor.
+    pub(crate) fn try_direct_how_new_type(
+        &mut self,
+        how: &Value,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        if !matches!(how.view(), ValueView::Instance { .. })
+            || Self::how_target_from_value(how).is_some()
+            || args.iter().any(|arg| {
+                arg.is_junction_value()
+                    || (arg.is_string_pair_value()
+                        && matches!(arg.view(), ValueView::Pair(_, v) if v.is_junction_value()))
+            })
+        {
+            return None;
+        }
+        self.try_builtin_how_meta_lane(how, "new_type", args)
+    }
+
     pub(super) fn dispatch_classhow_method(
         &mut self,
         method: &str,
