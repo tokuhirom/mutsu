@@ -241,6 +241,54 @@ pub(crate) fn note_dispatcher_mention(s: &str) {
     }
 }
 
+/// The MOP macro a `MopMacro` op answers (ADR-22082 D1). Rakudo compiles a
+/// plain identifier call of each to a primitive op on the value, never a
+/// method dispatch, so the op names it by kind and its handler tests no name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+pub enum MopMacroKind {
+    /// `.WHAT`: the value's type object.
+    What,
+    /// `.HOW`: the value's meta-object.
+    How,
+    /// `.WHO`: the package's stash.
+    Who,
+    /// `.WHERE`: the value's identity address.
+    Where,
+    /// `.REPR`: the value's representation name.
+    Repr,
+    /// `.DEFINITE`: whether the value is a concrete instance.
+    Definite,
+}
+
+impl MopMacroKind {
+    /// The macro a plain identifier method name is, if it is one with an op.
+    // Cost: O(1).
+    pub fn of_method(name: &str) -> Option<Self> {
+        Some(match name {
+            "WHAT" => Self::What,
+            "HOW" => Self::How,
+            "WHO" => Self::Who,
+            "WHERE" => Self::Where,
+            "REPR" => Self::Repr,
+            "DEFINITE" => Self::Definite,
+            _ => return None,
+        })
+    }
+
+    /// The macro's name, as written.
+    // Cost: O(1).
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::What => "WHAT",
+            Self::How => "HOW",
+            Self::Who => "WHO",
+            Self::Where => "WHERE",
+            Self::Repr => "REPR",
+            Self::Definite => "DEFINITE",
+        }
+    }
+}
+
 /// Which bracket a subscript was written with. Carried in bits 8-9 of the
 /// `ExistsIndexAdv` / `ExistsIndexNamedAdv` flag word so the VM can pick the
 /// subscript protocol from the *syntax* rather than guessing from the index's
@@ -1494,6 +1542,10 @@ pub(crate) enum OpCode {
     /// elements; any other value is left alone. Used by the unrolled
     /// `LHS xx N`, whose result is a Seq built from `MakeArray`'s List.
     ListToSeq,
+    /// Answer a MOP macro (`.WHAT`, `.HOW`, ...) on the top-of-stack value,
+    /// replacing it (ADR-22082 D1). Not a method call: it neither consults the
+    /// receiver's methods nor autothreads a `Junction`.
+    MopMacro(MopMacroKind),
     /// Mark that the next SetLocal should treat the value as a constant
     /// (skip @/% container coercion). Similar to MarkBindContext.
     MarkConstantContext,

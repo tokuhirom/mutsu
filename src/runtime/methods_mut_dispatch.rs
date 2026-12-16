@@ -804,14 +804,10 @@ impl Interpreter {
             if skip_pseudo {
                 self.dispatch.skip_pseudo_method_native = None;
             }
-            // WHICH/WHY are excluded here: unlike the other six MOP
-            // pseudo-methods, raku treats them as ordinary, overridable
-            // methods in every call form (not just a compile-time-literal
-            // quoted call), so a user-defined override must win below.
-            let is_pseudo_method = matches!(
-                method,
-                "DEFINITE" | "WHAT" | "WHO" | "HOW" | "WHERE" | "VAR"
-            );
+            // Only `.VAR` reaches a method call unquoted as a macro (the
+            // others compile to the `MopMacro` op, ADR-22082): every other
+            // name is an ordinary method call, which a user method takes.
+            let is_pseudo_method = method == "VAR";
             // A class-level public accessor shadows a same-named method from a
             // composed role. The VM opcode handles ordinary zero-argument
             // accessor reads before entering this runtime mut-dispatch lane,

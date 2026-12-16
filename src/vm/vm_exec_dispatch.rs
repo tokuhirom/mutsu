@@ -4307,6 +4307,14 @@ impl Interpreter {
                 self.stack.push(out);
                 *ip += 1;
             }
+            // Cost: one answer function (`dispatch_what`, ...), no method lookup.
+            OpCode::MopMacro(kind) => {
+                self.sync_source_line(code, *ip);
+                let target = self.stack.pop().unwrap_or(Value::NIL);
+                let answer = self.mop_macro_answer(Some(code), target, *kind)?;
+                self.stack.push(answer);
+                *ip += 1;
+            }
             OpCode::CoerceToList => {
                 self.sync_source_line(code, *ip);
                 let val = self.stack.pop().unwrap_or(Value::NIL);

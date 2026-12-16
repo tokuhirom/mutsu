@@ -1129,19 +1129,8 @@ impl Interpreter {
                 _ => target,
             }
         };
-        // Pseudo-methods (WHAT, WHICH, etc.) cannot be used with .* or .+
-        if matches!(modifier, Some("*") | Some("+"))
-            && vm_receiver_classify::is_pseudo_method(method)
-        {
-            crate::vm::vm_stats::record_dispatch_entry_intercept(
-                "callmethod",
-                "modifier-pseudo-error",
-            );
-            return Err(RuntimeError::new(format!(
-                "Cannot use .{} on a non-identifier method call",
-                modifier.unwrap()
-            )));
-        }
+        // `.+WHAT` / `.*WHAT` on a MOP macro is refused by the parser
+        // (ADR-22082 D3); a quoted or dynamic name is an ordinary method.
         // For .* and .+ modifiers, skip the single-dispatch call and go
         // directly to the all-methods-in-MRO path to avoid double execution.
         match modifier {

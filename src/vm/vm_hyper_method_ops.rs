@@ -791,19 +791,11 @@ impl Interpreter {
             } else {
                 None
             };
-            // A user method of the element's class shadows the native one --
-            // but a MOP pseudo-method name (`WHAT`, `DEFINITE`, ...) only when
-            // it was spelled as a string (quoted or run-time): unquoted, it is
-            // the reflection macro. Without such a user method a quoted
-            // pseudo-method is the ordinary built-in.
-            let pseudo = matches!(
-                method.as_str(),
-                "DEFINITE" | "WHAT" | "WHO" | "HOW" | "WHY" | "WHICH" | "WHERE" | "VAR"
-            );
-            // `WHICH` and `WHY` are ordinary methods in rakudo (the rest are
-            // macros): a user class's own takes the user-method dispatch even
-            // unquoted, as on the scalar `CallMethod` path (#17580).
-            let ordinary_pseudo = matches!(method.as_str(), "WHICH" | "WHY");
+            // A user method of the element's class shadows the native one: a
+            // hyper call is a method call, so even `».WHAT` reaches a class's
+            // own `method WHAT` (ADR-22082 D4). `.VAR` alone still answers the
+            // element's container (its macro op is a later slice).
+            let pseudo = method == "VAR";
             let mut skip_native = method == "VAR";
             // Nil's FALLBACK must not absorb a method augmented onto one of
             // its ancestors, just as the scalar MethodCall path checks.
@@ -815,7 +807,7 @@ impl Interpreter {
             let mut user_method_on_instance = false;
             // Set when the element ran on that dispatch (it cannot rebind it).
             let mut element_untouched = false;
-            if !skip_native && (quoted || !pseudo || ordinary_pseudo) {
+            if !skip_native && (quoted || !pseudo) {
                 let class_name = if item.is_lazy_match_value() {
                     // Lazy Match: read the cursor class off the node (a grammar
                     // cursor reports the grammar's own type) — no materialization.
@@ -834,7 +826,7 @@ impl Interpreter {
                     // An element held in a shared cell (an attribute read
                     // `$!l, $!r`, a `.grep` rw alias) is the invocant by value
                     // all the same; the cell is only re-wrapped below.
-                    user_method_on_instance = (!pseudo || ordinary_pseudo)
+                    user_method_on_instance = !pseudo
                         && !item.is_lazy_match_value()
                         && matches!(item.view(), ValueView::Instance { .. });
                 }

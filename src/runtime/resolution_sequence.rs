@@ -179,6 +179,10 @@ pub(crate) struct ResolvedSequence {
 /// the same "DEFINITE" primitive `dispatch_core_coerce.rs`'s `.DEFINITE` arm
 /// implements.
 pub(crate) fn value_is_definite(value: &Value) -> bool {
+    // A role mixed into a type object (`Int but R`) leaves it a type object.
+    if let ValueView::Mixin(inner, _) = value.view() {
+        return value_is_definite(inner);
+    }
     // `Empty` is a concrete Slip too (`.defined` is False for it).
     !matches!(
         value.view(),

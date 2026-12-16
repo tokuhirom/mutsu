@@ -208,6 +208,7 @@ impl Interpreter {
             | OpCode::ListAssignRhs
             | OpCode::ListToSeq
             | OpCode::MarkPromiseSink
+            | OpCode::MopMacro(_)
             | OpCode::Pop
             | OpCode::PopBlockFrame
             | OpCode::PushBlockFrame

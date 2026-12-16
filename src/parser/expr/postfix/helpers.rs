@@ -148,6 +148,63 @@ pub(in crate::parser) fn is_subscript_expr(expr: &Expr) -> bool {
     }
 }
 
+/// Whether `name` is a MOP macro: written as a plain identifier method call,
+/// rakudo compiles it to a primitive op, not a method call (ADR-22082).
+// Cost: O(1).
+pub(in crate::parser) fn is_mop_macro_name(name: &str) -> bool {
+    matches!(
+        name,
+        "WHAT" | "HOW" | "WHO" | "WHERE" | "VAR" | "REPR" | "DEFINITE"
+    )
+}
+
+/// Reject a MOP macro call that rakudo refuses at compile time (ADR-22082 D3):
+/// one under a `.?`, `.+` or `.*` modifier (the macro is not a method that
+/// could be missing or have candidates), and one given arguments
+/// (`X::Syntax::Argument::MOPMacro`). `at` is where the method name starts.
+// Cost: O(1).
+pub(in crate::parser) fn reject_mop_macro_misuse<'a>(
+    modifier: Option<char>,
+    name: &str,
+    has_args: bool,
+    at: &'a str,
+) -> Result<(), PError> {
+    if !is_mop_macro_name(name) {
+        return Ok(());
+    }
+    if let Some(m @ ('?' | '+' | '*')) = modifier {
+        let message = format!("Cannot use .{m} on a non-identifier method call");
+        let exception = crate::value::Value::make_exception(
+            "X::Comp::AdHoc",
+            &[
+                ("message", crate::value::Value::str(message.clone())),
+                ("payload", crate::value::Value::str(message.clone())),
+            ],
+        );
+        return Err(PError::fatal_with_exception_at(
+            message,
+            Box::new(exception),
+            at,
+        ));
+    }
+    if has_args && modifier.is_none() {
+        let message = format!("Cannot give arguments to {name}");
+        let exception = crate::value::Value::make_exception(
+            "X::Syntax::Argument::MOPMacro",
+            &[
+                ("message", crate::value::Value::str(message.clone())),
+                ("macro", crate::value::Value::str(name.to_string())),
+            ],
+        );
+        return Err(PError::fatal_with_exception_at(
+            message,
+            Box::new(exception),
+            at,
+        ));
+    }
+    Ok(())
+}
+
 /// Reject what follows a method-call modifier (`.+`, `.*`, `.?`, `.^`) when it
 /// cannot start a method name, the way rakudo does: whitespace, a digit or the
 /// end of input is `Malformed postfix call`, any other non-name character (a

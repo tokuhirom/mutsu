@@ -147,19 +147,16 @@ impl Interpreter {
     }
 
     /// Whether a quoted spelling (`$obj."name"()`, or a run-time name) can
-    /// dispatch differently from the bare one. Only for a MOP pseudo-method
-    /// name, which a quoted call sends to a user method of that name instead of
-    /// the reflection macro (`user_shadows_builtin`,
-    /// `skip_pseudo_method_native`); for every other name the two spellings
+    /// dispatch differently from the bare one. Only for `.VAR`, which a quoted
+    /// call sends to a user method of that name instead of the container view
+    /// (`user_shadows_builtin`, `skip_pseudo_method_native`); the other MOP
+    /// macros never reach a method call unquoted (they compile to the
+    /// `MopMacro` op, ADR-22082), and for every other name the two spellings
     /// run the same stretch, so a quoted call shares the plain-method lane
     /// (#17811: `self."$name"()` in SBOM::CycloneDX's `Map`).
     // Cost: O(1).
     pub(super) fn quoting_matters(quoted: bool, method: &str) -> bool {
-        quoted
-            && matches!(
-                method,
-                "DEFINITE" | "WHAT" | "WHO" | "HOW" | "WHY" | "WHICH" | "WHERE" | "VAR"
-            )
+        quoted && method == "VAR"
     }
 
     /// Whether the prefix has already been proven inert for this key.

@@ -1015,6 +1015,21 @@ impl Compiler {
                 };
                 self.compile_expr(&Expr::PseudoStash(format!("{package}::")));
             }
+            // A MOP macro written as a plain identifier call (`$x.WHAT`) is a
+            // primitive on the value, not a method call (ADR-22082 D1).
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier: None,
+                quoted: false,
+                ..
+            } if args.is_empty()
+                && let Some(kind) = crate::opcode::MopMacroKind::of_method(&name.resolve()) =>
+            {
+                self.compile_expr(target);
+                self.code.emit(OpCode::MopMacro(kind));
+            }
             // An explicit `.list` call consumes a `Seq` (raku: `$s.list; $s.List`
             // throws `X::Seq::Consumed`), while the `@$s` / `@($s)` contextualizer
             // (parsed with `sugar: true`) re-reads one. Both reach the VM as the

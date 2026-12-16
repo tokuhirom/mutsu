@@ -1446,15 +1446,9 @@ impl Interpreter {
         // Custom type method dispatch
         if !matches!(
             method,
-            "HOW"
-                | "WHAT"
-                | "WHO"
-                | "WHY"
+            "WHY"
                 | "WHICH"
-                | "WHERE"
-                | "DEFINITE"
                 | "VAR"
-                | "REPR"
                 | "Str"
                 | "Stringy"
                 | "gist"
@@ -1554,8 +1548,8 @@ impl Interpreter {
         // rule is exactly that — needs `A.map($/)` to reach the action method and
         // not the collection builtin, which rejected the Match as "not callable".
         // The one shadow query (ADR-11276 §2.3), the same answer the native
-        // entries read; `.WHAT` and the other MOP macros are not overridable
-        // here (only the quoted `$o."WHAT"()` reaches a user method).
+        // entries read. A plain `.WHAT` (and the other MOP macros but `.VAR`)
+        // never gets here: it compiles to the `MopMacro` op (ADR-22082).
         let shadows_builtin = self.user_shadows_builtin(&target, method_sym, &args, false)?;
 
         // Named-blind by-name dispatch, the slow-path twin of the arity-cascade

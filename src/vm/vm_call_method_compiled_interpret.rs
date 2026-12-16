@@ -356,10 +356,12 @@ impl Interpreter {
         // CARRIER: MOP pseudo-methods (reflection; no bytecode form). See ledger §C.
         // Pseudo-methods must always go through the interpreter which handles
         // them specially — never intercept via the compiled fast path.
-        // `WHICH` and `WHY` are ordinary methods in rakudo: a user class's own
-        // takes the user-method dispatch below (see the mut twin,
+        // Only `.VAR` reaches here as a macro: the others compile to the
+        // `MopMacro` op (ADR-22082), so a call that gets here is a method call
+        // and a user class's own method takes the user-method dispatch below
+        // (see the mut twin,
         // `try_compiled_method_mut_or_interpret_sym_inner`).
-        let user_ordinary_pseudo = matches!(method, "WHICH" | "WHY")
+        let user_ordinary_pseudo = method != "VAR"
             && match target.view() {
                 ValueView::Instance { class_name, .. } => {
                     self.has_user_method_sym(class_name.as_str(), method_sym)

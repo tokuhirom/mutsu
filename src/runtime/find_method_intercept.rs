@@ -10,9 +10,8 @@
 //!
 //! Metamethod calls (`.^name`) go to the metaobject and private calls
 //! (`self!priv`) to `find_private_method`, not through
-//! `find_method`, and the macro-like `.WHAT`/`.HOW`/`.VAR`/`.WHO`/
-//! `.DEFINITE`/`.REPR` never consult method lookup at all; those keep their
-//! ordinary path.
+//! `find_method`, and the MOP macros (`.WHAT`, `.HOW`, `.VAR`, ...) never
+//! consult method lookup at all; those keep their ordinary path.
 
 use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -39,18 +38,16 @@ pub(crate) fn any_user_find_method() -> bool {
     ANY_USER_FIND_METHOD.load(Ordering::Relaxed)
 }
 
-/// The method names Rakudo compiles as macros rather than method calls, so a
-/// user `find_method` never sees them.
+/// `.VAR`, which still reaches a method call as Rakudo's macro (the other MOP
+/// macros compile to the `MopMacro` op and never get here, ADR-22082), so a
+/// user `find_method` never sees it.
 /// A package-qualified call (`$obj.Foo::bar`, and the `Class::name` form a
 /// Method object's `CALL-ME` re-dispatches through) names its candidate
 /// explicitly and does not ask the receiver's `find_method` either.
 fn bypasses_method_lookup(method: &str) -> bool {
     method.starts_with(['^', '!'])
         || crate::qualified::is_qualified(Symbol::intern(method))
-        || matches!(
-            method,
-            "WHAT" | "HOW" | "VAR" | "WHO" | "DEFINITE" | "REPR" | "WHERE"
-        )
+        || method == "VAR"
 }
 
 impl Interpreter {

@@ -273,6 +273,7 @@ mod vm_nqp_istype_site;
 mod vm_operator_values;
 pub(crate) mod vm_phase_step_lean;
 mod vm_protocol_verdicts;
+mod vm_mop_macro;
 mod vm_pseudo_method_lane;
 mod vm_push_s_lexfree;
 mod vm_receiver_classify;
