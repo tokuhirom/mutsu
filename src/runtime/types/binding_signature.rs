@@ -107,7 +107,7 @@ fn legacy_has_plain_positional_param(params: &[String]) -> bool {
 /// its caller can tell: whether it reads `@_` and `%_` (`None`: unknown), and
 /// whether it is a block rather than a routine (see
 /// `FunctionBindingOptions::is_block`).
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 pub(crate) struct CalleeArgsUsage {
     pub(crate) reads: Option<(bool, bool)>,
     pub(crate) is_block: bool,
@@ -122,6 +122,23 @@ pub(crate) struct CalleeArgsUsage {
     /// of running each predicate again (#8697, #10986). The call site's
     /// [`CallSite::skip_constraint_recheck`](crate::runtime::call_site::CallSite).
     pub(crate) skip_constraint_recheck: bool,
+    /// Where the bind reads the caller's argument-source names from.
+    pub(crate) arg_sources: ArgSourcesFrom,
+}
+
+/// Where a bind reads the caller's argument-source names (the variable each
+/// argument came from, for `is rw` / raw writeback and the capture's
+/// containers), ADR-21711 E1.
+#[derive(Clone, Default)]
+pub(crate) enum ArgSourcesFrom {
+    /// The pending names a call path published on the interpreter
+    /// (`set_pending_call_arg_sources`), taken by the bind. Every path that
+    /// does not yet hand them over in its `CallSite`.
+    #[default]
+    Pending,
+    /// The call site's own names ([`CallSite::arg_sources`](
+    /// crate::runtime::call_site::CallSite)), `None` when the call has none.
+    Site(Option<std::sync::Arc<Vec<Option<String>>>>),
 }
 
 struct FunctionBindingOptions<'a> {
@@ -139,6 +156,8 @@ struct FunctionBindingOptions<'a> {
     caller_topic_readonly: bool,
     /// See [`CalleeArgsUsage::skip_constraint_recheck`].
     skip_constraint_recheck: bool,
+    /// See [`CalleeArgsUsage::arg_sources`].
+    arg_sources: ArgSourcesFrom,
 }
 
 
@@ -1044,6 +1063,7 @@ impl Interpreter {
                 is_block: false,
                 caller_topic_readonly: false,
                 skip_constraint_recheck: false,
+                arg_sources: ArgSourcesFrom::Pending,
             },
             &[],
             &[],
@@ -1103,6 +1123,7 @@ impl Interpreter {
             is_block,
             caller_topic_readonly,
             skip_constraint_recheck,
+            arg_sources,
         } = usage;
         self.bind_function_args_values_inner(
             param_defs,
@@ -1117,6 +1138,7 @@ impl Interpreter {
                 is_block,
                 caller_topic_readonly,
                 skip_constraint_recheck,
+                arg_sources,
             },
         )
     }
@@ -1164,6 +1186,7 @@ impl Interpreter {
                 is_block: false,
                 caller_topic_readonly: false,
                 skip_constraint_recheck,
+                arg_sources: ArgSourcesFrom::Pending,
             },
         )
     }
@@ -1210,6 +1233,7 @@ impl Interpreter {
             is_block,
             skip_constraint_recheck,
             caller_topic_readonly,
+            arg_sources: arg_sources_from,
         } = options;
         let owns_args_array = !is_block
             || reads_args_array != Some(false)
@@ -1355,9 +1379,11 @@ impl Interpreter {
         // `pending_call_arg_sources` to `reduce`'s own 5-element arg list
         // before calling `reduce`, and only clears it once `reduce` --
         // including every one of its nested block calls -- has returned).
-        let arg_sources = self
-            .take_pending_call_arg_sources_shared()
-            .filter(|sources| sources.len() == raw_args_len);
+        let arg_sources = match arg_sources_from {
+            ArgSourcesFrom::Pending => self.take_pending_call_arg_sources_shared(),
+            ArgSourcesFrom::Site(sources) => sources,
+        }
+        .filter(|sources| sources.len() == raw_args_len);
         // §1.4/§1.5: snapshot the compiler-baked arg-source slots NOW (before any
         // default-expression evaluation makes a nested call that would clobber the
         // shared field). Folded into `pending_rw_writeback_slots` at return time for

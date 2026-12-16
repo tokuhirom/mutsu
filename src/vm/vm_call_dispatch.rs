@@ -816,8 +816,9 @@ impl Interpreter {
                 site,
             )
         } else {
-            self.set_pending_call_arg_sources(arg_sources);
-            self.call_compiled_function_named(&cf, args, fns, def.package, def.name, site)
+            self.discard_pending_call_arg_sources();
+            let site = site.with_arg_sources(arg_sources.map(std::sync::Arc::new));
+            self.call_compiled_function_named(&cf, args, fns, def.package, def.name, &site)
         };
 
         self.pop_samewith_context();
