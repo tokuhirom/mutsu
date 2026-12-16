@@ -19,15 +19,13 @@
 use super::*;
 use crate::symbol::Symbol;
 
-/// The six MOP pseudo-methods a user method cannot override except through a
-/// quoted call (`$x."WHAT"()`): Rakudo compiles them as macros. `WHICH` and
-/// `WHY` are not among them: they are ordinary, overridable methods.
+/// The MOP macro that still reaches a method call unquoted, `.VAR`: a user
+/// method overrides it only through a quoted call (`$x."VAR"()`). The other
+/// macros compile to the `MopMacro` op (ADR-22082), so a call that reaches the
+/// rows is an ordinary one, which a user method shadows by the MRO.
 // Cost: O(1).
 pub(crate) fn is_mop_pseudo_method(method: &str) -> bool {
-    matches!(
-        method,
-        "DEFINITE" | "WHAT" | "WHO" | "HOW" | "WHERE" | "VAR"
-    )
+    method == "VAR"
 }
 
 impl Interpreter {

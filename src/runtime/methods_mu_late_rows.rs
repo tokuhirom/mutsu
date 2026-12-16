@@ -215,6 +215,12 @@ impl Interpreter {
         if let Some(repr) = target.custom_repr() {
             return Value::str_from(repr);
         }
+        // A role mixin keeps its base's representation (the typed `CArray[T]`
+        // upstream's `^parameterize` builds with `.^mixin` is a `CArray`).
+        if let ValueView::Mixin(inner, _) = target.view() {
+            let inner = Value::clone(inner);
+            return self.mu_repr_late(&inner);
+        }
         // A NativeCall handle (a `nativecast`ed CStruct/CUnion/CArray, a
         // native array): only the class registry tells it from an ordinary
         // instance (`try_native_handle_repr_where`).

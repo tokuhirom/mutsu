@@ -20,16 +20,13 @@ pub(crate) fn reflects_container(method: &str) -> bool {
     method == "VAR"
 }
 
-/// The identity pseudo-methods Rakudo's grammar treats as macros: refused
-/// under `.*` / `.+`, and answered natively for a quoted call (`$x."WHAT"()`)
-/// unless the class declares a method of that name.
+/// The MOP macro that still reaches a method call, `.VAR`: answered natively
+/// for a quoted call (`$x."VAR"()`) unless the class declares a method of that
+/// name. The other macros compile to the `MopMacro` op (ADR-22082).
 // Cost: O(1).
 #[inline]
 pub(crate) fn is_pseudo_method(method: &str) -> bool {
-    matches!(
-        method,
-        "WHAT" | "WHICH" | "WHERE" | "HOW" | "WHY" | "WHO" | "DEFINITE" | "VAR"
-    )
+    method == "VAR"
 }
 
 /// The methods a `Proxy` receiver answers as the container, without

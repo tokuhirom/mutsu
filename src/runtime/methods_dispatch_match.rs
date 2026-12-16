@@ -36,17 +36,14 @@ impl Interpreter {
         method: &str,
         args: Vec<Value>,
     ) -> Option<Result<Value, RuntimeError>> {
-        // A quoted MOP pseudo-method call (`$obj."WHAT"()`) must dispatch a
-        // user-defined method of that name instead of the reflection macro. The
-        // CallMethod opcode records the quoted pseudo name in
-        // `skip_pseudo_method_native`; consume it here (once per dispatch) so the
-        // WHAT/HOW/WHO/WHY macro arms below fall through to user resolution.
-        let quoted_pseudo = self
+        // A quoted `."VAR"()` records its name in `skip_pseudo_method_native`
+        // for the mut dispatch; it is spent once this dispatch runs.
+        if self
             .dispatch
             .skip_pseudo_method_native
             .as_deref()
-            .is_some_and(|m| m == method);
-        if quoted_pseudo {
+            .is_some_and(|m| m == method)
+        {
             self.dispatch.skip_pseudo_method_native = None;
         }
         // The class methods of the built-in types (`Promise.start`,
@@ -132,10 +129,6 @@ impl Interpreter {
                 }
                 Some(Ok(target))
             }
-            "WHAT" if args.is_empty() && !quoted_pseudo => Some(self.dispatch_what(&target, args)),
-            "HOW" if !quoted_pseudo => Some(self.dispatch_how(&target, &args)),
-            "WHO" if args.is_empty() && !quoted_pseudo => Some(self.dispatch_who(&target)),
-            "WHY" if args.is_empty() && !quoted_pseudo => Some(self.dispatch_why(&target)),
             "^name" if args.is_empty() => Some(self.dispatch_caret_name(&target)),
             _ => {
                 if let Some(result) =

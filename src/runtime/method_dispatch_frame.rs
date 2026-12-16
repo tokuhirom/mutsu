@@ -52,7 +52,7 @@ impl Interpreter {
                 && (matches!(
                     method_name,
                     "defined" | "Bool" | "so" | "not" | "WHICH" | "WHERE" | "gist" | "perl" | "say"
-                        | "print" | "put" | "note"
+                        | "print" | "put" | "note" | "WHAT" | "HOW" | "WHO"
                 ) || (matches!(method_name, "Str" | "raku")
                     && matches!(invocant.view(), ValueView::Package(_)))
                     // `Mu.Numeric` / `Mu.Int`: the last candidate of a user

@@ -1,7 +1,8 @@
 //! Late rows of `Mu` and `Cool` that were the last-resort arms of
 //! `dispatch_instance_and_fallback` (ADR-11276 §9.138): `gist`, `raku`,
 //! `perl`, `DUMP`, `isa`, `REPR`, `Str`, `Stringy`, `Int`, `Numeric`, `Real`
-//! and `EVAL`.
+//! and `EVAL`, and the MOP macros a method call reaches (`WHAT`, `HOW`, `WHY`,
+//! `VAR`; ADR-22082 D4; `WHO`'s row is `mu_who`'s).
 //!
 //! Each is `OWNER_ONLY`, registered behind any row of the same owner, name
 //! and arity, and reached only by that cascade's own last step, which walks
@@ -48,6 +49,10 @@ pub(super) static ROWS: &[MethodRow] = &[
         isa
     ),
     late!("Mu", "REPR", 0, LATE, repr),
+    late!("Mu", "WHAT", 0, LATE.or(RowFlags::MIXIN_SELF), what),
+    late!("Mu", "HOW", 0, LATE.or(RowFlags::MIXIN_SELF), how),
+    late!("Mu", "WHY", 0, LATE.or(RowFlags::MIXIN_SELF), why),
+    late!("Mu", "VAR", 0, LATE.or(RowFlags::MIXIN_SELF), var),
     late!("Mu", "Str", 0, LATE, str_),
     late!("Mu", "Stringy", 0, LATE, stringy),
     late!("Mu", "Int", 0, LATE, int),
@@ -63,6 +68,34 @@ pub(super) static ROWS: &[MethodRow] = &[
         eval
     ),
 ];
+
+/// `Mu.WHAT` for a method call: a plain `.WHAT` compiles to the `MopMacro` op
+/// and never gets here (ADR-22082), but a quoted, dynamic, hyper or qualified
+/// call, `.^find_method('WHAT')` and `callsame` do, once the receiver's MRO
+/// declared nothing closer.
+// Cost: as `Interpreter::dispatch_what`.
+fn what(interp: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
+    Some(interp.dispatch_what(t, Vec::new()))
+}
+
+/// `Mu.HOW` for a method call (see [`what`]).
+// Cost: as `Interpreter::dispatch_how`.
+fn how(interp: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
+    Some(interp.dispatch_how(t, &[]))
+}
+
+/// `Mu.WHY` of a receiver whose MRO declares nothing closer.
+// Cost: as `Interpreter::dispatch_why`.
+fn why(interp: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
+    Some(interp.dispatch_why(t))
+}
+
+/// `Mu.VAR` for a method call: the call reaches the decontainerized
+/// receiver, which is its own `.VAR`.
+// Cost: O(1).
+fn var(_: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
+    Some(Ok(t.clone()))
+}
 
 // Cost: O(n), n = chars of the rendered string.
 fn dump(_: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {

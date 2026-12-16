@@ -11,9 +11,9 @@ use crate::value::types::is_stash_class_name;
 
 /// The methods whose last resort is a late row of the receiver's MRO
 /// (ADR-11276 §9.138).
-const MU_LATE_BY_MRO: [&str; 11] = [
+const MU_LATE_BY_MRO: [&str; 16] = [
     "DUMP", "gist", "raku", "isa", "REPR", "Str", "Stringy", "Int", "Numeric", "Real",
-    "EVAL",
+    "EVAL", "WHAT", "HOW", "WHO", "WHY", "VAR",
 ];
 
 impl Interpreter {

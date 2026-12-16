@@ -148,6 +148,66 @@ pub(in crate::parser) fn is_subscript_expr(expr: &Expr) -> bool {
     }
 }
 
+/// Whether `name` is a MOP macro: written as a plain identifier method call,
+/// rakudo compiles it to a primitive op, not a method call (ADR-22082).
+// Cost: O(1).
+pub(in crate::parser) fn is_mop_macro_name(name: &str) -> bool {
+    matches!(
+        name,
+        "WHAT" | "HOW" | "WHO" | "WHERE" | "VAR" | "REPR" | "DEFINITE"
+    )
+}
+
+/// Reject a MOP macro call that rakudo refuses at compile time (ADR-22082 D3):
+/// one under a `.?`, `.+` or `.*` modifier (the macro is not a method that
+/// could be missing or have candidates), and one given arguments
+/// (`X::Syntax::Argument::MOPMacro`). `at` is where the method name starts.
+// Cost: O(1).
+pub(in crate::parser) fn reject_mop_macro_misuse(
+    modifier: Option<char>,
+    name: &str,
+    has_args: bool,
+    at: &str,
+) -> Result<(), PError> {
+    if !is_mop_macro_name(name) {
+        return Ok(());
+    }
+    if let Some(m @ ('?' | '+' | '*')) = modifier {
+        let message = format!("Cannot use .{m} on a non-identifier method call");
+        return Err(fatal_exception(
+            "X::Comp::AdHoc",
+            ("payload", message.clone()),
+            message,
+            at,
+        ));
+    }
+    if has_args && modifier.is_none() {
+        let message = format!("Cannot give arguments to {name}");
+        return Err(fatal_exception(
+            "X::Syntax::Argument::MOPMacro",
+            ("macro", name.to_string()),
+            message,
+            at,
+        ));
+    }
+    Ok(())
+}
+
+/// A fatal parse error carrying an exception of `class` with `message` and
+/// one more attribute, `extra`, reported at `at`.
+// Cost: O(1).
+fn fatal_exception(class: &str, extra: (&str, String), message: String, at: &str) -> PError {
+    let str_value = crate::value::Value::str;
+    let exception = crate::value::Value::make_exception(
+        class,
+        &[
+            ("message", str_value(message.clone())),
+            (extra.0, str_value(extra.1)),
+        ],
+    );
+    PError::fatal_with_exception_at(message, Box::new(exception), at)
+}
+
 /// Reject what follows a method-call modifier (`.+`, `.*`, `.?`, `.^`) when it
 /// cannot start a method name, the way rakudo does: whitespace, a digit or the
 /// end of input is `Malformed postfix call`, any other non-name character (a
@@ -173,16 +233,10 @@ pub(in crate::parser) fn reject_modified_non_identifier(
         return Ok(());
     }
     let message = format!("Cannot use .{modifier} on a non-identifier method call");
-    let exception = crate::value::Value::make_exception(
+    Err(fatal_exception(
         "X::Comp::AdHoc",
-        &[
-            ("message", crate::value::Value::str(message.clone())),
-            ("payload", crate::value::Value::str(message.clone())),
-        ],
-    );
-    Err(PError::fatal_with_exception_at(
+        ("payload", message.clone()),
         message,
-        Box::new(exception),
         rest,
     ))
 }

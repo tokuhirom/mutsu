@@ -29,7 +29,7 @@ src/parse_dispatch.rs                                           2
 src/parser/core_type_fold.rs                                    1
 src/parser/decl_doc.rs                                          1
 src/parser/expr/mod.rs                                          1
-src/parser/expr/postfix/helpers.rs                              4
+src/parser/expr/postfix/helpers.rs                              3
 src/parser/expr/postfix/loop_.rs                                4
 src/parser/expr/precedence.rs                                   1
 src/parser/expr/precedence/custom_infix.rs                      1

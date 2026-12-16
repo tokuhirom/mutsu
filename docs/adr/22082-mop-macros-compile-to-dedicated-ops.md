@@ -210,3 +210,13 @@ Tests, each checked against rakudo:
   dispatch is gone.
 - ADR-21132 D6 condition 1 can reach 0 without an exception.
 - `.VAR` depends on the operand's syntax at compile time, as it does in Rakudo.
+
+## 6. Implementation status
+
+- 2026-12-16: the op answers `WHAT`, `HOW`, `WHO`, `WHERE`, `REPR` and `DEFINITE`; the parser
+  refuses arguments and `.?`/`.+`/`.*` for all seven names (D3); `Mu` has late rows for `WHAT`,
+  `HOW`, `WHO`, `WHY` and `VAR` and deferral-base rows for `WHAT`, `HOW` and `WHO` (D4); the D5
+  name tests for those six names are gone or narrowed to `.VAR`.
+- Remaining: `.VAR` as the op (D2), which retires the last by-name arm, the
+  `skip_pseudo_method_native` flag, `is_pseudo_method` and the rest of
+  `vm_pseudo_method_lane.rs`.

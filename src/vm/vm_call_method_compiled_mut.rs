@@ -361,12 +361,13 @@ impl Interpreter {
                 return native_result;
             }
         }
-        // `WHICH` and `WHY` are ordinary methods in rakudo (the others are
-        // macros), so a user class's own `method WHICH` takes the
+        // Only `.VAR` reaches here as a macro: the others compile to the
+        // `MopMacro` op (ADR-22082), so a user class's own `method WHICH` (or
+        // a quoted `."WHAT"()`'s `method WHAT`) takes the
         // user-method dispatch below instead of the reflection carrier, which
         // reached it only after the whole `call_method_mut_with_values` probe
         // chain (~22k instructions per call; Red's `Red::AST.WHICH`).
-        let user_ordinary_pseudo = matches!(method, "WHICH" | "WHY")
+        let user_ordinary_pseudo = method != "VAR"
             && match target.view() {
                 ValueView::Instance { class_name, .. } => {
                     self.has_user_method_sym(class_name.as_str(), method_sym)

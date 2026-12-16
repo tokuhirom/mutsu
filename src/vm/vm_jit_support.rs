@@ -160,6 +160,9 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::NqpAttrC(..)
             | OpCode::NqpCreateC(..)
             | OpCode::NqpIsTypeC(..)
+            // A MOP macro (ADR-22082). Re-entrant (`.WHAT` of a Proxy runs
+            // its FETCH) and straight-line, like a method call.
+            | OpCode::MopMacro(_)
             // In-place container mutation
             | OpCode::ArrayPush { .. }
             | OpCode::TagContainerRef(..)

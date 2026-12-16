@@ -13,6 +13,7 @@ use super::dot_assign::{
 use super::helpers::{
     colonpair_adverb_follows, extract_negative_literal, extract_range_negative_end,
     is_angle_subscript_key_char, make_negative_subscript_error, reject_modified_non_identifier,
+    reject_mop_macro_misuse,
 };
 use crate::ast::{Expr, HyperSliceAdverb, Stmt};
 use crate::parser::expr::operators::{
@@ -1509,6 +1510,8 @@ fn postfix_expr_loop_from<'a>(
                     ),
                     None => (r, name),
                 };
+                let mop_name = name.resolve();
+                reject_mop_macro_misuse(modifier, &mop_name, false, name_start)?;
                 // Detect illegal space between method name and parens
                 let mut r = r;
                 if (r.starts_with(' ') || r.starts_with('\t')) && !r.starts_with('\\') {
@@ -1546,6 +1549,7 @@ fn postfix_expr_loop_from<'a>(
                     let (r, args) = parse_call_arg_list(r)?;
                     let (r, _) = ws(r)?;
                     let (r, _) = parse_char(r, ')')?;
+                    reject_mop_macro_misuse(modifier, &mop_name, !args.is_empty(), name_start)?;
                     expr = Expr::MethodCall {
                         target: Box::new(expr),
                         name,
@@ -1575,6 +1579,7 @@ fn postfix_expr_loop_from<'a>(
                             crate::parser::primary::try_parse_sequence_arg_list(after_colon)
                         {
                             let (r_seq, seq) = result?;
+                            reject_mop_macro_misuse(modifier, &mop_name, true, name_start)?;
                             expr = Expr::MethodCall {
                                 target: Box::new(expr),
                                 name,
@@ -1671,6 +1676,7 @@ fn postfix_expr_loop_from<'a>(
                         args.push(next);
                         r_inner = r4;
                     }
+                    reject_mop_macro_misuse(modifier, &mop_name, !args.is_empty(), name_start)?;
                     expr = Expr::MethodCall {
                         target: Box::new(expr),
                         name,

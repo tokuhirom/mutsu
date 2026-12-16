@@ -95,6 +95,18 @@ pub(super) static ROWS: &[MethodRow] = &[
             .call_method_with_values(target.clone(), "Bool", Vec::new())
             .map(|v| Value::truth(!v.truthy()))
     )),
+    // `Mu.WHAT`, `Mu.HOW` and `Mu.WHO` for a user override's `callsame`
+    // (ADR-22082 D4): the receiver's own type, meta-object and stash.
+    // Cost: as `Interpreter::dispatch_what` / `dispatch_how` / `dispatch_who`.
+    base_row!("WHAT", |interp, target, _args, _named| {
+        Some(interp.dispatch_what(target, Vec::new()))
+    }),
+    base_row!("HOW", |interp, target, _args, _named| {
+        Some(interp.dispatch_how(target, &[]))
+    }),
+    base_row!("WHO", |interp, target, _args, _named| {
+        Some(interp.dispatch_who(target))
+    }),
     // `Mu.WHICH` and `Mu.WHERE`: `Mu`'s own arity-0 rows (`mu_identity`), not
     // the receiver's, which an override or a subclass's row may answer.
     // Cost: O(1).
