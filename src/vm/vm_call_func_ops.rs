@@ -2157,6 +2157,11 @@ impl Interpreter {
             self.apply_pending_rw_writeback(code);
             return Ok(());
         }
+        if let Some(done) =
+            self.code_var_light_routine(code, &binding, name_idx, arity, compiled_fns)
+        {
+            return done;
+        }
         // `&!f(...)`: the private code attribute of `self`, read from its own
         // storage slot so a same-named `$!f` cannot answer for it (#17272).
         let binding = match binding {

@@ -1,0 +1,90 @@
+//! `h(...)` through a frame's own `&h` slot or a closure's captured `&h`,
+//! bound to a program-scope routine (`my &h = &g`, `sub apply(&cb) { cb($x) }`):
+//! the routine runs on the positional light path straight from the stack, as a
+//! direct call of it would (#9912).
+
+use super::vm_call_func_ops::CodeVarBinding;
+use super::*;
+
+impl Interpreter {
+    /// Answer a `CallOnCodeVar` whose binding is a local slot or an upvalue
+    /// holding a plain program-scope routine that the value-call chain would
+    /// bind on the positional light path (`value_call_light_admits`). It skips
+    /// what that chain does first for every target: draining the arguments
+    /// into a vector, decoding the call site's argument sources, and probing
+    /// the target for the shapes that never apply to such a routine. `None`
+    /// (stack untouched) for anything else: a block or closure, a multi
+    /// dispatcher, a wrapped routine, a routine a CALL-ME role was composed
+    /// into, a call in lvalue context, or arguments the light bind does not
+    /// take.
+    // Cost: O(a) probes plus the light call, a = arguments.
+    pub(super) fn code_var_light_routine(
+        &mut self,
+        code: &CompiledCode,
+        binding: &CodeVarBinding,
+        name_idx: u32,
+        arity: u32,
+        compiled_fns: &CompiledFns,
+    ) -> Option<Result<(), RuntimeError>> {
+        if self.in_lvalue_assignment {
+            return None;
+        }
+        let target = match *binding {
+            CodeVarBinding::Local(slot) => self.locals.get(slot as usize)?.clone().into_deref(),
+            CodeVarBinding::Upvalue(index) => self.code_var_upvalue(code, index, name_idx)?,
+            _ => return None,
+        };
+        let ValueView::Sub(data) = target.view() else {
+            return None;
+        };
+        let cf = data.compiled_routine.as_ref()?;
+        let arity = arity as usize;
+        if data.compiled_code.is_some()
+            || data.is_decl_expr_thunk
+            || self.stack.len() < arity
+            || data
+                .env
+                .contains_key_sym(crate::symbol::well_known::multi_dispatch_candidates())
+            || self.has_wrap_chain(&data)
+            || self.routine_call_me_view(&target).is_some()
+            || self
+                .caches
+                .nextcallee_chain_template
+                .as_ref()
+                .and_then(Value::as_sub)
+                .is_some_and(|template| std::sync::Arc::ptr_eq(&template.body, &data.body))
+            || Self::sub_multi_method_dispatcher_name(&data).is_some()
+        {
+            return None;
+        }
+        let start = self.stack.len() - arity;
+        // A parenthesized zero-argument call carries the callsite-line marker;
+        // the general path strips it.
+        if self.stack[start..]
+            .iter()
+            .any(Self::is_callsite_line_marker)
+            || !self.value_call_light_admits(&data, cf, &self.stack[start..])
+        {
+            return None;
+        }
+        let cf = std::sync::Arc::clone(cf);
+        let fetch = data.fetches_returned_proxy();
+        let name_sym = data.name;
+        let fns = cf.compiled_fns.as_deref().unwrap_or(compiled_fns);
+        loan_env!(self, set_pending_callsite_line(None));
+        let result = self.call_compiled_function_positional_light_at(
+            &cf,
+            start,
+            fns,
+            (name_sym.as_str(), name_sym),
+            None,
+            &crate::runtime::call_site::CallSite::none(),
+        );
+        Some(result.and_then(|value| {
+            let value = loan_env!(self, maybe_fetch_rw_proxy(value, fetch))?;
+            self.apply_pending_rw_writeback(code);
+            self.stack.push(value);
+            Ok(())
+        }))
+    }
+}

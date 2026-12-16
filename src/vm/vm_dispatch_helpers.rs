@@ -902,6 +902,48 @@ impl Interpreter {
         )
     }
 
+    /// Whether a value call of the program-scope routine `cf` (the code
+    /// object `data`) may bind `args` on the positional light path, exactly
+    /// as a direct call of it would (#18083). Shared by the value-call chain
+    /// and the `&code` call lane (#9912).
+    pub(super) fn value_call_light_admits(
+        &self,
+        data: &crate::value::SubData,
+        cf: &crate::opcode::CompiledFunction,
+        args: &[Value],
+    ) -> bool {
+        cf.code.links_frame_to_unit()
+            && !cf.code.declared_in_block
+                // The body resolves nothing through the env (#18083): no free
+                // variable and no lexical sub. A routine declared in a block
+                // or loop body reads that block's lexicals only through the
+                // code object's capture (#13595), and a light frame linked to
+                // the program scope would not find them.
+                && cf.code.free_var_syms.is_empty()
+                && cf.code.lexsub_refs.is_empty()
+                && !data.env.is_activation_capture()
+                // A sigilless or `is raw`/`is rw` parameter binds the caller's
+                // container by a path the closure entry owns.
+                && !cf.param_defs.iter().any(|pd| {
+                    pd.sigilless || pd.traits.iter().any(|t| matches!(t.as_str(), "raw" | "rw"))
+                })
+                // The light path's arity errors word an optional tail
+                // differently; a call that supplies exactly the positionals
+                // the signature declares cannot raise one.
+                && Self::positional_light_argc(args)
+                    == cf.param_defs.iter().filter(|pd| !pd.named && !pd.is_invocant).count()
+                && data.assumed_positional.is_empty()
+                && data.assumed_named.is_empty()
+                && !args.iter().any(|a| a.is_string_pair_value())
+                && self.is_positional_light_call_eligible(
+                    cf,
+                    data.name.as_str(),
+                    Self::positional_light_argc(args),
+                    args,
+                    None,
+                )
+    }
+
     /// Interpreter-native dispatch for calling a value (Sub, Routine, Junction, etc.).
     ///
     /// This avoids the interpreter's `eval_call_on_value` for common cases:
@@ -1139,36 +1181,7 @@ impl Interpreter {
             // arguments admit it (#18083). A nested routine reads its
             // declaring frame through the code object's captured env, which
             // only the closure path installs.
-            if cf.code.links_frame_to_unit()
-            && !cf.code.declared_in_block
-                // The body resolves nothing through the env (#18083): no free
-                // variable and no lexical sub. A routine declared in a block
-                // or loop body reads that block's lexicals only through the
-                // code object's capture (#13595), and a light frame linked to
-                // the program scope would not find them.
-                && cf.code.free_var_syms.is_empty()
-                && cf.code.lexsub_refs.is_empty()
-                && !data.env.is_activation_capture()
-                // A sigilless or `is raw`/`is rw` parameter binds the caller's
-                // container by a path the closure entry owns.
-                && !cf.param_defs.iter().any(|pd| {
-                    pd.sigilless || pd.traits.iter().any(|t| matches!(t.as_str(), "raw" | "rw"))
-                })
-                // The light path's arity errors word an optional tail
-                // differently; a call that supplies exactly the positionals
-                // the signature declares cannot raise one.
-                && Self::positional_light_argc(&args)
-                    == cf.param_defs.iter().filter(|pd| !pd.named && !pd.is_invocant).count()
-                && data.assumed_positional.is_empty()
-                && data.assumed_named.is_empty()
-                && !args.iter().any(|a| a.is_string_pair_value())
-                && self.is_positional_light_call_eligible(
-                    &cf,
-                    data.name.as_str(),
-                    Self::positional_light_argc(&args),
-                    &args,
-                    None,
-                )
+            if self.value_call_light_admits(&data, &cf, &args)
             {
                 let name_sym = data.name;
                 return self.call_compiled_function_positional_light(
