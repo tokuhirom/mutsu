@@ -64,7 +64,7 @@ impl Interpreter {
         // the same owner can answer. A declined row leaves the ordinary table
         // lookup untouched; a user declaration still takes precedence.
         if let Some(id) = crate::builtins::method_table::preemptive_mu_row(method_sym, args.len()) {
-            match self.user_shadows_builtin(target, method_sym, args, false) {
+            match self.user_shadows_builtin(target, method_sym, args) {
                 Ok(true) => return None,
                 Ok(false) => {}
                 Err(e) => return Some(Err(e)),
@@ -301,7 +301,7 @@ impl Interpreter {
         // a user method or accessor (`.WHICH`/`.WHY` included: they are
         // ordinary, overridable methods), a role mixed in, an `augment` or
         // `.wrap` of a built-in type. The one shadow query (ADR-11276 §2.3).
-        match self.user_shadows_builtin(target, method_sym, args, false) {
+        match self.user_shadows_builtin(target, method_sym, args) {
             Ok(true) => return None,
             Ok(false) => {}
             Err(e) => return Some(Err(e)),

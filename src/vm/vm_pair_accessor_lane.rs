@@ -130,10 +130,7 @@ impl Interpreter {
             || quoted
             || target.quanthash_weight_source().is_some()
             || self.native_lever_a_user_override_sym(target, method)
-            || !matches!(
-                self.user_shadows_builtin(target, method, &[], false),
-                Ok(false)
-            )
+            || !matches!(self.user_shadows_builtin(target, method, &[]), Ok(false))
         {
             return None;
         }

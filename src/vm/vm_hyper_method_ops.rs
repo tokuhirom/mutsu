@@ -791,23 +791,21 @@ impl Interpreter {
             } else {
                 None
             };
-            // A user method of the element's class shadows the native one: a
-            // hyper call is a method call, so even `».WHAT` reaches a class's
-            // own `method WHAT` (ADR-22082 D4). `.VAR` alone still answers the
-            // element's container (its macro op is a later slice).
-            let pseudo = method == "VAR";
+            // A user method of the element's class shadows the native one. A
+            // hyper call is ordinary dispatch, also for a MOP macro's name
+            // (`(C.new,)».WHAT` calls a user `method WHAT`, ADR-22082 D4).
             let mut skip_native = method == "VAR";
             // Nil's FALLBACK must not absorb a method augmented onto one of
             // its ancestors, just as the scalar MethodCall path checks.
             if item.is_nil() && !skip_native {
-                skip_native = self.user_shadows_builtin(item, method_sym, &args, quoted)?;
+                skip_native = self.user_shadows_builtin(item, method_sym, &args)?;
             }
             // Set when the element is an object whose class declares the
             // method: see the leaf dispatch below.
             let mut user_method_on_instance = false;
             // Set when the element ran on that dispatch (it cannot rebind it).
             let mut element_untouched = false;
-            if !skip_native && (quoted || !pseudo) {
+            if !skip_native {
                 let class_name = if item.is_lazy_match_value() {
                     // Lazy Match: read the cursor class off the node (a grammar
                     // cursor reports the grammar's own type) — no materialization.
@@ -826,15 +824,9 @@ impl Interpreter {
                     // An element held in a shared cell (an attribute read
                     // `$!l, $!r`, a `.grep` rw alias) is the invocant by value
                     // all the same; the cell is only re-wrapped below.
-                    user_method_on_instance = !pseudo
-                        && !item.is_lazy_match_value()
+                    user_method_on_instance = !item.is_lazy_match_value()
                         && matches!(item.view(), ValueView::Instance { .. });
                 }
-            }
-            // As on the scalar `CallMethod` path: tell the by-name dispatch to
-            // resolve the user method instead of the pseudo-method macro.
-            if skip_native && quoted && pseudo {
-                self.dispatch.skip_pseudo_method_native = Some(method.clone());
             }
             let item_args = args.clone();
             match modifier {

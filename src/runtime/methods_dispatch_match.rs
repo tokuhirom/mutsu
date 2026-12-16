@@ -36,16 +36,6 @@ impl Interpreter {
         method: &str,
         args: Vec<Value>,
     ) -> Option<Result<Value, RuntimeError>> {
-        // A quoted `."VAR"()` records its name in `skip_pseudo_method_native`
-        // for the mut dispatch; it is spent once this dispatch runs.
-        if self
-            .dispatch
-            .skip_pseudo_method_native
-            .as_deref()
-            .is_some_and(|m| m == method)
-        {
-            self.dispatch.skip_pseudo_method_native = None;
-        }
         // The class methods of the built-in types (`Promise.start`,
         // `Seq.from-loop`, `Thread.start`, `Supply.from-list`,
         // `List.from-iterator`, ...) are rows of the method table, found for
@@ -122,13 +112,6 @@ impl Interpreter {
             // reads any value as a number), so a receiver whose ancestry
             // declares no `polymod` (`Str`, `Complex`, ...) falls through to
             // normal resolution and `X::Method::NotFound`, as in Rakudo.
-            "VAR" if args.is_empty() => {
-                // Proxy .VAR returns a decontainerized copy
-                if matches!(target.view(), ValueView::Proxy { .. }) {
-                    return Some(Ok(Value::proxy_var_object(target, String::new())));
-                }
-                Some(Ok(target))
-            }
             "^name" if args.is_empty() => Some(self.dispatch_caret_name(&target)),
             _ => {
                 if let Some(result) =

@@ -123,7 +123,7 @@ impl Interpreter {
         {
             return None;
         }
-        self.try_fast_accessor_read(target, method_sym, &[], false, false, false)
+        self.try_fast_accessor_read(target, method_sym, &[], false, false)
     }
 
     /// A 0-arg plain call (`self.name`, `$obj.x`) whose receiver is an
@@ -175,7 +175,7 @@ impl Interpreter {
         }
         let target = self.stack.pop()?;
         self.set_pending_call_arg_sources(None);
-        match self.try_fast_accessor_read(&target, method_sym, &[], false, false, false) {
+        match self.try_fast_accessor_read(&target, method_sym, &[], false, false) {
             Some(result) => {
                 crate::vm::vm_stats::record_dispatch_entry_outcome("callmethod", "accessor");
                 // A site that may record this answer (`vm_method_site_ic`)
