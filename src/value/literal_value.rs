@@ -1,0 +1,110 @@
+//! The runtime side of an AST [`Literal`]: the `Value` each kind stands for,
+//! and the conversion from a `Value` back into a literal. The parser builds
+//! literals without naming `Value` (ADR-21905 D2); the compiler and other
+//! host-side consumers turn them into values here.
+
+use crate::ast::HostValue;
+use crate::ast::literal::{Literal, Repr};
+use crate::value::{Value, ValueMap, ValueView, make_rat};
+use std::sync::Arc;
+
+impl Literal {
+    /// A regex literal with no adverbs, from its pattern text. A regex is a
+    /// code object, so the host builds it and the literal holds it.
+    #[inline]
+    pub(crate) fn regex(pattern: String) -> Self {
+        Literal::from(Value::regex(pattern))
+    }
+
+    /// The runtime value this literal stands for, owned: what a host-side
+    /// consumer (an import list, a slang host, the compiler) is handed.
+    // Cost: O(1) for scalar kinds; O(text) for a version or an allomorph.
+    pub(crate) fn to_value(&self) -> Value {
+        match &self.0 {
+            Repr::Nil => Value::NIL,
+            Repr::Whatever => Value::WHATEVER,
+            Repr::Bool(b) => Value::truth(*b),
+            Repr::Int(n) => Value::int(*n),
+            Repr::BigInt(n) => Value::bigint_arc(Arc::clone(n)),
+            Repr::Num(f) => Value::num(*f),
+            Repr::Str(s) => Value::str_from(s),
+            Repr::Rat(n, d) => make_rat(*n, *d),
+            Repr::BigRat(n, d) => Value::bigrat((**n).clone(), (**d).clone()),
+            Repr::Complex(re, im) => Value::complex(*re, *im),
+            Repr::Version(text) => Value::version_from_str(text),
+            Repr::Package(name) => Value::package(*name),
+            Repr::Pair(key, value) => Value::pair(key.to_string(), value.to_value()),
+            Repr::Uni(form, text) => Value::uni(form.to_string(), text.to_string()),
+            Repr::EmptySet => Value::set(std::collections::HashSet::new()),
+            Repr::EmptyArray => Value::real_array(Vec::new()),
+            Repr::EmptySlip => Value::slip_arc(Arc::new(Vec::new())),
+            Repr::Allomorph(text, number) => {
+                let mut mixins = ValueMap::default();
+                mixins.insert("Str".to_string(), Value::str_from(text));
+                Value::mixin(number.to_value(), mixins)
+            }
+            Repr::Host(value) => value.value().clone(),
+        }
+    }
+
+    /// The literal's truthiness (`so`).
+    #[inline]
+    pub(crate) fn truthy(&self) -> bool {
+        match &self.0 {
+            Repr::Nil => false,
+            Repr::Bool(b) => *b,
+            Repr::Int(n) => *n != 0,
+            Repr::Host(value) => value.value().truthy(),
+            _ => self.to_value().truthy(),
+        }
+    }
+
+    /// The literal's type name (`Int`, `Str`, `Rat`, ...).
+    #[inline]
+    pub(crate) fn type_name(&self) -> String {
+        crate::value::what_type_name(&self.to_value())
+    }
+
+    /// The literal's string form (`Str` coercion).
+    #[inline]
+    pub(crate) fn to_string_value(&self) -> String {
+        match &self.0 {
+            Repr::Str(s) => s.to_string(),
+            Repr::Int(n) => n.to_string(),
+            _ => self.to_value().to_string_value(),
+        }
+    }
+
+    /// Consumes the literal, returning its runtime value.
+    #[inline]
+    pub(crate) fn into_value(self) -> Value {
+        match self.0 {
+            Repr::Host(value) => value.into_value(),
+            _ => self.to_value(),
+        }
+    }
+}
+
+impl From<Value> for Literal {
+    #[inline]
+    fn from(value: Value) -> Self {
+        Literal(match value.view() {
+            ValueView::Nil => Repr::Nil,
+            ValueView::Whatever => Repr::Whatever,
+            ValueView::Bool(b) => Repr::Bool(b),
+            ValueView::Int(n) => Repr::Int(n),
+            ValueView::Num(f) => Repr::Num(f),
+            ValueView::Str(_) if let Some(s) = value.as_str() => Repr::Str(Arc::from(s)),
+            ValueView::Rat(n, d) => Repr::Rat(n, d),
+            ValueView::Package(name) => Repr::Package(name),
+            _ => Repr::Host(HostValue::new(value)),
+        })
+    }
+}
+
+impl From<Literal> for Value {
+    #[inline]
+    fn from(literal: Literal) -> Self {
+        literal.into_value()
+    }
+}

@@ -90,7 +90,7 @@ impl Interpreter {
                     let raw = &after_open[..close_idx];
                     let mut words: Vec<Value> = raw
                         .split_whitespace()
-                        .map(crate::parser::angle_word_value)
+                        .map(|word| crate::parser::angle_word_literal(word).into_value())
                         .collect();
                     let value = match words.len() {
                         0 => Value::str(String::new()),
@@ -335,7 +335,7 @@ impl Interpreter {
             // is in code (`:k(2.3)`); an exponent makes it a Num.
             if Self::looks_like_num(num_str)
                 && !num_str.contains(['e', 'E'])
-                && let Some(rat) = crate::parser::decimal_literal_value(digits_str)
+                && let Some(rat) = crate::parser::decimal_literal_value(digits_str).map(crate::ast::Literal::into_value)
             {
                 if digits_str.len() == num_str.len() {
                     return rat;

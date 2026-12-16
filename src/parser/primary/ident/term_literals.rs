@@ -1,3 +1,4 @@
+use crate::ast::Literal;
 use crate::ast::{Expr, Stmt, spelled::Spelling};
 use crate::parser::expr::expression;
 use crate::parser::helpers::ws;
@@ -5,7 +6,6 @@ use crate::parser::parse_result::{PError, PResult, parse_char, parse_tag};
 use crate::parser::primary::current_line_number;
 use crate::parser::primary::misc::parse_block_body;
 use crate::symbol::Symbol;
-use crate::value::Value;
 
 fn is_superscript_digit(c: char) -> bool {
     matches!(
@@ -384,7 +384,7 @@ fn term_call_form<'a>(kw: &str, input: &'a str) -> PResult<'a, Expr> {
 pub(crate) fn keyword_literal(input: &str) -> PResult<'_, Expr> {
     // Try each keyword, ensuring it's not followed by alphanumeric (word boundary)
     // Also reject if followed by `(` to prevent treating e() as a constant
-    let try_kw = |kw: &'static str, val: Value| -> PResult<'_, Expr> {
+    let try_kw = |kw: &'static str, val: crate::ast::Literal| -> PResult<'_, Expr> {
         // An L10N slang vocabulary spells these term keywords in its own
         // language (`term-now` → `現在`, `enum-True` → `正`), and they are
         // recognized here rather than as barewords, so the vocabulary has to be
@@ -450,7 +450,7 @@ pub(crate) fn keyword_literal(input: &str) -> PResult<'_, Expr> {
         if trimmed.starts_with("=>") && !trimmed.starts_with("==>") {
             return Err(PError::expected("not a pair key"));
         }
-        Ok((rest, Expr::Literal(crate::ast::Literal::from(val))))
+        Ok((rest, Expr::Literal(val)))
     };
 
     // The five CORE term keywords are ordinary lexical bindings in Raku, not
@@ -458,19 +458,19 @@ pub(crate) fn keyword_literal(input: &str) -> PResult<'_, Expr> {
     // module with a run-time `sub EXPORT` hook can have such an import that the
     // static scan could not already see, and only there does the fold below
     // have to be given up. See [`shadowable_term`].
-    if let Ok((rest, expr)) = try_kw("True", Value::TRUE) {
+    if let Ok((rest, expr)) = try_kw("True", Literal::TRUE) {
         return Ok((rest, shadowable_term(expr, "True")));
     }
-    if let Ok((rest, expr)) = try_kw("False", Value::FALSE) {
+    if let Ok((rest, expr)) = try_kw("False", Literal::FALSE) {
         return Ok((rest, shadowable_term(expr, "False")));
     }
-    if let Ok((rest, expr)) = try_kw("Nil", Value::NIL) {
+    if let Ok((rest, expr)) = try_kw("Nil", Literal::NIL) {
         return Ok((rest, shadowable_term(expr, "Nil")));
     }
-    if let Ok((rest, expr)) = try_kw("Empty", Value::slip_arc(std::sync::Arc::new(vec![]))) {
+    if let Ok((rest, expr)) = try_kw("Empty", Literal::empty_slip()) {
         return Ok((rest, shadowable_term(expr, "Empty")));
     }
-    if let Ok((rest, expr)) = try_kw("Any", Value::package(crate::symbol::wk::any())) {
+    if let Ok((rest, expr)) = try_kw("Any", Literal::package(crate::symbol::wk::any())) {
         return Ok((rest, shadowable_term(expr, "Any")));
     }
     // Unicode: ∅ (U+2205 EMPTY SET)
@@ -480,7 +480,7 @@ pub(crate) fn keyword_literal(input: &str) -> PResult<'_, Expr> {
             Expr::Literal(crate::ast::Literal::empty_set()),
         ));
     }
-    if let Ok(r) = try_kw("Inf", Value::num(f64::INFINITY)) {
+    if let Ok(r) = try_kw("Inf", Literal::num(f64::INFINITY)) {
         return Ok(r);
     }
     // ∞ (U+221E INFINITY).
@@ -490,12 +490,12 @@ pub(crate) fn keyword_literal(input: &str) -> PResult<'_, Expr> {
             Expr::Literal(crate::ast::Literal::num(f64::INFINITY)),
         ));
     }
-    if let Ok(r) = try_kw("-Inf", Value::num(f64::NEG_INFINITY)) {
+    if let Ok(r) = try_kw("-Inf", Literal::num(f64::NEG_INFINITY)) {
         return Ok(r);
     }
     // Note: -∞ is handled by prefix negation + ∞ literal, not as a special case,
     // so that -∞² parses correctly as -(∞²) not (-∞)².
-    if let Ok(r) = try_kw("NaN", Value::num(f64::NAN)) {
+    if let Ok(r) = try_kw("NaN", Literal::num(f64::NAN)) {
         return Ok(r);
     }
     // CORE-SETTING-REV — a compile-time constant equal to the language revision
@@ -506,7 +506,7 @@ pub(crate) fn keyword_literal(input: &str) -> PResult<'_, Expr> {
     {
         let ver = crate::parser::current_language_version();
         let rev = ver.rsplit('.').next().unwrap_or("c").to_string();
-        if let Ok(r) = try_kw("CORE-SETTING-REV", Value::str(rev)) {
+        if let Ok(r) = try_kw("CORE-SETTING-REV", Literal::str(rev)) {
             return Ok(r);
         }
     }
@@ -752,22 +752,22 @@ pub(crate) fn keyword_literal(input: &str) -> PResult<'_, Expr> {
             ));
         }
     }
-    if let Ok(r) = try_kw("pi", Value::num(std::f64::consts::PI)) {
+    if let Ok(r) = try_kw("pi", Literal::num(std::f64::consts::PI)) {
         return Ok(r);
     }
-    if let Ok(r) = try_kw("π", Value::num(std::f64::consts::PI)) {
+    if let Ok(r) = try_kw("π", Literal::num(std::f64::consts::PI)) {
         return Ok(r);
     }
-    if let Ok(r) = try_kw("tau", Value::num(std::f64::consts::TAU)) {
+    if let Ok(r) = try_kw("tau", Literal::num(std::f64::consts::TAU)) {
         return Ok(r);
     }
-    if let Ok(r) = try_kw("τ", Value::num(std::f64::consts::TAU)) {
+    if let Ok(r) = try_kw("τ", Literal::num(std::f64::consts::TAU)) {
         return Ok(r);
     }
-    if let Ok(r) = try_kw("e", Value::num(std::f64::consts::E)) {
+    if let Ok(r) = try_kw("e", Literal::num(std::f64::consts::E)) {
         return Ok(r);
     }
-    if let Ok(r) = try_kw("\u{1D452}", Value::num(std::f64::consts::E)) {
+    if let Ok(r) = try_kw("\u{1D452}", Literal::num(std::f64::consts::E)) {
         return Ok(r);
     }
 

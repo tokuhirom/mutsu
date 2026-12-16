@@ -53,6 +53,7 @@ pub(crate) mod native_stack;
 pub(crate) mod native_types;
 pub(crate) mod nqp_istype_site;
 pub(crate) mod nqp_op_ids;
+mod numeral_text;
 pub(crate) mod op_names;
 mod op_prec;
 mod op_scan_index;

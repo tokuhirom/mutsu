@@ -2,7 +2,6 @@ use super::*;
 use crate::ast::Expr;
 use crate::ast::parsed::{WordItem, WordSource};
 use crate::parser::parse_result::{PError, PResult};
-use crate::value::Value;
 
 use super::helpers::literal_str;
 /// Parse Q quoting with arbitrary delimiters: Q!...!, Q{...}, Q/.../, etc.
@@ -375,10 +374,10 @@ pub(crate) fn normalized_quote(adverb: &str, content: &str) -> Option<Expr> {
         "nfkd" => content.nfkd().collect(),
         _ => return None,
     };
-    Some(Expr::Literal(crate::ast::Literal::from(Value::uni(
-        adverb.to_uppercase(),
-        normalized,
-    ))))
+    Some(Expr::Literal(crate::ast::Literal::uni(
+        &adverb.to_uppercase(),
+        &normalized,
+    )))
 }
 
 /// Helper to build the final expression from quoted content.

@@ -584,10 +584,7 @@ pub(crate) fn phaser_stmt(input: &str) -> PResult<'_, Stmt> {
         && let Stmt::Expr(e) = &body[0]
         && let Some(v) = fold_compile_time_version(e)
     {
-        return Ok((
-            rest,
-            Stmt::Expr(Expr::Literal(crate::ast::Literal::from(v))),
-        ));
+        return Ok((rest, Stmt::Expr(Expr::Literal(v))));
     }
     // A unit-level `BEGIN` may run now, as on rakudo (ADR-17558 slice 5).
     let mut ran_left = None;
@@ -700,7 +697,7 @@ fn block_phaser_modifier(rest: &str, bare: bool, stmt: Stmt) -> PResult<'_, Stmt
 /// Fold `$*RAKU.version` / `$*PERL.version` to a Version literal of the current
 /// compilation unit's language version. These reflect the `use v6.X` pragma in
 /// effect and are constant per compunit.
-fn fold_compile_time_version(expr: &Expr) -> Option<Value> {
+fn fold_compile_time_version(expr: &Expr) -> Option<crate::ast::Literal> {
     let Expr::MethodCall {
         target, name, args, ..
     } = expr
@@ -716,18 +713,7 @@ fn fold_compile_time_version(expr: &Expr) -> Option<Value> {
     if v != "*RAKU" && v != "*PERL" {
         return None;
     }
-    let ver = current_language_version();
-    let parts: Vec<crate::value::VersionPart> = ver
-        .split('.')
-        .map(|s| {
-            if let Ok(n) = s.parse::<i64>() {
-                crate::value::VersionPart::Num(n)
-            } else {
-                crate::value::VersionPart::Str(s.to_string())
-            }
-        })
-        .collect();
-    Some(Value::version(parts, false, false))
+    Some(crate::ast::Literal::version(&current_language_version()))
 }
 
 /// Built-in infix operators, spelled as a word, that can never begin a new

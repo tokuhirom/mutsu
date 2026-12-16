@@ -1169,20 +1169,10 @@ pub(crate) fn invalidate_all_memos() {
     }
 }
 
-pub(crate) fn angle_word_value(word: &str) -> Value {
-    primary::angle_word_value(word)
-}
-
-/// One word of a `<...>` quote as a literal: an allomorph (`IntStr`,
-/// `RatStr`, ...) when it reads as a number, else a `Str`.
-// Cost: O(n), n = length of `word`.
-pub(crate) fn angle_word_literal(word: &str) -> crate::ast::Literal {
-    crate::ast::Literal::from(primary::angle_word_value(word))
-}
-
 pub(crate) use primary::{
-    QuoteWordsPart, angle_word_is_numeric_literal, angle_words_expr, item_statements_expr,
-    item_statements_parts, normalized_quote, quotewords_spelled_parts, word_quote_items,
+    QuoteWordsPart, angle_word_is_numeric_literal, angle_word_literal, angle_words_expr,
+    item_statements_expr, item_statements_parts, normalized_quote, quotewords_spelled_parts,
+    word_quote_items,
 };
 
 fn line_col_at_offset(source: &str, offset: usize) -> (usize, usize) {
