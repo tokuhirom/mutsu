@@ -3,7 +3,7 @@
 # Every shape that lane must leave to the general path answers as before.
 use Test;
 
-plan 15;
+plan 16;
 
 sub g($x) { $x + 1 }
 my &h = &g;
@@ -63,3 +63,8 @@ sub bump() { $count++ }
 my &b = &bump;
 b() for ^5;
 is $count, 5, 'a routine writing an outer variable';
+
+sub two($a, $b) { "$a-$b" }
+my &tw = &two;
+my @pair = 1, 2;
+is tw(|@pair), '1-2', 'a |slip argument is spread';

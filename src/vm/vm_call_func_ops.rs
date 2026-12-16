@@ -2158,7 +2158,13 @@ impl Interpreter {
             return Ok(());
         }
         if let Some(done) =
-            self.code_var_light_routine(code, &binding, name_idx, arity, compiled_fns)
+            self.code_var_light_routine(
+                code,
+                &binding,
+                (name_idx, arg_sources_idx),
+                arity,
+                compiled_fns,
+            )
         {
             return done;
         }

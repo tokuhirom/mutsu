@@ -15,18 +15,21 @@ impl Interpreter {
     /// the target for the shapes that never apply to such a routine. `None`
     /// (stack untouched) for anything else: a block or closure, a multi
     /// dispatcher, a wrapped routine, a routine a CALL-ME role was composed
-    /// into, a call in lvalue context, or arguments the light bind does not
-    /// take.
+    /// into, a call in lvalue context, a `|slip` or named argument, or
+    /// arguments the light bind does not take.
     // Cost: O(a) probes plus the light call, a = arguments.
     pub(super) fn code_var_light_routine(
         &mut self,
         code: &CompiledCode,
         binding: &CodeVarBinding,
-        name_idx: u32,
+        (name_idx, arg_sources_idx): (u32, Option<u32>),
         arity: u32,
         compiled_fns: &CompiledFns,
     ) -> Option<Result<(), RuntimeError>> {
-        if self.in_lvalue_assignment {
+        // A `|slip` position is spread by call-site syntax, and a named
+        // argument is bound by name: both are the general path's.
+        let kinds = Self::stack_arg_kinds(code, arg_sources_idx);
+        if self.in_lvalue_assignment || kinds.slip || kinds.named {
             return None;
         }
         let target = match *binding {
