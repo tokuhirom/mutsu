@@ -821,7 +821,7 @@ fn role_body_declares(stmt: &Stmt) -> bool {
         // binding the value again at a specialization is unobserved.
         Stmt::VarDecl {
             constant: Some(crate::ast::ConstantSigil::Term),
-            expr: Expr::Literal(_),
+            expr: Expr::Literal(_) | Expr::Host(_),
             is_export: false,
             custom_traits,
             ..
