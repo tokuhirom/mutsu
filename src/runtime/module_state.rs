@@ -528,9 +528,12 @@ pub(crate) struct ModuleState {
     /// `our`/class-body names, while the VM's env fallback must only redirect
     /// aliases imported from a nested module.
     pub(crate) module_imported_lexical_names: std::sync::Arc<PackageKeyed<bool>>,
-    /// The last answer of `Interpreter::lexical_package_for_frame`, valid while
-    /// the unit-scope epoch is unchanged (#15048).
-    pub(crate) lexical_package_memo: std::cell::Cell<Option<LexicalPackageMemo>>,
+    /// The last two answers of `Interpreter::lexical_package_for_frame`, newest
+    /// first, valid while the unit-scope epoch is unchanged (#15048). Two,
+    /// because a loop that calls a named routine and a closure alternates a
+    /// frame with a file and one without, which thrashed a single entry into
+    /// the lock-reading walk on every call once a module is loaded (#7565).
+    pub(crate) lexical_package_memo: std::cell::Cell<[Option<LexicalPackageMemo>; 2]>,
     /// The unit-scope epoch under which both module package tables were seen
     /// empty (`u64::MAX` = never): while the epoch is unchanged no frame has a
     /// lexical package, whatever its file. The tables only grow, and every
@@ -946,7 +949,7 @@ impl ModuleState {
             importer_export_terms: Vec::new(),
             module_unit_bound_imports: Vec::new(),
             module_imported_lexical_names: std::sync::Arc::new(PackageKeyed::default()),
-            lexical_package_memo: std::cell::Cell::new(None),
+            lexical_package_memo: std::cell::Cell::new([None; 2]),
             no_module_packages_epoch: std::cell::Cell::new(u64::MAX),
             unit_module_loading_stack: Vec::new(),
             import_target_package: None,
@@ -1048,7 +1051,7 @@ impl ModuleState {
             importer_export_terms: Vec::new(),
             module_unit_bound_imports: Vec::new(),
             module_imported_lexical_names: self.module_imported_lexical_names.clone(),
-            lexical_package_memo: std::cell::Cell::new(None),
+            lexical_package_memo: std::cell::Cell::new([None; 2]),
             no_module_packages_epoch: std::cell::Cell::new(u64::MAX),
             unit_module_loading_stack: Vec::new(),
             import_target_package: None,
