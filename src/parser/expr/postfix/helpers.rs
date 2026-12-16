@@ -163,11 +163,11 @@ pub(in crate::parser) fn is_mop_macro_name(name: &str) -> bool {
 /// could be missing or have candidates), and one given arguments
 /// (`X::Syntax::Argument::MOPMacro`). `at` is where the method name starts.
 // Cost: O(1).
-pub(in crate::parser) fn reject_mop_macro_misuse<'a>(
+pub(in crate::parser) fn reject_mop_macro_misuse(
     modifier: Option<char>,
     name: &str,
     has_args: bool,
-    at: &'a str,
+    at: &str,
 ) -> Result<(), PError> {
     if !is_mop_macro_name(name) {
         return Ok(());
