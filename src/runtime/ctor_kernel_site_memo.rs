@@ -56,6 +56,13 @@ pub(crate) struct CtorKvSiteMemo {
     /// Each argument's slot when the kernel stores every argument as it is
     /// for a built-in scalar (`CtorKernel::direct_slots`).
     pub(crate) direct: Option<Box<[u32]>>,
+    /// Whether a site whose named values include lazily travelling
+    /// variables may take this entry: the class's construction runs no user
+    /// code at all (no BUILD, TWEAK, custom `bless`, BUILD override or
+    /// `is built(:bind)` attribute, no replaced BUILDPLAN in the MRO), the
+    /// lazy route's own gate (`lazy_named_ctor_candidate`). Each is a fact
+    /// of the plan or of the registry this entry is current for.
+    pub(crate) lazy_ok: bool,
 }
 
 impl CtorKvSiteMemo {

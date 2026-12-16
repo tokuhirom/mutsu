@@ -135,14 +135,20 @@ impl Interpreter {
         let Some(plan) = self.caches.ctor_lane.get(&class_sym) else {
             return false;
         };
-        let runs_no_user_code = plan.eligible
+        Self::ctor_plan_runs_no_user_code(plan) && !self.buildplan_replaced_in_mro(class_sym)
+    }
+
+    /// Whether constructing from `plan` runs no user code: the lazy route's
+    /// class-level condition, short of the MRO's BUILDPLAN replacement.
+    // Cost: O(n), n = attributes.
+    pub(super) fn ctor_plan_runs_no_user_code(plan: &crate::runtime::NativeCtorPlan) -> bool {
+        plan.eligible
             && !plan.has_build
             && !plan.has_tweak
             && !plan.has_custom_bless
             && !plan.has_build_overrides
             // An `is built(:bind)` attribute binds the argument's container.
-            && !plan.attr_binds.iter().any(|binds| *binds);
-        runs_no_user_code && !self.buildplan_replaced_in_mro(class_sym)
+            && !plan.attr_binds.iter().any(|binds| *binds)
     }
 
     /// Give each lazy Pair in `stack[base..]` the value its variable holds now
@@ -209,7 +215,8 @@ impl Interpreter {
                 // name, and holds `$_` all the same.
                 let slot_name = code.locals.get(slot).map(String::as_str);
                 if slot_name != Some(name)
-                    && !(name == "_" && slot_name == Some(crate::symbol::wk::loop_topic().as_str()))
+                    && !(name == "_"
+                        && code.locals_sym.get(slot) == Some(&crate::symbol::wk::loop_topic()))
                 {
                     return None;
                 }
