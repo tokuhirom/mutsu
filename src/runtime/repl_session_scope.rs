@@ -29,7 +29,7 @@
 //!
 //! A session's units are the ones `Perl6::Compiler.eval` ran with no outer
 //! context, the units later run in their contexts, and every `EVAL` nested in
-//! one of those ([`Interpreter::unit_in_repl_session`]).
+//! one of those ([`crate::runtime::eval_state::EvalState::unit_in_repl_session`]).
 
 use super::*;
 
