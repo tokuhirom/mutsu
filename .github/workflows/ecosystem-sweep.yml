@@ -711,3 +711,37 @@ jobs:
       - name: Nothing changed
         if: steps.apply.outputs.changed == '0'
         run: echo "No record changed — every selected distribution measured identically to what is on the ledger." >> "$GITHUB_STEP_SUMMARY"
+
+  # One open `eco-sweep` issue per in-scope distribution that is not green, read
+  # from the ledger as it stands after this run: files the new ones, comments
+  # when what fails changed, closes the ones that are green again. A separate
+  # job so the write token for issues sits apart from the ledger push and from
+  # any third-party test output (it reads only the committed records).
+  # Only for the published ledger: a feature-ref or `publish != land` run did
+  # not change `ecosystem-data`.
+  file-issues:
+    needs: [build, collect]
+    if: >-
+      always() && needs.collect.result == 'success'
+      && github.ref == 'refs/heads/main' && (inputs.publish || 'land') == 'land'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Pull the ledger
+        run: scripts/ecosystem-ledger.sh pull
+      - name: File, update and close the issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ecosystem-sweep-issues.py --self-test
+          python3 scripts/ecosystem-sweep-issues.py --kind fez --records ecosystem/dists \
+            --run-url "$RUN_URL" | tee -a "$GITHUB_STEP_SUMMARY"

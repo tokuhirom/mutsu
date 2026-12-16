@@ -1192,8 +1192,10 @@ PASSING_FILE = ("parity", "accepted")
 def regressions(previous: dict[str, dict], current: dict[str, dict]):
     """The distributions that got worse between two ledger snapshots.
 
-    Both are `{dist: record}`. Only a distribution measured at the same
-    `version` on both sides counts (a new release is a different subject), and
+    Both are `{dist: record}`. A distribution that was green and is not green
+    in a new release counts as a regression of that release (version
+    `"old → new"`, no file list: the files may differ); otherwise only a
+    distribution measured at the same `version` on both sides counts, and
     only changes mutsu is charged for: a status that moved up the ranking
     (`green` -> `partial`/`red`/`blocked_load`, `partial` -> `red`, ...), or a
     baseline file that was `parity`/`accepted` and no longer is, unless the
@@ -1204,9 +1206,13 @@ def regressions(previous: dict[str, dict], current: dict[str, dict]):
     out = []
     for dist, new in sorted(current.items()):
         old = previous.get(dist)
-        if not old or old.get("version") != new.get("version"):
+        if not old:
             continue
         was, now = old.get("status"), new.get("status")
+        if old.get("version") != new.get("version"):
+            if was == "green" and now in STATUS_RANK and STATUS_RANK[now] > 0:
+                out.append((dist, f"{old.get('version')} → {new.get('version')}", was, now, []))
+            continue
         worse_status = (was in STATUS_RANK and now in STATUS_RANK
                         and STATUS_RANK[now] > STATUS_RANK[was])
         old_ok = {f["path"] for f in old.get("files") or [] if f.get("cmp") in PASSING_FILE}
@@ -1667,8 +1673,9 @@ def _self_test() -> int:
         failures += 1
 
     # regressions(): a status moving down the ranking or a file losing
-    # parity at the same version counts; a new version, a file now
-    # `no_baseline`, an improvement and a new or vanished record do not.
+    # parity at the same version counts, and so does a new version that is
+    # no longer green; a file now `no_baseline`, an improvement and a new or
+    # vanished record do not.
     def snap(status, version="1", **files):
         return {"status": status, "version": version,
                 "files": [{"path": p, "cmp": c} for p, c in files.items()]}
@@ -1682,7 +1689,8 @@ def _self_test() -> int:
            "NoBase": snap("green", t_a="no_baseline"), "Better": snap("green", t_a="parity"),
            "Acc": snap("green", t_a="parity"), "New": snap("red", t_a="regression")}
     got = regressions(prev, cur)
-    want = [("Grid", "1", "green", "red", ["t_a"]), ("Lost", "1", "partial", "partial", ["t_a"])]
+    want = [("Bumped", "1 → 2", "green", "red", []), ("Grid", "1", "green", "red", ["t_a"]),
+            ("Lost", "1", "partial", "partial", ["t_a"])]
     if got != want:
         print(f"regressions: want {want!r}, got {got!r}", file=sys.stderr)
         failures += 1
