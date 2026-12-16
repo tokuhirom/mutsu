@@ -125,8 +125,12 @@ impl CompiledFunction {
     /// here: each call must get a fresh container.
     pub(crate) fn constant_default_value(default: &Expr) -> Option<Value> {
         match default {
-            Expr::Literal(v) if Self::is_immutable_scalar_literal(v.value()) => {
-                Some(crate::value::Value::from(v.clone()))
+            Expr::Literal(_) | Expr::Host(_)
+                if default
+                    .constant_value()
+                    .is_some_and(Self::is_immutable_scalar_literal) =>
+            {
+                default.constant_value().cloned()
             }
             Expr::Whatever | Expr::WhateverArg => Some(Value::WHATEVER),
             Expr::CaptureLiteral(items, _) if items.is_empty() => Some(Value::capture(

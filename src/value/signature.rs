@@ -222,7 +222,7 @@ pub(crate) fn params_carry_code(params: &[ParamDef]) -> bool {
         p.where_constraint.is_some()
             || p.default
                 .as_ref()
-                .is_some_and(|e| !matches!(e, Expr::Literal(_)))
+                .is_some_and(|e| e.constant_value().is_none())
             || p.sub_signature.as_deref().is_some_and(params_carry_code)
     })
 }
@@ -1262,7 +1262,10 @@ fn build_parameter_attrs(p: &SigParam, interp: Option<&dyn SubsetBases>) -> Valu
             .type_constraint
             .as_deref()
             .is_some_and(|t| t.ends_with(')') && t.contains('(')),
-        default_is_literal: matches!(p.default_expr.as_deref(), Some(Expr::Literal(_))),
+        default_is_literal: p
+            .default_expr
+            .as_deref()
+            .is_some_and(|e| e.constant_value().is_some()),
     });
     attrs.insert("flags".to_string(), Value::int(flags));
     // Read by `parameter_to_raku`: a literal parameter renders as its
@@ -1330,10 +1333,10 @@ fn build_parameter_attrs(p: &SigParam, interp: Option<&dyn SubsetBases>) -> Valu
     };
     attrs.insert("default".to_string(), default_val);
     // `Parameter.raku` spells a literal default back (`Str :$a = "x"`).
-    if let Some(Expr::Literal(lit)) = p.default_expr.as_deref() {
+    if let Some(lit) = p.default_expr.as_deref().and_then(Expr::constant_value) {
         attrs.insert(
             "default_raku".to_string(),
-            Value::str(crate::value::raku_repr::raku_value(lit.value())),
+            Value::str(crate::value::raku_repr::raku_value(lit)),
         );
     }
 
@@ -1782,10 +1785,10 @@ fn render_param(p: &SigParam) -> String {
     // code, as `= Code.new`. Leaving the default out made the rendering
     // rebuild a required parameter (`:(@a = [2]).raku.EVAL`).
     if let Some(ref de) = p.default_expr
-        && let Expr::Literal(lit) = de.as_ref()
+        && let Some(lit) = de.constant_value()
     {
         result.push_str(" = ");
-        result.push_str(&crate::value::raku_repr::raku_value(lit.value()));
+        result.push_str(&crate::value::raku_repr::raku_value(lit));
     } else if p.name == "_"
         && let Some(Expr::Var(name)) = p.default_expr.as_deref()
         && name == "$_"

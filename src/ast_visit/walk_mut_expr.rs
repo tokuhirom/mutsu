@@ -11,6 +11,7 @@ pub(crate) fn walk_expr_mut<V: VisitMut + ?Sized>(v: &mut V, e: &mut Expr) {
     match e {
         Expr::Ast(node) => super::walk_parsed_expr_mut(v, node),
         Expr::Literal(_value) => {}
+        Expr::Host(_value) => {}
         Expr::ShadowableTermKeyword { name: _, value: _ } => {}
         Expr::ExportTermOrCall { name: _, call } => v.visit_expr_mut(call),
         Expr::RegexLiteral { value: _, tree } | Expr::MatchRegexTree { value: _, tree } => {

@@ -142,9 +142,9 @@ impl Interpreter {
                 if pd.where_constraint.is_some() {
                     part.push_str(" where { ... }");
                 }
-                if let Some(crate::ast::Expr::Literal(value)) = &pd.default {
+                if let Some(value) = pd.default.as_ref().and_then(crate::ast::Expr::constant_value) {
                     part.push_str(" = ");
-                    part.push_str(&crate::builtins::methods_0arg::raku_repr::raku_value(value.value()));
+                    part.push_str(&crate::builtins::methods_0arg::raku_repr::raku_value(value));
                 }
                 part
             })

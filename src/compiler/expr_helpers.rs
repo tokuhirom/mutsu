@@ -1135,7 +1135,7 @@ impl Compiler {
             let idx = self.code.add_constant(v.clone());
             self.code.emit(OpCode::LoadConst(idx));
         } else {
-            self.compile_expr(&Expr::Literal(crate::ast::Literal::from(v.clone())));
+            self.compile_literal_constant(v);
         }
     }
 
