@@ -1,6 +1,6 @@
 # ADR-22416: Loop kernels scalar-replace non-escaping objects and inline leaf method calls
 
-- **Status**: Proposed
+- **Status**: Accepted (maintainer decision 2026-12-16)
 - **Deciders**: tokuhirom, Claude
 - **Issue**: [#22416](https://github.com/tokuhirom/mutsu/issues/22416)
 - **Related**:
