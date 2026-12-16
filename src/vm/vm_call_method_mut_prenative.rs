@@ -256,7 +256,8 @@ impl Interpreter {
     /// receiver kind an `Array` is not -- except the lazy-list guard, which is
     /// why a lazy array (`my @a = 1..*`, whose count is not known) is left to
     /// it. A user `^find_method` or an augmented `Array.elems` (lever A) also
-    /// keeps the full path. Neither method writes to its receiver, so the
+    /// keeps the full path, as does a `.wrap` chain that can reach the receiver
+    /// (#22385). Neither method writes to its receiver, so the
     /// dispatch is env-pure.
     // Cost: O(1) to decide; the native method's own cost.
     pub(super) fn try_array_count_lane(
@@ -271,6 +272,10 @@ impl Interpreter {
         }
         let target = self.stack.last()?;
         if !matches!(target.view(), ValueView::Array(_, kind) if !kind.is_lazy()) {
+            return None;
+        }
+        // A wrapped built-in `elems` runs its wrapper on the full path (#22385).
+        if self.wrap_chains_may_reach(target) {
             return None;
         }
         let target = target.clone();
