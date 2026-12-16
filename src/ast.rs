@@ -3888,7 +3888,7 @@ impl Stmt {
                 matches!(
                     stmt,
                     Stmt::Assign {
-                        expr: Expr::Literal(_),
+                        expr: Expr::Literal(_) | Expr::Host(_),
                         op: AssignOp::Bind,
                         ..
                     }
@@ -3953,7 +3953,7 @@ impl Stmt {
                 ..
             } = &mut decl
             {
-                *expr = Expr::Literal(crate::ast::Literal::from(value.clone()));
+                *expr = Expr::Host(crate::ast::HostValue::new(value.clone()));
                 // It holds what the `BEGIN` left, even without an initializer
                 // of its own (`BEGIN my @log`).
                 *has_initializer = true;
@@ -3986,7 +3986,7 @@ impl Stmt {
                                 }
                                 _ => value.clone(),
                             };
-                            Expr::Literal(crate::ast::Literal::from(value))
+                            Expr::Host(crate::ast::HostValue::new(value))
                         })
                 })
                 .collect::<Option<Vec<_>>>()
@@ -4019,7 +4019,7 @@ impl Stmt {
                         ..
                     } = &mut decl
                     {
-                        *expr = Expr::Literal(crate::ast::Literal::from(value.clone()));
+                        *expr = Expr::Host(crate::ast::HostValue::new(value.clone()));
                         *has_initializer = true;
                     }
                     Some(decl)
@@ -4050,12 +4050,12 @@ impl Stmt {
         }
         let writes = left.iter().map(|(name, value)| Stmt::Assign {
             name: name.clone(),
-            expr: Expr::Literal(crate::ast::Literal::from(value.clone())),
+            expr: Expr::Host(crate::ast::HostValue::new(value.clone())),
             op: AssignOp::Assign,
             target_is_sigilless: false,
         });
         let given =
-            value.map(|value| Stmt::Expr(Expr::Literal(crate::ast::Literal::from(value.clone()))));
+            value.map(|value| Stmt::Expr(Expr::Host(crate::ast::HostValue::new(value.clone()))));
         Stmt::Phaser {
             spans: None,
             kind: PhaserKind::Begin,

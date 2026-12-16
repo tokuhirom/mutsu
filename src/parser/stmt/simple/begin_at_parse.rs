@@ -414,13 +414,14 @@ pub(super) fn note_unit_var(stmt: &Stmt) {
     if let Stmt::VarDecl {
         name,
         constant: Some(crate::ast::ConstantSigil::Term),
-        expr: crate::ast::Expr::Literal(value),
+        expr,
         type_constraint: None,
         is_export: false,
         custom_traits,
         where_constraint: None,
         ..
     } = stmt
+        && let Some(value) = expr.constant_value()
         && custom_traits.is_empty()
         && super::statement_package().is_none()
     {
@@ -433,7 +434,7 @@ pub(super) fn note_unit_var(stmt: &Stmt) {
         UNIT_VARS.with(|vars| {
             let mut vars = vars.borrow_mut();
             vars.retain(|(var, _)| var != name);
-            vars.push((name.clone(), Some(value.clone().into_value())));
+            vars.push((name.clone(), Some(value.clone())));
         });
         return;
     }
@@ -518,15 +519,11 @@ pub(super) fn defaulted_scalar_decl(
     // left its value, after the bindings of the unit variables it reached,
     // which re-bind the containers they already hold (ADR-20414).
     let default = match default {
-        crate::ast::Expr::Literal(default) => default,
         crate::ast::Expr::PhaserExpr {
             kind: PhaserKind::Begin,
             body,
-        } if super::prologue_effects::is_replay(body) => match body.last() {
-            Some(Stmt::Expr(crate::ast::Expr::Literal(default))) => default,
-            _ => return None,
-        },
-        _ => return None,
+        } if super::prologue_effects::is_replay(body) => body.last()?.expr_constant()?,
+        other => other.constant_value()?,
     };
     if trait_name != "default" {
         return None;
@@ -545,7 +542,7 @@ pub(super) fn defaulted_scalar_decl(
     if name.starts_with(['@', '%']) {
         return None;
     }
-    Some((name, ty, default.clone().into_value()))
+    Some((name, ty, default.clone()))
 }
 
 /// The static container of a scalar [`defaulted_scalar_decl`] describes: it
@@ -936,7 +933,10 @@ pub(in crate::parser) fn run_unit_will_begins(
                 REPLAY_RETURNED.with(|flag| flag.set(false));
                 // A nested one's replay ends with the value its block gave,
                 // which the phaser's caller does not use.
-                if matches!(replay.last(), Some(Stmt::Expr(Expr::Literal(_)))) {
+                if matches!(
+                    replay.last(),
+                    Some(Stmt::Expr(Expr::Literal(_) | Expr::Host(_)))
+                ) {
                     replay.pop();
                 }
                 if !replay.is_empty() {
@@ -1065,21 +1065,26 @@ fn value_replay(
         && let Some(container) = replay.iter().find_map(|stmt| match stmt {
             Stmt::Assign {
                 name: bound,
-                expr: Expr::Literal(container),
+                expr,
                 op: crate::ast::AssignOp::Bind,
                 ..
-            } if bound == name => Some(container.clone()),
+            } if bound == name => expr.constant_value().cloned(),
             _ => None,
         })
     {
-        if matches!(replay.last(), Some(Stmt::Expr(Expr::Literal(_)))) {
+        if matches!(
+            replay.last(),
+            Some(Stmt::Expr(Expr::Literal(_) | Expr::Host(_)))
+        ) {
             replay.pop();
         }
         // A scope variable's copy is the value itself: the site is
         // where the scope runs, whose own variable is a fresh clone
         // of that static container, not the container.
         if scope_container {
-            replay.push(Stmt::Expr(Expr::Literal(container)));
+            replay.push(Stmt::Expr(Expr::Host(crate::ast::HostValue::new(
+                container,
+            ))));
             return Expr::PhaserExpr {
                 kind: PhaserKind::Begin,
                 body: replay,
@@ -1100,7 +1105,7 @@ fn value_replay(
         };
     }
     let value = match replay.last() {
-        Some(Stmt::Expr(Expr::Literal(_))) => match replay.pop() {
+        Some(Stmt::Expr(Expr::Literal(_) | Expr::Host(_))) => match replay.pop() {
             Some(Stmt::Expr(value)) => value,
             _ => unreachable!("matched a literal statement"),
         },
@@ -1108,8 +1113,8 @@ fn value_replay(
     };
     // A routine it gives is the object it made, which the RakuAST
     // conversion carries as it is.
-    if let Expr::Literal(value) = &value {
-        crate::rakuast::begin_left::record(value.value());
+    if let Some(value) = value.constant_value() {
+        crate::rakuast::begin_left::record(value);
     }
     if replay.is_empty() {
         return value;
@@ -1322,15 +1327,15 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool, both_forms: bool
                 })
                 .map(|(name, value)| Stmt::Assign {
                     name: name.clone(),
-                    expr: crate::ast::Expr::Literal(crate::ast::Literal::from(value.clone())),
+                    expr: crate::ast::Expr::Host(crate::ast::HostValue::new(value.clone())),
                     op: crate::ast::AssignOp::Bind,
                     target_is_sigilless: false,
                 })
                 .collect();
             // A nested one that ends its block is the block's value.
             if let Some(value) = value {
-                replay.push(Stmt::Expr(crate::ast::Expr::Literal(
-                    crate::ast::Literal::from(value),
+                replay.push(Stmt::Expr(crate::ast::Expr::Host(
+                    crate::ast::HostValue::new(value),
                 )));
             }
             if (!replay.is_empty() || replay_unsafe) && !as_value {
