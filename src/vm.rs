@@ -627,6 +627,7 @@ mod vm_bound_decont;
 mod vm_capture_cells;
 mod vm_chained_slice_bind;
 mod vm_code_var_infix_lane;
+mod vm_code_var_light_lane;
 mod vm_decl_array_lane;
 mod vm_decl_lane;
 mod vm_deferred_import_alias;
