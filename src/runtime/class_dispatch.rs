@@ -676,6 +676,7 @@ impl Interpreter {
             args,
             invocant,
             fns_ref,
+            false,
         );
         // Parameter defaults are evaluated while binding, before the method
         // routine frame is pushed. Anchor that phase to the method's defining

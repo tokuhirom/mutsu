@@ -353,14 +353,29 @@ impl Interpreter {
             {
                 vec![name.clone()]
             }
-            [Stmt::Ast(node)] => match node.as_ref() {
+            [Stmt::Ast(node)]
+                if matches!(node.as_ref(), crate::ast::parsed::ParsedStmt::SignatureDecl(_)) =>
+            {
+                match node.as_ref() {
                 crate::ast::parsed::ParsedStmt::SignatureDecl(decl)
                     if Self::plain_assigned_group(decl) =>
                 {
                     decl.vars.iter().map(|var| var.name.clone()).collect()
                 }
                 _ => Vec::new(),
-            },
+            }
+            }
+            // `BEGIN EXPR` whose expression declares plain variables (`(my $f =
+            // ...)`), on the program's own parse (#20166).
+            body if uninitialized_ok => crate::ast::begin_expr_decls::expression_declared_vars(body)
+                .map(|decls| {
+                    decls
+                        .into_iter()
+                        .filter_map(crate::ast::begin_expr_decls::decl_name)
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default(),
             _ => Vec::new(),
         }
     }
@@ -450,6 +465,21 @@ impl Interpreter {
             return lowered;
         }
         if let [Stmt::Phaser { bare, body, .. }] = lowered.as_mut_slice() {
+            // Declarations in the expression of a `BEGIN EXPR` (#20166): each
+            // becomes an assignment where it stands. A body this does not
+            // rewrite whole takes the shapes below.
+            if crate::ast::begin_expr_decls::sole_statement(body).is_some() {
+                let mut rewritten = body.clone();
+                if crate::ast::begin_expr_decls::declarations_as_assignments(
+                    &mut rewritten,
+                    declares,
+                    &|name| Self::declared_run_name(name),
+                ) {
+                    *body = rewritten;
+                    *bare = false;
+                    return lowered;
+                }
+            }
             let statements = match body.as_mut_slice() {
                 [crate::ast::sequence!(parts)] => std::mem::take(parts),
                 _ => std::mem::take(body),

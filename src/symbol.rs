@@ -391,6 +391,11 @@ pub(crate) mod flags {
     /// a callee local, as it drops the local itself (#22154, #22155); see
     /// [`super::Symbol::decl_meta_subject`].
     pub(crate) const DECL_META: u32 = 1 << 20;
+    /// A `__mutsu_predictive_seq_iter::<name>` record. With
+    /// [`SIGILLESS_ALIAS_KEY`] it is what a closure's return merge
+    /// (`merge_sigilless_alias_writes`) copies back, so that merge tests
+    /// these two bits per env key instead of two string prefixes (#7565).
+    pub(crate) const PREDICTIVE_SEQ_ITER_KEY: u32 = 1 << 21;
 }
 
 /// The `__mutsu_type::` prefix `flags::SHADOW_META` marks. Kept next to the flag
@@ -453,6 +458,9 @@ pub(crate) const CALLABLE_ID_META_PREFIX: &str = "__mutsu_callable_id::";
 /// The `__mutsu_sigilless_alias::` prefix `flags::SIGILLESS_ALIAS_KEY` marks.
 /// Must equal `MetaNs::SigillessAlias`'s prefix (pinned by a unit test there).
 pub(crate) const SIGILLESS_ALIAS_KEY_PREFIX: &str = "__mutsu_sigilless_alias::";
+
+/// The prefix [`flags::PREDICTIVE_SEQ_ITER_KEY`] marks.
+pub(crate) const PREDICTIVE_SEQ_ITER_KEY_PREFIX: &str = "__mutsu_predictive_seq_iter::";
 
 /// True for the env keys of `$!` and `$/`. Both are scoped **per routine** in
 /// raku — every sub and method gets its own implicit `my $!` / `my $/` — so the
@@ -532,6 +540,9 @@ fn compute_flags(s: &str) -> u32 {
     }
     if s.starts_with(SIGILLESS_ALIAS_KEY_PREFIX) {
         f |= flags::SIGILLESS_ALIAS_KEY;
+    }
+    if s.starts_with(PREDICTIVE_SEQ_ITER_KEY_PREFIX) {
+        f |= flags::PREDICTIVE_SEQ_ITER_KEY;
     }
     if crate::env_key_names::is_plain_user_lexical(s) {
         f |= flags::PLAIN_USER_LEXICAL;
@@ -1607,6 +1618,15 @@ impl Symbol {
         self.flags() & flags::DYNAMIC_VAR_ENV_KEY != 0
     }
 
+    /// Whether this is a `__mutsu_sigilless_alias::` or
+    /// `__mutsu_predictive_seq_iter::` key: the only keys
+    /// `merge_sigilless_alias_writes` acts on.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn is_alias_merge_key(self) -> bool {
+        self.flags() & (flags::SIGILLESS_ALIAS_KEY | flags::PREDICTIVE_SEQ_ITER_KEY) != 0
+    }
+
     /// Memoized "is this a `&`-routine binding or its `__mutsu_callable_id::`
     /// marker" — the block-scope save/restore predicate. See
     /// [`flags::CODE_ENV_ENTRY`].
@@ -1947,6 +1967,22 @@ mod tests {
         assert_eq!(MEMO.get_opt(none, never), None);
     }
     use std::collections::HashMap;
+
+    /// `is_alias_merge_key` answers exactly the two prefixes the closure
+    /// return merge used to test by string.
+    #[test]
+    fn alias_merge_key_flag_matches_the_prefixes() {
+        for (name, want) in [
+            ("__mutsu_sigilless_alias::x", true),
+            ("__mutsu_sigilless_alias::!x", true),
+            ("__mutsu_predictive_seq_iter::s", true),
+            ("__mutsu_sigilless_readonly::x", false),
+            ("$x", false),
+            ("x", false),
+        ] {
+            assert_eq!(Symbol::intern(name).is_alias_merge_key(), want, "{name}");
+        }
+    }
 
     #[test]
     fn intern_is_idempotent() {

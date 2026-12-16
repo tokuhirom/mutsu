@@ -31,8 +31,9 @@ impl Interpreter {
 
     /// Whether the deferred multi candidate `def` binds `args` on `invocant`:
     /// the match the frame build left for the chain to make (see the module
-    /// docs). On a match the candidate's bind trusts it, as a resolved winner's
-    /// does, so its predicates run once.
+    /// docs). On a match the caller's call of the candidate trusts it, as a
+    /// resolved winner's does (`skip_constraint_recheck`), so its predicates
+    /// run once.
     // Cost: the signature match, O(p) plus each predicate's own cost.
     pub(super) fn deferred_method_candidate_binds(
         &mut self,
@@ -49,9 +50,6 @@ impl Interpreter {
             role_bindings.as_ref(),
             Some(invocant),
         )?;
-        if binds && def.compiled_code.is_some() {
-            self.pending_skip_constraint_recheck = true;
-        }
         Ok(binds)
     }
 }

@@ -317,6 +317,23 @@ impl Interpreter {
         text: &str,
         limit: usize,
     ) -> Vec<(usize, usize)> {
+        self.regex_find_all_from(pattern, text, 0, limit)
+    }
+
+    /// [`Interpreter::regex_find_all_limited`] searching from char index
+    /// `from` on: the same spans an unlimited search from 0 reports that
+    /// start at or after `from`, when `from` is where the previous call left
+    /// off (the end of its last match, or one past an empty one). A lazy
+    /// `comb(Regex)` resumes with it (#9929).
+    // Cost: O(n) to build the subject's chars (n = chars of `text`), plus the
+    // engine's scan from `from` up to the `limit`-th match.
+    pub(crate) fn regex_find_all_from(
+        &mut self,
+        pattern: &str,
+        text: &str,
+        from: usize,
+        limit: usize,
+    ) -> Vec<(usize, usize)> {
         let parsed = match self.parse_regex_for_match(pattern) {
             Some(p) => p,
             None => return Vec::new(),
@@ -329,6 +346,17 @@ impl Interpreter {
         let orig_len = target.chars().len();
         let strips = super::rx::ignoremark_strips_subject(&parsed);
         let stripped = strips.then(|| target.stripped());
+        if strips && from > 0 {
+            // A position in the subject is not one in its mark-stripped form:
+            // search from the start and keep the spans past `from` (rare:
+            // `:ignoremark` on a long subject pulled a prefix at a time).
+            return self
+                .regex_find_all_from(pattern, text, 0, usize::MAX)
+                .into_iter()
+                .filter(|&(start, _)| start >= from)
+                .take(limit)
+                .collect();
+        }
         let parsed = if strips {
             strip_marks_pattern(&parsed)
         } else {
@@ -342,14 +370,17 @@ impl Interpreter {
         };
         // The common shape (unanchored, unstripped) walks the whole subject in
         // one engine entry.
+        if from > chars.len() {
+            return Vec::new();
+        }
         if !parsed.anchor_start && stripped.is_none() {
-            let starts = regex_scan_positions(self, &parsed, chars, 0, pkg);
+            let starts = regex_scan_positions(self, &parsed, chars, from, pkg);
             if let Some(spans) = self.rx_scan_all_spans(&parsed, chars, starts, pkg, limit) {
                 return spans;
             }
         }
         let mut results = Vec::new();
-        let mut pos = 0;
+        let mut pos = from;
         while pos <= chars.len() && results.len() < limit {
             let search_start = if parsed.anchor_start { 0 } else { pos };
             let mut found = None;

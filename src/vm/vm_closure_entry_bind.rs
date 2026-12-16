@@ -121,7 +121,6 @@ impl Interpreter {
 
         // The one-shot channels the general binder consumes on every call
         // (see `closure_light_def_bind`).
-        self.pending_skip_constraint_recheck = false;
         self.discard_pending_call_arg_sources();
         self.pending_call_arg_source_slots.clear();
 

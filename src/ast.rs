@@ -3977,6 +3977,37 @@ impl Stmt {
             }
             return phaser;
         }
+        // `BEGIN EXPR` whose expression declares plain variables (`(my $f =
+        // ...)`): their declarations, holding what they were left with (#20166).
+        if let Stmt::Phaser {
+            bare: true, body, ..
+        } = begin
+            && let Some(decls) = begin_expr_decls::expression_declared_vars(body)
+            && let Some(decls) = decls
+                .into_iter()
+                .map(|decl| {
+                    let name = begin_expr_decls::decl_name(decl)?;
+                    let (_, value) = left.iter().find(|(var, _)| var == name)?;
+                    let mut decl = decl.clone();
+                    if let Stmt::VarDecl {
+                        expr,
+                        has_initializer,
+                        ..
+                    } = &mut decl
+                    {
+                        *expr = Expr::Literal(crate::ast::Literal::from(value.clone()));
+                        *has_initializer = true;
+                    }
+                    Some(decl)
+                })
+                .collect::<Option<Vec<_>>>()
+        {
+            let mut phaser = begin.clone();
+            if let Stmt::Phaser { body, .. } = &mut phaser {
+                *body = decls;
+            }
+            return phaser;
+        }
         Stmt::begin_replay(left, value)
     }
 
@@ -4080,6 +4111,7 @@ pub(crate) mod atomic_op;
 pub(crate) mod attr_trait;
 pub(crate) mod attribute_list;
 pub(crate) mod attribute_modifier;
+pub(crate) mod begin_expr_decls;
 pub(crate) mod bind_decl;
 mod body_local_names;
 mod chains;

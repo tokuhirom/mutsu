@@ -601,25 +601,25 @@ impl Interpreter {
         } else {
             None
         };
-        if let Some(memo) = self.module.lexical_package_memo.get()
-            && memo.epoch == epoch
-            && memo.def_file == def_file
-            && memo.ambient_unit == ambient
-        {
+        let memos = self.module.lexical_package_memo.get();
+        if let Some(memo) = memos.iter().flatten().find(|memo| {
+            memo.epoch == epoch && memo.def_file == def_file && memo.ambient_unit == ambient
+        }) {
             return memo.package;
         }
         let start = def_file
             .map(|file| self.unit_of_source_sym(Some(file)))
             .unwrap_or(self.current_unit);
         let package = self.lexical_package_walk(def_file, start);
-        self.module
-            .lexical_package_memo
-            .set(Some(crate::runtime::module_state::LexicalPackageMemo {
+        self.module.lexical_package_memo.set([
+            Some(crate::runtime::module_state::LexicalPackageMemo {
                 epoch,
                 def_file,
                 ambient_unit: ambient,
                 package,
-            }));
+            }),
+            memos[0],
+        ]);
         package
     }
 

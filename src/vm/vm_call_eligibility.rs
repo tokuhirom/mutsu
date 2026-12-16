@@ -576,7 +576,7 @@ impl Interpreter {
     /// [`LightBindTrust::Wheres`] or wider): the
     /// light bind never runs a `where`, and here none is left to run -- except
     /// a regex `where`, whose match is the body's `$/` and so must run at bind
-    /// time (#12915). #8697's `pending_skip_constraint_recheck` is the general
+    /// time (#12915). #8697's `CallSite::skip_constraint_recheck` is the general
     /// binder's equivalent of the same trust.
     pub(crate) fn is_positional_light_call_eligible_where(
         &self,

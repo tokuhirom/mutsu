@@ -429,6 +429,19 @@ impl Interpreter {
                         .collect::<Vec<_>>();
                     return Some(Ok(make_seq(result)));
                 }
+                // A long subject combs lazily, finding matches as the Seq is
+                // pulled (#9929): `.head(2)` stops after two. Only a regex with
+                // no side effects may run late, so code blocks and capture
+                // markers keep the eager path.
+                if text.len() >= super::comb_regex_lazy::LAZY_COMB_MIN_BYTES
+                    && !has_markers
+                    && !self.pattern_runs_code(&pat)
+                {
+                    let base = crate::value::str_iter::shared_text(&target);
+                    return Some(Ok(super::comb_regex_lazy::lazy_comb_regex_seq(
+                        base, pat, max,
+                    )));
+                }
                 let spans: Vec<(usize, usize)> =
                     if self.pattern_runs_code(&pat) || has_markers {
                         let mut matches = self.regex_find_all_with_caps_limited(&pat, &text, max);
@@ -481,7 +494,7 @@ impl Interpreter {
     /// do), so a piece costs one allocation and no copy.
     // Cost: O(p + r), p = chars up to the end of the last span (one forward
     // walk), r = spans; a piece `slice_of` declines to share is copied.
-    fn char_span_strs(
+    pub(crate) fn char_span_strs(
         base: &std::sync::Arc<crate::value::StrBody>,
         spans: &[(usize, usize)],
     ) -> Vec<Value> {

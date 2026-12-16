@@ -407,6 +407,7 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         let args = self.loop_callback(args);
         let target = Self::mixin_iteration_target(target);
+        let target = self.settle_regex_comb_seq(target)?;
         Self::validate_map_callable(args.first(), &target)?;
         // A not-yet-run `.map`/`.grep` receiver: chain onto its source so the
         // two callbacks interleave per element (#11176). A map run inside a

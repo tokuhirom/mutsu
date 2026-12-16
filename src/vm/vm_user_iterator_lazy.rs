@@ -20,7 +20,7 @@ impl Interpreter {
         };
         if matches!(
             class_name.as_str(),
-            "Iterator" | "FromLoopIterator" | "HeadIterator"
+            "Iterator" | "FromLoopIterator" | "HeadIterator" | "RegexCombIterator"
         ) || !self.class_has_user_method(&class_name, "is-lazy")
         {
             return Ok(false);
@@ -179,7 +179,7 @@ impl Interpreter {
         };
         if matches!(
             class_name.as_str(),
-            "Iterator" | "FromLoopIterator" | "HeadIterator"
+            "Iterator" | "FromLoopIterator" | "HeadIterator" | "RegexCombIterator"
         ) || !self.class_has_user_method(&class_name, method)
         {
             return None;

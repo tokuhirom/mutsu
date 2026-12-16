@@ -788,6 +788,10 @@ impl Interpreter {
     /// sigilless/alias metadata at all (#7571).
     pub(crate) fn merge_sigilless_alias_writes(&self, saved_env: &mut Env, current_env: &Env) {
         for (key, alias) in current_env.iter() {
+            // One flag-word read rules out every other key (#7565).
+            if !key.is_alias_merge_key() {
+                continue;
+            }
             let attr_alias = key.starts_with("__mutsu_sigilless_alias::!");
             if attr_alias || key.starts_with("__mutsu_predictive_seq_iter::") {
                 saved_env.insert_sym(*key, alias.clone());

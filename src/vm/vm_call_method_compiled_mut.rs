@@ -539,6 +539,7 @@ impl Interpreter {
                         std::mem::take(args),
                         invocant,
                         fns_ref,
+                        false,
                     );
                     if pushed_dispatch {
                         self.pop_method_dispatch();

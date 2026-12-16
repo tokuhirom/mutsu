@@ -157,6 +157,10 @@ impl MethodFrameFacts {
 pub(crate) struct MethodFastHints {
     pub(crate) can_skip_merge: bool,
     pub(crate) facts: Option<MethodFrameFacts>,
+    /// The dispatch already ran this winner's `where` clauses and subset
+    /// predicates against the arguments (a multi winner, #10986): the fast
+    /// binder trusts that verdict.
+    pub(crate) skip_constraint_recheck: bool,
 }
 
 impl MethodFastHints {
@@ -166,6 +170,17 @@ impl MethodFastHints {
         MethodFastHints {
             can_skip_merge,
             facts: None,
+            skip_constraint_recheck: false,
+        }
+    }
+
+    /// These hints, with the dispatch's verdict on the winner's constraint
+    /// predicates ([`Self::skip_constraint_recheck`]).
+    // Cost: O(1).
+    pub(crate) fn trusting(self, skip_constraint_recheck: bool) -> Self {
+        MethodFastHints {
+            skip_constraint_recheck,
+            ..self
         }
     }
 }
