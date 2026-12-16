@@ -36,7 +36,7 @@ impl Interpreter {
         if Self::stack_args_have_slip(code, arg_sources_idx) {
             return Ok(false);
         }
-        self.pending_call_arg_source_slots.clear();
+        self.dispatch.call_arg_source_slots.clear();
         let name = Self::const_str(code, name_idx);
         let start = self.stack.len() - arity;
         // The parser's synthetic callsite-line Pair, last when present, is

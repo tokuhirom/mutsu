@@ -78,7 +78,7 @@ impl Interpreter {
         let value_repr =
             rendered.unwrap_or_else(|| crate::builtins::methods_0arg::raku_repr::raku_value(val));
         let source_name = self
-            .pending_call_arg_sources
+            .dispatch.call_arg_sources
             .as_ref()
             .and_then(|sources| sources.get(source_index).cloned().flatten());
         let source_name = source_name.as_deref();

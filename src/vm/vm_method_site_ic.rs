@@ -470,7 +470,7 @@ impl Interpreter {
         self.caches.ctor_lane_candidate = None;
         self.caches.plain_method_lane_candidate = None;
         if arity == 0 {
-            self.pending_call_arg_source_slots.clear();
+            self.dispatch.call_arg_source_slots.clear();
             self.set_pending_call_arg_sources(None);
         } else {
             // No `reify_map_grep_seq_method_args`: the plan's argument keys
@@ -483,7 +483,7 @@ impl Interpreter {
         });
         // The instance front's own exit bookkeeping.
         self.set_pending_call_arg_sources(None);
-        self.pending_call_arg_source_slots.clear();
+        self.dispatch.call_arg_source_slots.clear();
         if let Err(e) = result {
             self.record_call_resume_point(code, ip, &e);
             return Some(Err(e));

@@ -376,7 +376,7 @@ impl Interpreter {
     pub(super) fn method_site_lane_entry_bookkeeping(&mut self, row: RowId) {
         crate::vm::vm_stats::record_method_dispatch();
         self.set_pending_call_arg_sources(None);
-        self.pending_call_arg_source_slots.clear();
+        self.dispatch.call_arg_source_slots.clear();
         self.accessor_ref().set(false);
         self.caches.ctor_lane_candidate = None;
         self.dispatch.method_dispatch_pure = true;

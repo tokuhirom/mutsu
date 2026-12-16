@@ -108,7 +108,7 @@ impl Interpreter {
                     .map(|a| varref_from_value(a).is_some())
                     .unwrap_or(false);
                 let has_arg_source = self
-                    .pending_call_arg_sources
+                    .dispatch.call_arg_sources
                     .as_ref()
                     .and_then(|sources| sources.get(arg_idx))
                     .and_then(|name| name.as_ref())
@@ -399,10 +399,10 @@ impl Interpreter {
         // A call the predicate makes (`where .returns ~~ Numeric`) must not
         // consume the caller's argument sources, which the winning
         // candidate's `is rw` parameters bind through.
-        let sources = self.pending_call_arg_sources.clone();
+        let sources = self.dispatch.call_arg_sources.clone();
         let result =
             self.with_candidate_package(package, |this| this.eval_param_where_value(pd, false));
-        self.pending_call_arg_sources = sources;
+        self.dispatch.call_arg_sources = sources;
         result
     }
 
@@ -740,7 +740,7 @@ impl Interpreter {
                         .map(|a| varref_from_value(a).is_some())
                         .unwrap_or(false);
                     let has_arg_source = arg_idx.is_some_and(|idx| {
-                        self.pending_call_arg_sources
+                        self.dispatch.call_arg_sources
                             .as_ref()
                             .and_then(|sources| sources.get(idx))
                             .and_then(|name| name.as_ref())
@@ -785,7 +785,7 @@ impl Interpreter {
                         let source_name = varref_name.as_deref().or_else(|| {
                             arg_idx
                                 .and_then(|idx| {
-                                    self.pending_call_arg_sources
+                                    self.dispatch.call_arg_sources
                                         .as_ref()
                                         .and_then(|sources| sources.get(idx))
                                         .and_then(|name| name.as_deref())
@@ -879,7 +879,7 @@ impl Interpreter {
                         .map(|(source_name, _)| source_name)
                         .or_else(|| {
                             arg_idx.and_then(|idx| {
-                                self.pending_call_arg_sources
+                                self.dispatch.call_arg_sources
                                     .as_ref()
                                     .and_then(|sources| sources.get(idx))
                                     .and_then(|name| name.as_ref())
@@ -1236,7 +1236,7 @@ impl Interpreter {
                         if !pd.answers_named_key(key.as_str()) {
                             return false;
                         }
-                        self.pending_call_arg_sources
+                        self.dispatch.call_arg_sources
                             .as_ref()
                             .and_then(|sources| sources.get(idx))
                             .and_then(|name| name.as_ref())
@@ -1611,7 +1611,7 @@ impl Interpreter {
             .map(|(name, _)| name)
             .or_else(|| {
                 arg_idx.and_then(|idx| {
-                    self.pending_call_arg_sources
+                    self.dispatch.call_arg_sources
                         .as_ref()
                         .and_then(|sources| sources.get(idx))
                         .and_then(|name| name.as_ref())

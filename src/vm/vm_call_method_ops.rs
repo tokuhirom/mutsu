@@ -470,7 +470,7 @@ impl Interpreter {
         // `-> \k, \v { Pair.new(k,v) }` repeated the first chunk). Clear on
         // every exit, mirroring the CallFunc/CallOnCodeVar set-then-clear pair.
         self.set_pending_call_arg_sources(None);
-        self.pending_call_arg_source_slots.clear();
+        self.dispatch.call_arg_source_slots.clear();
         result
     }
 

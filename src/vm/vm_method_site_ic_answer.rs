@@ -132,7 +132,7 @@ impl Interpreter {
     pub(super) fn method_site_ic_accessor_exit(&mut self, mutating: bool) {
         self.set_pending_call_arg_sources(None);
         if mutating {
-            self.pending_call_arg_source_slots.clear();
+            self.dispatch.call_arg_source_slots.clear();
         }
         self.caches.ctor_lane_candidate = None;
     }

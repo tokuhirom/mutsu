@@ -5,7 +5,7 @@ const TEST_CALLSITE_LINE_KEY: &str = "__mutsu_test_callsite_line";
 
 impl Interpreter {
     pub(crate) fn set_pending_call_arg_sources(&mut self, sources: Option<Vec<Option<String>>>) {
-        self.pending_call_arg_sources = sources.map(std::sync::Arc::new);
+        self.dispatch.call_arg_sources = sources.map(std::sync::Arc::new);
     }
 
     /// [`Self::set_pending_call_arg_sources`] for a call site that keeps using
@@ -15,7 +15,7 @@ impl Interpreter {
         &mut self,
         sources: Option<std::sync::Arc<Vec<Option<String>>>>,
     ) {
-        self.pending_call_arg_sources = sources;
+        self.dispatch.call_arg_sources = sources;
     }
 
     /// Drop the pending call arg-source names without taking them: the shared
@@ -24,7 +24,7 @@ impl Interpreter {
     /// included, whenever the call site's constant still shares it.
     // Cost: O(1).
     pub(crate) fn discard_pending_call_arg_sources(&mut self) {
-        self.pending_call_arg_sources = None;
+        self.dispatch.call_arg_sources = None;
     }
 
     /// Run `f`, user code started on the runtime's own behalf (a Seq
@@ -42,14 +42,14 @@ impl Interpreter {
         &mut self,
         f: impl FnOnce(&mut Self) -> T,
     ) -> T {
-        let saved = self.pending_call_arg_sources.take();
+        let saved = self.dispatch.call_arg_sources.take();
         let result = f(self);
-        self.pending_call_arg_sources = saved;
+        self.dispatch.call_arg_sources = saved;
         result
     }
 
     pub(crate) fn take_pending_call_arg_sources(&mut self) -> Option<Vec<Option<String>>> {
-        self.pending_call_arg_sources
+        self.dispatch.call_arg_sources
             .take()
             .map(|shared| std::sync::Arc::try_unwrap(shared).unwrap_or_else(|shared| (*shared).clone()))
     }
@@ -60,7 +60,7 @@ impl Interpreter {
     pub(crate) fn take_pending_call_arg_sources_shared(
         &mut self,
     ) -> Option<std::sync::Arc<Vec<Option<String>>>> {
-        self.pending_call_arg_sources.take()
+        self.dispatch.call_arg_sources.take()
     }
 
     /// Non-consuming peek at the pending call arg-source names, used by the
@@ -73,11 +73,11 @@ impl Interpreter {
     pub(crate) fn pending_call_arg_sources_handle(
         &self,
     ) -> Option<std::sync::Arc<Vec<Option<String>>>> {
-        self.pending_call_arg_sources.clone()
+        self.dispatch.call_arg_sources.clone()
     }
 
     pub(crate) fn pending_call_arg_sources(&self) -> Option<&Vec<Option<String>>> {
-        self.pending_call_arg_sources.as_deref()
+        self.dispatch.call_arg_sources.as_deref()
     }
 
     /// The shared container the caller's `index`-th positional argument names,
@@ -153,7 +153,7 @@ impl Interpreter {
     /// the wrapper's `\SELF` to `$x` instead of `$obj` (OO::Monitors' lock
     /// wrapper then read `$!MONITR-lock` off a Bool).
     pub(crate) fn shift_arg_sources_for_wrap_invocant(&mut self) {
-        if let Some(sources) = self.pending_call_arg_sources.as_mut() {
+        if let Some(sources) = self.dispatch.call_arg_sources.as_mut() {
             std::sync::Arc::make_mut(sources).insert(0, None);
         }
     }

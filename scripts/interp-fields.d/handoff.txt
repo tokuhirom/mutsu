@@ -2,8 +2,6 @@
 container_element_proxy
 element_share_pending
 in_does_rhs
-pending_call_arg_source_slots
-pending_call_arg_sources
 pending_call_topic_bare
 pending_call_topic_source
 pending_dispatch_error

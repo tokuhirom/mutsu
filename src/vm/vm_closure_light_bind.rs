@@ -101,7 +101,7 @@ impl Interpreter {
         // with no caller container behind it — so the fold itself has nothing
         // to record.
         self.discard_pending_call_arg_sources();
-        self.pending_call_arg_source_slots.clear();
+        self.dispatch.call_arg_source_slots.clear();
 
         // `@_` holds the positionals the signature did NOT consume, which at
         // exact arity is none. The legacy path writes it unconditionally (a

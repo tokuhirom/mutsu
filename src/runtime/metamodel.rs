@@ -434,7 +434,7 @@ impl Interpreter {
                 // the sources via bind_function_args_values, leaving stale
                 // data that corrupts sigilless parameter binding on subsequent
                 // method calls.
-                self.pending_call_arg_sources = None;
+                self.dispatch.call_arg_sources = None;
                 if let Ok(result) = self.call_how_method_recording_writeback(
                     rhs_how.clone(),
                     "accepts_type",
