@@ -1,8 +1,8 @@
 //! Late rows of `Mu` and `Cool` that were the last-resort arms of
 //! `dispatch_instance_and_fallback` (ADR-11276 §9.138): `gist`, `raku`,
 //! `perl`, `DUMP`, `isa`, `REPR`, `Str`, `Stringy`, `Int`, `Numeric`, `Real`
-//! and `EVAL`, and the MOP macros a method call reaches (`WHAT`, `HOW`, `WHO`,
-//! `WHY`, `VAR`; ADR-22082 D4).
+//! and `EVAL`, and the MOP macros a method call reaches (`WHAT`, `HOW`, `WHY`,
+//! `VAR`; ADR-22082 D4; `WHO`'s row is `mu_who`'s).
 //!
 //! Each is `OWNER_ONLY`, registered behind any row of the same owner, name
 //! and arity, and reached only by that cascade's own last step, which walks
@@ -51,7 +51,6 @@ pub(super) static ROWS: &[MethodRow] = &[
     late!("Mu", "REPR", 0, LATE, repr),
     late!("Mu", "WHAT", 0, LATE.or(RowFlags::MIXIN_SELF), what),
     late!("Mu", "HOW", 0, LATE.or(RowFlags::MIXIN_SELF), how),
-    late!("Mu", "WHO", 0, LATE.or(RowFlags::MIXIN_SELF), who),
     late!("Mu", "WHY", 0, LATE.or(RowFlags::MIXIN_SELF), why),
     late!("Mu", "VAR", 0, LATE.or(RowFlags::MIXIN_SELF), var),
     late!("Mu", "Str", 0, LATE, str_),
@@ -83,12 +82,6 @@ fn what(interp: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answe
 // Cost: as `Interpreter::dispatch_how`.
 fn how(interp: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
     Some(interp.dispatch_how(t, &[]))
-}
-
-/// `Mu.WHO` for a method call (see [`what`]).
-// Cost: as `Interpreter::dispatch_who`.
-fn who(interp: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
-    Some(interp.dispatch_who(t))
 }
 
 /// `Mu.WHY` of a receiver whose MRO declares nothing closer.
