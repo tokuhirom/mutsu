@@ -336,9 +336,9 @@ these preconditions:
   `scripts/interp-fields.d`, so a removed field cannot come back unnoticed.
 - What D1 has not reached yet is the method half: "receives the `Interpreter` methods that touch
   only its own state, as its own methods". A scan of the 1,425 files with an
-  `impl Interpreter` block (9,506 `fn`s) found 397 methods whose only `self` state is one
-  holder and that call no other `self` method (module 93, types 66, lexicals 50, dispatch 41,
-  control 26, async 24, caches 22, io 21, threads 15, regex 11, eval 10, others 18), 676 more
-  that touch one holder but also call other `Interpreter` methods, and 2,509 that touch no
+  `impl Interpreter` block (9,506 `fn`s) found 399 methods whose only `self` state is one
+  holder and that call no other `self` method (module 99, types 62, lexicals 48, dispatch 41,
+  control 28, async 25, caches 22, io 20, threads 12, regex 12, eval 10, others 20), 739 more
+  that touch one holder but also call other `Interpreter` methods, and 2,396 that touch no
   `self` state at all. The crate split (D7) needs this half, because an inherent `impl` cannot
   leave the crate that defines its type.
