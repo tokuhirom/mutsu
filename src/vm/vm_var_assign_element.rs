@@ -531,24 +531,18 @@ impl Interpreter {
                 *cell.lock().unwrap_or_else(|e| e.into_inner()) = val;
                 Ok(Some(Ok(())))
             }
-            // A `Scalar`-wrapped element is genuinely ambiguous here: raku
-            // refuses a plain `take` of an explicitly-itemized value
-            // (`take $(1,2,3)`) but writes through a `take-rw` of an
-            // lvalue the compiler could not promote to a real
-            // `ContainerRef` cell through this lazy (coroutine) pull path
-            // (`take-rw my $ = 1` — the array-element-subscript case,
-            // `take-rw @spot[1]`, DOES arrive as a genuine `ContainerRef`
-            // and is handled by the arm above). Both shapes currently
-            // arrive here as the identical `Scalar(value)` view, with no
-            // way to tell them apart at this point — see
-            // https://github.com/tokuhirom/mutsu/issues/8521. Decline
-            // rather than guess wrong in either direction; the caller
-            // falls through to the pre-existing (also imperfect, but no
-            // worse than before this fix) autoviv-replace behavior for
-            // this narrower case. A bare, non-`Scalar` element — the
-            // overwhelmingly common shape for a plain `take`/an infinite
-            // sequence — still refuses correctly below.
-            ValueView::Scalar(_) => Ok(None),
+            // A plain `take` of an itemized value (`take $(1)`, `take $(1,2,3)`,
+            // `take $[1,2]`) leaves a readonly item in the gathered slot: rakudo
+            // refuses the store as a readonly variable (X::AdHoc), not as an
+            // immutable value (#22281). A `take-rw` of a variable arrives as a
+            // `ContainerRef` (the arm above) and stays writable.
+            ValueView::Scalar(_) => Ok(Some(Err(RuntimeError::readonly_variable()))),
+            ValueView::Array(_, kind) if kind.is_itemized() => {
+                Ok(Some(Err(RuntimeError::readonly_variable())))
+            }
+            ValueView::Hash(_) if slot.hash_is_itemized() => {
+                Ok(Some(Err(RuntimeError::readonly_variable())))
+            }
             _ => Ok(Some(Err(RuntimeError::assignment_ro_value(
                 slot.deref_container(),
             )))),
