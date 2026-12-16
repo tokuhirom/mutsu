@@ -248,6 +248,12 @@ impl Interpreter {
             return result;
         }
         if !accessor_wins
+            && method_sym == crate::sym!("new_type")
+            && let Some(result) = loan_env!(self, try_direct_how_new_type(&target, &args))
+        {
+            return result;
+        }
+        if !accessor_wins
             && let Some(result) = self.try_internal_default_new(&target, method_sym, &args)
         {
             return result;

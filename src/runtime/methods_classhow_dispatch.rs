@@ -235,6 +235,32 @@ impl Interpreter {
         Some(self.dispatch_classhow_method(meta_method, how_args))
     }
 
+    /// Answer a direct call of `new_type` on a standalone HOW instance.
+    // Cost: O(a), a = arguments, plus the existing HOW constructor.
+    pub(crate) fn try_direct_how_new_type(
+        &mut self,
+        how: &Value,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        let ValueView::Instance { class_name, .. } = how.view() else {
+            return None;
+        };
+        if !Self::is_metamodel_class_name(class_name.as_str())
+            || Self::how_target_from_value(how).is_some()
+            || self.has_any_wrap_chains()
+            || crate::runtime::find_method_intercept::any_user_find_method()
+            || self.has_user_method_of(class_name, crate::sym!("new_type"))
+            || args.iter().any(|arg| {
+                arg.is_junction_value()
+                    || (arg.is_string_pair_value()
+                        && matches!(arg.view(), ValueView::Pair(_, v) if v.is_junction_value()))
+            })
+        {
+            return None;
+        }
+        Some(self.metamodel_new_type(class_name.as_str(), args))
+    }
+
     pub(super) fn dispatch_classhow_method(
         &mut self,
         method: &str,
