@@ -61,7 +61,9 @@ pub(in crate::parser) fn run_var_traits(stmt: Stmt) -> Result<Vec<Stmt>, String>
             // which the declaration does not use.
             if matches!(
                 replay.last(),
-                Some(Stmt::Expr(crate::ast::Expr::Literal(_)))
+                Some(Stmt::Expr(
+                    crate::ast::Expr::Literal(_) | crate::ast::Expr::Host(_)
+                ))
             ) {
                 replay.pop();
             }
@@ -70,18 +72,17 @@ pub(in crate::parser) fn run_var_traits(stmt: Stmt) -> Result<Vec<Stmt>, String>
             // holding that value, rather than being bound to the value.
             for stmt in &mut replay {
                 if let Stmt::Assign {
-                    name: var,
-                    expr: crate::ast::Expr::Literal(value),
-                    ..
+                    name: var, expr, ..
                 } = stmt
                     && *var == name
                     && !name.starts_with(['@', '%'])
+                    && let Some(value) = expr.constant_value()
                     && !matches!(value.view(), crate::value::ValueView::ContainerRef(_))
                 {
-                    let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(
-                        value.clone().into_value(),
+                    let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(value.clone()));
+                    *expr = crate::ast::Expr::Host(crate::ast::HostValue::new(
+                        crate::value::Value::container_ref(cell),
                     ));
-                    *value = crate::ast::Literal::from(crate::value::Value::container_ref(cell));
                 }
             }
             let mut out = crate::var_trait_lift::entry_phasers(&name, &site);
