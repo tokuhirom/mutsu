@@ -109,13 +109,7 @@ fn walk_param_mut_resets_param_code() {
             .expect("a sub")
     };
     let old = first_param(&stmts);
-    old.fill(|| crate::ast::ParamChunks {
-        where_chunk: None,
-        where_inline_predicate: false,
-        where_int_compare: None,
-        default_chunk: None,
-        shape_chunks: Vec::new(),
-    });
+    old.get_or_init(|| 1u8);
     assert!(first_param(&stmts).is_filled());
     walk_stmts_mut(&mut RenameVar, &mut stmts);
     assert!(!first_param(&stmts).is_filled());

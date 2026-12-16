@@ -167,6 +167,7 @@ pub(crate) fn tree_closure_unit() -> Option<Symbol> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::compiled_lazy::RoutineBodySlot;
 
     #[test]
     fn tree_closure_unit_needs_a_replay_and_a_tree_eval() {

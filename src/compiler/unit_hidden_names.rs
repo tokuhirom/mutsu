@@ -9,6 +9,7 @@
 //! carries no set and its call pays nothing.
 
 use crate::opcode::{CompiledCode, CompiledFunction};
+use crate::param_code::ParamCode;
 use crate::symbol::Symbol;
 use crate::value::ValueView;
 
@@ -31,7 +32,7 @@ pub(super) fn routine_may_name(cf: &CompiledFunction, sym: Symbol) -> bool {
                 || cf.return_type.as_deref().is_some_and(names_type)
         })
         || cf.param_defs.iter().any(|pd| {
-            pd.code.get().is_some_and(|chunks| {
+            pd.code.chunks().is_some_and(|chunks| {
                 chunks
                     .where_chunk
                     .iter()

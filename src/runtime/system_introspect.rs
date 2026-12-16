@@ -1,3 +1,4 @@
+use crate::compiled_lazy::RoutineBodySlot;
 use super::*;
 use crate::value::ValueMap;
 use crate::value::ValueView;

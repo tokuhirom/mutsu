@@ -356,7 +356,7 @@ pub(crate) struct ParamDef {
     /// filled by the compiler when it compiles the routine owning the
     /// signature. Code that rewrites one of those expressions must reset it.
     #[serde(default)]
-    pub(crate) code: ParamCode,
+    pub(crate) code: host_slot::HostCell,
     /// Where the parameter was written (ADR-10723 Stage 2); not part of its
     /// identity.
     #[serde(default)]
@@ -399,148 +399,6 @@ impl ParamDef {
                 .iter()
                 .any(|t| matches!(t.as_str(), "copy" | "rw" | "raw" | "readonly"))
     }
-}
-
-/// The bytecode for a parameter's signature-time expressions, compiled once in
-/// the declaring scope by `Compiler::attach_param_chunks` (ADR-0133).
-///
-/// Each chunk is a standalone unit with no local slots: every variable it names
-/// resolves through the env the binder has set up (earlier parameters, `$_`,
-/// the routine's captures), exactly as the `eval_block_value` compile it
-/// replaces resolved them.
-#[derive(Debug, bincode::Encode, bincode::Decode)]
-#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
-pub(crate) struct ParamChunks {
-    /// The `where` clause: the block's statements for `where { ... }`, the
-    /// expression itself otherwise.
-    pub(crate) where_chunk: Option<crate::opcode::CompiledDeclExpr>,
-    /// True when `where_chunk` is the BODY of a one-argument WhateverCode
-    /// (`where * < 100`) rather than the expression building it: the binder
-    /// has already bound `$_` to the value under test, so the chunk's result
-    /// is the predicate's answer, with no closure built or called per check.
-    pub(crate) where_inline_predicate: bool,
-    /// When the inline predicate is one comparison of `$_` against an
-    /// integer literal (`where * < 100`), that comparison: the binder answers
-    /// it without running `where_chunk` (`crate::predicate_shape`).
-    pub(crate) where_int_compare: Option<crate::predicate_shape::TopicIntCompare>,
-    /// A default expression that is not an immutable scalar literal.
-    pub(crate) default_chunk: Option<crate::opcode::CompiledDeclExpr>,
-    /// One entry per `shape_constraints` element; `None` for a `*` or literal
-    /// dimension the binder reads without evaluating.
-    pub(crate) shape_chunks: Vec<Option<crate::opcode::CompiledDeclExpr>>,
-}
-
-/// The slot a [`ParamDef`] carries for its [`ParamChunks`]. `Clone` shares the
-/// slot, so every copy of the node (plans, the `stmt_pool` entry, a closure's
-/// shared signature, `CompiledFunction::param_defs`) sees one fill. `Default`
-/// makes a fresh, empty slot; a slot the compiler never filled makes the binder
-/// fall back to evaluating the AST.
-///
-/// A slot read from a cached compile keeps its chunks encoded until the
-/// binder first asks for them: a module declares far more parameters than a
-/// program calls, and decoding every one at load was ~1M instructions of
-/// `use Test` (#19821).
-#[derive(Clone, Default)]
-pub(crate) struct ParamCode(std::sync::Arc<ParamSlot>);
-
-#[derive(Default)]
-struct ParamSlot {
-    chunks: std::sync::OnceLock<ParamChunks>,
-    /// The chunks as the codec wrote them, with the symbol table of the
-    /// compile they came from; decoded into `chunks` on the first read.
-    encoded: Option<EncodedChunks>,
-}
-
-struct EncodedChunks {
-    bytes: Box<[u8]>,
-    symbols: std::sync::Arc<[crate::symbol::Symbol]>,
-}
-
-impl ParamCode {
-    // Cost: O(1), or O(n) once to decode cached chunks, n = their size.
-    #[inline]
-    pub(crate) fn get(&self) -> Option<&ParamChunks> {
-        match self.0.chunks.get() {
-            Some(chunks) => Some(chunks),
-            None => self.decode_encoded(),
-        }
-    }
-
-    /// The cold half of [`Self::get`]: decode the cached chunks, if any. A
-    /// slot whose bytes do not decode reads as empty, as it did when the
-    /// load decoded it.
-    #[cold]
-    fn decode_encoded(&self) -> Option<&ParamChunks> {
-        let encoded = self.0.encoded.as_ref()?;
-        let chunks =
-            crate::precomp_codec::decode_body::<ParamChunks>(&encoded.bytes, &encoded.symbols)
-                .ok()?;
-        Some(self.0.chunks.get_or_init(|| chunks))
-    }
-
-    /// Fill the slot; a slot already filled (the same parse node reached by a
-    /// second compile of its routine, or a cached compile's chunks) keeps its
-    /// first chunks.
-    pub(crate) fn fill(&self, make: impl FnOnce() -> ParamChunks) {
-        if self.get().is_none() {
-            self.0.chunks.get_or_init(make);
-        }
-    }
-
-    /// Whether the slot holds chunks, decoded or still encoded.
-    // Cost: O(1).
-    #[inline]
-    pub(crate) fn is_filled(&self) -> bool {
-        self.0.chunks.get().is_some() || self.0.encoded.is_some()
-    }
-}
-
-/// A parameter's compiled chunks travel with compiled bytecode
-/// (ADR-11756 §2.4), but not with the AST cache: a `ParamDef` inside a cached
-/// compile carries them as bytes in the codec's own encoding, and anywhere else
-/// it serializes as empty, the way a freshly parsed node starts.
-impl serde::Serialize for ParamCode {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let bytes = self
-            .get()
-            .filter(|_| crate::precomp_codec::param_chunks_encoding_active())
-            .and_then(|chunks| crate::precomp_codec::encode_nested(chunks).ok());
-        serializer.serialize_some(&bytes)
-    }
-}
-
-impl<'de> serde::Deserialize<'de> for ParamCode {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let bytes: Option<Vec<u8>> = Option::deserialize(deserializer)?.flatten();
-        // Outside a codec decode there is no symbol table to read the bytes
-        // with, and the slot starts empty, as before.
-        let encoded = bytes
-            .zip(crate::precomp_codec::current_decode_symbols())
-            .map(|(bytes, symbols)| EncodedChunks {
-                bytes: bytes.into_boxed_slice(),
-                symbols,
-            });
-        Ok(ParamCode(std::sync::Arc::new(ParamSlot {
-            chunks: std::sync::OnceLock::new(),
-            encoded,
-        })))
-    }
-}
-
-impl std::fmt::Debug for ParamCode {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(if self.is_filled() {
-            "ParamCode(compiled)"
-        } else {
-            "ParamCode(empty)"
-        })
-    }
-}
-
-/// A signature's identity is its source: the compiled chunks are derived from
-/// the expressions already hashed, so they stay out of routine fingerprints.
-impl Hash for ParamCode {
-    fn hash<H: Hasher>(&self, _state: &mut H) {}
 }
 
 /// The external argument key a named parameter's spelling denotes: the name with
@@ -1130,9 +988,11 @@ pub(crate) struct FunctionDef {
     #[serde(default)]
     pub(crate) parse_order: Option<u64>,
     /// Bytecode body selected by the declaration plan that installed this
-    /// candidate. Temporary ADR-0019 adapter; skipped by the AST/precomp format.
+    /// candidate: the interpreter's `RoutineBody`, read through
+    /// `compiled_lazy::RoutineBodySlot` (ADR-21905 D3). Temporary ADR-0019
+    /// adapter; skipped by the AST/precomp format.
     #[serde(skip)]
-    pub(crate) compiled: Option<std::sync::Arc<crate::compiled_lazy::RoutineBody>>,
+    pub(crate) compiled: host_slot::HostSlot,
     /// The code VALUE this candidate stands for, when `Routine.add_dispatchee`
     /// added an anonymous or closure-carrying sub to a proto (#10929). The
     /// row takes part in candidate selection by its signature like any other;
@@ -1198,13 +1058,6 @@ pub(crate) struct RoutineBodyFacts {
 }
 
 impl FunctionDef {
-    /// The plan-compiled bytecode of this routine, adapted to the def and decoded
-    /// from the precompilation cache on the first call (ADR-12026 §2.2).
-    // Cost: O(n) on the first call, n = size of the body's metadata; O(1) after.
-    pub(crate) fn compiled_fn(&self) -> Option<&std::sync::Arc<crate::opcode::CompiledFunction>> {
-        self.compiled.as_ref().map(|body| body.get())
-    }
-
     /// Structural identity of this routine: the fingerprint of its signature and
     /// body. Multi-candidate identity, `state`-variable scoping, wrap chains,
     /// `MAIN` candidate dedup, and redeclaration checks all key on it.
@@ -4128,6 +3981,7 @@ pub(crate) enum AssignOp {
 }
 
 pub(crate) mod anon_state;
+pub(crate) mod host_slot;
 pub(crate) mod host_value;
 pub(crate) mod literal;
 pub(crate) mod origin_hash;

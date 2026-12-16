@@ -19,6 +19,7 @@
 //!
 //! [`body_can_park`]: crate::runtime::start_task::body_can_park
 
+use crate::compiled_lazy::RoutineBodySlot;
 use std::cell::RefCell;
 use std::sync::Arc;
 

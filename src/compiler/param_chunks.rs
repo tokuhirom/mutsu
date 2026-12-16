@@ -7,6 +7,7 @@
 //! signature is compiled, and stored in the `ParamCode` slot every clone of the
 //! parse node shares.
 use super::*;
+use crate::param_code::ParamCode;
 
 /// Where a signature's chunks are compiled: the declaring package (for
 /// `$?PACKAGE`) and the routine-scoped `Pkg::&name` the chunk runs in.
@@ -59,7 +60,7 @@ impl Compiler {
     }
 
     fn signature_needs_chunks(pd: &crate::ast::ParamDef) -> bool {
-        (!pd.code.is_filled() && Self::param_has_evaluated_exprs(pd))
+        (!pd.code.has_chunks() && Self::param_has_evaluated_exprs(pd))
             || [&pd.sub_signature, &pd.outer_sub_signature]
                 .into_iter()
                 .flatten()
@@ -73,12 +74,12 @@ impl Compiler {
         package: &ParamChunkScope,
     ) {
         for pd in param_defs {
-            if !pd.code.is_filled() && Self::param_has_evaluated_exprs(pd) {
+            if !pd.code.has_chunks() && Self::param_has_evaluated_exprs(pd) {
                 let inline_where = pd
                     .where_constraint
                     .as_deref()
                     .and_then(Self::inline_where_predicate_body);
-                pd.code.fill(|| crate::ast::ParamChunks {
+                pd.code.fill_chunks(|| crate::param_code::ParamChunks {
                     where_inline_predicate: inline_where.is_some(),
                     where_int_compare: inline_where.as_deref().and_then(|body| {
                         crate::predicate_shape::TopicIntCompare::of_body(body, "_")
@@ -281,7 +282,7 @@ impl Compiler {
         out: &mut Vec<(Symbol, bool)>,
     ) {
         for pd in param_defs {
-            if let Some(chunks) = pd.code.get() {
+            if let Some(chunks) = pd.code.chunks() {
                 let compiled = chunks
                     .where_chunk
                     .iter()

@@ -519,7 +519,7 @@ impl Interpreter {
             decl_order: 0,
             scope_depth: 0,
             parse_order: None,
-            compiled: None,
+            compiled: Default::default(),
             dispatchee: None,
             body_fp_cache: std::sync::OnceLock::new(),
             captured_readonly: None,

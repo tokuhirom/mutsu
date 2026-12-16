@@ -277,7 +277,7 @@ impl Interpreter {
                 pd.required = false;
                 pd.optional_marker = false;
                 // The compiled chunks describe the replaced expressions.
-                pd.code = crate::ast::ParamCode::default();
+                pd.code = crate::ast::host_slot::HostCell::default();
             }
         }
         Some(param_defs)
