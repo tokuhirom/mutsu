@@ -1181,8 +1181,7 @@ impl Interpreter {
             // arguments admit it (#18083). A nested routine reads its
             // declaring frame through the code object's captured env, which
             // only the closure path installs.
-            if self.value_call_light_admits(&data, &cf, &args)
-            {
+            if self.value_call_light_admits(&data, &cf, &args) {
                 let name_sym = data.name;
                 return self.call_compiled_function_positional_light(
                     &cf,
