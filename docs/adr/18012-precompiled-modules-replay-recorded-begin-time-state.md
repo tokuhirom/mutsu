@@ -312,9 +312,9 @@ that passes the proof. Cold loads are unchanged. The per-application slices (#22
 | S2b | the private pending field, the forcing accessors and the ratchet; deferral on | parity harness plus one test per use site; MagickWand and Gtk warm timings in the PR |
 | S2c | optional: defer the argument when it is a `constant`, a literal or a `&name` read | the Gtk `eval_decl_trait_arg` share |
 
-## Amendment 2026-12-16 (2): the confinement proof is an allow-list of the shipped NativeCall `is native` candidate (Proposed)
+## Amendment 2026-12-16 (2): the confinement proof is an allow-list of the shipped NativeCall `is native` candidate
 
-- **Status**: Proposed (2026-12-16; the maintainer chose this route on #18012 the same day).
+- **Status**: Accepted (2026-12-16, by tokuhirom, as proposed).
   Replaces item 3 ("Confinement proof", the `TraitWatch`) of the previous amendment and its
   S2a row. The rest of that amendment stays: the `DeferredTrait` record, how first use runs the
   trait, errors, the kill switch, soundness and the measurements.
