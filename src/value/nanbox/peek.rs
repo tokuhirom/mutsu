@@ -10,6 +10,84 @@
 
 use super::*;
 
+// The kind sets of the scalar read/store tag predicates below, as masks
+// (`word_kind_in_mask`): each lists exactly the kinds its predicate's doc
+// names.
+const IS_PLAIN_SCALAR_STORE_PAYLOAD_KINDS: u128 = kind_mask(&[
+    Kind::VarRef,
+    Kind::Proxy,
+    Kind::Seq,
+    Kind::Slip,
+    Kind::SlipItemized,
+    Kind::SlipShared,
+    Kind::SlipSharedItemized,
+    Kind::LazyList,
+    Kind::ContainerRef,
+    Kind::ContainerRefItemized,
+    Kind::ContainerRefBoundItemized,
+    Kind::ContainerRefBoundDecont,
+    Kind::ContainerView,
+    Kind::HashEntryRef,
+    Kind::LazyThunk,
+    Kind::Scalar,
+    Kind::Nil,
+]);
+
+const IS_PLAIN_SCALAR_STORE_SLOT_KINDS: u128 = kind_mask(&[
+    Kind::ContainerRef,
+    Kind::ContainerRefItemized,
+    Kind::ContainerRefBoundItemized,
+    Kind::ContainerRefBoundDecont,
+    Kind::ContainerView,
+    Kind::Proxy,
+    Kind::HashEntryRef,
+]);
+
+const IS_PLAIN_LOCAL_READ_KINDS: u128 = kind_mask(&[
+    Kind::ContainerRef,
+    Kind::ContainerRefItemized,
+    Kind::ContainerRefBoundItemized,
+    Kind::ContainerRefBoundDecont,
+    Kind::ContainerView,
+    Kind::Proxy,
+    Kind::HashEntryRef,
+    Kind::LazyThunk,
+    Kind::Nil,
+]);
+
+const IS_INERT_SCALAR_STORE_PAYLOAD_KINDS: u128 = kind_mask(&[
+    Kind::Str,
+    Kind::BigInt,
+    Kind::IntBoxed,
+    Kind::Rat,
+    Kind::FatRat,
+    Kind::BigRat,
+    Kind::Complex,
+    Kind::Bool,
+    Kind::Package,
+    Kind::Pair,
+    Kind::ValuePair,
+]);
+
+const IS_NEVER_ARRAY_SHARE_SOURCE_KINDS: u128 = kind_mask(&[
+    Kind::Str,
+    Kind::BigInt,
+    Kind::IntBoxed,
+    Kind::Rat,
+    Kind::FatRat,
+    Kind::BigRat,
+    Kind::Complex,
+    Kind::Bool,
+    Kind::Package,
+    Kind::Pair,
+    Kind::ValuePair,
+    Kind::Range,
+    Kind::RangeExcl,
+    Kind::RangeExclStart,
+    Kind::RangeExclBoth,
+    Kind::Instance,
+]);
+
 /// Borrow the pointee of an `Arc`-kind word.
 ///
 /// # Safety
@@ -1047,28 +1125,7 @@ impl NanBox {
     /// the match (ADR-0016 P5).
     #[inline]
     pub(in crate::value) fn is_plain_scalar_store_payload(&self) -> bool {
-        !matches!(
-            classify(self.0.get()),
-            Classified::Kind(
-                Kind::VarRef
-                    | Kind::Proxy
-                    | Kind::Seq
-                    | Kind::Slip
-                    | Kind::SlipItemized
-                    | Kind::SlipShared
-                    | Kind::SlipSharedItemized
-                    | Kind::LazyList
-                    | Kind::ContainerRef
-                    | Kind::ContainerRefItemized
-                    | Kind::ContainerRefBoundItemized
-                    | Kind::ContainerRefBoundDecont
-                    | Kind::ContainerView
-                    | Kind::HashEntryRef
-                    | Kind::LazyThunk
-                    | Kind::Scalar
-                    | Kind::Nil
-            )
-        )
+        !word_kind_in_mask(self.0.get(), IS_PLAIN_SCALAR_STORE_PAYLOAD_KINDS)
     }
 
     /// Whether this word is certainly not, and cannot stand for, an `Array` or
@@ -1086,17 +1143,8 @@ impl NanBox {
     // Cost: O(1).
     #[inline]
     pub(in crate::value) fn is_never_array_share_source(&self) -> bool {
-        self.is_inert_scalar_store_payload()
-            || matches!(
-                classify(self.0.get()),
-                Classified::Kind(
-                    Kind::Range
-                        | Kind::RangeExcl
-                        | Kind::RangeExclStart
-                        | Kind::RangeExclBoth
-                        | Kind::Instance
-                )
-            )
+        !word_has_kind_page(self.0.get())
+            || word_kind_in_mask(self.0.get(), IS_NEVER_ARRAY_SHARE_SOURCE_KINDS)
     }
 
     /// Whether a `$` scalar store keeps this word exactly as it is: it is not
@@ -1107,23 +1155,8 @@ impl NanBox {
     // Cost: O(1).
     #[inline]
     pub(in crate::value) fn is_inert_scalar_store_payload(&self) -> bool {
-        match classify(self.0.get()) {
-            Classified::Int(_) | Classified::Num(_) => true,
-            Classified::Kind(k) => matches!(
-                k,
-                Kind::Str
-                    | Kind::BigInt
-                    | Kind::IntBoxed
-                    | Kind::Rat
-                    | Kind::FatRat
-                    | Kind::BigRat
-                    | Kind::Complex
-                    | Kind::Bool
-                    | Kind::Package
-                    | Kind::Pair
-                    | Kind::ValuePair
-            ),
-        }
+        !word_has_kind_page(self.0.get())
+            || word_kind_in_mask(self.0.get(), IS_INERT_SCALAR_STORE_PAYLOAD_KINDS)
     }
 
     /// Whether a local slot holding this word can be overwritten outright by a
@@ -1133,18 +1166,7 @@ impl NanBox {
     /// for the same reason as [`Self::is_plain_scalar_store_payload`].
     #[inline]
     pub(in crate::value) fn is_plain_scalar_store_slot(&self) -> bool {
-        !matches!(
-            classify(self.0.get()),
-            Classified::Kind(
-                Kind::ContainerRef
-                    | Kind::ContainerRefItemized
-                    | Kind::ContainerRefBoundItemized
-                    | Kind::ContainerRefBoundDecont
-                    | Kind::ContainerView
-                    | Kind::Proxy
-                    | Kind::HashEntryRef
-            )
-        )
+        !word_kind_in_mask(self.0.get(), IS_PLAIN_SCALAR_STORE_SLOT_KINDS)
     }
 
     /// Whether a local slot holding this word can be handed to the stack by
@@ -1156,20 +1178,7 @@ impl NanBox {
     /// reason as [`Self::is_plain_scalar_store_payload`].
     #[inline]
     pub(in crate::value) fn is_plain_local_read(&self) -> bool {
-        !matches!(
-            classify(self.0.get()),
-            Classified::Kind(
-                Kind::ContainerRef
-                    | Kind::ContainerRefItemized
-                    | Kind::ContainerRefBoundItemized
-                    | Kind::ContainerRefBoundDecont
-                    | Kind::ContainerView
-                    | Kind::Proxy
-                    | Kind::HashEntryRef
-                    | Kind::LazyThunk
-                    | Kind::Nil
-            )
-        )
+        !word_kind_in_mask(self.0.get(), IS_PLAIN_LOCAL_READ_KINDS)
     }
 
     /// Whether this word is one of the kinds ADR-0040's element store itemizes

@@ -790,7 +790,10 @@ impl Interpreter {
         // `itemize_scalar_store` is settled by `simple_scalar_locals`.
         // An `Int`/`Str`/... is kept as is by both steps; a tag probe settles
         // that without the two `view()` matches.
+        // A plain object is kept too (#8880: `$t = $o.m()` stored one through
+        // both probes, ~150 instructions).
         let val = if v.is_inert_scalar_store_payload()
+            || v.is_inert_instance_store_payload()
             || Self::is_identity_scalar_restore(&self.locals[idx], &v)
         {
             v
