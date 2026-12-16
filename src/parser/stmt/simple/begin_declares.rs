@@ -20,13 +20,30 @@ pub(super) fn note_declared_var(
     let names: Vec<&String> = match body {
         [Stmt::VarDecl { name, .. }] => vec![name],
         // `BEGIN my ($a, @b) = EXPR` declares each of its variables.
-        [Stmt::Ast(node)] => match node.as_ref() {
-            crate::ast::parsed::ParsedStmt::SignatureDecl(decl) => {
-                decl.vars.iter().map(|var| &var.name).collect()
+        [Stmt::Ast(node)]
+            if matches!(
+                node.as_ref(),
+                crate::ast::parsed::ParsedStmt::SignatureDecl(_)
+            ) =>
+        {
+            match node.as_ref() {
+                crate::ast::parsed::ParsedStmt::SignatureDecl(decl) => {
+                    decl.vars.iter().map(|var| &var.name).collect()
+                }
+                _ => return false,
             }
-            _ => return false,
+        }
+        // `BEGIN EXPR` whose expression declares plain variables (#20166).
+        body => match crate::ast::begin_expr_decls::expression_declared_vars(body) {
+            Some(decls) => decls
+                .into_iter()
+                .filter_map(|decl| match decl {
+                    Stmt::VarDecl { name, .. } => Some(name),
+                    _ => None,
+                })
+                .collect(),
+            None => return false,
         },
-        _ => return false,
     };
     let values: Option<Vec<_>> = names
         .iter()
@@ -91,13 +108,29 @@ pub(super) fn declared_replay(
 pub(super) fn declared_var_names(body: &[Stmt]) -> Vec<String> {
     match body {
         [Stmt::VarDecl { name, .. }] => vec![name.clone()],
-        [Stmt::Ast(node)] => match node.as_ref() {
-            crate::ast::parsed::ParsedStmt::SignatureDecl(decl) => {
-                decl.vars.iter().map(|var| var.name.clone()).collect()
+        [Stmt::Ast(node)]
+            if matches!(
+                node.as_ref(),
+                crate::ast::parsed::ParsedStmt::SignatureDecl(_)
+            ) =>
+        {
+            match node.as_ref() {
+                crate::ast::parsed::ParsedStmt::SignatureDecl(decl) => {
+                    decl.vars.iter().map(|var| var.name.clone()).collect()
+                }
+                _ => Vec::new(),
             }
-            _ => Vec::new(),
-        },
-        _ => Vec::new(),
+        }
+        // `BEGIN EXPR` whose expression declares plain variables (#20166).
+        body => crate::ast::begin_expr_decls::expression_declared_vars(body)
+            .map(|decls| {
+                decls
+                    .into_iter()
+                    .filter_map(crate::ast::begin_expr_decls::decl_name)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default(),
     }
 }
 

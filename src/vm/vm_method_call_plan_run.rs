@@ -182,7 +182,6 @@ impl Interpreter {
         }
         let value = self.try_method_kernel(kernel, body, target, args)?;
         self.discard_pending_call_arg_sources();
-        self.pending_skip_constraint_recheck = false;
         self.coherence.pending_rw_writeback_sources.clear();
         Some(value)
     }
@@ -204,10 +203,8 @@ impl Interpreter {
         let Some(cc) = def.compiled_code.as_ref() else {
             return Err(RuntimeError::new("a planned method has no compiled code"));
         };
-        // `arm_multi_method_winner_trust` for a non-multi winner, and
         // `call_compiled_method_in_unit`'s entry, which clears the rw
         // writeback list this call's site drains.
-        self.pending_skip_constraint_recheck = false;
         self.coherence.pending_rw_writeback_sources.clear();
         let empty_fns = CompiledFns::default();
         let fns_ref = def.compiled_fns.as_deref().unwrap_or(&empty_fns);
@@ -254,6 +251,7 @@ impl Interpreter {
                 MethodFastHints {
                     can_skip_merge: plan.can_skip_merge,
                     facts: plan.facts,
+                    skip_constraint_recheck: false,
                 },
             )
         }

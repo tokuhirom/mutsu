@@ -2020,20 +2020,6 @@ pub struct Interpreter {
     routine_stack: routine_stack::RoutineStack,
     callframe_stack: callframe_stack::CallFrameStack,
     pending_call_arg_sources: Option<std::sync::Arc<Vec<Option<String>>>>,
-    /// Set right before binding the winning candidate of a value-dependent
-    /// `multi` (one carrying a `where` clause or a user-subset-typed
-    /// parameter) whose resolution already ran fresh, against these exact
-    /// arguments: by `dispatch_func_call_inner` for a sub
-    /// ([#8697](https://github.com/tokuhirom/mutsu/issues/8697)), and by
-    /// `compiled_mut_resolved_dispatch` → `call_compiled_method` for a method
-    /// ([#10986](https://github.com/tokuhirom/mutsu/issues/10986)).
-    /// `bind_function_args_values_inner` takes (clears) it at entry into a
-    /// local, so a positional parameter's `where` post-constraint and subset
-    /// predicate checks can skip re-evaluating a predicate resolution already
-    /// proved true for this call, instead of running the user's code a second
-    /// time. Any nested call the bind or the routine body itself makes reads
-    /// it as `false` again, since the flag is consumed before either runs.
-    pub(crate) pending_skip_constraint_recheck: bool,
     /// ADR-0067 slice 3b: the caller's container for the invocant of the method
     /// call currently being dispatched, staged by
     /// `Interpreter::arm_raw_invocant_arrival` and consumed by whichever of the
@@ -3097,9 +3083,7 @@ mod tests {
             name: Symbol::intern("__protect_test__"),
             params: crate::value::empty_params(),
             param_defs: crate::value::empty_param_defs(),
-            body: std::sync::Arc::new(vec![Stmt::Expr(Expr::Literal(crate::ast::Literal::from(
-                Value::int(0),
-            )))]),
+            body: std::sync::Arc::new(vec![Stmt::Expr(Expr::Literal(crate::ast::Literal::int(0)))]),
             is_rw: false,
             is_raw: false,
             env,

@@ -41,6 +41,7 @@ mod gather_source;
 mod generations;
 mod grep_values;
 mod map_grep_stream;
+pub(crate) use map_grep_stream::is_regex_comb_iterator;
 
 /// Which deferred `.map`/`.grep` shape a [`SeqSource::MapGrep`] body carries.
 #[derive(Clone)]

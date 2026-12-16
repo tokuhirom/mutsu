@@ -180,6 +180,7 @@ mod vm_nil_absorb_lane;
 mod vm_owed_call_args;
 mod vm_sequence_role_delegate;
 mod vm_static_view_call;
+mod vm_upvalue_unit_memo;
 pub(crate) use vm_for_loop_items::for_live_array_item;
 use vm_frame_lexical::FrameLexicalCallSite;
 pub(crate) use vm_frame_lexical::{FrameLexicalClosureBodies, FrameLexicalTarget};
@@ -191,6 +192,7 @@ pub(crate) use vm_lexsub_free_cache::LexSubFreeCache;
 pub(crate) use vm_method_return_spec::MethodReturnSpecMemo;
 pub(crate) use vm_method_role_bindings::MethodRoleBindingsMemo;
 pub(crate) use vm_mixin_type_new::MixinDefaultNewVerdict;
+pub(crate) use vm_upvalue_unit_memo::UnitReadMemo;
 mod vm_call_light_typed;
 mod vm_call_light_uint;
 mod vm_call_method_compiled;
@@ -388,6 +390,8 @@ mod vm_jit_bareword_step;
 mod vm_jit_bind_decl_step;
 #[cfg(feature = "jit")]
 mod vm_jit_block_local_step;
+#[cfg(feature = "jit")]
+mod vm_jit_borrowed_arm;
 #[cfg(feature = "jit")]
 mod vm_jit_call_count;
 #[cfg(feature = "jit")]

@@ -1716,6 +1716,11 @@ pub(crate) enum Expr {
     /// The current pointy `given`/`with` topic used by its synthetic binding.
     GivenPointyTopic,
     Literal(Literal),
+    /// A runtime value the interpreter put into a tree it built or rewrote
+    /// (ADR-21905 D2): a closure, an instance, a method object, or a value
+    /// computed at run time. The parser never creates one. The compiler
+    /// emits it as a constant, exactly like a [`Expr::Literal`].
+    Host(HostValue),
     /// A CORE term keyword (`True`, `False`, `Nil`, `Empty`, `Any`) parsed in a
     /// compunit that `use`d a module whose exports are computed by a run-time
     /// `sub EXPORT` hook, so the keyword's binding may be shadowed by whatever
@@ -3977,6 +3982,37 @@ impl Stmt {
             }
             return phaser;
         }
+        // `BEGIN EXPR` whose expression declares plain variables (`(my $f =
+        // ...)`): their declarations, holding what they were left with (#20166).
+        if let Stmt::Phaser {
+            bare: true, body, ..
+        } = begin
+            && let Some(decls) = begin_expr_decls::expression_declared_vars(body)
+            && let Some(decls) = decls
+                .into_iter()
+                .map(|decl| {
+                    let name = begin_expr_decls::decl_name(decl)?;
+                    let (_, value) = left.iter().find(|(var, _)| var == name)?;
+                    let mut decl = decl.clone();
+                    if let Stmt::VarDecl {
+                        expr,
+                        has_initializer,
+                        ..
+                    } = &mut decl
+                    {
+                        *expr = Expr::Literal(crate::ast::Literal::from(value.clone()));
+                        *has_initializer = true;
+                    }
+                    Some(decl)
+                })
+                .collect::<Option<Vec<_>>>()
+        {
+            let mut phaser = begin.clone();
+            if let Stmt::Phaser { body, .. } = &mut phaser {
+                *body = decls;
+            }
+            return phaser;
+        }
         Stmt::begin_replay(left, value)
     }
 
@@ -4073,13 +4109,16 @@ pub(crate) enum AssignOp {
 }
 
 pub(crate) mod anon_state;
+pub(crate) mod host_value;
 pub(crate) mod literal;
 pub(crate) mod origin_hash;
+pub(crate) use host_value::HostValue;
 pub(crate) use literal::Literal;
 pub(crate) mod atomic_op;
 pub(crate) mod attr_trait;
 pub(crate) mod attribute_list;
 pub(crate) mod attribute_modifier;
+pub(crate) mod begin_expr_decls;
 pub(crate) mod bind_decl;
 mod body_local_names;
 mod chains;
@@ -4144,6 +4183,18 @@ pub(crate) use virtual_call::first_virtual_call_in_expr;
 pub(crate) const ONLYSTAR_DISPATCH: &str = "__PROTO_DISPATCH__";
 
 impl Expr {
+    /// The constant value of a source literal ([`Expr::Literal`]) or of a value
+    /// the host put into the tree ([`Expr::Host`]), for readers that treat both
+    /// as "a constant" (a parameter default rendered or bound as a value).
+    #[inline]
+    pub(crate) fn constant_value(&self) -> Option<&Value> {
+        match self {
+            Expr::Literal(lit) => Some(lit.value()),
+            Expr::Host(host) => Some(host.value()),
+            _ => None,
+        }
+    }
+
     /// What the onlystar term `{*}` parses to: the `{*}` dispatch, resolved
     /// from the callers at run time (`Interpreter::resolve_onlystar`, #10746).
     pub(crate) fn onlystar_dispatch() -> Expr {

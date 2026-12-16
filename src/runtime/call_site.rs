@@ -28,6 +28,12 @@ pub(crate) struct CallSite {
     /// as a literal. Multi dispatch and its cache key read it to rank a native
     /// candidate against a boxed one (`multi d(int)` / `multi d(Int)`).
     pub(crate) literal_native_args: u32,
+    /// The dispatch already matched the callee against these arguments,
+    /// `where` clauses and subset predicates included (a multi winner, a
+    /// `nextsame` deferral's matched candidate): its bind trusts that verdict
+    /// instead of running each predicate again (#8697, #10986, #20064).
+    /// Set by the dispatch that ran the match, never by a call op.
+    pub(crate) skip_constraint_recheck: bool,
 }
 
 impl CallSite {
@@ -59,6 +65,17 @@ impl CallSite {
             arg_sources_idx,
             arg_kinds,
             literal_native_args,
+            skip_constraint_recheck: false,
+        }
+    }
+
+    /// This call site, with the dispatch's verdict on whether the callee's
+    /// constraint predicates already ran ([`Self::skip_constraint_recheck`]).
+    #[inline]
+    pub(crate) fn trusting_constraints(&self, trusted: bool) -> Self {
+        Self {
+            skip_constraint_recheck: trusted,
+            ..self.clone()
         }
     }
 }

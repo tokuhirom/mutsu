@@ -93,7 +93,11 @@ impl crate::Interpreter {
         if class_name == crate::sym!("FromLoopIterator") {
             return Some(self.step_loop_iterator(target, op));
         }
-        if class_name == crate::sym!("HeadIterator") {
+        // `Str.comb(Regex)`'s iterator pulls through the same native pull as
+        // the head iterator's (`pull_iterator_prefix_into`).
+        if class_name == crate::sym!("HeadIterator")
+            || class_name == crate::sym!("RegexCombIterator")
+        {
             return Some(self.step_head_iterator(target, op, args));
         }
         if let Some(result) = self.map_grep_stream_protocol_call(&attributes, op, args) {

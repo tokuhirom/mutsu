@@ -241,7 +241,6 @@ impl Interpreter {
         if !self.pending_call_arg_source_slots.is_empty() {
             self.pending_call_arg_source_slots.clear();
         }
-        self.pending_skip_constraint_recheck = false;
         if !self.coherence.pending_rw_writeback_sources.is_empty() {
             self.coherence.pending_rw_writeback_sources.clear();
         }

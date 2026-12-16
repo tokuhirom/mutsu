@@ -117,30 +117,44 @@ impl Interpreter {
         slot: usize,
         k: IncDec,
     ) -> bool {
-        if !code.native_int_step_slot(slot) || code.mirrors_all_params() {
-            return false;
-        }
-        let Some(ValueView::Int(old)) = self.locals.get(slot).map(Value::view) else {
+        let Some((old, new)) = self.native_int_step_in_place(code, slot, k) else {
             return false;
         };
-        let Some(new) = (if k.increment {
+        self.stack
+            .push(Value::int(if k.prefix { new } else { old }));
+        true
+    }
+
+    /// The store half of [`Self::exec_native_int_step`]: step the slot and
+    /// return `(old, new)`, pushing nothing. A sunk `$i++` (the JIT's fused
+    /// step-and-sink, `vm_jit_native_int_step::native_int_step_sunk`) needs
+    /// no value: the `SinkPop` after it would pop a plain `Int` and do
+    /// nothing else. `None`: declined as `exec_native_int_step` declines,
+    /// nothing changed.
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn native_int_step_in_place(
+        &mut self,
+        code: &CompiledCode,
+        slot: usize,
+        k: IncDec,
+    ) -> Option<(i64, i64)> {
+        if !code.native_int_step_slot(slot) || code.mirrors_all_params() {
+            return None;
+        }
+        let Some(ValueView::Int(old)) = self.locals.get(slot).map(Value::view) else {
+            return None;
+        };
+        let new = if k.increment {
             old.checked_add(1)
         } else {
             old.checked_sub(1)
-        }) else {
-            return false;
-        };
+        }?;
         if !self.set_local_scalar_fast_metadata_clear_except_type(code, slot) {
-            return false;
+            return None;
         }
-        let new = Value::int(new);
-        self.stack.push(if k.prefix {
-            new.clone()
-        } else {
-            Value::int(old)
-        });
-        self.locals[slot] = new;
-        true
+        self.locals[slot] = Value::int(new);
+        Some((old, new))
     }
 
     /// `++`/`--` of a plain, untyped, slot-held `Int` scalar: step the slot in

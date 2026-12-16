@@ -636,17 +636,24 @@ impl Interpreter {
                 self.env_mut().insert_sym_noting(name_sym, val.clone());
             }
         }
+        // A state variable held in a cell needs no metadata entry: the slot,
+        // the env and the state store share the cell, so a closure's write
+        // reaches the store through it, and a closure's `:=` rebinds only its
+        // own view, as in rakudo (#22366). Only a plain-stored one (a native
+        // buffer type, `state buf8 $b`) is copied back at a closure's exit.
+        let celled = val.is_container_ref();
         // The slot takes the value last, by move: the steady state (the env
         // already holds this cell) then clones and releases the cell once
         // instead of twice per execution (#7573).
         self.locals[slot_idx] = val;
         // An anonymous state variable no closure has free has no reader for
         // its metadata entry (`opcode/state_slot_flags.rs`).
-        if code
-            .state_meta_unread
-            .get(slot_idx)
-            .copied()
-            .unwrap_or(false)
+        if celled
+            || code
+                .state_meta_unread
+                .get(slot_idx)
+                .copied()
+                .unwrap_or(false)
         {
             return Ok(());
         }

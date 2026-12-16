@@ -32,7 +32,7 @@ impl Interpreter {
         // Seq was built (`try_native_seq_construct`, `Seq.from-loop`).
         if matches!(
             class_name.as_str(),
-            "Iterator" | "FromLoopIterator" | "HeadIterator"
+            "Iterator" | "FromLoopIterator" | "HeadIterator" | "RegexCombIterator"
         ) || !self.class_has_user_method(&class_name, "is-lazy")
         {
             return Ok(());

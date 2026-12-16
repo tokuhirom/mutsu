@@ -18,6 +18,7 @@ impl Interpreter {
         // would convert the signal into a thrown `X::ControlFlow` and silently
         // break this loop.
         let _loop_handler = crate::runtime::loop_handler_depth::LoopHandlerGuard::new();
+        let target = self.settle_regex_comb_seq(target)?;
         // A role mixin over a list-ish value greps the inner elements (see
         // mixin_iteration_target on the map dispatch).
         let target = Self::mixin_iteration_target(target);

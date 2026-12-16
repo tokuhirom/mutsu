@@ -788,13 +788,20 @@ impl Interpreter {
         // predicate. Gating on `def` (not `cf`) carrying a `where` or a
         // subset-typed parameter also guarantees `light_eligible` is false
         // whenever this fires -- `is_positional_light_call_eligible` refuses
-        // any `where_constraint` and any non-fast type -- so the flag is always consumed by `call_compiled_function_named`
-        // below and never leaks into an unrelated later call.
-        self.pending_skip_constraint_recheck = WHERE_VERDICT_KNOWN
+        // any `where_constraint` and any non-fast type -- so the verdict
+        // always reaches the bind of `call_compiled_function_named` below.
+        let trusted = WHERE_VERDICT_KNOWN
             && def
                 .param_defs
                 .iter()
                 .any(|pd| self.param_runs_constraint_predicate(pd));
+        let trusted_site;
+        let site = if trusted {
+            trusted_site = site.trusting_constraints(true);
+            &trusted_site
+        } else {
+            site
+        };
         let result = if light_eligible {
             // No caller `CompiledCode` in scope here (see the `None` passed
             // to `is_positional_light_call_eligible` above) -- eligibility

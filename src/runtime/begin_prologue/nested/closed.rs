@@ -179,6 +179,7 @@ pub(crate) fn begin_body_core_names(
     let mut escapes = Escapes {
         found: false,
         bare,
+        in_closure: 0,
     };
     for stmt in body {
         escapes.visit_stmt(stmt);
@@ -701,6 +702,9 @@ struct Escapes {
     found: bool,
     /// The phaser has no block: any variable it declares is the unit's.
     bare: bool,
+    /// How many closures the walk is inside: a variable declared there is
+    /// the closure's own (#20166).
+    in_closure: usize,
 }
 
 impl<'ast> Visit<'ast> for Escapes {
@@ -729,7 +733,7 @@ impl<'ast> Visit<'ast> for Escapes {
                 // does not keep for it.
                 | Stmt::Phaser { kind: crate::ast::PhaserKind::End, .. }
         )
-            || (self.bare && matches!(stmt, Stmt::VarDecl { .. }));
+            || (self.bare && self.in_closure == 0 && matches!(stmt, Stmt::VarDecl { .. }));
         if !self.found {
             walk_stmt(self, stmt);
         }
@@ -737,7 +741,10 @@ impl<'ast> Visit<'ast> for Escapes {
 
     fn visit_expr(&mut self, expr: &'ast Expr) {
         if !self.found {
+            let closure = is_closure(expr);
+            self.in_closure += usize::from(closure);
             walk_expr(self, expr);
+            self.in_closure -= usize::from(closure);
         }
     }
 }

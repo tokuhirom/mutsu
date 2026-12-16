@@ -166,6 +166,7 @@ impl Interpreter {
             actions.clone(),
             vec![match_obj.clone()],
             None,
+            false,
         )
     }
 }

@@ -170,7 +170,7 @@ pub(super) const fn opaque(
 
 /// The built-in classes whose instances have an opaque shape, beyond the one
 /// each shape is named after: `Lock::Soft` is answered by `Lock`'s methods.
-pub(super) const ALIASES: [(&str, DispatchShape); 7] = [
+pub(super) const ALIASES: [(&str, DispatchShape); 8] = [
     // An archetypes instance reports rakudo's NQP class name.
     ("Perl6::Metamodel::Archetypes", DispatchShape::Archetypes),
     ("Lock::Soft", DispatchShape::Lock),
@@ -179,6 +179,9 @@ pub(super) const ALIASES: [(&str, DispatchShape); 7] = [
     // `Seq.new($iterator).head($n)`'s iterator (rakudo's `NextNValues`): an
     // `Iterator` over the wrapped one that stops after `$n` pulls.
     ("HeadIterator", DispatchShape::Iterator),
+    // A lazy `Str.comb(Regex)`'s iterator: an `Iterator` resuming a regex
+    // scan (#9929).
+    ("RegexCombIterator", DispatchShape::Iterator),
     ("Perl", DispatchShape::RakuSystemic),
     // `$*ARGFILES` / `IO::ArgFiles.new(@files)`: a cat handle over the
     // program's arguments, answered by `IO::CatHandle`'s rows (#17754).

@@ -570,13 +570,30 @@ fn build_in(
                 // after the `CallMethodMut`) or performs this `GetLocal`. The
                 // receiver it borrows is an instance, which Tier B never
                 // reads inline, so the read went through a shim before too.
+                // When its call site has a kernel arm, the arm's direct path
+                // runs on the borrowed slots (`vm_jit_borrowed_arm`).
                 let opidx = b.ins().iconst(types::I32, i as i64);
-                let status = call_helper(
-                    &mut b,
-                    sigs.s_code_u32,
-                    helpers::get_local_or_borrowed_call as *const () as usize,
-                    &[interp, codep, opidx],
-                )?;
+                let status = match arms.get(&(skip - 1)) {
+                    Some(&(helper, arm))
+                        if helper
+                            == super::vm_jit_site_arm::call_method_arm as *const () as usize =>
+                    {
+                        let arm = b.ins().iconst(ptr, arm as i64);
+                        call_helper(
+                            &mut b,
+                            sigs.s_call,
+                            super::vm_jit_borrowed_arm::get_local_or_borrowed_arm as *const ()
+                                as usize,
+                            &[interp, codep, opidx, arm],
+                        )?
+                    }
+                    _ => call_helper(
+                        &mut b,
+                        sigs.s_code_u32,
+                        helpers::get_local_or_borrowed_call as *const () as usize,
+                        &[interp, codep, opidx],
+                    )?,
+                };
                 let is_skip = b.ins().icmp_imm_u(
                     cranelift_codegen::ir::condcodes::IntCC::Equal,
                     status,
@@ -1074,15 +1091,20 @@ fn build_in(
                     && code.native_int_step_slot(slot as usize)
                 {
                     // A `++`/`--` of a proven `my int` local (ADR-18357): the
-                    // narrow arm without the interpreter dispatch.
+                    // narrow arm without the interpreter dispatch. A statement
+                    // `$i++;` fuses its `SinkPop`: nothing is pushed to pop.
+                    let sunk = super::vm_jit_native_int_step::sunk_step_at(code, i, end)
+                        && !block_at.contains_key(&(i + 1));
+                    let helper = if sunk {
+                        super::vm_jit_native_int_step::native_int_step_sunk as *const () as usize
+                    } else {
+                        super::vm_jit_native_int_step::native_int_step as *const () as usize
+                    };
                     let opidx = b.ins().iconst(types::I32, i as i64);
-                    let status = call_helper(
-                        &mut b,
-                        sigs.s_call,
-                        super::vm_jit_native_int_step::native_int_step as *const () as usize,
-                        &[interp, codep, opidx, fnsp],
-                    )?;
+                    let status =
+                        call_helper(&mut b, sigs.s_call, helper, &[interp, codep, opidx, fnsp])?;
                     check_status(&mut b, status);
+                    fused_next = sunk;
                 } else if super::vm_jit_element_step::sunk_element_store_at(code, i, end)
                     && !block_at.contains_key(&(i + 1))
                 {

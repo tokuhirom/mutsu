@@ -189,6 +189,12 @@ pub(crate) struct DispatchState {
     /// `call_compiled_closure_in_unit` of that id takes it, so no nested call
     /// can ever see it; it is cleared again when the winner's call returns.
     pub(crate) nominal_verified_candidate: Option<u64>,
+    /// The captured-dispatcher winner (`SubData::id`) whose `where` clauses
+    /// and subset predicates the dispatch already ran against exactly the
+    /// arguments of the call about to run it (`call_captured_multi_winner`,
+    /// #13183). Taken like [`Self::nominal_verified_candidate`], and handed to
+    /// that call's bind as `CalleeArgsUsage::skip_constraint_recheck`.
+    pub(crate) constraint_verified_candidate: Option<u64>,
     /// One-shot, armed by `call_compiled_closure_in_unit` immediately before
     /// the winner's bind and taken at the bind's entry: this bind may skip the
     /// nominal `type_matches_value` of each plain parameter (the verdict was

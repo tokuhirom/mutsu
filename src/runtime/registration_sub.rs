@@ -2947,9 +2947,9 @@ impl Interpreter {
                 expanded = items
                     .iter()
                     .map(|item| match item.view() {
-                        ValueView::Pair(k, v) => (k.clone(), Some(Expr::Literal(crate::ast::Literal::from(v.clone())))),
+                        ValueView::Pair(k, v) => (k.clone(), Some(Expr::Host(crate::ast::HostValue::new(v.clone())))),
                         ValueView::ValuePair(k, v) => {
-                            (k.to_str_context(), Some(Expr::Literal(crate::ast::Literal::from(v.clone()))))
+                            (k.to_str_context(), Some(Expr::Host(crate::ast::HostValue::new(v.clone()))))
                         }
                         _ => (item.to_str_context(), None::<Expr>),
                     })

@@ -70,8 +70,8 @@ const MAX_ARM_CLASSES: usize = 4;
 /// One site's arm: the call shape and the entries it may replay.
 #[derive(Debug)]
 pub(super) struct JitSiteArm {
-    method: Symbol,
-    arity: usize,
+    pub(super) method: Symbol,
+    pub(super) arity: usize,
     entries: Vec<ArmEntry>,
     /// The spec gate epoch read before the folded latches were found clear
     /// when the arm was built; `None` when one of them was set, so no entry
@@ -251,35 +251,66 @@ impl Interpreter {
             self.folded_gates_clear(),
             "a latch folded into the spec gate epoch was set without crate::spec_gate::note_change"
         );
-        let plan = &site.plan;
-        let (Some(kernel), Some(body)) = (&plan.kernel, plan.slot_body.as_deref()) else {
-            return None;
-        };
         // Lent out for the attempt, as in `try_method_site_ic_kernel`.
         let stack = std::mem::take(&mut self.stack);
-        let value = (|| {
-            let (target, args) = stack[target_idx..].split_first()?;
-            if !args
-                .iter()
-                .zip(site.arg_keys.iter())
-                .all(|(arg, key)| arg.plain_instance_class() == Some(*key))
-            {
-                return None;
-            }
-            let crate::value::InstancePeek { attributes, .. } = target.as_instance()?;
-            if super::vm_method_call_attrs::CallAttrs::Cell(&attributes).has_alias_meta()
-                || (!args.is_empty() && !self.lean_args_ok(&plan.def, args))
-            {
-                return None;
-            }
-            self.try_method_kernel_folded(kernel, body, target, args)
-        })();
+        let value = self.direct_arm_value(site, &stack[target_idx..]);
         self.stack = stack;
         let value = value?;
         // As a site-cache hit does: no armed site outlives this call.
         self.caches.method_site_ic_site = None;
         self.finish_method_site_ic_kernel(code, ip, target_idx, value);
         Some(())
+    }
+
+    /// The direct path's answer for `site` on `operands` (the receiver, then
+    /// the arguments), wherever the caller keeps them: the operand stack
+    /// ([`Self::run_direct_arm`]) or the borrowed local slots
+    /// (`vm_jit_borrowed_arm`). The per-call argument checks of the lane,
+    /// then the kernel with its process gates proved. `None`: a check failed
+    /// or the kernel bailed, and nothing was changed.
+    // Cost: O(a + k), a = arguments, k = kernel ops.
+    pub(super) fn direct_arm_value(
+        &mut self,
+        site: &KernelSiteEntry,
+        operands: &[Value],
+    ) -> Option<Value> {
+        let plan = &site.plan;
+        let (Some(kernel), Some(body)) = (&plan.kernel, plan.slot_body.as_deref()) else {
+            return None;
+        };
+        let (target, args) = operands.split_first()?;
+        if !args
+            .iter()
+            .zip(site.arg_keys.iter())
+            .all(|(arg, key)| arg.plain_instance_class() == Some(*key))
+        {
+            return None;
+        }
+        let crate::value::InstancePeek { attributes, .. } = target.as_instance()?;
+        if super::vm_method_call_attrs::CallAttrs::Cell(&attributes).has_alias_meta()
+            || (!args.is_empty() && !self.lean_args_ok(&plan.def, args))
+        {
+            return None;
+        }
+        self.try_method_kernel_folded(kernel, body, target, args)
+    }
+
+    /// The entry of `arm` the direct path may run for a receiver of class
+    /// `class` right now: the arm has one for that class, it passed the
+    /// static admission, the spec gate epoch is the arm's and this
+    /// interpreter's flags and registry generations are the entry's.
+    // Cost: O(c), c = arm classes (at most MAX_ARM_CLASSES).
+    #[inline]
+    pub(super) fn direct_arm_entry<'a>(
+        &self,
+        arm: &'a JitSiteArm,
+        class: Symbol,
+    ) -> Option<&'a KernelSiteEntry> {
+        let entry = arm.entries.iter().find(|e| e.site.class == class)?;
+        (entry.direct
+            && arm.gate_epoch == Some(crate::spec_gate::epoch())
+            && self.direct_entry_current(&entry.site))
+        .then_some(&entry.site)
     }
 
     /// Replay `arm` for the call at `code.ops[ip]`. `Some(hllize)`: the call
@@ -297,16 +328,13 @@ impl Interpreter {
         let target_idx = self.stack.len().checked_sub(arm.arity + 1)?;
         let target = &self.stack[target_idx];
         if let Some(class) = target.plain_instance_class()
-            && let Some(entry) = arm.entries.iter().find(|e| e.site.class == class)
-            && entry.direct
-            && arm.gate_epoch == Some(crate::spec_gate::epoch())
-            && self.direct_entry_current(&entry.site)
+            && let Some(site) = self.direct_arm_entry(arm, class)
         {
             // A declined direct attempt changed nothing; the generic path
             // runs the kernel lane again, which costs a retry, never a
             // different answer.
             return self
-                .run_direct_arm(code, ip, target_idx, &entry.site)
+                .run_direct_arm(code, ip, target_idx, site)
                 .map(|()| false);
         }
         if !target.is_instance_value() {

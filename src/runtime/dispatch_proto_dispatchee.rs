@@ -355,16 +355,17 @@ impl Interpreter {
         // and consume the flag for its own signature), and only after the
         // arguments are reified, so no user code runs between arming the
         // flag and the candidate's bind taking it.
-        let (rw_params, trust_constraints) = match candidate.view() {
+        let (rw_params, constraint_verified_id) = match candidate.view() {
             ValueView::Sub(data) => (
                 super::builtins_dispatch_next::rw_scalar_positional_params(&data.param_defs),
-                !self.has_wrap_chain(&data)
+                (!self.has_wrap_chain(&data)
                     && data
                         .param_defs
                         .iter()
-                        .any(|pd| self.param_runs_constraint_predicate(pd)),
+                        .any(|pd| self.param_runs_constraint_predicate(pd)))
+                .then_some(data.id),
             ),
-            _ => (Vec::new(), false),
+            _ => (Vec::new(), None),
         };
         // A winner a keyed stage program picked had every nominal parameter
         // check answered by the argument-type key: its bind need not repeat
@@ -386,7 +387,7 @@ impl Interpreter {
             }
             _ => None,
         };
-        if trust_constraints || nominal_verified_id.is_some() {
+        if constraint_verified_id.is_some() || nominal_verified_id.is_some() {
             self.reify_map_grep_seq_args(&args)?;
         }
         let dispatch_token = self.next_dispatch_token();
@@ -398,7 +399,7 @@ impl Interpreter {
             dispatch_token,
         ));
         self.push_samewith_callable_context(dispatcher.clone());
-        self.pending_skip_constraint_recheck = trust_constraints;
+        self.dispatch.constraint_verified_candidate = constraint_verified_id;
         self.dispatch.nominal_verified_candidate = nominal_verified_id;
         // A module routine's own `my` statics are its whole scope for those
         // names: a same-named lexical of the calling frame (a class static its
@@ -427,7 +428,7 @@ impl Interpreter {
         self.restore_class_body_statics(shadowed_by_statics.into_iter());
         // Not consumed (the call took a path with no general bind): never let
         // it reach an unrelated later bind.
-        self.pending_skip_constraint_recheck = false;
+        self.dispatch.constraint_verified_candidate = None;
         self.dispatch.nominal_verified_candidate = None;
         self.pop_samewith_context();
         self.dispatch.multi_dispatch_stack.pop();

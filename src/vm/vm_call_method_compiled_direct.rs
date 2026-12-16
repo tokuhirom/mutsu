@@ -144,6 +144,7 @@ impl Interpreter {
             target.clone(),
             args.to_vec(),
             None,
+            false,
         ))
     }
 
@@ -219,6 +220,7 @@ impl Interpreter {
             target.clone(),
             attrs_cell,
             args.to_vec(),
+            false,
         ))
     }
 }

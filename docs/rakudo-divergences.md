@@ -650,13 +650,15 @@ is "not declared" on rakudo and `3` on mutsu, for the same reason.
 
 ### C18. Temporary: a slang `use` after a `BEGIN` that cannot run at parse time loads ahead of it
 
-mutsu runs a top-level `BEGIN` of the program when the parser reaches it, unless
-it needs the unit's frame: it contains a closure or a WhateverCode, reads
-`$*REPO`, or calls a routine the unit declares. Such a `BEGIN` waits for the
-unit's BEGIN-time prologue. A `use` after it would normally wait too, but a
-slang's `use` cannot, since the parser needs the slang to parse the rest. So the
-slang module loads at parse time, ahead of that `BEGIN`, and its load does not see
-what the `BEGIN` does. rakudo runs the `BEGIN` first.
+mutsu runs a top-level `BEGIN` of the program when the parser reaches it,
+closures, WhateverCodes, `$*REPO`, the unit's own routines and classes, and
+plain `my` variables it declares included. A few shapes still wait for the
+unit's BEGIN-time prologue: `MUTSU_TRACE=begin` names each one and why (for
+example a typed variable declared inside the `BEGIN`'s expression, or a name
+the parse has not declared yet). A `use` after such a `BEGIN` would normally
+wait too, but a slang's `use` cannot, since the parser needs the slang to parse
+the rest. So the slang module loads at parse time, ahead of that `BEGIN`, and
+its load does not see what the `BEGIN` does. rakudo runs the `BEGIN` first.
 
 ```raku
 # EnvSlang.rakumod: a slang module whose load reads %*ENV
@@ -664,11 +666,11 @@ say "load sees: ", %*ENV<SLANGDIV> // 'unset';
 # ... its `sub EXPORT` calls `$*LANG.define_slang`
 
 # the program
-BEGIN %*ENV<SLANGDIV> = (1, 2).map({ $_ * 2 }).join(',');
+BEGIN %*ENV<SLANGDIV> = (my Int $n = 7);
 use EnvSlang;
 ```
 
-- raku (rakudo 2026.11, MoarVM): `load sees: 2,4`.
+- raku (rakudo 2026.11, MoarVM): `load sees: 7`.
 - mutsu: `load sees: unset`.
 
 - Reason: until every top-level `BEGIN` runs at parse time (#20166), this keeps

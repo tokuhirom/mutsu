@@ -433,6 +433,7 @@ fn mark_expr_after_plant(expr: &mut Expr) {
         // children that cannot syntactically hold a bare `*`, e.g. regex/
         // substitution literals whose pattern is stored as raw text).
         Expr::Literal(_)
+        | Expr::Host(_)
         | Expr::LiteralSrc(_, _)
         | Expr::ShadowableTermKeyword { .. }
         | Expr::ExportTermOrCall { .. }

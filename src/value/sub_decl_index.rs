@@ -11,8 +11,9 @@
 //! was built for, so a reader can tell when plans were added afterwards and
 //! fall back to the walk.
 
-use std::collections::HashMap;
 use std::sync::OnceLock;
+
+use rustc_hash::FxHashMap;
 
 use crate::symbol::Symbol;
 
@@ -20,7 +21,10 @@ use crate::symbol::Symbol;
 #[derive(Debug)]
 struct Built {
     plans: usize,
-    by_name: HashMap<Symbol, Box<[u32]>>,
+    /// Keyed by the name's interned id: an Fx hash of one word, where the
+    /// std SipHash cost ~200 instructions on every by-name call of a chunk
+    /// that declares routines (#7565).
+    by_name: FxHashMap<Symbol, Box<[u32]>>,
 }
 
 /// One chunk's lazily built name index.
@@ -46,7 +50,7 @@ impl SubDeclNameIndex {
         name: Symbol,
     ) -> Option<&[u32]> {
         let built = self.0.get_or_init(|| {
-            let mut by_name: HashMap<Symbol, Vec<u32>> = HashMap::new();
+            let mut by_name: FxHashMap<Symbol, Vec<u32>> = FxHashMap::default();
             for (idx, sym) in names().into_iter().enumerate() {
                 by_name.entry(sym).or_default().push(idx as u32);
             }

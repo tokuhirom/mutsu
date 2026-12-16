@@ -346,6 +346,13 @@ impl Interpreter {
             .nominal_verified_candidate
             .is_some_and(|id| id == data.id)
             && self.dispatch.nominal_verified_candidate.take().is_some();
+        // The same for the winner's constraint predicates
+        // (`DispatchState::constraint_verified_candidate`).
+        let constraints_verified = self
+            .dispatch
+            .constraint_verified_candidate
+            .is_some_and(|id| id == data.id)
+            && self.dispatch.constraint_verified_candidate.take().is_some();
         // A body that can observe nothing below runs light (#8335).
         if explicit_topic.is_none()
             && !capture_rw_topic
@@ -932,6 +939,7 @@ impl Interpreter {
                             reads: Some((cc.reads_args_array, cc.reads_args_hash)),
                             is_block: !cc.is_routine,
                             caller_topic_readonly: false,
+                            skip_constraint_recheck: constraints_verified,
                         }
                     )
                 )

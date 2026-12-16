@@ -53,9 +53,47 @@
 use super::*;
 
 impl Interpreter {
-    /// A plain class can use the shared default constructor after the native
-    /// plan declines its arguments. Leave custom lookup, wrappers and user
-    /// constructors to ordinary method resolution.
+    /// A built-in RakuAST type builds its node directly. User declarations,
+    /// metamodel hooks and junction arguments keep ordinary method dispatch.
+    // Cost: O(a + n), a = arguments, n = node constructor input.
+    pub(super) fn try_internal_rakuast_new(
+        &mut self,
+        target: &Value,
+        method: Symbol,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        if method != crate::symbol::wk::new_method() {
+            return None;
+        }
+        let class = target.package_symbol()?;
+        let name = class.as_str();
+        if !name.starts_with("RakuAST::")
+            || self.types.user_declared_classes.contains(name)
+            || self.registry().class_has_custom_how(name)
+            || crate::runtime::find_method_intercept::any_user_find_method()
+            || self.registry().method_name_ever_wrapped("new")
+            || self.accessor_ref().get()
+            || self.native_lever_a_user_override_sym(target, method)
+            || args.iter().any(|arg| {
+                let value = if arg.is_string_pair_value()
+                    && let ValueView::Pair(_, value) = arg.view()
+                {
+                    value
+                } else {
+                    arg
+                };
+                value.is_junction_value() || value.is_proxy_value() || value.is_varref()
+            })
+        {
+            return None;
+        }
+        crate::rakuast::construct(&crate::scope::NameScope::default(), name, "new", args)
+            .transpose()
+    }
+
+    /// Use the shared default constructor for named arguments or for
+    /// positional elements of an Array/List subclass. Custom lookup,
+    /// wrappers and user constructors keep ordinary method resolution.
     // Cost: O(a + m), a = arguments, m = MRO depth, plus construction.
     pub(super) fn try_internal_default_new(
         &mut self,
@@ -66,21 +104,43 @@ impl Interpreter {
         if method != crate::symbol::wk::new_method() {
             return None;
         }
-        let ValueView::Package(class) = target.view() else {
-            return None;
-        };
+        let class = target.package_symbol()?;
         if !self.types.user_declared_classes.contains(class.as_str())
             || self.registry().class_has_custom_how(class.as_str())
             || crate::runtime::find_method_intercept::any_user_find_method()
             || self.has_any_wrap_chains()
             || self.accessor_ref().get()
-            || !args.iter().all(
-                |arg| matches!(arg.view(), ValueView::Pair(_, value) if !value.is_junction_value()),
-            )
             || self.mro_declares_user_new(class)
             || self
                 .lookup_proto_method(class.as_str(), method.as_str())
                 .is_some()
+        {
+            return None;
+        }
+        let mut has_positional = false;
+        for arg in args {
+            if arg.is_string_pair_value()
+                && let ValueView::Pair(_, value) = arg.view()
+            {
+                if value.is_junction_value() {
+                    return None;
+                }
+            } else {
+                if arg.is_junction_value()
+                    || arg.is_proxy_value()
+                    || arg.is_varref()
+                    || arg.is_container_ref()
+                {
+                    return None;
+                }
+                has_positional = true;
+            }
+        }
+        if has_positional
+            && !self
+                .class_mro(class.as_str())
+                .iter()
+                .any(|ancestor| Self::is_positional_base(ancestor.as_str()))
         {
             return None;
         }
