@@ -99,8 +99,8 @@ fn split_interp_var_name(var_rest: &str) -> Option<(&str, &str)> {
 /// `throws-like`'s message sniffing, so the exception is constructed here with
 /// its `.old`/`.replacement` attributes and embedded as a literal.
 fn obsolete_p5_deref_throw(sigil: char, inner: &str) -> Expr {
-    // TODO: compile to bytecode from the description instead of embedding
-    // an instance: the parser should not make runtime values (ADR-21905 D6).
+    // TODO(ADR-21905 D6): carry the description in the tree and let the
+    // compiler build the instance; the parser should make no runtime values.
     let payload = crate::value::Value::from_compile_error(
         &crate::ast::compile_error::CompileError::obsolete_p5_deref(sigil, inner),
     );
