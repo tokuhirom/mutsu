@@ -2009,12 +2009,20 @@ impl Interpreter {
                 // `CLOSURE_META_KEY_SEEN` / `SIGILLESS_READONLY_KEY_SEEN`
                 // latches — and this whole block is gated on the first of them
                 // being set (`meta_possible`) in the first place.
-                let readonly_key = Self::sigilless_readonly_key_for_sym(*captured_sym);
-                if let Some(v) = self.env().get_sym(readonly_key).cloned() {
-                    restored_env.insert_sym(readonly_key, v);
+                // A name no env ever held a marker for is skipped without
+                // building its key or probing the env (the per-name bitsets of
+                // `env::sigilless_readonly_key_possible_for` and
+                // `sigilless_alias_index`, #21149).
+                if crate::env::sigilless_readonly_key_possible_for(*captured_sym) {
+                    let readonly_key = Self::sigilless_readonly_key_for_sym(*captured_sym);
+                    if let Some(v) = self.env().get_sym(readonly_key).cloned() {
+                        restored_env.insert_sym(readonly_key, v);
+                    }
                 }
                 let alias_key = Self::sigilless_alias_key_for_sym(*captured_sym);
-                if let Some(v) = self.env().get_sym(alias_key).cloned() {
+                if crate::sigilless_alias_index::alias_key_possible(alias_key)
+                    && let Some(v) = self.env().get_sym(alias_key).cloned()
+                {
                     restored_env.insert_sym(alias_key, v);
                     self.mark_sigilless_alias_seen();
                 }
@@ -2027,7 +2035,7 @@ impl Interpreter {
         // per-call overhead for simple closures in hot loops.  The `meta_possible`
         // gate skips the per-free-var `__mutsu_state_key::<name>` lookups
         // entirely for programs with no state variables.
-        if meta_possible && !cc.free_var_syms.is_empty() {
+        if meta_possible && crate::env::state_meta_keys_possible() && !cc.free_var_syms.is_empty() {
             // Update state variable storage when closures modify captured
             // state variables.  The metadata key "__mutsu_state_key::<name>"
             // maps the variable name to its state storage key (set by

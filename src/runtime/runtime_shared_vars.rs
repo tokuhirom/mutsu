@@ -787,6 +787,19 @@ impl Interpreter {
     /// resolves this does on every closure return in a program that has any
     /// sigilless/alias metadata at all (#7571).
     pub(crate) fn merge_sigilless_alias_writes(&self, saved_env: &mut Env, current_env: &Env) {
+        // Only an attribute alias or a predictive-Seq record is copied back:
+        // a program that never made one has nothing to merge (#21149).
+        if !crate::env::alias_merge_keys_possible() {
+            // Debug builds: the latch saw every such key's creation.
+            debug_assert!(
+                current_env
+                    .iter()
+                    .all(|(key, _)| !key.starts_with("__mutsu_sigilless_alias::!")
+                        && !key.starts_with("__mutsu_predictive_seq_iter::")),
+                "an alias-merge key exists although ALIAS_MERGE_KEY_SEEN is clear"
+            );
+            return;
+        }
         for (key, alias) in current_env.iter() {
             // One flag-word read rules out every other key (#7565).
             if !key.is_alias_merge_key() {
