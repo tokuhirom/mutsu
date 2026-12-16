@@ -328,7 +328,7 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         crate::vm::vm_stats::record_method_dispatch();
         self.set_pending_call_arg_sources(None);
-        self.pending_call_arg_source_slots.clear();
+        self.dispatch.call_arg_source_slots.clear();
         // An inert scalar receiver answered under an accessor-ref request
         // consumes it, as the full path does.
         self.accessor_ref().set(false);

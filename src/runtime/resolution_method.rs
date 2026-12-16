@@ -86,7 +86,7 @@ impl Interpreter {
         // $enum-type.HOW ~~ Metamodel::EnumHOW` candidate cleared the arg
         // sources meant for the `ASNSequence` candidate ultimately selected).
         // Save and restore here, in the same speculative window as `env`.
-        let saved_arg_sources = self.pending_call_arg_sources.clone();
+        let saved_arg_sources = self.dispatch.call_arg_sources.clone();
         // Candidate matching happens before the method frame is installed.
         // Anchor package-local aliases to the receiver's class for this
         // speculative window so a nested subset such as
@@ -167,7 +167,7 @@ impl Interpreter {
                     if !is_type_capture && !self.type_matches_value(&resolved, inv) {
                         self.env = saved_env;
                         self.set_current_package(saved_package);
-                        self.pending_call_arg_sources = saved_arg_sources;
+                        self.dispatch.call_arg_sources = saved_arg_sources;
                         return Ok(false);
                     }
                 }
@@ -189,7 +189,7 @@ impl Interpreter {
                 if !matches!(accepted, Ok(true)) {
                     self.restore_env_preserving_dynamics(saved_env);
                     self.set_current_package(saved_package);
-                    self.pending_call_arg_sources = saved_arg_sources;
+                    self.dispatch.call_arg_sources = saved_arg_sources;
                     return accepted;
                 }
             }
@@ -213,7 +213,7 @@ impl Interpreter {
             self.env = saved_env;
         }
         self.set_current_package(saved_package);
-        self.pending_call_arg_sources = saved_arg_sources;
+        self.dispatch.call_arg_sources = saved_arg_sources;
         args_match
     }
 

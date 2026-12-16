@@ -1390,7 +1390,7 @@ impl Interpreter {
         // ONLY the actual rw-binding sources (see `fold_rw_writeback_slots`) — a
         // non-rw source must NOT be recorded, or its stale slot would be picked up
         // by an unrelated later writeback of the same name in this frame.
-        let arg_source_slots = std::mem::take(&mut self.pending_call_arg_source_slots);
+        let arg_source_slots = std::mem::take(&mut self.dispatch.call_arg_source_slots);
         let mut rw_bindings = Vec::new();
         self.fill_call_capture(
             call_args,

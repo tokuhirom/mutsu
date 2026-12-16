@@ -75,7 +75,7 @@ impl Interpreter {
         // The one-shot channels the general binder consumes on every call
         // (see `closure_light_bind`).
         self.discard_pending_call_arg_sources();
-        self.pending_call_arg_source_slots.clear();
+        self.dispatch.call_arg_source_slots.clear();
 
         // The real path publishes every positional argument as `@_` (the
         // legacy path, by contrast, publishes only the unconsumed ones).

@@ -199,7 +199,7 @@ impl Interpreter {
                 // A receiver call: its receiver read is on the stack, its
                 // result was computed on entry.
                 self.stack.pop();
-                self.pending_call_arg_source_slots.clear();
+                self.dispatch.call_arg_source_slots.clear();
                 self.set_pending_call_arg_sources(None);
                 ip += 1;
                 match call_results.next() {

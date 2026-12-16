@@ -45,7 +45,7 @@ impl Interpreter {
         let target = self.stack.pop()?;
         // The bookkeeping the full path's argument decode performs for a call
         // without argument sources.
-        self.pending_call_arg_source_slots.clear();
+        self.dispatch.call_arg_source_slots.clear();
         self.set_pending_call_arg_sources(None);
         crate::vm::vm_stats::record_dispatch_entry_outcome("callmethod", "pseudo-lane");
         Some(Ok(Value::proxy_var_object(target, String::new())))

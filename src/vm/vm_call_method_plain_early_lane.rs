@@ -105,7 +105,7 @@ impl Interpreter {
             // What the stretch leaves behind for a call without arguments.
             self.caches.ctor_lane_candidate = None;
             self.caches.plain_method_lane_candidate = None;
-            self.pending_call_arg_source_slots.clear();
+            self.dispatch.call_arg_source_slots.clear();
             self.set_pending_call_arg_sources(None);
             if let Some(plan) = plan {
                 if !want_ref && let ValueView::Instance { class_name, .. } = target.view() {

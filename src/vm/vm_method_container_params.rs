@@ -284,7 +284,7 @@ impl Interpreter {
         {
             return None;
         }
-        let Some(slot) = sym.and_then(|sym| self.pending_call_arg_source_slots.get(&sym).copied())
+        let Some(slot) = sym.and_then(|sym| self.dispatch.call_arg_source_slots.get(&sym).copied())
         else {
             // A source that is no slot of the running frame -- a variable a
             // closure captured from the routine around it (AttrX::Mooish's

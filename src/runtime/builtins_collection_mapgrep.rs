@@ -18,7 +18,7 @@ impl Interpreter {
             return Ok(Value::junction(kind, threaded));
         }
         let func = self.loop_callback(args.iter().take(1).cloned().collect()).pop();
-        let arg_sources = self.pending_call_arg_sources.clone().unwrap_or_default();
+        let arg_sources = self.dispatch.call_arg_sources.clone().unwrap_or_default();
         // Check if the source is a single named array variable for rw writeback
         let source_var = if args.len() == 2 {
             arg_sources

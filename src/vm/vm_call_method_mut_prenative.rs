@@ -347,7 +347,7 @@ impl Interpreter {
         if !self.can_answer_builtin_caret_name(&target) {
             return None;
         }
-        self.pending_call_arg_source_slots.clear();
+        self.dispatch.call_arg_source_slots.clear();
         self.set_pending_call_arg_sources(None);
         self.stack.pop();
         crate::vm::vm_stats::record_dispatch_entry_outcome("callmethod", "caret-name");
@@ -498,7 +498,7 @@ impl Interpreter {
             method,
             std::slice::from_ref(&target),
         )?;
-        self.pending_call_arg_source_slots.clear();
+        self.dispatch.call_arg_source_slots.clear();
         self.set_pending_call_arg_sources(None);
         self.stack.pop();
         crate::vm::vm_stats::record_dispatch_entry_outcome("callmethod", "custom-how-caret");

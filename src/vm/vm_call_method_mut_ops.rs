@@ -254,7 +254,7 @@ impl Interpreter {
             super::vm_instance_method_front::InstanceFront::Done(result) => {
                 // The bookkeeping this function's own exit does.
                 self.set_pending_call_arg_sources(None);
-                self.pending_call_arg_source_slots.clear();
+                self.dispatch.call_arg_source_slots.clear();
                 self.caches.ctor_lane_candidate = None;
                 return result;
             }
@@ -347,7 +347,7 @@ impl Interpreter {
         // `-> \k, \v { Pair.new(k,v) }` repeated the first chunk). Clear on
         // every exit, mirroring the CallFunc/CallOnCodeVar set-then-clear pair.
         self.set_pending_call_arg_sources(None);
-        self.pending_call_arg_source_slots.clear();
+        self.dispatch.call_arg_source_slots.clear();
         // The constructor-lane candidate is scoped to this dispatch too: one a
         // probe claimed must not be installed by a later, unrelated arrival at
         // the native constructor.
@@ -578,7 +578,7 @@ impl Interpreter {
             ) {
                 // The bookkeeping the full path's argument decode performs for
                 // a call without argument sources.
-                self.pending_call_arg_source_slots.clear();
+                self.dispatch.call_arg_source_slots.clear();
                 self.set_pending_call_arg_sources(None);
                 self.stack.pop();
                 self.stack.push(result?);
@@ -595,7 +595,7 @@ impl Interpreter {
             && !self.accessor_ref().get()
             && let Some(result) = self.try_array_count_lane(name.raw, name.sym)
         {
-            self.pending_call_arg_source_slots.clear();
+            self.dispatch.call_arg_source_slots.clear();
             self.set_pending_call_arg_sources(None);
             self.stack.pop();
             self.stack.push(result?);
@@ -608,7 +608,7 @@ impl Interpreter {
             && !self.accessor_ref().get()
             && let Some(result) = self.try_mop_reflection_lane(name.raw)
         {
-            self.pending_call_arg_source_slots.clear();
+            self.dispatch.call_arg_source_slots.clear();
             self.set_pending_call_arg_sources(None);
             self.stack.pop();
             self.stack.push(result?);

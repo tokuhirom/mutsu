@@ -441,7 +441,7 @@ impl Interpreter {
         // caller's frame cannot pick this call's sources up.
         self.coherence.pending_rw_writeback_sources.clear();
         self.discard_pending_call_arg_sources();
-        self.pending_call_arg_source_slots.clear();
+        self.dispatch.call_arg_source_slots.clear();
 
         let saved_line = self.cur_source_line;
         let saved_stack_depth = self.stack.len();

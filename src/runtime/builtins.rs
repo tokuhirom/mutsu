@@ -733,7 +733,7 @@ impl Interpreter {
                     return Err(RuntimeError::new("Too few positionals passed to 'tail'"));
                 }
                 let tail_spec = args[0].clone();
-                let arg_sources = self.pending_call_arg_sources.clone().unwrap_or_default();
+                let arg_sources = self.dispatch.call_arg_sources.clone().unwrap_or_default();
                 let mut values = Vec::new();
                 for (offset, value) in args[1..].iter().enumerate() {
                     let source_name = arg_sources
@@ -774,7 +774,7 @@ impl Interpreter {
                     return Err(RuntimeError::new("Too few positionals passed to 'head'"));
                 }
                 let head_spec = args[0].clone();
-                let arg_sources = self.pending_call_arg_sources.clone().unwrap_or_default();
+                let arg_sources = self.dispatch.call_arg_sources.clone().unwrap_or_default();
                 let mut values = Vec::new();
                 for (offset, value) in args[1..].iter().enumerate() {
                     let source_name = arg_sources
@@ -1168,7 +1168,7 @@ impl Interpreter {
             return Err(RuntimeError::new("Too few positionals passed to 'skip'"));
         }
         let skip_spec = args[0].clone();
-        let arg_sources = self.pending_call_arg_sources.clone().unwrap_or_default();
+        let arg_sources = self.dispatch.call_arg_sources.clone().unwrap_or_default();
         let mut values = Vec::new();
         for (offset, value) in args[1..].iter().enumerate() {
             let source_name = arg_sources
