@@ -276,13 +276,6 @@ pub(crate) fn begin_declared_typed_var(stmt: &crate::ast::Stmt) -> Option<(Strin
     stmt::simple::begin_at_parse::begin_declared_typed_var(stmt)
 }
 
-/// A typed scalar's container in its static state, as a parse-time `BEGIN`
-/// sees it: a Scalar holding the type object `ty`, constrained to it.
-// Cost: O(1).
-pub(crate) fn typed_scalar_cell(name: &str, ty: &str) -> crate::value::Value {
-    stmt::simple::begin_at_parse::typed_scalar_cell(name, ty)
-}
-
 /// Whether the unit being parsed declares the variable `name` (the
 /// compiler's name: `x`, `@a`) in a top-level statement finished before the
 /// parse position, at any depth (ADR-18342 D2).

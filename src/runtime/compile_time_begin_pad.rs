@@ -297,7 +297,7 @@ impl Interpreter {
                 let info = Self::parse_container_constraint(name, ty);
                 self.tag_container_metadata(Self::parse_time_var_start(name), info)
             }
-            _ => crate::parser::typed_scalar_cell(name, ty),
+            _ => crate::ast::host_factory::with_typed_scalar(name, ty, crate::value::make_scalar_cell),
         }
     }
 

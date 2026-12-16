@@ -199,6 +199,7 @@ impl Interpreter {
         // does not use again until the guard is dropped below; the parse the
         // back-call runs reaches the interpreter only through the guard's
         // pointer (`compile_time_loader::with_loader`).
+        crate::value::install_host_factory();
         let guard = unsafe { crate::compile_time_loader::LoaderGuard::push(loader) };
         // SAFETY: `back_call` is the live borrow of the innermost running
         // in-process hook (`run_in_process_slang_hook` pops its entry before

@@ -16,7 +16,7 @@
 //! nested `BEGIN`s keep their prologue position (ADR-17558 §7.1).
 
 use super::*;
-use crate::value::Value;
+use crate::ast::Literal;
 
 thread_local! {
     /// The parameter names a signature parse just produced, for the body
@@ -36,7 +36,7 @@ pub(in crate::parser) struct BeginScopeVars {
     /// with its declared type.
     params: Vec<(String, Option<String>)>,
     /// What a parse-time `BEGIN` left in a declared variable of this scope.
-    values: Vec<(String, Value)>,
+    values: Vec<(String, Literal)>,
     /// The scope is the body of a package, class or role: its run uses the
     /// static store of its own lexicals, not a fresh frame (ADR-20690).
     pub(super) package_body: bool,
@@ -90,14 +90,14 @@ enum DeclReach {
     /// A `my` scalar plain but for an `is default(...)` of a literal (and
     /// a core type): it starts from its static container, which holds the
     /// default (ADR-20414).
-    Defaulted(Value),
+    Defaulted(Literal),
     /// A plain `our` variable: its package's stash entry, by the compiler's
     /// name in the package store (`%h` of `GLOBAL`, `@M::a` of `M`), which
     /// the declaration adopts when it runs (ADR-20414 B1).
     Our(String),
     /// A term constant of a literal value (`my constant b = 7`): a `BEGIN`
     /// reads its value, which the declaration fixed at parse time (#20758).
-    Constant(Value),
+    Constant(Literal),
     /// Anything else: the `BEGIN` waits.
     Blocked,
 }
@@ -108,12 +108,12 @@ enum DeclReach {
 pub(crate) enum ScopeVarReach {
     /// A plain `my` variable of an enclosing scope, with what an earlier
     /// parse-time `BEGIN` left in it.
-    Plain(Option<Value>),
+    Plain(Option<Literal>),
     /// A `my` variable plain but for its core type (`my Int $x`, `my Str
     /// @a`), with that type and what an earlier parse-time `BEGIN` left in
     /// it: it starts from its typed container (a Scalar holding the type
     /// object, an `Array[Str]`), which the run builds.
-    Typed(String, Option<Value>),
+    Typed(String, Option<Literal>),
     /// A parameter of an enclosing routine or block, with its declared
     /// type: at BEGIN time it holds that type object (rakudo: `sub f(Int $p)
     /// { BEGIN say $p.raku }` says `Int`), and what a `BEGIN` writes to it is
@@ -122,7 +122,7 @@ pub(crate) enum ScopeVarReach {
     /// A `my` scalar plain but for an `is default(...)` of a literal (and
     /// a core type), with its static container, which holds the default,
     /// and what an earlier parse-time `BEGIN` left in it.
-    Defaulted(Value, Option<Value>),
+    Defaulted(Literal, Option<Literal>),
     /// A plain `our` variable of a scope inside the unit's top level, by its
     /// stash entry's name in the package store: the run binds the entry,
     /// and the declaration adopts what it leaves there (ADR-20414 B1).
@@ -130,7 +130,7 @@ pub(crate) enum ScopeVarReach {
     /// A term constant of a literal value a scope inside the unit's top
     /// level declares (`{ my constant b = 7; BEGIN say b }`), with that
     /// value: the run reads it, and leaves nothing for it (#20758).
-    Constant(Value),
+    Constant(Literal),
     /// A variable that is not plain: the `BEGIN` waits.
     Blocked,
 }
@@ -241,11 +241,8 @@ impl<'ast> crate::ast_visit::Visit<'ast> for Declared<'_> {
                 } else if let Some((name, ty, default)) =
                     super::begin_at_parse::defaulted_scalar_decl(stmt)
                 {
-                    DeclReach::Defaulted(super::begin_at_parse::defaulted_scalar_cell(
-                        &name,
-                        ty.as_deref(),
-                        &default,
-                    ))
+                    super::begin_at_parse::defaulted_scalar_cell(&name, ty.as_deref(), &default)
+                        .map_or(DeclReach::Blocked, DeclReach::Defaulted)
                 } else if let Some(key) = our_stash_key(stmt) {
                     DeclReach::Our(key)
                 } else {
@@ -265,7 +262,7 @@ impl<'ast> crate::ast_visit::Visit<'ast> for Declared<'_> {
 /// The value of the term constant `stmt` declares, when it is a literal and
 /// the declaration carries nothing that runs (`my constant b = 7`).
 // Cost: O(1).
-fn literal_term_constant(stmt: &Stmt) -> Option<Value> {
+fn literal_term_constant(stmt: &Stmt) -> Option<Literal> {
     match stmt {
         Stmt::VarDecl {
             constant: Some(crate::ast::ConstantSigil::Term | crate::ast::ConstantSigil::Code),
@@ -275,7 +272,7 @@ fn literal_term_constant(stmt: &Stmt) -> Option<Value> {
             custom_traits,
             where_constraint: None,
             ..
-        } if custom_traits.is_empty() => expr.constant_value(),
+        } if custom_traits.is_empty() => expr.constant_literal(),
         _ => None,
     }
 }
@@ -339,7 +336,7 @@ pub(in crate::parser) fn note_scope_statement(stmt: &Stmt) {
 /// parse-time copies) holds.
 // Cost: O(v), v = variables and parameters of the enclosing scopes.
 pub(in crate::parser) fn scope_vars_snapshot(
-    unit_vars: &[(String, Option<Value>)],
+    unit_vars: &[(String, Option<Literal>)],
 ) -> Vec<(String, ScopeVarReach)> {
     SCOPES.with(|scopes| {
         let scopes = scopes.borrow();
@@ -529,7 +526,9 @@ pub(in crate::parser) fn scope_code_var_names() -> Vec<String> {
 /// Whether a name is the unit's top-level variable is returned, for the
 /// unit-level copies to take the value too.
 // Cost: O(l * v), l = values left, v = declarations of the enclosing scopes.
-pub(in crate::parser) fn note_scope_left_values(left: &[(String, Value)]) -> Vec<(String, Value)> {
+pub(in crate::parser) fn note_scope_left_values(
+    left: &[(String, Literal)],
+) -> Vec<(String, Literal)> {
     let mut top_level = Vec::new();
     SCOPES.with(|scopes| {
         let mut scopes = scopes.borrow_mut();
@@ -578,7 +577,7 @@ fn scope_sub_decl(name: &str) -> Option<Stmt> {
 /// declares, made on its own (#20289), or the unit's own, installed now
 /// (ADR-19959 slice 1).
 // Cost: the routine's analysis and compile.
-pub(in crate::parser) fn code_arg_value(name: &str) -> Option<Value> {
+pub(in crate::parser) fn code_arg_value(name: &str) -> Option<Literal> {
     match scope_sub_decl(name) {
         Some(decl) => crate::compile_time_loader::scope_sub_value(&decl),
         None => {

@@ -114,6 +114,7 @@ fn config() -> impl bincode::config::Config {
 // Cost: O(n), n = size of the encoded value.
 pub(crate) fn encode<T: Encode>(value: &T) -> Result<Vec<u8>, EncodeError> {
     crate::param_code::install_codec();
+    crate::value::install_host_value_codec();
     struct Reset;
     impl Drop for Reset {
         fn drop(&mut self) {
@@ -143,6 +144,7 @@ pub(crate) fn encode<T: Encode>(value: &T) -> Result<Vec<u8>, EncodeError> {
 // interned once).
 pub(crate) fn decode<T: Decode<DecodeCtx>>(bytes: &[u8]) -> Result<T, DecodeError> {
     crate::param_code::install_codec();
+    crate::value::install_host_value_codec();
     let (strings, used): (Vec<&str>, usize) = bincode::borrow_decode_from_slice(bytes, config())?;
     let symbols: std::sync::Arc<[Symbol]> = strings.iter().map(|s| Symbol::intern(s)).collect();
     struct Restore(Option<std::sync::Arc<[Symbol]>>);
@@ -168,6 +170,7 @@ pub(crate) fn decode_body<T: Decode<DecodeCtx>>(
     symbols: &std::sync::Arc<[Symbol]>,
 ) -> Result<T, DecodeError> {
     crate::param_code::install_codec();
+    crate::value::install_host_value_codec();
     struct Restore(Option<std::sync::Arc<[Symbol]>>);
     impl Drop for Restore {
         fn drop(&mut self) {
