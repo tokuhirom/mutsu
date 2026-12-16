@@ -831,12 +831,8 @@ impl Interpreter {
         {
             return result;
         }
-        // TODO: compile to bytecode — unresolved native methods (ledger §1).
-        // User-defined Instance methods now always run as bytecode (compiled at
-        // registration, or on demand above via `populate_uncompiled_method`), so
-        // what remains here is native receiver dispatch (Buf/Blob/Failure/IO and
-        // the `dispatch_method_by_name_*` machinery) that depends on interpreter-
-        // owned state (③ state ownership / first-class container Phase 2).
+        // TODO: compile to bytecode — remaining native receiver shapes (#21132).
+        // This also carries reflection and compile-time calls (ledger §C).
         crate::vm::vm_stats::record_method_fallback(method);
         self.vm_call_method_with_values(target, method, args)
     }
