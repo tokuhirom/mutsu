@@ -708,7 +708,7 @@ pub(crate) fn split_var_decl(stmt: &Stmt) -> Option<(Stmt, Option<Stmt>)> {
         return None;
     }
     let static_default = match name.as_bytes().first() {
-        Some(b'@') => Expr::Literal(crate::ast::Literal::from(Value::real_array(Vec::new()))),
+        Some(b'@') => Expr::Literal(crate::ast::Literal::empty_array()),
         Some(b'%') => Expr::Literal(crate::ast::Literal::from(Value::hash_with_data(Value::hash_arc(ValueMap::default())))),
         // A native scalar (`my int $x`) holds its zero, never Nil.
         _ => Expr::Literal(

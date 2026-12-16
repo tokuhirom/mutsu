@@ -436,16 +436,12 @@ pub(crate) fn indirect_parts_lookup(parts: Vec<Expr>) -> Expr {
     let mut iter = parts.iter().cloned();
     let mut joined = iter
         .next()
-        .unwrap_or(Expr::Literal(crate::ast::Literal::from(
-            crate::value::Value::str(String::new()),
-        )));
+        .unwrap_or(Expr::Literal(crate::ast::Literal::str(String::new())));
     for part in iter {
         let sep = Expr::Binary {
             left: Box::new(joined),
             op: crate::token_kind::TokenKind::Tilde,
-            right: Box::new(Expr::Literal(crate::ast::Literal::from(
-                crate::value::Value::str("::".to_string()),
-            ))),
+            right: Box::new(Expr::Literal(crate::ast::Literal::str("::".to_string()))),
             form: Default::default(),
         };
         joined = Expr::Binary {

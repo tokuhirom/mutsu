@@ -187,9 +187,7 @@ fn lower_hyper_assign_target(target: Expr, source: Expr) -> Expr {
                         item,
                         Expr::Index {
                             target: Box::new(source.clone()),
-                            index: Box::new(Expr::Literal(crate::ast::Literal::from(
-                                crate::value::Value::int(index as i64),
-                            ))),
+                            index: Box::new(Expr::Literal(crate::ast::Literal::int(index as i64))),
                             is_positional: true,
                             spelling: Default::default(),
                         },

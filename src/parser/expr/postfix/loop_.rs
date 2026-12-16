@@ -2253,17 +2253,11 @@ fn postfix_expr_loop_from<'a>(
             let index_expr = if nested_angle {
                 Expr::Literal(crate::ast::Literal::str(content.to_string()))
             } else if keys.len() == 1 {
-                Expr::Literal(crate::ast::Literal::from(crate::parser::angle_word_value(
-                    keys[0],
-                )))
+                Expr::Literal(crate::parser::angle_word_literal(keys[0]))
             } else {
                 Expr::ArrayLiteral(
                     keys.into_iter()
-                        .map(|k| {
-                            Expr::Literal(crate::ast::Literal::from(
-                                crate::parser::angle_word_value(k),
-                            ))
-                        })
+                        .map(|k| Expr::Literal(crate::parser::angle_word_literal(k)))
                         .collect(),
                 )
             };
@@ -2816,17 +2810,11 @@ fn postfix_expr_loop_from<'a>(
                         // val()-allomorphic keys, matching the plain `<...>`
                         // subscript above.
                         let args = if keys.len() == 1 {
-                            vec![Expr::Literal(crate::ast::Literal::from(
-                                crate::parser::angle_word_value(keys[0]),
-                            ))]
+                            vec![Expr::Literal(crate::parser::angle_word_literal(keys[0]))]
                         } else {
                             vec![Expr::ArrayLiteral(
                                 keys.into_iter()
-                                    .map(|k| {
-                                        Expr::Literal(crate::ast::Literal::from(
-                                            crate::parser::angle_word_value(k),
-                                        ))
-                                    })
+                                    .map(|k| Expr::Literal(crate::parser::angle_word_literal(k)))
                                     .collect(),
                             )]
                         };

@@ -180,11 +180,7 @@ fn apply_plain_post_processing<'a>(
         {
             let words: Vec<WordItem> = if flags.val {
                 s.split_whitespace()
-                    .map(|w| {
-                        WordItem::Expr(Expr::Literal(crate::ast::Literal::from(
-                            crate::parser::primary::container::angle_word_value(w),
-                        )))
-                    })
+                    .map(|w| WordItem::Expr(Expr::Literal(crate::parser::angle_word_literal(w))))
                     .collect()
             } else {
                 s.split_whitespace()

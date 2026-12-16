@@ -43,9 +43,7 @@ fn wrap_left_exclusive_sequence(op_str: &str, expr: Expr) -> Expr {
             Expr::MethodCall {
                 target: Box::new(expr),
                 name: crate::symbol::Symbol::intern("skip"),
-                args: vec![Expr::Literal(crate::ast::Literal::from(
-                    crate::value::Value::int(1),
-                ))],
+                args: vec![Expr::Literal(crate::ast::Literal::int(1))],
                 modifier: None,
                 quoted: false,
                 sugar: false,

@@ -247,9 +247,7 @@ pub(crate) fn class_literal(input: &str) -> PResult<'_, Expr> {
     {
         return Ok((
             r,
-            Expr::IndirectTypeLookup(Box::new(Expr::Literal(crate::ast::Literal::from(
-                Value::str(full_name),
-            )))),
+            Expr::IndirectTypeLookup(Box::new(Expr::Literal(crate::ast::Literal::str(full_name)))),
         ));
     }
     // `::Array`, `::Int:D`: RakuAST keeps the leading `::` as the name's

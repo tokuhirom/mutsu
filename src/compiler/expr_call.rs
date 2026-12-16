@@ -1118,8 +1118,8 @@ impl Compiler {
                         } else {
                             Expr::Index {
                                 target: Box::new(Expr::Var(src_name.clone())),
-                                index: Box::new(Expr::Literal(crate::ast::Literal::from(
-                                    Value::int(offset as i64),
+                                index: Box::new(Expr::Literal(crate::ast::Literal::int(
+                                    offset as i64,
                                 ))),
                                 is_positional: true,
                                 spelling: Default::default(),
@@ -1177,8 +1177,8 @@ impl Compiler {
                         } else {
                             Expr::Index {
                                 target: Box::new(Expr::Var(snap_name.clone())),
-                                index: Box::new(Expr::Literal(crate::ast::Literal::from(
-                                    Value::int(offset as i64),
+                                index: Box::new(Expr::Literal(crate::ast::Literal::int(
+                                    offset as i64,
                                 ))),
                                 is_positional: true,
                                 spelling: Default::default(),

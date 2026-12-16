@@ -8,7 +8,7 @@
 //! change its representation to a value-free enum and move the readers off
 //! `Deref`.
 
-use crate::value::{Value, ValueView};
+use crate::value::{Value, ValueView, make_big_rat, make_rat};
 
 /// A constant in the AST. See the module documentation.
 #[derive(Debug, Clone, Hash, serde::Serialize, serde::Deserialize)]
@@ -70,13 +70,13 @@ impl Literal {
     /// A rational literal (`1/3`, `0.5`).
     #[inline]
     pub(crate) fn rat(num: i64, den: i64) -> Self {
-        Literal(crate::value::make_rat(num, den))
+        Literal(make_rat(num, den))
     }
 
     /// A rational literal whose parts do not fit in 64 bits.
     #[inline]
     pub(crate) fn big_rat(num: num_bigint::BigInt, den: num_bigint::BigInt) -> Self {
-        Literal(crate::value::make_big_rat(num, den))
+        Literal(make_big_rat(num, den))
     }
 
     /// A complex literal (`3i`, `1+2i`).
@@ -95,6 +95,12 @@ impl Literal {
     #[inline]
     pub(crate) fn regex(pattern: String) -> Self {
         Literal(Value::regex(pattern))
+    }
+
+    /// An empty `@`-sigil default (`[]`).
+    #[inline]
+    pub(crate) fn empty_array() -> Self {
+        Literal(Value::real_array(Vec::new()))
     }
 
     /// The runtime value this literal stands for.

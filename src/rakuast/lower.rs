@@ -216,9 +216,7 @@ pub(super) fn lower_stmt(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, 
         };
     }
     match node.class {
-        RakuAstClass::StatementEmpty => Ok(Stmt::Expr(Expr::Literal(crate::ast::Literal::from(
-            Value::NIL,
-        )))),
+        RakuAstClass::StatementEmpty => Ok(Stmt::Expr(Expr::Literal(crate::ast::Literal::NIL))),
         // Statements standing together without a scope of their own: a slang
         // production and the replay of its actions (ADR-17243).
         RakuAstClass::StatementSequence => {
@@ -3602,7 +3600,7 @@ fn lower_var_decl_plain(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, R
         // not a container holding `Nil` (which read back as `[(Any)]`, #9568).
         None => (
             match sigil.as_str() {
-                "@" => Expr::Literal(crate::ast::Literal::from(Value::real_array(Vec::new()))),
+                "@" => Expr::Literal(crate::ast::Literal::empty_array()),
                 "%" => Expr::Hash(Vec::new(), crate::ast::HashSpelling::Composer),
                 _ => type_constraint
                     .as_deref()
@@ -5344,9 +5342,7 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
                 None
             };
             let value = match single_word {
-                Some(word) => Expr::Literal(crate::ast::Literal::from(
-                    crate::parser::angle_word_value(&word),
-                )),
+                Some(word) => Expr::Literal(crate::parser::angle_word_literal(&word)),
                 // The outer parentheses of `:key(EXPR)` delimit the
                 // colonpair's value; they are not an extra written grouping
                 // around EXPR. Keep any additional inner parentheses, while

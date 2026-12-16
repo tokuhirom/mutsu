@@ -105,9 +105,7 @@ impl Compiler {
                 body.to_vec()
             } else {
                 let mut stmts = body.to_vec();
-                stmts.push(Stmt::Expr(Expr::Literal(crate::ast::Literal::from(
-                    Value::NIL,
-                ))));
+                stmts.push(Stmt::Expr(Expr::Literal(crate::ast::Literal::NIL)));
                 stmts
             };
             let body = closure_body.as_slice();
