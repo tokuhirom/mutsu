@@ -1,6 +1,6 @@
 # ADR-21711: End state of the remaining `handoff` fields
 
-- **Status**: Accepted (2026-12-13, by the maintainer); Amendment 1 Accepted (2026-12-16, by the maintainer); Amendment 2 Proposed (2026-12-16)
+- **Status**: Accepted (2026-12-13, by the maintainer); Amendment 1 Accepted (2026-12-16, by the maintainer); Amendment 2 Accepted (2026-12-16, by the maintainer)
 - **Issue**: [#21711](https://github.com/tokuhirom/mutsu/issues/21711)
 - **Amends**: [ADR-10779](10779-interpreter-subsystems-and-upward-call-traits.md) D3 for the 23
   fields listed below. D1, D2, D4-D7 and the rest of D3 are unchanged.
@@ -297,7 +297,7 @@ and needs no `bench-det` A/B beyond confirming the move adds no instructions on 
 contexts. It removes no hazard the name and parameter checks do not already remove, and it
 costs every method call a wider signature.
 
-## Amendment 2 (Proposed, 2026-12-16): the argument sources stay a channel past the named-sub path
+## Amendment 2 (Accepted, 2026-12-16): the argument sources stay a channel past the named-sub path
 
 E1's last step moves `arg_sources` and `arg_source_slots` into `CallSite`. The first slice did
 that for the named-sub path (#22375): the five `CallFunc` paths that reach
