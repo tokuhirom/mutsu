@@ -109,6 +109,7 @@ markers cover multiple paths. The tables below describe the dispatch families.
 | `vm_var_get_ops.rs` pseudo-package | reflective scope resolution | `SETTING::`/`OUTER::`/`CALLER::`/`DYNAMIC::` |
 | `vm_var_get_ops.rs` test-function | mode state | Test harness dispatch for `make-temp-dir` etc. |
 | `vm_var_get_ops.rs` call-chain | MOP dispatch stack | `callsame`/`nextsame`/`callwith`/`nextwith`/`nextcallee`/`lastcall` |
+| `vm_call_method_compiled_interpret.rs` / `vm_call_method_compiled_mut_tail.rs` generic tails | reflection + compile-time machinery | The `vmw` and `todo` rows of the two generic tails (maintainer decision 2026-12-16, #20195). The traffic left there is reflection (`.^name` on containers, `Nil`, `Failure`, mixins and packages) and once-per-declaration compiler/MOP calls (`*HOW.new_type`, `Raku::Actions.new`, `Raku::Slang::CompLang.*`, `RakuAST::Name.from-identifier`, `CompUnit::*` constructors, `CX::Warn.resume`, `Str.EVAL`). Seq writeback shapes and per-class native constructors that still arrive here are rows for ADR-21132 (#21132) |
 | `vm_call_func_ops.rs` / `vm_call_dispatch.rs` carrier branches | EVAL sub-VM | `EVAL`/`EVALFILE` are compile→sub-VM execution. Already runtime-detected via `is_interpreter_carrier_function` |
 
 ## Progress log

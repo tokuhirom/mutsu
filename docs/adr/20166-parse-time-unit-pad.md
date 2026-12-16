@@ -83,9 +83,24 @@ this ADR's issue with a repro, rather than left implicit:
 - a declaration whose static state depends on a run-time value;
 - the unit's own dynamic variable (§7.15).
 
-The close condition of #20166 is that `t/` and the whitelisted roast have **no top-level `BEGIN`
-left in the prologue**, checked by a debug assertion run over `t/`. §7.1's rule is then deleted,
-together with §7.20's carve-out and divergence C18.
+**Amendment (maintainer decision, 2026-12-16, on #20166).** The original close condition was that
+`t/` and the whitelisted roast have no top-level `BEGIN` left in the prologue. #20166 closed on the
+program's measured shapes instead: every row of the issue's table, and a blockless `BEGIN` that
+declares plain variables in its expression (#22364), run at parse time. A `MUTSU_TRACE=begin` sweep
+of `t/` on 2026-12-16 still keeps 16 program-level `BEGIN`s. All of them are synthetic tests, and
+each needs its own parse-time capability. They stay in the prologue as further exceptions:
+
+- a grammar with tokens, or a lexical package the parse does not compose, named by the `BEGIN`;
+- a package variable (`GLOBAL::d`, `C4::t`) or a `GLOBAL::<X> :=` binding;
+- a symbolic lookup the run cannot model;
+- a Test routine that `EVAL`s source text in the caller (`throws-like 'code', ...`);
+- a body that declares `our` symbols or classes, a typed variable in an expression, or changes a
+  type the parse did not compose;
+- a stub routine reached through reflection, and a binding declaration's later variable.
+
+`EVAL` and module units keep §3's rules. Their kept `BEGIN`s (22 and 10 in that sweep) are outside
+this ADR. Divergence C18 and §7.1's rule stay for these exceptions. A case from a real program gets
+its own issue.
 
 ### 2.5 Slices
 
