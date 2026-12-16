@@ -320,7 +320,33 @@ impl Literal {
             Repr::EmptySlip => LitView::Slip { empty: true },
             Repr::Allomorph(text, _) => LitView::Allomorph { text },
             Repr::Version(_) | Repr::Uni(..) | Repr::EmptySet => LitView::Other,
-            Repr::Host(value) => LitView::of(value.value()),
+            Repr::Host(value) => value.object().lit_view(),
+        }
+    }
+
+    /// The literal as a constant expression: a host value stays an
+    /// [`Expr::Host`](super::Expr::Host), anything else is an
+    /// [`Expr::Literal`](super::Expr::Literal).
+    #[inline]
+    pub(crate) fn into_expr(self) -> super::Expr {
+        match self.0 {
+            Repr::Host(value) => super::Expr::Host(value),
+            _ => super::Expr::Literal(self),
+        }
+    }
+
+    /// A literal holding a host value.
+    #[inline]
+    pub(crate) fn from_host(value: HostValue) -> Self {
+        Literal(Repr::Host(value))
+    }
+
+    /// The host value this literal holds, if the host built it.
+    #[inline]
+    pub(crate) fn host(&self) -> Option<&HostValue> {
+        match &self.0 {
+            Repr::Host(value) => Some(value),
+            _ => None,
         }
     }
 
@@ -329,7 +355,7 @@ impl Literal {
     pub(crate) fn pair_value(&self) -> Option<Literal> {
         match &self.0 {
             Repr::Pair(_, value) => Some((**value).clone()),
-            Repr::Host(value) => super::lit_view::host_pair_value(value.value()),
+            Repr::Host(value) => value.object().pair_value(),
             _ => None,
         }
     }
@@ -339,7 +365,7 @@ impl Literal {
     #[inline]
     pub(crate) fn regex_declared_source(&self) -> Option<&str> {
         match &self.0 {
-            Repr::Host(value) => value.value().regex_declared_source(),
+            Repr::Host(value) => value.object().regex_declared_source(),
             _ => None,
         }
     }
@@ -349,7 +375,7 @@ impl Literal {
     pub(crate) fn as_str(&self) -> Option<&str> {
         match &self.0 {
             Repr::Str(s) => Some(s),
-            Repr::Host(value) => value.value().as_str(),
+            Repr::Host(value) => value.object().as_str(),
             _ => None,
         }
     }
@@ -359,7 +385,7 @@ impl Literal {
     pub(crate) fn as_int(&self) -> Option<i64> {
         match &self.0 {
             Repr::Int(n) => Some(*n),
-            Repr::Host(value) => value.value().as_int(),
+            Repr::Host(value) => value.object().as_int(),
             _ => None,
         }
     }
@@ -367,6 +393,24 @@ impl Literal {
     /// Whether the literal is `Nil`.
     #[inline]
     pub(crate) fn is_nil(&self) -> bool {
-        matches!(self.0, Repr::Nil)
+        match &self.0 {
+            Repr::Nil => true,
+            Repr::Host(value) => value.object().is_nil(),
+            _ => false,
+        }
+    }
+
+    /// Whether the literal is a host container (a Scalar).
+    #[inline]
+    pub(crate) fn is_container(&self) -> bool {
+        self.host().is_some_and(|host| host.object().is_container())
+    }
+
+    /// What a container holds, or the literal itself when it is not one.
+    #[inline]
+    pub(crate) fn deref_container(&self) -> Literal {
+        self.host()
+            .and_then(|host| host.object().container_content())
+            .unwrap_or_else(|| self.clone())
     }
 }

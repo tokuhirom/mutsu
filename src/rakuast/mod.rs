@@ -2369,7 +2369,7 @@ fn use_l10n_slang(module: &str) -> Result<crate::slang_link::SlangActivation, Ru
     };
     match crate::compile_time_loader::load_use(&request) {
         crate::compile_time_loader::LoadOutcome::Loaded => {}
-        crate::compile_time_loader::LoadOutcome::Failed(e) => return Err(e),
+        crate::compile_time_loader::LoadOutcome::Failed(e) => return Err(e.into()),
         // The loader takes every module it can resolve; one it cannot find
         // is rakudo's `X::CompUnit::UnsatisfiedDependency`.
         crate::compile_time_loader::LoadOutcome::NotTaken => {

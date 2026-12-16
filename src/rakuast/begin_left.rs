@@ -26,8 +26,12 @@ thread_local! {
 /// Record `value`, a value a parse-time `BEGIN` left, when it is a routine
 /// or a regex.
 // Cost: O(1).
-pub(crate) fn record(value: &Value) {
-    let value = value.deref_container();
+pub(crate) fn record(literal: &crate::ast::Literal) {
+    // Only a host object can be a routine or a regex.
+    let Some(host) = literal.host() else {
+        return;
+    };
+    let value = host.value().deref_container();
     if let Some(cell) = super::minted::routine_cell_of(&value) {
         LEFT.with(|left| left.borrow_mut().push(cell));
     }

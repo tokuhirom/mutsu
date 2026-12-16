@@ -558,13 +558,13 @@ fn use_stmt_condition_free(use_stmt: &Stmt) -> bool {
 /// `use` flattens into positional arguments). `None` when one has to be
 /// evaluated.
 // Cost: O(n), n = arguments.
-fn literal_use_args(arg: &Expr) -> Option<Vec<crate::value::Value>> {
+fn literal_use_args(arg: &Expr) -> Option<Vec<crate::ast::Literal>> {
     // `use M <x y>` keeps how its words were spelled (`Expr::Spelled`); the
     // values are the words themselves (#18091).
     // A `&name` of a routine the unit installed at parse time is its value
     // (`use M &handler`, ADR-19959 slice 1), or of a block's own (#20289).
     let value_of = |item: &Expr| match item.peel_parens() {
-        Expr::Literal(value) => Some(value.to_value()),
+        Expr::Literal(value) => Some(value.clone()),
         Expr::CodeVar(name) => super::super::simple::begin_scope_vars::code_arg_value(name),
         Expr::Var(name) => super::super::simple::begin_at_parse::begin_time_value(name),
         _ => None,

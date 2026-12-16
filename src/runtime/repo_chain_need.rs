@@ -82,7 +82,7 @@ impl Interpreter {
         let consulted = self.consult_repo_chain(bare);
         self.module.pending_dist_selectors = saved_selectors;
         match consulted {
-            Err(err) => LoadOutcome::Failed(err),
+            Err(err) => LoadOutcome::Failed(err.into()),
             Ok(false) => self.load_use_taken(request),
             Ok(true) => {
                 let bare = bare.to_string();

@@ -12,7 +12,7 @@ use crate::ast::Stmt;
 pub(super) fn note_declared_var(
     body: &[Stmt],
     bare: bool,
-    left: &[(String, crate::value::Value)],
+    left: &[(String, crate::ast::Literal)],
 ) -> bool {
     if !bare {
         return false;
@@ -62,10 +62,10 @@ pub(super) fn note_declared_var(
     UNIT_VARS.with(|vars| {
         vars.borrow_mut()
             .extend(values.into_iter().map(|(name, value)| {
-                let value = if name.starts_with(['@', '%', '&']) || value.is_container_ref() {
+                let value = if name.starts_with(['@', '%', '&']) || value.is_container() {
                     value.clone()
                 } else {
-                    declared_scalar_cell(name, decl, value.clone())
+                    declared_scalar_cell(name, decl, value.clone()).unwrap_or_else(|| value.clone())
                 };
                 (name.clone(), Some(value))
             }));
@@ -83,8 +83,8 @@ pub(super) fn note_declared_var(
 // Cost: O(l + r), l = the values left, r = the variables reached.
 pub(super) fn declared_replay(
     begin: &Stmt,
-    left: &[(String, crate::value::Value)],
-    reached: &[(String, crate::value::Value)],
+    left: &[(String, crate::ast::Literal)],
+    reached: &[(String, crate::ast::Literal)],
 ) -> Stmt {
     let mut replay = Stmt::ran_begin_replay(begin, left, None);
     if let Stmt::Phaser {
@@ -93,7 +93,7 @@ pub(super) fn declared_replay(
     {
         let binds = reached.iter().map(|(name, value)| Stmt::Assign {
             name: name.clone(),
-            expr: crate::ast::Expr::Host(crate::ast::HostValue::new(value.clone())),
+            expr: value.clone().into_expr(),
             op: crate::ast::AssignOp::Bind,
             target_is_sigilless: false,
         });
@@ -141,16 +141,19 @@ pub(super) fn declared_var_names(body: &[Stmt]) -> Vec<String> {
 fn declared_scalar_cell(
     name: &str,
     decl: Option<&Stmt>,
-    value: crate::value::Value,
-) -> crate::value::Value {
-    let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(value));
-    if let Some((_, ty)) = decl.and_then(super::begin_at_parse::begin_declared_typed_var) {
-        crate::value::register_container_constraint_named(&cell, &ty, &format!("${name}"));
-        cell.set_default(crate::value::Value::package(crate::symbol::Symbol::intern(
-            &ty,
-        )));
-    }
-    crate::value::Value::container_ref(cell)
+    value: crate::ast::Literal,
+) -> Option<crate::ast::Literal> {
+    let ty = decl
+        .and_then(super::begin_at_parse::begin_declared_typed_var)
+        .map(|(_, ty)| ty);
+    crate::ast::host_factory::scalar_cell(&crate::ast::host_factory::ScalarCell {
+        shown_name: &format!("${name}"),
+        constraint: ty.as_deref(),
+        value,
+        default: ty
+            .as_deref()
+            .map(|ty| crate::ast::Literal::package(crate::symbol::Symbol::intern(ty))),
+    })
 }
 
 /// The variable a bare nested `BEGIN my $x = EXPR` declares in its own scope
@@ -169,7 +172,7 @@ pub(super) fn declared_names(body: &[Stmt]) -> Vec<String> {
 // Cost: O(l + v), l = the values left, v = declarations of the scope.
 pub(super) fn note_scope_declared_var(
     body: &[Stmt],
-    left: &[(String, crate::value::Value)],
+    left: &[(String, crate::ast::Literal)],
 ) -> bool {
     let [decl @ Stmt::VarDecl { name, .. }] = body else {
         return false;
@@ -178,10 +181,10 @@ pub(super) fn note_scope_declared_var(
         return false;
     };
     // A scalar's value is held in a container, as at the top level.
-    let value = if name.starts_with(['@', '%', '&']) || value.is_container_ref() {
+    let value = if name.starts_with(['@', '%', '&']) || value.is_container() {
         value.clone()
     } else {
-        declared_scalar_cell(name, Some(decl), value.clone())
+        declared_scalar_cell(name, Some(decl), value.clone()).unwrap_or_else(|| value.clone())
     };
     super::begin_scope_vars::note_declaration(decl);
     super::begin_scope_vars::note_scope_left_values(&[(name.clone(), value)]);

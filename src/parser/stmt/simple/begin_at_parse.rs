@@ -100,7 +100,7 @@ pub(super) fn with_doc_phaser_parse<T>(parse: impl FnOnce() -> T) -> T {
 }
 
 /// See [`UNIT_VARS`].
-pub(super) type UnitVars = Vec<(String, Option<crate::value::Value>)>;
+pub(super) type UnitVars = Vec<(String, Option<crate::ast::Literal>)>;
 
 /// See [`UNIT_DECLARED_VARS`].
 pub(super) type UnitDeclaredVars = rustc_hash::FxHashSet<String>;
@@ -271,7 +271,7 @@ impl<'ast> crate::ast_visit::Visit<'ast> for ScopeDeclaredVars<'_> {
 /// (`UNIT_VARS`): `BEGIN my $t = &infix:<*>` leaves the routine there, which
 /// a later precedence trait names (`is tighter($t)`, #21262).
 // Cost: O(v), v = the unit's variables.
-pub(in crate::parser) fn unit_var_value_at_parse(name: &str) -> Option<crate::value::Value> {
+pub(in crate::parser) fn unit_var_value_at_parse(name: &str) -> Option<crate::ast::Literal> {
     UNIT_VARS.with(|vars| {
         vars.borrow()
             .iter()
@@ -421,7 +421,7 @@ pub(super) fn note_unit_var(stmt: &Stmt) {
         where_constraint: None,
         ..
     } = stmt
-        && let Some(value) = expr.constant_value()
+        && let Some(value) = expr.constant_literal()
         && custom_traits.is_empty()
         && super::statement_package().is_none()
     {
@@ -482,7 +482,7 @@ pub(super) fn note_unit_var(stmt: &Stmt) {
         (name, Some(start))
     } else if let Some((name, ty, default)) = defaulted_scalar_decl(stmt) {
         let start = defaulted_scalar_cell(&name, ty.as_deref(), &default);
-        (name, Some(start))
+        (name, start)
     } else {
         return;
     };
@@ -508,7 +508,7 @@ pub(super) fn note_unit_var(stmt: &Stmt) {
 // Cost: O(t), t = length of the type name, besides the copy of `stmt`.
 pub(super) fn defaulted_scalar_decl(
     stmt: &Stmt,
-) -> Option<(String, Option<String>, crate::value::Value)> {
+) -> Option<(String, Option<String>, crate::ast::Literal)> {
     let Stmt::VarDecl { custom_traits, .. } = stmt else {
         return None;
     };
@@ -522,8 +522,8 @@ pub(super) fn defaulted_scalar_decl(
         crate::ast::Expr::PhaserExpr {
             kind: PhaserKind::Begin,
             body,
-        } if super::prologue_effects::is_replay(body) => body.last()?.expr_constant()?,
-        other => other.constant_value()?,
+        } if super::prologue_effects::is_replay(body) => body.last()?.expr_constant_literal()?,
+        other => other.constant_literal()?,
     };
     if trait_name != "default" {
         return None;
@@ -546,31 +546,32 @@ pub(super) fn defaulted_scalar_decl(
 }
 
 /// The static container of a scalar [`defaulted_scalar_decl`] describes: it
-/// holds its default, which `Nil` restores, and checks its type.
+/// holds its default, which `Nil` restores, and checks its type. `None` with
+/// no host to make it.
 // Cost: O(1).
 pub(crate) fn defaulted_scalar_cell(
     name: &str,
     ty: Option<&str>,
-    default: &crate::value::Value,
-) -> crate::value::Value {
-    let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(default.clone()));
-    if let Some(ty) = ty {
-        crate::value::register_container_constraint_named(&cell, ty, &format!("${name}"));
-    }
-    cell.set_default(default.clone());
-    crate::value::Value::container_ref(cell)
+    default: &crate::ast::Literal,
+) -> Option<crate::ast::Literal> {
+    crate::ast::host_factory::scalar_cell(&crate::ast::host_factory::ScalarCell {
+        shown_name: &format!("${name}"),
+        constraint: ty,
+        value: default.clone(),
+        default: Some(default.clone()),
+    })
 }
 
 /// The unit-pad container of `stmt`, a `my` scalar with a core type and
 /// nothing else (`my Channel $c`), in its static state (see
 /// [`typed_scalar_cell`]). `None` for any other declaration.
 // Cost: O(1).
-fn typed_scalar_pad_container(stmt: &Stmt) -> Option<(String, crate::value::Value)> {
+fn typed_scalar_pad_container(stmt: &Stmt) -> Option<(String, crate::ast::Literal)> {
     let (name, ty) = typed_var_decl(stmt)?;
     if name.starts_with(['@', '%']) {
         return None;
     }
-    let cell = typed_scalar_cell(&name, &ty);
+    let cell = crate::ast::host_factory::typed_scalar_cell(&name, &ty)?;
     Some((name, cell))
 }
 
@@ -655,27 +656,6 @@ fn typed_var_decl_of(stmt: &Stmt, declaring: bool) -> Option<(String, String)> {
     .then(|| (name, ty.to_string()))
 }
 
-/// A typed scalar's container in its static state: a Scalar cell holding the
-/// type object `ty` and constrained to it, as rakudo's `BEGIN` sees it
-/// (ADR-20166 §2.1).
-// Cost: O(1).
-pub(crate) fn typed_scalar_cell(name: &str, ty: &str) -> crate::value::Value {
-    let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(
-        crate::value::Value::package(crate::symbol::Symbol::intern(ty)),
-    ));
-    let shown = if name.starts_with('&') {
-        name.to_string()
-    } else {
-        format!("${name}")
-    };
-    crate::value::register_container_constraint_named(&cell, ty, &shown);
-    // `Nil` resets it to its type object (rakudo: `.VAR.default` is the type).
-    cell.set_default(crate::value::Value::package(crate::symbol::Symbol::intern(
-        ty,
-    )));
-    crate::value::Value::container_ref(cell)
-}
-
 /// Note `use_stmt`, a `use` the loader loaded at parse time and that imports
 /// into the scope it stands in, if that is the unit's top level.
 // Cost: O(n), n = size of `use_stmt`, at the top level; O(1) elsewhere.
@@ -744,8 +724,8 @@ pub(in crate::parser) enum UnitBegin {
     /// It ran now, in a `Str.AST` unit (ADR-18342): the parse keeps the
     /// phaser, marked with the values it left in the unit's variables.
     RanKept(
-        Vec<(String, crate::value::Value)>,
-        Option<crate::value::Value>,
+        Vec<(String, crate::ast::Literal)>,
+        Option<crate::ast::Literal>,
     ),
     /// It died: the unit's compile fails at the `BEGIN` with this message
     /// (the loader keeps the error for the parse's caller).
@@ -1069,7 +1049,7 @@ fn value_replay(
                 expr,
                 op: crate::ast::AssignOp::Bind,
                 ..
-            } if bound == name => expr.constant_value(),
+            } if bound == name => expr.constant_literal(),
             _ => None,
         })
     {
@@ -1083,9 +1063,7 @@ fn value_replay(
         // where the scope runs, whose own variable is a fresh clone
         // of that static container, not the container.
         if scope_container {
-            replay.push(Stmt::Expr(Expr::Host(crate::ast::HostValue::new(
-                container,
-            ))));
+            replay.push(Stmt::Expr(container.into_expr()));
             return Expr::PhaserExpr {
                 kind: PhaserKind::Begin,
                 body: replay,
@@ -1114,8 +1092,8 @@ fn value_replay(
     };
     // A routine it gives is the object it made, which the RakuAST
     // conversion carries as it is.
-    if let Some(value) = value.constant_value() {
-        crate::rakuast::begin_left::record(&(value));
+    if let Some(value) = value.constant_literal() {
+        crate::rakuast::begin_left::record(&value);
     }
     if replay.is_empty() {
         return value;
@@ -1281,7 +1259,7 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool, both_forms: bool
                     begin_declared_typed_var(decl).map_or_else(|| "Any".to_string(), |(_, ty)| ty);
                 left.push((
                     name.clone(),
-                    crate::value::Value::package(crate::symbol::Symbol::intern(&ty)),
+                    crate::ast::Literal::package(crate::symbol::Symbol::intern(&ty)),
                 ));
             }
             if !as_value
@@ -1328,16 +1306,14 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool, both_forms: bool
                 })
                 .map(|(name, value)| Stmt::Assign {
                     name: name.clone(),
-                    expr: crate::ast::Expr::Host(crate::ast::HostValue::new(value.clone())),
+                    expr: value.clone().into_expr(),
                     op: crate::ast::AssignOp::Bind,
                     target_is_sigilless: false,
                 })
                 .collect();
             // A nested one that ends its block is the block's value.
             if let Some(value) = value {
-                replay.push(Stmt::Expr(crate::ast::Expr::Host(
-                    crate::ast::HostValue::new(value),
-                )));
+                replay.push(Stmt::Expr(value.into_expr()));
             }
             if (!replay.is_empty() || replay_unsafe) && !as_value {
                 if nested {
@@ -1455,20 +1431,20 @@ pub(in crate::parser) fn install_unit_sub_for(name: &str) -> bool {
 /// `name` (the compiler's name), when one did (ADR-18342 D5): what a
 /// compile-time construct after it reads, such as `class ::($name)`.
 // Cost: O(v), v = the unit's variables.
-pub(crate) fn begin_time_value(name: &str) -> Option<crate::value::Value> {
+pub(crate) fn begin_time_value(name: &str) -> Option<crate::ast::Literal> {
     UNIT_VARS.with(|vars| {
         vars.borrow()
             .iter()
             .rev()
             .find(|(var, _)| var == name)
-            .and_then(|(_, value)| value.as_ref().map(crate::value::Value::deref_container))
+            .and_then(|(_, value)| value.as_ref().map(crate::ast::Literal::deref_container))
     })
 }
 
 /// Record what a parse-time `BEGIN` left in the unit's variables, so a later
 /// one starts from it (§7.17).
 // Cost: O(v * l), v = the unit's variables, l = the values left.
-fn note_left_values(left: &[(String, crate::value::Value)]) {
+fn note_left_values(left: &[(String, crate::ast::Literal)]) {
     for (_, value) in left {
         crate::rakuast::begin_left::record(value);
     }

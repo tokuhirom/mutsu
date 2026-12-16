@@ -874,17 +874,22 @@ impl Interpreter {
                     None
                 } else if (nested && !program_nested) || scope_copy(name) {
                     match scope_var(name) {
-                        Some(crate::parser::ScopeVarReach::Plain(left)) => left.clone(),
+                        Some(crate::parser::ScopeVarReach::Plain(left)) => {
+                            left.as_ref().map(crate::ast::Literal::to_value)
+                        }
                         // A term constant holds its value (#20758).
-                        Some(crate::parser::ScopeVarReach::Constant(value)) => Some(value.clone()),
+                        Some(crate::parser::ScopeVarReach::Constant(value)) => Some(value.to_value()),
                         // A typed one starts from its typed container, which
                         // what a `BEGIN` leaves in it keeps.
                         Some(crate::parser::ScopeVarReach::Typed(ty, left)) => {
-                            Some(left.clone().unwrap_or_else(|| self.typed_begin_start(name, ty)))
+                            Some(left.as_ref().map_or_else(
+                                || self.typed_begin_start(name, ty),
+                                crate::ast::Literal::to_value,
+                            ))
                         }
                         // A defaulted one starts from its static container.
                         Some(crate::parser::ScopeVarReach::Defaulted(cell, left)) => {
-                            Some(left.clone().unwrap_or_else(|| cell.clone()))
+                            Some(left.as_ref().unwrap_or(cell).to_value())
                         }
                         // A parameter holds its type object at BEGIN time;
                         // an array or hash one an empty container of its
@@ -916,7 +921,7 @@ impl Interpreter {
                     unit.vars
                         .iter()
                         .find(|(var, _)| var == name)
-                        .and_then(|(_, value)| value.clone())
+                        .and_then(|(_, value)| value.as_ref().map(crate::ast::Literal::to_value))
                 };
                 // A variable the `BEGIN` declares starts plain: the replay
                 // declares it with the value it is left with.
@@ -1397,7 +1402,7 @@ impl Interpreter {
         // no syntax error). The parse stops with this error, which the
         // program's run does not report: it sees the exit and finishes.
         if self.control.halted {
-            return BeginOutcome::Failed(RuntimeError::new("exit in a parse-time BEGIN"));
+            return BeginOutcome::Failed(RuntimeError::new("exit in a parse-time BEGIN").into());
         }
         // The unit's declaration of the class adopts what the compose made
         // (`parse_composed_packages`), as for a declarative package.
@@ -1411,18 +1416,26 @@ impl Interpreter {
             };
             self.dispatch.parse_composed_packages.insert(fq);
         }
+        let left: Vec<(String, crate::ast::Literal)> = left
+            .into_iter()
+            .map(|(name, value)| (name, crate::ast::Literal::hosted(value)))
+            .collect();
         match result {
-            Ok(value) if is_ast_unit_parse() => {
-                BeginOutcome::RanKept(left, value.filter(|value| !value.is_nil()))
-            }
+            Ok(value) if is_ast_unit_parse() => BeginOutcome::RanKept(
+                left,
+                value
+                    .filter(|value| !value.is_nil())
+                    .map(crate::ast::Literal::hosted),
+            ),
             Ok(value) => BeginOutcome::Ran(
                 left,
                 value
                     .filter(|_| program_nested || is_eval_parse() || unit.wants_value)
-                    .filter(|value| !value.is_nil()),
+                    .filter(|value| !value.is_nil())
+                    .map(crate::ast::Literal::hosted),
                 replay_unsafe,
             ),
-            Err(err) => BeginOutcome::Failed(err),
+            Err(err) => BeginOutcome::Failed(err.into()),
         }
     }
 

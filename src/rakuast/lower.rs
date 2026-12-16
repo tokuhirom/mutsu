@@ -1509,7 +1509,11 @@ fn lower_phaser(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeEr
     };
     Ok(match ran {
         Some(left) => {
-            let value = super::origin::begin_ran_value(node);
+            let value = super::origin::begin_ran_value(node).map(crate::ast::Literal::hosted);
+            let left: Vec<(String, crate::ast::Literal)> = left
+                .into_iter()
+                .map(|(name, value)| (name, crate::ast::Literal::hosted(value)))
+                .collect();
             Stmt::ran_begin_replay(&phaser, &left, value.as_ref())
         }
         None => phaser,

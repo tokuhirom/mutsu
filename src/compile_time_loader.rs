@@ -17,7 +17,7 @@
 //! pushed one on — loads nothing, and the parser falls back to the static
 //! scan. A `NoExecuteGuard` held on the thread refuses too.
 
-use crate::value::RuntimeError;
+use crate::ast::parse_failure::ParseFailure;
 use std::cell::RefCell;
 
 mod parse_effects;
@@ -40,7 +40,7 @@ pub(crate) struct UseRequest<'a> {
     /// That argument list's values, when every element is a literal the
     /// parser can hand over as it stands (`use M <a b>`, `use M 'x', 2`);
     /// `None` for an argument list that has to be evaluated.
-    pub(crate) literal_args: Option<Vec<crate::value::Value>>,
+    pub(crate) literal_args: Option<Vec<crate::ast::Literal>>,
     /// Whether the `use` carries a `:if(...)` condition.
     pub(crate) has_condition: bool,
     /// Whether the `use` is inside a block rather than at the unit's top
@@ -83,7 +83,7 @@ pub(crate) enum LoadOutcome {
     NotTaken,
     /// The module died while loading: the importing unit's compile fails at
     /// the `use` with this error.
-    Failed(RuntimeError),
+    Failed(ParseFailure),
 }
 
 /// What the loader did with a unit-level `BEGIN` the parser finished
@@ -99,8 +99,8 @@ pub(crate) enum BeginOutcome {
     /// would not replay, whose body the tree keeps beside the replay
     /// (ADR-21056 A2).
     Ran(
-        Vec<(String, crate::value::Value)>,
-        Option<crate::value::Value>,
+        Vec<(String, crate::ast::Literal)>,
+        Option<crate::ast::Literal>,
         bool,
     ),
     /// The phaser of a `Str.AST` unit ran now (ADR-18342 D1). The tree keeps
@@ -108,8 +108,8 @@ pub(crate) enum BeginOutcome {
     /// phaser, and lowering the tree writes the values instead of running it
     /// again.
     RanKept(
-        Vec<(String, crate::value::Value)>,
-        Option<crate::value::Value>,
+        Vec<(String, crate::ast::Literal)>,
+        Option<crate::ast::Literal>,
     ),
     /// The loader did not take it (no loader, a parse that is not the
     /// program's, a body that reads or names something of the unit); it runs
@@ -117,7 +117,7 @@ pub(crate) enum BeginOutcome {
     NotTaken,
     /// The phaser died: the unit's compile fails at the `BEGIN` with this
     /// error.
-    Failed(RuntimeError),
+    Failed(ParseFailure),
 }
 
 /// What of the unit being parsed a parse-time `BEGIN` may reach besides core
@@ -130,7 +130,7 @@ pub(crate) struct UnitAtParse<'a> {
     /// The unit's plain top-level `my` variables declared ahead of the
     /// `BEGIN` (by the compiler's name), each with the value an earlier
     /// parse-time `BEGIN` left in it, or `None` while none has.
-    pub(crate) vars: &'a [(String, Option<crate::value::Value>)],
+    pub(crate) vars: &'a [(String, Option<crate::ast::Literal>)],
     /// The `BEGIN` stands in a block, a routine or a package body rather
     /// than at the unit's top level: only a `Str.AST` unit runs such a one
     /// at parse time (ADR-18342 slice 4), and it reaches none of the unit's
@@ -326,7 +326,7 @@ pub(crate) trait CompileTimeLoader {
     /// loader loaded at parse time, now (ADR-17558 §7.19): rakudo imports at
     /// BEGIN time, so code that runs during the rest of the parse sees the
     /// imported names. The prologue's import of the same `use` finds it done.
-    fn import_use(&mut self, use_stmt: &crate::ast::Stmt) -> Result<(), RuntimeError>;
+    fn import_use(&mut self, use_stmt: &crate::ast::Stmt) -> Result<(), ParseFailure>;
 
     /// Declare and compose `decl`, a package declaration the parser just
     /// closed whose body ran a declarator slang action in process, now, as
@@ -355,7 +355,7 @@ pub(crate) trait CompileTimeLoader {
     /// The routine `&name` resolves to at this point of the parse: one the
     /// unit installed at parse time or one an earlier parse-time `use`
     /// imported (ADR-19959 slice 1).
-    fn parse_time_routine(&mut self, name: &str) -> Option<crate::value::Value>;
+    fn parse_time_routine(&mut self, name: &str) -> Option<crate::ast::Literal>;
 
     /// Forget that the parse composed the package `name`, so each of the
     /// unit's declarations of it registers when it runs: a name the unit
@@ -365,7 +365,7 @@ pub(crate) trait CompileTimeLoader {
     /// The routine value of `decl`, a `sub` a block of the unit declares,
     /// for a `use M &name` (#20289); `None` when its body reaches more than
     /// a parse-time install takes.
-    fn scope_sub_value(&mut self, decl: &crate::ast::Stmt) -> Option<crate::value::Value>;
+    fn scope_sub_value(&mut self, decl: &crate::ast::Stmt) -> Option<crate::ast::Literal>;
 
     /// Whether the parse composed a package of this (qualified) name, which
     /// the unit adopts (ADR-19959 §2.1).
@@ -424,7 +424,7 @@ thread_local! {
         const { RefCell::new(Vec::new()) };
     /// The load failure that made the parse in progress fail, for the parse's
     /// caller to report instead of the parser's own error text.
-    static FAILURE: RefCell<Option<RuntimeError>> = const { RefCell::new(None) };
+    static FAILURE: RefCell<Option<ParseFailure>> = const { RefCell::new(None) };
 }
 
 /// RAII registration of the loader for one parse.
@@ -526,7 +526,7 @@ pub(crate) fn install_sub(decl: &crate::ast::Stmt) -> bool {
 /// parse time (see [`CompileTimeLoader::import_use`]). No loader, no import:
 /// a parse-only path executes nothing (§2.5).
 // Cost: O(1) when there is no loader; the import otherwise.
-pub(crate) fn import_use(use_stmt: &crate::ast::Stmt) -> Result<(), RuntimeError> {
+pub(crate) fn import_use(use_stmt: &crate::ast::Stmt) -> Result<(), ParseFailure> {
     with_loader(|loader| loader.import_use(use_stmt)).unwrap_or(Ok(()))
 }
 
@@ -551,7 +551,7 @@ pub(crate) fn set_type_metadata(type_name: &str, key: &str, value: &crate::ast::
 
 /// See [`CompileTimeLoader::scope_sub_value`].
 // Cost: O(1) when there is no loader; the routine's analysis and compile.
-pub(crate) fn scope_sub_value(decl: &crate::ast::Stmt) -> Option<crate::value::Value> {
+pub(crate) fn scope_sub_value(decl: &crate::ast::Stmt) -> Option<crate::ast::Literal> {
     with_loader(|loader| loader.scope_sub_value(decl)).flatten()
 }
 
@@ -577,7 +577,7 @@ pub(crate) fn forget_composed_package(name: &str) {
 /// The routine `&name` resolves to at this point of the parse (see
 /// [`CompileTimeLoader::parse_time_routine`]).
 // Cost: O(1) when there is no loader; one lookup otherwise.
-pub(crate) fn parse_time_routine(name: &str) -> Option<crate::value::Value> {
+pub(crate) fn parse_time_routine(name: &str) -> Option<crate::ast::Literal> {
     with_loader(|loader| loader.parse_time_routine(name)).flatten()
 }
 
@@ -650,12 +650,12 @@ fn with_loader<T>(call: impl FnOnce(&mut dyn CompileTimeLoader) -> T) -> Option<
 
 /// Record the load failure that is failing the parse in progress.
 // Cost: O(1).
-pub(crate) fn note_failure(error: RuntimeError) {
+pub(crate) fn note_failure(error: ParseFailure) {
     FAILURE.with(|slot| *slot.borrow_mut() = Some(error));
 }
 
 /// The load failure that failed the parse that just returned, if one did.
 // Cost: O(1).
-pub(crate) fn take_failure() -> Option<RuntimeError> {
+pub(crate) fn take_failure() -> Option<ParseFailure> {
     FAILURE.with(|slot| slot.borrow_mut().take())
 }
