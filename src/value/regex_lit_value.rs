@@ -36,15 +36,12 @@ impl RegexLit {
 }
 
 impl RegexLit {
-    /// [`RegexLit::to_value`] for a literal whose node also carries `tree`:
-    /// the tree is attached when the literal itself has none.
-    // Cost: O(1) when the literal has its tree; O(|tree|) otherwise.
+    /// [`RegexLit::to_value`] for a literal whose node also carries `tree`.
+    /// The node's tree wins: the walks that rewrite a regex's code (phaser
+    /// lifting, finalization) edit the node's copy.
+    // Cost: O(|tree|), the tree is cloned into the value.
     pub(crate) fn to_value_with_tree(&self, tree: &crate::regex_tree::RegexTree) -> Value {
-        if self.source_tree().is_some() {
-            self.to_value()
-        } else {
-            self.with_source_tree(tree.clone()).to_value()
-        }
+        self.with_source_tree(tree.clone()).to_value()
     }
 }
 
