@@ -226,11 +226,8 @@ fn static_named_map(rhs: &Expr) -> Option<std::collections::HashMap<String, Expr
                 map.insert(key, (**right).clone());
             }
             Expr::Literal(literal) => {
-                if let ValueView::Pair(key, value) = literal.value().view() {
-                    map.insert(
-                        key.to_string(),
-                        Expr::Literal(crate::ast::Literal::from(value.clone())),
-                    );
+                if let crate::ast::LitView::Pair(key) = literal.view() {
+                    map.insert(key.to_string(), Expr::Literal(literal.pair_value()?));
                 } else {
                     return None;
                 }

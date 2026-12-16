@@ -337,7 +337,7 @@ impl TrirCompiler<'_> {
         match e {
             Expr::Binary { op, .. } => *op == TokenKind::FatArrow,
             Expr::Unary { op, .. } => *op == TokenKind::Pipe,
-            Expr::Literal(lit) => matches!(lit.value().view(), crate::value::ValueView::Pair(..)),
+            Expr::Literal(lit) => matches!(lit.view(), crate::ast::LitView::Pair(_)),
             _ => false,
         }
     }

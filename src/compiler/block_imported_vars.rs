@@ -21,7 +21,6 @@
 //! keeps the run-time import.
 
 use super::*;
-use crate::value::ValueView;
 
 impl Compiler {
     /// Declare in the enclosing block each variable the `use` of `module`
@@ -439,7 +438,7 @@ impl Compiler {
         };
         args.iter().any(|arg| match arg {
             Expr::Literal(v) => {
-                matches!(v.value().view(), ValueView::Pair(k, _) if k == "__mutsu_require_set")
+                matches!(v.view(), crate::ast::LitView::Pair("__mutsu_require_set"))
             }
             _ => false,
         })

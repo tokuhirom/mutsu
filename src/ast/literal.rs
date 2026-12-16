@@ -141,6 +141,15 @@ impl Literal {
         LitView::of(&self.0)
     }
 
+    /// The value of a pair literal.
+    #[inline]
+    pub(crate) fn pair_value(&self) -> Option<Literal> {
+        match self.0.view() {
+            ValueView::Pair(_, value) => Some(Literal(value.clone())),
+            _ => None,
+        }
+    }
+
     /// The literal's text, if it is a string.
     #[inline]
     pub(crate) fn as_str(&self) -> Option<&str> {
@@ -187,10 +196,9 @@ impl From<Literal> for Value {
 }
 
 /// What [`Literal::view`] answers: the kinds of constant source text spells.
-/// A literal of any other kind (a pair, a list, a regex, ...) is
-/// [`LitView::Other`], which its readers inspect through
-/// [`Literal::value`] until the representation swap gives those kinds their
-/// own variants.
+/// Composite kinds say only what their readers ask (a pair's key, whether a
+/// list is empty, whether a regex carries adverbs). A literal of any other
+/// kind is [`LitView::Other`].
 #[derive(Debug, Clone)]
 pub(crate) enum LitView<'a> {
     Nil,
@@ -207,6 +215,24 @@ pub(crate) enum LitView<'a> {
     BigRat,
     Complex(f64, f64),
     Package(crate::symbol::Symbol),
+    /// A pair with a string key; [`Literal::pair_value`] gives its value.
+    Pair(&'a str),
+    /// A regex; `adverbs` when it was written with adverbs (`rx:i/.../`).
+    Regex {
+        adverbs: bool,
+    },
+    /// An array or list, and whether it is empty.
+    Array {
+        empty: bool,
+    },
+    /// A hash, and whether it is empty.
+    Hash {
+        empty: bool,
+    },
+    /// A slip (`Empty`), and whether it is empty.
+    Slip {
+        empty: bool,
+    },
     Other,
 }
 
@@ -226,6 +252,18 @@ impl<'a> LitView<'a> {
             ValueView::BigRat(..) => LitView::BigRat,
             ValueView::Complex(re, im) => LitView::Complex(re, im),
             ValueView::Package(name) => LitView::Package(name),
+            ValueView::Pair(key, _) => LitView::Pair(key.as_str()),
+            ValueView::Regex(_) => LitView::Regex { adverbs: false },
+            ValueView::RegexWithAdverbs(_) => LitView::Regex { adverbs: true },
+            ValueView::Array(items, _) => LitView::Array {
+                empty: items.is_empty(),
+            },
+            ValueView::Hash(map) => LitView::Hash {
+                empty: map.is_empty(),
+            },
+            ValueView::Slip(items) => LitView::Slip {
+                empty: items.is_empty(),
+            },
             _ => LitView::Other,
         }
     }
