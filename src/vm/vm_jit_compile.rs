@@ -1166,6 +1166,17 @@ fn build_in(
                         &[interp, codep, opidx, fnsp],
                     )?;
                     check_status(&mut b, status);
+                } else if matches!(op, OpCode::StrEqLocalConst { .. }) {
+                    // A fused `$local eq 'lit'`: its narrow arm without the
+                    // interpreter dispatch (ADR-18357 D1), else the generic op.
+                    let opidx = b.ins().iconst(types::I32, i as i64);
+                    let status = call_helper(
+                        &mut b,
+                        sigs.s_call,
+                        super::vm_jit_str_eq_step::str_eq_local_const_step as *const () as usize,
+                        &[interp, codep, opidx, fnsp],
+                    )?;
+                    check_status(&mut b, status);
                 } else if super::vm_jit_element_step::is_element_step_op(op) {
                     // An element read or store: its fast lane without the
                     // interpreter dispatch (#19286), else the generic op.

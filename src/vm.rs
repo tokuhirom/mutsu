@@ -399,6 +399,7 @@ mod vm_jit_call_count;
 mod vm_jit_compile;
 #[cfg(feature = "jit")]
 mod vm_jit_concat_step;
+mod vm_jit_str_eq_step;
 #[cfg(feature = "jit")]
 mod vm_jit_dump;
 #[cfg(feature = "jit")]
