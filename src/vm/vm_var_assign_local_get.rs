@@ -109,13 +109,30 @@ impl Interpreter {
                 // an env miss through the enclosing package chain
                 // (`package_chain_var_fallback`), mirroring GetGlobal.
                 _ => {
-                    let name = Self::const_str(code, name_idx);
-                    // NB: a module sub's free read of its own compunit's
-                    // file-scope `my` resolves inside `get_env_with_main_alias`,
-                    // which does not consult `env` for such a name (`unit_lexicals`).
-                    self.get_env_with_main_alias_sym(name, code.const_sym(name_idx))
-                        .or_else(|| self.package_chain_var_fallback(code.const_sym(name_idx)))
-                        .unwrap_or(Value::NIL)
+                    // A read of a file-scope lexical resolves to the same
+                    // cell for the rest of the activation: memoized
+                    // (`vm_upvalue_unit_memo.rs`, #18274).
+                    let memo = match self.unit_read_memo_probe(code, name_idx) {
+                        super::vm_upvalue_unit_memo::UnitReadProbe::Hit(v) => Some(v),
+                        super::vm_upvalue_unit_memo::UnitReadProbe::Fill(i) => {
+                            self.unit_read_memo_fill(code, name_idx, i)
+                        }
+                        super::vm_upvalue_unit_memo::UnitReadProbe::Chain => None,
+                    };
+                    match memo {
+                        Some(v) => v,
+                        None => {
+                            let name = Self::const_str(code, name_idx);
+                            // NB: a module sub's free read of its own compunit's
+                            // file-scope `my` resolves inside `get_env_with_main_alias`,
+                            // which does not consult `env` for such a name (`unit_lexicals`).
+                            self.get_env_with_main_alias_sym(name, code.const_sym(name_idx))
+                                .or_else(|| {
+                                    self.package_chain_var_fallback(code.const_sym(name_idx))
+                                })
+                                .unwrap_or(Value::NIL)
+                        }
+                    }
                 }
             }
         };
