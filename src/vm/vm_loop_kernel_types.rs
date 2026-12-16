@@ -355,9 +355,17 @@ pub(super) fn carried_slots(
             if num_method_call(code, op).is_some() {
                 continue;
             }
+            // `my $v = C.new(k => e, ...)`: a construction the typing pass
+            // may scalar-replace (ADR-22416 D2); its class's `GetBareWord`
+            // only feeds it.
+            if super::vm_loop_kernel_virt::ctor_site(code, i).is_some() {
+                obj_sites.push(i as u32);
+                continue;
+            }
             match op {
                 OpCode::ForLoop(spec) => loop_vars.push(spec.param_local?),
-                OpCode::MakeRange
+                OpCode::GetBareWord(_)
+                | OpCode::MakeRange
                 | OpCode::MakeRangeExcl
                 | OpCode::RestoreForParam
                 | OpCode::WhileLoop { .. }

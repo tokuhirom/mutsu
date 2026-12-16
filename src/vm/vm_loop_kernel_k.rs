@@ -35,6 +35,13 @@ pub(super) enum K {
     /// The result of a hash element's `++`/`--`, which only a `SinkPop`
     /// consumes: its value is never read.
     Sunk,
+    /// The class of the scalar-replaced construction at this index of
+    /// `ObjPrograms::virts`, awaiting its arguments: only that construction's
+    /// `.new` consumes it (ADR-22416 D2).
+    Ctor(u32),
+    /// That construction's object: only the store into its declared slot
+    /// consumes it.
+    Virt(u32),
 }
 
 impl K {
@@ -65,7 +72,9 @@ impl K {
             | K::IntWrap(..)
             | K::StrSlot(_)
             | K::StrItem
-            | K::Sunk => None,
+            | K::Sunk
+            | K::Ctor(_)
+            | K::Virt(_) => None,
         }
     }
 
@@ -88,5 +97,7 @@ pub(super) fn k_is_pending(k: &K) -> bool {
             | K::StrSlot(_)
             | K::StrItem
             | K::Sunk
+            | K::Ctor(_)
+            | K::Virt(_)
     )
 }
