@@ -442,7 +442,7 @@ impl Interpreter {
     /// in between hand it back up on return. It is logged for the carrier the
     /// throw site may be running in (`warn`, `EVAL`), so that frame
     /// reconciles its slot of that name; the handler's own run is not logged
-    /// there (see [`Self::suspend_carrier_for_handler`]).
+    /// there (see [`crate::runtime::slot_coherence::SlotCoherence::suspend_carrier_for_handler`]).
     // Cost: O(1).
     fn write_throw_env(&mut self, k: crate::symbol::Symbol, v: Value) {
         if self.coherence.carrier_writes.is_some() {

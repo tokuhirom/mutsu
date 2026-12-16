@@ -15,7 +15,7 @@
 //! As for the ctor lane: every probe *returns* when it claims a call, so a
 //! dispatch that reaches the native `bless` has been declined by every probe
 //! in between. Reaching it is the proof, and the memo is written exactly there
-//! ([`Interpreter::take_bless_lane_nomination`], [`Interpreter::install_bless_lane`]), for the class the dispatch's
+//! ([`crate::runtime::resolution_caches::ResolutionCaches::take_bless_lane_nomination`], [`Interpreter::install_bless_lane`]), for the class the dispatch's
 //! own gate nominated (`ctor_lane_candidate` with method `bless`, cleared by
 //! every `CallMethodMut` and site gate).
 //!
@@ -87,7 +87,7 @@ impl Interpreter {
 
     /// Record that the whole chain was inert for `self.bless(...)` on
     /// `class_sym`, for a dispatch that held the nomination
-    /// ([`Self::take_bless_lane_nomination`]) and whose `bless` succeeded.
+    /// ([`crate::runtime::resolution_caches::ResolutionCaches::take_bless_lane_nomination`]) and whose `bless` succeeded.
     // Cost: one plan fetch and the eligibility checks, once per class and
     // generation.
     pub(crate) fn install_bless_lane(&mut self, class_sym: Symbol) {

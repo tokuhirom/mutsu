@@ -386,7 +386,7 @@ impl Interpreter {
     }
 
     /// Record that the whole chain was inert for `class_sym`, for a dispatch
-    /// the gate nominated ([`Self::ctor_lane_nominated`]) whose native default
+    /// the gate nominated ([`crate::runtime::resolution_caches::ResolutionCaches::ctor_lane_nominated`]) whose native default
     /// construction succeeded.
     // Cost: one plan fetch and the eligibility checks, once per class and
     // generation.

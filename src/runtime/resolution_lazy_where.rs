@@ -21,7 +21,7 @@
 //! `where compare($left, $right)` clauses each compare two ASTs).
 //!
 //! Here a `multi` candidate with a `where` clause is first matched on the
-//! rest of its signature (its *nominal* part, [`Interpreter::nominal_param_defs`]),
+//! rest of its signature (its *nominal* part, [`crate::runtime::resolution_caches::ResolutionCaches::nominal_param_defs`]),
 //! and ranked as if it bound. When the ranking picks such a candidate, its
 //! full signature is checked then; if it does not bind it becomes a rival
 //! (exactly as a failed full match did before) and the ranking runs again

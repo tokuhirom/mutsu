@@ -98,7 +98,7 @@ impl Interpreter {
     /// The type object the constraint `C[T, ...]` denotes, for a `C` that
     /// declares `method ^parameterize`; `None` for any other spelling. The
     /// meta-method runs once per spelling and the result is cached, so a
-    /// later [`Self::cached_meta_parameterized_type`] can answer without
+    /// later [`crate::runtime::resolution_caches::ResolutionCaches::cached_meta_parameterized_type`] can answer without
     /// running code.
     // Cost: O(n) to split the spelling, n = its chars; the meta-method runs
     // once per spelling (cached).

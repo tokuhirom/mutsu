@@ -87,7 +87,7 @@ impl Interpreter {
     /// candidate: an invocant parameter typed by `owner` (unless the method
     /// declares its own) followed by the method's parameters. Built once per
     /// candidate so every callable handed out for it shares the same `Arc`s,
-    /// which is what lets [`Self::value_call_compiled_body`] reuse its compile.
+    /// which is what lets [`crate::runtime::resolution_caches::ResolutionCaches::value_call_compiled_body`] reuse its compile.
     // The keys hash and compare by `Arc` address only, so the interior
     // mutability clippy sees inside the AST (a doc slot's `OnceLock`) can
     // never move an entry.
