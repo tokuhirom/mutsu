@@ -467,18 +467,7 @@ impl Interpreter {
             && !self.types.our_scoped_package_items.contains(fq_name)
     }
 
-    /// Mark `name` as registered while loading a foreign compunit via runtime
-    /// `require` (see [`ModuleState::require_loaded_type_names`](crate::runtime::module_state::ModuleState::require_loaded_type_names)'s doc comment).
-    pub(crate) fn mark_require_loaded_type_name(&mut self, name: String) {
-        crate::runtime::cow_table_mut(&mut self.module.require_loaded_type_names).insert(name);
-    }
 
-    /// Check whether `name` was registered while loading a foreign compunit
-    /// via runtime `require`, and so must not be trusted by a lookup that
-    /// ignores the declaring call frame's lifetime.
-    pub(crate) fn is_require_loaded_type_name(&self, name: &str) -> bool {
-        self.module.require_loaded_type_names.contains(name)
-    }
 
     /// Check whether `fq_name` is the source-facing name of a lexically scoped
     /// type. Lexical types use an opaque NUL-suffixed registry key, so the
@@ -855,13 +844,6 @@ impl Interpreter {
         self.rebind_argfiles();
     }
 
-    /// The program text begins with `count` `use` statements the command line
-    /// wrote for `-M` (after a leading version pragma): they load and import
-    /// as written, but the program's `$*CU` does not list them (#21119).
-    // Cost: O(1).
-    pub fn set_cli_use_count(&mut self, count: usize) {
-        self.module.cli_use_count = count;
-    }
 
     /// Seed `%*COMPILING<%?OPTIONS>` with mutsu's own subset of the CLI
     /// options this compilation was invoked with (issue #8572). Called once
@@ -962,5 +944,28 @@ impl crate::runtime::io_state::IoState {
         }
         crate::runtime::cow_table_mut(&mut self.encoding_registry).push(entry);
         Ok(())
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// Mark `name` as registered while loading a foreign compunit via runtime
+    /// `require` (see [`ModuleState::require_loaded_type_names`](crate::runtime::module_state::ModuleState::require_loaded_type_names)'s doc comment).
+    pub(crate) fn mark_require_loaded_type_name(&mut self, name: String) {
+        crate::runtime::cow_table_mut(&mut self.require_loaded_type_names).insert(name);
+    }
+
+    /// Check whether `name` was registered while loading a foreign compunit
+    /// via runtime `require`, and so must not be trusted by a lookup that
+    /// ignores the declaring call frame's lifetime.
+    pub(crate) fn is_require_loaded_type_name(&self, name: &str) -> bool {
+        self.require_loaded_type_names.contains(name)
+    }
+
+    /// The program text begins with `count` `use` statements the command line
+    /// wrote for `-M` (after a leading version pragma): they load and import
+    /// as written, but the program's `$*CU` does not list them (#21119).
+    // Cost: O(1).
+    pub fn set_cli_use_count(&mut self, count: usize) {
+        self.cli_use_count = count;
     }
 }

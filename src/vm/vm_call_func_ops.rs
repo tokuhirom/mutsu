@@ -712,11 +712,11 @@ impl Interpreter {
         if self.lexicals.amp_param_shadowed_names.is_empty()
             && self.module.export_amp_override_names.is_empty()
         {
-            self.is_unit_scoped_routine_sym(name_sym)
+            self.module.is_unit_scoped_routine_sym(name_sym)
         } else {
             self.lexicals.amp_param_shadowed_names.contains(&name_sym)
                 || self.module.export_amp_override_names.contains(&name_sym)
-                || self.is_unit_scoped_routine_sym(name_sym)
+                || self.module.is_unit_scoped_routine_sym(name_sym)
         }
     }
 

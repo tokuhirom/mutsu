@@ -86,7 +86,7 @@ impl Interpreter {
                         .find(|attr| attr.name == bare && attr.sigil == sigil)
                         .and_then(|attr| {
                             let pred = attr.where_constraint.clone()?;
-                            Some((pred, self.attribute_decl_scope(attr, cls.as_str())))
+                            Some((pred, self.module.attribute_decl_scope(attr, cls.as_str())))
                         })
                 })
         })

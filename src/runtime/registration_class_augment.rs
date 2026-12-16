@@ -1867,7 +1867,7 @@ impl Interpreter {
             // A `use`/`need`'s installed functions must survive an enclosing
             // bare block's routine-registry restore (#8646) — see
             // `run_role_deferred_use_stmt`.
-            let import_mark = self.deferred_body_import_mark();
+            let import_mark = self.module.deferred_body_import_mark();
             // See the twin in `run_composed_role_deferred_body`.
             self.lexicals
                 .nested_capture_owners
@@ -1889,7 +1889,7 @@ impl Interpreter {
             if is_use_or_need {
                 self.module.import_target_package = None;
                 // See the twin in `run_composed_role_deferred_body` (#8842).
-                self.record_deferred_body_imports(type_owner, import_mark);
+                self.module.record_deferred_body_imports(type_owner, import_mark);
             }
             if r.is_ok()
                 && let Some(key) = sub_proto_key

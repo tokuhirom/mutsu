@@ -200,7 +200,7 @@ impl Interpreter {
             // error, as on rakudo; a module with a `sub EXPORT` hands its
             // tags to the hook, which the in-position import runs.
             Ok(()) if !self.module.module_export_defs.contains_key(bare) => {
-                match self.unknown_import_tag(bare, request.tags) {
+                match self.module.unknown_import_tag(bare, request.tags) {
                     Some(tag) => LoadOutcome::Failed(Self::no_such_import_tag(bare, &tag).into()),
                     None => LoadOutcome::Loaded,
                 }

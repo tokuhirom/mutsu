@@ -103,7 +103,7 @@ impl Interpreter {
         // `use lib`/`-I`/`MUTSULIB` module or an `mzef`-installed (site-repo)
         // version always shadows the bundled copy (BATTERIES.md §3/§6).
         let base_name = module.replace("::", "/");
-        self.bundled_lib_paths().iter().find_map(|base| {
+        self.module.bundled_lib_paths().iter().find_map(|base| {
             let base_path = Path::new(base.as_str());
             [".rakumod", ".pm6", ".pm"]
                 .iter()
@@ -322,19 +322,10 @@ impl Interpreter {
     /// keyword during the scan of `use OO::Monitors`.
     pub(crate) fn parser_scan_lib_paths(&self) -> Vec<String> {
         let mut paths = self.repo_chain_specs();
-        paths.extend(self.bundled_lib_paths().iter().cloned());
+        paths.extend(self.module.bundled_lib_paths().iter().cloned());
         paths
     }
 
-    /// This interpreter's bundled-battery search paths: the process-wide scan
-    /// ([`crate::bundle_paths::shared`]), taken on first use.
-    // Cost: O(1) after the first call, which is the scan's O(d),
-    // d = bundled distributions.
-    pub(crate) fn bundled_lib_paths(&self) -> &Arc<Vec<String>> {
-        self.module
-            .bundled_lib_paths
-            .get_or_init(crate::bundle_paths::shared)
-    }
 
     /// Reads `XDG_DATA_HOME` / `HOME` through `%*ENV`, which a program may
     /// change (writes never reach the process environment, #11241).
@@ -1332,7 +1323,7 @@ impl Interpreter {
             self.module
                 .module_loading_unit_stack
                 .push((module_unit_for_loading_stack, self.routine_stack_len()));
-            self.premerge_modules(module_unit_for_loading_stack, facts.top_level_uses.clone());
+            self.module.premerge_modules(module_unit_for_loading_stack, facts.top_level_uses.clone());
             // Scope `current_unit` to this module's own compilation unit while
             // its mainline runs, exactly like `?FILE` just below. Without this,
             // a top-level declaration made directly in the module's own body
@@ -1745,7 +1736,7 @@ impl Interpreter {
                 )
                 .cloned()
                 .collect();
-            self.record_unit_lexical_types(module_unit_for_loading_stack, registered_here.iter());
+            self.module.record_unit_lexical_types(module_unit_for_loading_stack, registered_here.iter());
             let lexical_enums_here: Vec<String> = self
                 .registry()
                 .enum_types
@@ -1753,7 +1744,7 @@ impl Interpreter {
                 .filter(|k| k.contains('\u{0}') && !before_lexical_enums.contains(*k))
                 .cloned()
                 .collect();
-            self.record_unit_lexical_types(
+            self.module.record_unit_lexical_types(
                 module_unit_for_loading_stack,
                 lexical_enums_here.iter(),
             );
@@ -2320,7 +2311,7 @@ impl Interpreter {
         // the registry delta, which also holds the stub parent packages
         // (`Log` for `class Log::Timeline`) and lazily-registered core types.
         let own_names = own_scope_names;
-        self.record_module_provenance(module, module_unit, own_names);
+        self.module.record_module_provenance(module, module_unit, own_names);
         self.merge_module_into_importer(importer_unit, module, &grant);
         // Remember the grant so a LATER importer of this same module gets it
         // too. Its `use` will be an already-loaded no-op that never reaches
@@ -2449,7 +2440,7 @@ impl Interpreter {
                 .collect();
             if !aliases.is_empty() {
                 for (_, qualified) in &aliases {
-                    self.record_module_exported_type_alias(module, qualified);
+                    self.module.record_module_exported_type_alias(module, qualified);
                 }
                 // Keep them against the module's own name: each `use` copies
                 // the ones its tags select from there into ITS importer
@@ -2999,5 +2990,16 @@ impl Interpreter {
                 .entry(cf.fingerprint)
                 .or_insert_with(|| cf);
         }
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// This interpreter's bundled-battery search paths: the process-wide scan
+    /// ([`crate::bundle_paths::shared`]), taken on first use.
+    // Cost: O(1) after the first call, which is the scan's O(d),
+    // d = bundled distributions.
+    pub(crate) fn bundled_lib_paths(&self) -> &Arc<Vec<String>> {
+        self.bundled_lib_paths
+            .get_or_init(crate::bundle_paths::shared)
     }
 }

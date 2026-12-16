@@ -1428,7 +1428,7 @@ impl Interpreter {
         };
         // A compunit-scoped family's winner depends on the executing unit,
         // which the key does not carry (#11081, `runtime/unit_multi_scope.rs`).
-        if self.operator_has_import_scope_sym(name_sym) {
+        if self.module.operator_has_import_scope_sym(name_sym) {
             return self.resolve_function_with_types_at(name, args, site);
         }
         // The atomic mirror, not `current_package()`: the owned form is a

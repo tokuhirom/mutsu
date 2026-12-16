@@ -133,21 +133,6 @@ impl Interpreter {
         self.env.insert(name, value);
     }
 
-    /// The value a module mainline bound under the package-qualified `name`
-    /// in the top-level table ([`Self::bind_package_symbol`]): a written
-    /// spelling of a type (`X::Imported::Boom` for `M::X::Imported::Boom`) or
-    /// an enum value. `None` for an unqualified name.
-    // Cost: O(|name|) to classify, plus one table probe.
-    pub(crate) fn package_symbol_alias(&self, name: &str) -> Option<&Value> {
-        if self.module.module_toplevel.package_symbols.is_empty() {
-            return None;
-        }
-        let sym = Symbol::intern(name);
-        if !crate::qualified::is_qualified(sym) {
-            return None;
-        }
-        self.module.module_toplevel.package_symbols.get(&sym)
-    }
 
     /// [`Self::bind_package_symbol`] unless `name` is already bound: in the
     /// frame env or in the top-level table. An alias never replaces an
@@ -207,5 +192,23 @@ impl Interpreter {
             .package_symbols
             .get(&name_sym.unwrap_or_else(|| Symbol::intern(name)))
             .cloned()
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// The value a module mainline bound under the package-qualified `name`
+    /// in the top-level table ([`Interpreter::bind_package_symbol`]): a written
+    /// spelling of a type (`X::Imported::Boom` for `M::X::Imported::Boom`) or
+    /// an enum value. `None` for an unqualified name.
+    // Cost: O(|name|) to classify, plus one table probe.
+    pub(crate) fn package_symbol_alias(&self, name: &str) -> Option<&Value> {
+        if self.module_toplevel.package_symbols.is_empty() {
+            return None;
+        }
+        let sym = Symbol::intern(name);
+        if !crate::qualified::is_qualified(sym) {
+            return None;
+        }
+        self.module_toplevel.package_symbols.get(&sym)
     }
 }

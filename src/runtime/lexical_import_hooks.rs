@@ -142,16 +142,6 @@ impl Interpreter {
             .find_map(|chain| self.lexical_import_binding(&chain[1..], name))
     }
 
-    /// The value a `sub EXPORT` hook returned for the declaration key `name`
-    /// in the `use` that fills lexical import set `set`.
-    // Cost: O(1).
-    pub(crate) fn lexical_import_hook_value(&self, set: Symbol, name: Symbol) -> Option<Value> {
-        self.module
-            .lexical_imports.read().hook_values
-            .get(&set)?
-            .get(&name)
-            .cloned()
-    }
 
     /// Whether the running import keeps the lowercase term a `sub EXPORT`
     /// hook returned under `key` (a key the parse-time scan did not see,
@@ -244,19 +234,32 @@ impl Interpreter {
             .collect()
     }
 
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// The value a `sub EXPORT` hook returned for the declaration key `name`
+    /// in the `use` that fills lexical import set `set`.
+    // Cost: O(1).
+    pub(crate) fn lexical_import_hook_value(&self, set: Symbol, name: Symbol) -> Option<Value> {
+        self.lexical_imports.read().hook_values
+            .get(&set)?
+            .get(&name)
+            .cloned()
+    }
+
     /// The names of the terms a `sub EXPORT` hook bound in the import sets
     /// the pre-run of the `EVAL`'d unit `stmts` filled for its top-level
     /// `use`s, for the unit's CHECK-time name checks.
     // Cost: O(s + t), s = the unit's top-level statements, t = their hook values.
     pub(crate) fn eval_unit_hook_terms(&self, stmts: &[Stmt]) -> Vec<String> {
-        if self.module.lexical_imports.read().hook_values.is_empty() {
+        if self.lexical_imports.read().hook_values.is_empty() {
             return Vec::new();
         }
         crate::compiler::Compiler::eval_unit_use_set_ids(stmts)
             .into_iter()
             .flatten()
-            .chain(self.module.eval_prerun_sets.iter().copied())
-            .filter_map(|id| self.module.lexical_imports.read().hook_values.get(&id).cloned())
+            .chain(self.eval_prerun_sets.iter().copied())
+            .filter_map(|id| self.lexical_imports.read().hook_values.get(&id).cloned())
             .flat_map(|values| values.keys().copied().collect::<Vec<_>>())
             .filter_map(|key| {
                 crate::runtime::term_names::term_spelling(&key.resolve()).map(str::to_string)

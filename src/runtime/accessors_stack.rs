@@ -584,7 +584,7 @@ impl Interpreter {
         let start = def_file
             .map(|file| self.unit_of_source_sym(Some(file)))
             .unwrap_or(self.current_unit);
-        let package = self.lexical_package_walk(def_file, start);
+        let package = self.module.lexical_package_walk(def_file, start);
         self.module.lexical_package_memo.set([
             Some(crate::runtime::module_state::LexicalPackageMemo {
                 epoch,
@@ -608,23 +608,9 @@ impl Interpreter {
         {
             return None;
         }
-        self.lexical_package_walk(None, unit)
+        self.module.lexical_package_walk(None, unit)
     }
 
-    // Cost: O(u), u = EVAL unit parents between `start` and a module unit.
-    fn lexical_package_walk(&self, def_file: Option<Symbol>, start: Symbol) -> Option<Symbol> {
-        let mut unit = start;
-        loop {
-            if let Some(package) = self.module.world.unit_module_packages.read().get(&unit) {
-                return Some(*package);
-            }
-            let Some(parent) = crate::runtime::eval_unit_parent(unit) else {
-                break;
-            };
-            unit = parent;
-        }
-        def_file.and_then(|file| self.module.world.module_source_packages.read().get(&file).copied())
-    }
 
     /// The fixture record of the innermost routine frame that has one: the
     /// invocant, `?CLASS` and `?ROLE` of the running method call
@@ -1879,6 +1865,23 @@ impl crate::runtime::resolution_caches::ResolutionCaches {
         self.light_call_cache.clear();
         self.pos_light_call_cache.clear();
         self.otf_call_cache.clear();
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    // Cost: O(u), u = EVAL unit parents between `start` and a module unit.
+    fn lexical_package_walk(&self, def_file: Option<Symbol>, start: Symbol) -> Option<Symbol> {
+        let mut unit = start;
+        loop {
+            if let Some(package) = self.world.unit_module_packages.read().get(&unit) {
+                return Some(*package);
+            }
+            let Some(parent) = crate::runtime::eval_unit_parent(unit) else {
+                break;
+            };
+            unit = parent;
+        }
+        def_file.and_then(|file| self.world.module_source_packages.read().get(&file).copied())
     }
 }
 

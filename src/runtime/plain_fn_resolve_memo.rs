@@ -48,7 +48,7 @@ use super::*;
 ///
 /// The executing units -- [`Interpreter::executing_unit_sym`] and its
 /// module-load variant -- are recorded only for a compunit-scoped name
-/// ([`Interpreter::is_unit_scoped_routine_sym`]), the one kind whose answer
+/// ([`crate::runtime::module_state::ModuleState::is_unit_scoped_routine_sym`]), the one kind whose answer
 /// can also depend on the frame that runs the call: the unit-private
 /// fallback and the merge check of an exported routine both read them. With
 /// them in the key, such a name is memoized like any other (ADR-12529
@@ -79,7 +79,7 @@ impl Interpreter {
         }
         // An imported operator's visibility depends on the executing frame,
         // not only on `current_unit` (#9944).
-        if self.operator_has_import_scope(name) {
+        if self.module.operator_has_import_scope(name) {
             return None;
         }
         if !self.dispatch.empty_sig_proto_names.is_empty()
@@ -87,7 +87,7 @@ impl Interpreter {
         {
             return None;
         }
-        let executing_units = self.is_unit_scoped_routine_sym(name_sym).then(|| {
+        let executing_units = self.module.is_unit_scoped_routine_sym(name_sym).then(|| {
             (
                 self.executing_unit_sym(),
                 self.executing_unit_sym_for_module_load(),
@@ -163,7 +163,7 @@ impl Interpreter {
         {
             return None;
         }
-        self.unit_private_routine_from(self.current_unit, name_sym)
+        self.module.unit_private_routine_from(self.current_unit, name_sym)
     }
 }
 

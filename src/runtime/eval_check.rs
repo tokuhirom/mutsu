@@ -281,7 +281,7 @@ impl Interpreter {
             // A `need` imports nothing: once its module is loaded, the
             // qualified names it declares are in the registry, where the
             // checks look them up.
-            if tags.is_none() && self.is_module_loaded(Self::split_dist_selectors(module).0) {
+            if tags.is_none() && self.module.is_module_loaded(Self::split_dist_selectors(module).0) {
                 return false;
             }
             // TODO: a module not loaded before the check (a plain `use` or a

@@ -208,7 +208,7 @@ impl Interpreter {
             // refusing them left every `f(..., :force)` call unplanned.
             None => self.multi_arg_type_keys_with_named_at(arg_values, site)?,
         };
-        let visibility = self.operator_has_import_scope(name).then(|| {
+        let visibility = self.module.operator_has_import_scope(name).then(|| {
             (
                 self.current_unit,
                 self.executing_unit_sym(),

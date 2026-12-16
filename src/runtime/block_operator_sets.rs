@@ -113,7 +113,7 @@ impl Interpreter {
         }
         defs.sort_by_key(|d| d.decl_order);
         let dispatcher = self.sub_value_from_multi_candidates(&name.resolve(), defs.clone());
-        self.note_lexical_operator_candidate_defs(&dispatcher, &defs);
+        self.module.note_lexical_operator_candidate_defs(&dispatcher, &defs);
         let dispatcher = Self::with_builtin_operator_fallback(dispatcher);
         self.module.lexical_imports.write(|tables| {
             tables.families.entry(id).or_default().insert(name, own);

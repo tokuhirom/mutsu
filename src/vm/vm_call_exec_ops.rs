@@ -36,7 +36,7 @@ impl Interpreter {
         // The override is an import of the units that ran the `sub EXPORT`;
         // code of any other unit (the exporting module's own routines above
         // all) keeps what IT imported under the name.
-        if !self.code_unit_imported_override(code, name_sym) {
+        if !self.module.code_unit_imported_override(code, name_sym) {
             return self.own_import_of_amp(code, name, name_sym);
         }
         if Self::callable_declared_in_unit_of(&installed, code) {
@@ -48,40 +48,6 @@ impl Interpreter {
             return self.own_import_of_amp(code, name, name_sym);
         }
         Some(installed)
-    }
-
-    /// Whether `code`'s unit is one of the importers of a `sub EXPORT`
-    /// override of `name`. Code without a source file (an `EVAL` body, a
-    /// synthetic chunk) is treated as an importer, as before.
-    // Cost: O(1) hash probe, plus O(e) over the recorded EXPORT imports when
-    // the unit imported none of `name`, e = their count.
-    fn code_unit_imported_override(&self, code: &CompiledCode, name_sym: Symbol) -> bool {
-        let Some(file) = code.source_file else {
-            return true;
-        };
-        self.module
-            .unit_imported_callables
-            .contains_key(&(file, name_sym))
-            || !self
-                .module
-                .unit_imported_callables
-                .keys()
-                .any(|(_, name)| *name == name_sym)
-    }
-
-    /// What the unit `code` was compiled in itself imported under `name`
-    /// through a `sub EXPORT` map (`unit_imported_callables`), if anything.
-    // Cost: O(1) hash probe.
-    pub(super) fn unit_imported_callable(
-        &self,
-        code: &CompiledCode,
-        name_sym: Symbol,
-    ) -> Option<Value> {
-        let file = code.source_file?;
-        self.module
-            .unit_imported_callables
-            .get(&(file, name_sym))
-            .cloned()
     }
 
     /// A statement-level call discards its value, so that value is *sunk* —
@@ -117,5 +83,35 @@ impl Interpreter {
             }
         }
         Ok(())
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// Whether `code`'s unit is one of the importers of a `sub EXPORT`
+    /// override of `name`. Code without a source file (an `EVAL` body, a
+    /// synthetic chunk) is treated as an importer, as before.
+    // Cost: O(1) hash probe, plus O(e) over the recorded EXPORT imports when
+    // the unit imported none of `name`, e = their count.
+    fn code_unit_imported_override(&self, code: &CompiledCode, name_sym: Symbol) -> bool {
+        let Some(file) = code.source_file else {
+            return true;
+        };
+        self.unit_imported_callables.contains_key(&(file, name_sym))
+            || !self
+                .unit_imported_callables
+                .keys()
+                .any(|(_, name)| *name == name_sym)
+    }
+
+    /// What the unit `code` was compiled in itself imported under `name`
+    /// through a `sub EXPORT` map (`unit_imported_callables`), if anything.
+    // Cost: O(1) hash probe.
+    pub(super) fn unit_imported_callable(
+        &self,
+        code: &CompiledCode,
+        name_sym: Symbol,
+    ) -> Option<Value> {
+        let file = code.source_file?;
+        self.unit_imported_callables.get(&(file, name_sym)).cloned()
     }
 }

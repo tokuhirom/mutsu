@@ -164,7 +164,7 @@ impl Interpreter {
                     // the path and then answered Nil.
                     // A scoped family's export holds the candidates the module
                     // imported too, which a by-name read of its own does not.
-                    let mut code = if !name.contains(":<") && self.operator_has_import_scope(name) {
+                    let mut code = if !name.contains(":<") && self.module.operator_has_import_scope(name) {
                         self.export_alias_code_value(module, name)
                     } else {
                         Value::NIL
@@ -475,14 +475,14 @@ impl Interpreter {
         functions.extend(self.published_routines_not_local(candidates.as_deref()));
         // A loaded module's own routines are its importers' lexicals, never
         // `GLOBAL` members (#13802).
-        let module_units = (pkg_is_global && !module_merges).then(|| self.loaded_module_units());
+        let module_units = (pkg_is_global && !module_merges).then(|| self.module.loaded_module_units());
         // Likewise the unit's own `EXPORT` stash (`EXPORT::DEFAULT::`): a
         // package-less module's exports land in the same table, but they are
         // that module's, except to the module's own code (its `sub EXPORT`
         // reading `EXPORT::all::`) (#13854).
         let module_units = module_units.or_else(|| {
             (package_name == "EXPORT" || package_name.starts_with("EXPORT::")).then(|| {
-                let mut units = self.loaded_module_units();
+                let mut units = self.module.loaded_module_units();
                 units.remove(&self.current_unit);
                 units
             })

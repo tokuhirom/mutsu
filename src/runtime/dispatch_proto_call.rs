@@ -471,7 +471,7 @@ impl Interpreter {
         // A compunit-scoped family's winner depends on the executing unit
         // (#11004): the units that decide it join the key, as they do the
         // candidate memo's (`resolve_all_multi_candidates_cached_sym`).
-        let units = self.operator_has_import_scope_sym(name_sym).then(|| {
+        let units = self.module.operator_has_import_scope_sym(name_sym).then(|| {
             (
                 self.current_unit,
                 self.executing_unit_sym(),
@@ -654,7 +654,7 @@ impl Interpreter {
             .collect();
         // A compunit-scoped family the caller cannot see is not one of "these
         // signatures" (#11081, `runtime/unit_multi_scope.rs`).
-        if self.operator_has_import_scope(name) {
+        if self.module.operator_has_import_scope(name) {
             let name_sym = Symbol::intern(name);
             candidates.retain(|(_, def)| self.operator_candidate_visible(name_sym, def));
         }

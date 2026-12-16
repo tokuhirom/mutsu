@@ -10,7 +10,7 @@
 //!
 //! This module reconstructs that visibility on top of the global stores:
 //!
-//! - **provenance** -- [`Interpreter::record_module_provenance`] attributes
+//! - **provenance** -- [`crate::runtime::module_state::ModuleState::record_module_provenance`] attributes
 //!   each bare name a module's own body published to that module;
 //! - **merges** -- [`Interpreter::merge_module_into_importer`] records a
 //!   `need`/`use` either in the innermost import scope's env tier (a block of
@@ -135,72 +135,8 @@ pub(crate) struct ModuleVisibility {
 }
 
 impl Interpreter {
-    /// Attribute the bare names a module's own body just published to it, and
-    /// remember the module's compunit. A name already attributed keeps its
-    /// owner: a nested load finishes first and claims its own declarations.
-    // Cost: O(n), n = names published by the load.
-    pub(crate) fn record_module_provenance(
-        &mut self,
-        module: &str,
-        unit: Symbol,
-        names: impl IntoIterator<Item = Symbol>,
-    ) {
-        let module_sym = Symbol::intern(module);
-        crate::runtime::cow_table_mut(&mut self.module.world.module_visibility.write_guard().module_units)
-            .insert(module_sym, unit);
-        if !self.module.world.module_visibility.read().loaded_unit_set.contains(&unit) {
-            crate::runtime::cow_table_mut(&mut self.module.world.module_visibility.write_guard().loaded_unit_set)
-                .insert(unit);
-        }
-        let mut names = names.into_iter().peekable();
-        if names.peek().is_none() {
-            return;
-        }
-        let mut module_visibility_w = self.module.world.module_visibility.write_guard();
-        let table =
-            crate::runtime::cow_table_mut(&mut module_visibility_w.module_name_providers);
-        for name in names {
-            table.entry(name).or_insert(module_sym);
-        }
-    }
 
-    /// Remember the lexical types (`Name\0<decl-id>` registry keys) a module's
-    /// body declared, under its compunit `unit`.
-    // Cost: O(n), n = keys given.
-    pub(crate) fn record_unit_lexical_types<'a>(
-        &mut self,
-        unit: Symbol,
-        keys: impl IntoIterator<Item = &'a String>,
-    ) {
-        for key in keys {
-            let Some((bare, _)) = key.split_once('\u{0}') else {
-                continue;
-            };
-            if bare.is_empty() || crate::qualified::is_qualified_str(bare) {
-                continue;
-            }
-            // The head's own storage name: a type nested in a lexical package
-            // or class (`Enums\0<id>::Status`) records `Enums\0<id>`, the
-            // binding `Enums` had in the module's scope.
-            let storage = crate::qualified::segments(Symbol::intern(key))[0];
-            let mut module_visibility_w = self.module.world.module_visibility.write_guard();
-            let table = crate::runtime::cow_table_mut(
-                &mut module_visibility_w.unit_lexical_types,
-            );
-            table.insert((unit, Symbol::intern(bare)), storage);
-        }
-    }
 
-    /// The registry storage name of the lexical type `name` that the compunit
-    /// `unit` declared, if it is a loaded module.
-    // Cost: O(1).
-    pub(crate) fn unit_lexical_type(&self, unit: Symbol, name: Symbol) -> Option<Symbol> {
-        self.module
-            .world.module_visibility.read()
-            .unit_lexical_types
-            .get(&(unit, name))
-            .copied()
-    }
 
     /// Attribute the package-less `our sub`s a module's own body published
     /// (their `GLOBAL::name` keys, by bare name) to it. Such a name resolves
@@ -268,42 +204,6 @@ impl Interpreter {
         }
     }
 
-    /// A declaration of `name` by some other code than the module it is
-    /// attributed to -- the program's own `package Foo { }` after a preloaded
-    /// module published a `class Foo` -- makes the name that code's too, so it
-    /// is no longer one module's private merge.
-    // Cost: O(1) when `name` is unattributed or declared by its own module;
-    // otherwise a copy-on-write removal from the provenance table.
-    pub(crate) fn release_foreign_provenance(&mut self, name: &str) {
-        if self
-            .module
-            .world.module_visibility.read()
-            .module_name_providers
-            .is_empty()
-        {
-            return;
-        }
-        let Some(sym) = Symbol::lookup(name) else {
-            return;
-        };
-        let Some(&provider) = self
-            .module
-            .world.module_visibility.read()
-            .module_name_providers
-            .get(&sym)
-        else {
-            return;
-        };
-        let declaring_module = self
-            .module
-            .module_load_stack
-            .last()
-            .map(|m| Symbol::intern(m));
-        if declaring_module != Some(provider) {
-            crate::runtime::cow_table_mut(&mut self.module.world.module_visibility.write_guard().module_name_providers)
-                .remove(&sym);
-        }
-    }
 
     /// The package-scope names a package-less module declares at its own top
     /// level -- classes and grammars (not `my class`), roles, `package`/`module`
@@ -439,7 +339,7 @@ impl Interpreter {
     /// conditional `use Foo:if(...)` is left to its in-position merge.
     // Cost: O(n), n = the unit's top-level statements.
     pub(crate) fn premerge_top_level_uses(&mut self, unit: Symbol, stmts: &[crate::ast::Stmt]) {
-        self.premerge_modules(unit, Self::top_level_use_modules(stmts));
+        self.module.premerge_modules(unit, Self::top_level_use_modules(stmts));
     }
 
     /// The AST half of [`Self::premerge_top_level_uses`]: the modules the
@@ -461,18 +361,6 @@ impl Interpreter {
             .collect()
     }
 
-    /// Record `modules` as merged into `unit` (the live half of
-    /// [`Self::premerge_top_level_uses`]).
-    // Cost: O(m), m = modules.
-    pub(crate) fn premerge_modules(&mut self, unit: Symbol, modules: Vec<Symbol>) {
-        if modules.is_empty() {
-            return;
-        }
-        crate::runtime::cow_table_mut(&mut self.module.world.module_visibility.write_guard().unit_merged_modules)
-            .entry(unit)
-            .or_default()
-            .extend(modules);
-    }
 
     /// Merge `module`'s GLOBAL into the scope running its `need`/`use`, and
     /// grant `importer` the packages the module's load granted (#7797).
@@ -622,7 +510,7 @@ impl Interpreter {
     /// ([`Self::module_routine_visible_statically`]).
     // Cost: O(d), d = EVAL nesting of the anchor units (at most 64).
     pub(crate) fn module_merged_in_anchor_units(&self, module: Symbol) -> bool {
-        self.module_merged_in_units(&self.merge_anchor_units(), module)
+        self.module.module_merged_in_units(&self.merge_anchor_units(), module)
     }
 
     /// The units whose merge tables apply to the running code: the two anchors
@@ -650,20 +538,6 @@ impl Interpreter {
         units
     }
 
-    /// [`Self::module_merged_in_anchor_units`] over a chain from
-    /// [`Self::merge_anchor_units`].
-    // Cost: O(u), u = units in the chain, one table probe each.
-    fn module_merged_in_units(&self, units: &[Symbol], module: Symbol) -> bool {
-        let visibility = &self.module.world.module_visibility.read();
-        let own_unit = visibility.module_units.get(&module).copied();
-        units.iter().any(|&unit| {
-            Some(unit) == own_unit
-                || visibility
-                    .unit_merged_modules
-                    .get(&unit)
-                    .is_some_and(|merged| merged.contains(&module))
-        })
-    }
 
     /// Whether any of `modules` is merged into the code running right now:
     /// [`Self::module_merged_here`] over a set, with the anchor chain built
@@ -674,7 +548,7 @@ impl Interpreter {
         let units = self.merge_anchor_units();
         modules.iter().any(|&module| {
             self.env.contains_key_sym(MetaNs::ModuleMerge.key(module))
-                || self.module_merged_in_units(&units, module)
+                || self.module.module_merged_in_units(&units, module)
         })
     }
 
@@ -754,21 +628,12 @@ impl Interpreter {
                     // A type an open block's `use` binds in its pad
                     // (ADR-8751): the import writes no env alias for it. A
                     // top-level routine the block calls does not see it.
-                    || (self.open_block_binds_import(name)
+                    || (self.module.open_block_binds_import(name)
                         && !self.env.frame_hides_unit_name(name))
             }
         }
     }
 
-    /// Whether the `use` of an open import scope's block binds `name` in the
-    /// block's pad ([`ImportScopeSnapshot::block_bound_keys`]).
-    // Cost: O(s), s = open import scopes.
-    pub(crate) fn open_block_binds_import(&self, name: Symbol) -> bool {
-        self.module
-            .import_scope_stack
-            .iter()
-            .any(|scope| scope.block_bound_keys.contains(&name))
-    }
 
     /// Whether the bare name `name` is a module's own declaration that is not
     /// merged where the code is running -- and so must not resolve here
@@ -839,5 +704,141 @@ impl Interpreter {
                     .iter()
                     .any(|&module| self.env.contains_key_sym(MetaNs::ModuleMerge.key(module)))
             })
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// Attribute the bare names a module's own body just published to it, and
+    /// remember the module's compunit. A name already attributed keeps its
+    /// owner: a nested load finishes first and claims its own declarations.
+    // Cost: O(n), n = names published by the load.
+    pub(crate) fn record_module_provenance(
+        &mut self,
+        module: &str,
+        unit: Symbol,
+        names: impl IntoIterator<Item = Symbol>,
+    ) {
+        let module_sym = Symbol::intern(module);
+        crate::runtime::cow_table_mut(&mut self.world.module_visibility.write_guard().module_units)
+            .insert(module_sym, unit);
+        if !self.world.module_visibility.read().loaded_unit_set.contains(&unit) {
+            crate::runtime::cow_table_mut(&mut self.world.module_visibility.write_guard().loaded_unit_set)
+                .insert(unit);
+        }
+        let mut names = names.into_iter().peekable();
+        if names.peek().is_none() {
+            return;
+        }
+        let mut module_visibility_w = self.world.module_visibility.write_guard();
+        let table =
+            crate::runtime::cow_table_mut(&mut module_visibility_w.module_name_providers);
+        for name in names {
+            table.entry(name).or_insert(module_sym);
+        }
+    }
+
+    /// Remember the lexical types (`Name\0<decl-id>` registry keys) a module's
+    /// body declared, under its compunit `unit`.
+    // Cost: O(n), n = keys given.
+    pub(crate) fn record_unit_lexical_types<'a>(
+        &mut self,
+        unit: Symbol,
+        keys: impl IntoIterator<Item = &'a String>,
+    ) {
+        for key in keys {
+            let Some((bare, _)) = key.split_once('\u{0}') else {
+                continue;
+            };
+            if bare.is_empty() || crate::qualified::is_qualified_str(bare) {
+                continue;
+            }
+            // The head's own storage name: a type nested in a lexical package
+            // or class (`Enums\0<id>::Status`) records `Enums\0<id>`, the
+            // binding `Enums` had in the module's scope.
+            let storage = crate::qualified::segments(Symbol::intern(key))[0];
+            let mut module_visibility_w = self.world.module_visibility.write_guard();
+            let table = crate::runtime::cow_table_mut(
+                &mut module_visibility_w.unit_lexical_types,
+            );
+            table.insert((unit, Symbol::intern(bare)), storage);
+        }
+    }
+
+    /// The registry storage name of the lexical type `name` that the compunit
+    /// `unit` declared, if it is a loaded module.
+    // Cost: O(1).
+    pub(crate) fn unit_lexical_type(&self, unit: Symbol, name: Symbol) -> Option<Symbol> {
+        self.world.module_visibility.read()
+            .unit_lexical_types
+            .get(&(unit, name))
+            .copied()
+    }
+
+    /// A declaration of `name` by some other code than the module it is
+    /// attributed to -- the program's own `package Foo { }` after a preloaded
+    /// module published a `class Foo` -- makes the name that code's too, so it
+    /// is no longer one module's private merge.
+    // Cost: O(1) when `name` is unattributed or declared by its own module;
+    // otherwise a copy-on-write removal from the provenance table.
+    pub(crate) fn release_foreign_provenance(&mut self, name: &str) {
+        if self.world.module_visibility.read()
+            .module_name_providers
+            .is_empty()
+        {
+            return;
+        }
+        let Some(sym) = Symbol::lookup(name) else {
+            return;
+        };
+        let Some(&provider) = self.world.module_visibility.read()
+            .module_name_providers
+            .get(&sym)
+        else {
+            return;
+        };
+        let declaring_module = self.module_load_stack
+            .last()
+            .map(|m| Symbol::intern(m));
+        if declaring_module != Some(provider) {
+            crate::runtime::cow_table_mut(&mut self.world.module_visibility.write_guard().module_name_providers)
+                .remove(&sym);
+        }
+    }
+
+    /// Record `modules` as merged into `unit` (the live half of
+    /// [`Interpreter::premerge_top_level_uses`]).
+    // Cost: O(m), m = modules.
+    pub(crate) fn premerge_modules(&mut self, unit: Symbol, modules: Vec<Symbol>) {
+        if modules.is_empty() {
+            return;
+        }
+        crate::runtime::cow_table_mut(&mut self.world.module_visibility.write_guard().unit_merged_modules)
+            .entry(unit)
+            .or_default()
+            .extend(modules);
+    }
+
+    /// [`Interpreter::module_merged_in_anchor_units`] over a chain from
+    /// [`Interpreter::merge_anchor_units`].
+    // Cost: O(u), u = units in the chain, one table probe each.
+    fn module_merged_in_units(&self, units: &[Symbol], module: Symbol) -> bool {
+        let visibility = &self.world.module_visibility.read();
+        let own_unit = visibility.module_units.get(&module).copied();
+        units.iter().any(|&unit| {
+            Some(unit) == own_unit
+                || visibility
+                    .unit_merged_modules
+                    .get(&unit)
+                    .is_some_and(|merged| merged.contains(&module))
+        })
+    }
+
+    /// Whether the `use` of an open import scope's block binds `name` in the
+    /// block's pad ([`ImportScopeSnapshot::block_bound_keys`]).
+    // Cost: O(s), s = open import scopes.
+    pub(crate) fn open_block_binds_import(&self, name: Symbol) -> bool {
+        self.import_scope_stack
+            .iter()
+            .any(|scope| scope.block_bound_keys.contains(&name))
     }
 }

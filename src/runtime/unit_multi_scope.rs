@@ -386,7 +386,7 @@ impl Interpreter {
     }
 
     /// Narrow a positive multi-candidate probe for a scoped `name` (see
-    /// [`Self::operator_has_import_scope`]) to the candidates the running code
+    /// [`crate::runtime::module_state::ModuleState::operator_has_import_scope`]) to the candidates the running code
     /// can see: a family only another compunit declared or imported leaves
     /// the name undeclared here, not declared-but-uncallable. `base_keys` is
     /// the base-name index answer when the caller has one, `None` for a full

@@ -648,7 +648,8 @@ impl Interpreter {
                         && matches!(val.view(), ValueView::Mixin(..))
                     {
                         let val = val.clone();
-                        self.record_exported_sub_value(pkg, resolved_name.clone(), val);
+                        self.module
+                            .record_exported_sub_value(pkg, resolved_name.clone(), val);
                     }
                 } else if !*is_export
                     && !self.module.suppress_exports
@@ -860,7 +861,7 @@ impl Interpreter {
             // scopes that may each declare the same name — so a block-declared
             // sub gets its own `UNIT<block ...>` bucket.
             let capture_bucket: Option<String> = if self.at_eval_unit_top_level()
-                && !self.module_load_active()
+                && !self.module.module_load_active()
                 && !self.is_thread_clone()
                 && let Some(key) = self.module.eval_unit_capture_key.clone()
             {
@@ -877,7 +878,7 @@ impl Interpreter {
                 // the unit's top level has its bucket (above), the block its own.
                 || self.in_block_of_eval_unit())
                 && self.current_package_sym() == crate::symbol::wk::global_package()
-                && !self.module_load_active()
+                && !self.module.module_load_active()
                 && !self.is_thread_clone()
             {
                 if self.block_scope_depth() == 0 && self.routine_stack().is_empty() {
@@ -1482,7 +1483,7 @@ impl Interpreter {
         let key = crate::qualified::qualified(self.current_package_sym(), member);
         let defs = self.routines().token_defs.get(&key).cloned();
         if let Some(defs) = defs {
-            self.record_exported_token_defs(name, defs);
+            self.module.record_exported_token_defs(name, defs);
         }
         self.register_exported_sub(pkg, name.to_string(), export_tags.to_vec());
     }
