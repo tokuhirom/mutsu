@@ -937,10 +937,15 @@ impl Interpreter {
         // `StateVarInit` boxed the variable): the write went through it, so
         // there is nothing to re-key. Re-inserting it cost a clone, a release
         // and a second probe per store (#7573).
+        //
+        // A store that holds a different cell is a `:=` rebind of the
+        // variable (`$m := $v`): it rebinds the name for this call only, and
+        // the next call still sees the original state container, as in Rakudo
+        // (#22371). So that is not published either.
         if local.is_container_ref()
             && self
                 .get_state_var(scoped)
-                .is_some_and(|stored| stored.same_binding(local))
+                .is_some_and(|stored| stored.same_binding(local) || stored.is_container_ref())
         {
             return;
         }

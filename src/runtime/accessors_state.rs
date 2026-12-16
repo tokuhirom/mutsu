@@ -811,6 +811,11 @@ impl Interpreter {
             // `StateVarInit` boxes the variable into): replacing it with
             // itself cost a clone, a release and a re-insert (#7573).
             Some(stored) if stored.same_binding(&value) => {}
+            // The variable holds another cell than the store's: a `:=`
+            // rebind (`$m := $v`, also from a closure). It rebinds the name
+            // for this call only; the next call sees the original state
+            // container, as in Rakudo (#22371).
+            Some(stored) if stored.is_container_ref() && value.is_container_ref() => {}
             Some(_) => self.set_state_var(key, value),
         }
     }
