@@ -2,7 +2,7 @@ use super::*;
 use crate::ast::Expr;
 use crate::ast::parsed::{WordItem, WordSource};
 use crate::parser::parse_result::{PError, PResult};
-use crate::value::{Value, ValueView};
+use crate::value::Value;
 
 use super::helpers::literal_str;
 /// Parse Q quoting with arbitrary delimiters: Q!...!, Q{...}, Q/.../, etc.
@@ -168,15 +168,15 @@ fn apply_plain_post_processing<'a>(
     // Handle :w/:ww word splitting
     if flags.quotewords
         && let Expr::Literal(ref lit) = expr
-        && let ValueView::Str(s) = lit.view()
+        && let crate::ast::LitView::Str(s) = lit.view()
     {
-        let items = parse_quotewords_items(&s, flags)?;
-        return Ok((after, word_quote_node(flags, &s, items)));
+        let items = parse_quotewords_items(s, flags)?;
+        return Ok((after, word_quote_node(flags, s, items)));
     }
 
     if flags.words || flags.quotewords {
         if let Expr::Literal(ref lit) = expr
-            && let ValueView::Str(s) = lit.view()
+            && let crate::ast::LitView::Str(s) = lit.view()
         {
             let words: Vec<WordItem> = if flags.val {
                 s.split_whitespace()
@@ -191,7 +191,7 @@ fn apply_plain_post_processing<'a>(
                     .map(|w| WordItem::Expr(Expr::Literal(literal_str(w.to_string()))))
                     .collect()
             };
-            return Ok((after, word_quote_node(flags, &s, words)));
+            return Ok((after, word_quote_node(flags, s, words)));
         }
         return Ok((after, crate::rakuast::words_atom_expr(expr, flags.val)));
     }

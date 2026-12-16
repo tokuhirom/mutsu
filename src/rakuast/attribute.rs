@@ -485,7 +485,7 @@ fn bind_adverb_expr() -> Expr {
 fn bool_keyword(argument: &Expr) -> Option<bool> {
     match argument {
         Expr::Literal(value) => match value.view() {
-            ValueView::Bool(b) => Some(b),
+            crate::ast::LitView::Bool(b) => Some(b),
             _ => None,
         },
         Expr::ShadowableTermKeyword { value, .. } => match value.view() {
@@ -506,8 +506,8 @@ fn is_bind_adverb(argument: &Expr) -> bool {
     else {
         return false;
     };
-    matches!(left.as_ref(), Expr::Literal(v) if matches!(v.view(), ValueView::Str(s) if s.as_str() == "bind"))
-        && matches!(right.as_ref(), Expr::Literal(v) if matches!(v.view(), ValueView::Bool(true)))
+    matches!(left.as_ref(), Expr::Literal(v) if matches!(v.view(), crate::ast::LitView::Str(s) if s == "bind"))
+        && matches!(right.as_ref(), Expr::Literal(v) if matches!(v.view(), crate::ast::LitView::Bool(true)))
 }
 
 /// The gist of an attribute omits the implicit `WillBuild` its default adds

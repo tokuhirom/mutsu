@@ -1,7 +1,7 @@
 use super::super::parse_result::{PError, PResult, parse_char, parse_tag};
 
 use crate::ast::Expr;
-use crate::value::{Value, ValueView};
+use crate::value::Value;
 
 mod literal_value;
 pub(crate) use literal_value::{decimal_literal_value, numeric_literal_value};
@@ -285,7 +285,9 @@ pub(crate) fn wrap_divergent_literal(expr: Expr, source: &str) -> Expr {
     if let Expr::Literal(v) = &expr
         && matches!(
             v.view(),
-            ValueView::Int(_) | ValueView::BigInt(_) | ValueView::Num(_)
+            crate::ast::LitView::Int(_)
+                | crate::ast::LitView::BigInt(_)
+                | crate::ast::LitView::Num(_)
         )
     {
         let trimmed = source.trim();

@@ -13,7 +13,7 @@ use super::view::{unsupported, view_expr};
 use crate::ast::Expr;
 use crate::scope::NameScope;
 use crate::token_kind::TokenKind;
-use crate::value::{RuntimeError, ValueView};
+use crate::value::RuntimeError;
 
 /// The `ApplyListInfix` of a marked `zip(...)` call.
 // Cost: O(n), n = size of the operands.
@@ -50,7 +50,7 @@ pub(super) fn view_node(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, R
 
 /// Whether `key` is the `with` key of the combining-operator adverb.
 fn is_with_key(key: &Expr) -> bool {
-    matches!(key, Expr::Literal(v) if matches!(v.view(), ValueView::Str(s) if s.as_str() == "with"))
+    matches!(key, Expr::Literal(v) if matches!(v.view(), crate::ast::LitView::Str(s) if s == "with"))
 }
 
 /// The operator of a `&infix:<OP>` adverb value.

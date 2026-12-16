@@ -103,7 +103,7 @@ fn is_adverb(expr: &Expr) -> bool {
         expr,
         Expr::Binary { left, op, .. }
             if *op == crate::token_kind::TokenKind::FatArrow
-                && matches!(&**left, Expr::Literal(v) if matches!(v.view(), ValueView::Str(_)))
+                && matches!(&**left, Expr::Literal(v) if matches!(v.view(), crate::ast::LitView::Str(_)))
     )
 }
 

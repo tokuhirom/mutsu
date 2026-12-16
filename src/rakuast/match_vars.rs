@@ -197,7 +197,7 @@ pub(super) fn view_interpolated(expr: &Expr) -> Option<RakuAstNode> {
         return None;
     };
     match (matched.as_str(), index.view()) {
-        ("/", ValueView::Int(n)) if n >= 0 => Some(positional(n)),
+        ("/", crate::ast::LitView::Int(n)) if n >= 0 => Some(positional(n)),
         _ => None,
     }
 }
@@ -302,8 +302,8 @@ pub(super) fn view_with_adverbs(
         return Err(wrong());
     };
     let mut node = match (is_positional, index.view()) {
-        (true, ValueView::Int(n)) if n >= 0 => parsed_positional(n),
-        (false, ValueView::Str(name)) => view_node(name.as_str())?,
+        (true, crate::ast::LitView::Int(n)) if n >= 0 => parsed_positional(n),
+        (false, crate::ast::LitView::Str(name)) => view_node(name)?,
         _ => return Err(wrong()),
     };
     let pairs = adverbs

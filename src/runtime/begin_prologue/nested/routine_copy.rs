@@ -211,5 +211,5 @@ pub(super) fn token_decl_reads(decl: &Stmt) -> Option<super::scan::Scan> {
 /// Whether a computed routine name (`sub ::(...)`) is a string literal, which
 /// the parser already took as the routine's name.
 fn is_literal_name(expr: &crate::ast::Expr) -> bool {
-    matches!(expr, crate::ast::Expr::Literal(v) if matches!(v.view(), crate::value::ValueView::Str(_)))
+    matches!(expr, crate::ast::Expr::Literal(v) if matches!(v.view(), crate::ast::LitView::Str(_)))
 }

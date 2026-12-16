@@ -35,7 +35,7 @@ impl Compiler {
     /// keep the conservative mark.
     pub(super) fn rhs_is_plain_regex_literal(expr: &Expr) -> bool {
         match expr {
-            Expr::Literal(v) => matches!(v.view(), ValueView::Regex(_)),
+            Expr::Literal(v) => matches!(v.value().view(), ValueView::Regex(_)),
             Expr::MatchRegex(v) => matches!(v.view(), ValueView::Regex(_)),
             Expr::RegexLiteral { value, .. } => matches!(value.view(), ValueView::Regex(_)),
             Expr::MatchRegexTree { value, .. } => matches!(value.view(), ValueView::Regex(_)),
@@ -49,8 +49,7 @@ impl Compiler {
     /// A `<...>` subscript written with literal words: `<w>` (one string) or
     /// `<a b>` (a list of them).
     fn is_literal_angle_key(index: &Expr) -> bool {
-        let is_str =
-            |e: &Expr| matches!(e, Expr::Literal(v) if matches!(v.view(), ValueView::Str(_)));
+        let is_str = |e: &Expr| matches!(e, Expr::Literal(v) if matches!(v.view(), crate::ast::LitView::Str(_)));
         match index {
             Expr::ArrayLiteral(items) => !items.is_empty() && items.iter().all(is_str),
             other => is_str(other),
@@ -318,7 +317,7 @@ impl Compiler {
         }
         if matches!(op, TokenKind::Ident(name) if name == "xx")
             && let Expr::Literal(n_lit) = right
-            && let ValueView::Int(n) = n_lit.view()
+            && let crate::ast::LitView::Int(n) = n_lit.view()
             && let Expr::Call { name, .. } = left
             && *name == crate::sym!("start")
         {
@@ -469,7 +468,7 @@ impl Compiler {
                 // observably wrong for callers that consume the match after
                 // the predicate (for example `Str.first: { ... }`).
                 match right {
-                    Expr::Literal(value) if matches!(value.view(), ValueView::Regex(_)) => {
+                    Expr::Literal(value) if matches!(value.value().view(), ValueView::Regex(_)) => {
                         self.compile_match_regex(value.value())
                     }
                     Expr::RegexLiteral { value, .. } | Expr::MatchRegex(value) => {
@@ -1117,7 +1116,7 @@ impl Compiler {
             // `Int`, so `$a + 2147483648` promotes instead of wrapping (the
             // rule TRIR follows too, #9234 / #9270).
             Expr::Literal(value) | Expr::LiteralSrc(value, _) => {
-                matches!(value.view(), ValueView::Int(i) if i32::try_from(i).is_ok())
+                matches!(value.view(), crate::ast::LitView::Int(i) if i32::try_from(i).is_ok())
                     .then_some(true)
             }
             _ => None,

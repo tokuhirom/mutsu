@@ -29,11 +29,11 @@ impl<'ast> Visit<'ast> for BodyImports {
             for arg in args {
                 let Expr::Literal(value) = arg else { continue };
                 match value.view() {
-                    crate::value::ValueView::Package(module) => {
+                    crate::ast::LitView::Package(module) => {
                         self.required.push(module.resolve());
                     }
-                    crate::value::ValueView::Str(symbol) => {
-                        let name = symbol.strip_prefix('&').unwrap_or(&symbol);
+                    crate::ast::LitView::Str(symbol) => {
+                        let name = symbol.strip_prefix('&').unwrap_or(symbol);
                         self.required.push(name.to_string());
                     }
                     _ => {}

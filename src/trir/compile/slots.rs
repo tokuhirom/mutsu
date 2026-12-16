@@ -51,7 +51,7 @@ impl TrirCompiler<'_> {
         if name.starts_with(['@', '%']) {
             let empty = match expr {
                 Expr::Hash(entries, _) if entries.is_empty() => TrOp::NewHash,
-                Expr::Literal(v) => match v.view() {
+                Expr::Literal(v) => match v.value().view() {
                     crate::value::ValueView::Array(items, _) if items.is_empty() => TrOp::NewArray,
                     _ => {
                         let n = name.clone();

@@ -271,7 +271,7 @@ impl<'ast> Visit<'ast> for DeclaratorFacts<'_> {
 fn literal_str(expr: &Expr) -> Option<String> {
     match expr {
         Expr::Literal(v) => match v.view() {
-            ValueView::Str(s) => Some(s.to_string()),
+            crate::ast::LitView::Str(s) => Some(s.to_string()),
             _ => None,
         },
         Expr::BareWord(w) => Some(w.clone()),
@@ -287,7 +287,7 @@ fn type_name(expr: &Expr) -> Option<String> {
         Expr::BareWord(w) => Some(w.clone()),
         Expr::Var(v) if !v.starts_with(['$', '@', '%', '&']) => Some(v.clone()),
         Expr::Literal(v) => match v.view() {
-            ValueView::Package(sym) => Some(sym.resolve()),
+            crate::ast::LitView::Package(sym) => Some(sym.resolve()),
             _ => None,
         },
         _ => None,

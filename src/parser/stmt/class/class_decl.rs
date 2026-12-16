@@ -4,7 +4,6 @@ use crate::ast::routine_trait::{self, ParentKind, RoutineTrait, TraitArgument};
 use crate::ast::{Expr, Stmt};
 use crate::symbol::Symbol;
 use crate::value::Value;
-use crate::value::ValueView;
 
 use crate::parser::expr::expression;
 use crate::parser::helpers::{parse_trait_angle_arg, skip_balanced_parens, ws, ws1};
@@ -843,7 +842,7 @@ pub(crate) fn class_decl_body_opt(
     let repr = is_repr.or_else(|| {
         traits.iter().find_map(|(k, v)| match v {
             Expr::Literal(lit) if k == "repr" => match lit.view() {
-                ValueView::Str(s) => Some(s.to_string()),
+                crate::ast::LitView::Str(s) => Some(s.to_string()),
                 _ => None,
             },
             _ => None,

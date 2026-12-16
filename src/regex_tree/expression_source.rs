@@ -39,16 +39,16 @@ pub(crate) fn expression_source(expr: &crate::ast::Expr) -> Option<String> {
 
     match expr {
         crate::ast::Expr::Literal(value) => match value.view() {
-            crate::value::ValueView::Str(value) => Some(quote_string(&value)),
-            crate::value::ValueView::Int(_)
-            | crate::value::ValueView::BigInt(_)
-            | crate::value::ValueView::Num(_)
-            | crate::value::ValueView::Bool(_)
-            | crate::value::ValueView::Rat(..)
-            | crate::value::ValueView::FatRat(..)
-            | crate::value::ValueView::BigRat(..)
-            | crate::value::ValueView::Complex(..)
-            | crate::value::ValueView::Nil => Some(value.to_string_value()),
+            crate::ast::LitView::Str(value) => Some(quote_string(value)),
+            crate::ast::LitView::Int(_)
+            | crate::ast::LitView::BigInt(_)
+            | crate::ast::LitView::Num(_)
+            | crate::ast::LitView::Bool(_)
+            | crate::ast::LitView::Rat(..)
+            | crate::ast::LitView::FatRat
+            | crate::ast::LitView::BigRat
+            | crate::ast::LitView::Complex(..)
+            | crate::ast::LitView::Nil => Some(value.to_string_value()),
             _ => None,
         },
         crate::ast::Expr::LiteralSrc(_, source) => Some(source.to_string()),
@@ -67,7 +67,7 @@ pub(crate) fn expression_source(expr: &crate::ast::Expr) -> Option<String> {
             for part in parts {
                 match part {
                     crate::ast::Expr::Literal(value)
-                        if let crate::value::ValueView::Str(text) = value.view() =>
+                        if let crate::ast::LitView::Str(text) = value.view() =>
                     {
                         for ch in text.chars() {
                             if matches!(ch, '\\' | '"' | '$' | '@' | '%' | '&' | '{' | '}') {
@@ -179,8 +179,8 @@ pub(crate) fn expression_source(expr: &crate::ast::Expr) -> Option<String> {
             right,
             ..
         } if matches!(left.as_ref(), crate::ast::Expr::Literal(v)
-            if matches!(v.view(), crate::value::ValueView::Str(key)
-                if crate::parser::is_identifier_spelling(&key))) =>
+            if matches!(v.view(), crate::ast::LitView::Str(key)
+                if crate::parser::is_identifier_spelling(key))) =>
         {
             let crate::ast::Expr::Literal(key) = left.as_ref() else { unreachable!() };
             Some(format!("{} => {}", key.to_string_value(), expression_source(right)?))
@@ -317,7 +317,7 @@ pub(crate) fn expression_source(expr: &crate::ast::Expr) -> Option<String> {
             if !items.is_empty()
                 && items.iter().all(|item| {
                     matches!(item, crate::ast::Expr::Literal(v)
-                        if matches!(v.view(), crate::value::ValueView::Str(w)
+                        if matches!(v.view(), crate::ast::LitView::Str(w)
                             if !w.is_empty() && !w.contains(|c: char| c.is_whitespace() || matches!(c, '<' | '>'))))
                 }) =>
         {
@@ -396,7 +396,7 @@ fn dynamic_quoted_method_name_source(expr: &crate::ast::Expr) -> Option<String> 
     for part in parts {
         match part {
             crate::ast::Expr::Literal(value) => match value.view() {
-                crate::value::ValueView::Str(text) => {
+                crate::ast::LitView::Str(text) => {
                     body.push_str(
                         &text
                             .replace('\\', "\\\\")

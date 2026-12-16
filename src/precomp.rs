@@ -712,7 +712,6 @@ mod tests {
     use super::*;
     use crate::ast::{Expr, Stmt};
     use crate::value::Value;
-    use crate::value::ValueView;
     use std::io::Write;
 
     #[test]
@@ -741,7 +740,7 @@ mod tests {
         assert!(matches!(&loaded[0], Stmt::Say(args) if args.len() == 1));
         assert!(matches!(
             &loaded[1],
-            Stmt::Expr(Expr::Literal(lit)) if matches!(lit.view(), ValueView::Str(_))
+            Stmt::Expr(Expr::Literal(lit)) if matches!(lit.view(), crate::ast::LitView::Str(_))
         ));
 
         // Clean up

@@ -208,12 +208,12 @@ pub(crate) fn validate_param_trait<'a>(
 pub(crate) fn static_default_type(expr: &Expr) -> Option<String> {
     if let Expr::Literal(v) = expr {
         return match v.view() {
-            ValueView::Int(_) => Some("Int".to_string()),
-            ValueView::Num(_) => Some("Num".to_string()),
-            ValueView::Rat(_, _) => Some("Rat".to_string()),
-            ValueView::Bool(_) => Some("Bool".to_string()),
-            ValueView::Str(_) => Some("Str".to_string()),
-            ValueView::Package(name) => Some(name.resolve()),
+            crate::ast::LitView::Int(_) => Some("Int".to_string()),
+            crate::ast::LitView::Num(_) => Some("Num".to_string()),
+            crate::ast::LitView::Rat(_, _) => Some("Rat".to_string()),
+            crate::ast::LitView::Bool(_) => Some("Bool".to_string()),
+            crate::ast::LitView::Str(_) => Some("Str".to_string()),
+            crate::ast::LitView::Package(name) => Some(name.resolve()),
             _ => None,
         };
     }

@@ -243,7 +243,7 @@ mod tests {
             Ok((rest, Expr::Literal(v))) => {
                 assert_eq!(rest, "", "unconsumed input for {src}");
                 match v.view() {
-                    crate::value::ValueView::Num(n) => n,
+                    crate::ast::LitView::Num(n) => n,
                     other => panic!("{src} produced {other:?}, expected Num"),
                 }
             }

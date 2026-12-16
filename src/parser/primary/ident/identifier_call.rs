@@ -48,7 +48,7 @@ fn anon_method_declarator_keyword(input: &str) -> Option<(&str, RoutineDeclarato
 }
 
 use crate::symbol::Symbol;
-use crate::value::{Value, ValueView};
+use crate::value::Value;
 
 /// Whether `s` starts with a hyper-prefix operator such as `+«`, `-«`, `~«`,
 /// `?«`, `!«`, `+^«`, or their ASCII `<<` forms (`+<<`, `-<<`, ...). A symbolic
@@ -427,8 +427,8 @@ fn parse_require_expr<'a>(input: &'a str, rest: &'a str) -> PResult<'a, Expr> {
     let module_name_for_parse = match &target_raw {
         Expr::BareWord(name) => Some(name.clone()),
         Expr::Literal(v) => match v.view() {
-            ValueView::Package(name) => Some(name.resolve()),
-            ValueView::Str(name) => Some(name.to_string()),
+            crate::ast::LitView::Package(name) => Some(name.resolve()),
+            crate::ast::LitView::Str(name) => Some(name.to_string()),
             _ => None,
         },
         _ => None,

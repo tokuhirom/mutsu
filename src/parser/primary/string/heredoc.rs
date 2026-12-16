@@ -2,7 +2,7 @@ use super::*;
 use crate::ast::{Expr, spelled::Spelling};
 use crate::parser::parse_result::{PError, PResult};
 use crate::symbol::Symbol;
-use crate::value::{Value, ValueView};
+use crate::value::Value;
 
 use super::helpers::literal_str;
 /// Find the newline that ends the *logical* source line starting at `r`.
@@ -186,7 +186,7 @@ pub(crate) fn parse_to_heredoc_with_flags<'a>(
         // Apply word splitting if :w
         let expr = if flags.words {
             if let Expr::Literal(lit) = &expr
-                && let ValueView::Str(s) = lit.view()
+                && let crate::ast::LitView::Str(s) = lit.view()
             {
                 let words: Vec<Expr> = s
                     .split_whitespace()

@@ -34,7 +34,6 @@ use std::cell::RefCell;
 
 use crate::ast::{Expr, Stmt};
 use crate::token_kind::TokenKind;
-use crate::value::ValueView;
 
 use super::helpers::ws;
 pub(crate) use postfix::atomic_elem_update;
@@ -688,7 +687,7 @@ fn mark_quoted_key(pair: Expr) -> Expr {
         other => other,
     };
     let form = match quoted {
-        Expr::Literal(key) if matches!(key.view(), ValueView::Str(_)) => {
+        Expr::Literal(key) if matches!(key.view(), crate::ast::LitView::Str(_)) => {
             crate::ast::BinaryForm::QuotedKey
         }
         _ => form,

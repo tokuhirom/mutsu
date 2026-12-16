@@ -57,8 +57,8 @@ impl Expr {
         let target_name = target.container_var_key()?;
         let idx_str = match index.as_ref() {
             Expr::Literal(lit) => match lit.view() {
-                crate::value::ValueView::Int(n) => n.to_string(),
-                crate::value::ValueView::Str(s) => s.to_string(),
+                crate::ast::LitView::Int(n) => n.to_string(),
+                crate::ast::LitView::Str(s) => s.to_string(),
                 _ => return None,
             },
             _ => return None,

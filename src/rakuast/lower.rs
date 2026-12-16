@@ -4013,8 +4013,8 @@ pub(super) fn regex_subrule_argument_source(
 
 fn regex_literal_hash_index_source(index: &Expr) -> Option<String> {
     if let Expr::Literal(value) = index
-        && let ValueView::Str(key) = value.view()
-        && crate::parser::is_identifier_spelling(&key)
+        && let crate::ast::LitView::Str(key) = value.view()
+        && crate::parser::is_identifier_spelling(key)
     {
         return Some(key.to_string());
     }
@@ -6129,7 +6129,7 @@ fn lower_method_postfix(
             let modifier = dispatch_modifier(postfix)?;
             let name_expr = lower_expr(names, named_child(postfix, "name")?)?;
             match name_expr {
-                Expr::Literal(value) if matches!(value.view(), ValueView::Str(_)) => {
+                Expr::Literal(value) if matches!(value.view(), crate::ast::LitView::Str(_)) => {
                     Ok(Expr::MethodCall {
                         target: Box::new(operand),
                         name: crate::symbol::Symbol::intern(&value.to_string_value()),

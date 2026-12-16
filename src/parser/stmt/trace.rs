@@ -58,7 +58,6 @@ use crate::ast::{Expr, Stmt};
 use crate::ast_visit::{VisitMut, walk_stmt_mut};
 use crate::parser::primary::record_statement_attempt;
 use crate::token_kind::TokenKind;
-use crate::value::ValueView;
 
 thread_local! {
     /// How many [`unnumbered`] regions enclose the parse in progress.
@@ -409,12 +408,12 @@ fn constant_truth(mut expr: &Expr) -> Option<bool> {
             Expr::Literal(value) | Expr::LiteralSrc(value, _) => {
                 return matches!(
                     value.view(),
-                    ValueView::Int(_)
-                        | ValueView::BigInt(_)
-                        | ValueView::Num(_)
-                        | ValueView::Rat(..)
-                        | ValueView::Str(_)
-                        | ValueView::Bool(_)
+                    crate::ast::LitView::Int(_)
+                        | crate::ast::LitView::BigInt(_)
+                        | crate::ast::LitView::Num(_)
+                        | crate::ast::LitView::Rat(..)
+                        | crate::ast::LitView::Str(_)
+                        | crate::ast::LitView::Bool(_)
                 )
                 .then(|| value.value().truthy() != negated);
             }

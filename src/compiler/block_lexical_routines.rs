@@ -516,10 +516,10 @@ struct StringMentions<'n> {
 impl<'ast> crate::ast_visit::Visit<'ast> for StringMentions<'_> {
     fn visit_expr(&mut self, expr: &'ast crate::ast::Expr) {
         if let crate::ast::Expr::Literal(v) = expr
-            && let crate::value::ValueView::Str(text) = v.view()
+            && let crate::ast::LitView::Str(text) = v.view()
         {
             for name in self.names {
-                if crate::ast_visit::contains_word(&text, name) {
+                if crate::ast_visit::contains_word(text, name) {
                     self.found.insert(name.clone());
                 }
             }

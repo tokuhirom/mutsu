@@ -174,7 +174,7 @@ impl TrirCompiler<'_> {
 /// `Int` rather than as a native `int` operand.
 fn is_wide_int_literal(e: &Expr) -> bool {
     matches!(e, Expr::Literal(v)
-        if matches!(v.view(), crate::value::ValueView::Int(i) if i32::try_from(i).is_err()))
+        if matches!(v.view(), crate::ast::LitView::Int(i) if i32::try_from(i).is_err()))
 }
 
 /// An operand of `=:=` that is never a container: a zen slice (`$x<>`), a

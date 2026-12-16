@@ -1,6 +1,5 @@
 use super::*;
 use crate::compiled_operator::ReductionSpec;
-use crate::value::ValueView;
 
 impl Compiler {
     /// Lower a call to the assignment/bind operator used as a function
@@ -647,7 +646,7 @@ impl Compiler {
                 ..
             } if !matches!(
                 right.as_ref(),
-                Expr::Literal(value) if !matches!(value.view(), ValueView::Str(_))
+                Expr::Literal(value) if !matches!(value.view(), crate::ast::LitView::Str(_))
             ) =>
             {
                 self.compile_expr(right);

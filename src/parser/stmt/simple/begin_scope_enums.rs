@@ -95,9 +95,9 @@ fn lexical_enum_name(decl: &Stmt) -> Option<String> {
                         crate::ast::Expr::Literal(literal)
                             if matches!(
                                 literal.view(),
-                                crate::value::ValueView::Int(_)
-                                    | crate::value::ValueView::Str(_)
-                                    | crate::value::ValueView::Bool(_)
+                                crate::ast::LitView::Int(_)
+                                    | crate::ast::LitView::Str(_)
+                                    | crate::ast::LitView::Bool(_)
                             )
                     )
                 })

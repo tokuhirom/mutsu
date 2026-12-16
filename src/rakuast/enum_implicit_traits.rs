@@ -14,7 +14,7 @@
 use super::view::node_field;
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::{EnumVariantForm, Expr};
-use crate::value::{Value, ValueView};
+use crate::value::Value;
 
 /// The hidden field holding the implicit traits.
 const FIELD: &str = "implicit-traits";
@@ -75,8 +75,8 @@ fn numeric_value(value: &Expr) -> Option<bool> {
         return None;
     };
     match value.view() {
-        ValueView::Str(_) => Some(false),
-        ValueView::Int(_) | ValueView::Num(_) => Some(true),
+        crate::ast::LitView::Str(_) => Some(false),
+        crate::ast::LitView::Int(_) | crate::ast::LitView::Num(_) => Some(true),
         _ if value.value().is_numeric() => Some(true),
         _ => None,
     }

@@ -116,7 +116,7 @@ fn require_imported_vars(args: &[Expr]) -> impl Iterator<Item = String> + '_ {
         })
         .filter_map(|item| match item {
             Expr::Literal(value) => match value.view() {
-                crate::value::ValueView::Str(s) if s.starts_with(['$', '@', '%']) => {
+                crate::ast::LitView::Str(s) if s.starts_with(['$', '@', '%']) => {
                     Some(s.to_string())
                 }
                 _ => None,

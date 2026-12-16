@@ -8,7 +8,6 @@ use crate::ast::{Expr, Stmt};
 use crate::runtime::Interpreter;
 use crate::runtime::regex_types::{NamedAtom, RegexCaptures};
 use crate::token_kind::TokenKind;
-use crate::value::ValueView;
 
 impl Interpreter {
     /// The rule `<::(EXPR)>` calls, its name computed by running `EXPR` with
@@ -81,7 +80,7 @@ impl Interpreter {
         while let Some(expr) = pending.pop() {
             match expr {
                 Expr::Grouped(inner) => pending.push(inner),
-                Expr::Literal(v) if matches!(v.view(), ValueView::Str(_)) => {}
+                Expr::Literal(v) if matches!(v.view(), crate::ast::LitView::Str(_)) => {}
                 Expr::Binary {
                     left,
                     op: TokenKind::Tilde,

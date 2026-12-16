@@ -13,7 +13,6 @@
 
 use crate::ast::{Expr, Stmt};
 use crate::token_kind::TokenKind;
-use crate::value::ValueView;
 
 /// The numeric comparison of a [`TopicIntCompare`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
@@ -75,7 +74,7 @@ impl TopicIntCompare {
             return None;
         }
         match lit.view() {
-            ValueView::Int(rhs) => Some(TopicIntCompare { op, rhs }),
+            crate::ast::LitView::Int(rhs) => Some(TopicIntCompare { op, rhs }),
             _ => None,
         }
     }

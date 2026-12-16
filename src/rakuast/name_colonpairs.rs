@@ -168,7 +168,7 @@ fn value_source(names: &NameScope, value: &RakuAstNode) -> Option<String> {
                     // `:a[1,2]`: rakudo canonicalizes the value by what it
                     // is, so an integer spells as its digits (#18612).
                     Expr::Literal(v) => match v.view() {
-                        crate::value::ValueView::Int(i) => Some(i.to_string()),
+                        crate::ast::LitView::Int(i) => Some(i.to_string()),
                         _ => v.as_str().and_then(quoted),
                     },
                     // `:a[-3, 20]`: any other item as its source.

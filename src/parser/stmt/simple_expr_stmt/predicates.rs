@@ -1,5 +1,4 @@
 use crate::ast::Expr;
-use crate::value::ValueView;
 
 pub(super) fn starts_with_term_token(input: &str) -> bool {
     let Some(ch) = input.chars().next() else {
@@ -72,11 +71,11 @@ pub(crate) fn index_bind_target_is_immutable(target: &Expr) -> bool {
     match target.peel_parens() {
         Expr::Literal(v) => matches!(
             v.view(),
-            ValueView::Int(_)
-                | ValueView::Str(_)
-                | ValueView::Num(_)
-                | ValueView::Rat(..)
-                | ValueView::Bool(_)
+            crate::ast::LitView::Int(_)
+                | crate::ast::LitView::Str(_)
+                | crate::ast::LitView::Num(_)
+                | crate::ast::LitView::Rat(..)
+                | crate::ast::LitView::Bool(_)
         ),
         Expr::ArrayLiteral(elems) => {
             !elems.is_empty()

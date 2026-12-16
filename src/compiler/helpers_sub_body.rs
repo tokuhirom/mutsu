@@ -1053,7 +1053,10 @@ impl Compiler {
         } else if self.rw_tail && self.rw_tail_shape_is_container(expr) {
             self.compile_return_rw_arg(expr);
         } else if let Expr::Literal(v) = expr
-            && matches!(v.view(), crate::value::ValueView::RegexWithAdverbs(_))
+            && matches!(
+                v.value().view(),
+                crate::value::ValueView::RegexWithAdverbs(_)
+            )
             && self.escaping_position
         {
             // A block returning an `rx/.../` the static regex tree could not

@@ -73,10 +73,12 @@ impl Literal {
         &mut self.0
     }
 
-    /// A borrowed view of the literal's value, for matching on its kind.
+    /// A borrowed view of the literal, for matching on its kind. It names
+    /// only what source text can spell, so a reader that matches it does not
+    /// depend on the runtime's `Value` (ADR-21905 D2, slice 3b-2b step 4).
     #[inline]
-    pub(crate) fn view(&self) -> ValueView<'_> {
-        self.0.view()
+    pub(crate) fn view(&self) -> LitView<'_> {
+        LitView::of(&self.0)
     }
 
     /// The literal's text, if it is a string.
@@ -121,5 +123,50 @@ impl From<Literal> for Value {
     #[inline]
     fn from(literal: Literal) -> Self {
         literal.0
+    }
+}
+
+/// What [`Literal::view`] answers: the kinds of constant source text spells.
+/// A literal of any other kind (a pair, a list, a regex, ...) is
+/// [`LitView::Other`], which its readers inspect through
+/// [`Literal::value`] until the representation swap gives those kinds their
+/// own variants.
+#[derive(Debug, Clone)]
+pub(crate) enum LitView<'a> {
+    Nil,
+    Whatever,
+    Bool(bool),
+    Int(i64),
+    BigInt(std::sync::Arc<num_bigint::BigInt>),
+    Num(f64),
+    Str(&'a str),
+    Rat(i64, i64),
+    /// A `FatRat` (its parts are read through [`Literal::value`] for now).
+    FatRat,
+    /// A `Rat` whose parts do not fit in 64 bits.
+    BigRat,
+    Complex(f64, f64),
+    Package(crate::symbol::Symbol),
+    Other,
+}
+
+impl<'a> LitView<'a> {
+    #[inline]
+    fn of(value: &'a Value) -> Self {
+        match value.view() {
+            ValueView::Nil => LitView::Nil,
+            ValueView::Whatever => LitView::Whatever,
+            ValueView::Bool(b) => LitView::Bool(b),
+            ValueView::Int(n) => LitView::Int(n),
+            ValueView::BigInt(n) => LitView::BigInt(std::sync::Arc::clone(&n)),
+            ValueView::Num(f) => LitView::Num(f),
+            ValueView::Str(_) => value.as_str().map_or(LitView::Other, LitView::Str),
+            ValueView::Rat(n, d) => LitView::Rat(n, d),
+            ValueView::FatRat(..) => LitView::FatRat,
+            ValueView::BigRat(..) => LitView::BigRat,
+            ValueView::Complex(re, im) => LitView::Complex(re, im),
+            ValueView::Package(name) => LitView::Package(name),
+            _ => LitView::Other,
+        }
     }
 }

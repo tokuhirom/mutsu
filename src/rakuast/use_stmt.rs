@@ -348,7 +348,7 @@ pub(super) fn view_require(
     // `Foo` / `::($name)` name the module; any other operand is the `file`.
     let target = match first {
         Expr::Literal(target) => match target.view() {
-            ValueView::Package(module) => Some(name_from_identifier(&module.resolve())),
+            crate::ast::LitView::Package(module) => Some(name_from_identifier(&module.resolve())),
             _ => None,
         },
         Expr::IndirectTypeLookup(inner) => {

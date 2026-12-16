@@ -38,7 +38,7 @@ use super::Compiler;
 use crate::ast::{Expr, Stmt};
 use crate::ast_visit::{Visit, walk_expr, walk_stmt, walk_stmts};
 use crate::opcode::OpCode;
-use crate::value::{Value, ValueView};
+use crate::value::Value;
 use std::sync::Mutex;
 
 /// Per-compilation-unit record of the modules `use`d anywhere inside it,
@@ -267,7 +267,7 @@ fn push_literals(expr: &Expr, out: &mut Vec<String>) {
     for arg in crate::parser::use_lib_args(expr) {
         let path = match arg {
             Expr::Literal(v) => match v.view() {
-                ValueView::Str(s) => Some(s.to_string()),
+                crate::ast::LitView::Str(s) => Some(s.to_string()),
                 _ => None,
             },
             other => crate::parser::fold_use_lib_path(other, None, None),

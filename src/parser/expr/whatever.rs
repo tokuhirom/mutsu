@@ -9,7 +9,6 @@
 
 use crate::ast::Expr;
 use crate::token_kind::TokenKind;
-use crate::value::ValueView;
 
 /// True when an extra layer of parentheses has frozen a bare `*` (or `**`)
 /// into a plain `Whatever` *value*, so it is no longer a priming point.
@@ -312,7 +311,7 @@ pub(crate) fn contains_whatever(expr: &Expr) -> bool {
             op: TokenKind::FatArrow,
             left,
             ..
-        } if matches!(left.as_ref(), Expr::Literal(lit) if matches!(lit.view(), ValueView::Str(_))) => {
+        } if matches!(left.as_ref(), Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Str(_))) => {
             false
         }
         // Composition operators `o` and `∘` never auto-curry: their operands are

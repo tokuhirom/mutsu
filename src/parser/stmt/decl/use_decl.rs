@@ -5,7 +5,7 @@ use super::super::{ident, keyword, qualified_ident};
 use super::helpers::normalize_language_version;
 use crate::ast::{Expr, Stmt};
 use crate::symbol::Symbol;
-use crate::value::{Value, ValueView};
+use crate::value::Value;
 
 /// Where a unit's leading language-version pragma (`use v6.c;`, after any
 /// whitespace, comments and Pod) ends in `source`, or `0` when the unit does
@@ -658,7 +658,7 @@ fn parse_use_smiley_pragma<'a>(input: &'a str, pragma_name: &'a str) -> PResult<
         attrs.insert("name".to_string(), Value::str(pragma_name.to_string()));
         // Try to extract string value from the expression
         let arg_val = if let Expr::Literal(ref lit) = arg_expr
-            && let ValueView::Str(s) = lit.view()
+            && let crate::ast::LitView::Str(s) = lit.view()
         {
             s.to_string()
         } else {
@@ -789,9 +789,9 @@ fn parse_use_attributes_pragma(input: &str) -> PResult<'_, Stmt> {
         ..
     } = &result.1
         && let Expr::Literal(lit) = arg_expr
-        && let ValueView::Str(s) = lit.view()
+        && let crate::ast::LitView::Str(s) = lit.view()
     {
-        super::super::simple::set_attributes_pragma(&s);
+        super::super::simple::set_attributes_pragma(s);
     }
     Ok(result)
 }
@@ -968,7 +968,7 @@ fn split_use_argument_pairs(
             ..
         } => match left.as_ref() {
             Expr::Literal(key) => match key.view() {
-                crate::value::ValueView::Str(key) => Some(key.to_string()),
+                crate::ast::LitView::Str(key) => Some(key.to_string()),
                 _ => None,
             },
             _ => None,

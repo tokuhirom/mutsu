@@ -1807,7 +1807,7 @@ impl Interpreter {
                 let Expr::Literal(method_value) = &args[1] else {
                     return Ok(None);
                 };
-                let ValueView::Str(method_name) = method_value.view() else {
+                let crate::ast::LitView::Str(method_name) = method_value.view() else {
                     return Ok(None);
                 };
                 let Expr::ArrayLiteral(inner_args) = &args[2] else {
