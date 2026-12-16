@@ -345,5 +345,5 @@ Slice 8 documents and tests the RakuAST entry points instead of `ast_visit`, and
 binary of a program that parses a file and prints the RakuAST JSON.
 
 **Consequence.** Whatever the non-executing parse cannot express in RakuAST is not visible to a
-tool (D3's known limits stay: a module's exported types are unknown without loading it, a
+tool (§3's known limits stay: a module's exported types are unknown without loading it, a
 slang's syntax is not parsed). Nodes mutsu cannot yet convert are reported the way #20733 does.
