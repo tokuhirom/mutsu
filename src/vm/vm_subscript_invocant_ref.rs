@@ -643,7 +643,7 @@ impl Interpreter {
         if !self.method_binds_raw_invocant(&inner, method, &args) {
             return false;
         }
-        self.pending_raw_invocant = Some(Box::new(
+        self.dispatch.raw_invocant_arrival = Some(Box::new(
             crate::vm::vm_raw_invocant_arrival::PendingRawInvocant {
                 method: method.to_string(),
                 cell: target,

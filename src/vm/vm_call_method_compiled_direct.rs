@@ -128,7 +128,7 @@ impl Interpreter {
         // winner against these arguments, and a type-cacheable candidate set
         // has no coercion, `where`, subset or literal for the binder to apply.
         if method_def.is_multi
-            && self.pending_raw_invocant.is_none()
+            && self.dispatch.raw_invocant_arrival.is_none()
             && super::vm_method_straight::straight_line_body(&cc)
             && self.multi_dispatch_type_cacheable(class_sym, method_sym, cn, method)
             && let Some(result) = self.run_straight_line_method(&method_def, target, args)

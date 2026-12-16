@@ -332,7 +332,7 @@ impl Interpreter {
             self.mixin_front_key(target, inner, mixins, method, &args)
         };
         if let Some(key) = &front_key
-            && self.pending_raw_invocant.is_none()
+            && self.dispatch.raw_invocant_arrival.is_none()
             && let Some(entry) = self.caches.mixin_straight_front.get(key)
             && entry.generation == self.registry_write_generation()
         {
@@ -760,7 +760,7 @@ impl Interpreter {
             // a method frame: no attribute snapshot, parameter binder or
             // scoped env (`run_straight_line_method`, #16215).
             if light
-                && self.pending_raw_invocant.is_none()
+                && self.dispatch.raw_invocant_arrival.is_none()
                 && let Some(result) = self.run_straight_line_method(&def, target, &args)
             {
                 if !is_private_call
@@ -984,7 +984,8 @@ impl Interpreter {
                     });
             }
             let invocant = self
-                .pending_raw_invocant
+                .dispatch
+                .raw_invocant_arrival
                 .as_ref()
                 // A raw invocant parameter (`method m(\SELF:)`, ADR-0067 slice 3b)
                 // binds the named receiver's container, as an implicit `self`
@@ -1229,7 +1230,7 @@ impl Interpreter {
     ) -> Option<Result<Value, RuntimeError>> {
         if args.is_empty()
             || self.caches.mixin_straight_front.is_empty()
-            || self.pending_raw_invocant.is_some()
+            || self.dispatch.raw_invocant_arrival.is_some()
         {
             return None;
         }

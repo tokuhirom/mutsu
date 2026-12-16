@@ -399,7 +399,7 @@ impl Interpreter {
             && self.mixin_role_method_defs_any(&inner, method, method_def_has_raw_invocant)
                 == Some(true);
         let result = if role_raw {
-            let previous = self.pending_raw_invocant.replace(Box::new(
+            let previous = self.dispatch.raw_invocant_arrival.replace(Box::new(
                 crate::vm::vm_raw_invocant_arrival::PendingRawInvocant {
                     method: method.to_string(),
                     cell: target.clone(),
@@ -408,7 +408,7 @@ impl Interpreter {
                 },
             ));
             let result = self.call_method_with_values(inner.clone(), method, method_args.to_vec());
-            self.pending_raw_invocant = previous;
+            self.dispatch.raw_invocant_arrival = previous;
             result
         } else {
             self.call_method_with_values(target.clone(), method, method_args.to_vec())

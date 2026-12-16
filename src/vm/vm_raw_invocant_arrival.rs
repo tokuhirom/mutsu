@@ -117,7 +117,7 @@ impl Interpreter {
             };
             cell
         };
-        self.pending_raw_invocant = Some(Box::new(PendingRawInvocant {
+        self.dispatch.raw_invocant_arrival = Some(Box::new(PendingRawInvocant {
             method: method.to_string(),
             cell,
             raw_parameter,
@@ -174,7 +174,7 @@ impl Interpreter {
                 None => return false,
             }
         };
-        self.pending_raw_invocant = Some(Box::new(PendingRawInvocant {
+        self.dispatch.raw_invocant_arrival = Some(Box::new(PendingRawInvocant {
             method,
             cell,
             raw_parameter: true,
@@ -189,7 +189,7 @@ impl Interpreter {
     #[inline]
     pub(super) fn disarm_raw_invocant_arrival(&mut self, armed: bool) {
         if armed {
-            self.pending_raw_invocant = None;
+            self.dispatch.raw_invocant_arrival = None;
         }
     }
 
@@ -205,7 +205,7 @@ impl Interpreter {
         method_name: &str,
         pd: Option<&crate::ast::ParamDef>,
     ) -> Option<Value> {
-        let pending = self.pending_raw_invocant.as_ref()?;
+        let pending = self.dispatch.raw_invocant_arrival.as_ref()?;
         if pending.method != method_name {
             return None;
         }
@@ -214,7 +214,7 @@ impl Interpreter {
         {
             return None;
         }
-        self.pending_raw_invocant.take().map(|p| p.cell)
+        self.dispatch.raw_invocant_arrival.take().map(|p| p.cell)
     }
 
     /// Consume the caller's aggregate container for a synthesized implicit
@@ -224,7 +224,7 @@ impl Interpreter {
         method_name: &str,
         pd: Option<&crate::ast::ParamDef>,
     ) -> Option<Value> {
-        let pending = self.pending_raw_invocant.as_ref()?;
+        let pending = self.dispatch.raw_invocant_arrival.as_ref()?;
         if !pending.implicit_self || pending.method != method_name {
             return None;
         }
@@ -232,7 +232,7 @@ impl Interpreter {
         if !implicit {
             return None;
         }
-        self.pending_raw_invocant.take().map(|p| p.cell)
+        self.dispatch.raw_invocant_arrival.take().map(|p| p.cell)
     }
 
     /// [`Self::take_implicit_self_invocant_arrival`] for a caller holding the
@@ -245,7 +245,7 @@ impl Interpreter {
         method_sym: crate::symbol::Symbol,
         pd: Option<&crate::ast::ParamDef>,
     ) -> Option<Value> {
-        self.pending_raw_invocant.as_ref()?;
+        self.dispatch.raw_invocant_arrival.as_ref()?;
         self.take_implicit_self_invocant_arrival(method_sym.as_str(), pd)
     }
 }
