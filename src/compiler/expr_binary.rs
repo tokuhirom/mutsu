@@ -474,7 +474,7 @@ impl Compiler {
                             crate::ast::LitView::Regex { adverbs: false }
                         ) =>
                     {
-                        self.compile_match_regex(value.value())
+                        self.compile_match_regex(&(value.to_value()))
                     }
                     Expr::RegexLiteral { value, .. } | Expr::MatchRegex(value) => {
                         self.compile_match_regex(value)

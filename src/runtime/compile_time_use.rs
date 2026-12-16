@@ -350,7 +350,7 @@ impl CompileTimeLoader for Interpreter {
     // Cost: one table write.
     fn set_type_metadata(&mut self, type_name: &str, key: &str, value: &crate::ast::Literal) {
         self.type_metadata_mut(type_name)
-            .insert(key.to_string(), value.value().clone());
+            .insert(key.to_string(), value.to_value().clone());
     }
 
     // Cost: O(1).

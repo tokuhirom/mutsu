@@ -184,7 +184,10 @@ impl Compiler {
     /// The `"..."` atom bodies of a `token`/`rule` declaration's raw body.
     pub(super) fn token_decl_qq_thunk_bodies(body: &[Stmt]) -> Vec<String> {
         body.iter()
-            .find_map(|stmt| stmt.expr_constant().map(Self::regex_qq_thunk_bodies))
+            .find_map(|stmt| {
+                stmt.expr_constant()
+                    .map(|value| Self::regex_qq_thunk_bodies(&value))
+            })
             .unwrap_or_default()
     }
 

@@ -163,9 +163,13 @@ impl Compiler {
         if !matches!(op, TokenKind::SmartMatch | TokenKind::BangTilde) {
             return false;
         }
+        let literal;
         let regex = match right.as_ref() {
             Expr::MatchRegex(v) => v,
-            Expr::Literal(v) => v.value(),
+            Expr::Literal(v) => {
+                literal = v.to_value();
+                &literal
+            }
             Expr::RegexLiteral { value, .. } => value,
             Expr::MatchRegexTree { value, .. } => value,
             // `:x` is evaluated where the match runs, so its presence is in
@@ -745,7 +749,7 @@ impl Compiler {
     fn for_index_is_definite_single(index: &Expr) -> bool {
         match index {
             Expr::Literal(v) | Expr::LiteralSrc(v, _) => {
-                !v.value().is_range() && v.value().as_list_items().is_none()
+                !v.to_value().is_range() && v.to_value().as_list_items().is_none()
             }
             _ => false,
         }

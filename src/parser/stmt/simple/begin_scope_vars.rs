@@ -265,7 +265,7 @@ impl<'ast> crate::ast_visit::Visit<'ast> for Declared<'_> {
 /// The value of the term constant `stmt` declares, when it is a literal and
 /// the declaration carries nothing that runs (`my constant b = 7`).
 // Cost: O(1).
-fn literal_term_constant(stmt: &Stmt) -> Option<&Value> {
+fn literal_term_constant(stmt: &Stmt) -> Option<Value> {
     match stmt {
         Stmt::VarDecl {
             constant: Some(crate::ast::ConstantSigil::Term | crate::ast::ConstantSigil::Code),

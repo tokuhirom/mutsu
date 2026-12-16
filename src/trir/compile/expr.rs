@@ -51,7 +51,7 @@ impl TrirCompiler<'_> {
                 then_expr,
                 else_expr,
             } => self.compile_ternary(cond, then_expr, else_expr),
-            Expr::Literal(v) => self.compile_literal(v.value()),
+            Expr::Literal(v) => self.compile_literal(&(v.to_value())),
             // A bareword term: a type object (`Map`, `NFD`), a constant, a
             // package. It appears as an argument to `nqp::getattr`/`istype`/
             // `create` throughout JSON::Fast.

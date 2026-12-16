@@ -235,7 +235,7 @@ impl Interpreter {
         for (variant, value) in variants {
             let value = match value {
                 None => numbering.auto(),
-                Some(crate::ast::Expr::Literal(literal)) => numbering.given(literal.value())?,
+                Some(crate::ast::Expr::Literal(literal)) => numbering.given(&(literal.to_value()))?,
                 Some(_) => return None,
             };
             made.push((variant.clone(), value));

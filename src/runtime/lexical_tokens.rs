@@ -401,7 +401,7 @@ impl Interpreter {
                         matches!(lit.view(), ValueView::Regex(_) | ValueView::RegexWithAdverbs(_))
                     }) =>
                 {
-                    stmt.expr_constant().cloned()
+                    stmt.expr_constant()
                 }
                 _ => None,
             };

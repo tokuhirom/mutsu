@@ -5951,11 +5951,11 @@ impl DeclTraitArg {
     /// The argument's value when it is a compile-time constant. Declaration
     /// machinery that only needs a literal (the `EXPORTHOW::DECLARE` keyword)
     /// reads it without running anything.
-    pub(crate) fn literal(&self) -> Option<&Value> {
+    pub(crate) fn literal(&self) -> Option<std::borrow::Cow<'_, Value>> {
         match self {
-            DeclTraitArg::Literal(value) => Some(value),
+            DeclTraitArg::Literal(value) => Some(std::borrow::Cow::Borrowed(value)),
             DeclTraitArg::Ast(expr) => match &**expr {
-                Expr::Literal(value) => Some(value.value()),
+                Expr::Literal(value) => Some(std::borrow::Cow::Owned(value.to_value())),
                 _ => None,
             },
             DeclTraitArg::Compiled(_) => None,

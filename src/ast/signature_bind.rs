@@ -133,7 +133,7 @@ fn param_infos(expr: &Expr) -> Option<Vec<ParamInfo>> {
             crate::value::signature::param_defs_to_sig_info(param_defs, return_type.cloned());
         return signature_param_infos(&crate::value::signature::make_signature_value(info, None));
     }
-    signature_param_infos(expr.constant_value()?)
+    signature_param_infos(&expr.constant_value()?)
 }
 
 /// [`param_infos`] of a `Signature` value.
