@@ -317,4 +317,4 @@ Both meet #18012's 3x close condition.
 |---|---|
 | ADR-18012's own S2b (a pending trait on `D`, forcing accessors) | rejected: the imported copies of `D` would each need the force, and they are plain values in the importer's tables and env. That is a new forcing path per copy, where this ADR's pending layer already has one choke point per lookup. |
 | Stop at ADR-18012 S2a | MagickWand and Gtk stay at 4.7x and 5.1x rakudo |
-| Defer only the trait, keep eager registration and eager import | the imported value must already be the decorated routine, so the import forces the trait: no gain (measured: the prototype without A2.1) |
+| Defer only the trait, keep eager registration and eager import | the imported value must already be the decorated routine, so a module's import forces the trait: no gain for MagickWand or Gtk (the prototype without A2.1 shows the same: the import materializes everything) |
