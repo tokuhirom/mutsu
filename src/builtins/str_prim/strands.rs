@@ -380,6 +380,11 @@ fn inline_pieces<'a>(
                     len = end;
                 }
                 Piece::Val(v) => {
+                    // A tag probe first: `view()` would decode a lazy
+                    // `Match` just to refuse it.
+                    if !v.is_str_value() {
+                        return None;
+                    }
                     let crate::value::ValueView::Str(arc) = v.view() else {
                         return None;
                     };
