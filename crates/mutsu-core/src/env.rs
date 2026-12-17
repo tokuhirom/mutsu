@@ -2958,9 +2958,28 @@ impl Env {
         if let Some(existing) = self.get_sym(key)
             && let crate::value::ValueView::ContainerRef(cell) = existing.view()
         {
-            let cell = cell.clone();
+            let mut cell = cell.clone();
             if key == file_key() {
                 self.file_sym = file_sym_of(&value);
+            }
+            // A binding cell (a `:=` bind seats the bound container inside the
+            // variable's cell) holds the container, not the value: a value
+            // store lands in the container at the end of the chain. Storing
+            // over the binding cut the variable loose from its binding, so a
+            // later rebind through a closure no longer reached the frame that
+            // owns it (ArrayHash, #22557).
+            if !value.is_container_ref() {
+                loop {
+                    let inner = cell.load();
+                    match inner.view() {
+                        crate::value::ValueView::ContainerRef(next)
+                            if !inner.container_ref_is_itemized() =>
+                        {
+                            cell = next.clone();
+                        }
+                        _ => break,
+                    }
+                }
             }
             cell.store(value);
             return;
