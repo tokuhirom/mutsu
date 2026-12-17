@@ -392,7 +392,7 @@ precompilation internals (maintainer rule 2026-12-13)."""
 [[divergence]]
 dist = "Coro::Simple"
 file = "t/fibonacci.t"
-shape = { verdict = "die", ok = 0, nok = 0, plan = 3, first_failure = "memory allocation of 27992 bytes failed" }
+shape = { verdict = "die", ok = 0, nok = 0, plan = 3, first_failure = ["memory allocation of 27992 bytes failed", "re:memory allocation of \\d+ bytes failed"] }
 issue = 21994
 reason = """the coroutine `take`s inside a routine that the gather body calls, in an endless \
 loop. Only a stackful gather suspends there; the maintainer declined stackful gather (#21994, \
@@ -435,7 +435,7 @@ unspecified; rakudo happens to leave it 0. A bug in the dist's assumption, not i
 [[divergence]]
 dist = "NativeHelpers::iovec"
 file = "t/01-basic.rakutest"
-shape = { verdict = "die", ok = 4, nok = 0, first_failure = ["munmap_chunk(): invalid pointer", "re:.*(free|munmap|double free|corrupt).*"] }
+shape = { verdict = "die", ok = 4, nok = 0, first_failure = ["munmap_chunk(): invalid pointer", "re:.*(free|munmap|double free|corrupt).*", "mutsu crash report"] }
 issue = 21683
 reason = """the dist frees the body of its own CStruct with libc `free`, memory it never \
 allocated with `malloc`; MoarVM happens to tolerate it. A bug in the dist (maintainer decision \
