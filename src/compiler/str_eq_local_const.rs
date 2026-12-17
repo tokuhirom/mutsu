@@ -68,4 +68,64 @@ impl Compiler {
         self.code.emit(opcode.clone());
         true
     }
+
+    /// Compile `$a OP $b` as a fused `StrCmpLocals` when `OP` is one of the
+    /// six string comparisons and both operands are plain lexicals that each
+    /// compile to a bare `GetLocal`. Same contract as
+    /// [`Self::try_emit_str_eq_local_const`]: `false` with nothing emitted
+    /// when the shape does not qualify, `true` once the whole expression is
+    /// compiled, fused or not.
+    // Cost: O(1) beyond compiling the operands.
+    pub(super) fn try_emit_str_cmp_locals(
+        &mut self,
+        opcode: &OpCode,
+        left: &Expr,
+        right: &Expr,
+    ) -> bool {
+        let kind: u8 = match opcode {
+            OpCode::StrEq => 0,
+            OpCode::StrNe => 1,
+            OpCode::StrLt => 2,
+            OpCode::StrGt => 3,
+            OpCode::StrLe => 4,
+            OpCode::StrGe => 5,
+            _ => return false,
+        };
+        let (Expr::Var(lname), Expr::Var(rname)) = (left, right) else {
+            return false;
+        };
+        if !Self::is_plain_lexical_name(lname)
+            || !Self::is_plain_lexical_name(rname)
+            || !self.local_map.contains_key(lname)
+            || !self.local_map.contains_key(rname)
+        {
+            return false;
+        }
+        let start = self.code.ops.len();
+        self.compile_expr(left);
+        let left_slot = match (self.code.ops.len() == start + 1).then(|| &self.code.ops[start]) {
+            Some(OpCode::GetLocal(slot)) => Some(*slot),
+            _ => None,
+        };
+        let mid = self.code.ops.len();
+        self.compile_expr(right);
+        // Both reads must be exactly one `GetLocal` each (see
+        // `try_emit_str_eq_local_const` for why a jump to either index is
+        // safe to land on the fused op).
+        if let Some(left) = left_slot
+            && self.code.ops.len() == mid + 1
+            && let OpCode::GetLocal(right) = self.code.ops[mid]
+        {
+            self.code.ops.truncate(start);
+            if let Some(prefix) = self.lex_import_builtin_infix_prefix(opcode) {
+                self.code.emit(prefix);
+            }
+            self.code.emit(OpCode::StrCmpLocals { left, right, kind });
+            return true;
+        }
+        self.emit_lex_import_builtin_op(opcode);
+        self.note_numeric_operands(opcode, Some(left), right);
+        self.code.emit(opcode.clone());
+        true
+    }
 }

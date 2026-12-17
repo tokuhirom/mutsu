@@ -2381,6 +2381,18 @@ pub(crate) enum OpCode {
         const_idx: u32,
         negate: bool,
     },
+    /// `$a OP $b` for two plain lexicals and one of the six string
+    /// comparisons (`kind`: 0 `eq`, 1 `ne`, 2 `lt`, 3 `gt`, 4 `le`, 5 `ge`),
+    /// fused: compare both slots' plain `Str`s in place, without cloning
+    /// either onto the stack (ADR-18357 D1, as [`Self::StrEqLocalConst`]).
+    /// Stack: `[] → [Bool]`. When a slot is not a plain `Str` read, or a user
+    /// candidate of the operator is in scope, it runs exactly what
+    /// `GetLocal(left); GetLocal(right); <the comparison>` would.
+    StrCmpLocals {
+        left: u32,
+        right: u32,
+        kind: u8,
+    },
     /// Infix `lt` (string less than, by codepoint). Stack: `[left, right] → [Bool]` (right on top). See
     /// [`Self::StrEq`] for the shared coercion and Junction threading.
     StrLt,
@@ -9736,6 +9748,14 @@ impl CompiledCode {
     fn mark_local_access_slots(&self, start: usize, end: usize, slots: &mut [bool]) {
         let end = end.min(self.ops.len());
         for op in &self.ops[start.min(end)..end] {
+            if let OpCode::StrCmpLocals { left, right, .. } = op {
+                for slot in [*left, *right] {
+                    if let Some(needed) = slots.get_mut(slot as usize) {
+                        *needed = true;
+                    }
+                }
+                continue;
+            }
             let slot = match op {
                 OpCode::GetLocal(slot)
                 | OpCode::GetLocalRaw(slot)

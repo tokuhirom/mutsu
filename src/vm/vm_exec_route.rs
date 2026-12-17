@@ -156,6 +156,7 @@ impl Interpreter {
             | OpCode::Spaceship
             | OpCode::StrEq
             | OpCode::StrEqLocalConst { .. }
+            | OpCode::StrCmpLocals { .. }
             | OpCode::StrGe
             | OpCode::StrGt
             | OpCode::StrLe
