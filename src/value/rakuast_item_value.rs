@@ -120,6 +120,11 @@ static ITEM_HOST: crate::rakuast::item::ItemHost = crate::rakuast::item::ItemHos
         _ => None,
     },
     raku: |item| crate::value::raku_repr::raku_value(&item.to_value()),
+    unmixed: |host| match host.value().view() {
+        ValueView::Mixin(inner, _) => Some(Item::from_value(&**inner)),
+        _ => None,
+    },
+    fill_compunit: |pending, full| pending.to_value().rakuast_fill_compunit(&full.to_value()),
     debug_name: |item| crate::value::type_name::unbox_debug_name(&item.to_value()).into_owned(),
 };
 

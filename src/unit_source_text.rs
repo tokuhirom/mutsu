@@ -8,8 +8,8 @@
 //! still representable. Other units use the source conversion. Shaped like
 //! [`crate::unit_source_file`]: a thread-local stack, a guard per unit.
 
-use crate::value::ItemValueExt;
-use crate::value::{Value, ValueView};
+use crate::ast::HostValue;
+use crate::rakuast::Item;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -37,10 +37,10 @@ pub(crate) struct Unit {
     parsed_encoded: Option<Rc<[u8]>>,
     /// The tree of a unit that is an EVAL'd RakuAST (it has no source text):
     /// `$*CU` is this tree wrapped as a `CompUnit`.
-    tree: Option<Value>,
+    tree: Option<Item>,
     /// The unit's compile phase is over (its BEGIN prologue has run).
     pub(crate) compiled: bool,
-    cu: Option<Value>,
+    cu: Option<Item>,
     /// `cu` is the pending CompUnit a parse-time `BEGIN` read (#20242),
     /// which the first read after the parse fills (`parse_time_cu`).
     cu_pending: bool,
@@ -50,15 +50,15 @@ pub(crate) struct Unit {
     capture_allowed: bool,
     /// Closures `$*CU.add-check-code` queued, each with the `CompUnit` it was
     /// called on, for the unit's CHECK phase.
-    check_code: Vec<(Value, Value)>,
+    check_code: Vec<(HostValue, Item)>,
     /// The raw list `nqp::getattr($cu, RakuAST::CompUnit, '$!check-phasers')`
     /// answers: closures pushed onto it run in the unit's CHECK phase, like
     /// `add-check-code` ones. Created on first read.
-    check_phasers: Option<Value>,
+    check_phasers: Option<HostValue>,
     /// Exceptions `$*CU.add-sorry` / `add-worry` queued, reported when the
     /// unit's compile phase ends (`unit_diagnostics`).
-    pub(crate) sorries: Vec<Value>,
-    pub(crate) worries: Vec<Value>,
+    pub(crate) sorries: Vec<HostValue>,
+    pub(crate) worries: Vec<HostValue>,
     /// A module's `sub EXPORT` is running for this unit: `$*CU` is the
     /// importing unit below it, not this one.
     in_export: bool,
@@ -79,7 +79,7 @@ pub(crate) struct Unit {
     /// (`request_module_restart`), not an EVAL inside the module.
     module_file: bool,
     /// The rewritten tree the module's load restarts from (#17886).
-    restart_tree: Option<Value>,
+    restart_tree: Option<Item>,
     /// Slang answers for a source conversion when no original parse is held.
     slang_records: Rc<crate::slang_replay::Records>,
     /// The unit is a `Str.AST` source: a `use` hook its parse runs keeps
@@ -91,7 +91,7 @@ pub(crate) struct Unit {
     pub(super) cli_uses: usize,
     /// The `use` statements left out of `$*CU` for `-M`, put back in front of
     /// a tree a CHECK phaser rewrote (`rewritten_cu`).
-    pub(super) cli_use_statements: Vec<Value>,
+    pub(super) cli_use_statements: Vec<Item>,
 }
 
 thread_local! {
@@ -141,7 +141,7 @@ impl UnitSourceTextGuard {
 impl UnitSourceTextGuard {
     /// Publishes an EVAL'd RakuAST tree as the unit being compiled.
     // Cost: O(1).
-    pub(crate) fn enter_tree(tree: Value) -> Self {
+    pub(crate) fn enter_tree(tree: Item) -> Self {
         let guard = Self::enter("");
         let rewritten = NEXT_TREE_REWRITTEN.with(|flag| flag.replace(false));
         UNITS.with(|units| {
@@ -158,7 +158,7 @@ impl UnitSourceTextGuard {
 /// produced: `$*CU` is built from (or a pending one filled with) `tree`. A
 /// `Str.AST` unit's CHECK phase reads it so (ADR-18342 D6, #20953).
 // Cost: O(1).
-pub(crate) fn set_unit_tree(tree: Value) {
+pub(crate) fn set_unit_tree(tree: Item) {
     UNITS.with(|units| {
         if let Some(unit) = units.borrow_mut().last_mut() {
             unit.tree = Some(tree);
@@ -281,7 +281,7 @@ pub(crate) fn mark_ast_source_unit() {
 /// `$cu.add-check-code($code)`: queue `code` on the innermost unit still in
 /// its compile phase, to run (with no arguments) at its CHECK phase.
 // Cost: O(1) amortized.
-pub(crate) fn add_check_code(cu: Value, code: Value) {
+pub(crate) fn add_check_code(cu: Item, code: HostValue) {
     UNITS.with(|units| {
         let mut units = units.borrow_mut();
         let index = active_index(&units).filter(|&i| !queued_by_kept_nothing_hook(&units, i));
@@ -300,20 +300,20 @@ pub(crate) fn add_check_code(cu: Value, code: Value) {
 /// its compile phase, whose closures run with the unit's check code.
 /// `None` outside a compile phase.
 // Cost: O(1) amortized.
-pub(crate) fn check_phasers_list() -> Option<Value> {
+pub(crate) fn check_phasers_list(new_list: fn() -> HostValue) -> Option<HostValue> {
     UNITS.with(|units| {
         let mut units = units.borrow_mut();
         let index = active_index(&units);
         if index.is_some_and(|i| queued_by_kept_nothing_hook(&units, i)) {
             // A list nothing runs: what is pushed onto it is dropped.
-            return Some(Value::vm_array(Vec::new()));
+            return Some(new_list());
         }
         let unit = index
             .and_then(|i| units.get_mut(i))
             .filter(|unit| !unit.compiled)?;
         Some(
             unit.check_phasers
-                .get_or_insert_with(|| Value::vm_array(Vec::new()))
+                .get_or_insert_with(new_list)
                 .clone(),
         )
     })
@@ -337,31 +337,34 @@ pub(crate) fn has_queued_check_code() -> bool {
 /// queued first, as CHECK phasers do), then the closures pushed onto its
 /// `$!check-phasers` list; both queues are emptied.
 // Cost: O(c), c = queued closures.
-pub(crate) fn take_check_code() -> Vec<(Value, Value)> {
+pub(crate) fn take_check_code() -> CheckQueues {
     UNITS.with(|units| {
         let mut units = units.borrow_mut();
         let Some(unit) = units.last_mut() else {
-            return Vec::new();
+            return CheckQueues::default();
         };
         let mut queued = std::mem::take(&mut unit.check_code);
         if unit.rewritten {
             unit.check_phasers = None;
-            return Vec::new();
+            return CheckQueues::default();
         }
         queued.reverse();
-        if let Some(list) = unit.check_phasers.take()
-            && let ValueView::Array(data, _) = list.view()
-        {
-            let cu = unit.cu.clone().unwrap_or(Value::NIL);
-            queued.extend(
-                data.as_slice()
-                    .iter()
-                    .rev()
-                    .map(|closure| (closure.clone(), cu.clone())),
-            );
-        }
-        queued
+        let phasers = unit
+            .check_phasers
+            .take()
+            .map(|list| (list, unit.cu.clone().unwrap_or(Item::NIL)));
+        CheckQueues { queued, phasers }
     })
+}
+
+/// The check code [`take_check_code`] hands over: the closures
+/// `add-check-code` queued (each with its `CompUnit`), last queued first, and
+/// the `$!check-phasers` list with the unit's `$*CU`, whose closures the host
+/// runs after them, last pushed first.
+#[derive(Default)]
+pub(crate) struct CheckQueues {
+    pub(crate) queued: Vec<(HostValue, Item)>,
+    pub(crate) phasers: Option<(HostValue, Item)>,
 }
 
 /// Whether the unit compiling now is the restart of one whose CHECK phase
@@ -390,7 +393,7 @@ pub(crate) fn end_compile_phase() {
 
 /// `f` applied to the active unit's `$*CU`, when it was built; never builds it.
 // Cost: O(1) plus `f`.
-pub(crate) fn with_active_cu<T>(f: impl FnOnce(&Value) -> Option<T>) -> Option<T> {
+pub(crate) fn with_active_cu<T>(f: impl FnOnce(&Item) -> Option<T>) -> Option<T> {
     UNITS.with(|units| {
         let units = units.borrow();
         let unit = active_index(&units).and_then(|i| units.get(i))?;
@@ -404,11 +407,11 @@ pub(crate) fn with_active_cu<T>(f: impl FnOnce(&Value) -> Option<T>) -> Option<T
 /// so a call that found no import when its tree was built reads this set.
 // Cost: O(n + u), n = nodes of the trees, u = their unresolved calls.
 pub(crate) fn publish_late_imports<'a>(
-    cus: impl Iterator<Item = &'a Value>,
+    cus: impl Iterator<Item = &'a Item>,
     imported: &dyn Fn(&str) -> bool,
 ) {
     let mut names: Vec<String> = cus
-        .flat_map(|cu| crate::rakuast::unresolved_call_names(&crate::rakuast::Item::from_value(cu)))
+        .flat_map(crate::rakuast::unresolved_call_names)
         .collect();
     names.sort();
     names.dedup();
@@ -455,7 +458,7 @@ pub(crate) fn mark_module_unit() {
 /// mainline has stopped (`take_module_restart`). False for any other unit,
 /// which restarts in place.
 // Cost: O(1).
-pub(crate) fn request_module_restart(cu: &Value) -> bool {
+pub(crate) fn request_module_restart(cu: &Item) -> bool {
     UNITS.with(|units| {
         let mut units = units.borrow_mut();
         match units.last_mut() {
@@ -472,7 +475,7 @@ pub(crate) fn request_module_restart(cu: &Value) -> bool {
 /// The unit compiles again, as the restart of a rewritten unit: its BEGIN and
 /// CHECK phasers do not run a second time (`active_unit_is_rewritten`).
 // Cost: O(1).
-pub(crate) fn take_module_restart() -> Option<Value> {
+pub(crate) fn take_module_restart() -> Option<Item> {
     UNITS.with(|units| {
         let mut units = units.borrow_mut();
         let unit = units.last_mut()?;
@@ -495,7 +498,7 @@ pub(crate) fn mark_next_tree_rewritten() {
 /// (`check_baseline`): the tree the rest of the unit is to run from, with the
 /// `-M` `use` statements `$*CU` left out back in front.
 // Cost: O(n), n = nodes of the tree; O(1) when `$*CU` was never built.
-pub(crate) fn rewritten_cu() -> Option<Value> {
+pub(crate) fn rewritten_cu() -> Option<Item> {
     let (cu, baseline, cli_uses) = UNITS.with(|units| {
         let units = units.borrow();
         let unit = units.last()?;
@@ -508,13 +511,8 @@ pub(crate) fn rewritten_cu() -> Option<Value> {
             unit.cli_use_statements.clone(),
         ))
     })?;
-    ((tree_fingerprint(&cu) != baseline).then(|| {
-        crate::rakuast::cli_uses::prepend_statements(
-            &crate::rakuast::Item::from_value(&cu),
-            &crate::rakuast::Item::from_values(&cli_uses),
-        )
-    }))
-    .map(|i| i.to_value())
+    (tree_fingerprint(&cu) != baseline)
+        .then(|| crate::rakuast::cli_uses::prepend_statements(&cu, &cli_uses))
 }
 
 #[cfg(test)]

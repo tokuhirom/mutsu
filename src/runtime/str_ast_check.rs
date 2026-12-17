@@ -38,7 +38,7 @@ impl Interpreter {
     /// marked, which is also the unit's tree `$*CU` is built from.
     // Cost: as [`Interpreter::run_str_ast_check_phase`].
     fn run_str_ast_check_phasers(&mut self, tree: Value) -> Result<Value, RuntimeError> {
-        crate::unit_source_text::set_unit_tree(tree.clone());
+        crate::unit_values::set_unit_tree(tree.clone());
         let ValueView::RakuAst(list) = tree.view() else {
             return Ok(tree);
         };
@@ -91,7 +91,7 @@ impl Interpreter {
         // The marks are part of the tree the phasers see as `$*CU`, so a
         // rewrite keeps them.
         let marked = crate::rakuast::begin_ran_view::mark_check_phasers_ran(&crate::rakuast::Item::from_value(&tree), |n| runs[n]);
-        crate::unit_source_text::set_unit_tree(marked.clone().to_value());
+        crate::unit_values::set_unit_tree(marked.clone().to_value());
         for (check, _) in checks.iter().zip(&runs).rev().filter(|(_, runs)| **runs) {
             // Compiled as a unit's CHECK is, so what dies in it is
             // `X::Comp::BeginTime`.
@@ -118,8 +118,8 @@ impl Interpreter {
                 &|routine| self.unit_routine_imported(routine),
                 &|name| self.has_class(name) || self.slang_minted_type(name),
             );
-            let queued = crate::unit_source_text::take_check_code();
-            crate::unit_source_text::publish_late_imports(
+            let queued = crate::unit_values::take_check_code();
+            crate::unit_values::publish_late_imports(
                 queued.iter().map(|(_, cu)| cu),
                 &|routine| self.unit_routine_imported(routine),
             );
@@ -127,7 +127,7 @@ impl Interpreter {
                 self.vm_call_on_value(closure, Vec::new(), None)?;
             }
         }
-        let rewritten = crate::unit_source_text::rewritten_cu();
+        let rewritten = crate::unit_values::rewritten_cu();
         let (sorries, worries) = crate::unit_diagnostics::take();
         self.report_compile_diagnostics(sorries, worries)?;
         Ok((rewritten

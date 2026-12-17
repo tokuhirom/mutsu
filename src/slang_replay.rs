@@ -153,7 +153,7 @@ pub(crate) fn action_key(rule: &str, node: &Value, source: &str, start: usize) -
         rule: rule.to_string(),
         text: text_hash(source),
         start,
-        node: crate::unit_source_text::tree_fingerprint(node),
+        node: crate::unit_source_text::tree_fingerprint(&crate::rakuast::Item::from_value(node)),
     }
 }
 
@@ -289,7 +289,7 @@ pub(crate) fn replayed_compunit(
     records: Rc<crate::slang_replay::Records>,
     imported: &dyn Fn(&str) -> bool,
     imported_type: &dyn Fn(&str) -> bool,
-) -> Option<Value> {
+) -> Option<crate::rakuast::Item> {
     let (built, cut) = {
         let _replay = ReplayGuard::enter(Rc::clone(&records), source);
         let built = crate::rakuast::compile_time_compunit(
@@ -305,7 +305,7 @@ pub(crate) fn replayed_compunit(
         )
     };
     match (built, cut) {
-        (Some(cu), _) => Some(cu.to_value()),
+        (Some(cu), _) => Some(cu),
         (None, Some(cut)) if source.is_char_boundary(cut) => {
             replayed_compunit(&source[..cut], records, imported, imported_type)
         }

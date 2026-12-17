@@ -1,7 +1,6 @@
 //! Reading the declared model fields and derived RakuAST properties.
 
 use super::*;
-use crate::value::ItemValueExt;
 
 // Cost: O(f + c + b), f = fields inspected, c = child values copied, b = text bytes produced. Rakudo: O(c + b) -- see #16130.
 pub fn node_accessor(node: &RakuAstNode, method: &str) -> Option<Item> {
@@ -345,7 +344,7 @@ pub fn node_accessor(node: &RakuAstNode, method: &str) -> Option<Item> {
     if method == "body"
         && crate::rakuast::routine_stub::is_stub(node)
         && let Some(body) = crate::unit_source_text::with_active_cu(|cu| {
-            crate::rakuast::routine_stub::declaration_field(&Item::from_value(cu), node, "body")
+            crate::rakuast::routine_stub::declaration_field(cu, node, "body")
         })
     {
         return Some(body);

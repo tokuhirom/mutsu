@@ -301,6 +301,12 @@ pub(crate) struct ItemHost {
     pub(crate) raku: fn(&Item) -> String,
     /// The item's name as a debug message shows it (`unbox_debug_name`).
     pub(crate) debug_name: fn(&Item) -> String,
+    /// The object a host mixin wraps (`$node but Role`), `None` for any
+    /// other host object.
+    pub(crate) unmixed: fn(&HostValue) -> Option<Item>,
+    /// Fill the pending `CompUnit` node `pending` with `full`'s fields, in
+    /// place: every holder of the pending node sees the filled one.
+    pub(crate) fill_compunit: fn(&Item, &Item) -> bool,
 }
 
 /// The host's answers; `None` before the runtime installs them (a parse with
@@ -444,6 +450,19 @@ impl Item {
     // Cost: O(e), e = entries.
     pub fn hash_entries(&self) -> Option<Vec<(String, Item)>> {
         (item_host()?.hash_entries)(self.as_host()?)
+    }
+
+    /// The object the host mixin the item is wraps.
+    // Cost: O(1) besides the host's work.
+    pub fn unmixed(&self) -> Option<Item> {
+        (item_host()?.unmixed)(self.as_host()?)
+    }
+
+    /// Fill the pending `CompUnit` node this item is with `full`, in place
+    /// (see [`ItemHost::fill_compunit`]); `false` when it cannot be.
+    // Cost: O(f), f = fields of `full`.
+    pub fn fill_compunit(&self, full: &Item) -> bool {
+        item_host().is_some_and(|h| (h.fill_compunit)(self, full))
     }
 
     /// The item's `.raku`.

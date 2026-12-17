@@ -7,8 +7,8 @@
 //! A `BEGIN` the parse runs therefore gets a pending compunit; the first read
 //! after the parse fills it in place, so every holder sees the finished unit.
 
-use super::{UNITS, Unit, Value, active_index, tree_fingerprint};
-use crate::value::ItemValueExt;
+use super::{UNITS, Unit, active_index, tree_fingerprint};
+use crate::rakuast::Item;
 use std::rc::Rc;
 
 /// Marks the innermost unit as being parsed while it lives: code that runs
@@ -62,7 +62,7 @@ impl Drop for UnitParseGuard {
 /// already has, or a new pending one (see the module docs). `None` when no
 /// unit is active or its parse is over.
 // Cost: O(1).
-pub(crate) fn parse_time_cu() -> Option<Value> {
+pub(crate) fn parse_time_cu() -> Option<Item> {
     UNITS.with(|units| {
         let mut units = units.borrow_mut();
         let index = active_index(&units)?;
@@ -73,18 +73,18 @@ pub(crate) fn parse_time_cu() -> Option<Value> {
             return Some(cu.clone());
         }
         let cu = crate::rakuast::pending_compunit(&unit.source);
-        unit.cu = Some(cu.clone().to_value());
+        unit.cu = Some(cu.clone());
         unit.cu_pending = true;
-        Some(cu.to_value())
+        Some(cu)
     })
 }
 
 /// The unit's `$*CU` once its tree `full` is built: `pending`, filled with
 /// `full` in place, when a parse-time `BEGIN` took one; `full` otherwise.
 // Cost: O(f), f = the fields of `full`.
-pub(super) fn fill(pending: Option<Value>, full: Value) -> Value {
+pub(super) fn fill(pending: Option<Item>, full: Item) -> Item {
     match pending {
-        Some(pending) if pending.rakuast_fill_compunit(&full) => pending,
+        Some(pending) if pending.fill_compunit(&full) => pending,
         _ => full,
     }
 }
@@ -127,7 +127,7 @@ pub(crate) fn refresh_cu_resolution(
             Rc<crate::slang_replay::Records>,
         ),
         Replay(Rc<str>, Rc<crate::slang_replay::Records>),
-        Tree(Value),
+        Tree(Item),
     }
     let mut old = None;
     let source = UNITS.with(|units| {
@@ -160,29 +160,27 @@ pub(crate) fn refresh_cu_resolution(
     let cu = match source {
         None => return,
         Some(Source::Tree(tree)) => Some(crate::rakuast::compunit_of_tree(
-            &crate::rakuast::Item::from_value(tree),
+            &tree,
             imported,
             imported_type,
         )),
         Some(Source::Replay(source, records)) => {
-            (crate::slang_replay::replayed_compunit(&source, records, imported, imported_type))
-                .map(crate::rakuast::Item::from)
+            crate::slang_replay::replayed_compunit(&source, records, imported, imported_type)
         }
         Some(Source::Parsed(source, stmts, docs, records)) => {
-            (super::cu_build::parsed_compunit_or_replay(
+            super::cu_build::parsed_compunit_or_replay(
                 &source,
                 stmts,
                 docs,
                 records,
                 imported,
                 imported_type,
-            ))
-            .map(crate::rakuast::Item::from)
+            )
         }
     };
     if let Some(cu) = cu {
         // The pending `$*CU` a parse-time `BEGIN` kept is the one rebuilt.
-        let cu = fill(old, super::strip_cli_uses(cu.to_value()));
+        let cu = fill(old, super::strip_cli_uses(cu));
         let fingerprint = tree_fingerprint(&cu);
         UNITS.with(|units| {
             let mut units = units.borrow_mut();

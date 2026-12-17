@@ -1,7 +1,7 @@
 //! Build the compile-time unit from its original parse when available.
 
-use super::{UNITS, Value, active_index, parse_time_cu, tree_fingerprint};
-use crate::value::ItemValueExt;
+use super::{UNITS, active_index, parse_time_cu, tree_fingerprint};
+use crate::rakuast::Item;
 use std::rc::Rc;
 
 /// Convert the original tree when it retains enough syntax for a RakuAST
@@ -17,14 +17,12 @@ pub(super) fn parsed_compunit_or_replay(
     records: Rc<crate::slang_replay::Records>,
     imported: &dyn Fn(&str) -> bool,
     imported_type: &dyn Fn(&str) -> bool,
-) -> Option<Value> {
-    (crate::rakuast::compile_time_compunit_of_stmts(source, stmts, docs, imported, imported_type)
+) -> Option<Item> {
+    crate::rakuast::compile_time_compunit_of_stmts(source, stmts, docs, imported, imported_type)
         .ok()
         .or_else(|| {
-            (crate::slang_replay::replayed_compunit(source, records, imported, imported_type))
-                .map(crate::rakuast::Item::from)
-        }))
-    .map(|i| i.to_value())
+            crate::slang_replay::replayed_compunit(source, records, imported, imported_type)
+        })
 }
 
 /// `$*CU`: the innermost unit still in its compile phase as a
@@ -35,9 +33,9 @@ pub(super) fn parsed_compunit_or_replay(
 pub(crate) fn compile_time_cu(
     imported: &dyn Fn(&str) -> bool,
     imported_type: &dyn Fn(&str) -> bool,
-) -> Option<Value> {
+) -> Option<Item> {
     enum Step {
-        Built(Value),
+        Built(Item),
         Parsed(
             Rc<str>,
             Vec<crate::ast::Stmt>,
@@ -45,7 +43,7 @@ pub(crate) fn compile_time_cu(
             Rc<crate::slang_replay::Records>,
         ),
         Build(Rc<str>, Rc<crate::slang_replay::Records>),
-        BuildTree(Value),
+        BuildTree(Item),
     }
     let mut pending = None;
     let step = UNITS.with(|units| {
@@ -71,19 +69,15 @@ pub(crate) fn compile_time_cu(
     })?;
     let full = match step {
         Step::Built(cu) => return Some(cu),
-        Step::BuildTree(tree) => crate::rakuast::compunit_of_tree(
-            &crate::rakuast::Item::from_value(tree),
-            imported,
-            imported_type,
-        ),
-        Step::Build(source, records) => crate::rakuast::Item::from(
-            crate::slang_replay::replayed_compunit(&source, records, imported, imported_type)?,
-        ),
-        Step::Parsed(source, stmts, docs, records) => crate::rakuast::Item::from(
-            parsed_compunit_or_replay(&source, stmts, docs, records, imported, imported_type)?,
-        ),
+        Step::BuildTree(tree) => crate::rakuast::compunit_of_tree(&tree, imported, imported_type),
+        Step::Build(source, records) => {
+            crate::slang_replay::replayed_compunit(&source, records, imported, imported_type)?
+        }
+        Step::Parsed(source, stmts, docs, records) => {
+            parsed_compunit_or_replay(&source, stmts, docs, records, imported, imported_type)?
+        }
     };
-    let cu = parse_time_cu::fill(pending, super::strip_cli_uses(full.to_value()));
+    let cu = parse_time_cu::fill(pending, super::strip_cli_uses(full));
     let fingerprint = tree_fingerprint(&cu);
     UNITS.with(|units| {
         let mut units = units.borrow_mut();

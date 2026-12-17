@@ -21,7 +21,7 @@ impl Interpreter {
     // Cost: O(1) when nothing was rewritten; otherwise lowering the tree,
     // O(n), n = its nodes, plus running the module body again.
     pub(crate) fn restart_module_from_rewritten_cu(&mut self) -> Result<(), RuntimeError> {
-        let Some(tree) = crate::unit_source_text::take_module_restart() else {
+        let Some(tree) = crate::unit_values::take_module_restart() else {
             return Ok(());
         };
         let ValueView::RakuAst(node) = tree.view() else {

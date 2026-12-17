@@ -16,7 +16,7 @@ impl Interpreter {
         if (crate::runtime::compile_time_begin::is_program_parse()
             || crate::runtime::compile_time_begin::is_eval_parse()
             || crate::runtime::compile_time_begin::is_ast_unit_parse())
-            && let Some(cu) = crate::unit_source_text::parse_time_cu()
+            && let Some(cu) = crate::unit_values::parse_time_cu()
         {
             return Some(cu);
         }
@@ -25,7 +25,7 @@ impl Interpreter {
         // the BEGIN prologue (`OpCode::EndBeginPrologue`): its short name is
         // no class-table key (`class Foo is export` in `unit module TT` is
         // `TT::Foo`).
-        let cu = crate::unit_source_text::compile_time_cu(
+        let cu = crate::unit_values::compile_time_cu(
             &|routine| self.unit_routine_imported(routine),
             &|name| {
                 self.has_class(name)
