@@ -11,7 +11,6 @@
 //! been replaced takes the cold by-name fallback rather than the wrong body.
 
 use super::*;
-use crate::core_ext::TrLinkLinkExt;
 use crate::trir_ir::TrCallSite;
 
 impl Compiler {
@@ -104,14 +103,13 @@ impl Compiler {
         // value and never sees the writeback.
         let arg_sources_idx = self.add_arg_sources_constant(args);
         let static_arg_types = self.static_arg_types(args);
-        let static_site = crate::runtime::StaticCallSite::of(&self.code, static_arg_types);
-        let static_var_types = static_site.var_type_names();
+        let static_var_types = static_arg_types.var_type_names(&self.code);
         let site_idx = self.code.trir_call_sites.len() as u32;
         self.code.trir_call_sites.push(TrCallSite {
             link,
             name: *name,
             arg_slots,
-            static_arg_types: static_site.is_static,
+            static_arg_types: static_arg_types.is_static(),
             static_var_types,
         });
         self.code.emit(OpCode::CallTrir {

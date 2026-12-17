@@ -172,13 +172,11 @@ pub(crate) mod core_ext {
     pub(crate) use crate::runtime::methods_collection_ops::DistinctStateUniqueSquishExt;
     pub(crate) use crate::runtime::nqp_attr::NqpAttrCSiteNqpAttrExt;
     pub(crate) use crate::runtime::nqp_attr::NqpAttrConvNqpAttrExt;
-    pub(crate) use crate::runtime::nqp_attr::NqpAttrNameNqpAttrExt;
     pub(crate) use crate::runtime::nqp_attr::NqpAttrSiteNqpAttrExt;
     pub(crate) use crate::runtime::regex::RegexCapturesRegexBackrefScopeExt;
     pub(crate) use crate::runtime::regex::RegexCapturesRegexSpanFinishExt;
     pub(crate) use crate::runtime::regex::regex_engine_caches::RegexPatternRegexEngineCachesExt;
     pub(crate) use crate::runtime::registration_class_site::CompiledClassDeclPlanRegistrationClassSiteExt;
-    pub(crate) use crate::trir::TrLinkLinkExt;
     pub(crate) use crate::trir::forward::TrForwardForwardExt;
 }
 

@@ -252,7 +252,6 @@ pub(crate) use crate::compile_shared::vivifies_undefined_receiver;
 
 pub(crate) use crate::compile_shared::vivifies_as_hash;
 
-
 /// The type a name holds when it is bound straight to a type object, with no
 /// container to vivify: a sigilless name (`my \s = Any`), the bare type word
 /// of `Hash.ASSIGN-KEY(...)`, or a sigiled one bound to it (`my $x := Any`). A parameter or `for` alias is read-only for the

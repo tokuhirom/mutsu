@@ -19,7 +19,6 @@
 
 use super::{Binding, TrirCompiler};
 use crate::ast::{Expr, Stmt};
-use crate::core_ext::TrLinkLinkExt;
 use crate::token_kind::TokenKind;
 use crate::trir::{TrArg, TrCallee, TrInnerCall, TrKind, TrLink, TrOp};
 

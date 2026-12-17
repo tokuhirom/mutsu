@@ -666,11 +666,7 @@ impl Interpreter {
     /// attribute declared `@!items` is asked for as `'@!items'` and stored as
     /// `items`). An operand with no twigil is its own bare name.
     pub(super) fn nqp_attr_bare(name: &str) -> &str {
-        name.strip_prefix("$!")
-            .or_else(|| name.strip_prefix("@!"))
-            .or_else(|| name.strip_prefix("%!"))
-            .or_else(|| name.strip_prefix("&!"))
-            .unwrap_or(name)
+        crate::opcode_sites::nqp_attr_bare(name)
     }
 
     /// `nqp::attrinited`. An instance's attribute is resolved the way a

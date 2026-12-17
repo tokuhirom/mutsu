@@ -457,3 +457,45 @@ impl TrChunk {
         }
     }
 }
+
+/// The package a TRIR body must resolve names in: the routine's own declaring
+/// package, exactly as `call_compiled_function_named_inner` establishes it for
+/// an untyped call.
+///
+/// A TRIR frame is not a `RoutineFrame`, so nothing else sets this. Without
+/// it, a body declared inside `module C` resolved `CallGen` callees and free
+/// variables against whatever package was current at the CALLER — which is
+/// `GLOBAL` for `C::call-mm(1)` — and a package-scoped `multi` was then not
+/// found at all. A routine-scoped mangled package (`Pkg::&sub/arity`, used for
+/// nested subs) is skipped for the same reason the untyped path skips it: it
+/// is not a package name.
+pub fn trir_body_package(cf: &crate::opcode::CompiledFunction) -> Option<Symbol> {
+    let sym = cf.package_sym();
+    (!crate::qualified::is_global_package(sym) && !cf.package_is_routine_scoped()).then_some(sym)
+}
+
+impl TrLink {
+    /// Link to `cf`, registered under `key`, when it has a chunk.
+    pub fn to(key: Symbol, cf: &crate::opcode::CompiledFunction) -> Option<Self> {
+        if let Some(chunk) = &cf.trir {
+            chunk.note_def_file(cf);
+        }
+        Some(TrLink {
+            key,
+            fingerprint: cf.fingerprint,
+            chunk: cf.trir.clone()?,
+            pkg: trir_body_package(cf),
+        })
+    }
+
+    /// Whether the table in hand still agrees with this link. A table that
+    /// holds the key under a different body means the routine has been
+    /// replaced since it was linked; a table that does not hold the key at
+    /// all (a module routine's nested-sub table) has nothing to say, and the
+    /// link stands.
+    #[inline]
+    pub fn current_in(&self, fns: &crate::opcode::CompiledFns) -> bool {
+        fns.get(&self.key)
+            .is_none_or(|cf| cf.fingerprint == self.fingerprint)
+    }
+}

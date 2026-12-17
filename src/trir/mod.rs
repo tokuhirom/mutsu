@@ -52,8 +52,6 @@ pub(crate) mod gen_link;
 mod index_scan;
 mod inline_exec;
 pub(crate) mod lazy_frames;
-mod link;
-pub(crate) use link::TrLinkLinkExt;
 pub(crate) mod outers;
 pub(crate) mod peephole;
 mod peephole_copy_loop;

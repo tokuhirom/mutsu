@@ -11,5 +11,3 @@ src/compiler/helpers_control_flow.rs   1
 src/compiler/helpers_dynamic.rs        1
 src/compiler/helpers_sub_body.rs       3
 src/compiler/mod.rs                    1
-src/compiler/nqp_forms.rs              1
-src/compiler/trir_call.rs              2

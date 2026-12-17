@@ -1189,6 +1189,26 @@ impl StaticArgTypes {
         self.types().checked_sub(2)
     }
 
+    /// The declared type of each positional argument (`None` for one that is
+    /// not a typed variable), read from `code`'s constant pool; empty when no
+    /// argument is a typed variable.
+    // Cost: O(n), n = arguments.
+    pub fn var_type_names(self, code: &CompiledCode) -> Vec<Option<String>> {
+        let Some(i) = self.var_types_idx() else {
+            return Vec::new();
+        };
+        match code.constants[i as usize].view() {
+            crate::value::ValueView::Array(items, ..) => items
+                .iter()
+                .map(|v| match v.view() {
+                    crate::value::ValueView::Str(s) => Some(s.to_string()),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
     /// The same facts, with the site's result marked as read only for its
     /// value: a routine it calls may hand a parameter returned bare out
     /// without its read-only Scalar (`OpCode::ReadonlyParamCell`, #20099).
