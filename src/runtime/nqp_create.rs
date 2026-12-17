@@ -417,14 +417,16 @@ impl Interpreter {
             let Some(template) = attributes.get(key).cloned() else {
                 continue;
             };
+            // The template's declared element type (and, for `has %!h{Mu}`, an
+            // object hash's key type, #22441) goes with each fresh copy.
             let fresh = if matches!(template.view(), ValueView::Hash(_)) {
                 Value::hash(ValueMap::default())
             } else {
-                let arr = Value::real_array(Vec::new());
-                match self.container_type_metadata(&template) {
-                    Some(info) => self.tag_container_metadata(arr, info),
-                    None => arr,
-                }
+                Value::real_array(Vec::new())
+            };
+            let fresh = match self.container_type_metadata(&template) {
+                Some(info) => self.tag_container_metadata(fresh, info),
+                None => fresh,
             };
             // A fresh copy of the seed is still the seed.
             attributes.rewrite(key, fresh);
