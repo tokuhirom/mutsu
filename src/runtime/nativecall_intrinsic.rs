@@ -38,6 +38,10 @@
 //! the intrinsic off.
 
 use super::*;
+
+/// The role upstream NativeCall's `is native` trait composes into a routine.
+const NATIVE_ROLE: &str = "NativeCall::Native";
+
 use crate::runtime::begin_replay::native_trait::{code_source_file, is_pinned_nativecall_source};
 use crate::runtime::nativecall_info::{self, CallsiteKey};
 
@@ -85,10 +89,20 @@ impl Interpreter {
         if layers.is_empty() {
             return None;
         }
+        // `$!x` in the role's closure reads the `Native` role's own cell
+        // (`role_attribute_key`): a composition can hold another role's
+        // attribute of the same name.
+        let native = layers
+            .iter()
+            .find(|layer| {
+                layer.contains_key(crate::meta_ns::MetaNs::RoleId.str_key_for_str(NATIVE_ROLE))
+            })?;
         let attr = |name: &str| {
-            layers
-                .iter()
-                .find_map(|layer| layer.role_attribute_by_name(name))
+            let key = native.role_attribute_key(NATIVE_ROLE, name);
+            native
+                .attributes()
+                .as_map()
+                .get(key)
                 .map(|v| v.deref_container())
         };
         if attr("any-callbacks").is_none_or(|v| v.truthy()) {
@@ -107,9 +121,28 @@ impl Interpreter {
         if args.iter().any(|a| a.unwrap_varref().is_any_pair_value()) {
             return None;
         }
+        // An `is rw` argument still passed by name (a file-scope variable)
+        // is written back by the closure's capture binding: leave it to it.
+        if args.iter().any(|a| matches!(a.view(), ValueView::VarRef { .. }))
+            && Self::routine_has_rw_param(&routine)
+        {
+            return None;
+        }
         // `$!call` built: what `nqp::unbox_i($!call)` answers.
         let callsite = self.box_target_operand("nativecall", routine.clone()).ok()?;
         CallsiteKey::of(&callsite).and_then(nativecall_info::load_callsite)?;
         Some(self.nqp_nativecall(&[rettype, routine.clone(), Value::vm_array(args.to_vec())]))
+    }
+
+    /// Whether the native routine declares an `is rw` positional parameter.
+    // Cost: O(p), p = parameters.
+    fn routine_has_rw_param(routine: &Value) -> bool {
+        let inner = crate::value::peel_mixins(routine).0;
+        let ValueView::Sub(sub) = inner.view() else {
+            return true;
+        };
+        sub.param_defs
+            .iter()
+            .any(|pd| !pd.named && pd.traits.iter().any(|t| t == "rw"))
     }
 }
