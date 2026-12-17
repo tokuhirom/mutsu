@@ -30,7 +30,7 @@
 //! # What is NOT here
 //!
 //! TRIR is not a second interpreter for Raku. It executes only operations
-//! whose operand kinds the compiler proved, and [`compile::TrirCompiler`]
+//! whose operand kinds the compiler proved, and [`TrirCompiler`](mutsu_compiler::trir_compile::TrirCompiler)
 //! declines the whole routine the moment it meets anything else — so there is
 //! no fallback arm, no slow path, and no second copy of any Raku semantic. A
 //! declined routine takes today's path, which is correct (ADR-0110 §4).

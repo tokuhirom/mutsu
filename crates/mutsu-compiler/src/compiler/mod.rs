@@ -2012,7 +2012,7 @@ pub struct Compiler {
     /// parameter or `my` of the same name in the child shadows it.
     enclosing_noncontainer_bound_vars: std::collections::HashSet<String>,
     /// `$` parameters of the routine being compiled that bind WITHOUT a Scalar
-    /// container ([`crate::vm::ScalarParamBind::Decont`], e.g. `Positional
+    /// container (`crate::vm::ScalarParamBind::Decont`, e.g. `Positional
     /// $x`), so `for $x` iterates and `my @a = $x` flattens the bound value.
     /// An `is raw` `$` parameter is here too: it binds the argument as passed,
     /// so the value's own itemization (a Scalar argument's item) decides.
@@ -2404,6 +2404,12 @@ pub(super) enum PhaserBlockResult {
     /// scope's live `$_` (e.g. a `given`'s topicalized value) must survive
     /// the body's own trailing statement.
     Discard,
+}
+
+impl Default for Compiler {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Compiler {

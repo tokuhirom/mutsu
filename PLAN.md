@@ -160,7 +160,8 @@ and its deletion criterion.
       - the `pending_*` handoff fields;
       - the per-field body of `clone_for_thread`, which becomes one `fork_for_thread` call per
         subsystem;
-      - every entry of `scripts/layer-deps-baseline.txt`, so `check-layer-deps` reads 0.
+      - every compiler → evaluator reference (done: the compiler is its own crate,
+        `mutsu-compiler`, ADR-22524).
 
       Progress is recorded in ADR-10779 §Implementation status, not here.
 - [ ] **The parser is its own crate (`mutsu-syntax`)** —

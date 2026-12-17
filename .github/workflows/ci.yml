@@ -322,7 +322,7 @@ jobs:
 
       - name: Run-time package-name string surgery did not grow
         # A ratchet, not a ban: `format!("{pkg}::{name}")`, `== "GLOBAL"` and
-        # `"::"` splitting outside crates/mutsu-syntax/src/parser/ and src/compiler/ may go down
+        # `"::"` splitting outside crates/mutsu-syntax/src/parser/ and crates/mutsu-compiler/src/compiler/ may go down
         # but never up (#8899). A qualified name is derived from two things
         # the caller already holds, so crates/mutsu-syntax/src/qualified.rs builds it once per
         # pair; doing it per execution was 5.11% of a JSON::Fast decode in
@@ -478,7 +478,7 @@ jobs:
         # exactly this reason). Nine warnings had accumulated in test code
         # under that blind spot by 2026-09-06.
         #
-        # `-p mutsu -p mutsu-syntax -p mutsu-core -p mutsu-cli -p mutsu-lsp` in ONE invocation, not a root
+        # `-p mutsu -p mutsu-syntax -p mutsu-core -p mutsu-compiler -p mutsu-cli -p mutsu-lsp` in ONE invocation, not a root
         # run plus a separate `-p mutsu-lsp` one: features unify per
         # invocation, and the root's dev-dependency `regex` turns on
         # `regex-syntax` features that `-p mutsu-lsp` alone does not. A
@@ -491,7 +491,7 @@ jobs:
         # (ADR-0065 D7); `--all-targets` lints its tests too, whose positional
         # assertions are the only thing standing between a wrong range and a
         # consumer that will never report one (D5).
-        run: cargo clippy --all-targets -p mutsu -p mutsu-syntax -p mutsu-core -p mutsu-cli -p mutsu-lsp -- -D warnings
+        run: cargo clippy --all-targets -p mutsu -p mutsu-syntax -p mutsu-core -p mutsu-compiler -p mutsu-cli -p mutsu-lsp -- -D warnings
 
       - name: Unit tests
         # `--test-threads=1`: the collector's `COLLECTING` flag is
@@ -527,7 +527,7 @@ jobs:
         # All four invocations name the same packages, so features unify the
         # same way and nothing is compiled twice.
         run: |
-          P="-p mutsu -p mutsu-syntax -p mutsu-core -p mutsu-cli -p mutsu-lsp"
+          P="-p mutsu -p mutsu-syntax -p mutsu-core -p mutsu-compiler -p mutsu-cli -p mutsu-lsp"
           IN_PROCESS="attribute_source_file_alloc_budget closure_call_intern_budget
             dynamic_method_intern_budget gc_parallel_interpreters
             grammar_parse_alloc_budget long_lived_parse named_call_intern_budget
@@ -1094,7 +1094,7 @@ jobs:
         # empty). Every other pass turns `native` on, so a platform call left
         # behind a feature gate went unseen: the library did not compile at all
         # with no features until #21131.
-        run: cargo clippy -p mutsu -p mutsu-core --lib -- -D warnings
+        run: cargo clippy -p mutsu -p mutsu-core -p mutsu-compiler --lib -- -D warnings
 
       - name: Clippy (alloc-stats measurement build)
         # The opt-in `alloc-stats` feature installs a counting

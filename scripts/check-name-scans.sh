@@ -35,7 +35,7 @@
 #
 # EXEMPT, deliberately:
 #   crates/mutsu-syntax/src/parser/     deciding what a name is from its text is the job
-#   src/compiler/   likewise, and it runs once per program, not per execution
+#   crates/mutsu-compiler/   likewise (not scanned: its own crate), and it runs once per program, not per execution
 #   crates/mutsu-syntax/src/symbol.rs   the interner itself
 #   src/qualified_tail_index.rs
 #                   the interner's per-symbol member index, run once per
@@ -139,7 +139,7 @@ if [ -n "$sites" ]; then
       is_qualified_str(name)            -> the same for a text-only caller
       is_global_package(pkg_sym)        -> two id compares, no String clone
 
-  src/parser/ and src/compiler/ are exempt: deciding what a name is from its
+  The parser and the compiler (their own crates) are exempt: deciding what a name is from its
   text is their job, and doing it there instead of per execution is the point.
   See https://github.com/tokuhirom/mutsu/issues/11507.
 MSG

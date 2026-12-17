@@ -91,6 +91,12 @@ impl CompileInputs {
     pub fn len(&self) -> usize {
         self.answers.len()
     }
+
+    /// Whether nothing was recorded.
+    #[cfg(test)]
+    pub fn is_empty(&self) -> bool {
+        self.answers.is_empty()
+    }
 }
 
 /// The result of a finished recording.

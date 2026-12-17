@@ -7,7 +7,7 @@
 //! the inner routine by name, and outlives the call (handed to `.tap`, stored
 //! in an attribute), still needs the registry entry: the call paths skip the
 //! restore when a closure was made during the call
-//! ([`crate::runtime::Interpreter::closures_created`]).
+//! (`crate::runtime::Interpreter::closures_created`).
 //!
 //! That test is coarse: a closure that names none of the body's routines (a
 //! `.wrap` wrapper, a `.map` block) kept them registered after the call too,

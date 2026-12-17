@@ -1,8 +1,0 @@
-# References from the files that move to crates/mutsu-compiler to the
-# evaluator (crate::runtime / vm / builtins / trir / Interpreter and the other
-# modules lib.rs declares), per file. See scripts/check-layer-deps.py and
-# ADR-22524 D6. Format: <path> <count>
-# Counts may only go down: move the helper down, or route the call through a
-# trait, and re-cut with
-#   scripts/check-layer-deps.py --update
-
