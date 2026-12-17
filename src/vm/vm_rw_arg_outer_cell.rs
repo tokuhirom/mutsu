@@ -98,7 +98,7 @@ impl Interpreter {
         let container = stored.into_container_ref();
         self.register_container_cell_constraint_for_name(&container, name);
         self.mark_fresh_cell_declared_untyped(&container, name);
-        let pkg = self.current_package();
+        let pkg = self.package_lexical_owner(name);
         self.lexicals.package_lexicals_write(|table| {
             table
                 .entry(pkg)
@@ -106,5 +106,30 @@ impl Interpreter {
                 .insert(name.to_string(), container.clone())
         });
         Some(container)
+    }
+
+    /// The package whose `package_lexicals` entry `package_scope_lexical`
+    /// answers `name` from: the composing class's copy when a role's code
+    /// runs for that class (its `?ROLE` fixture is the current package), so
+    /// promoting the entry to a cell replaces the value that was read; else
+    /// the current package. Writing the role's own entry instead left one
+    /// parameterization's role parameter there, which a later pun's
+    /// attribute default read (#22449).
+    // Cost: O(1) plus one table probe when a role fixture is present.
+    fn package_lexical_owner(&self, name: &str) -> String {
+        let cur = self.current_package();
+        if let Some(fixtures) = self.frame_fixtures()
+            && fixtures.role.is_some_and(|role| role.as_str() == cur)
+            && let Some(ValueView::Package(class)) = fixtures.class.as_ref().map(Value::view)
+            && self
+                .lexicals
+                .package_lexicals
+                .read()
+                .get(class.as_str())
+                .is_some_and(|m| m.get(name).is_some())
+        {
+            return class.as_str().to_string();
+        }
+        cur
     }
 }
