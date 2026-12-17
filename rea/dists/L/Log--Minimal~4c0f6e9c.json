@@ -21,7 +21,7 @@
         "nok": 4,
         "ok": 1,
         "plan": 5,
-        "secs": 3.99,
+        "secs": 3.18,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -31,11 +31,11 @@
       "cmp": "no_baseline",
       "path": "t/020_ff.t",
       "raku": {
-        "first_failure": "MoarVM panic: Memory allocation failed; could not allocate 248 bytes",
+        "first_failure": "MoarVM panic: Memory allocation failed; could not allocate 10240 bytes",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 46.1,
+        "secs": 49.45,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -49,7 +49,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 46.52,
+        "secs": 51.06,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -63,7 +63,7 @@
         "nok": 2,
         "ok": 0,
         "plan": 2,
-        "secs": 0.98,
+        "secs": 0.67,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -77,7 +77,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.17,
+        "secs": 0.94,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -91,7 +91,7 @@
         "nok": 1,
         "ok": 0,
         "plan": 1,
-        "secs": 0.8,
+        "secs": 0.6,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -103,7 +103,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 0.12,
+        "secs": 0.22,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -113,7 +113,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 0.8,
+        "secs": 0.71,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -127,7 +127,7 @@
         "nok": 1,
         "ok": 0,
         "plan": 1,
-        "secs": 0.83,
+        "secs": 0.79,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -141,7 +141,7 @@
         "nok": 1,
         "ok": 0,
         "plan": 1,
-        "secs": 1.02,
+        "secs": 0.65,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -155,7 +155,7 @@
         "nok": 1,
         "ok": 0,
         "plan": 1,
-        "secs": 0.86,
+        "secs": 0.55,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -167,10 +167,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-16",
+    "date": "2026-12-17",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "ad744a30",
+    "mutsu_commit": "e67d6dc6",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",

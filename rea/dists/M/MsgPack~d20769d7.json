@@ -15,7 +15,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 0.42,
+        "secs": 0.39,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -25,7 +25,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 0.99,
+        "secs": 0.58,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -35,11 +35,11 @@
       "cmp": "no_baseline",
       "path": "t/002-version.t",
       "raku": {
-        "first_failure": "Cannot locate native library '/home/runner/.cache/mutsu-ecosystem/run/ecosweep-me9200ti/dist/MsgPack-0.0.7/resources/libmsgpack-perl6.so': /home/runner/.cache/mutsu-ecosystem/run/ecosweep-me9200ti/dis",
+        "first_failure": "Cannot locate native library '/home/runner/.cache/mutsu-ecosystem/run/ecosweep-157p1d0w/dist/MsgPack-0.0.7/resources/libmsgpack-perl6.so': /home/runner/.cache/mutsu-ecosystem/run/ecosweep-157p1d0w/dis",
         "nok": 0,
         "ok": 0,
         "plan": 5,
-        "secs": 0.96,
+        "secs": 0.76,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -49,11 +49,11 @@
       "cmp": "no_baseline",
       "path": "t/100-pack-undef.t",
       "raku": {
-        "first_failure": "Cannot locate native library '/home/runner/.cache/mutsu-ecosystem/run/ecosweep-me9200ti/dist/MsgPack-0.0.7/resources/libmsgpack-perl6.so': /home/runner/.cache/mutsu-ecosystem/run/ecosweep-me9200ti/dis",
+        "first_failure": "Cannot locate native library '/home/runner/.cache/mutsu-ecosystem/run/ecosweep-157p1d0w/dist/MsgPack-0.0.7/resources/libmsgpack-perl6.so': /home/runner/.cache/mutsu-ecosystem/run/ecosweep-157p1d0w/dis",
         "nok": 0,
         "ok": 0,
         "plan": 7,
-        "secs": 0.84,
+        "secs": 0.6,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -63,11 +63,11 @@
       "cmp": "no_baseline",
       "path": "t/101-pack-bool.t",
       "raku": {
-        "first_failure": "Cannot locate native library '/home/runner/.cache/mutsu-ecosystem/run/ecosweep-me9200ti/dist/MsgPack-0.0.7/resources/libmsgpack-perl6.so': /home/runner/.cache/mutsu-ecosystem/run/ecosweep-me9200ti/dis",
+        "first_failure": "Cannot locate native library '/home/runner/.cache/mutsu-ecosystem/run/ecosweep-157p1d0w/dist/MsgPack-0.0.7/resources/libmsgpack-perl6.so': /home/runner/.cache/mutsu-ecosystem/run/ecosweep-157p1d0w/dis",
         "nok": 0,
         "ok": 0,
         "plan": 2,
-        "secs": 0.95,
+        "secs": 0.84,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -77,11 +77,11 @@
       "cmp": "no_baseline",
       "path": "t/102-pack-int.t",
       "raku": {
-        "first_failure": "Cannot locate native library '/home/runner/.cache/mutsu-ecosystem/run/ecosweep-me9200ti/dist/MsgPack-0.0.7/resources/libmsgpack-perl6.so': /home/runner/.cache/mutsu-ecosystem/run/ecosweep-me9200ti/dis",
+        "first_failure": "Cannot locate native library '/home/runner/.cache/mutsu-ecosystem/run/ecosweep-157p1d0w/dist/MsgPack-0.0.7/resources/libmsgpack-perl6.so': /home/runner/.cache/mutsu-ecosystem/run/ecosweep-157p1d0w/dis",
         "nok": 0,
         "ok": 0,
         "plan": 19,
-        "secs": 1.07,
+        "secs": 0.79,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -91,11 +91,11 @@
       "cmp": "no_baseline",
       "path": "t/103-pack-float.t",
       "raku": {
-        "first_failure": "Cannot locate native library '/home/runner/.cache/mutsu-ecosystem/run/ecosweep-me9200ti/dist/MsgPack-0.0.7/resources/libmsgpack-perl6.so': /home/runner/.cache/mutsu-ecosystem/run/ecosweep-me9200ti/dis",
+        "first_failure": "Cannot locate native library '/home/runner/.cache/mutsu-ecosystem/run/ecosweep-157p1d0w/dist/MsgPack-0.0.7/resources/libmsgpack-perl6.so': /home/runner/.cache/mutsu-ecosystem/run/ecosweep-157p1d0w/dis",
         "nok": 0,
         "ok": 0,
         "plan": 4,
-        "secs": 0.73,
+        "secs": 0.74,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -105,11 +105,11 @@
       "cmp": "no_baseline",
       "path": "t/104-pack-string.t",
       "raku": {
-        "first_failure": "Cannot locate native library '/home/runner/.cache/mutsu-ecosystem/run/ecosweep-me9200ti/dist/MsgPack-0.0.7/resources/libmsgpack-perl6.so': /home/runner/.cache/mutsu-ecosystem/run/ecosweep-me9200ti/dis",
+        "first_failure": "Cannot locate native library '/home/runner/.cache/mutsu-ecosystem/run/ecosweep-157p1d0w/dist/MsgPack-0.0.7/resources/libmsgpack-perl6.so': /home/runner/.cache/mutsu-ecosystem/run/ecosweep-157p1d0w/dis",
         "nok": 0,
         "ok": 0,
         "plan": 5,
-        "secs": 1.1,
+        "secs": 0.89,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -119,11 +119,11 @@
       "cmp": "no_baseline",
       "path": "t/105-pack-bin.t",
       "raku": {
-        "first_failure": "Cannot locate native library '/home/runner/.cache/mutsu-ecosystem/run/ecosweep-me9200ti/dist/MsgPack-0.0.7/resources/libmsgpack-perl6.so': /home/runner/.cache/mutsu-ecosystem/run/ecosweep-me9200ti/dis",
+        "first_failure": "Cannot locate native library '/home/runner/.cache/mutsu-ecosystem/run/ecosweep-157p1d0w/dist/MsgPack-0.0.7/resources/libmsgpack-perl6.so': /home/runner/.cache/mutsu-ecosystem/run/ecosweep-157p1d0w/dis",
         "nok": 0,
         "ok": 0,
         "plan": 3,
-        "secs": 0.87,
+        "secs": 0.55,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -133,11 +133,11 @@
       "cmp": "no_baseline",
       "path": "t/106-pack-array.t",
       "raku": {
-        "first_failure": "Cannot locate native library '/home/runner/.cache/mutsu-ecosystem/run/ecosweep-me9200ti/dist/MsgPack-0.0.7/resources/libmsgpack-perl6.so': /home/runner/.cache/mutsu-ecosystem/run/ecosweep-me9200ti/dis",
+        "first_failure": "Cannot locate native library '/home/runner/.cache/mutsu-ecosystem/run/ecosweep-157p1d0w/dist/MsgPack-0.0.7/resources/libmsgpack-perl6.so': /home/runner/.cache/mutsu-ecosystem/run/ecosweep-157p1d0w/dis",
         "nok": 0,
         "ok": 0,
         "plan": 10,
-        "secs": 1.04,
+        "secs": 0.8,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -147,11 +147,11 @@
       "cmp": "no_baseline",
       "path": "t/107-pack-hash.t",
       "raku": {
-        "first_failure": "Cannot locate native library '/home/runner/.cache/mutsu-ecosystem/run/ecosweep-me9200ti/dist/MsgPack-0.0.7/resources/libmsgpack-perl6.so': /home/runner/.cache/mutsu-ecosystem/run/ecosweep-me9200ti/dis",
+        "first_failure": "Cannot locate native library '/home/runner/.cache/mutsu-ecosystem/run/ecosweep-157p1d0w/dist/MsgPack-0.0.7/resources/libmsgpack-perl6.so': /home/runner/.cache/mutsu-ecosystem/run/ecosweep-157p1d0w/dis",
         "nok": 0,
         "ok": 0,
         "plan": 3,
-        "secs": 0.9,
+        "secs": 1.02,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -161,11 +161,11 @@
       "cmp": "no_baseline",
       "path": "t/200-unpack-undef.t",
       "raku": {
-        "first_failure": "Cannot locate native library '/home/runner/.cache/mutsu-ecosystem/run/ecosweep-me9200ti/dist/MsgPack-0.0.7/resources/libmsgpack-perl6.so': /home/runner/.cache/mutsu-ecosystem/run/ecosweep-me9200ti/dis",
+        "first_failure": "Cannot locate native library '/home/runner/.cache/mutsu-ecosystem/run/ecosweep-157p1d0w/dist/MsgPack-0.0.7/resources/libmsgpack-perl6.so': /home/runner/.cache/mutsu-ecosystem/run/ecosweep-157p1d0w/dis",
         "nok": 0,
         "ok": 0,
         "plan": 1,
-        "secs": 0.93,
+        "secs": 0.57,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -175,11 +175,11 @@
       "cmp": "no_baseline",
       "path": "t/201-unpack-bool.t",
       "raku": {
-        "first_failure": "Cannot locate native library '/home/runner/.cache/mutsu-ecosystem/run/ecosweep-me9200ti/dist/MsgPack-0.0.7/resources/libmsgpack-perl6.so': /home/runner/.cache/mutsu-ecosystem/run/ecosweep-me9200ti/dis",
+        "first_failure": "Cannot locate native library '/home/runner/.cache/mutsu-ecosystem/run/ecosweep-157p1d0w/dist/MsgPack-0.0.7/resources/libmsgpack-perl6.so': /home/runner/.cache/mutsu-ecosystem/run/ecosweep-157p1d0w/dis",
         "nok": 0,
         "ok": 0,
         "plan": 4,
-        "secs": 0.94,
+        "secs": 0.65,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -189,11 +189,11 @@
       "cmp": "no_baseline",
       "path": "t/202-unpack-int.t",
       "raku": {
-        "first_failure": "Cannot locate native library '/home/runner/.cache/mutsu-ecosystem/run/ecosweep-me9200ti/dist/MsgPack-0.0.7/resources/libmsgpack-perl6.so': /home/runner/.cache/mutsu-ecosystem/run/ecosweep-me9200ti/dis",
+        "first_failure": "Cannot locate native library '/home/runner/.cache/mutsu-ecosystem/run/ecosweep-157p1d0w/dist/MsgPack-0.0.7/resources/libmsgpack-perl6.so': /home/runner/.cache/mutsu-ecosystem/run/ecosweep-157p1d0w/dis",
         "nok": 0,
         "ok": 0,
         "plan": 40,
-        "secs": 1.26,
+        "secs": 0.74,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -203,11 +203,11 @@
       "cmp": "no_baseline",
       "path": "t/203-unpack-float.t",
       "raku": {
-        "first_failure": "Cannot locate native library '/home/runner/.cache/mutsu-ecosystem/run/ecosweep-me9200ti/dist/MsgPack-0.0.7/resources/libmsgpack-perl6.so': /home/runner/.cache/mutsu-ecosystem/run/ecosweep-me9200ti/dis",
+        "first_failure": "Cannot locate native library '/home/runner/.cache/mutsu-ecosystem/run/ecosweep-157p1d0w/dist/MsgPack-0.0.7/resources/libmsgpack-perl6.so': /home/runner/.cache/mutsu-ecosystem/run/ecosweep-157p1d0w/dis",
         "nok": 0,
         "ok": 0,
         "plan": 8,
-        "secs": 0.94,
+        "secs": 0.63,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -217,11 +217,11 @@
       "cmp": "no_baseline",
       "path": "t/204-unpack-string.t",
       "raku": {
-        "first_failure": "Cannot locate native library '/home/runner/.cache/mutsu-ecosystem/run/ecosweep-me9200ti/dist/MsgPack-0.0.7/resources/libmsgpack-perl6.so': /home/runner/.cache/mutsu-ecosystem/run/ecosweep-me9200ti/dis",
+        "first_failure": "Cannot locate native library '/home/runner/.cache/mutsu-ecosystem/run/ecosweep-157p1d0w/dist/MsgPack-0.0.7/resources/libmsgpack-perl6.so': /home/runner/.cache/mutsu-ecosystem/run/ecosweep-157p1d0w/dis",
         "nok": 0,
         "ok": 0,
         "plan": 8,
-        "secs": 1.11,
+        "secs": 0.95,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -231,11 +231,11 @@
       "cmp": "no_baseline",
       "path": "t/205-unpack-bin.t",
       "raku": {
-        "first_failure": "Cannot locate native library '/home/runner/.cache/mutsu-ecosystem/run/ecosweep-me9200ti/dist/MsgPack-0.0.7/resources/libmsgpack-perl6.so': /home/runner/.cache/mutsu-ecosystem/run/ecosweep-me9200ti/dis",
+        "first_failure": "Cannot locate native library '/home/runner/.cache/mutsu-ecosystem/run/ecosweep-157p1d0w/dist/MsgPack-0.0.7/resources/libmsgpack-perl6.so': /home/runner/.cache/mutsu-ecosystem/run/ecosweep-157p1d0w/dis",
         "nok": 0,
         "ok": 0,
         "plan": 3,
-        "secs": 1.12,
+        "secs": 0.77,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -245,11 +245,11 @@
       "cmp": "no_baseline",
       "path": "t/206-unpack-array.t",
       "raku": {
-        "first_failure": "Cannot locate native library '/home/runner/.cache/mutsu-ecosystem/run/ecosweep-me9200ti/dist/MsgPack-0.0.7/resources/libmsgpack-perl6.so': /home/runner/.cache/mutsu-ecosystem/run/ecosweep-me9200ti/dis",
+        "first_failure": "Cannot locate native library '/home/runner/.cache/mutsu-ecosystem/run/ecosweep-157p1d0w/dist/MsgPack-0.0.7/resources/libmsgpack-perl6.so': /home/runner/.cache/mutsu-ecosystem/run/ecosweep-157p1d0w/dis",
         "nok": 0,
         "ok": 0,
         "plan": 3,
-        "secs": 0.85,
+        "secs": 0.93,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -259,11 +259,11 @@
       "cmp": "no_baseline",
       "path": "t/207-unpack-hash.t",
       "raku": {
-        "first_failure": "Cannot locate native library '/home/runner/.cache/mutsu-ecosystem/run/ecosweep-me9200ti/dist/MsgPack-0.0.7/resources/libmsgpack-perl6.so': /home/runner/.cache/mutsu-ecosystem/run/ecosweep-me9200ti/dis",
+        "first_failure": "Cannot locate native library '/home/runner/.cache/mutsu-ecosystem/run/ecosweep-157p1d0w/dist/MsgPack-0.0.7/resources/libmsgpack-perl6.so': /home/runner/.cache/mutsu-ecosystem/run/ecosweep-157p1d0w/dis",
         "nok": 0,
         "ok": 0,
         "plan": 3,
-        "secs": 1.05,
+        "secs": 0.77,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -285,7 +285,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 0.57,
+        "secs": 0.48,
         "skip": 1,
         "todo": 0,
         "verdict": "pass"
@@ -303,7 +303,7 @@
     "date": "2026-12-17",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "ad744a30",
+    "mutsu_commit": "e67d6dc6",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",

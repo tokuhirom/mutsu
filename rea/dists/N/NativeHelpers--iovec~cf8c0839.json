@@ -10,13 +10,13 @@
   "dist": "NativeHelpers::iovec",
   "files": [
     {
-      "cmp": "accepted",
+      "cmp": "regression",
       "mutsu": {
-        "first_failure": "double free or corruption (out)",
+        "first_failure": "mutsu crash report",
         "nok": 0,
         "ok": 4,
         "plan": null,
-        "secs": 1.05,
+        "secs": 1.12,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -26,7 +26,7 @@
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 0.73,
+        "secs": 0.61,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -41,7 +41,7 @@
     "date": "2026-12-17",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "ad744a30",
+    "mutsu_commit": "e67d6dc6",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -52,13 +52,13 @@
     "index": "rea",
     "url": "https://raw.githubusercontent.com/raku/REA/main/archive/N/NativeHelpers%3A%3Aiovec/NativeHelpers%3A%3Aiovec%3Aver%3C0.0.1%3E%3Aauth%3Ccpan%3AGARLANDG%3E.tar.gz"
   },
-  "status": "no_baseline",
+  "status": "red",
   "totals": {
-    "baseline_assertions": 0,
-    "baseline_files": 0,
-    "mutsu_assertions": 0,
+    "baseline_assertions": 6,
+    "baseline_files": 1,
+    "mutsu_assertions": 4,
     "parity_files": 0,
-    "regressed_files": 0
+    "regressed_files": 1
   },
   "version": "0.0.1"
 }
