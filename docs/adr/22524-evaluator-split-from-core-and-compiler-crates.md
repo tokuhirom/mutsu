@@ -1,6 +1,6 @@
 # ADR-22524: The evaluator is split from the layers below it (`mutsu-core`, `mutsu-compiler`) and published as the `mutsu` library
 
-- **Status**: Proposed
+- **Status**: Accepted (maintainer, via project chat, 2026-12-17 19:38 JST; proposed 2026-12-17)
 - **Date**: 2026-12-17
 - **Deciders**: tokuhirom, Claude
 - **Issue**: [#22524](https://github.com/tokuhirom/mutsu/issues/22524)
