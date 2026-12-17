@@ -130,8 +130,6 @@ is_doc_path() {
     scripts/check-interp-construction.py) return 1 ;;
     # `make check-slow-path` (#11510), likewise a `make checks` ratchet.
     scripts/check-slow-path.py) return 1 ;;
-    # `make check-layer-deps` (#10779), likewise a `make checks` ratchet.
-    scripts/check-layer-deps.py) return 1 ;;
     # `make check-interp-fields` (ADR-10779 D4) runs it with --check.
     scripts/interp-field-matrix.py) return 1 ;;
     # `make check-frame-fixtures` (ADR-14843), likewise a `make checks` ratchet.
@@ -452,7 +450,6 @@ self_test() {
   check false 'the bench dashboard'     scripts/bench-visualize.py
   check false 'the AST-walker ratchet'  scripts/check-ast-walkers.py
   check false 'the interp ratchet'      scripts/check-interp-construction.py
-  check false 'the layer-deps ratchet'  scripts/check-layer-deps.py
   check false 'the interp-fields ratchet' scripts/interp-field-matrix.py
   check false 'the frame-fixtures ratchet' scripts/check-frame-fixtures.py
   check false 'shell script'            scripts/run-t-test.sh
