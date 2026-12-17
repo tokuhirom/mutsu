@@ -80,7 +80,7 @@ impl Interpreter {
         arg_keys: &[Symbol],
         plan: &'p super::vm_method_call_plan::MethodCallPlan,
     ) -> Option<(&'p super::vm_method_kernel::MethodKernel, &'p CompiledCode)> {
-        let (Some(kernel), Some(body)) = (&plan.kernel, plan.slot_body.as_deref()) else {
+        let (Some(kernel), Some(body)) = (&plan.kernel, plan.kernel_body.as_deref()) else {
             return None;
         };
         if !plan.lean

@@ -8,7 +8,9 @@
 //! and `method describe() { $.name ~ " has " ~ $.legs ~ " legs" }` are the
 //! shapes: attribute reads, accessor reads on a parameter or `self`, `+ - *`,
 //! `**` by a small constant, `.sqrt`, `~`, string and number constants, and a
-//! zero-argument call of another leaf method on `self`. Through the slot frame
+//! zero-argument call of another leaf method on `self`. A body may also end in
+//! `C.new(k => e, ...)`, which the kernel builds as the construction site's
+//! direct lane does (`vm_method_kernel_ctor`, ADR-19537 S5). Through the slot frame
 //! each call costs thousands of instructions of frame, binding and dispatch
 //! around a few dozen of work.
 //!
@@ -117,6 +119,9 @@ pub(super) enum KOp {
     JumpIfTrue(u16),
     /// Continue at kernel op `t`.
     Jump(u16),
+    /// Build the object of the kernel's construction at this index from the
+    /// top `n` values, its named arguments (`vm_method_kernel_ctor`).
+    New(u16, u8),
 }
 
 /// A compiled method kernel and its bail bookkeeping.
@@ -139,6 +144,8 @@ pub(crate) struct MethodKernel {
     /// generation, which a registry write moves; a write also retires the
     /// plan that owns this kernel, so a memo never outlives its lane entry.
     pub(super) accessor_slots: Box<[std::sync::atomic::AtomicU64]>,
+    /// The constructions `KOp::New` indexes.
+    pub(super) ctors: Box<[super::vm_method_kernel_ctor::KernelCtor]>,
     pub(super) bail_streak: AtomicU32,
     pub(super) disabled: AtomicBool,
 }
@@ -164,6 +171,11 @@ impl MethodKernel {
         let mut depth: usize = 0;
         let mut max_depth: usize = 0;
         let mut accessors: u16 = 0;
+        let mut ctors: Vec<super::vm_method_kernel_ctor::KernelCtor> = Vec::new();
+        // The class reads (`GetBareWord`) a construction will consume, as
+        // (stack depth at the read, name constant): nothing may take the
+        // stack below such a depth but its `.new`.
+        let mut bare: Vec<(usize, u32)> = Vec::new();
         let n = body.ops.len();
         // Per body op, the kernel op it starts at (`None`: folded into the op
         // before it, so no jump may land there); `n` maps to the end.
@@ -253,6 +265,30 @@ impl MethodKernel {
                         _ => KOp::Jump(0),
                     }
                 }
+                // The receiver of a construction: resolved by the `New` that
+                // consumes it, which the check after this match pins.
+                OpCode::GetBareWord(name_idx) => {
+                    bare.push((depth, *name_idx));
+                    i += 1;
+                    continue;
+                }
+                OpCode::CallMethodMut { .. } => {
+                    let keys = super::vm_method_kernel_ctor::ctor_call(body, i)?;
+                    let arity = keys.len();
+                    let (at, name_idx) = bare.pop()?;
+                    if at + arity != depth {
+                        return None;
+                    }
+                    ctors.push(super::vm_method_kernel_ctor::KernelCtor {
+                        name_idx,
+                        call_ip: u32::try_from(i).ok()?,
+                        keys,
+                    });
+                    KOp::New(
+                        u16::try_from(ctors.len() - 1).ok()?,
+                        u8::try_from(arity).ok()?,
+                    )
+                }
                 OpCode::Add => KOp::Add,
                 OpCode::Sub => KOp::Sub,
                 OpCode::Mul => KOp::Mul,
@@ -280,7 +316,11 @@ impl MethodKernel {
                 _ => return None,
             };
             let (takes, gives) = stack_effect(k);
-            depth = depth.checked_sub(takes)? + gives;
+            let below = depth.checked_sub(takes)?;
+            if bare.last().is_some_and(|&(at, _)| below < at) {
+                return None;
+            }
+            depth = below + gives;
             max_depth = max_depth.max(depth);
             match k {
                 KOp::JumpIfFalse(_) | KOp::JumpIfTrue(_) | KOp::Jump(_) => {
@@ -316,7 +356,14 @@ impl MethodKernel {
         // run costs a fraction of the slot frame's setup either way.
         let worth = !ops.is_empty();
         let concats = ops.iter().any(|k| matches!(k, KOp::ConcatN(_)));
-        if depth != 1 || !worth || max_depth > KERNEL_STACK {
+        if depth != 1 || !worth || max_depth > KERNEL_STACK || !bare.is_empty() {
+            return None;
+        }
+        // A construction is only the result: nothing after it can bail and
+        // drop the object it built (`vm_method_kernel_ctor`).
+        if !ctors.is_empty()
+            && (!jumps.is_empty() || ctors.len() > 1 || !matches!(ops.last(), Some(KOp::New(..))))
+        {
             return None;
         }
         // A fused chain keeps all its pieces on the stack at once, so it can
@@ -326,7 +373,7 @@ impl MethodKernel {
         // every path (a straight-line count would add up both arms of a
         // ternary).
         if !jumps.is_empty() {
-            return Self::build(ops, strs, concats, max_depth, accessors);
+            return Self::build(ops, strs, concats, max_depth, accessors, ctors);
         }
         if concats {
             let fused = fuse_concats(&ops);
@@ -335,7 +382,7 @@ impl MethodKernel {
             }
         }
         let need = stack_need(&ops)?;
-        Self::build(ops, strs, concats, need, accessors)
+        Self::build(ops, strs, concats, need, accessors, ctors)
     }
 
     /// The kernel over the finished `ops`, whose evaluation needs `need`
@@ -347,6 +394,7 @@ impl MethodKernel {
         concats: bool,
         need: usize,
         accessors: u16,
+        ctors: Vec<super::vm_method_kernel_ctor::KernelCtor>,
     ) -> Option<Self> {
         if need > KERNEL_STACK {
             return None;
@@ -361,6 +409,7 @@ impl MethodKernel {
             accessor_slots: (0..accessors)
                 .map(|_| std::sync::atomic::AtomicU64::new(0))
                 .collect(),
+            ctors: ctors.into_boxed_slice(),
             bail_streak: AtomicU32::new(0),
             disabled: AtomicBool::new(false),
         })
@@ -418,6 +467,13 @@ fn fuse_concats(ops: &[KOp]) -> Vec<KOp> {
             KOp::Dup | KOp::Pop | KOp::JumpIfFalse(_) | KOp::JumpIfTrue(_) | KOp::Jump(_) => {
                 return ops.to_vec();
             }
+            // A construction ends every chain among its arguments.
+            KOp::New(_, n) => {
+                let keep = producers.len().saturating_sub(usize::from(n));
+                producers.truncate(keep);
+                producers.push(out.len());
+                out.push(op);
+            }
             KOp::Add | KOp::Sub | KOp::Mul | KOp::ConcatN(_) => {
                 let _right = producers.pop();
                 let left = producers.pop();
@@ -467,6 +523,7 @@ fn stack_effect(op: KOp) -> (usize, usize) {
         | KOp::SelfValue => (0, 1),
         KOp::Add | KOp::Sub | KOp::Mul | KOp::NumCmp(_) | KOp::StrEq(_) => (2, 1),
         KOp::ConcatN(n) => (usize::from(n), 1),
+        KOp::New(_, n) => (usize::from(n), 1),
         KOp::PowConst(_) | KOp::Sqrt | KOp::Negate | KOp::Not | KOp::Defined => (1, 1),
         KOp::Dup => (1, 2),
         KOp::Pop | KOp::JumpIfFalse(_) => (1, 0),

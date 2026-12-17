@@ -107,8 +107,13 @@ pub(crate) struct MethodCallPlan {
     /// process with an atomic variable somewhere asks only about these names.
     pub(crate) slot_atomic_names: crate::runtime::atomic_names::AtomicNameMask,
     /// The method kernel of a slot-frame body that is closed arithmetic
-    /// (`vm_method_kernel`), tried before the slot frame.
+    /// (`vm_method_kernel`), tried before the slot frame, or of a lean body
+    /// that ends in a construction (`vm_method_kernel_ctor`).
     pub(crate) kernel: Option<super::vm_method_kernel::MethodKernel>,
+    /// The body `kernel` was compiled from and runs against: the slot body,
+    /// or the method's own compiled code for a construction kernel (whose
+    /// bareword and construction-site memos the lean frame fills).
+    pub(crate) kernel_body: Option<std::sync::Arc<CompiledCode>>,
     /// What the fast binder's prologue asks of the owner and the method on
     /// every call, answered once for this plan (#18267 D1a); `None` when the
     /// answer can change without a registry write (a published mixin owner).
@@ -432,6 +437,30 @@ impl Interpreter {
         });
         let slot_body = slot_frame
             .then(|| std::sync::Arc::new(super::vm_method_slot_frame::slot_frame_body_code(cc)));
+        // A kernel reads the receiver's attribute cell.
+        let (kernel, kernel_body) = match (&slot_body, attributes.is_some()) {
+            (_, false) => (None, None),
+            (Some(body), true) => (
+                super::vm_method_kernel::MethodKernel::compile(def, cc, body, owner),
+                Some(std::sync::Arc::clone(body)),
+            ),
+            // A lean body the slot frame refuses only for its construction
+            // (`C.new(k => e, ...)` reads the class by name): its kernel runs
+            // the construction as the site's memo builds it.
+            (None, true)
+                if lean
+                    && (gate.can_skip_merge || gate.merge_is_name_carry_only)
+                    && super::vm_method_slot_frame::slot_frame_flags_ok(def, cc) =>
+            {
+                let kernel = super::vm_method_kernel::MethodKernel::compile(def, cc, cc, owner)
+                    .filter(|k| !k.ctors.is_empty());
+                let body = kernel
+                    .as_ref()
+                    .and_then(|_| def.compiled_code.as_ref().map(std::sync::Arc::clone));
+                (kernel.filter(|_| body.is_some()), body)
+            }
+            (None, true) => (None, None),
+        };
         let slot_atomic_names = if slot_frame {
             super::vm_method_slot_frame::slot_frame_atomic_names(cc)
         } else {
@@ -447,13 +476,8 @@ impl Interpreter {
             container_params: def.has_container_params(),
             private,
             named_slurpy: Self::method_has_light_named_slurpy(def),
-            // A kernel reads the receiver's attribute cell.
-            kernel: slot_body
-                .as_deref()
-                .filter(|_| attributes.is_some())
-                .and_then(|body| {
-                    super::vm_method_kernel::MethodKernel::compile(def, cc, body, owner)
-                }),
+            kernel,
+            kernel_body,
             slot_body,
             slot_atomic_names,
             facts,

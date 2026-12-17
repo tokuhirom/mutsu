@@ -42,7 +42,19 @@ pub(super) fn slot_frame_body_ok(
     cc: &CompiledCode,
     owner: Symbol,
 ) -> bool {
-    if def.is_rw
+    if !slot_frame_flags_ok(def, cc) {
+        return false;
+    }
+    slot_frame_ops_ok(def, cc, owner)
+}
+
+/// The per-plan half of [`slot_frame_body_ok`] that is not about the op
+/// list: no return spec, no `is rw`, no free-variable write, no by-name or
+/// reflective lookup, no topic, no routine state. A construction kernel
+/// (`vm_method_kernel_ctor`), which runs without any frame, asks it too.
+// Cost: O(1).
+pub(super) fn slot_frame_flags_ok(def: &crate::runtime::MethodDef, cc: &CompiledCode) -> bool {
+    !(def.is_rw
         // The slot frame finalizes without a return spec; a lean method's
         // definite return (`--> Nil`) keeps the lean frame.
         || def.return_type.is_some()
@@ -57,10 +69,12 @@ pub(super) fn slot_frame_body_ok(
         || cc.reads_topic
         || cc.writes_topic
         || cc.uses_routine_state
-        || cc.sets_routine_state
-    {
-        return false;
-    }
+        || cc.sets_routine_state)
+}
+
+/// The op-list half of [`slot_frame_body_ok`].
+// Cost: O(n + l), n = ops, l = local slots.
+fn slot_frame_ops_ok(def: &crate::runtime::MethodDef, cc: &CompiledCode, owner: Symbol) -> bool {
     let plan = def.frame_plan(owner, cc);
     // A parameter or the invocant: both are readonly bindings nothing may
     // rebind, so a call on one never needs the by-name rebinding machinery.
