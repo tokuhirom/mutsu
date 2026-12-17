@@ -183,6 +183,11 @@ pub(crate) fn value_is_definite(value: &Value) -> bool {
     if let ValueView::Mixin(inner, _) = value.view() {
         return value_is_definite(inner);
     }
+    // An itemized type object (`Any.item`, `$x.item` on an unset `$x`) is
+    // still that type object (#22449).
+    if let ValueView::Scalar(inner) = value.view() {
+        return value_is_definite(inner);
+    }
     // `Empty` is a concrete Slip too (`.defined` is False for it).
     !matches!(
         value.view(),
