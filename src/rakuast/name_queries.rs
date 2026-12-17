@@ -9,6 +9,7 @@
 use super::{RakuAstClass, RakuAstNode, node_accessor};
 use crate::ast::parse_failure::ParseFailure;
 use crate::rakuast::{Item, ItemView};
+use crate::value::ItemValueExt;
 use crate::value::ValueView;
 
 /// The pseudo-package names rakudo's `Name::Part::Simple.is-pseudo-package`

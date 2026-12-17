@@ -27,6 +27,9 @@ use crate::ast::{parse_failure::ParseFailure, parsed::ParsedStmt, spelled::Spell
 use crate::op_names::token_kind_to_op_name;
 use crate::regex_tree::RegexTree;
 use crate::scope::NameScope;
+use crate::value::ExprConstantExt;
+use crate::value::ItemValueExt;
+use crate::value::LiteralValueExt;
 use crate::value::{RuntimeError, Value, ValueView};
 
 pub(super) fn unsupported(what: &str) -> ParseFailure {

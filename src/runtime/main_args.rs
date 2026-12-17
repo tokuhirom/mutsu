@@ -1,3 +1,4 @@
+use crate::value::LiteralValueExt;
 use super::*;
 use crate::ast::{FunctionDef, ParamDef};
 use crate::opcode::CompiledFns;

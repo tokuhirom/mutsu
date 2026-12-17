@@ -168,6 +168,7 @@ fn meta_object(
 mod tests {
     use super::*;
     use crate::rakuast::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+    use crate::value::ItemValueExt;
 
     fn literal(value: i64) -> Value {
         Value::rakuast(Box::new(RakuAstNode {

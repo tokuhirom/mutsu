@@ -1,6 +1,7 @@
 //! `Str.AST(:actions($obj))`: the actions object hears of the productions
 //! the source contains (see [`crate::rakuast::action_events`]).
 
+use crate::value::ItemValueExt;
 use super::*;
 
 /// The Raku side of the bridge: for each event whose action method the object

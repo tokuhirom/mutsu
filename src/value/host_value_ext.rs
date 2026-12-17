@@ -5,6 +5,7 @@
 use crate::ast::host_factory::{HostFactory, ScalarCell};
 use crate::ast::host_value::{HostName, HostObject, HostValueCodec, install_host_value_codec};
 use crate::ast::{HostValue, LitView, Literal};
+use crate::value::LiteralValueExt;
 use crate::value::{Value, ValueView};
 use std::any::Any;
 use std::sync::Arc;
@@ -182,17 +183,28 @@ pub(crate) fn install_host_factory() {
     crate::ast::host_factory::install_host_factory(&FACTORY);
 }
 
-impl HostValue {
+/// The runtime side of [`HostValue`] (ADR-21905 slice 8: the syntax crate
+/// cannot carry these inherent methods).
+pub(crate) trait HostValueExt: Sized {
+    /// Wraps a runtime value.
+    fn new(value: Value) -> Self;
+    /// The runtime value the host placed.
+    fn value(&self) -> &Value;
+    /// The runtime value, owned.
+    fn into_value(self) -> Value;
+}
+
+impl HostValueExt for HostValue {
     /// Wraps a runtime value.
     #[inline]
-    pub(crate) fn new(value: Value) -> Self {
+    fn new(value: Value) -> Self {
         install_codec();
         HostValue::from_host(Arc::new(value))
     }
 
     /// The runtime value the host placed.
     #[inline]
-    pub(crate) fn value(&self) -> &Value {
+    fn value(&self) -> &Value {
         self.object()
             .as_any()
             .downcast_ref::<Value>()
@@ -201,7 +213,7 @@ impl HostValue {
 
     /// The runtime value, owned.
     #[inline]
-    pub(crate) fn into_value(self) -> Value {
+    fn into_value(self) -> Value {
         self.value().clone()
     }
 }

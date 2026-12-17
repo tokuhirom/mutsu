@@ -5,6 +5,7 @@
 use super::super::{Handler, MethodRow, RowFlags};
 use super::rakuast_visit::native_node;
 use crate::rakuast::operator_props;
+use crate::value::ItemValueExt;
 use crate::value::{RuntimeError, Value, ValueView};
 
 // Cost: O(d log n), d = nesting of metaoperators, n = built-in operator count.

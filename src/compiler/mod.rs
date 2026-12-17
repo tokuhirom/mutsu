@@ -1,3 +1,5 @@
+use crate::value::HostValueExt;
+use crate::value::LiteralValueExt;
 use std::collections::{HashMap, HashSet};
 
 use crate::ast::{ArgSupply, AssignOp, CallArg, Expr, PhaserKind, Stmt, make_anon_sub};

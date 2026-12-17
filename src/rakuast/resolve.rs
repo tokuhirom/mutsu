@@ -30,6 +30,7 @@
 //!
 //! Everything else (dynamic variables, unknown names) stays unresolved.
 
+use crate::value::ItemValueExt;
 use crate::value::Value;
 use std::collections::{HashMap, HashSet};
 

@@ -51,6 +51,7 @@
 //! chain unchanged.
 
 use super::*;
+use crate::value::ItemValueExt;
 
 impl Interpreter {
     /// A built-in RakuAST type builds its node directly. User declarations,

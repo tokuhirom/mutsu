@@ -12,6 +12,7 @@
 //!
 //! The request types are in [`crate::slang_link`], a leaf the parser may name.
 
+use crate::value::ItemValueExt;
 use super::*;
 use std::cell::RefCell;
 use crate::slang_link::HostAnswer;

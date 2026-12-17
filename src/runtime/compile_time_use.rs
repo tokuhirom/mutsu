@@ -11,6 +11,7 @@
 //! `&EXPORT` it imported, the Slangify pattern) is only recorded by the load:
 //! the import runs it, once per `use`, as rakudo does.
 
+use crate::value::LiteralValueExt;
 use super::*;
 
 mod hook_flags;

@@ -18,6 +18,7 @@
 use super::infix_origins::{child, leaf_text};
 use super::view::{leaf_field, node_field};
 use super::{Item, ItemView, RakuAstClass, RakuAstFieldValue, RakuAstNode};
+use crate::value::ItemValueExt;
 use crate::value::{Value, ValueView};
 
 /// The `[name, from]` rows of a unit's top-level `my`/`our` declarations.

@@ -1,5 +1,6 @@
 use super::*;
 use crate::ast::VarTraitOp;
+use crate::value::LiteralValueExt;
 
 impl Compiler {
     /// Whether a variable trait names a type (`is List`, `is Tied`, a class

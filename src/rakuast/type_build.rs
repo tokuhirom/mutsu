@@ -7,6 +7,7 @@ use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, Stmt};
 use crate::rakuast::Item;
 use crate::scope::NameScope;
+use crate::value::LiteralValueExt;
 
 pub(super) const MAX_TYPE_DEPTH: usize = 128;
 

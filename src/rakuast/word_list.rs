@@ -15,6 +15,7 @@ use crate::ast::parsed::{ParsedExpr, WordItem, WordList, WordSource, WordsAtom};
 use crate::rakuast::Item;
 use crate::scope::NameScope;
 use crate::symbol::Symbol;
+use crate::value::LiteralValueExt;
 use crate::value::Value;
 
 /// The `List` a word quote evaluates to.

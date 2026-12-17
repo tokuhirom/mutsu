@@ -10,6 +10,7 @@
 use super::origin::set_span;
 use super::{RakuAstFieldValue, RakuAstNode};
 use crate::rakuast::{Item, ItemView};
+use crate::value::ItemValueExt;
 use crate::value::ValueView;
 
 /// The character offset an origin ends at.

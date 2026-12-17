@@ -10,6 +10,7 @@
 
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::rakuast::{Item, ItemView};
+use crate::value::ItemValueExt;
 use crate::value::{Value, ValueView};
 
 /// The `config` pairs a constructor's `config` argument (a `Map`/`Hash`)

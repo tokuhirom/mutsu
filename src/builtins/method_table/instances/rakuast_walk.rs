@@ -13,6 +13,7 @@
 //! first, without the node the walk started from. Outside those walks, and in
 //! `find-nodes`, there is none and `parent` answers `Nil`.
 
+use crate::value::ItemValueExt;
 use std::collections::VecDeque;
 
 use super::super::{Handler, MethodRow, Named, RowFlags};

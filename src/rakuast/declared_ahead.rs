@@ -17,6 +17,7 @@
 //! the source, so a stored tree would be a reference cycle.
 
 use super::{Item, RakuAstClass, RakuAstFieldValue, RakuAstNode};
+use crate::value::ItemValueExt;
 use crate::value::{Value, ValueView};
 
 /// The `[kind, from, to]` rows of a unit's top-level statements.

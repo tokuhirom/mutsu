@@ -1,5 +1,6 @@
 //! The fingerprint a CHECK rewrite of `$*CU` is detected by.
 
+use crate::value::ItemValueExt;
 use crate::value::{Value, ValueView};
 
 /// A fingerprint of a `$*CU` tree, to tell whether the unit's check closures

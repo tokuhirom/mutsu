@@ -14,6 +14,7 @@ use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::SrcSpan;
 use crate::rakuast::{Item, ItemView};
 use crate::scope::NameScope;
+use crate::value::ItemValueExt;
 use crate::value::ValueView;
 
 /// Place `node`, a node just converted, and its operator / name / argument

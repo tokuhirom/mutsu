@@ -17,6 +17,7 @@ use super::rakuast_accessors::compiled_value;
 use crate::rakuast::RakuAstClass;
 use crate::runtime::Interpreter;
 use crate::symbol::Symbol;
+use crate::value::ItemValueExt;
 use crate::value::{RuntimeError, Value, ValueView};
 
 /// The compile-time value of a lookup's `resolution`, by the kind of

@@ -4,6 +4,7 @@
 use super::{Binding, TrirCompiler};
 use crate::ast::Expr;
 use crate::trir::{TrKind, TrOp};
+use crate::value::LiteralValueExt;
 use crate::value::Value;
 
 /// An `nqp::` value op TRIR lowers, with the operand kinds it needs and the

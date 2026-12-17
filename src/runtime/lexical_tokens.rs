@@ -31,6 +31,7 @@
 //! written before the `my token` calls the method instead. The binding does
 //! not check the order, so mutsu calls the lexical where rakudo would die.
 
+use crate::value::StmtConstantExt;
 use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 

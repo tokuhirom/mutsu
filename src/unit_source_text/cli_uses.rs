@@ -1,6 +1,7 @@
 //! The `-M` `use` statements a program's `$*CU` leaves out (#21119).
 
 use super::{UNITS, Value, active_index};
+use crate::value::ItemValueExt;
 
 /// The innermost unit (the program) begins with `count` `use` statements
 /// the command line wrote for `-M` (#21119).

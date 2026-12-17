@@ -16,6 +16,7 @@
 use crate::rakuast::{RakuAstClass, RakuAstNode};
 use crate::runtime::Interpreter;
 use crate::symbol::Symbol;
+use crate::value::ItemValueExt;
 use crate::value::{RuntimeError, Value, ValueView};
 
 /// The routine a named `Sub` node declares, built from the node for a

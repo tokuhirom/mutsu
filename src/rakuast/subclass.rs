@@ -2,6 +2,8 @@
 
 use super::{Item, RakuAstFieldValue, RakuAstNode, render};
 use crate::ast::parse_failure::ParseFailure;
+use crate::value::HostValueExt;
+use crate::value::ItemValueExt;
 use crate::value::{Value, ValueView};
 
 /// Render a node inherited by a user subclass under that subclass's name.

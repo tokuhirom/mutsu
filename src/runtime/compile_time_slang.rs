@@ -12,6 +12,7 @@
 //! interpreter too (slice 4b, `slang_host_inline.rs`): its hooks run here
 //! through the compile-time loader.
 
+use crate::value::SlangUseArgExt;
 use super::regex_grammar_state::ParseTimeSlangActivation;
 use super::*;
 use crate::slang_link::{SlangActivation, SlangUseArg};

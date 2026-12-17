@@ -3,6 +3,7 @@
 //! formatting for dispatch error messages. Attribute/method introspection lives
 //! in `class_introspection`; instance-method dispatch in `class_dispatch`.
 
+use crate::value::LiteralValueExt;
 use super::*;
 
 impl Interpreter {

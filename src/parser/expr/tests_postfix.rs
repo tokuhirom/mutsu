@@ -1,4 +1,5 @@
 use super::*;
+use crate::value::HostValueExt;
 use crate::value::ValueView;
 
 #[test]

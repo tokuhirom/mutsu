@@ -1,3 +1,4 @@
+use crate::value::HostValueExt;
 use crate::compiled_lazy::RoutineBodySlot;
 use super::*;
 use crate::meta_ns::MetaNs;

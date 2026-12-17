@@ -10,6 +10,7 @@
 
 use super::*;
 use crate::slang_link::SlangHost;
+use crate::value::ItemValueExt;
 use crate::value::Value;
 use std::cell::RefCell;
 use std::rc::Rc;

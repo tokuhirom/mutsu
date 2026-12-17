@@ -1,6 +1,7 @@
 //! Build the compile-time unit from its original parse when available.
 
 use super::{UNITS, Value, active_index, parse_time_cu, tree_fingerprint};
+use crate::value::ItemValueExt;
 use std::rc::Rc;
 
 /// Convert the original tree when it retains enough syntax for a RakuAST

@@ -11,6 +11,8 @@
 
 use super::super::memo::MemoKey;
 use crate::ast::Stmt;
+use crate::value::HostValueExt;
+use crate::value::ItemValueExt;
 use rustc_hash::FxHashMap as HashMap;
 use std::cell::RefCell;
 

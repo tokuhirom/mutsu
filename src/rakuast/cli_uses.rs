@@ -94,6 +94,7 @@ fn with_statement_list(unit: &RakuAstNode, list_at: usize, list: RakuAstNode) ->
 mod tests {
     use super::{prepend_statements, split_leading_uses, statement_list};
     use crate::rakuast::Item;
+    use crate::value::ItemValueExt;
 
     fn compunit(source: &str) -> Item {
         let (stmts, _) = crate::parse_dispatch::parse_source_unfinalized(source).unwrap();

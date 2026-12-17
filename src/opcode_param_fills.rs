@@ -9,6 +9,7 @@
 
 use crate::ast::{Expr, ParamDef};
 use crate::opcode::{CompiledFunction, FastParamCheck};
+use crate::value::ExprConstantExt;
 use crate::value::{Value, ValueView};
 
 impl CompiledFunction {

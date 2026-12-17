@@ -9,6 +9,9 @@
 #[path = "lower_conditional.rs"]
 mod conditional;
 use crate::scope::NameScope;
+use crate::value::HostValueExt;
+use crate::value::ItemValueExt;
+use crate::value::LiteralValueExt;
 use crate::value::{Value, ValueView};
 use conditional::*;
 

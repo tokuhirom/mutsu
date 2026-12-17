@@ -21,6 +21,7 @@
 
 use super::*;
 use crate::rakuast::minted::{MINTED_ROUTINE_TRAIT, record, routine_cell_of};
+use crate::value::ExprConstantExt;
 
 /// Record `stand_in` as minted, when an in-process hook is running (see the
 /// module docs).

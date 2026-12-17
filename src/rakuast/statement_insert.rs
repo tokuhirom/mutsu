@@ -7,6 +7,7 @@
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::rakuast::{Item, ItemView};
+use crate::value::ItemValueExt;
 use crate::value::ValueView;
 
 /// Insert `statement` at statement index `index` of the list `node`.

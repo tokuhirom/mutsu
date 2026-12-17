@@ -8,6 +8,7 @@
 use super::view::{leaf_field, unsupported};
 use super::{RakuAstClass, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
+use crate::value::ItemValueExt;
 use crate::value::{Value, ValueView};
 
 /// The node of `v`, the fallback of `view::view_literal`: an object or a

@@ -12,6 +12,7 @@
 
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::rakuast::{Item, ItemView};
+use crate::value::ItemValueExt;
 use crate::value::ValueView;
 
 /// Whether `node` is a resolution's body-less copy of a routine declaration.

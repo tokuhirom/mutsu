@@ -20,6 +20,7 @@ use crate::rakuast::Item;
 use crate::rakuast::ItemView;
 use crate::scope::NameScope;
 use crate::symbol::Symbol;
+use crate::value::HostValueExt;
 
 /// The fields of a `Stmt::ProtoDecl` the RakuAST node is built from.
 pub(super) struct ProtoDecl<'a> {

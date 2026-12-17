@@ -5,6 +5,8 @@ use super::user_facing_type_name;
 use crate::ast::{Expr, ParamDef, Stmt};
 use crate::symbol::Symbol;
 use crate::value::AttrMap;
+use crate::value::ExprConstantExt;
+use crate::value::LiteralValueExt;
 use crate::value::ValueMap;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};

@@ -21,6 +21,7 @@ use crate::compile_time_loader::LoadedExport;
 use crate::slang_link::{
     HostAnswer, SlangActivation, SlangDeclarator, SlangRuleOverride, SlangUseArg,
 };
+use crate::value::ItemValueExt;
 use crate::value::Value;
 use std::cell::RefCell;
 use std::collections::HashMap;

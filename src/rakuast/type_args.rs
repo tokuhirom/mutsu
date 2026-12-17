@@ -7,6 +7,7 @@ use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
 use crate::rakuast::Item;
 use crate::scope::NameScope;
+use crate::value::LiteralValueExt;
 
 /// Yield comma-separated arguments without splitting inside brackets or quotes.
 struct ArgSources<'a> {

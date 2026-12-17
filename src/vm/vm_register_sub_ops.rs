@@ -3,6 +3,8 @@ use super::*;
 use crate::compiled_lazy::RoutineBodySlot;
 use crate::meta_ns::MetaNs;
 use crate::symbol::Symbol;
+use crate::value::HostValueExt;
+use crate::value::StmtConstantExt;
 
 impl Interpreter {
     /// A parameter may carry a trait the signature machinery does not know

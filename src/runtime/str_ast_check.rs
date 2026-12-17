@@ -17,6 +17,7 @@
 //! Only `Str.AST` reaches this: the analysis paths never parse with a loader
 //! and never run code (docs/security.md).
 
+use crate::value::ItemValueExt;
 use super::*;
 use crate::ast_visit::{NameKind, Visit};
 

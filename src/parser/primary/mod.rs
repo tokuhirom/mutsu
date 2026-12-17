@@ -1180,6 +1180,7 @@ pub(in crate::parser) fn suspend_unit_state(unit: &mut crate::parser::unit_state
 mod tests {
     use super::*;
     use crate::ast::Stmt;
+    use crate::value::LiteralValueExt;
     use crate::value::ValueView;
 
     #[test]

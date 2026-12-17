@@ -3,6 +3,7 @@
 use super::lowered_program as program;
 use super::*;
 use crate::ast::Expr;
+use crate::value::LiteralValueExt;
 
 #[test]
 fn parse_for_loop_with_optional_pointy_param() {

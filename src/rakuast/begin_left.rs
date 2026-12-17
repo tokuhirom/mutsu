@@ -10,6 +10,7 @@
 //! The record is per thread, like `minted`: one program's parse and its
 //! finalization run on its interpreter's thread.
 
+use crate::value::HostValueExt;
 use crate::value::{Value, ValueView};
 use std::cell::RefCell;
 use std::sync::Arc;

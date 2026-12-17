@@ -16,6 +16,7 @@
 
 use crate::ast::{AssignOp, Expr, Stmt};
 use crate::symbol::Symbol;
+use crate::value::HostValueExt;
 
 /// Bind one destructure target, assigning unless the target must be declared.
 pub(crate) fn bind_stmt(name: String, expr: Expr) -> Stmt {

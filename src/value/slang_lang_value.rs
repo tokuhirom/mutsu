@@ -6,13 +6,20 @@
 use crate::ast::HostValue;
 use crate::slang_link::{COMP_LANG_CLASS, LANG_ACTIVATIONS_ATTR, SlangUseArg, SlangUseSpec};
 use crate::symbol::Symbol;
+use crate::value::HostValueExt;
 use crate::value::{Value, ValueView};
 
-impl SlangUseArg {
+/// The runtime side of [`SlangUseArg`] (ADR-21905 slice 8: the syntax crate
+/// cannot carry these inherent methods).
+pub(crate) trait SlangUseArgExt: Sized {
+    fn from_value(value: &Value) -> Option<Self>;
+}
+
+impl SlangUseArgExt for SlangUseArg {
     /// The argument for a value, or `None` when it is not a plain string,
     /// number or boolean.
     // Cost: O(n), n = length of a string value.
-    pub(crate) fn from_value(value: &Value) -> Option<Self> {
+    fn from_value(value: &Value) -> Option<Self> {
         Some(match value.view() {
             ValueView::Str(s) => SlangUseArg::Str(s.to_string()),
             ValueView::Int(n) => SlangUseArg::Int(n),

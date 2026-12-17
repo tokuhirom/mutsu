@@ -10,6 +10,8 @@
 
 use super::{Constructor, RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::rakuast::{Item, ItemView};
+use crate::value::HostValueExt;
+use crate::value::ItemValueExt;
 use crate::value::{Value, ValueView};
 
 pub(super) fn render_node(node: &RakuAstNode, indent: usize) -> String {

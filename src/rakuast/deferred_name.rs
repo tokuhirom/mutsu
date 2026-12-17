@@ -8,6 +8,8 @@ use crate::ast::parse_failure::ParseFailure;
 use crate::rakuast::Item;
 use crate::scope::NameScope;
 use crate::symbol::Symbol;
+use crate::value::ItemValueExt;
+use crate::value::LiteralValueExt;
 
 // Cost: O(n), n = nodes of the fallback expression.
 pub(super) fn view_node(

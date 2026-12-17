@@ -6,6 +6,7 @@
 use crate::ast::parsed::{CompoundAssign, CompoundMeta, ParsedExpr, ParsedStmt};
 use crate::ast::{Expr, Stmt};
 use crate::ast_visit::Visit;
+use crate::value::ExprConstantExt;
 use crate::value::ValueView;
 
 /// Whether the node `stmt` itself (not its operands) is kept as the parser

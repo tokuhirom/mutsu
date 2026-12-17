@@ -1,6 +1,7 @@
 //! `Str.AST` on the interpreter: the parse needs this interpreter's module
 //! search paths and the names its running scope declares.
 
+use crate::value::ItemValueExt;
 use super::*;
 
 impl Interpreter {

@@ -16,6 +16,7 @@
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode, node_accessor, origin};
 use crate::ast::parse_failure::ParseFailure;
 use crate::rakuast::{Item, ItemView};
+use crate::value::ItemValueExt;
 
 /// The hidden field holding an `ArgList`'s invocant.
 const INVOCANT: &str = "invocant";

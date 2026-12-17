@@ -4,6 +4,7 @@
 //! (#14916, [`crate::rakuast::statement_insert`]).
 
 use super::{RuntimeError, Value, ValueView};
+use crate::value::ItemValueExt;
 
 impl Value {
     /// The attribute `attr` (`$!left`) of this RakuAST node: `None` when this

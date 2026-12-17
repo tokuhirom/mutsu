@@ -22,6 +22,7 @@ use crate::parser::helpers::ws;
 use crate::parser::parse_result::{PError, PResult, parse_char};
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
+use crate::value::LiteralValueExt;
 
 /// `last |c` / `next |c` / `redo |c`: the loop-control term applied to a slipped
 /// argument list (Rakudo resolves it as `last(|c)`). Returns the slipped term.

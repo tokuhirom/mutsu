@@ -1,4 +1,5 @@
 //! Source reconstruction for main-slang expressions embedded in regex trees.
+use crate::value::LiteralValueExt;
 
 /// Render a parenthesized argument expression, preserving a top-level comma
 /// list as the comma list rather than an array composer.

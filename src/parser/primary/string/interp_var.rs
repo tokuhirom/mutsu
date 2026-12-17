@@ -3,6 +3,7 @@ use crate::ast::Expr;
 use crate::parser::expr::expression;
 use crate::parser::primary::var::parse_var_name_from_str;
 use crate::symbol::Symbol;
+use crate::value::HostValueExt;
 
 use super::helpers::literal_str;
 

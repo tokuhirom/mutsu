@@ -13,6 +13,7 @@
 //! the same pattern D2b established for `CompiledAttrDecl`.
 
 use crate::ast::{Expr, ParamDef, Stmt};
+use crate::value::HostValueExt;
 use crate::value::Value;
 
 /// Build an `X::Placeholder::Mainline` (`kind == "mainline"`) or

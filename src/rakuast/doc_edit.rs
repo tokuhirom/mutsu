@@ -16,6 +16,7 @@
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode, origin};
 use crate::ast::parse_failure::ParseFailure;
 use crate::rakuast::{Item, ItemView};
+use crate::value::ItemValueExt;
 
 fn only(node: &RakuAstNode, class: RakuAstClass, method: &str) -> Result<(), ParseFailure> {
     if node.class == class {

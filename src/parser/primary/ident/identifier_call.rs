@@ -33,6 +33,7 @@ use crate::parser::primary::misc::{
 };
 use crate::parser::stmt::class::token_body::parse_raw_braced_regex_body;
 use crate::parser::stmt::keyword;
+use crate::value::HostValueExt;
 
 /// Read a `method` / `submethod` declarator keyword, returning what follows it
 /// and which routine type a literal written with it produces.

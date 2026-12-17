@@ -1,4 +1,5 @@
 //! Shared format construction, sprintf coercion and quote word processing.
+use crate::value::LiteralValueExt;
 use super::*;
 
 impl Interpreter {

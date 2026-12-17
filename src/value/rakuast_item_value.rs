@@ -5,12 +5,23 @@
 
 use crate::ast::literal::Literal;
 use crate::rakuast::Item;
+use crate::value::HostValueExt;
+use crate::value::LiteralValueExt;
 use crate::value::{Value, ValueView};
 
-impl Item {
+/// The runtime side of [`Item`] (ADR-21905 slice 8: the syntax crate
+/// cannot carry these inherent methods).
+pub(crate) trait ItemValueExt: Sized {
+    fn from_value(value: impl std::borrow::Borrow<Value>) -> Item;
+    fn from_values(values: &[Value]) -> Vec<Item>;
+    fn to_value(&self) -> Value;
+    fn to_values(items: &[Item]) -> Vec<Value>;
+}
+
+impl ItemValueExt for Item {
     /// The item a runtime value becomes in a tree.
     // Cost: O(1) for a node or a scalar; O(n) for a pair or list of n items.
-    pub(crate) fn from_value(value: impl std::borrow::Borrow<Value>) -> Item {
+    fn from_value(value: impl std::borrow::Borrow<Value>) -> Item {
         let value = value.borrow();
         match value.view() {
             ValueView::RakuAst(_) => match value.rakuast_arc() {
@@ -32,13 +43,13 @@ impl Item {
 
     /// The items runtime values become.
     // Cost: O(n), n = values.
-    pub(crate) fn from_values(values: &[Value]) -> Vec<Item> {
+    fn from_values(values: &[Value]) -> Vec<Item> {
         values.iter().map(Item::from_value).collect()
     }
 
     /// The runtime value the item stands for.
     // Cost: O(1) for a node or a scalar; O(n) for a pair or list of n items.
-    pub(crate) fn to_value(&self) -> Value {
+    fn to_value(&self) -> Value {
         match self {
             Item::Node(node) => Value::rakuast_shared(node.clone()),
             Item::Lit(lit) => lit.to_value(),
@@ -52,7 +63,7 @@ impl Item {
 
     /// The runtime values items stand for.
     // Cost: O(n), n = items.
-    pub(crate) fn to_values(items: &[Item]) -> Vec<Value> {
+    fn to_values(items: &[Item]) -> Vec<Value> {
         items.iter().map(Item::to_value).collect()
     }
 }

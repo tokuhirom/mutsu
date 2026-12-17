@@ -20,6 +20,7 @@ use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{SrcSpan, Stmt};
 use crate::rakuast::Item;
 use crate::scope::NameScope;
+use crate::value::ItemValueExt;
 use std::cell::RefCell;
 
 thread_local! {

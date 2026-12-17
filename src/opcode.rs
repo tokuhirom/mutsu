@@ -23,6 +23,8 @@ mod readonly_loop_params;
 mod reflective_names;
 mod regex_code_writes;
 mod state_slot_flags;
+use crate::value::HostValueExt;
+use crate::value::LiteralValueExt;
 use reflective_names::{names_package_member_prefix, pseudo_stash_names_enclosing_scope};
 mod role_body_outer_refs;
 mod sigilless_given_tag;

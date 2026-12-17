@@ -7,6 +7,7 @@
 //! record is per thread: the hook, the lowering and the registration of one
 //! program all run on its interpreter's thread.
 
+use crate::value::ItemValueExt;
 use crate::value::{Value, ValueView};
 use std::cell::RefCell;
 

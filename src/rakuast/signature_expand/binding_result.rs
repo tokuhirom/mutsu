@@ -1,6 +1,7 @@
 //! The value of a declaring signature binding.
 
 use crate::ast::{Expr, SignatureDecl};
+use crate::value::HostValueExt;
 
 /// Binding a declaring signature yields that signature, independently of
 /// the values it bound. Use the same materialization as signature literals.

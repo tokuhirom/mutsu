@@ -650,6 +650,14 @@ mod literal_value;
 mod slang_lang_value;
 pub(crate) use slang_lang_value::decode_slang_activations;
 mod regex_lit_value;
+/// The runtime side of the syntax types (ADR-21905 slice 8): extension traits,
+/// since the syntax crate cannot carry inherent methods that name `Value`.
+pub(crate) use ast_constant::{ExprConstantExt, StmtConstantExt};
+pub(crate) use host_value_ext::HostValueExt;
+pub(crate) use literal_value::LiteralValueExt;
+pub(crate) use rakuast_item_value::ItemValueExt;
+pub(crate) use regex_lit_value::RegexLitValueExt;
+pub(crate) use slang_lang_value::SlangUseArgExt;
 mod type_rename_display;
 pub(crate) use error_typed::is_nominal_type_object_of;
 pub(crate) mod exception_message;

@@ -8,6 +8,7 @@
 //! still representable. Other units use the source conversion. Shaped like
 //! [`crate::unit_source_file`]: a thread-local stack, a guard per unit.
 
+use crate::value::ItemValueExt;
 use crate::value::{Value, ValueView};
 use std::cell::RefCell;
 use std::rc::Rc;

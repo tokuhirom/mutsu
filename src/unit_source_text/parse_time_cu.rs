@@ -8,6 +8,7 @@
 //! after the parse fills it in place, so every holder sees the finished unit.
 
 use super::{UNITS, Unit, Value, active_index, tree_fingerprint};
+use crate::value::ItemValueExt;
 use std::rc::Rc;
 
 /// Marks the innermost unit as being parsed while it lives: code that runs

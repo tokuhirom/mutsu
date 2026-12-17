@@ -1,5 +1,6 @@
 //! Lexical label terms while lowering a constructed statement tree.
 
+use crate::value::ExprConstantExt;
 use std::cell::RefCell;
 
 use crate::ast::Expr;

@@ -9,6 +9,7 @@
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::rakuast::Item;
 use crate::rakuast::ItemView;
+use crate::value::ItemValueExt;
 
 /// The Pod source of the `Doc::Block` statements of the `StatementList` or
 /// block `node` (top level only); `None` when there are none or one is not

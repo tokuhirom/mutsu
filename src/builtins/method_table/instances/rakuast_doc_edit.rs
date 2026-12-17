@@ -5,6 +5,7 @@
 use super::super::{Handler, MethodRow, RowFlags};
 use super::rakuast_visit::native_node;
 use crate::rakuast::{RakuAstClass, doc_block_edit, doc_edit};
+use crate::value::ItemValueExt;
 use crate::value::{RuntimeError, Value, ValueView};
 
 // `leading-whitespace` is declared on both `Doc::Paragraph` and `Doc::Block`;

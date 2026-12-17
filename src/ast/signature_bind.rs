@@ -1,5 +1,6 @@
 //! Source form and executable expansion for binding a signature literal.
 
+use crate::value::ExprConstantExt;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::{AssignOp, Expr, Stmt};

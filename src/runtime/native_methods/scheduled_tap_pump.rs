@@ -9,6 +9,7 @@
 //! whenever it likes), plus, for the `__mutsu_scheduled_run_cue` thunk
 //! itself, a `cue_thunk_id` to look the stashed call back up by.
 
+use crate::value::HostValueExt;
 use super::state_scheduled_pump::{
     ScheduledCueKind, register_cue_thunk, scheduled_pump_send, take_cue_thunk,
 };

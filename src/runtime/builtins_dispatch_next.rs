@@ -1,3 +1,4 @@
+use crate::value::ItemValueExt;
 use crate::compiled_lazy::RoutineBodySlot;
 use super::*;
 use crate::symbol::Symbol;

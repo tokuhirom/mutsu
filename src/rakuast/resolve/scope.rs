@@ -2,6 +2,7 @@
 //! pushed the unit's scope nodes (`push-scope`) resolves a lexical name to, and
 //! the resolution `IMPL-BEGIN` / `IMPL-CHECK` give a node built at CHECK time.
 
+use crate::value::ItemValueExt;
 use std::collections::{HashMap, HashSet};
 
 use super::super::{RakuAstClass as C, RakuAstFieldValue, RakuAstNode};

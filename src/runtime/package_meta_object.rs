@@ -1,6 +1,7 @@
 //! `meta-object` of a RakuAST package node, declared ahead of `EVAL`
 //! (ADR-17472).
 
+use crate::value::ItemValueExt;
 use super::*;
 use crate::rakuast::declared_ahead;
 use crate::rakuast::{RakuAstField, RakuAstFieldValue, RakuAstNode};

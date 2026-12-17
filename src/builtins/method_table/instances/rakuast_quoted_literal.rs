@@ -19,6 +19,7 @@
 use super::super::{Handler, MethodRow, Named, RowFlags};
 use super::rakuast_visit::native_node;
 use crate::rakuast::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
+use crate::value::ItemValueExt;
 use crate::value::{RuntimeError, Value, ValueView};
 
 /// One word of a `words`/`quotewords` quote: its text, and whether any of it

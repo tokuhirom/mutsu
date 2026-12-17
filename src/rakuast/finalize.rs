@@ -12,6 +12,7 @@
 //! nodes themselves (`view`, `lower`).
 
 use crate::scope::NameScope;
+use crate::value::LiteralValueExt;
 use std::cell::Cell;
 
 use crate::ast::parse_failure::ParseFailure;

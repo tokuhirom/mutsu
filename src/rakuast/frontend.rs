@@ -21,6 +21,7 @@ use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, Stmt};
 use crate::ast_visit::{Visit, VisitMut};
 use crate::scope::NameScope;
+use crate::value::LiteralValueExt;
 
 /// A short name of the frontend level, part of the precompilation cache key: a
 /// module cached under one level is never read under another.

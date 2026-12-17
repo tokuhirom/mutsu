@@ -16,6 +16,7 @@
 //! node's constructor form: Rakudo's `.raku` shows no origin either.
 
 use crate::scope::NameScope;
+use crate::value::ItemValueExt;
 use std::cell::Cell;
 
 use super::{RakuAstField, RakuAstFieldValue, RakuAstNode};

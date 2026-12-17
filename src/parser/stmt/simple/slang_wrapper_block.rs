@@ -9,6 +9,7 @@
 
 use crate::ast::ParamDef;
 use crate::rakuast::slang_block_scope::{RoutineKind, routine_scope_node};
+use crate::value::ItemValueExt;
 use crate::value::Value;
 use std::cell::RefCell;
 
