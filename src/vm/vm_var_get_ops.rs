@@ -468,8 +468,20 @@ impl Interpreter {
                 && !self.is_known_package(&real)
                 && crate::qualified::is_qualified(name_sym)
             {
+                let in_current_package =
+                    crate::qualified::qualified(Symbol::intern(&self.current_package()), name_sym);
                 let declared = if self.registry().classes.contains_key(name) {
                     Some(name_sym)
+                } else if self
+                    .registry()
+                    .classes
+                    .contains_key(in_current_package.as_str())
+                {
+                    // `class Backend::G does Backend` in `unit module P::G`,
+                    // where `Backend` is an imported role: the class is
+                    // `P::G::Backend::G`, not a member of the role's package
+                    // (Rakuish, #22448).
+                    Some(in_current_package)
                 } else {
                     // Or the class a `use` bound under that spelling
                     // (`P2::Plugin::Registry` exported as `Plugin::Registry`).
