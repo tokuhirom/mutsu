@@ -164,7 +164,9 @@ fn bundled_distributions_only_with_bundle_dir() {
     let err = raku.run("use Base64; say 1").unwrap_err();
     assert!(err.message().contains("Base64"), "{}", err.message());
 
-    let modules = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("modules");
+    // The workspace root's `modules/` (this file compiles into mutsu-cli's
+    // integration binary).
+    let modules = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../modules");
     let mut raku = Raku::builder().bundle_dir(&modules).build();
     let out = raku
         .run("use Base64; say encode-base64('hi', :str); use Test; say &ok.file")

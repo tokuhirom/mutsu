@@ -47,10 +47,6 @@ license.workspace = true
 autotests = false
 
 # The embedding API's own tests (ADR-22524 D9): they use only `mutsu::embed`.
-[[test]]
-name = "embed_api"
-path = "tests/embed_api.rs"
-
 [features]
 # Empty: an embedder opts in to what it needs. The `mutsu` binary's features
 # are chosen by `crates/mutsu-cli` (native, jit, jemalloc).
