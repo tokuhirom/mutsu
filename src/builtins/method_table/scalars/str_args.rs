@@ -214,7 +214,7 @@ const PARSE_BASE_CANDIDATES: [&str; 3] = [
 /// `Str.parse-base($radix)`: the number the string spells in that radix.
 /// Rakudo's only candidate takes an `Int:D` radix, so any other radix is
 /// `X::Multi::NoMatch`; a big `Int` takes the cascades.
-// Cost: see `parse_base` (src/builtins/parse_base.rs).
+// Cost: see `parse_base` (crates/mutsu-prims/src/parse_base.rs).
 pub(crate) fn parse_base(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     // An `IntStr` is an `Int`: its number is the radix.
     let radix_arg = match args[0].view() {

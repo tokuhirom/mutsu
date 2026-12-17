@@ -1,65 +1,61 @@
-pub(crate) mod arith;
+pub(crate) use mutsu_prims::arith;
 pub(crate) mod backtrace_methods;
-pub(crate) mod buf_bits;
+pub(crate) use mutsu_prims::buf_bits;
 pub(crate) mod buf_write_int;
 pub(crate) mod buf_write_num;
+pub(crate) use mutsu_prims::builtin_method_sigs;
 pub(crate) mod builtin_type_methods;
-pub(crate) mod cclass;
+pub(crate) use mutsu_prims::cclass;
 pub(crate) mod collation;
-pub(crate) mod comb;
-pub(crate) mod cross_product;
+pub(crate) use mutsu_prims::comb;
+pub(crate) use mutsu_prims::cross_product;
 mod functions;
-pub(crate) mod grapheme_index;
+pub(crate) use mutsu_prims::grapheme_index;
 pub(crate) mod iterator_construct;
 pub(crate) mod label;
 pub(crate) mod lazy_scan;
 pub(crate) mod lazy_slip;
 pub(crate) mod map_hash_coerce;
-pub(crate) mod math_prim;
+pub(crate) use mutsu_prims::math_prim;
 pub(crate) mod method_introspection;
-mod method_snapshot_index_gen;
+pub(crate) use mutsu_prims::method_snapshot_index_gen;
 pub(crate) mod method_table;
 pub(crate) mod methods_0arg;
 mod methods_narg;
-pub(crate) mod mix_weight;
+pub(crate) use mutsu_prims::mix_weight;
 pub(crate) mod naive_word_wrapper;
 pub(crate) mod native_base;
 pub(crate) mod pack;
-pub(crate) mod parse_base;
-pub(crate) mod primality;
+pub(crate) use mutsu_prims::parse_base;
+pub(crate) use mutsu_prims::primality;
 pub(crate) mod quanthash_coerce;
-pub(crate) mod rakudo_candidates;
-pub(crate) mod rakudo_core_sub_names;
-pub(crate) mod range_bounds_int;
-pub(crate) mod rng;
+pub(crate) use mutsu_prims::rakudo_candidates;
+pub(crate) use mutsu_prims::rakudo_core_sub_names;
+pub(crate) use mutsu_prims::range_bounds_int;
+pub(crate) use mutsu_prims::rng;
 pub(crate) mod sampling;
 pub(crate) mod seq_coerce;
-pub(crate) mod sha1;
+pub(crate) use mutsu_prims::sha1;
 pub(crate) mod split;
-pub(crate) mod str_prim;
-pub(crate) mod stream_decoder;
-pub(crate) mod string_pos;
-pub(crate) mod substr;
-pub(crate) mod transliterate;
-pub(crate) mod unicode;
-pub(crate) mod unicode_blocks;
+pub(crate) use mutsu_prims::encoding_label;
+pub(crate) use mutsu_prims::numeric_errors;
+pub(crate) use mutsu_prims::str_numeric_errors;
+pub(crate) use mutsu_prims::str_prim;
+pub(crate) use mutsu_prims::stream_decoder;
+pub(crate) use mutsu_prims::string_pos;
+pub(crate) use mutsu_prims::substr;
+pub(crate) use mutsu_prims::temporal;
+pub(crate) use mutsu_prims::transliterate;
+pub(crate) use mutsu_prims::unicode;
+pub(crate) use mutsu_prims::unicode_blocks;
 // The general-category table and NFC live in `crate::ucd`, below the parser
 // (issue #10779); these keep the old paths.
 pub(crate) use crate::ucd::gc as unicode_gc;
 pub(crate) use crate::ucd::normalize::nfc;
-// Test-only: the generators and verifiers for the tables below. Declared with
-// the `#[path]` form so `check-panic-surface` excludes them -- their
-// `expect`/`panic!` calls are test scaffolding, where failing loudly is the
-// correct behaviour, and should not consume the production panic budget.
 pub(crate) use crate::ucd::unicode_name;
-pub(crate) mod unicode_prop_class;
-pub(crate) mod unicode_script;
-mod unicode_script_data;
-#[cfg(test)]
-#[path = "unicode_script_gen.rs"]
-mod unicode_script_gen;
-pub(crate) mod uniprop;
-mod uniprop_tables;
+pub(crate) use mutsu_prims::unicode_prop_class;
+pub(crate) use mutsu_prims::uniprop;
+pub(crate) use mutsu_prims::utf8_c8;
 use crate::value::{RuntimeError, Value, ValueView};
 use num_bigint::BigInt;
 use num_traits::{One, Signed, Zero};
@@ -113,51 +109,10 @@ pub(crate) use methods_narg::{
     native_method_1arg_without_table, pair_key_value, read_f32_endian, read_f64_endian,
     read_int_value, resolve_buf_index, validate_one_fmt_argument,
 };
+pub(crate) use arith::num_to_rat_with_epsilon;
+pub(crate) use encoding_label::normalize_builtin_encoding_label;
 pub(crate) use unicode::{samecase_string, samemark_string};
 
-/// Convert a floating-point number to a Rat using a continued fraction algorithm.
-/// `epsilon` controls the precision: smaller epsilon means a closer approximation
-/// (and typically larger numerator/denominator).
-pub(crate) fn num_to_rat_with_epsilon(f: f64, epsilon: f64) -> Value {
-    let negative = f < 0.0;
-    let f_abs = f.abs();
-
-    // Continued fraction algorithm (Stern-Brocot / mediants)
-    let mut p0: i64 = 0;
-    let mut q0: i64 = 1;
-    let mut p1: i64 = 1;
-    let mut q1: i64 = 0;
-    let mut x = f_abs;
-
-    for _ in 0..64 {
-        let a = x.floor() as i64;
-        let p2 = a.saturating_mul(p1).saturating_add(p0);
-        let q2 = a.saturating_mul(q1).saturating_add(q0);
-
-        if q2 == 0 {
-            break;
-        }
-
-        p0 = p1;
-        q0 = q1;
-        p1 = p2;
-        q1 = q2;
-
-        let approx = p1 as f64 / q1 as f64;
-        if (approx - f_abs).abs() <= epsilon {
-            break;
-        }
-
-        let frac = x - a as f64;
-        if frac.abs() < 1e-30 {
-            break;
-        }
-        x = 1.0 / frac;
-    }
-
-    let numer = if negative { -p1 } else { p1 };
-    crate::value::make_rat(numer, q1)
-}
 
 /// Decode `bytes` with the named encoding, resolving the label through the same
 /// alias table `.decode` uses (`latin-1`/`latin1`/`iso-8859-1` are one encoding).
@@ -217,29 +172,6 @@ pub(crate) fn decode_utf8_code_point(bytes: &[u8]) -> Result<String, RuntimeErro
     }
 }
 
-pub(crate) fn normalize_builtin_encoding_label(name: &str) -> Option<String> {
-    let lowered = name.to_lowercase();
-    let normalized = match lowered.as_str() {
-        "utf8-c8" => "utf8-c8",
-        "utf8" | "utf-8" => "utf-8",
-        "utf16" | "utf-16" => "utf-16",
-        "utf16le" | "utf-16le" => "utf-16le",
-        "utf16be" | "utf-16be" => "utf-16be",
-        "ascii" => "ascii",
-        "latin-1" | "latin1" | "iso-8859-1" => "iso-8859-1",
-        "windows932" | "windows-932" => "windows-932",
-        "windows1251" | "windows-1251" => "windows-1251",
-        "windows1252" | "windows-1252" => "windows-1252",
-        other => {
-            if encoding_rs::Encoding::for_label(other.as_bytes()).is_some() {
-                other
-            } else {
-                return None;
-            }
-        }
-    };
-    Some(normalized.to_string())
-}
 
 /// The exact wording MoarVM raises for a byte-addressed buffer read past the
 /// end (`nqp::readuint`/`readint`/`readnum`, and the `Buf`/`Blob`
@@ -307,13 +239,13 @@ fn decode_bytes_with_builtin_encoding(
     // utf8-c8 deliberately keeps invalid bytes as synthetic code points, so it
     // must not be normalized — that is the whole point of the encoding.
     if encoding_name == "utf8-c8" {
-        return Ok(crate::runtime::utf8_c8::decode_utf8_c8(bytes));
+        return Ok(crate::builtins::utf8_c8::decode_utf8_c8(bytes));
     }
     // A literal U+10FFFD is escaped so it is not read as a utf8-c8 synthetic
     // (ADR-17800).
     decode_bytes_unnormalized(bytes, encoding_name).map(|s| {
         let s = nfc(s);
-        match crate::runtime::utf8_c8::escape_literal_marker(&s) {
+        match crate::builtins::utf8_c8::escape_literal_marker(&s) {
             std::borrow::Cow::Borrowed(_) => s,
             std::borrow::Cow::Owned(escaped) => escaped,
         }
@@ -322,7 +254,7 @@ fn decode_bytes_with_builtin_encoding(
 
 fn decode_bytes_unnormalized(bytes: &[u8], encoding_name: &str) -> Result<String, RuntimeError> {
     match encoding_name {
-        "utf8-c8" => Ok(crate::runtime::utf8_c8::decode_utf8_c8(bytes)),
+        "utf8-c8" => Ok(crate::builtins::utf8_c8::decode_utf8_c8(bytes)),
         "ascii" => {
             // Strict ASCII decode: Raku throws on any byte > 127 rather than
             // substituting a replacement character.

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Publish the four library crates to crates.io in dependency order
-# (ADR-22524 D8): mutsu-syntax, mutsu-core, mutsu-compiler, mutsu.
+# Publish the five library crates to crates.io in dependency order
+# (ADR-22524 D8, ADR-22566): mutsu-syntax, mutsu-core, mutsu-compiler,
+# mutsu-prims, mutsu.
 #
 # release.yml's `crates` job runs it on every `v*` tag, next to the npm
 # publish, so the library and the binaries ship the same version together. It
@@ -55,13 +56,13 @@ published() {
 if [ -n "$dry" ]; then
     # One invocation: cargo packages the workspace members together, so a
     # crate's dependencies resolve to the sibling archives, not crates.io.
-    cargo publish --dry-run -p mutsu-syntax -p mutsu-core -p mutsu-compiler -p mutsu
+    cargo publish --dry-run -p mutsu-syntax -p mutsu-core -p mutsu-compiler -p mutsu-prims -p mutsu
     exit 0
 fi
 
 # One at a time, lowest first: cargo waits until each upload is in the index
 # before the next crate resolves it.
-for c in mutsu-syntax mutsu-core mutsu-compiler mutsu; do
+for c in mutsu-syntax mutsu-core mutsu-compiler mutsu-prims mutsu; do
     if published "$c" "$version"; then
         echo "publish-crates: $c $version is already on crates.io; skipped"
         continue

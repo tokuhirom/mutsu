@@ -1,0 +1,411 @@
+//! Multiplication, division, and modulo arithmetic operators.
+
+use super::range::{mixin_range_arith, mixin_range_arith_val, range_divide, range_scale};
+use super::rat::{
+    as_bigint, big_int_mul, float_mod_floor, is_fat_rat_like, make_fat_rat, needs_bigrat_path,
+    plain_rat_pair, rat_mul_checked, real_to_rat, to_big_rat_parts,
+};
+use super::temporal::{instance_duration_raw_value, make_duration_from_value};
+use crate::value::{RuntimeError, Value, ValueView, make_big_fat_rat, make_big_rat_arith};
+use num_bigint::BigInt as NumBigInt;
+use num_traits::Zero;
+
+pub fn arith_mul(left: Value, right: Value) -> Value {
+    let (left, right) = (left.into_deref(), right.into_deref());
+    // Fast path: a pair of plain integers with at least one big operand — see
+    // the matching note in `arith_add`; no Range/Duration guard below applies.
+    // A machine-word pair first, as in `arith_add`.
+    if let (Some(a), Some(b)) = (left.as_int(), right.as_int())
+        && let Some(product) = a.checked_mul(b)
+    {
+        return Value::int(product);
+    }
+    if let Some(product) = big_int_mul(&left, &right) {
+        return product;
+    }
+    // Fast path: Rat * Rat or Rat * Int, which the checks below only reach
+    // after cloning both operands for the Range/Mixin probes.
+    if let Some((an, ad, bn, bd)) = plain_rat_pair(&left, &right) {
+        return rat_mul_checked(an, ad, bn, bd);
+    }
+    // Mixin-wrapped Range * Real: perform Range arithmetic and re-wrap
+    if let Some(result) = mixin_range_arith_val(left.clone(), right.clone(), arith_mul)
+        .or_else(|| mixin_range_arith_val(right.clone(), left.clone(), arith_mul))
+    {
+        return result;
+    }
+    // Range * Numeric: scale both bounds, preserving exclusivity
+    if let Some(range) = range_scale(&left, &right).or_else(|| range_scale(&right, &left)) {
+        return range;
+    }
+    let (l, r) = crate::value::rat_parts::coerce_numeric(left, right);
+    if matches!(l.view(), ValueView::Complex(_, _)) || matches!(r.view(), ValueView::Complex(_, _))
+    {
+        let (ar, ai) = crate::value::compare::to_complex_parts(&l).unwrap_or((0.0, 0.0));
+        let (br, bi) = crate::value::compare::to_complex_parts(&r).unwrap_or((0.0, 0.0));
+        Value::complex(ar * br - ai * bi, ar * bi + ai * br)
+    } else if let Some(product) = big_int_mul(&l, &r) {
+        product
+    } else if let (Some((an, ad)), Some((bn, bd))) = (to_big_rat_parts(&l), to_big_rat_parts(&r))
+        && needs_bigrat_path(&l, &r)
+    {
+        let has_fat_rat = is_fat_rat_like(&l) || is_fat_rat_like(&r);
+        if has_fat_rat {
+            let tmp = make_big_fat_rat(an * bn, ad * bd);
+            if let ValueView::Rat(n, d) = tmp.view() {
+                Value::fat_rat_raw(n, d)
+            } else {
+                tmp
+            }
+        } else {
+            make_big_rat_arith(an * bn, ad * bd)
+        }
+    } else if let (Some((an, ad)), Some((bn, bd))) = (
+        crate::value::rat_parts::to_rat_parts(&l),
+        crate::value::rat_parts::to_rat_parts(&r),
+    ) {
+        let has_rat = matches!(l.view(), ValueView::Rat(_, _) | ValueView::FatRat(_, _))
+            || matches!(r.view(), ValueView::Rat(_, _) | ValueView::FatRat(_, _));
+        let has_fat_rat = is_fat_rat_like(&l) || is_fat_rat_like(&r);
+        if has_rat {
+            if has_fat_rat {
+                let n = an * bn;
+                let d = ad * bd;
+                make_fat_rat(n, d)
+            } else {
+                rat_mul_checked(an, ad, bn, bd)
+            }
+        } else {
+            match (l.view(), r.view()) {
+                (ValueView::Int(a), ValueView::Int(b)) => {
+                    if let Some(product) = a.checked_mul(b) {
+                        Value::int(product)
+                    } else {
+                        Value::bigint(NumBigInt::from(a) * NumBigInt::from(b))
+                    }
+                }
+                (ValueView::Num(a), ValueView::Num(b)) => Value::num(a * b),
+                (ValueView::Int(a), ValueView::Num(b)) => Value::num(a as f64 * b),
+                (ValueView::Num(a), ValueView::Int(b)) => Value::num(a * b as f64),
+                _ => Value::int(0),
+            }
+        }
+    } else {
+        // When mixing Num with Rat, convert to float
+        let lf = crate::value::numeric_coerce::to_float_value(&l);
+        let rf = crate::value::numeric_coerce::to_float_value(&r);
+        if let (Some(a), Some(b)) = (lf, rf) {
+            Value::num(a * b)
+        } else {
+            match (l.view(), r.view()) {
+                (ValueView::Int(a), ValueView::Int(b)) => {
+                    if let Some(product) = a.checked_mul(b) {
+                        Value::int(product)
+                    } else {
+                        Value::bigint(NumBigInt::from(a) * NumBigInt::from(b))
+                    }
+                }
+                (ValueView::Num(a), ValueView::Num(b)) => Value::num(a * b),
+                (ValueView::Int(a), ValueView::Num(b)) => Value::num(a as f64 * b),
+                (ValueView::Num(a), ValueView::Int(b)) => Value::num(a * b as f64),
+                _ => Value::int(0),
+            }
+        }
+    }
+}
+
+pub fn arith_div(left: Value, right: Value) -> Result<Value, RuntimeError> {
+    let (left, right) = (left.into_deref(), right.into_deref());
+    // Mixin-wrapped Range / Real: perform Range arithmetic and re-wrap
+    if let Some(result) = mixin_range_arith(left.clone(), right.clone(), arith_div) {
+        return result;
+    }
+    // Range / Numeric: scale both bounds down
+    if let Some(range) = range_divide(&left, &right) {
+        return Ok(range);
+    }
+    let (l, r) = crate::value::rat_parts::coerce_numeric(left, right);
+    if matches!(l.view(), ValueView::Complex(_, _)) || matches!(r.view(), ValueView::Complex(_, _))
+    {
+        let (ar, ai) = crate::value::compare::to_complex_parts(&l).unwrap_or((0.0, 0.0));
+        let (br, bi) = crate::value::compare::to_complex_parts(&r).unwrap_or((0.0, 0.0));
+        let denom = br * br + bi * bi;
+        if denom == 0.0 {
+            return Err(RuntimeError::numeric_divide_by_zero());
+        }
+        Ok(Value::complex(
+            (ar * br + ai * bi) / denom,
+            (ai * br - ar * bi) / denom,
+        ))
+    } else {
+        // When mixing Num with Rat/FatRat, convert to float
+        let has_num =
+            matches!(l.view(), ValueView::Num(_)) || matches!(r.view(), ValueView::Num(_));
+        let has_rat = matches!(l.view(), ValueView::Rat(_, _) | ValueView::FatRat(_, _))
+            || matches!(r.view(), ValueView::Rat(_, _) | ValueView::FatRat(_, _));
+        if has_num && has_rat {
+            let lf = crate::value::numeric_coerce::to_float_value(&l).unwrap_or(0.0);
+            let rf = crate::value::numeric_coerce::to_float_value(&r).unwrap_or(1.0);
+            if rf == 0.0 {
+                return Ok(RuntimeError::divide_by_zero_failure(None, None));
+            }
+            return Ok(Value::num(lf / rf));
+        }
+        let has_fat_rat = is_fat_rat_like(&l) || is_fat_rat_like(&r);
+        let has_big_rat = matches!(l.view(), ValueView::BigRat(_, _))
+            || matches!(r.view(), ValueView::BigRat(_, _));
+        // A plain (i64-based) Rat divided by a BigInt (a value that does not fit
+        // in i64) also needs the exact big-rational path: the i64 rat_div_checked
+        // below cannot represent the operand, and to_rat_parts of the BigInt
+        // returns None, so without this the pair falls through to `Value::int(0)`.
+        // make_big_rat_arith degrades to Num when the denominator exceeds u64,
+        // matching Rakudo (`42.5 / 9999999999999999999` is `4.25e-18`, a Num).
+        let rat_over_bigint = (matches!(l.view(), ValueView::Rat(_, _))
+            && matches!(r.view(), ValueView::BigInt(_)))
+            || (matches!(l.view(), ValueView::BigInt(_))
+                && matches!(r.view(), ValueView::Rat(_, _)));
+        if (has_fat_rat || has_big_rat || rat_over_bigint)
+            && let (Some((an, ad)), Some((bn, bd))) = (to_big_rat_parts(&l), to_big_rat_parts(&r))
+        {
+            let result = if has_fat_rat {
+                make_big_fat_rat(an * bd, ad * bn)
+            } else {
+                make_big_rat_arith(an * bd, ad * bn)
+            };
+            return Ok(
+                if let ValueView::Rat(n, d) = result.view()
+                    && has_fat_rat
+                {
+                    Value::fat_rat_raw(n, d)
+                } else {
+                    result
+                },
+            );
+        }
+        if (matches!(l.view(), ValueView::BigInt(_)) || matches!(r.view(), ValueView::BigInt(_)))
+            && let (Some(a), Some(b)) = (as_bigint(&l), as_bigint(&r))
+        {
+            if b.is_zero() {
+                return Err(RuntimeError::numeric_divide_by_zero());
+            }
+            // `/` on integers always yields a Rat, even when it divides evenly:
+            // `555…555 / 5` is `Rat 111…111/1`, not an Int. Collapsing an
+            // exact big quotient to a BigInt here lost the Rat-ness (its
+            // `.WHAT` became `Int` and `.raku` dropped the trailing `.0`).
+            return Ok(make_big_rat_arith(a, b));
+        }
+        if let (Some((an, ad)), Some((bn, bd))) = (
+            crate::value::rat_parts::to_rat_parts(&l),
+            crate::value::rat_parts::to_rat_parts(&r),
+        ) {
+            let has_rat = matches!(l.view(), ValueView::Rat(_, _) | ValueView::FatRat(_, _))
+                || matches!(r.view(), ValueView::Rat(_, _) | ValueView::FatRat(_, _));
+            let has_fat_rat = is_fat_rat_like(&l) || is_fat_rat_like(&r);
+            if has_rat || matches!((l.view(), r.view()), (ValueView::Int(_), ValueView::Int(_))) {
+                return Ok(if has_fat_rat {
+                    if let (Some(n), Some(d)) = (an.checked_mul(bd), ad.checked_mul(bn)) {
+                        make_fat_rat(n, d)
+                    } else {
+                        let n = NumBigInt::from(an) * NumBigInt::from(bd);
+                        let d = NumBigInt::from(ad) * NumBigInt::from(bn);
+                        let result = make_big_fat_rat(n, d);
+                        if let ValueView::Rat(n, d) = result.view() {
+                            Value::fat_rat_raw(n, d)
+                        } else {
+                            result
+                        }
+                    }
+                } else {
+                    super::rat::rat_div_checked(an, ad, bn, bd)
+                });
+            }
+        }
+        Ok(match (l.view(), r.view()) {
+            (ValueView::Num(a), ValueView::Num(0.0)) => {
+                return Ok(RuntimeError::divide_by_zero_failure(
+                    Some(Value::num(a)),
+                    Some("/"),
+                ));
+            }
+            (ValueView::Int(a), ValueView::Num(0.0)) => {
+                return Ok(RuntimeError::divide_by_zero_failure(
+                    Some(Value::int(a)),
+                    Some("/"),
+                ));
+            }
+            (ValueView::Num(_), ValueView::Int(0)) => {
+                return Ok(RuntimeError::divide_by_zero_failure(
+                    Some(l.clone()),
+                    Some("/"),
+                ));
+            }
+            (ValueView::Num(a), ValueView::Num(b)) => Value::num(a / b),
+            (ValueView::Int(a), ValueView::Num(b)) => Value::num(a as f64 / b),
+            (ValueView::Num(a), ValueView::Int(b)) => Value::num(a / b as f64),
+            (ValueView::Num(a), ValueView::BigInt(b)) => {
+                let bf =
+                    crate::value::numeric_coerce::to_float_value(&Value::bigint_arc(b.clone())).unwrap_or(1.0);
+                if bf == 0.0 {
+                    return Ok(RuntimeError::divide_by_zero_failure(
+                        Some(Value::num(a)),
+                        Some("/"),
+                    ));
+                }
+                Value::num(a / bf)
+            }
+            (ValueView::BigInt(a), ValueView::Num(b)) => {
+                if b == 0.0 {
+                    return Ok(RuntimeError::divide_by_zero_failure(
+                        Some(Value::bigint_arc(a.clone())),
+                        Some("/"),
+                    ));
+                }
+                let af =
+                    crate::value::numeric_coerce::to_float_value(&Value::bigint_arc(a.clone())).unwrap_or(0.0);
+                Value::num(af / b)
+            }
+            _ => Value::int(0),
+        })
+    }
+}
+
+/// `$a mod $b`. Rakudo's `mod` differs from `%` for an `Int` over a non-`Int`
+/// `Real`: that pair takes the `Real, Real` candidate, `$a - ($a div $b) * $b`,
+/// whose `div` coerces `$b` to `Int` first, so `7 mod 2.5` is `-0.5` where
+/// `7 % 2.5` is the floored `2` (#14119). Everything else is [`arith_mod`].
+// Cost: as `arith_mod`.
+pub fn arith_mod_op(left: Value, right: Value) -> Result<Value, RuntimeError> {
+    let (left, right) = (left.into_deref(), right.into_deref());
+    let (l, r) = crate::value::rat_parts::coerce_numeric(left, right);
+    if matches!(l.view(), ValueView::Int(_) | ValueView::BigInt(_))
+        && match r.view() {
+            ValueView::Rat(..) | ValueView::FatRat(..) | ValueView::BigRat(..) => true,
+            ValueView::Num(f) => f.is_finite(),
+            _ => false,
+        }
+    {
+        let quotient = super::int_div(&l, &r);
+        if matches!(quotient.view(), ValueView::Int(_) | ValueView::BigInt(_)) {
+            return Ok(super::arith_sub(l, arith_mul(quotient, r)));
+        }
+        return Ok(quotient);
+    }
+    arith_mod(l, r)
+}
+
+pub fn arith_mod(left: Value, right: Value) -> Result<Value, RuntimeError> {
+    let (left, right) = (left.into_deref(), right.into_deref());
+    if let Some(raw) = instance_duration_raw_value(&left)
+        && right.is_numeric()
+    {
+        // Duration % Real => Duration. Compute with exact rational arithmetic
+        // (the same code path as a plain modulo) so the result is eqv to
+        // Duration.new($seconds % $real). arith_mod throws X::Numeric::DivideByZero
+        // when the divisor is zero.
+        let modded = arith_mod(real_to_rat(&raw), right)?;
+        return Ok(make_duration_from_value(super::temporal::tai_rat(&modded)));
+    }
+    let (mut l, mut r) = crate::value::rat_parts::coerce_numeric(left, right);
+    // Mixed Num/Rat modulo should use floating semantics; routing through
+    // exact-rational reduction loses expected precision behavior for cases like
+    // 1.01 % 0.2 (should be ~0.01).
+    if matches!(l.view(), ValueView::Num(_))
+        && matches!(
+            r.view(),
+            ValueView::Rat(_, _) | ValueView::FatRat(_, _) | ValueView::BigRat(_, _)
+        )
+    {
+        r = Value::num(crate::value::numeric_coerce::to_float_value(&r).unwrap_or(f64::NAN));
+    } else if matches!(r.view(), ValueView::Num(_))
+        && matches!(
+            l.view(),
+            ValueView::Rat(_, _) | ValueView::FatRat(_, _) | ValueView::BigRat(_, _)
+        )
+    {
+        l = Value::num(crate::value::numeric_coerce::to_float_value(&l).unwrap_or(f64::NAN));
+    }
+    // Exact rational modulo (divisor-sign semantics) via big-rational parts so
+    // that large operands such as `(7/1) % (2**66)` are handled exactly instead
+    // of falling through to a 0 result.
+    let l_is_rat = matches!(
+        l.view(),
+        ValueView::Rat(_, _) | ValueView::FatRat(_, _) | ValueView::BigRat(_, _)
+    );
+    let r_is_rat = matches!(
+        r.view(),
+        ValueView::Rat(_, _) | ValueView::FatRat(_, _) | ValueView::BigRat(_, _)
+    );
+    if (l_is_rat || r_is_rat)
+        && let (Some((an, ad)), Some((bn, bd))) = (to_big_rat_parts(&l), to_big_rat_parts(&r))
+    {
+        if bn.is_zero() {
+            return Err(RuntimeError::numeric_divide_by_zero());
+        }
+        let num = num_integer::Integer::mod_floor(&(&an * &bd), &(&ad * &bn));
+        let den = &ad * &bd;
+        let has_fat_rat = is_fat_rat_like(&l) || is_fat_rat_like(&r);
+        return Ok(if has_fat_rat {
+            // FatRat % ... stays a FatRat; make_big_fat_rat preserves the flavour
+            // whether the result reduces into i64 range or needs big integers.
+            crate::value::make_big_fat_rat(num, den)
+        } else {
+            crate::value::make_big_rat_arith(num, den)
+        });
+    }
+    {
+        // Integer `%` by zero reports the dividend and `using %`, like Rakudo
+        // (`Attempt to divide 7 by zero using %`). Like `div`, this is a soft
+        // Failure (returned, not thrown) — it only dies when sunk or demanded.
+        let mod_div0 = |dividend: &Value| {
+            RuntimeError::divide_by_zero_failure(Some(dividend.clone()), Some("%"))
+        };
+        Ok(match (l.view(), r.view()) {
+            (ValueView::Int(a), ValueView::Int(0)) => {
+                return Ok(mod_div0(&Value::int(a)));
+            }
+            (ValueView::BigInt(a), ValueView::Int(0)) => {
+                return Ok(mod_div0(&Value::from_bigint((**a).clone())));
+            }
+            (ValueView::Int(a), ValueView::BigInt(b)) if b.is_zero() => {
+                return Ok(mod_div0(&Value::int(a)));
+            }
+            (ValueView::BigInt(a), ValueView::BigInt(b)) if b.is_zero() => {
+                return Ok(mod_div0(&Value::from_bigint((**a).clone())));
+            }
+            (ValueView::Int(a), ValueView::Int(b)) => Value::int(super::int_mod_i64(a, b)),
+            (ValueView::BigInt(a), ValueView::Int(b)) => {
+                let bb = num_bigint::BigInt::from(b);
+                Value::from_bigint(num_integer::Integer::mod_floor(a.as_ref(), &bb))
+            }
+            (ValueView::Int(a), ValueView::BigInt(b)) => {
+                let aa = num_bigint::BigInt::from(a);
+                Value::from_bigint(num_integer::Integer::mod_floor(&aa, b.as_ref()))
+            }
+            (ValueView::BigInt(a), ValueView::BigInt(b)) => {
+                Value::from_bigint(num_integer::Integer::mod_floor(a.as_ref(), b.as_ref()))
+            }
+            (ValueView::Num(a), ValueView::Num(0.0)) => {
+                return Ok(RuntimeError::divide_by_zero_failure(
+                    Some(Value::num(a)),
+                    Some("%"),
+                ));
+            }
+            (ValueView::Num(a), ValueView::Num(b)) => Value::num(float_mod_floor(a, b)),
+            (_, ValueView::Num(0.0)) => {
+                return Ok(RuntimeError::divide_by_zero_failure(
+                    Some(l.clone()),
+                    Some("%"),
+                ));
+            }
+            (ValueView::Int(a), ValueView::Num(b)) => Value::num(float_mod_floor(a as f64, b)),
+            (ValueView::Num(a), ValueView::Int(0)) => {
+                return Ok(RuntimeError::divide_by_zero_failure(
+                    Some(Value::num(a)),
+                    Some("%"),
+                ));
+            }
+            (ValueView::Num(a), ValueView::Int(b)) => Value::num(float_mod_floor(a, b as f64)),
+            _ => Value::int(0),
+        })
+    }
+}

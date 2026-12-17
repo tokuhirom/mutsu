@@ -40,7 +40,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src"
 BASELINE = ROOT / "scripts" / "ast-walkers-baseline.txt"
 # The parser crate (ADR-21905) is checked with the interpreter.
-SRCS = [SRC, ROOT / "crates" / "mutsu-syntax" / "src", ROOT / "crates" / "mutsu-core" / "src", ROOT / "crates" / "mutsu-compiler" / "src"]
+SRCS = [SRC, ROOT / "crates" / "mutsu-syntax" / "src", ROOT / "crates" / "mutsu-core" / "src", ROOT / "crates" / "mutsu-compiler" / "src", ROOT / "crates" / "mutsu-prims" / "src"]
 VISITOR_DIR = SRCS[1] / "ast_visit"
 
 _spec = importlib.util.spec_from_file_location(

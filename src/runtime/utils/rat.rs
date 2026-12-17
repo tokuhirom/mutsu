@@ -44,39 +44,3 @@ pub(crate) fn check_str_numeric(value: &Value) -> Result<(), RuntimeError> {
     Ok(())
 }
 
-/// The lazy `Failure` (wrapping X::Str::Numeric) an arithmetic operator
-/// evaluates to when `value` is a `Str` (or allomorph wrapping one) that
-/// cannot be parsed as a number; `None` for every other operand.
-/// Cost: O(n), n = length of a Str operand; O(1) otherwise.
-pub(crate) fn str_numeric_operand_failure(value: &Value) -> Option<Value> {
-    // A Str-valued enum numifies through its value (`Enumeration.Numeric` is
-    // `$!value.Numeric`), so `enum T (A => "text")` makes `A == A` the same
-    // Failure as `"text" == "text"` -- and `A != A` is True, not a throw.
-    if let ValueView::Enum {
-        value: crate::value::EnumValue::Str(s),
-        ..
-    } = value.view()
-    {
-        crate::runtime::str_numeric::str_numeric_failure(s)?;
-        return Some(crate::builtins::methods_0arg::str_numeric_failure(s));
-    }
-    // `Match.Numeric` is `self.Str.Numeric`: a plain match's text is parsed
-    // as a number wherever the match is an operand.
-    if value.match_dispatch_class() == "Match"
-        && let Some(text) = value.match_str_value()
-    {
-        let text = text.to_string_value();
-        crate::runtime::str_numeric::str_numeric_failure(&text)?;
-        return Some(crate::builtins::methods_0arg::str_numeric_failure(&text));
-    }
-    let s = match value.view() {
-        ValueView::Str(s) => s,
-        ValueView::Mixin(inner, _) => match inner.view() {
-            ValueView::Str(s) => s,
-            _ => return None,
-        },
-        _ => return None,
-    };
-    crate::runtime::str_numeric::str_numeric_failure(&s)?;
-    Some(crate::builtins::methods_0arg::str_numeric_failure(&s))
-}

@@ -22,10 +22,10 @@
 # which cargo unifies onto the library in that one invocation. The server is
 # built and tested explicitly (`-p mutsu-lsp`), which is what CI does, and so
 # is the browser build (`-p mutsu-wasm`, for wasm32).
-members = ["crates/mutsu-cli", "crates/mutsu-compiler", "crates/mutsu-core", "crates/mutsu-lsp", "crates/mutsu-syntax", "crates/mutsu-wasm"]
+members = ["crates/mutsu-cli", "crates/mutsu-compiler", "crates/mutsu-core", "crates/mutsu-lsp", "crates/mutsu-prims", "crates/mutsu-syntax", "crates/mutsu-wasm"]
 # The loom model of ADR-18637 is its own workspace, so loom stays out of this one.
 exclude = ["crates/loom-cell-snapshot"]
-default-members = [".", "crates/mutsu-cli", "crates/mutsu-compiler", "crates/mutsu-core", "crates/mutsu-syntax"]
+default-members = [".", "crates/mutsu-cli", "crates/mutsu-compiler", "crates/mutsu-core", "crates/mutsu-prims", "crates/mutsu-syntax"]
 
 # One version for the library and the binaries: the release bump PR changes
 # only this line (the `cut-release` skill). `mutsu-lsp` keeps its own.
@@ -117,6 +117,7 @@ jit = [
 mutsu-syntax = { path = "crates/mutsu-syntax", version = "=1.0.0" }
 mutsu-compiler = { path = "crates/mutsu-compiler", version = "=1.0.0" }
 mutsu-core = { path = "crates/mutsu-core", version = "=1.0.0" }
+mutsu-prims = { path = "crates/mutsu-prims", version = "=1.0.0" }
 # KEEP (a): resolves a `\p{..}` Unicode property class to its codepoint
 # ranges (`builtins::unicode_prop_class`), so property tests are a binary
 # search with no regex engine (#10439). It has no dependencies of its own.

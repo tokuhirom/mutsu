@@ -30,7 +30,6 @@ pub(crate) use mutsu_core::const_pool_stats;
 pub(crate) use mutsu_syntax::bundle_paths;
 pub(crate) use mutsu_syntax::c_types;
 pub(crate) use mutsu_syntax::cache_files;
-pub(crate) use mutsu_syntax::codepoint;
 use mutsu_syntax::compile_session;
 pub(crate) use mutsu_syntax::compile_time_loader;
 pub(crate) use mutsu_syntax::core_infix_names;

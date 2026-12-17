@@ -2563,7 +2563,7 @@ thread_local! {
     // Mirrors `$*RAT-OVERFLOW`'s effective value for the arithmetic op
     // currently executing, so `make_big_rat_arith` (a pure value-level
     // function with no `Interpreter` access, called from a dozen sites
-    // across `src/builtins/arith/`) can honor it without threading an
+    // across `crates/mutsu-prims/src/arith/`) can honor it without threading an
     // interpreter reference through every one of those call sites. Set only
     // around the VM's own binary-op opcode handlers
     // (`Interpreter::rat_overflow_scope_for`, `src/vm/vm_arith_ops.rs`),

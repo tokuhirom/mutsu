@@ -403,7 +403,7 @@ jobs:
       - name: No private copy of a primitive
         # A ban (ADR-0117, ADR-0118): the method, the nqp:: op, the VM opcode,
         # the reduction fold and the TRIR op must all call the one routine in
-        # src/builtins/str_prim/ or src/builtins/arith/, never a private
+        # crates/mutsu-prims/src/str_prim/ or crates/mutsu-prims/src/arith/, never a private
         # `.chars()` / `to_lowercase()` / `Integer::div_floor` copy. The
         # per-layer copies had drifted apart (`nqp::chars("\r\n")` was 2,
         # `[div] 7, -2` was -3). Self-tests its patterns first.
@@ -460,7 +460,7 @@ jobs:
 
       - name: The published crates package under the size limit
         # ADR-22524 D8: `cargo package` (no build) of mutsu-syntax,
-        # mutsu-core, mutsu-compiler and mutsu; fails when an archive passes
+        # mutsu-core, mutsu-compiler, mutsu-prims and mutsu; fails when an archive passes
         # 9 MiB (crates.io refuses 10 MiB) or a crate's dependency on another
         # is not pinned to `=<workspace version>`.
         run: make check-package-size
@@ -476,7 +476,7 @@ jobs:
         # exactly this reason). Nine warnings had accumulated in test code
         # under that blind spot by 2026-09-06.
         #
-        # `-p mutsu -p mutsu-syntax -p mutsu-core -p mutsu-compiler -p mutsu-cli -p mutsu-lsp` in ONE invocation, not a root
+        # `-p mutsu -p mutsu-syntax -p mutsu-core -p mutsu-compiler -p mutsu-prims -p mutsu-cli -p mutsu-lsp` in ONE invocation, not a root
         # run plus a separate `-p mutsu-lsp` one: features unify per
         # invocation, and the root's dev-dependency `regex` turns on
         # `regex-syntax` features that `-p mutsu-lsp` alone does not. A
@@ -489,7 +489,7 @@ jobs:
         # (ADR-0065 D7); `--all-targets` lints its tests too, whose positional
         # assertions are the only thing standing between a wrong range and a
         # consumer that will never report one (D5).
-        run: cargo clippy --all-targets -p mutsu -p mutsu-syntax -p mutsu-core -p mutsu-compiler -p mutsu-cli -p mutsu-lsp -- -D warnings
+        run: cargo clippy --all-targets -p mutsu -p mutsu-syntax -p mutsu-core -p mutsu-compiler -p mutsu-prims -p mutsu-cli -p mutsu-lsp -- -D warnings
 
       - name: Unit tests
         # `--test-threads=1`: the collector's `COLLECTING` flag is
@@ -525,7 +525,7 @@ jobs:
         # All four invocations name the same packages, so features unify the
         # same way and nothing is compiled twice.
         run: |
-          P="-p mutsu -p mutsu-syntax -p mutsu-core -p mutsu-compiler -p mutsu-cli -p mutsu-lsp"
+          P="-p mutsu -p mutsu-syntax -p mutsu-core -p mutsu-compiler -p mutsu-prims -p mutsu-cli -p mutsu-lsp"
           IN_PROCESS="attribute_source_file_alloc_budget closure_call_intern_budget
             dynamic_method_intern_budget embed_api gc_parallel_interpreters
             grammar_parse_alloc_budget long_lived_parse named_call_intern_budget
@@ -1092,7 +1092,7 @@ jobs:
         # empty). Every other pass turns `native` on, so a platform call left
         # behind a feature gate went unseen: the library did not compile at all
         # with no features until #21131.
-        run: cargo clippy -p mutsu -p mutsu-core -p mutsu-compiler --lib -- -D warnings
+        run: cargo clippy -p mutsu -p mutsu-core -p mutsu-compiler -p mutsu-prims --lib -- -D warnings
 
       - name: Clippy (alloc-stats measurement build)
         # The opt-in `alloc-stats` feature installs a counting

@@ -2,7 +2,7 @@ use Test;
 use nqp;
 
 # #9344: the big-integer `nqp::*_I` ops. Each one is a call into the shared Int
-# home (ADR-0118, src/builtins/arith/), so it must agree with the operator it
+# home (ADR-0118, crates/mutsu-prims/src/arith/), so it must agree with the operator it
 # implements in Rakudo. Expected values were measured with rakudo 2026.07.
 
 plan 32;

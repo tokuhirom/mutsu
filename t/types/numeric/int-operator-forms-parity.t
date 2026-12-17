@@ -3,7 +3,7 @@ use Test;
 
 # Every form of an integer operator -- the infix, its routine (`&infix:<div>`),
 # the reduction (`[div]`), the triangle (`[\div]`), the hyper (`»div»`) and the
-# reversed metaop (`Rdiv`) -- is ONE routine (ADR-0118, src/builtins/arith/),
+# reversed metaop (`Rdiv`) -- is ONE routine (ADR-0118, crates/mutsu-prims/src/arith/),
 # and so are `++`/`.succ`/`.=succ` and `abs($x)`/`.abs`. Expected values were
 # measured with rakudo; each row also asserts the forms agree, so a private
 # copy drifting away from the shared routine fails here.

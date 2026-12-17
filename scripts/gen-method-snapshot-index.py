@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate src/builtins/method_snapshot_index_gen.rs.
+"""Generate crates/mutsu-prims/src/method_snapshot_index_gen.rs.
 
 The index maps each owner of src/builtins/rakudo_method_tables.txt to the byte
 ranges of its lines, so `method_introspection::facts()` does not have to scan the
@@ -36,11 +36,11 @@ out = [
     "/// sorted by owner for a binary search. Only the compiler reads it:",
     "/// `method_introspection` derives pointer-free statics from it, so the",
     "/// loader relocates no `&str` or slice pointer per owner (#19798).",
-    f"pub(super) const OWNERS: [(&str, &[(u32, u32)]); {len(owners)}] = [",
+    f"pub const OWNERS: [(&str, &[(u32, u32)]); {len(owners)}] = [",
 ]
 for owner in sorted(owners, key=lambda o: o.encode()):
     ranges = ", ".join(f"({a}, {b})" for a, b in owners[owner])
     out.append(f'    ("{owner}", &[{ranges}]),')
 out.append("];")
-(root / "src/builtins/method_snapshot_index_gen.rs").write_text("\n".join(out) + "\n")
+(root / "crates/mutsu-prims/src/method_snapshot_index_gen.rs").write_text("\n".join(out) + "\n")
 print(f"{len(owners)} owners", file=sys.stderr)

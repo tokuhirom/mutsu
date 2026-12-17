@@ -25,7 +25,7 @@ baseline_dir=scripts/array-writes.d
 pattern='\.(items_raw_mut|live_mut)\(\)'
 status=0
 
-counts=$(git grep --untracked -cE "$pattern" -- 'src/**/*.rs' 'crates/mutsu-core/src/**/*.rs' 'crates/mutsu-compiler/src/**/*.rs' \
+counts=$(git grep --untracked -cE "$pattern" -- 'src/**/*.rs' 'crates/mutsu-core/src/**/*.rs' 'crates/mutsu-compiler/src/**/*.rs' 'crates/mutsu-prims/src/**/*.rs' \
     ':!crates/mutsu-core/src/value/**' || true)
 
 while IFS=: read -r file count; do

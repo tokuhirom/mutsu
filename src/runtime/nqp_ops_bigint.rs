@@ -2,7 +2,7 @@
 //!
 //! In MoarVM these are the P6bigint ops behind Rakudo's own `Int` operators
 //! (`infix:<div>` on two Ints *is* `nqp::div_I`), so per ADR-0118 each one
-//! here is a thin call into the shared Int home in `src/builtins/arith/` —
+//! here is a thin call into the shared Int home in `crates/mutsu-prims/src/arith/` —
 //! never a private copy that could drift from the operator it implements.
 //!
 //! Operands are read at full precision (an i64 Int or a BigInt), and the

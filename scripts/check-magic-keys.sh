@@ -60,7 +60,7 @@ cd "$(dirname "$0")/.."
 # supposed to be using, and its own `format!` is the one that is allowed.
 # Comment lines are skipped: prose that quotes a key is not a call site.
 sites=$(
-    grep -rnE '"__mutsu_[A-Za-z0-9_]*(::|__)\{' src/ crates/mutsu-syntax/src/ crates/mutsu-core/src/ crates/mutsu-compiler/src/ --include='*.rs' \
+    grep -rnE '"__mutsu_[A-Za-z0-9_]*(::|__)\{' src/ crates/mutsu-syntax/src/ crates/mutsu-core/src/ crates/mutsu-compiler/src/ crates/mutsu-prims/src/ --include='*.rs' \
         | grep -v '^crates/mutsu-syntax/src/meta_ns.rs:' \
         | grep -vE '^[^:]*:[0-9]+: *(//|\*)' \
         || true

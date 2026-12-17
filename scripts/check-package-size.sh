@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# The four crates mutsu publishes (ADR-22524 D8): mutsu-syntax, mutsu-core,
-# mutsu-compiler and mutsu. crates.io refuses an archive over 10 MiB, and the
-# evaluator (`mutsu`) is the one close to it, so this fails a release ahead:
+# The five crates mutsu publishes (ADR-22524 D8, ADR-22566): mutsu-syntax,
+# mutsu-core, mutsu-compiler, mutsu-prims and mutsu. crates.io refuses an
+# archive over 10 MiB, and the evaluator (`mutsu`) is the one close to it, so this fails a release ahead:
 #
 # - when a packaged `.crate` passes 9 MiB (MUTSU_PACKAGE_LIMIT_BYTES);
-# - when a crate's dependency on another of the four is not the exact
+# - when a crate's dependency on another of the five is not the exact
 #   requirement `=<workspace version>` (D8: the lower crates are
 #   implementation details, pinned exactly; the release bump changes the
 #   workspace version and these pins together).
@@ -17,9 +17,9 @@
 set -euo pipefail
 
 limit=${MUTSU_PACKAGE_LIMIT_BYTES:-$((9 * 1024 * 1024))}
-crates=(mutsu-syntax mutsu-core mutsu-compiler mutsu)
+crates=(mutsu-syntax mutsu-core mutsu-compiler mutsu-prims mutsu)
 
-# `pins <manifest> <version>`: print every dependency on one of the four whose
+# `pins <manifest> <version>`: print every dependency on one of the five whose
 # requirement is not exactly `=<version>`.
 pins() {
     local manifest=$1 version=$2 c
@@ -51,7 +51,7 @@ cd "$root"
 version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
 [ -n "$version" ] || { echo "check-package-size: no [workspace.package] version" >&2; exit 1; }
 
-bad=$(for m in Cargo.toml crates/mutsu-syntax/Cargo.toml crates/mutsu-core/Cargo.toml crates/mutsu-compiler/Cargo.toml; do
+bad=$(for m in Cargo.toml crates/mutsu-syntax/Cargo.toml crates/mutsu-core/Cargo.toml crates/mutsu-compiler/Cargo.toml crates/mutsu-prims/Cargo.toml; do
     pins "$m" "$version"
 done)
 if [ -n "$bad" ]; then

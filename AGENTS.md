@@ -287,8 +287,8 @@ scripts/dev stop <id>
   2026-09-23; [ADR-0117](docs/adr/0117-str-methods-and-nqp-ops-share-one-routine.md),
   [ADR-0118](docs/adr/0118-int-operators-share-one-routine.md)). Per-layer copies drifted before
   (codepoint vs. grapheme indexing, Euclidean vs. floored `div`, a missing `$min div -1` guard). The
-  homes are [`src/builtins/str_prim/`](src/builtins/str_prim/mod.rs) and
-  [`src/builtins/arith/`](src/builtins/arith.rs); callers differ only in how they report an edge
+  homes are [`crates/mutsu-prims/src/str_prim/`](crates/mutsu-prims/src/str_prim/mod.rs) and
+  [`crates/mutsu-prims/src/arith/`](crates/mutsu-prims/src/arith.rs); callers differ only in how they report an edge
   case (nqp's `_i` ops wrap by contract and stay in `runtime::nqp_pure`). `make check-prims` fails on
   a hand-rolled copy; `t/vm/nqp-str-prim-parity.t` and
   `t/types/numeric/int-operator-forms-parity.t` pin that every form agrees.

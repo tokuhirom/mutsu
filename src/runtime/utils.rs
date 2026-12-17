@@ -433,6 +433,8 @@ pub(crate) use type_check_errors::*;
 pub(crate) use type_constraints::*;
 pub(crate) use type_misc::*;
 pub(crate) use zero_denominator::*;
+// Interpreter-free numeric errors live with the builtins (ADR-22566).
+pub(crate) use crate::builtins::numeric_errors::*;
 
 pub(crate) use super::sprintf::format_sprintf;
 pub(crate) use super::sprintf::format_sprintf_args;

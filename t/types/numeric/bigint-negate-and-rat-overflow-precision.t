@@ -40,7 +40,7 @@ ok (CBOR_Min_NInt_63Bit <= -9223372036854775808 <= CBOR_Max_UInt_63Bit),
 # Int (correctly, matching Rakudo) exposed that Int+Rat addition for a
 # large-magnitude Int degraded to a lossy Num whenever the sum's NUMERATOR
 # (not its denominator) overflowed i64, instead of promoting to BigRat --
-# `rat_from_i128_or_num` (src/builtins/arith/rat.rs) duplicated (and got
+# `rat_from_i128_or_num` (crates/mutsu-prims/src/arith/rat.rs) duplicated (and got
 # wrong) the numerator/denominator distinction `make_big_rat_arith` already
 # implements correctly; now delegates to it instead. Real Rakudo's `Rat`
 # keeps an arbitrary-precision numerator with a small denominator exactly.

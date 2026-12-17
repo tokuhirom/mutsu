@@ -1,10 +1,10 @@
 #!/usr/bin/env raku
-# Regenerates src/runtime/builtin_method_sigs.tsv: the candidate signatures of
+# Regenerates crates/mutsu-prims/src/builtin_method_sigs.tsv: the candidate signatures of
 # every multi method of rakudo's core types, as `X::Multi::NoMatch` lists them
 # ("Cannot resolve caller skip(Seq:D: Int:D, Int:D, Int:D); none of these
 # signatures matches:" followed by one signature per line).
 #
-#   raku scripts/builtin-method-sigs.raku > src/runtime/builtin_method_sigs.tsv
+#   raku scripts/builtin-method-sigs.raku > crates/mutsu-prims/src/builtin_method_sigs.tsv
 #
 # One row per candidate: `Type<TAB>method<TAB>signature`, in the order the
 # dispatcher tries them. Every multi is listed, a one-candidate multi too (it

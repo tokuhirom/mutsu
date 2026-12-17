@@ -3,7 +3,7 @@ use nqp;
 use Test;
 
 # Each nqp:: string op and the Str method rakudo builds on it are ONE routine
-# (ADR-0117, src/builtins/str_prim/): positions are graphemes, and :i/:m fold
+# (ADR-0117, crates/mutsu-prims/src/str_prim/): positions are graphemes, and :i/:m fold
 # the way nqp::indexic / nqp::indexim do. Every expected value below was
 # measured with rakudo, and every row also asserts that the op and the method
 # agree, so a private copy drifting away from the shared routine fails here

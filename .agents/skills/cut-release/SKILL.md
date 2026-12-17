@@ -69,18 +69,18 @@ V=0.25.0                                   # no `v` prefix
 git checkout -b "release/v$V" origin/main
 sed -i -E "0,/^version = \".*\"$/ s//version = \"$V\"/" Cargo.toml   # [workspace.package]
 # The published crates pin each other exactly (ADR-22524 D8): move the pins too.
-sed -i -E 's/(mutsu-(syntax|core|compiler) = \{ path = "[^"]+", version = )"=[^"]+"/\1"='"$V"'"/' \
-    Cargo.toml crates/mutsu-core/Cargo.toml crates/mutsu-compiler/Cargo.toml
-cargo update -p mutsu -p mutsu-cli -p mutsu-syntax -p mutsu-core -p mutsu-compiler --offline
+sed -i -E 's/(mutsu-(syntax|core|compiler|prims) = \{ path = "[^"]+", version = )"=[^"]+"/\1"='"$V"'"/' \
+    Cargo.toml crates/mutsu-core/Cargo.toml crates/mutsu-compiler/Cargo.toml crates/mutsu-prims/Cargo.toml
+cargo update -p mutsu -p mutsu-cli -p mutsu-syntax -p mutsu-core -p mutsu-compiler -p mutsu-prims --offline
 scripts/check-package-size.sh              # pins match, archives under 9 MiB
-git diff --stat                            # Cargo.toml, the two crate manifests, Cargo.lock
+git diff --stat                            # Cargo.toml, the three crate manifests, Cargo.lock
 git commit -am "Release v$V"
 git push -u origin "release/v$V"
 gh pr create --title "chore(release): v$V" --body "Bump the version to $V for the v$V release."
 gh pr merge --auto --merge
 ```
 
-The bump touches the workspace version and the exact pins between the four library crates. `crates/mutsu-lsp` is versioned on its own
+The bump touches the workspace version and the exact pins between the five library crates. `crates/mutsu-lsp` is versioned on its own
 (docs/language-server.md). The PR runs full CI, since `Cargo.toml` is a build input, so the
 commit you are about to tag has passed CI. Wait for GitHub to report the PR `MERGED`.
 
@@ -111,7 +111,7 @@ tag ruleset lets only the maintainer create these tags.
 | `build` | Builds `mutsu` + `mzef` for all four targets (Linux x64/arm64, macOS x64/arm64) and packages `bin/` + `share/mutsu/zef` tarballs. **All four are required**; none is `continue-on-error`. |
 | `batteries` | Release gate: every bundled library's upstream test suite must still pass at its recorded baseline against the shipped library and this mutsu (`scripts/battery-testsuite.sh`). |
 | `npm` | Builds the browser/WASM package and publishes `@tokuhirom/mutsu` via OIDC trusted publishing, in the `release` environment. That environment has **required reviewers**: the job waits until the maintainer approves the deployment. npm records provenance automatically. **Do not add a long-lived npm token.** |
-| `crates` | Publishes the four library crates to crates.io (`scripts/publish-crates.sh`) in the same `release` environment, with its `CARGO_REGISTRY_TOKEN` secret (step 7). |
+| `crates` | Publishes the five library crates to crates.io (`scripts/publish-crates.sh`) in the same `release` environment, with its `CARGO_REGISTRY_TOKEN` secret (step 7). |
 | `release` | Downloads the artifacts, writes `mutsu-vX.Y.Z-SHA256SUMS.txt`, attests build provenance for every tarball, and creates the GitHub Release with `generate_release_notes: true`. |
 
 `docker.yml` also fires on the tag and pushes `ghcr.io/tokuhirom/mutsu:X.Y.Z` and `:latest`.
@@ -153,8 +153,8 @@ delete and re-push the tag. Do neither silently.
 
 ## 7. The library crates
 
-The library is four crates on crates.io (ADR-22524 D8): `mutsu-syntax`, `mutsu-core`,
-`mutsu-compiler` and `mutsu`. They share the binaries' version (user decision, 2026-12-18) and
+The library is five crates on crates.io (ADR-22524 D8, ADR-22566): `mutsu-syntax`,
+`mutsu-core`, `mutsu-compiler`, `mutsu-prims` and `mutsu`. They share the binaries' version (user decision, 2026-12-18) and
 ship with them: `release.yml`'s `crates` job runs `scripts/publish-crates.sh` on the tag, in the
 `release` environment, so the maintainer's one approval covers npm and crates.io. The script
 publishes in dependency order, skips a crate already on crates.io (a re-run after a partial
@@ -164,7 +164,7 @@ semver; a breaking change to it is a major version of the shared version.
 The token is the `release` environment's `CARGO_REGISTRY_TOKEN` secret, which the maintainer
 creates on crates.io and adds (Settings → Environments → `release`); a session never holds one.
 Without it the `crates` job fails and the GitHub Release waits for it. Check before tagging:
-`scripts/publish-crates.sh --dry-run` packages and builds all four from their archives.
+`scripts/publish-crates.sh --dry-run` packages and builds all five from their archives.
 
 ## Release notes
 

@@ -131,7 +131,7 @@ and `src/runtime/builtins*.rs`, plus method and operator duplication.
   - `index`/`rindex` had no interpreter copy (already native-only).
 - **Category C — methods** duplicated across `src/builtins/methods_*` (native
   fast path) and `src/runtime/methods.rs` / `methods_mut.rs` (slow path), and
-  operator/arith/coercion logic across `src/builtins/arith.rs` /
+  operator/arith/coercion logic across `crates/mutsu-prims/src/arith.rs` /
   `src/vm/vm_arith_ops.rs` vs `src/runtime/`. Larger, do after the function
   forks.
 

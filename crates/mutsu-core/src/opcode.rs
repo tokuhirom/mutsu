@@ -1880,7 +1880,7 @@ pub enum OpCode {
     /// (`eval_binary_with_junctions`), then a user `infix:<+>` candidate,
     /// `Range` arithmetic, temporal (`Instant`/`Duration`/`Date`) operands, and
     /// finally the numeric coercion of both operands into
-    /// `crate::builtins::arith_add` (`src/builtins/arith/add_sub.rs`), the
+    /// `crate::builtins::arith_add` (`crates/mutsu-prims/src/arith/add_sub.rs`), the
     /// one implementation every `+` form shares (ADR-0118).
     Add,
     /// Infix `-`. Stack: `[left, right] → [result]` (right on top).
@@ -1894,7 +1894,7 @@ pub enum OpCode {
     /// Same structure as [`Self::Add`] (inline `Int`/`Num`/big-integer fast
     /// paths unless a user `infix:<*>` exists, then Junction threading and a
     /// user candidate), ending in `crate::builtins::arith_mul`
-    /// (`src/builtins/arith/mul_div_mod.rs`).
+    /// (`crates/mutsu-prims/src/arith/mul_div_mod.rs`).
     Mul,
     /// Add, subtract, or multiply operands that the compiler knows are native
     /// integers. `unsigned` selects the machine `u64` operation; the native
@@ -1904,14 +1904,14 @@ pub enum OpCode {
     ///
     /// No inline fast path: both operands go through Junction threading and
     /// a user `infix:</>` candidate, then `crate::builtins::arith_div`
-    /// (`src/builtins/arith/mul_div_mod.rs`). Two integers give a `Rat`;
+    /// (`crates/mutsu-prims/src/arith/mul_div_mod.rs`). Two integers give a `Rat`;
     /// `1/0` is a zero-denominator `Rat`, which only throws
     /// `X::Numeric::DivideByZero` once it is used as a number.
     Div,
     /// Infix `%` (modulo). Stack: `[left, right] → [result]` (right on top).
     ///
     /// Junction threading and a user `infix:<%>` candidate, then
-    /// `crate::builtins::arith_mod` (`src/builtins/arith/mul_div_mod.rs`), the
+    /// `crate::builtins::arith_mod` (`crates/mutsu-prims/src/arith/mul_div_mod.rs`), the
     /// same routine [`Self::IntMod`] and [`Self::DivisibleBy`] use: floored
     /// for integers, exact for rationals. Temporal operands are handled
     /// before the numeric coercion.
@@ -1920,7 +1920,7 @@ pub enum OpCode {
     ///
     /// Skips its fast path when a user `infix:<**>` is in scope, then
     /// Junction threading, a user candidate, and `crate::builtins::arith_pow`
-    /// (`src/builtins/arith/pow_negate.rs`). `Int ** Int` stays an `Int`
+    /// (`crates/mutsu-prims/src/arith/pow_negate.rs`). `Int ** Int` stays an `Int`
     /// (big when needed) for a non-negative exponent.
     Pow,
     /// Prefix `-` (numeric negation). Stack: `[v] → [-v]`.
@@ -1930,7 +1930,7 @@ pub enum OpCode {
     /// resumes with its negated numeric zero (`-Int` is `0`, `-Num` is
     /// `-0e0`), except `Mu`, which has no candidate, and a class with a user
     /// `Numeric` method, which is called first. The result comes from
-    /// `crate::builtins::arith_negate` (`src/builtins/arith/pow_negate.rs`).
+    /// `crate::builtins::arith_negate` (`crates/mutsu-prims/src/arith/pow_negate.rs`).
     /// A Junction operand is not threaded here.
     Negate,
     /// Prefix `+^` (integer bitwise negation, two's complement). Stack:
@@ -2575,7 +2575,7 @@ pub enum OpCode {
     /// Infix `div` (integer division, floored). Stack: `[left, right] → [result]` (right on top).
     ///
     /// Junction threading, then a user `infix:<div>` candidate (ADR-0071),
-    /// then `crate::builtins::int_div` (`src/builtins/arith/int_ops.rs`), the
+    /// then `crate::builtins::int_div` (`crates/mutsu-prims/src/arith/int_ops.rs`), the
     /// one floored integer division every `div` form shares (ADR-0118).
     IntDiv,
     /// Infix `mod`. Stack: `[left, right] → [result]` (right on top).
@@ -2589,7 +2589,7 @@ pub enum OpCode {
     /// A user `infix:<gcd>` candidate first (the only way to give `gcd` a
     /// non-`Int` meaning, e.g. Gaussian integers), otherwise both operands
     /// are reduced to `Int` by `crate::builtins::int_gcd`
-    /// (`src/builtins/arith/int_ops.rs`). Junctions are not threaded here.
+    /// (`crates/mutsu-prims/src/arith/int_ops.rs`). Junctions are not threaded here.
     Gcd,
     /// Infix `lcm` (least common multiple). Stack: `[left, right] → [result]` (right on top).
     ///
@@ -2739,7 +2739,7 @@ pub enum OpCode {
     ///
     /// A `Failure` operand throws its exception rather than coercing to 0.
     /// The operands are numified and combined by `crate::builtins::int_bitop`
-    /// (`src/builtins/arith/int_ops.rs`, ADR-0118), two's complement on big
+    /// (`crates/mutsu-prims/src/arith/int_ops.rs`, ADR-0118), two's complement on big
     /// integers too. Junctions are not threaded here.
     BitAnd,
     /// Infix `+|` (integer bitwise OR). Stack: `[left, right] → [Int]` (right on top). As [`Self::BitAnd`].

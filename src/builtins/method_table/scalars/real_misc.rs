@@ -373,7 +373,7 @@ fn chr(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
             let s = ch.to_string().nfc().collect::<String>();
             // A literal U+10FFFD is escaped (ADR-17800).
             Ok(Value::str(
-                crate::runtime::utf8_c8::escape_literal_marker(&s).into_owned(),
+                crate::builtins::utf8_c8::escape_literal_marker(&s).into_owned(),
             ))
         }
         // MoarVM's own bound: a codepoint it could store but Unicode lacks.

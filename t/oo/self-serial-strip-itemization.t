@@ -4,7 +4,7 @@ use Test;
 # invocant's value" model) hands out the *value*, not the container -- so an
 # itemized Array/Hash/Slip must lose its `$` itemization marker in `.raku`,
 # exactly like `$x<>` already does. mutsu's "self"/"serial" dispatch arms
-# (src/builtins/methods_0arg/dispatch_core_coerce.rs) used to return the
+# (crates/mutsu-prims/src/str_numeric_errors.rs) used to return the
 # invocant verbatim, keeping the itemization for every container kind.
 #
 # t/oo/method/self-method-decontainerizes.t already pins the identity

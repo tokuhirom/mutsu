@@ -746,6 +746,7 @@ dependencies = [
  "memchr",
  "mutsu-compiler",
  "mutsu-core",
+ "mutsu-prims",
  "mutsu-syntax",
  "num-bigint",
  "num-integer",
@@ -810,6 +811,22 @@ dependencies = [
  "mutsu",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "mutsu-prims"
+version = "1.0.0"
+dependencies = [
+ "encoding_rs",
+ "mutsu-core",
+ "mutsu-syntax",
+ "num-bigint",
+ "num-integer",
+ "num-traits",
+ "regex",
+ "regex-syntax",
+ "rustc-hash",
+ "unicode-normalization",
 ]
 
 [[package]]

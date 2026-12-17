@@ -30,7 +30,7 @@ mod unit_multi_scope;
 mod unit_multi_scope_imports;
 mod unit_private_routines;
 mod user_method_probe_memo;
-pub(crate) mod utf8_c8;
+pub(crate) use crate::builtins::utf8_c8;
 pub(crate) mod utils;
 pub(crate) mod value_iterator;
 mod which_identity;

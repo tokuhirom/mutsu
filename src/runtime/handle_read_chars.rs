@@ -59,7 +59,7 @@ impl Interpreter {
             0xF0..=0xF4 => 4usize,
             // Invalid lead byte (lone continuation, 0xC0/0xC1, 0xF5+): one
             // synthetic grapheme for this single byte.
-            _ => return Ok(Some(crate::runtime::utf8_c8::decode_utf8_c8(&[lead]))),
+            _ => return Ok(Some(crate::builtins::utf8_c8::decode_utf8_c8(&[lead]))),
         };
         let mut rest = vec![0u8; expected_len - 1];
         let mut total = 0usize;
@@ -80,7 +80,7 @@ impl Interpreter {
                 reader
                     .seek(std::io::SeekFrom::Current(-(total as i64)))
                     .map_err(io_err)?;
-                Ok(Some(crate::runtime::utf8_c8::decode_utf8_c8(&[lead])))
+                Ok(Some(crate::builtins::utf8_c8::decode_utf8_c8(&[lead])))
             }
         }
     }
@@ -288,7 +288,7 @@ impl Interpreter {
                         let mut bytes = Vec::new();
                         file.read_to_end(&mut bytes)
                             .map_err(|err| super::exit_aware_read::read_error(err, "Failed to read"))?;
-                        Ok(crate::runtime::utf8_c8::decode_utf8_c8(&bytes))
+                        Ok(crate::builtins::utf8_c8::decode_utf8_c8(&bytes))
                     } else {
                         let mut bytes = Vec::new();
                         file.read_to_end(&mut bytes)

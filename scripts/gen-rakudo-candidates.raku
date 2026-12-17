@@ -13,7 +13,7 @@
 # (a multi method contributes one row per candidate, an `only` method one).
 # `signature` is `Signature.raku` as Rakudo prints it. Regenerate with
 #
-#   raku scripts/gen-rakudo-candidates.raku > src/builtins/rakudo_candidates.txt
+#   raku scripts/gen-rakudo-candidates.raku > crates/mutsu-prims/src/rakudo_candidates.txt
 #
 # whenever the vendored Rakudo moves.
 

@@ -5,12 +5,12 @@ use crate::value::{ArrayKind, RuntimeError, Value, ValueView};
 pub(crate) mod coercion;
 pub(crate) mod collection;
 pub(crate) mod collection_gist;
-mod dispatch_core_coerce;
+use crate::builtins::str_numeric_errors as dispatch_core_coerce;
 pub(crate) mod dispatch_core_math;
 pub(crate) mod which;
 pub(crate) use crate::value::match_helpers;
 pub(crate) use crate::value::raku_repr;
-pub(crate) mod temporal;
+pub(crate) use crate::builtins::temporal;
 pub(crate) mod temporal_dispatch;
 pub(crate) mod type_capture;
 
@@ -307,24 +307,6 @@ pub(crate) use dispatch_core_coerce::{complex_not_real_error, complex_not_real_e
 /// Re-export the X::Str::Numeric Failure builder for the VM's prefix-`+` op.
 pub(crate) use dispatch_core_coerce::{str_numeric_error, str_numeric_failure};
 
-/// Unicode case folding for `.fc` and `fc()`.
-pub(crate) fn unicode_foldcase(s: &str) -> String {
-    // Unicode full case folding (CaseFolding.txt, statuses C + F). Most
-    // characters fold to their simple lowercase (`char::to_lowercase`); the
-    // characters whose full fold expands to several codepoints (ligatures, ß,
-    // the Greek iota-subscript vowels, ...) come from `full_case_fold`. A plain
-    // NFKD would be wrong here — it also decomposes non-cased compatibility
-    // characters (NBSP, superscripts, Roman numerals, circled/fullwidth
-    // letters), which do not case-fold to their decomposition.
-    let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        match crate::builtins::unicode::full_case_fold(c as u32) {
-            Some(folded) => out.push_str(folded),
-            None => out.extend(c.to_lowercase()),
-        }
-    }
-    out
-}
 
 fn dispatch_core(target: &Value, method_sym: Symbol) -> Option<Result<Value, RuntimeError>> {
     // A code value reaches its registered row through its class's owner
