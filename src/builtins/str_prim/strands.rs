@@ -375,7 +375,8 @@ fn inline_pieces<'a>(
                 Piece::Int(i) => {
                     let text = super::IntDecimal::of(i);
                     let end = len.checked_add(text.as_str().len())?;
-                    buf.get_mut(len..end)?.copy_from_slice(text.as_str().as_bytes());
+                    buf.get_mut(len..end)?
+                        .copy_from_slice(text.as_str().as_bytes());
                     len = end;
                 }
                 Piece::Val(v) => {
