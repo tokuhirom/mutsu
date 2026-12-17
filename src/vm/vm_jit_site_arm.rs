@@ -282,7 +282,7 @@ impl Interpreter {
         if !args
             .iter()
             .zip(site.arg_keys.iter())
-            .all(|(arg, key)| arg.plain_instance_class() == Some(*key))
+            .all(|(arg, key)| direct_arg_keyed(arg, *key))
         {
             return None;
         }
@@ -397,4 +397,24 @@ pub(super) unsafe extern "C" fn call_method_arm(
         }
         super::vm_jit_helpers::call_site_status(interp, code, r)
     })
+}
+
+/// Whether the argument `arg` is one the entry's argument key `key` was
+/// recorded for, read on its tag alone: a plain object of exactly that
+/// class, or a plain `Int`, `Num` or `Str` (no container, no allomorph, no
+/// subclass instance) under its own type name, which is the key
+/// `multi_arg_type_keys` gives such a value. Anything else declines the
+/// direct path, and the site cache asks the full question.
+// Cost: O(1).
+#[inline]
+fn direct_arg_keyed(arg: &Value, key: Symbol) -> bool {
+    match arg.plain_instance_class() {
+        Some(class) => class == key,
+        None => match arg.view() {
+            ValueView::Int(_) => key == crate::sym!("Int"),
+            ValueView::Num(_) => key == crate::sym!("Num"),
+            ValueView::Str(_) => key == crate::sym!("Str"),
+            _ => false,
+        },
+    }
 }
