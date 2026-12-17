@@ -6,7 +6,7 @@
 //! queries `has-colonpair` / `first-colonpair` / `without-colonpair`. Measured
 //! on rakudo 2026.11, where every predicate answers a Bool (#18976).
 
-use super::{RakuAstClass, RakuAstNode, node_accessor};
+use crate::rakuast::{RakuAstClass, RakuAstNode, node_accessor};
 use crate::ast::parse_failure::ParseFailure;
 use crate::rakuast::{Item, ItemView};
 use crate::value::ItemValueExt;
@@ -136,7 +136,7 @@ pub(crate) fn indirect_canonical(node: &RakuAstNode) -> Option<String> {
                 let ItemView::RakuAst(n) = part.view() else {
                     return None;
                 };
-                let expr = super::infix_origins::child_at(n, 0)?;
+                let expr = crate::rakuast::infix_origins::child_at(n, 0)?;
                 format!("({})", origin_text(expr)?)
             }
         });
@@ -162,7 +162,7 @@ fn origin_text(node: &RakuAstNode) -> Option<String> {
     };
     let orig = attributes
         .as_map()
-        .get(super::unit_source::ORIG_ATTR)?
+        .get(crate::rakuast::unit_source::ORIG_ATTR)?
         .to_string_value();
     Some(
         orig.chars()
@@ -219,11 +219,11 @@ pub(crate) fn call_with_key(node: &RakuAstNode, method: &str, key: &str) -> Opti
 /// A name over `parts` with the colonpairs `pairs`.
 // Cost: O(p + c).
 fn with_colonpairs(parts: Vec<Item>, pairs: Vec<Item>) -> Item {
-    let mut name = super::name_parts::name_from_parts(parts);
+    let mut name = crate::rakuast::name_parts::name_from_parts(parts);
     if !pairs.is_empty() {
-        name.fields.push(super::RakuAstField {
+        name.fields.push(crate::rakuast::RakuAstField {
             name: Some("colonpairs"),
-            value: super::RakuAstFieldValue::List(pairs),
+            value: crate::rakuast::RakuAstFieldValue::List(pairs),
         });
     }
     Item::rakuast(Box::new(name))
@@ -251,7 +251,7 @@ pub(crate) fn part_call(node: &RakuAstNode, method: &str) -> Option<Item> {
         (RakuAstClass::NamePartExpression, "is-empty") => Some(Item::truth(false)),
         // The value of the literal the part holds (`::("foo")` is `foo`).
         (RakuAstClass::NamePartExpression, "name") => {
-            let expr = super::infix_origins::child_at(node, 0)?;
+            let expr = crate::rakuast::infix_origins::child_at(node, 0)?;
             Some(node_accessor(expr, "value").unwrap_or(Item::NIL))
         }
         _ => None,
@@ -260,7 +260,7 @@ pub(crate) fn part_call(node: &RakuAstNode, method: &str) -> Option<Item> {
 
 // Cost: O(p), p = parts.
 fn name_value(parts: Vec<Item>) -> Item {
-    Item::rakuast(Box::new(super::name_parts::name_from_parts(parts)))
+    Item::rakuast(Box::new(crate::rakuast::name_parts::name_from_parts(parts)))
 }
 
 /// `qualified-with($target)`: a name over the parts of `$target` followed by

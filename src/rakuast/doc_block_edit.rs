@@ -10,7 +10,7 @@
 //! - `set-config(%config)` replaces the configuration and answers `Nil`;
 //!   `add-config($key, $value)` sets one key (the last one wins) and answers
 //!   the value. The block keeps its configuration as `key => value` pairs (see
-//!   [`super::doc_block`]).
+//!   [`crate::rakuast_model::doc_block`]).
 //! - `config-keys` and `config-pairs` are `List`s over that configuration;
 //!   `leading-whitespace` is the whitespace at the start of the first
 //!   paragraph (`Any` when there is none, `""` when it is not a paragraph
@@ -156,7 +156,7 @@ pub(crate) fn set_config(node: &mut RakuAstNode, config: &Item) -> Result<Item, 
     if config.is_nil() {
         return Ok(Item::NIL);
     }
-    let pairs = super::doc_block::config_pairs(config).or_else(|| {
+    let pairs = crate::rakuast_model::doc_block::config_pairs(config).or_else(|| {
         // A list of pairs, kept as `key => value` with a text key.
         config
             .as_list_items()?

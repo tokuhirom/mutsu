@@ -6,7 +6,8 @@
 //! (a `use`, a `BEGIN`, a `constant`) and from the parser's comment log, each
 //! with the character range it covers, in the order the grammar finishes them.
 
-use super::{RakuAstClass as C, RakuAstField, RakuAstFieldValue, RakuAstNode, origin_range};
+use crate::rakuast::{RakuAstClass as C, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::rakuast_model::origin_range;
 use crate::rakuast::{Item, ItemView};
 
 /// One production to report.
@@ -109,11 +110,11 @@ fn module_name(node: &RakuAstNode) -> Option<String> {
         match value {
             RakuAstFieldValue::Node(v) => match v.view() {
                 ItemView::Str(s) => parts.push(s.to_string()),
-                _ => parts.push(super::name_parts::part_identifier(v)?),
+                _ => parts.push(crate::rakuast::name_parts::part_identifier(v)?),
             },
             RakuAstFieldValue::List(values) => {
                 for v in values {
-                    parts.push(super::name_parts::part_identifier(v)?);
+                    parts.push(crate::rakuast::name_parts::part_identifier(v)?);
                 }
             }
             RakuAstFieldValue::Adverb(_) => return None,

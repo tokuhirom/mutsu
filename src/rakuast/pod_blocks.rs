@@ -51,7 +51,7 @@ enum Part {
     Para(Vec<Atom>),
     Block(Block),
     /// A row of a `table` block.
-    Row(super::pod_table::Row),
+    Row(crate::rakuast_model::pod_table::Row),
 }
 
 struct Block {
@@ -175,8 +175,8 @@ fn leading_whitespace(block: &Block) -> &str {
         },
         Some(Part::Block(inner)) => return leading_whitespace(inner),
         Some(Part::Row(row)) => match row.cells.first() {
-            Some(super::pod_table::Cell::Text(text)) => text.as_str(),
-            Some(super::pod_table::Cell::Markup(text, _)) => text.as_str(),
+            Some(crate::rakuast_model::pod_table::Cell::Text(text)) => text.as_str(),
+            Some(crate::rakuast_model::pod_table::Cell::Markup(text, _)) => text.as_str(),
             None => "",
         },
         None => "",
@@ -468,7 +468,7 @@ fn table_block(
         (j.checked_sub(1)?, next)
     };
     let table =
-        super::pod_table::read(&lines.text[i + 1..end + usize::from(form != Form::Delimited)])?;
+        crate::rakuast_model::pod_table::read(&lines.text[i + 1..end + usize::from(form != Form::Delimited)])?;
     // The legacy heuristic applies only without an explicit `:header-row`.
     if table.header_row && !config.iter().any(|(key, _)| key == "header-row") {
         config.push(("header-row".to_string(), expression(lines, "0", None)?));
@@ -477,8 +477,8 @@ fn table_block(
         .parts
         .into_iter()
         .map(|part| match part {
-            super::pod_table::TablePart::Row(row) => Part::Row(row),
-            super::pod_table::TablePart::Separator(text) => Part::Text(text),
+            crate::rakuast_model::pod_table::TablePart::Row(row) => Part::Row(row),
+            crate::rakuast_model::pod_table::TablePart::Separator(text) => Part::Text(text),
         })
         .collect();
     Some((
@@ -796,7 +796,7 @@ fn verbatim(lines: &Lines, mut i: usize, kind: &str) -> Option<(Vec<Part>, usize
 /// code, which stays a plain string, [`Declined`] for text the reader does
 /// not take.
 // Cost: O(n), n = length of the text.
-pub(super) fn cell_paragraph(text: &str) -> Result<Option<RakuAstNode>, Declined> {
+pub(crate) fn cell_paragraph(text: &str) -> Result<Option<RakuAstNode>, Declined> {
     Ok(match read_part("table", text.to_string())? {
         Part::Para(atoms) => Some(paragraph_node(&atoms)),
         _ => None,
@@ -844,7 +844,7 @@ impl Block {
                     Part::Text(text) => Item::str(text.clone()),
                     Part::Para(atoms) => Item::rakuast(Box::new(paragraph_node(atoms))),
                     Part::Block(block) => Item::rakuast(Box::new(block.node())),
-                    Part::Row(row) => Item::rakuast(Box::new(super::pod_table::row_node(row))),
+                    Part::Row(row) => Item::rakuast(Box::new(crate::rakuast_model::pod_table::row_node(row))),
                 })
                 .collect();
             fields.push(RakuAstField {
@@ -898,7 +898,7 @@ pub(super) fn insert(names: &NameScope, list: &mut RakuAstNode, source: &str, st
     };
     // A heredoc's body follows its statement; Pod lines in it are its text.
     let mut heredocs = Vec::new();
-    super::pod_nested::heredoc_bodies(list, &mut heredocs);
+    crate::rakuast_model::pod_nested::heredoc_bodies(list, &mut heredocs);
     let in_heredoc = |at: usize| heredocs.iter().any(|&(from, to)| from <= at && at < to);
     let mut found: Vec<(usize, RakuAstNode)> = Vec::new();
     let mut nested: Vec<(usize, usize, RakuAstNode)> = Vec::new();
@@ -940,7 +940,7 @@ pub(super) fn insert(names: &NameScope, list: &mut RakuAstNode, source: &str, st
         }
     }
     if found.is_empty() {
-        super::pod_nested::place_nested(list, nested, source);
+        crate::rakuast_model::pod_nested::place_nested(list, nested, source);
         return;
     }
     // Each statement's offset; a statement without one leaves the list alone.
@@ -991,5 +991,5 @@ pub(super) fn insert(names: &NameScope, list: &mut RakuAstNode, source: &str, st
         });
     }
     list.fields = fields;
-    super::pod_nested::place_nested(list, nested, source);
+    crate::rakuast_model::pod_nested::place_nested(list, nested, source);
 }

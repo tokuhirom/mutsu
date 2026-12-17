@@ -1066,7 +1066,7 @@ impl Interpreter {
             "__mutsu_slang_named_language" => self.regex_state.builtin_slang_named_language(&args),
             "__mutsu_grammar_match" => self.builtin_grammar_match(&args),
             // Cost: O(log n), n = built-in operator count.
-            "__mutsu_operator_properties" => Ok((crate::rakuast::operator_props::lookup(
+            "__mutsu_operator_properties" => Ok((crate::rakuast_model::operator_props::lookup(
                 &args.first().map(|v| v.to_string_value()).unwrap_or_default(),
                 &args.get(1).map(|v| v.to_string_value()).unwrap_or_default(),
             )

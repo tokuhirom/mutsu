@@ -5,7 +5,7 @@
 //! `is required`, a default), slurpies, a capture, a sigilless parameter and a
 //! parameter after `;;`.
 
-use super::{RakuAstFieldValue, RakuAstNode};
+use crate::rakuast::{RakuAstFieldValue, RakuAstNode};
 use crate::rakuast::{Item, ItemView};
 
 // Cost: O(f), f = fields of the parameter.

@@ -9,8 +9,8 @@
 //!   function and bracketed infixes (`Infixish`'s default) always;
 //! - only the `Infix`es that skip their right operand short-circuit.
 
-use super::operator_props::symbol_text;
-use super::{RakuAstClass, RakuAstNode};
+use crate::rakuast_model::operator_props::symbol_text;
+use crate::rakuast::{RakuAstClass, RakuAstNode};
 
 /// Infix symbols with a side effect: not pure.
 const IMPURE_INFIX: &[&str] = &["does", "xx", "~~", ":=", "⚛=", "⚛+=", "⚛-=", "⚛−="];

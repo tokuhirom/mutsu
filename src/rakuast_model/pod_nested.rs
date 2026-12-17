@@ -1,20 +1,20 @@
 //! Pod written inside a block of a statement (a class, sub or `if` body) as a
 //! `RakuAST::Doc::Block` statement of that block's `StatementList` (#14880).
 //!
-//! [`super::pod_blocks`] reads the block from the source and finds that it lies
+//! [`crate::rakuast::pod_blocks`] reads the block from the source and finds that it lies
 //! inside a top-level statement; here it is put among the statements of the
 //! innermost block around it, and that list's range widened to the union of
 //! its items, as rakudo 2026.09 does.
 
-use super::infix_origins::byte_range;
-use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::rakuast::infix_origins::byte_range;
+use crate::rakuast::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::SrcSpan;
 use crate::rakuast::{Item, ItemView};
 
 /// Put the Pod blocks that lie inside a block of a statement into that
 /// block's statement list.
 // Cost: O(k * n), k = blocks, n = nodes of the tree.
-pub(super) fn place_nested(
+pub(crate) fn place_nested(
     list: &mut RakuAstNode,
     nested: Vec<(usize, usize, RakuAstNode)>,
     source: &str,
@@ -142,7 +142,7 @@ fn outside_quotes(node: &RakuAstNode, at: usize) -> bool {
 /// `Heredoc`'s segments, which follows its statement): Pod lines there are
 /// the heredoc's text.
 // Cost: O(n), n = nodes of the subtree.
-pub(super) fn heredoc_bodies(node: &RakuAstNode, out: &mut Vec<(usize, usize)>) {
+pub(crate) fn heredoc_bodies(node: &RakuAstNode, out: &mut Vec<(usize, usize)>) {
     let mut each = |value: &Item| {
         if let ItemView::RakuAst(child) = value.view() {
             if node.class == RakuAstClass::Heredoc
@@ -175,7 +175,7 @@ fn insert_in_list(
 ) {
     let mut ranges: Vec<Option<(usize, usize)>> = Vec::with_capacity(list.fields.len());
     for f in &list.fields {
-        if super::origin::is_origin(f) {
+        if crate::rakuast::origin::is_origin(f) {
             ranges.push(None);
             continue;
         }
@@ -228,5 +228,5 @@ fn insert_in_list(
         });
     }
     list.fields = fields;
-    list.origin.0 = super::unit_source::span_origin_value(SrcSpan::new(low, high)).map(Item::from);
+    list.origin.0 = crate::rakuast::unit_source::span_origin_value(SrcSpan::new(low, high)).map(Item::from);
 }

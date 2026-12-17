@@ -8,7 +8,7 @@
 //! `delimited` is what is left when the block is not a directive, an
 //! abbreviated block or an extended (`for`) one.
 
-use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
+use crate::rakuast::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::rakuast::{Item, ItemView};
 use crate::value::ItemValueExt;
 use crate::value::{Value, ValueView};
@@ -16,7 +16,7 @@ use crate::value::{Value, ValueView};
 /// The `config` pairs a constructor's `config` argument (a `Map`/`Hash`)
 /// stands for, in key order.
 // Cost: O(k log k), k = keys.
-pub(super) fn config_pairs(config: &Item) -> Option<Vec<Item>> {
+pub(crate) fn config_pairs(config: &Item) -> Option<Vec<Item>> {
     let config = config.to_value();
     let ValueView::Hash(hash) = config.view() else {
         return None;
@@ -38,7 +38,7 @@ pub(super) fn config_pairs(config: &Item) -> Option<Vec<Item>> {
 /// What `node`, a `Doc::Block`, answers for `method` when it is not a field
 /// read as stored.
 // Cost: O(k), k = config pairs.
-pub(super) fn accessor(node: &RakuAstNode, method: &str) -> Option<Item> {
+pub(crate) fn accessor(node: &RakuAstNode, method: &str) -> Option<Item> {
     if node.class != RakuAstClass::DocBlock {
         return None;
     }

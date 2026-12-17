@@ -54,7 +54,7 @@ fn locate_node(
     };
     let end = int(args.get(1)).map_or(pos + 1, |to| to.max(pos + 1));
     if !covers(&base, pos, end)
-        && crate::rakuast::origin_range::of_value(&crate::rakuast::Item::from_value(&base))
+        && crate::rakuast_model::origin_range::of_value(&crate::rakuast::Item::from_value(&base))
             .is_some()
     {
         return Some(Ok(Value::NIL));
@@ -97,7 +97,7 @@ fn deepest_path(node: &Value, pos: i64, end: i64, depth: usize, path: &mut Vec<V
             deepest_path(&child, pos, end, depth + 1, path);
             return;
         }
-        if crate::rakuast::origin_range::of_value(&crate::rakuast::Item::from_value(&child))
+        if crate::rakuast_model::origin_range::of_value(&crate::rakuast::Item::from_value(&child))
             .is_none()
         {
             let before = path.len();
@@ -113,7 +113,7 @@ fn deepest_path(node: &Value, pos: i64, end: i64, depth: usize, path: &mut Vec<V
 
 /// Whether the origin of `node` covers `pos .. end`; a node without one does not.
 fn covers(node: &Value, pos: i64, end: i64) -> bool {
-    crate::rakuast::origin_range::of_value(&crate::rakuast::Item::from_value(node))
+    crate::rakuast_model::origin_range::of_value(&crate::rakuast::Item::from_value(node))
         .is_some_and(|(from, to)| from <= pos && end <= to)
 }
 
@@ -130,7 +130,7 @@ fn deepest(node: &Value, pos: i64, end: i64, depth: usize) -> Option<Value> {
         if covers(&child, pos, end) {
             return Some(deepest(&child, pos, end, depth + 1).unwrap_or(child));
         }
-        if crate::rakuast::origin_range::of_value(&crate::rakuast::Item::from_value(&child))
+        if crate::rakuast_model::origin_range::of_value(&crate::rakuast::Item::from_value(&child))
             .is_none()
             && let Some(found) = deepest(&child, pos, end, depth + 1)
         {

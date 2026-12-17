@@ -1,6 +1,6 @@
 //! `RakuAST::Type::*`'s introspection rows (`is-native`, `is-coercive`,
 //! `Definedness.name`, `Capture.definite`). The answers are computed by
-//! [`crate::rakuast::type_queries`]; this file only registers the rows.
+//! [`crate::rakuast_model::type_queries`]; this file only registers the rows.
 
 use super::super::{Handler, MethodRow, RowFlags};
 use super::rakuast_visit::native_node;
@@ -15,7 +15,7 @@ macro_rules! type_queries {
             fn $handler(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
                 let answer = native_node(target).and_then(|base| match base.view() {
                     ValueView::RakuAst(node) => {
-                        crate::rakuast::type_queries::call(node, $method)
+                        crate::rakuast_model::type_queries::call(node, $method)
                     }
                     _ => None,
                 });

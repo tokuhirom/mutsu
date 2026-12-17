@@ -197,7 +197,7 @@ fn maybe_value(
         return Some(answer);
     }
     Some(Ok(
-        (crate::rakuast::literal_queries::literal_compile_time_value(node)).to_value(),
+        (crate::rakuast_model::literal_queries::literal_compile_time_value(node)).to_value(),
     ))
 }
 

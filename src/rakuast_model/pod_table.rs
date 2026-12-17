@@ -12,19 +12,19 @@
 //! does not take, the table is left out: exact or absent.
 
 /// A row of the table.
-pub(super) struct Row {
+pub(crate) struct Row {
     pub(super) dividers: Option<String>,
     pub(super) offsets: Vec<i64>,
-    pub(super) cells: Vec<Cell>,
+    pub(crate) cells: Vec<Cell>,
 }
 
 /// A cell: rakudo's `Doc::Paragraph.from-string` of its text, a plain `Str`
 /// unless the text holds a formatting code.
-pub(super) enum Cell {
+pub(crate) enum Cell {
     Text(String),
     /// A cell that holds a formatting code: its text and its
     /// `Doc::Paragraph`.
-    Markup(String, super::RakuAstNode),
+    Markup(String, crate::rakuast::RakuAstNode),
 }
 
 impl Cell {
@@ -37,15 +37,15 @@ impl Cell {
     }
 }
 
-pub(super) enum TablePart {
+pub(crate) enum TablePart {
     Row(Row),
     Separator(String),
 }
 
-pub(super) struct Table {
-    pub(super) parts: Vec<TablePart>,
+pub(crate) struct Table {
+    pub(crate) parts: Vec<TablePart>,
     /// The legacy heuristic found a header row.
-    pub(super) header_row: bool,
+    pub(crate) header_row: bool,
 }
 
 /// The characters a row divider line is made of.
@@ -74,7 +74,7 @@ fn byte_at(line: &str, at: usize) -> usize {
 
 /// The table of `raw`, the lines of the block's body.
 // Cost: O(n), n = size of the body.
-pub(super) fn read(raw: &[&str]) -> Option<Table> {
+pub(crate) fn read(raw: &[&str]) -> Option<Table> {
     // `@matched.join.subst(/\n+ $/).lines`: trailing blank lines go.
     let to = raw.iter().rposition(|l| !l.is_empty())? + 1;
     let from = raw.iter().position(|l| !l.is_empty())?;
@@ -295,7 +295,7 @@ fn substr(line: &str, start: usize, len: i64) -> &str {
 /// not take.
 // Cost: O(n), n = length of the cell.
 fn cell(text: &str) -> Option<Cell> {
-    Some(match super::pod_blocks::cell_paragraph(text).ok()? {
+    Some(match crate::rakuast::pod_blocks::cell_paragraph(text).ok()? {
         Some(paragraph) => Cell::Markup(text.to_string(), paragraph),
         None => Cell::Text(text.to_string()),
     })
@@ -427,8 +427,8 @@ fn merge_row(first: &mut Row, row: Row) {
 
 /// The `Doc::LegacyRow` of a table row.
 // Cost: O(size of the row).
-pub(super) fn row_node(row: &Row) -> super::RakuAstNode {
-    use super::{RakuAstClass, RakuAstField, RakuAstFieldValue};
+pub(crate) fn row_node(row: &Row) -> crate::rakuast::RakuAstNode {
+    use crate::rakuast::{RakuAstClass, RakuAstField, RakuAstFieldValue};
     use crate::rakuast::Item;
     let field = |name: &'static str, value: RakuAstFieldValue| RakuAstField {
         name: Some(name),
@@ -454,7 +454,7 @@ pub(super) fn row_node(row: &Row) -> super::RakuAstNode {
         })
         .collect();
     fields.push(field("cells", RakuAstFieldValue::List(cells)));
-    super::RakuAstNode {
+    crate::rakuast::RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::DocLegacyRow,
         fields,

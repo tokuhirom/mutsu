@@ -199,7 +199,7 @@ pub(super) fn end_index_of(node: &RakuAstNode) -> Option<u32> {
 /// Whether `field` is the hidden origin, `END` number or BEGIN-time record,
 /// which no renderer shows.
 // Cost: O(1).
-pub(super) fn is_origin(field: &RakuAstField) -> bool {
+pub(crate) fn is_origin(field: &RakuAstField) -> bool {
     field.name == Some(END_INDEX)
         || field.name == Some(TRACE_FIELD)
         || field.name == Some(BEGIN_LEFT)
@@ -303,7 +303,7 @@ pub(super) fn current_line() -> Option<i64> {
 /// at `span` (ADR-10723 Stage 2), when the unit's source is known and the
 /// node has none yet.
 // Cost: O(log n), n = lines of the unit.
-pub(super) fn set_span(node: &mut RakuAstNode, span: crate::ast::SrcSpan) {
+pub(crate) fn set_span(node: &mut RakuAstNode, span: crate::ast::SrcSpan) {
     if node.origin.0.is_none() {
         let span = angle_number(node, span);
         // The nodes rakudo's grammar attaches as key origins (`<.key-origin>`,

@@ -4,7 +4,7 @@ use super::RakuAstClass;
 
 /// The accessor over a single positional field. Named lookup runs first,
 /// so a class with a named field of the same name is unaffected.
-pub(super) fn positional_accessor(class: RakuAstClass) -> Option<&'static str> {
+pub(crate) fn positional_accessor(class: RakuAstClass) -> Option<&'static str> {
     use RakuAstClass::*;
     Some(match class {
         IntLiteral | NumLiteral | RatLiteral | VersionLiteral | Constant | Literal

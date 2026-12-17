@@ -2019,7 +2019,7 @@ pub(super) fn var_declaration(
 /// `A::B` string would lose observable RakuAST structure. Anything else,
 /// including an operator name that merely contains `::` (`infix:<::=>`),
 /// stays one `Name.from-identifier("<s>")` string.
-pub(super) fn name_from_identifier(s: &str) -> RakuAstNode {
+pub(crate) fn name_from_identifier(s: &str) -> RakuAstNode {
     if let Some(name) = name_parts::sym_name(s) {
         return name;
     }

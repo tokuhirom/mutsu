@@ -135,7 +135,7 @@ pub fn node_accessor(node: &RakuAstNode, method: &str) -> Option<Item> {
         return node_accessor(ty, "where");
     }
     if method == "type"
-        && let Some(ty) = super::visit_order::of_trait_type(node)
+        && let Some(ty) = crate::rakuast_model::visit_order::of_trait_type(node)
     {
         return Some(ty);
     }
@@ -180,7 +180,7 @@ pub fn node_accessor(node: &RakuAstNode, method: &str) -> Option<Item> {
             _ => {}
         }
     }
-    if let Some(value) = super::doc_block::accessor(node, method) {
+    if let Some(value) = crate::rakuast_model::doc_block::accessor(node, method) {
         return Some(value);
     }
     for f in &node.fields {
@@ -324,7 +324,7 @@ pub fn node_accessor(node: &RakuAstNode, method: &str) -> Option<Item> {
     // `::($x)::Foo`: an indirect part spelled as its source (#18976).
     if method == "canonicalize"
         && node.class == RakuAstClass::Name
-        && let Some(canonical) = super::name_queries::indirect_canonical(node)
+        && let Some(canonical) = crate::rakuast_model::name_queries::indirect_canonical(node)
     {
         return Some(Item::str(canonical));
     }
@@ -343,9 +343,9 @@ pub fn node_accessor(node: &RakuAstNode, method: &str) -> Option<Item> {
     }
     // A resolution's copy of a routine reads its body from the declaration.
     if method == "body"
-        && super::routine_stub::is_stub(node)
+        && crate::rakuast_model::routine_stub::is_stub(node)
         && let Some(body) = crate::unit_source_text::with_active_cu(|cu| {
-            super::routine_stub::declaration_field(&Item::from_value(cu), node, "body")
+            crate::rakuast_model::routine_stub::declaration_field(&Item::from_value(cu), node, "body")
         })
     {
         return Some(body);

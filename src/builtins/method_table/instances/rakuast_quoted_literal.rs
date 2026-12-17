@@ -78,7 +78,7 @@ fn str_literal(segment: &Value) -> Option<String> {
         return None;
     };
     (node.class == RakuAstClass::StrLiteral).then(|| {
-        crate::rakuast::literal_queries::literal_compile_time_value(node).to_string_value()
+        crate::rakuast_model::literal_queries::literal_compile_time_value(node).to_string_value()
     })
 }
 

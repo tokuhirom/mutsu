@@ -70,7 +70,7 @@ pub(crate) fn origin_pod_source(node: &RakuAstNode) -> Option<String> {
 /// The byte offset in `text` (the unit's source) where `node` begins, from the
 /// character offset its origin records; `None` when it has no origin.
 // Cost: O(n), n = size of `text`.
-pub(super) fn byte_offset_of_origin(node: &RakuAstNode, text: &str) -> Option<usize> {
+pub(crate) fn byte_offset_of_origin(node: &RakuAstNode, text: &str) -> Option<usize> {
     let from = super::origin::origin_of(node)?.attr_int("from")?;
     let from = usize::try_from(from).ok()?;
     if text.is_ascii() && !text.contains('\r') {
@@ -114,7 +114,7 @@ fn flag(node: &RakuAstNode, name: &str) -> bool {
 }
 
 // Cost: O(n), n = size of the block.
-pub(super) fn block_source(node: &RakuAstNode) -> Option<String> {
+pub(crate) fn block_source(node: &RakuAstNode) -> Option<String> {
     let kind = str_field(node, "type")?;
     if kind.is_empty()
         || !kind

@@ -11,7 +11,7 @@
 //!   `RakuAST::Doc::LegacyRow` paragraph, `False` for any other `table`
 //!   block, and the junction `any(False, False)` for a block of any other type.
 
-use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
+use crate::rakuast::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::rakuast::{Item, ItemView};
 use crate::value::{JunctionKind, Value};
 

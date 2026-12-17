@@ -1,6 +1,6 @@
 //! The character range a node's origin records.
 
-use super::RakuAstNode;
+use crate::rakuast::RakuAstNode;
 use crate::rakuast::Item;
 use crate::rakuast::ItemView;
 

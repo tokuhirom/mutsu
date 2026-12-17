@@ -707,7 +707,7 @@ pub(super) fn declared_method(node: &RakuAstNode) -> Option<(String, String)> {
 
 /// The identifier a package declaration (`class Bar`) is named by.
 // Cost: O(f), f = fields of the node.
-pub(super) fn package_name(node: &RakuAstNode) -> Option<String> {
+pub(crate) fn package_name(node: &RakuAstNode) -> Option<String> {
     let field = node.fields.iter().find(|f| f.name == Some("name"))?;
     let RakuAstFieldValue::Node(name) = &field.value else {
         return None;
@@ -756,7 +756,7 @@ fn type_name_of(node: &RakuAstNode) -> Option<String> {
 /// The identifier a `Type::Simple`/`Type::Setting` node names; a `Str:D`
 /// (`Type::Definedness`) names its base type.
 // Cost: O(f), f = fields of the node.
-pub(super) fn type_node_name(node: &RakuAstNode) -> Option<String> {
+pub(crate) fn type_node_name(node: &RakuAstNode) -> Option<String> {
     // An anonymous subset made by [`refine_with_anonymous_subset`].
     if node.class == C::TypeSubset
         && let Some(name) = node.origin.2.as_ref()

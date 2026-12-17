@@ -43,7 +43,7 @@ pub(super) fn is_empty_part(value: &Item) -> bool {
 }
 
 /// The identifier of a `Name::Part::Simple`, or `None` for any other part.
-pub(super) fn part_identifier(value: &Item) -> Option<String> {
+pub(crate) fn part_identifier(value: &Item) -> Option<String> {
     let ItemView::RakuAst(node) = value.view() else {
         return None;
     };
@@ -263,7 +263,7 @@ pub(super) fn is_pseudo_package(segment: &str) -> bool {
 }
 
 /// What a `RakuAST::Name` means to the lowerer.
-pub(super) enum NameShape<'a> {
+pub(crate) enum NameShape<'a> {
     /// A static identifier, `::`-joined (`Foo`, `A::B`, and `::Foo` alike).
     Identifier(String),
     /// A stash lookup in the parser's spelling (`Foo::`, `::`).
@@ -618,7 +618,7 @@ pub(super) fn package_and_expression(node: &RakuAstNode) -> Option<(String, &Rak
 }
 
 /// Classify a `RakuAST::Name` node, or `None` for a shape mutsu cannot lower.
-pub(super) fn name_shape(node: &RakuAstNode) -> Option<NameShape<'_>> {
+pub(crate) fn name_shape(node: &RakuAstNode) -> Option<NameShape<'_>> {
     let shape = base_name_shape(node)?;
     match (shape, operator_symbol(node)) {
         (NameShape::Identifier(name), Some(symbol)) => {

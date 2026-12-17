@@ -64,12 +64,12 @@ pub(super) fn walk_body(names: &NameScope, regex: &mut RakuAstNode, body: SrcSpa
 }
 
 /// The cursor over a regex body.
-pub(super) struct Walk<'a> {
-    pub(super) text: &'a str,
+pub(crate) struct Walk<'a> {
+    pub(crate) text: &'a str,
     /// The unit offset of the body's first byte.
-    pub(super) base: usize,
+    pub(crate) base: usize,
     /// The cursor, relative to the body.
-    pub(super) at: usize,
+    pub(crate) at: usize,
 }
 
 impl Walk<'_> {
@@ -591,7 +591,7 @@ impl Walk<'_> {
     /// not in the tree, and Rakudo's `Interpolation` runs over it and the
     /// whitespace after it. Consumes that text when it is at the cursor.
     // Cost: O(n), n = length of the aliased atom.
-    pub(super) fn alias_tail(&mut self) {
+    pub(crate) fn alias_tail(&mut self) {
         let rest = &self.text[self.at..];
         let gap = rest.len() - rest.trim_start().len();
         let Some(after) = rest[gap..].strip_prefix('=') else {

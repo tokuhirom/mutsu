@@ -17,3 +17,29 @@ static HOOKS: crate::rakuast::model_hooks::ModelHooks = crate::rakuast::model_ho
 pub(crate) fn install() {
     crate::rakuast::model_hooks::install(&HOOKS);
 }
+pub(crate) mod doc_block;
+pub(crate) mod doc_block_queries;
+pub(crate) mod name_queries;
+pub(crate) mod operator_props;
+pub(crate) mod routine_stub;
+pub(crate) mod statement_insert;
+pub(crate) mod action_events;
+pub(crate) mod apply_queries;
+pub(crate) mod attr_bind;
+pub(crate) mod eval_docs;
+pub(crate) mod fresh_copy;
+pub(crate) mod literal_queries;
+pub(crate) mod literalize;
+pub(crate) mod node_origin_debug;
+pub(crate) mod operator_purity;
+pub(crate) mod origin_range;
+pub(crate) mod package_children;
+pub(crate) mod parameter_queries;
+pub(crate) mod pod_entities;
+pub(crate) mod pod_nested;
+pub(crate) mod pod_table;
+pub(crate) mod regex_interpolation_origins;
+pub(crate) mod sink_call;
+pub(crate) mod type_queries;
+pub(crate) mod var_queries;
+pub(crate) mod visit_order;

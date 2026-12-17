@@ -1,5 +1,5 @@
 //! `Str.AST(:actions($obj))`: the actions object hears of the productions
-//! the source contains (see [`crate::rakuast::action_events`]).
+//! the source contains (see [`crate::rakuast_model::action_events`]).
 
 use crate::value::ItemValueExt;
 use super::*;
@@ -46,7 +46,7 @@ impl Interpreter {
                 )
             })
             .collect();
-        let events = crate::rakuast::action_events::collect(
+        let events = crate::rakuast_model::action_events::collect(
             &crate::rakuast::Item::from_value(&tree),
             source,
             &comments,

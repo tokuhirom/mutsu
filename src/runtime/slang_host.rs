@@ -301,7 +301,7 @@ impl Interpreter {
                 if let ValueView::Instance { attributes, .. } = cursor.view() {
                     attributes.insert("str", Value::str(matched));
                     // The match's own nodes: an action may edit them in place.
-                    attributes.insert("ast", (crate::rakuast::fresh_copy::fresh_copy(&crate::rakuast::Item::from_value(node))).to_value());
+                    attributes.insert("ast", (crate::rakuast_model::fresh_copy::fresh_copy(&crate::rakuast::Item::from_value(node))).to_value());
                 }
                 Ok(cursor)
             }

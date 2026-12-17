@@ -6313,7 +6313,7 @@ pub(super) fn named_child<'a>(
 /// only adds methods for the caller's own bookkeeping, and the node it
 /// wraps is what lowers.
 // Cost: O(d), d = depth of nested mixins (normally 0 or 1).
-pub(super) fn rakuast_node_of(v: &Item) -> Option<&RakuAstNode> {
+pub(crate) fn rakuast_node_of(v: &Item) -> Option<&RakuAstNode> {
     match v {
         Item::Node(node) => Some(node),
         Item::Lit(lit) => value_node_of(lit.host()?.value()),

@@ -25,13 +25,13 @@
 //! undefined; a `Bool` flag answers `False`; an `int` flag answers `0`).
 
 use super::RakuAstClass;
-pub(super) use super::positional_fields::positional_accessor;
+pub(crate) use super::positional_fields::positional_accessor;
 use crate::rakuast::Item;
 use crate::symbol::Symbol;
 
 /// What a declared model field answers with when a node does not carry it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Absent {
+pub(crate) enum Absent {
     /// An undefined type object of the field's declared type — what rakudo's
     /// unset attribute holds (`.else` on an `if` with no else is `(Block)`).
     TypeObject(&'static str),
@@ -88,7 +88,7 @@ const BACKTRACK: Absent = Absent::TypeObject("RakuAST::Regex::Backtrack");
 
 /// The fields a RakuAST class declares, in rakudo's own declaration order
 /// (which is the order `.^attributes` reports and the renderer emits).
-pub(super) fn model_fields(class: RakuAstClass) -> &'static [(&'static str, Absent)] {
+pub(crate) fn model_fields(class: RakuAstClass) -> &'static [(&'static str, Absent)] {
     use RakuAstClass::*;
     match class {
         CompUnit => &[

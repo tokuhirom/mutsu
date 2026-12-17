@@ -151,7 +151,7 @@ pub(super) fn derive(names: &NameScope, node: &mut RakuAstNode) {
 
 /// The byte range a node's origin covers.
 // Cost: O(1).
-pub(super) fn byte_range(node: &RakuAstNode) -> Option<(usize, usize)> {
+pub(crate) fn byte_range(node: &RakuAstNode) -> Option<(usize, usize)> {
     let origin = node.origin.0.as_ref()?;
     let at = |name: &str| super::unit_source::byte_of(origin.attr_int(name)?).map(|b| b as usize);
     Some((at("from")?, at("to")?))
@@ -171,7 +171,7 @@ pub(crate) fn child<'a>(node: &'a RakuAstNode, name: &str) -> Option<&'a RakuAst
 
 /// Apply `f` to the node held in `node`'s field `name`, if it holds one.
 // Cost: O(f), f = fields of `node`, plus `f`.
-pub(super) fn with_child(node: &mut RakuAstNode, name: &str, f: impl FnOnce(&mut RakuAstNode)) {
+pub(crate) fn with_child(node: &mut RakuAstNode, name: &str, f: impl FnOnce(&mut RakuAstNode)) {
     let Some(field) = node
         .fields
         .iter_mut()
@@ -205,7 +205,7 @@ pub(crate) fn leaf_text(node: &RakuAstNode) -> Option<String> {
 
 /// The node in `node`'s `index`-th field.
 // Cost: O(1).
-pub(super) fn child_at(node: &RakuAstNode, index: usize) -> Option<&RakuAstNode> {
+pub(crate) fn child_at(node: &RakuAstNode, index: usize) -> Option<&RakuAstNode> {
     match &node.fields.get(index)?.value {
         RakuAstFieldValue::Node(v) => match v.view() {
             ItemView::RakuAst(held) => Some(held),
@@ -378,7 +378,7 @@ fn leading_variable(node: &mut RakuAstNode) {
 
 /// Apply `f` to the node in `node`'s `index`-th field.
 // Cost: O(1) plus `f`.
-pub(super) fn with_child_at(
+pub(crate) fn with_child_at(
     node: &mut RakuAstNode,
     index: usize,
     f: impl FnOnce(&mut RakuAstNode),

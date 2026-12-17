@@ -18,7 +18,7 @@
 //! The answer is an `OperatorProperties` instance, a class declared by a small
 //! prelude (`run_prelude_operator_properties.rs`).
 
-use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
+use crate::rakuast::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::op_prec::{self, PrecEntries};
 use crate::rakuast::{Item, ItemView};
 use crate::value::ItemValueExt;
@@ -107,7 +107,7 @@ impl Props {
     }
 }
 
-pub(super) fn symbol_text(node: &RakuAstNode) -> Option<String> {
+pub(crate) fn symbol_text(node: &RakuAstNode) -> Option<String> {
     node.fields.iter().find_map(|f| match &f.value {
         RakuAstFieldValue::Node(v) => match v.view() {
             ItemView::Str(s) => Some(s.to_string()),

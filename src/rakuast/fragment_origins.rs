@@ -17,7 +17,7 @@ use crate::scope::NameScope;
 /// Give the statements held by `list` (the `SemiList` of a subscript), which
 /// were read from `text` starting at byte `at` of the unit, their ranges.
 // Cost: O(n), n = length of `text`, plus the parse of it.
-pub(super) fn statements(names: &NameScope, list: &mut RakuAstNode, text: &str, at: usize) {
+pub(crate) fn statements(names: &NameScope, list: &mut RakuAstNode, text: &str, at: usize) {
     // The fragment's ranges are recorded at the unit's positions.
     let Ok((mut stmts, _)) = crate::parser::parse_fragment_at(text, at) else {
         return;

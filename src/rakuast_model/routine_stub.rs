@@ -10,14 +10,14 @@
 //! `body` from the declaration in the unit's tree, the node with the same
 //! class and origin.
 
-use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
+use crate::rakuast::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::rakuast::{Item, ItemView};
 use crate::value::ItemValueExt;
 use crate::value::ValueView;
 
 /// Whether `node` is a resolution's body-less copy of a routine declaration.
 // Cost: O(f), f = fields of the node.
-pub(super) fn is_stub(node: &RakuAstNode) -> bool {
+pub(crate) fn is_stub(node: &RakuAstNode) -> bool {
     node.class == RakuAstClass::Sub
         && node.origin.0.is_some()
         && !node.fields.iter().any(|f| f.name == Some("body"))
@@ -40,7 +40,7 @@ fn span(node: &RakuAstNode) -> Option<(i64, i64)> {
 
 /// The `field` of the declaration in `root` that `stub` copies.
 // Cost: O(n), n = nodes of the tree under `root`.
-pub(super) fn declaration_field(root: &Item, stub: &RakuAstNode, field: &str) -> Option<Item> {
+pub(crate) fn declaration_field(root: &Item, stub: &RakuAstNode, field: &str) -> Option<Item> {
     let want = span(stub)?;
     find(root, stub.class, want, field)
 }

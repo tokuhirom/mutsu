@@ -791,7 +791,7 @@ pub(crate) fn children(node: &RakuAstNode) -> Vec<Value> {
 // Cost: O(f + c), see [`children`].
 pub(crate) fn child_items(node: &RakuAstNode) -> Vec<Item> {
     let mut out = children_without_docs(node);
-    out.splice(0..0, crate::rakuast::visit_order::of_trait_type(node));
+    out.splice(0..0, crate::rakuast_model::visit_order::of_trait_type(node));
     crate::rakuast::doc_children::insert(node, &mut out);
     crate::rakuast::method_initializer::insert_visit(node, &mut out);
     out
@@ -799,7 +799,7 @@ pub(crate) fn child_items(node: &RakuAstNode) -> Vec<Item> {
 
 // Cost: O(f + c), f = fields of `node`, c = child nodes listed in them.
 fn children_without_docs(node: &RakuAstNode) -> Vec<Item> {
-    if let Some(ordered) = crate::rakuast::visit_order::where_declaration(node) {
+    if let Some(ordered) = crate::rakuast_model::visit_order::where_declaration(node) {
         return ordered;
     }
     // The implicit parameters of a method's signature, and the expansion of a
@@ -823,7 +823,7 @@ fn children_without_docs(node: &RakuAstNode) -> Vec<Item> {
         return children_without_docs(&filled);
     }
     // A package's traits are visited from its body.
-    if let Some(package) = crate::rakuast::package_children::reshaped(node) {
+    if let Some(package) = crate::rakuast_model::package_children::reshaped(node) {
         return field_children(&package);
     }
     if let Some(shaped) = rakudo_shaped_children(node) {
@@ -855,7 +855,7 @@ fn field_children(node: &RakuAstNode) -> Vec<Item> {
     } else {
         visited.collect()
     };
-    crate::rakuast::visit_order::reorder(node, &mut fields);
+    crate::rakuast_model::visit_order::reorder(node, &mut fields);
     for field in fields {
         match &field.value {
             RakuAstFieldValue::Node(v) if crate::rakuast::is_node_item(v) => {

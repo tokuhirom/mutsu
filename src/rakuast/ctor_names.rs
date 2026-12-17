@@ -71,7 +71,7 @@ pub(super) fn declares(class_name: &str, name: &str) -> bool {
 /// The named parameter `name` of `class_name`'s `new` in rakudo, as the
 /// table's own `'static` spelling: the attribute it initializes (#17327).
 // Cost: O(n), n = named parameters of the class.
-pub(super) fn declared_name(class_name: &str, name: &str) -> Option<&'static str> {
+pub(crate) fn declared_name(class_name: &str, name: &str) -> Option<&'static str> {
     TABLE
         .get(class_name)?
         .iter()

@@ -189,7 +189,7 @@ pub(super) fn origin_value(line: i64, span: SrcSpan) -> Option<Item> {
 /// `span`, when the unit's source is known: such a node's origin is only ever
 /// read through `.origin`, and a round trip that has no source never asks.
 // Cost: O(log n), n = lines (plus characters for non-ASCII text) of the unit.
-pub(super) fn span_origin_value(span: SrcSpan) -> Option<Item> {
+pub(crate) fn span_origin_value(span: SrcSpan) -> Option<Item> {
     span_origin(span, false)
 }
 

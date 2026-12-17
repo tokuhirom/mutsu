@@ -1,7 +1,7 @@
 //! Fields Rakudo's `visit-children` visits in another order than `.raku`
 //! lists them (the constructor's order, which a node keeps its fields in).
 
-use super::{RakuAstClass, RakuAstField, RakuAstNode};
+use crate::rakuast::{RakuAstClass, RakuAstField, RakuAstNode};
 use crate::rakuast::Item;
 
 /// Move the fields of `node` that Rakudo visits out of their listed order:
@@ -16,7 +16,7 @@ pub(crate) fn reorder(node: &RakuAstNode, fields: &mut Vec<&RakuAstField>) {
     // `has R $.r .= new` / `has $.x = 1 + 2`: Rakudo visits the default
     // through the thunk in the attribute's `Trait::WillBuild`, not its
     // initializer.
-    if super::method_initializer::is_thunked(node) {
+    if crate::rakuast::method_initializer::is_thunked(node) {
         fields.retain(|f| f.name != Some("initializer"));
     }
     // `L: for @a { }`: a statement visits its labels last.
@@ -55,7 +55,7 @@ pub(crate) fn reorder(node: &RakuAstNode, fields: &mut Vec<&RakuAstField>) {
 /// trait's, which Rakudo answers as `.type` and visits first.
 // Cost: O(t), t = traits of `node`.
 pub(crate) fn of_trait_type(node: &RakuAstNode) -> Option<Item> {
-    use super::RakuAstFieldValue;
+    use crate::rakuast::RakuAstFieldValue;
     use crate::rakuast::ItemView;
     if node.class != RakuAstClass::VarDeclarationSimple
         || node.fields.iter().any(|f| f.name == Some("type"))
@@ -82,14 +82,14 @@ pub(crate) fn of_trait_type(node: &RakuAstNode) -> Option<Item> {
 /// rest (its traits). `None` for any other node.
 // Cost: O(f), f = fields of `node`.
 pub(crate) fn where_declaration(node: &RakuAstNode) -> Option<Vec<Item>> {
-    use super::RakuAstFieldValue;
+    use crate::rakuast::RakuAstFieldValue;
     if node.class != RakuAstClass::VarDeclarationSimple {
         return None;
     }
     let field = |name: &str| {
         node.fields.iter().find_map(|f| match &f.value {
             RakuAstFieldValue::Node(v)
-                if f.name == Some(name) && super::subclass::is_node_item(v) =>
+                if f.name == Some(name) && crate::rakuast::subclass::is_node_item(v) =>
             {
                 Some(v.clone())
             }
@@ -104,17 +104,17 @@ pub(crate) fn where_declaration(node: &RakuAstNode) -> Option<Vec<Item>> {
     out.extend(ty);
     for f in &node.fields {
         if matches!(f.name, Some("where" | "type" | "initializer"))
-            || super::is_unvisited_field(node, f)
-            || super::is_unwalked_field(node, f)
+            || crate::rakuast::is_unvisited_field(node, f)
+            || crate::rakuast::is_unwalked_field(node, f)
         {
             continue;
         }
         match &f.value {
-            RakuAstFieldValue::Node(v) if super::subclass::is_node_item(v) => out.push(v.clone()),
+            RakuAstFieldValue::Node(v) if crate::rakuast::subclass::is_node_item(v) => out.push(v.clone()),
             RakuAstFieldValue::List(items) => out.extend(
                 items
                     .iter()
-                    .filter(|v| super::subclass::is_node_item(v))
+                    .filter(|v| crate::rakuast::subclass::is_node_item(v))
                     .cloned(),
             ),
             _ => {}

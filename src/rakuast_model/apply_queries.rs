@@ -5,7 +5,7 @@
 //! prefix or postfix, the arguments of a list infix, as a List) and
 //! `return-type` (the `Mu` type object: none is declared).
 
-use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::rakuast::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::rakuast::Item;
 
 // Cost: O(f), f = fields of the node.

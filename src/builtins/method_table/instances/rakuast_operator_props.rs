@@ -1,10 +1,10 @@
 //! `properties`, `reducer-name` and `default-operator-properties` of the
-//! RakuAST operator nodes, run by [`crate::rakuast::operator_props`]; this
+//! RakuAST operator nodes, run by [`crate::rakuast_model::operator_props`]; this
 //! file only registers the rows.
 
 use super::super::{Handler, MethodRow, RowFlags};
 use super::rakuast_visit::native_node;
-use crate::rakuast::operator_props;
+use crate::rakuast_model::operator_props;
 use crate::value::ItemValueExt;
 use crate::value::{RuntimeError, Value, ValueView};
 

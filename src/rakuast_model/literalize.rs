@@ -7,8 +7,8 @@
 //! value itself comes from running the node through the ordinary `EVAL`
 //! path (`Interpreter::eval_rakuast_node`).
 
-use super::lower::rakuast_node_of;
-use super::{RakuAstClass as C, RakuAstFieldValue, RakuAstNode};
+use crate::rakuast::lower::rakuast_node_of;
+use crate::rakuast::{RakuAstClass as C, RakuAstFieldValue, RakuAstNode};
 use crate::rakuast::Item;
 use crate::rakuast::ItemView;
 
@@ -346,11 +346,11 @@ fn name_text(node: &RakuAstNode) -> Option<String> {
         match &field.value {
             RakuAstFieldValue::Node(v) => match v.view() {
                 ItemView::Str(s) => parts.push(s.to_string()),
-                _ => parts.push(super::name_parts::part_identifier(v)?),
+                _ => parts.push(crate::rakuast::name_parts::part_identifier(v)?),
             },
             RakuAstFieldValue::List(values) => {
                 for value in values {
-                    parts.push(super::name_parts::part_identifier(value)?);
+                    parts.push(crate::rakuast::name_parts::part_identifier(value)?);
                 }
             }
             RakuAstFieldValue::Adverb(_) => return None,

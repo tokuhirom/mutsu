@@ -8,7 +8,7 @@
 //! next parse of that position answers. The slang host's shims give each match its
 //! own copy.
 
-use super::{RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::rakuast::{RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::rakuast::{Item, ItemView};
 
 /// `value` with every RakuAST node below it copied; any other value is shared.

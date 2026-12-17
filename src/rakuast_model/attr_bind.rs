@@ -13,7 +13,7 @@
 //! keeps under another shape than mutsu's fields (`ApplyInfix`'s `$!args`,
 //! `Var::Lexical`'s `$!desigilname`) is left to the generic attribute path.
 
-use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode, fields};
+use crate::rakuast::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode, fields};
 use crate::rakuast::Item;
 
 /// The model field name an attribute name spells: `$!left` is `left`.
@@ -53,14 +53,14 @@ pub(crate) fn get_attribute(node: &RakuAstNode, attr: &str) -> Option<Item> {
     if !declared {
         return None;
     }
-    super::node_accessor(node, key)
+    crate::rakuast::node_accessor(node, key)
 }
 
 /// The named parameter `key` of the class's `new`, which initializes the
 /// attribute of that name.
 // Cost: O(n), n = named parameters of the class.
 fn constructor_name(class: RakuAstClass, key: &str) -> Option<&'static str> {
-    super::ctor_names::declared_name(class.printed_name(), key)
+    crate::rakuast::ctor_names::declared_name(class.printed_name(), key)
 }
 
 /// `nqp::bindattr` of the attribute `attr` on `node` to `value`, in place:

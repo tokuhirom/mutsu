@@ -8,7 +8,7 @@
 //! same table from them, with the parser's keys: candidate and role-variant
 //! indices count every declaration, documented or not, in source order.
 
-use super::{
+use crate::rakuast::{
     RakuAstClass as C, RakuAstField, RakuAstFieldValue, RakuAstNode, declarator_docs,
     is_unvisited_field, resolve,
 };
@@ -174,7 +174,7 @@ impl Collector {
             }
             // `sub f($a, #= doc`: filed under the routine's key (`&f::$a`).
             C::Parameter => {
-                let sigiled = super::infix_origins::child(node, "target")
+                let sigiled = crate::rakuast::infix_origins::child(node, "target")
                     .filter(|t| t.class == C::ParameterTargetVar)
                     .and_then(|t| str_field(t, "name"));
                 if let (Some(sigiled), Some(doc)) = (sigiled, doc) {
@@ -250,8 +250,8 @@ impl Collector {
 /// The return type an anonymous routine's signature names (`anon Str sub`).
 // Cost: O(f), f = fields of the node and its signature.
 fn anon_return_type(node: &RakuAstNode) -> Option<String> {
-    let signature = super::infix_origins::child(node, "signature")?;
-    let returns = super::infix_origins::child(signature, "returns")?;
+    let signature = crate::rakuast::infix_origins::child(node, "signature")?;
+    let returns = crate::rakuast::infix_origins::child(signature, "returns")?;
     resolve::type_node_name(returns)
 }
 
@@ -264,8 +264,8 @@ fn attribute_name(node: &RakuAstNode) -> Option<String> {
     let ItemView::RakuAst(name) = name.view() else {
         return None;
     };
-    match super::name_parts::name_shape(name) {
-        Some(super::name_parts::NameShape::Identifier(name)) => Some(name),
+    match crate::rakuast::name_parts::name_shape(name) {
+        Some(crate::rakuast::name_parts::NameShape::Identifier(name)) => Some(name),
         _ => None,
     }
 }
@@ -286,7 +286,7 @@ pub(crate) fn collect(root: &RakuAstNode) -> Vec<DocComment> {
     // A parsed tree's Pod is read from the source it came from, whose blocks
     // sit at the source's own byte offsets: a declaration is placed at its
     // statement's byte offset there, not after the written-back text.
-    let source = super::origin_pod_source(root);
+    let source = crate::rakuast::origin_pod_source(root);
     for field in &root.fields {
         let RakuAstFieldValue::Node(value) = &field.value else {
             collector.visit_field(root, field);
@@ -296,14 +296,14 @@ pub(crate) fn collect(root: &RakuAstNode) -> Vec<DocComment> {
             continue;
         };
         if child.class == C::DocBlock {
-            pod_len += super::doc_source::block_source(child).map_or(0, |text| text.len());
+            pod_len += crate::rakuast::doc_source::block_source(child).map_or(0, |text| text.len());
             continue;
         }
         let before = collector.out.len();
         collector.visit(child);
         let start = source
             .as_deref()
-            .and_then(|text| super::doc_source::byte_offset_of_origin(child, text))
+            .and_then(|text| crate::rakuast::doc_source::byte_offset_of_origin(child, text))
             .unwrap_or(pod_len);
         for doc in &mut collector.out[before..] {
             doc.start = start;

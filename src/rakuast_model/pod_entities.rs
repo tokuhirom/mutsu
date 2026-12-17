@@ -64,7 +64,7 @@ pub(super) fn pair(item: &str) -> (String, String) {
 
 /// The pairs of the `;`-separated entity list `text`; none for no text.
 // Cost: O(n), n = length of the text.
-pub(super) fn pairs(text: &str) -> Vec<(String, String)> {
+pub(crate) fn pairs(text: &str) -> Vec<(String, String)> {
     if text.is_empty() {
         return Vec::new();
     }
@@ -74,6 +74,6 @@ pub(super) fn pairs(text: &str) -> Vec<(String, String)> {
 /// The pairs of the list after the `|` of `E<text|LIST>`: an empty list is
 /// still one empty item.
 // Cost: O(n), n = length of the text.
-pub(super) fn pairs_after_bar(text: &str) -> Vec<(String, String)> {
+pub(crate) fn pairs_after_bar(text: &str) -> Vec<(String, String)> {
     text.split(';').map(pair).collect()
 }

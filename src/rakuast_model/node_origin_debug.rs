@@ -8,7 +8,7 @@
 //! (`"use EEL; event Bla { ... }".AST`). Like equality, the rendering is blind
 //! to the origin's contents.
 
-use super::NodeOrigin;
+use crate::rakuast::NodeOrigin;
 
 // Cost: O(1).
 impl std::fmt::Debug for NodeOrigin {
@@ -23,7 +23,7 @@ impl std::fmt::Debug for NodeOrigin {
 
 #[cfg(test)]
 mod tests {
-    use super::NodeOrigin;
+    use crate::rakuast::NodeOrigin;
     use crate::rakuast::Item;
 
     #[test]

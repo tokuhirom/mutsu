@@ -8,7 +8,7 @@
 //! package node, as `.raku` shows them, so the body handed to the visitor is
 //! a copy that carries them in front of its own fields.
 
-use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::rakuast::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::rakuast::{Item, ItemView};
 
 /// `node` as `visit-children` walks it, when it is a package declaration:
@@ -44,7 +44,7 @@ pub(crate) fn reshaped(node: &RakuAstNode) -> Option<RakuAstNode> {
             .find(|f| f.name == Some("parameterization"))
         {
             Some(field) => field.value.clone(),
-            None => RakuAstFieldValue::Node(super::empty_fields::empty_node(
+            None => RakuAstFieldValue::Node(crate::rakuast::empty_fields::empty_node(
                 node,
                 "parameterization",
                 C::Signature,

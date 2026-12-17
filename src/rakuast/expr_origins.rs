@@ -20,7 +20,7 @@ use crate::ast::{Expr, SrcSpan, Stmt};
 use crate::ast_visit::VisitMut;
 
 #[derive(Default)]
-struct Table {
+pub(crate) struct Table {
     /// Slot address → the term's fingerprint and range.
     by_slot: HashMap<usize, (u64, SrcSpan)>,
     /// Fingerprint → the unclaimed ranges of terms with it, in source order.

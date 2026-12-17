@@ -588,7 +588,7 @@ fn exclusive_flags(fields: &mut Vec<RakuAstField>) {
     // The configuration is kept as `key => node` pairs.
     for f in fields.iter_mut().filter(|f| f.name == Some("config")) {
         if let RakuAstFieldValue::Node(v) = &f.value
-            && let Some(pairs) = super::doc_block::config_pairs(v)
+            && let Some(pairs) = crate::rakuast_model::doc_block::config_pairs(v)
         {
             f.value = RakuAstFieldValue::List(pairs);
         }

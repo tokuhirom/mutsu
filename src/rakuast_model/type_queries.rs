@@ -2,13 +2,13 @@
 //! rakudo 2026.11 answers (#18978): `is-native`, `is-coercive`,
 //! `Definedness.name` and `Capture.definite`.
 
-use super::{RakuAstClass, RakuAstNode, node_accessor};
+use crate::rakuast::{RakuAstClass, RakuAstNode, node_accessor};
 use crate::rakuast::{Item, ItemView};
 
 /// The identifier a `Type::Simple` / `Type::Setting` names, if it is one.
 // Cost: O(f), f = fields of the node.
 fn type_identifier(node: &RakuAstNode) -> Option<String> {
-    super::resolve::type_node_name(node)
+    crate::rakuast::resolve::type_node_name(node)
 }
 
 /// The answer to `method` on the type node `node`, `None` for any other node
@@ -31,11 +31,11 @@ pub(crate) fn call(node: &RakuAstNode, method: &str) -> Option<Item> {
         ) => Some(Item::truth(node.class == TypeCoercion)),
         // `Int:D`: the base type's name with the smiley.
         (TypeDefinedness, "name") => {
-            let base = super::infix_origins::child(node, "base-type")?;
+            let base = crate::rakuast::infix_origins::child(node, "base-type")?;
             let name = type_identifier(base)?;
             let definite = node_accessor(node, "definite").is_some_and(|v| v.truthy());
             let smiley = if definite { "D" } else { "U" };
-            Some(Item::rakuast(Box::new(super::view::name_from_identifier(
+            Some(Item::rakuast(Box::new(crate::rakuast::view::name_from_identifier(
                 &format!("{name}:{smiley}"),
             ))))
         }

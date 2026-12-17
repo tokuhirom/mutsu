@@ -31,7 +31,7 @@ const ORIGIN: &str = "declarator-docs-origin";
 
 /// Whether `field` is one of the hidden documentation fields.
 // Cost: O(1).
-pub(super) fn is_field(field: &RakuAstField) -> bool {
+pub(crate) fn is_field(field: &RakuAstField) -> bool {
     matches!(field.name, Some(LEADING | TRAILING | ORIGIN))
 }
 
@@ -142,7 +142,7 @@ pub(crate) fn docs_of(node: &RakuAstNode) -> Option<(Option<String>, Option<Stri
 
 /// The docs `node` carries as the parser's value, if it carries any.
 // Cost: O(f + l).
-pub(super) fn doc(node: &RakuAstNode) -> Option<DeclDoc> {
+pub(crate) fn doc(node: &RakuAstNode) -> Option<DeclDoc> {
     let doc = DeclDoc {
         leading: joined(node, "leading", LEADING),
         trailing: joined(node, "trailing", TRAILING),

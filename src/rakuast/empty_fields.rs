@@ -80,7 +80,7 @@ pub(crate) fn stays_undefined(node: &RakuAstNode, field: &str) -> bool {
 /// The empty `class` node `node`'s absent field `field` stands for, with the
 /// origin the parse gave it.
 // Cost: O(e), e = empty fields with an origin.
-pub(super) fn empty_node(node: &RakuAstNode, field: &str, class: RakuAstClass) -> Item {
+pub(crate) fn empty_node(node: &RakuAstNode, field: &str, class: RakuAstClass) -> Item {
     // The signature rakudo fills in has an initialized, empty parameter list
     // (`parameters-initialized` is True, `.raku` shows `parameters => ()`).
     let fields = if class == RakuAstClass::Signature {

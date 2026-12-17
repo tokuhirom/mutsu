@@ -1,6 +1,6 @@
 //! `operator`, `operands`, `args` (infix only) and `return-type` of the operator applications
 //! (`RakuAST::ApplyInfix`, `ApplyPrefix`, `ApplyPostfix`, `ApplyListInfix`),
-//! answered by [`crate::rakuast::apply_queries`]; this file only registers
+//! answered by [`crate::rakuast_model::apply_queries`]; this file only registers
 //! the rows.
 
 use super::super::{Handler, MethodRow, RowFlags};
@@ -14,7 +14,7 @@ macro_rules! apply_query {
         // Cost: O(f + a), f = fields of the application, a = operands.
         fn $handler(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
             let answer = native_node(target).and_then(|base| match base.view() {
-                ValueView::RakuAst(node) => Some(crate::rakuast::apply_queries::$query(node)),
+                ValueView::RakuAst(node) => Some(crate::rakuast_model::apply_queries::$query(node)),
                 _ => None,
             });
             Ok((answer.unwrap_or(crate::rakuast::Item::from(Value::NIL))).to_value())
