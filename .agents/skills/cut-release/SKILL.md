@@ -1,6 +1,6 @@
 ---
 name: cut-release
-description: Cut a mutsu release — choose the version by semver judgment, land a version-bump pull request, push the `vX.Y.Z` tag on its merge commit, and verify that the tag build publishes all four tarballs, the npm package, and the GitHub Release; publish the library crates to crates.io when asked. Use when asked to release, cut a version, tag a release, bump the version, or publish mutsu.
+description: Cut a mutsu release — choose the version by semver judgment, land a version-bump pull request, push the `vX.Y.Z` tag on its merge commit, and verify that the tag build publishes all four tarballs, the npm package, and the GitHub Release; and the library crates on crates.io. Use when asked to release, cut a version, tag a release, bump the version, or publish mutsu.
 metadata:
   short-description: Release mutsu with a bump PR and a hand-pushed tag
 ---
@@ -111,6 +111,7 @@ tag ruleset lets only the maintainer create these tags.
 | `build` | Builds `mutsu` + `mzef` for all four targets (Linux x64/arm64, macOS x64/arm64) and packages `bin/` + `share/mutsu/zef` tarballs. **All four are required**; none is `continue-on-error`. |
 | `batteries` | Release gate: every bundled library's upstream test suite must still pass at its recorded baseline against the shipped library and this mutsu (`scripts/battery-testsuite.sh`). |
 | `npm` | Builds the browser/WASM package and publishes `@tokuhirom/mutsu` via OIDC trusted publishing, in the `release` environment. That environment has **required reviewers**: the job waits until the maintainer approves the deployment. npm records provenance automatically. **Do not add a long-lived npm token.** |
+| `crates` | Publishes the four library crates to crates.io (`scripts/publish-crates.sh`) in the same `release` environment, with its `CARGO_REGISTRY_TOKEN` secret (step 7). |
 | `release` | Downloads the artifacts, writes `mutsu-vX.Y.Z-SHA256SUMS.txt`, attests build provenance for every tarball, and creates the GitHub Release with `generate_release_notes: true`. |
 
 `docker.yml` also fires on the tag and pushes `ghcr.io/tokuhirom/mutsu:X.Y.Z` and `:latest`.
@@ -118,8 +119,6 @@ tag ruleset lets only the maintainer create these tags.
 `mutsu --version` reports `env!("CARGO_PKG_VERSION")` of `crates/mutsu-cli`, which inherits the
 root `[workspace.package]` version (ADR-20842), so the version written in step 2 is the version
 that ships.
-
-`crates.io` is not published by the tag build yet; see step 7.
 
 ## 5. Hand the npm approval to the maintainer
 
@@ -152,29 +151,20 @@ If a later job fails, the bump commit and the tag are already on `main`, and npm
 already be published. Decide with the user whether to fix forward with a new patch version or to
 delete and re-push the tag. Do neither silently.
 
-## 7. Publish the library crates (only when asked)
+## 7. The library crates
 
 The library is four crates on crates.io (ADR-22524 D8): `mutsu-syntax`, `mutsu-core`,
-`mutsu-compiler` and `mutsu`, published in that order from the tagged commit. Only `mutsu`'s
-`embed` module follows semver; the other three are implementation crates pinned exactly.
+`mutsu-compiler` and `mutsu`. They share the binaries' version (user decision, 2026-12-18) and
+ship with them: `release.yml`'s `crates` job runs `scripts/publish-crates.sh` on the tag, in the
+`release` environment, so the maintainer's one approval covers npm and crates.io. The script
+publishes in dependency order, skips a crate already on crates.io (a re-run after a partial
+failure is safe) and refuses a commit that is not the tag. Only `mutsu`'s `embed` module follows
+semver; a breaking change to it is a major version of the shared version.
 
-Publish them only when the user asks for the crates in this release. The token belongs to the
-maintainer, so the maintainer runs it at a terminal (a session never holds a crates.io token):
-
-```bash
-git checkout "v$V"
-scripts/publish-crates.sh --dry-run   # packages and builds all four from their archives
-CARGO_REGISTRY_TOKEN=... scripts/publish-crates.sh
-```
-
-The script refuses a commit that is not the `v$V` tag, re-runs `check-package-size`, and skips a
-crate already on crates.io, so a run that stopped half-way is repeated as is. `cargo publish`
-waits for each crate to reach the index before the next one resolves it.
-
-crates.io's trusted publishing (OIDC from `release.yml`, like npm) only works on a crate that
-already exists, so the first publication is this manual one. Moving the publish into
-`release.yml`'s `release` environment afterwards is a workflow change for the maintainer to
-review (CODEOWNERS).
+The token is the `release` environment's `CARGO_REGISTRY_TOKEN` secret, which the maintainer
+creates on crates.io and adds (Settings → Environments → `release`); a session never holds one.
+Without it the `crates` job fails and the GitHub Release waits for it. Check before tagging:
+`scripts/publish-crates.sh --dry-run` packages and builds all four from their archives.
 
 ## Release notes
 

@@ -280,8 +280,33 @@ jobs:
       - name: Publish npm package
         run: npm publish --access public ./pkg
 
+  # The library crates (ADR-22524 D8): mutsu-syntax, mutsu-core,
+  # mutsu-compiler and mutsu, published to crates.io in dependency order at
+  # the same version as the binaries and the npm package. The token is the
+  # `release` environment's CARGO_REGISTRY_TOKEN secret, so only a `v*` tag
+  # approved by the maintainer can use it; it reaches the script through
+  # `env:`, never through the command line.
+  crates:
+    needs: [batteries, ci]
+    runs-on: ubuntu-24.04
+    if: ${{ github.ref_type == 'tag' }}
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100.0
+
+      - name: Publish the crates
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: scripts/publish-crates.sh
+
   release:
-    needs: [build, batteries, npm, ci]
+    needs: [build, batteries, npm, crates, ci]
     runs-on: ubuntu-24.04
     # Only publish a GitHub Release for a real tag push. workflow_dispatch runs
     # stop after build (artifacts are available for inspection, no release).

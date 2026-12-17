@@ -2,10 +2,11 @@
 # Publish the four library crates to crates.io in dependency order
 # (ADR-22524 D8): mutsu-syntax, mutsu-core, mutsu-compiler, mutsu.
 #
-# Run only for a release the maintainer asked for, on the commit the release
-# tag `v<version>` points at (the `cut-release` skill). It refuses anything
-# else. cargo reads the token from CARGO_REGISTRY_TOKEN; this script never
-# takes one as an argument.
+# release.yml's `crates` job runs it on every `v*` tag, next to the npm
+# publish, so the library and the binaries ship the same version together. It
+# runs only on the commit the tag `v<version>` points at and refuses anything
+# else. cargo reads the token from CARGO_REGISTRY_TOKEN (the `release`
+# environment's secret); this script never takes one as an argument.
 #
 # --dry-run packages and verifies each crate (builds it from its packaged
 # sources) without uploading. A crate whose version is already on crates.io
@@ -23,13 +24,22 @@ version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Carg
 [ -n "$version" ] || { echo "publish-crates: no [workspace.package] version" >&2; exit 1; }
 
 if [ -z "$dry" ]; then
-    tag_commit=$(git rev-parse -q --verify "refs/tags/v${version}^{commit}" || true)
+    # In release.yml the checkout is the pushed tag itself.
+    if [ "${GITHUB_REF_TYPE:-}" = tag ] && [ "${GITHUB_REF_NAME:-}" = "v${version}" ]; then
+        tag_commit=$(git rev-parse HEAD)
+    else
+        tag_commit=$(git rev-parse -q --verify "refs/tags/v${version}^{commit}" || true)
+    fi
     if [ "$tag_commit" != "$(git rev-parse HEAD)" ]; then
         echo "publish-crates: HEAD is not the commit tagged v${version}" >&2
         exit 1
     fi
     if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
         echo "publish-crates: the working tree has changes" >&2
+        exit 1
+    fi
+    if [ -z "${CARGO_REGISTRY_TOKEN:-}" ]; then
+        echo "publish-crates: CARGO_REGISTRY_TOKEN is not set" >&2
         exit 1
     fi
 fi
