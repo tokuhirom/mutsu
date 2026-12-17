@@ -114,6 +114,11 @@ pub(crate) fn concat(left: Value, right: &Value) -> Value {
         Ok(joined) => return joined,
         Err(left) => left,
     };
+    // A short ASCII result of a shared left: one allocation (the body)
+    // instead of a body and a buffer.
+    if let Some(joined) = super::strands::concat_inline(&left, right) {
+        return joined;
+    }
     if left.is_str_value() {
         if let Some(suffix) = right.as_str_body() {
             let plan = crate::value::StrAppendPlan::for_suffix(suffix.as_str());

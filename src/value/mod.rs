@@ -796,6 +796,7 @@ mod value_setbagmix;
 mod value_str_append;
 mod value_str_append_nfc;
 pub(crate) use str_body::STRAND_MIN_BYTES;
+pub(crate) use str_body::InlineStr;
 pub use str_body::StrBody;
 #[cfg(feature = "jit")]
 pub(crate) use value_str_append_nfc::append_direct;
