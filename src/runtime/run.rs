@@ -1689,6 +1689,9 @@ impl Interpreter {
             // that: it still lets a handler registered after this point run.
             let warn_mark = self.io.warn_suppression_mark();
             self.push_warn_suppression();
+            // rakudo runs every END phaser even when one dies, then reports
+            // the collected exceptions; they do not change the exit status.
+            let mut end_errors: Vec<RuntimeError> = Vec::new();
             for phaser in phasers.iter().rev() {
                 let (body, captured_env, package) = (&phaser.body, &phaser.env, &phaser.package);
                 // Track which keys are being added from captured env
@@ -1808,10 +1811,14 @@ impl Interpreter {
                     self.control.exit_status_locked = true;
                     self.control.halted = false;
                 }
-                if body_result.is_err() {
-                    self.io.restore_warn_suppression(warn_mark);
+                if let Err(err) = body_result {
+                    if Self::is_exceptional_block_exit(&err) {
+                        end_errors.push(err);
+                    } else {
+                        self.io.restore_warn_suppression(warn_mark);
+                        return Err(err);
+                    }
                 }
-                body_result?;
                 // Remove only the overlay keys (captured lexicals not in
                 // the current scope), keeping mutations to shared variables.
                 for k in &overlay_keys {
@@ -1819,6 +1826,7 @@ impl Interpreter {
                 }
             }
             self.io.restore_warn_suppression(warn_mark);
+            self.report_end_phaser_errors(&end_errors);
             // Restore the halt for anything downstream that reads it, then drop
             // the status lock: `finish` also runs for a nested in-process
             // program (`is_run`), whose interpreter goes on being used.

@@ -57,6 +57,8 @@ mod preinstall;
 mod capture_cells;
 #[path = "end_phaser_drop.rs"]
 mod drop;
+#[path = "end_phaser_errors.rs"]
+mod errors;
 
 impl Interpreter {
     /// Remove the `my $*x` bindings still held by the exit-time env (the
