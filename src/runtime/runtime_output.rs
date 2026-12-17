@@ -97,19 +97,7 @@ impl Interpreter {
         }
     }
 
-    /// Enable or disable module precompilation cache.
-    pub fn set_precomp_enabled(&mut self, val: bool) {
-        self.module.precomp_enabled = val;
-        // The parser's module export scan cache runs before this interpreter
-        // is reachable, so it reads a process-wide mirror of this switch —
-        // otherwise `--no-precomp` would silently leave half the caching on.
-        crate::precomp::set_process_enabled(val);
-    }
 
-    /// Check if MONKEY-TYPING pragma is active.
-    pub(crate) fn monkey_typing_enabled(&self) -> bool {
-        self.module.monkey_typing
-    }
 
 
 
@@ -401,7 +389,7 @@ impl Interpreter {
     }
 }
 
-/// The embedding API keeps these on `Interpreter`; the state is `ControlState`'s.
+/// The embedding API keeps these on `Interpreter`; the state is the subsystems'.
 impl Interpreter {
     /// See [`ControlState::set_uncaught_reporter`](crate::runtime::control_state::ControlState::set_uncaught_reporter).
     pub fn set_uncaught_reporter(&mut self, reporter: super::UncaughtReporter) {
@@ -411,6 +399,16 @@ impl Interpreter {
     /// See [`ControlState::uncaught_reported`](crate::runtime::control_state::ControlState::uncaught_reported).
     pub fn uncaught_reported(&self) -> bool {
         self.control.uncaught_reported()
+    }
+
+    /// See [`ModuleState::set_precomp_enabled`](crate::runtime::module_state::ModuleState::set_precomp_enabled).
+    pub fn set_precomp_enabled(&mut self, val: bool) {
+        self.module.set_precomp_enabled(val);
+    }
+
+    /// See [`ModuleState::set_cli_use_count`](crate::runtime::module_state::ModuleState::set_cli_use_count).
+    pub fn set_cli_use_count(&mut self, count: usize) {
+        self.module.set_cli_use_count(count);
     }
 }
 
@@ -491,5 +489,21 @@ impl crate::runtime::control_state::ControlState {
             self.exit_code = code;
         }
         true
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// Enable or disable module precompilation cache.
+    pub fn set_precomp_enabled(&mut self, val: bool) {
+        self.precomp_enabled = val;
+        // The parser's module export scan cache runs before this interpreter
+        // is reachable, so it reads a process-wide mirror of this switch —
+        // otherwise `--no-precomp` would silently leave half the caching on.
+        crate::precomp::set_process_enabled(val);
+    }
+
+    /// Check if MONKEY-TYPING pragma is active.
+    pub(crate) fn monkey_typing_enabled(&self) -> bool {
+        self.monkey_typing
     }
 }

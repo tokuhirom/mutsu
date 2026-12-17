@@ -967,7 +967,7 @@ impl Interpreter {
                 let rw_params =
                     super::builtins_dispatch_next::rw_scalar_positional_params(&def.param_defs);
                 self.push_samewith_context(lookup_name, Some(target.clone()), None);
-                let dispatch_token = self.next_dispatch_token();
+                let dispatch_token = self.dispatch.next_dispatch_token();
                 self.dispatch
                     .method_dispatch_stack
                     .push(super::MethodDispatchFrame {
@@ -1007,7 +1007,7 @@ impl Interpreter {
             );
             if pushed_base_dispatch {
                 self.dispatch.method_dispatch_stack.pop();
-                self.pop_samewith_context();
+                self.dispatch.pop_samewith_context();
             }
             // Newest first: a name saved twice gets its oldest value back.
             for (name, previous) in saved_role_params.iter().rev() {

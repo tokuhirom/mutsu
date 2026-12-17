@@ -416,7 +416,7 @@ impl Interpreter {
         // The rule's body is rendered in the scope it was declared in
         // (`regex_token_closure`), wherever the resolution runs from.
         self.install_token_def_capture(def);
-        let saved_readonly = self.enter_readonly_frame();
+        let saved_readonly = self.lexicals.enter_readonly_frame();
         let rw_bindings = match self.bind_function_args_values_with_argspec(
             &def.param_defs,
             &def.params,
@@ -437,7 +437,7 @@ impl Interpreter {
             Ok(bindings) => bindings,
             Err(e) => {
                 self.env = saved_env;
-                self.exit_readonly_frame(saved_readonly);
+                self.lexicals.exit_readonly_frame(saved_readonly);
                 return Err(e);
             }
         };
@@ -557,7 +557,7 @@ impl Interpreter {
         self.apply_rw_bindings_to_env(&rw_bindings, &mut restored_env);
         self.merge_sigilless_alias_writes(&mut restored_env, &self.env);
         self.env = restored_env;
-        self.exit_readonly_frame(saved_readonly);
+        self.lexicals.exit_readonly_frame(saved_readonly);
         if let (Some(source), Ok(Some(pattern))) = (static_source, &rendered) {
             Self::remember_rendered_token_pattern(source, pattern);
         }

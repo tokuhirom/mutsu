@@ -32,7 +32,7 @@ impl Interpreter {
         let saved_when_matched = self.topic_state.when_matched();
         let once_scope = self.control.next_once_scope_id();
         self.control.push_once_scope(once_scope);
-        self.push_enum_scope();
+        self.types.push_enum_scope();
         // A `do { ... }` block is a block, so a routine declared directly in it
         // is lexical to it: it must not leak out, and an outer routine of the
         // same name must come back when the block exits. `OpCode::BlockScope`
@@ -152,7 +152,7 @@ impl Interpreter {
         if let Some(saved) = side_base {
             self.routine_stack_side_mut().leave(saved);
         }
-        self.pop_enum_scope();
+        self.types.pop_enum_scope();
         self.control.pop_once_scope();
         if scope_routines {
             self.pop_block_scope_depth();

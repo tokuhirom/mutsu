@@ -219,7 +219,7 @@ impl Interpreter {
         // The displaced bindings are put back before the call's env merge below,
         // so the static is not written over the caller's same-named lexical.
         let mut shadowed_by_statics: Vec<(Symbol, Option<Value>)> = Vec::new();
-        if pkg_guard.is_some() && self.class_has_package_lexicals(def_package) {
+        if pkg_guard.is_some() && self.lexicals.class_has_package_lexicals(def_package) {
             self.inject_class_body_statics_saving_except(
                 def_package,
                 &mut shadowed_by_statics,

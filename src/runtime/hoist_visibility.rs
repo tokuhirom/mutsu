@@ -206,10 +206,10 @@ impl Interpreter {
     fn apply_registry_entry(&mut self, key: Symbol, def: Option<Arc<FunctionDef>>) {
         match def {
             Some(def) => {
-                self.routines_mut().functions_mut().insert(key, def);
+                self.types.routines_mut().functions_mut().insert(key, def);
             }
             None => {
-                self.routines_mut().functions_mut().remove(&key);
+                self.types.routines_mut().functions_mut().remove(&key);
             }
         }
     }

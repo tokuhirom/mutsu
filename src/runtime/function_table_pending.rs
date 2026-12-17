@@ -142,6 +142,10 @@ pub(crate) struct RegistrationDeferral {
     /// taken before the mainline runs: a doc attaches at registration, while
     /// the unit's docs are in hand, so a documented routine stays eager.
     pub(crate) documented: rustc_hash::FxHashSet<String>,
+    /// The `sub` chunk of one of the mainline's top-level class bodies
+    /// running now (ADR-21203 amendment A2.2): its registration may defer
+    /// like a mainline one.
+    pub(crate) class_sub_chunk: Option<(Arc<CompiledCode>, Arc<CompiledFns>)>,
 }
 
 /// `MUTSU_EAGER_REGISTRATION=1`: register every routine eagerly, as before

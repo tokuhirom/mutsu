@@ -164,7 +164,7 @@ impl Interpreter {
                     // the path and then answered Nil.
                     // A scoped family's export holds the candidates the module
                     // imported too, which a by-name read of its own does not.
-                    let mut code = if !name.contains(":<") && self.operator_has_import_scope(name) {
+                    let mut code = if !name.contains(":<") && self.module.operator_has_import_scope(name) {
                         self.export_alias_code_value(module, name)
                     } else {
                         Value::NIL
@@ -283,7 +283,7 @@ impl Interpreter {
                 // its store key also spells (#20913).
                 let is_term = !effective_key.starts_with(['$', '@', '%', '&', '*', '\\'])
                     && [key.as_str(), effective_key].iter().any(|k| {
-                        Symbol::lookup(k).is_some_and(|sym| self.our_table().is_term_key(sym))
+                        Symbol::lookup(k).is_some_and(|sym| self.lexicals.our_table().is_term_key(sym))
                     });
                 let stash_key = if is_term {
                     effective_key.to_string()
@@ -391,7 +391,7 @@ impl Interpreter {
         // in the env only of the frame that declared it; read from a routine,
         // the store is where it lives (#18835).
         if pkg_is_global {
-            let table = self.our_table();
+            let table = self.lexicals.our_table();
             for (key, val) in table.iter() {
                 if let Some(stash_key) = self.root_our_stash_key(key, val) {
                     symbols.entry(stash_key).or_insert_with(|| val.clone());
@@ -407,7 +407,7 @@ impl Interpreter {
                 // store directly, not through `get_our_var`, which redirects a
                 // package this running unit did not merge to the empty store
                 // a qualified `$ModA::x` read uses (#17054).
-                let Some(val) = self.our_table().get(key).cloned() else {
+                let Some(val) = self.lexicals.our_table().get(key).cloned() else {
                     continue;
                 };
                 match self.our_var_stash_member(key, &package_name) {
@@ -475,14 +475,14 @@ impl Interpreter {
         functions.extend(self.published_routines_not_local(candidates.as_deref()));
         // A loaded module's own routines are its importers' lexicals, never
         // `GLOBAL` members (#13802).
-        let module_units = (pkg_is_global && !module_merges).then(|| self.loaded_module_units());
+        let module_units = (pkg_is_global && !module_merges).then(|| self.module.loaded_module_units());
         // Likewise the unit's own `EXPORT` stash (`EXPORT::DEFAULT::`): a
         // package-less module's exports land in the same table, but they are
         // that module's, except to the module's own code (its `sub EXPORT`
         // reading `EXPORT::all::`) (#13854).
         let module_units = module_units.or_else(|| {
             (package_name == "EXPORT" || package_name.starts_with("EXPORT::")).then(|| {
-                let mut units = self.loaded_module_units();
+                let mut units = self.module.loaded_module_units();
                 units.remove(&self.current_unit);
                 units
             })
@@ -674,7 +674,7 @@ impl Interpreter {
                 continue;
             }
             // Skip my-scoped classes (they should not appear in the package stash)
-            if self.is_my_scoped_package_item(class_name) {
+            if self.types.is_my_scoped_package_item(class_name) {
                 continue;
             }
             // A type only a metaobject minted (`Metamodel::GrammarHOW.new_type(
@@ -735,7 +735,7 @@ impl Interpreter {
             }
             // A `my role` is lexical: like a `my class` (classes loop above) it
             // is never a member of the enclosing package's stash.
-            if self.is_my_scoped_package_item(role_name) {
+            if self.types.is_my_scoped_package_item(role_name) {
                 continue;
             }
             let Some(rest) = Self::stash_member_tail(role_name, &package_name) else {
@@ -781,7 +781,7 @@ impl Interpreter {
             {
                 continue;
             }
-            if self.is_my_scoped_package_item(package_decl) {
+            if self.types.is_my_scoped_package_item(package_decl) {
                 continue;
             }
             let Some(rest) = Self::stash_member_tail(package_decl, &package_name) else {

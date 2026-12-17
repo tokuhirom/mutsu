@@ -32,7 +32,7 @@ impl Interpreter {
         &self,
         source_file: Option<crate::symbol::Symbol>,
     ) -> Option<Value> {
-        let dist = self.source_distribution(source_file?)?;
+        let dist = self.module.source_distribution(source_file?)?;
         Some(self.build_resources_from_dist(&dist))
     }
 
@@ -78,7 +78,7 @@ impl Interpreter {
             // distribution its repository described when it loaded the file
             // (#20658) -- sidesteps the shared-key collision entirely.
             if let Some(file) = frame.def_file
-                && let Some(dist) = self.source_distribution(file)
+                && let Some(dist) = self.module.source_distribution(file)
             {
                 return self.build_resources_from_dist(&dist);
             }
@@ -229,38 +229,7 @@ impl Interpreter {
         Value::hash_with_data(Value::hash_arc(data))
     }
 
-    /// Resolve the distribution for a routine's defining package when compiling
-    /// its body on-the-fly (`$?DISTRIBUTION` in the body is a compile-time
-    /// constant). Tries the exact package, then progressively shorter `::`
-    /// prefixes: a method of a nested package/role (e.g. `Zef::Pluggable`) or a
-    /// role composed into another package inherits the distribution recorded for
-    /// its enclosing module (`Zef`), which is the compilation unit that owns the
-    /// source file. Falls back to the currently-loading distribution.
-    pub(crate) fn resolve_package_distribution(&self, pkg: &str) -> Option<Value> {
-        if let Some(dist) = self.module.world.package_distributions.read().get(pkg) {
-            return Some(dist.clone());
-        }
-        for rest in crate::qualified::package_ancestors(crate::qualified::known_symbol(pkg)).skip(1)
-        {
-            if let Some(dist) = self.module.world.package_distributions.read().get(rest.as_str()) {
-                return Some(dist.clone());
-            }
-        }
-        self.module.current_distribution.clone()
-    }
 
-    /// The distribution of the loaded module file `source_file`, as the
-    /// repository that loaded it described it (#20658). `None` for a file no
-    /// repository loaded: the program, `-e`, an `EVAL`.
-    // Cost: O(1), one table probe.
-    fn source_distribution(&self, source_file: crate::symbol::Symbol) -> Option<Value> {
-        self.module
-            .world
-            .source_distributions
-            .read()
-            .get(source_file.as_str())
-            .cloned()
-    }
 
     /// Check for unresolved package/class stubs at program end.
     /// Throws X::Package::Stubbed if any stubs remain.
@@ -338,6 +307,40 @@ impl Interpreter {
         let mut err = RuntimeError::new(message);
         err.exception = Some(Box::new(ex));
         Err(err)
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// Resolve the distribution for a routine's defining package when compiling
+    /// its body on-the-fly (`$?DISTRIBUTION` in the body is a compile-time
+    /// constant). Tries the exact package, then progressively shorter `::`
+    /// prefixes: a method of a nested package/role (e.g. `Zef::Pluggable`) or a
+    /// role composed into another package inherits the distribution recorded for
+    /// its enclosing module (`Zef`), which is the compilation unit that owns the
+    /// source file. Falls back to the currently-loading distribution.
+    pub(crate) fn resolve_package_distribution(&self, pkg: &str) -> Option<Value> {
+        if let Some(dist) = self.world.package_distributions.read().get(pkg) {
+            return Some(dist.clone());
+        }
+        for rest in crate::qualified::package_ancestors(crate::qualified::known_symbol(pkg)).skip(1)
+        {
+            if let Some(dist) = self.world.package_distributions.read().get(rest.as_str()) {
+                return Some(dist.clone());
+            }
+        }
+        self.current_distribution.clone()
+    }
+
+    /// The distribution of the loaded module file `source_file`, as the
+    /// repository that loaded it described it (#20658). `None` for a file no
+    /// repository loaded: the program, `-e`, an `EVAL`.
+    // Cost: O(1), one table probe.
+    fn source_distribution(&self, source_file: crate::symbol::Symbol) -> Option<Value> {
+        self.world
+            .source_distributions
+            .read()
+            .get(source_file.as_str())
+            .cloned()
     }
 }
 

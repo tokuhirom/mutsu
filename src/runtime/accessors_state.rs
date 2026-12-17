@@ -190,41 +190,6 @@ impl Interpreter {
         }
     }
 
-    /// Remove the escaping-our names (and env-param names) that are in the current sets but
-    /// not in `before_names` / `before_params`: the ones an `EVAL` unit's code added.
-    // Cost: O(n), n = names in the current sets.
-    pub(crate) fn drop_escaping_names_added_since(
-        &mut self,
-        before_names: &std::collections::HashSet<String>,
-        before_params: &std::collections::HashSet<String>,
-    ) {
-        let added: Vec<String> = self
-            .lexicals
-            .escaping_our_lexical_names
-            .iter()
-            .filter(|n| !before_names.contains(*n))
-            .cloned()
-            .collect();
-        if !added.is_empty() {
-            let table = crate::runtime::cow_table_mut(&mut self.lexicals.escaping_our_lexical_names);
-            for name in &added {
-                table.remove(name);
-            }
-        }
-        let added: Vec<String> = self
-            .lexicals
-            .escaping_our_env_param_names
-            .iter()
-            .filter(|n| !before_params.contains(*n))
-            .cloned()
-            .collect();
-        if !added.is_empty() {
-            let table = crate::runtime::cow_table_mut(&mut self.lexicals.escaping_our_env_param_names);
-            for name in &added {
-                table.remove(name);
-            }
-        }
-    }
 
     /// Resolve a free-variable read of a block lexical captured by an `our`-scoped
     /// named sub (`escaping_our_lexical_names`). Returns:
@@ -325,13 +290,6 @@ impl Interpreter {
         crate::value::RoutineCell::any_wrapped() && self.wrap_cell_of(data).has_wrappers()
     }
 
-    /// Check whether we're already inside a wrap dispatch for a given sub.
-    pub(crate) fn is_wrap_dispatching(&self, sub_id: u64) -> bool {
-        self.dispatch
-            .wrap_dispatch_stack
-            .iter()
-            .any(|f| f.sub_id == sub_id)
-    }
 
     /// The wrapped routine a call spelled `name` runs, if it is wrapped
     /// (ADR-20889 W1): the chain lives on the routine the call reaches, so
@@ -396,26 +354,9 @@ impl Interpreter {
         // puts on the routine when it registers (ADR-20879 R1): a body that
         // would skip the registration (a TRIR chunk inlining the routine)
         // steps aside too.
-        crate::value::RoutineCell::any_wrapped() || self.any_scope_routine_prototype()
+        crate::value::RoutineCell::any_wrapped() || self.dispatch.any_scope_routine_prototype()
     }
 
-    /// Whether a parse-time `BEGIN` left a wrap on some scope routine's
-    /// static prototype (ADR-20879 R1).
-    ///
-    /// The routine-entry TRIR doors ask this instead of
-    /// [`Self::any_routine_wrapped`]: the routine they enter was resolved by
-    /// a path that already sent a wrapped callee to its chain (the name-keyed
-    /// caches never hold one, and a wrap retires them), and each call the
-    /// chunk makes checks its own callee by name. What that cannot see is a
-    /// scope routine the chunk registers without going through the
-    /// registration that adopts its prototype, so a pending prototype still
-    /// keeps every chunk out. A wrap anywhere else in the program (NativeCall's
-    /// `$!do` rebind is one) no longer does (#21074's Geographic-names).
-    // Cost: O(1) (a read lock and an emptiness test).
-    #[inline]
-    pub(crate) fn any_scope_routine_prototype(&self) -> bool {
-        !self.dispatch.wraps.read().site_prototypes.is_empty()
-    }
 
     /// The wrap dispatch frame key of `value`, a wrapped routine (0 for
     /// anything else): [`Self::wrap_frame_id`].
@@ -477,7 +418,7 @@ impl Interpreter {
         // The common case first: the key is stored as spelled and is not
         // redirected.
         {
-            let table = self.our_table();
+            let table = self.lexicals.our_table();
             if let Some(value) = table.get(key) {
                 return match self.unmerged_our_var_key(key) {
                     None => Some(value.clone()),
@@ -486,20 +427,20 @@ impl Interpreter {
             }
         }
         self.our_var_store_key(key, key_sym)
-            .and_then(|real| self.our_table().get(real.as_deref().unwrap_or(key)).cloned())
+            .and_then(|real| self.lexicals.our_table().get(real.as_deref().unwrap_or(key)).cloned())
     }
 
     /// Whether [`Self::get_our_var`] finds `key`.
     // Cost: as `get_our_var`.
     pub(crate) fn has_our_var(&self, key: &str) -> bool {
-        if self.our_table().contains_key(key) {
+        if self.lexicals.our_table().contains_key(key) {
             return match self.unmerged_our_var_key(key) {
                 None => true,
-                Some(redirected) => self.our_table().contains_key(redirected.as_str()),
+                Some(redirected) => self.lexicals.our_table().contains_key(redirected.as_str()),
             };
         }
         self.our_var_store_key(key, None)
-            .is_some_and(|real| self.our_table().contains_key(real.as_deref().unwrap_or(key)))
+            .is_some_and(|real| self.lexicals.our_table().contains_key(real.as_deref().unwrap_or(key)))
     }
 
     /// The store spelling [`Self::get_our_var`] reads `key` under: `Some(None)`
@@ -507,7 +448,7 @@ impl Interpreter {
     /// that cannot be stored.
     // Cost: see `get_our_var`.
     fn our_var_store_key(&self, key: &str, key_sym: Option<Symbol>) -> Option<Option<String>> {
-        if !self.our_table().contains_key(key) {
+        if !self.lexicals.our_table().contains_key(key) {
             // Every key the store holds put its unqualified part (`<sigil>` +
             // the segment after the last `::`) into the append-only
             // unqualified index, and both redirects below -- the
@@ -520,7 +461,7 @@ impl Interpreter {
             // check, App::Moneymoor).
             let key_sym = key_sym.unwrap_or_else(|| Symbol::intern(key));
             if !self
-                .our_table()
+                .lexicals.our_table()
                 .has_unqualified(crate::qualified::unqualified_part(key_sym))
             {
                 return None;
@@ -549,14 +490,14 @@ impl Interpreter {
     /// [`Self::get_our_var`]), when the store holds it.
     // Cost: see `get_our_var`.
     pub(crate) fn our_var_mut_key<'k>(&self, key: &'k str) -> Option<&'k str> {
-        let stored = self.our_table().contains_key(key);
+        let stored = self.lexicals.our_table().contains_key(key);
         if stored && self.unmerged_our_var_key(key).is_none() {
             return Some(key);
         }
         if !stored
             && crate::qualified::is_qualified_str(key)
             && let Some(real) = self.lexical_package_key(key)
-            && self.our_table().contains_key(real.as_str())
+            && self.lexicals.our_table().contains_key(real.as_str())
         {
             return Some(real.as_str());
         }
@@ -564,7 +505,7 @@ impl Interpreter {
             Some(redirected) => redirected.as_str(),
             None => key,
         };
-        self.our_table().contains_key(real).then_some(real)
+        self.lexicals.our_table().contains_key(real).then_some(real)
     }
 
     /// The in-place mutation root of the stored `our` variable `key` (see
@@ -577,13 +518,13 @@ impl Interpreter {
     }
 
     pub(crate) fn our_vars_is_empty(&self) -> bool {
-        self.our_table().is_empty()
+        self.lexicals.our_table().is_empty()
     }
 
     pub(crate) fn set_our_var(&mut self, key: String, value: Value) {
         let key = match self.unmerged_our_var_key(&key) {
             Some(redirected) => redirected.as_str().to_string(),
-            None if !self.our_table().contains_key(&key)
+            None if !self.lexicals.our_table().contains_key(&key)
                 && crate::qualified::is_qualified_str(&key) =>
             {
                 // `$X::v = ...` of a lexical package writes its declaration's
@@ -607,38 +548,10 @@ impl Interpreter {
         self.our_table_insert(key, value);
     }
 
-    /// A runtime-written process-level dynamic, keyed by its env spelling
-    /// (`*name`/`@*name`/`%*name`). See [`LexicalState::process_dynamics`](crate::runtime::lexical_state::LexicalState::process_dynamics).
-    pub(crate) fn get_process_dynamic(&self, key: &str) -> Option<Value> {
-        self.lexicals.process_dynamics.get(key)
-    }
 
-    /// Whether any process-level dynamic was ever written at run time.
-    // Cost: O(1), one relaxed load.
-    #[inline]
-    pub(crate) fn process_dynamics_published(&self) -> bool {
-        self.lexicals.process_dynamics.is_populated()
-    }
 
-    pub(crate) fn process_dynamics_contains(&self, key: &str) -> bool {
-        self.lexicals.process_dynamics.contains(key)
-    }
 
-    /// `nqp::gethllsym($hll, $name)` — see [`LexicalState::hll_syms`](crate::runtime::lexical_state::LexicalState::hll_syms). Absent
-    /// on real MoarVM means the native-null sentinel; mutsu has no separate
-    /// representation from `Nil`, matching `nqp::ifnull`'s own simplification.
-    pub(crate) fn get_hll_sym(&self, hll: &str, name: &str) -> Value {
-        self.lexicals
-            .hll_syms
-            .get(&(hll.to_string(), name.to_string()))
-            .cloned()
-            .unwrap_or(Value::NIL)
-    }
 
-    /// `nqp::bindhllsym($hll, $name, $value)`.
-    pub(crate) fn set_hll_sym(&mut self, hll: String, name: String, value: Value) {
-        self.lexicals.hll_syms.insert((hll, name), value);
-    }
 
     /// Seeds the HLL symbols mutsu itself relies on: Rakudo's core setting
     /// reads `nqp::gethllsym("default", "SysConfig")` from a `BEGIN` block in
@@ -650,7 +563,7 @@ impl Interpreter {
     /// construction (see the call sites in `runtime_init.rs` /
     /// `runtime_thread.rs`).
     pub(crate) fn bootstrap_hll_syms(&mut self) {
-        self.set_hll_sym(
+        self.lexicals.set_hll_sym(
             "default".to_string(),
             "SysConfig".to_string(),
             Value::make_instance(Symbol::intern("Perl6::SysConfig"), HashMap::new()),
@@ -659,7 +572,7 @@ impl Interpreter {
         // branch on it (`nqp::gethllsym('Raku', 'COMPILER-FRONTEND')`, e.g.
         // Red's `todo ... if ... eq 'rakuast'`). mutsu's frontend is RakuAST
         // (ADR-10723), the value Rakudo's default frontend reports.
-        self.set_hll_sym(
+        self.lexicals.set_hll_sym(
             "Raku".to_string(),
             "COMPILER-FRONTEND".to_string(),
             Value::str("rakuast".to_string()),
@@ -674,12 +587,9 @@ impl Interpreter {
     /// ([`crate::qualified::unqualified_part`]: sigil, if any, plus the
     /// segment after the last `::`), so this interns `name` to ask.
     pub(crate) fn our_var_unqualified_exists(&self, name: &str) -> bool {
-        self.our_table().has_unqualified(Symbol::intern(name))
+        self.lexicals.our_table().has_unqualified(Symbol::intern(name))
     }
 
-    pub(crate) fn get_state_var(&self, key: crate::state_scope::StateKey) -> Option<&Value> {
-        self.lexicals.state_vars.get(&key)
-    }
 
     /// Drop a `state` variable's stored value so the next `StateVarInit`
     /// re-runs its initializer. Used when a loop statement is re-entered:
@@ -820,17 +730,6 @@ impl Interpreter {
         }
     }
 
-    /// Whether the state store holds exactly `value`'s binding under `key`
-    /// (the steady state of a loop body's `state` cell), so a writeback has
-    /// nothing to do. Lets a caller skip cloning the value it would hand to
-    /// [`Self::sync_state_var`].
-    // Cost: O(1).
-    pub(crate) fn state_var_holds(&self, key: crate::state_scope::StateKey, value: &Value) -> bool {
-        self.lexicals
-            .state_vars
-            .get(&key)
-            .is_some_and(|stored| stored.same_binding(value))
-    }
 
     /// Record a key newly inserted into `state_vars` for the next spawn's
     /// migration pass. The list is bounded by the store it indexes: once it
@@ -1125,25 +1024,11 @@ impl Interpreter {
             .push(super::MethodClassFrame::new(class_name, is_role));
     }
 
-    /// [`Self::push_method_class`] for a call a reflection handle authorizes:
-    /// the private-method trust check sees `class_name` as the caller.
-    pub(crate) fn push_method_class_authorizing_private(&mut self, class_name: &str) {
-        self.types
-            .method_class_stack
-            .push(super::MethodClassFrame::new_authorizing_private(
-                crate::symbol::Symbol::intern(class_name),
-            ));
-    }
 
     pub(crate) fn pop_method_class(&mut self) {
         self.types.method_class_stack.pop();
     }
 
-    /// Current `method_class_stack` depth (ADR-0072: recorded when a `CATCH`
-    /// region is entered).
-    pub(crate) fn method_class_depth(&self) -> usize {
-        self.types.method_class_stack.len()
-    }
 
     /// The package a closure created right now is lexically inside. A closure
     /// declared in a method of `C` is still lexically inside `C` — `self!priv`
@@ -1222,14 +1107,8 @@ impl Interpreter {
         pkg
     }
 
-    pub(crate) fn method_class_stack_top(&self) -> Option<String> {
-        self.types
-            .method_class_stack
-            .last()
-            .map(|f| f.name.resolve())
-    }
 
-    /// Borrowing form of [`Self::method_class_stack_top`]. The attribute cell-key
+    /// Borrowing form of [`crate::runtime::type_state::TypeState::method_class_stack_top`]. The attribute cell-key
     /// resolution consults this on every `$!x` read, where the owned clone was a
     /// per-access heap allocation.
     pub(crate) fn method_class_stack_top_str(&self) -> Option<&'static str> {
@@ -1262,12 +1141,6 @@ impl Interpreter {
         }
     }
 
-    /// The owners on the method-class stack, innermost first.
-    pub(crate) fn method_class_stack_syms_rev(
-        &self,
-    ) -> impl Iterator<Item = crate::symbol::Symbol> + '_ {
-        self.types.method_class_stack.iter().rev().map(|f| f.name)
-    }
 
     /// Set up a method dispatch frame for nextsame/callsame support.
     /// Returns true if a frame was pushed (caller must call pop_method_dispatch).
@@ -1428,7 +1301,7 @@ impl Interpreter {
         };
         // A compunit-scoped family's winner depends on the executing unit,
         // which the key does not carry (#11081, `runtime/unit_multi_scope.rs`).
-        if self.operator_has_import_scope_sym(name_sym) {
+        if self.module.operator_has_import_scope_sym(name_sym) {
             return self.resolve_function_with_types_at(name, args, site);
         }
         // The atomic mirror, not `current_package()`: the owned form is a
@@ -1554,7 +1427,7 @@ impl Interpreter {
         // metamodel entry below (see `opcode::samewith_context_possible`): the
         // only reader left wants the routine name for an error message.
         if !crate::opcode::samewith_context_possible() {
-            self.push_samewith_context_named(name, None, None);
+            self.dispatch.push_samewith_context_named(name, None, None);
             return None;
         }
         // A role mixed into a class's native HOW (`$class.HOW does
@@ -1566,7 +1439,7 @@ impl Interpreter {
                 && Self::how_target_from_value(inv).is_some()
         });
         let shared: std::sync::Arc<[Value]> = std::sync::Arc::from(args);
-        self.push_samewith_context_named(name.clone(), invocant, Some(shared.clone()));
+        self.dispatch.push_samewith_context_named(name.clone(), invocant, Some(shared.clone()));
         if native_how_mixin || self.is_metamodel_how_class_sym(receiver_sym) {
             self.dispatch.metamodel_dispatch_stack.push((
                 self.dispatch.samewith_context_stack.len(),
@@ -1578,15 +1451,6 @@ impl Interpreter {
         Some(shared)
     }
 
-    /// ADR-0019 E9b-0: mint the next push-order token for a wrap/method/multi
-    /// dispatch frame. `dispatch_next_candidate`/`builtin_lastcall`/
-    /// `builtin_nextcallee` compare tokens across all three deferral stacks and
-    /// select the highest (innermost) live frame instead of a fixed
-    /// wrap-then-method-then-multi search order.
-    pub(crate) fn next_dispatch_token(&mut self) -> u64 {
-        self.dispatch.dispatch_token_counter += 1;
-        self.dispatch.dispatch_token_counter
-    }
 
     /// ADR-0019 E9a/E9b-2: candidates from the deferral expansion whose
     /// signature matches this call's args. The actual invocant is supplied so
@@ -1749,7 +1613,7 @@ impl Interpreter {
         let (mro_tail, lazy_tail) = (unwrapped.remaining, unwrapped.lazy_tail);
         let rw_params =
             super::builtins_dispatch_next::rw_scalar_positional_params(&method_def.param_defs);
-        let dispatch_token = self.next_dispatch_token();
+        let dispatch_token = self.dispatch.next_dispatch_token();
         // Save the pending call-site arg sources BEFORE the outermost
         // wrapper's own binding consumes them: the `Wrapper`/wraps_spliced
         // `Candidate` advance legs in `dispatch_next_candidate` restore this
@@ -1814,7 +1678,7 @@ impl Interpreter {
             remaining.push(super::DeferralEntry::Wrapper(chain[i].1.clone()));
         }
         remaining.push(terminal);
-        let dispatch_token = self.next_dispatch_token();
+        let dispatch_token = self.dispatch.next_dispatch_token();
         self.dispatch
             .method_dispatch_stack
             .push(super::MethodDispatchFrame {
@@ -1844,13 +1708,10 @@ impl Interpreter {
             frame.sub_id != 0,
             "ADR-0019 E9b-2: WrapDispatchFrame is sub-only; sub_id == 0 was the retired method-wrap sentinel"
         );
-        frame.dispatch_token = self.next_dispatch_token();
+        frame.dispatch_token = self.dispatch.next_dispatch_token();
         self.dispatch.wrap_dispatch_stack.push(frame);
     }
 
-    pub(crate) fn pop_wrap_dispatch_frame(&mut self) {
-        self.dispatch.wrap_dispatch_stack.pop();
-    }
 
     /// Get method-level wrap chain for a specific candidate.
     pub(crate) fn get_method_wrap_chain(
@@ -1907,7 +1768,7 @@ impl Interpreter {
         {
             self.dispatch.metamodel_dispatch_stack.pop();
         }
-        self.pop_samewith_context();
+        self.dispatch.pop_samewith_context();
     }
 
     /// Push a multi dispatch frame for callsame/nextsame/callwith/nextwith support.
@@ -1970,7 +1831,7 @@ impl Interpreter {
         // resolution below: with one candidate there is nothing to filter out
         // and no rw value to chain forward.
         if all_candidates.len() == 1 {
-            let dispatch_token = self.next_dispatch_token();
+            let dispatch_token = self.dispatch.next_dispatch_token();
             self.dispatch.multi_dispatch_stack.push((
                 name.to_string(),
                 super::MultiRemaining::empty(),
@@ -2016,7 +1877,7 @@ impl Interpreter {
         let rw_params = current_def
             .map(|def| super::builtins_dispatch_next::rw_scalar_positional_params(&def.param_defs))
             .unwrap_or_default();
-        let dispatch_token = self.next_dispatch_token();
+        let dispatch_token = self.dispatch.next_dispatch_token();
         // Push unconditionally, even when the winner filter left `remaining`
         // empty (every candidate shares the winner's body fingerprint): being a
         // multi is what makes this a dispatcher, not having somewhere to defer
@@ -2031,10 +1892,6 @@ impl Interpreter {
         true
     }
 
-    /// Pop a multi dispatch frame (must only be called if push returned true).
-    pub(crate) fn pop_multi_dispatch(&mut self) {
-        self.dispatch.multi_dispatch_stack.pop();
-    }
 
     /// Push a samewith context (ADR-0019 E9c-1: the single push/pop helper
     /// pair every call site funnels through, so `samewith_context_stack`'s
@@ -2050,53 +1907,15 @@ impl Interpreter {
         invocant: Option<Value>,
         args: Option<Vec<Value>>,
     ) {
-        self.push_samewith_context_named(
+        self.dispatch.push_samewith_context_named(
             std::borrow::Cow::Owned(name.to_string()),
             invocant,
             args.map(std::sync::Arc::from),
         );
     }
 
-    /// [`Self::push_samewith_context`] with the name already owned or
-    /// borrowed from an interned symbol, so a caller holding a `Symbol` pays
-    /// no allocation for it.
-    // Cost: O(1).
-    pub(crate) fn push_samewith_context_named(
-        &mut self,
-        name: std::borrow::Cow<'static, str>,
-        invocant: Option<Value>,
-        args: Option<std::sync::Arc<[Value]>>,
-    ) {
-        self.dispatch
-            .samewith_context_stack
-            .push(super::SamewithContext {
-                name,
-                invocant,
-                proto_method_owner: None,
-                callable: None,
-                args,
-            });
-    }
 
-    /// Push a samewith context for an anonymous routine invoked through its
-    /// callable value. Such a routine has no name in the function registry,
-    /// so the redispatch must retain the callable itself.
-    pub(crate) fn push_samewith_callable_context(&mut self, callable: Value) {
-        self.dispatch
-            .samewith_context_stack
-            .push(super::SamewithContext {
-                name: std::borrow::Cow::Borrowed(""),
-                invocant: None,
-                proto_method_owner: None,
-                callable: Some(callable),
-                args: None,
-            });
-    }
 
-    /// Pop a samewith context.
-    pub(crate) fn pop_samewith_context(&mut self) {
-        self.dispatch.samewith_context_stack.pop();
-    }
 
     pub(crate) fn class_composed_roles(&self, class_name: &str) -> Option<Vec<String>> {
         self.registry()
@@ -2195,6 +2014,202 @@ impl crate::runtime::resolution_caches::ResolutionCaches {
         self.method_body_fp_cache
             .insert(key, (def.body.clone(), fp));
         fp
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// [`Interpreter::push_method_class`] for a call a reflection handle authorizes:
+    /// the private-method trust check sees `class_name` as the caller.
+    pub(crate) fn push_method_class_authorizing_private(&mut self, class_name: &str) {
+        self.method_class_stack
+            .push(super::MethodClassFrame::new_authorizing_private(
+                crate::symbol::Symbol::intern(class_name),
+            ));
+    }
+
+    /// Current `method_class_stack` depth (ADR-0072: recorded when a `CATCH`
+    /// region is entered).
+    pub(crate) fn method_class_depth(&self) -> usize {
+        self.method_class_stack.len()
+    }
+
+    pub(crate) fn method_class_stack_top(&self) -> Option<String> {
+        self.method_class_stack
+            .last()
+            .map(|f| f.name.resolve())
+    }
+
+    /// The owners on the method-class stack, innermost first.
+    pub(crate) fn method_class_stack_syms_rev(
+        &self,
+    ) -> impl Iterator<Item = crate::symbol::Symbol> + '_ {
+        self.method_class_stack.iter().rev().map(|f| f.name)
+    }
+}
+
+impl crate::runtime::lexical_state::LexicalState {
+    /// Remove the escaping-our names (and env-param names) that are in the current sets but
+    /// not in `before_names` / `before_params`: the ones an `EVAL` unit's code added.
+    // Cost: O(n), n = names in the current sets.
+    pub(crate) fn drop_escaping_names_added_since(
+        &mut self,
+        before_names: &std::collections::HashSet<String>,
+        before_params: &std::collections::HashSet<String>,
+    ) {
+        let added: Vec<String> = self.escaping_our_lexical_names
+            .iter()
+            .filter(|n| !before_names.contains(*n))
+            .cloned()
+            .collect();
+        if !added.is_empty() {
+            let table = crate::runtime::cow_table_mut(&mut self.escaping_our_lexical_names);
+            for name in &added {
+                table.remove(name);
+            }
+        }
+        let added: Vec<String> = self.escaping_our_env_param_names
+            .iter()
+            .filter(|n| !before_params.contains(*n))
+            .cloned()
+            .collect();
+        if !added.is_empty() {
+            let table = crate::runtime::cow_table_mut(&mut self.escaping_our_env_param_names);
+            for name in &added {
+                table.remove(name);
+            }
+        }
+    }
+
+    /// A runtime-written process-level dynamic, keyed by its env spelling
+    /// (`*name`/`@*name`/`%*name`). See [`LexicalState::process_dynamics`](crate::runtime::lexical_state::LexicalState::process_dynamics).
+    pub(crate) fn get_process_dynamic(&self, key: &str) -> Option<Value> {
+        self.process_dynamics.get(key)
+    }
+
+    /// Whether any process-level dynamic was ever written at run time.
+    // Cost: O(1), one relaxed load.
+    #[inline]
+    pub(crate) fn process_dynamics_published(&self) -> bool {
+        self.process_dynamics.is_populated()
+    }
+
+    pub(crate) fn process_dynamics_contains(&self, key: &str) -> bool {
+        self.process_dynamics.contains(key)
+    }
+
+    /// `nqp::gethllsym($hll, $name)` — see [`LexicalState::hll_syms`](crate::runtime::lexical_state::LexicalState::hll_syms). Absent
+    /// on real MoarVM means the native-null sentinel; mutsu has no separate
+    /// representation from `Nil`, matching `nqp::ifnull`'s own simplification.
+    pub(crate) fn get_hll_sym(&self, hll: &str, name: &str) -> Value {
+        self.hll_syms
+            .get(&(hll.to_string(), name.to_string()))
+            .cloned()
+            .unwrap_or(Value::NIL)
+    }
+
+    /// `nqp::bindhllsym($hll, $name, $value)`.
+    pub(crate) fn set_hll_sym(&mut self, hll: String, name: String, value: Value) {
+        self.hll_syms.insert((hll, name), value);
+    }
+
+    pub(crate) fn get_state_var(&self, key: crate::state_scope::StateKey) -> Option<&Value> {
+        self.state_vars.get(&key)
+    }
+
+    /// Whether the state store holds exactly `value`'s binding under `key`
+    /// (the steady state of a loop body's `state` cell), so a writeback has
+    /// nothing to do. Lets a caller skip cloning the value it would hand to
+    /// [`Interpreter::sync_state_var`].
+    // Cost: O(1).
+    pub(crate) fn state_var_holds(&self, key: crate::state_scope::StateKey, value: &Value) -> bool {
+        self.state_vars
+            .get(&key)
+            .is_some_and(|stored| stored.same_binding(value))
+    }
+}
+
+impl crate::runtime::dispatch_state::DispatchState {
+    /// Check whether we're already inside a wrap dispatch for a given sub.
+    pub(crate) fn is_wrap_dispatching(&self, sub_id: u64) -> bool {
+        self.wrap_dispatch_stack
+            .iter()
+            .any(|f| f.sub_id == sub_id)
+    }
+
+    /// Whether a parse-time `BEGIN` left a wrap on some scope routine's
+    /// static prototype (ADR-20879 R1).
+    ///
+    /// The routine-entry TRIR doors ask this instead of
+    /// [`Interpreter::any_routine_wrapped`]: the routine they enter was resolved by
+    /// a path that already sent a wrapped callee to its chain (the name-keyed
+    /// caches never hold one, and a wrap retires them), and each call the
+    /// chunk makes checks its own callee by name. What that cannot see is a
+    /// scope routine the chunk registers without going through the
+    /// registration that adopts its prototype, so a pending prototype still
+    /// keeps every chunk out. A wrap anywhere else in the program (NativeCall's
+    /// `$!do` rebind is one) no longer does (#21074's Geographic-names).
+    // Cost: O(1) (a read lock and an emptiness test).
+    #[inline]
+    pub(crate) fn any_scope_routine_prototype(&self) -> bool {
+        !self.wraps.read().site_prototypes.is_empty()
+    }
+
+    /// ADR-0019 E9b-0: mint the next push-order token for a wrap/method/multi
+    /// dispatch frame. `dispatch_next_candidate`/`builtin_lastcall`/
+    /// `builtin_nextcallee` compare tokens across all three deferral stacks and
+    /// select the highest (innermost) live frame instead of a fixed
+    /// wrap-then-method-then-multi search order.
+    pub(crate) fn next_dispatch_token(&mut self) -> u64 {
+        self.dispatch_token_counter += 1;
+        self.dispatch_token_counter
+    }
+
+    pub(crate) fn pop_wrap_dispatch_frame(&mut self) {
+        self.wrap_dispatch_stack.pop();
+    }
+
+    /// Pop a multi dispatch frame (must only be called if push returned true).
+    pub(crate) fn pop_multi_dispatch(&mut self) {
+        self.multi_dispatch_stack.pop();
+    }
+
+    /// [`Interpreter::push_samewith_context`] with the name already owned or
+    /// borrowed from an interned symbol, so a caller holding a `Symbol` pays
+    /// no allocation for it.
+    // Cost: O(1).
+    pub(crate) fn push_samewith_context_named(
+        &mut self,
+        name: std::borrow::Cow<'static, str>,
+        invocant: Option<Value>,
+        args: Option<std::sync::Arc<[Value]>>,
+    ) {
+        self.samewith_context_stack
+            .push(super::SamewithContext {
+                name,
+                invocant,
+                proto_method_owner: None,
+                callable: None,
+                args,
+            });
+    }
+
+    /// Push a samewith context for an anonymous routine invoked through its
+    /// callable value. Such a routine has no name in the function registry,
+    /// so the redispatch must retain the callable itself.
+    pub(crate) fn push_samewith_callable_context(&mut self, callable: Value) {
+        self.samewith_context_stack
+            .push(super::SamewithContext {
+                name: std::borrow::Cow::Borrowed(""),
+                invocant: None,
+                proto_method_owner: None,
+                callable: Some(callable),
+                args: None,
+            });
+    }
+
+    /// Pop a samewith context.
+    pub(crate) fn pop_samewith_context(&mut self) {
+        self.samewith_context_stack.pop();
     }
 }
 

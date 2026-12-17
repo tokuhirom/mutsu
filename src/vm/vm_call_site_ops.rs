@@ -635,7 +635,7 @@ impl Interpreter {
         can_skip: bool,
     ) -> u32 {
         let scoped_key = self.scoped_state_key(base_key);
-        let Some(stored) = self.get_state_var(scoped_key) else {
+        let Some(stored) = self.lexicals.get_state_var(scoped_key) else {
             return GUARD_RUN_INIT;
         };
         if can_skip

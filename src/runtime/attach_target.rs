@@ -224,14 +224,6 @@ impl Interpreter {
         self.run_attached_leave_phasers(phasers)
     }
 
-    /// Take the LEAVE phasers attached to the innermost open import scope.
-    pub(crate) fn take_import_scope_leave_phasers(&mut self) -> Vec<Value> {
-        self.module
-            .import_scope_stack
-            .last_mut()
-            .map(|scope| std::mem::take(&mut scope.leave_phasers))
-            .unwrap_or_default()
-    }
 
     /// Run attached LEAVE phasers last-attached first. Every phaser runs even
     /// when an earlier one dies; the first error is the one reported.
@@ -592,5 +584,15 @@ impl crate::runtime::control_state::ControlState {
             "compunit" => target_handle("compunit", compunit),
             _ => Value::NIL,
         }
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// Take the LEAVE phasers attached to the innermost open import scope.
+    pub(crate) fn take_import_scope_leave_phasers(&mut self) -> Vec<Value> {
+        self.import_scope_stack
+            .last_mut()
+            .map(|scope| std::mem::take(&mut scope.leave_phasers))
+            .unwrap_or_default()
     }
 }

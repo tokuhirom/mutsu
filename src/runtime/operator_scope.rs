@@ -124,24 +124,9 @@ impl Interpreter {
     /// own compunit instead.
     // Cost: O(1).
     pub(crate) fn enclosing_unit_module_for_operators(&self) -> Option<String> {
-        self.declared_unit_module_here().cloned()
+        self.module.declared_unit_module_here().cloned()
     }
 
-    /// The `unit module` whose own body is running: the innermost declared
-    /// one of `unit_module_loading_stack`, unless the file loading right now
-    /// is a bare file nested in it. What a body exports or imports belongs to
-    /// its own compunit, never to the unit module that merely `use`d it.
-    // Cost: O(1).
-    pub(crate) fn declared_unit_module_here(&self) -> Option<&String> {
-        let unit_mod = self.module.unit_module_loading_stack.last()?;
-        let bare_body = self.module.module_load_stack.last().is_some_and(|loading| {
-            !self
-                .module
-                .world.module_declared_unit_packages.read()
-                .contains_key(&Symbol::intern(loading))
-        });
-        (!bare_body).then_some(unit_mod)
-    }
 
     /// Record the importing unit in the name-level operator gate
     /// (`user_declared_infix_ops`) for an imported `infix:<op>`: the operator
@@ -185,23 +170,7 @@ impl Interpreter {
         })
     }
 
-    /// Whether any operator candidate of `name` carries an import record, so
-    /// its resolution depends on the unit asking.
-    // Cost: O(1).
-    #[inline]
-    pub(crate) fn operator_has_import_scope(&self, name: &str) -> bool {
-        !self.module.operator_import_units.is_empty()
-            && Symbol::lookup(name)
-                .is_some_and(|sym| self.module.operator_import_units.contains_key(&sym))
-    }
 
-    /// [`Self::operator_has_import_scope`] for an already-interned name.
-    // Cost: O(1).
-    #[inline]
-    pub(crate) fn operator_has_import_scope_sym(&self, name: Symbol) -> bool {
-        !self.module.operator_import_units.is_empty()
-            && self.module.operator_import_units.contains_key(&name)
-    }
 
     /// Drop the operator candidates of `name` that the running code cannot
     /// see (see [`Self::operator_candidate_visible`]).
@@ -211,7 +180,7 @@ impl Interpreter {
         name: &str,
         candidates: &mut Vec<(String, Arc<FunctionDef>)>,
     ) {
-        if !self.operator_has_import_scope(name) {
+        if !self.module.operator_has_import_scope(name) {
             return;
         }
         let name_sym = Symbol::intern(name);
@@ -225,12 +194,46 @@ impl Interpreter {
         name: &str,
         def: Arc<FunctionDef>,
     ) -> Option<Arc<FunctionDef>> {
-        if !self.operator_has_import_scope(name)
+        if !self.module.operator_has_import_scope(name)
             || self.operator_candidate_visible(Symbol::intern(name), &def)
         {
             Some(def)
         } else {
             None
         }
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// The `unit module` whose own body is running: the innermost declared
+    /// one of `unit_module_loading_stack`, unless the file loading right now
+    /// is a bare file nested in it. What a body exports or imports belongs to
+    /// its own compunit, never to the unit module that merely `use`d it.
+    // Cost: O(1).
+    pub(crate) fn declared_unit_module_here(&self) -> Option<&String> {
+        let unit_mod = self.unit_module_loading_stack.last()?;
+        let bare_body = self.module_load_stack.last().is_some_and(|loading| {
+            !self.world.module_declared_unit_packages.read()
+                .contains_key(&Symbol::intern(loading))
+        });
+        (!bare_body).then_some(unit_mod)
+    }
+
+    /// Whether any operator candidate of `name` carries an import record, so
+    /// its resolution depends on the unit asking.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn operator_has_import_scope(&self, name: &str) -> bool {
+        !self.operator_import_units.is_empty()
+            && Symbol::lookup(name)
+                .is_some_and(|sym| self.operator_import_units.contains_key(&sym))
+    }
+
+    /// [`Self::operator_has_import_scope`] for an already-interned name.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn operator_has_import_scope_sym(&self, name: Symbol) -> bool {
+        !self.operator_import_units.is_empty()
+            && self.operator_import_units.contains_key(&name)
     }
 }

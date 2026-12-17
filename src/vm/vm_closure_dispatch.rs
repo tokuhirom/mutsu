@@ -1353,7 +1353,7 @@ impl Interpreter {
         // will generate closure-instance-specific keys automatically).
         for (slot, key) in &cc.state_locals {
             let scoped_key = self.scoped_state_key(*key);
-            if let Some(val) = self.get_state_var(scoped_key) {
+            if let Some(val) = self.lexicals.get_state_var(scoped_key) {
                 self.locals[*slot] = val.clone();
             }
         }
@@ -1428,7 +1428,8 @@ impl Interpreter {
             && !data.is_bare_block
             && !self.samewith_context_is_family_of(data.name);
         if pushed_samewith_context {
-            self.push_samewith_callable_context(Value::sub_value(data.clone()));
+            self.dispatch
+                .push_samewith_callable_context(Value::sub_value(data.clone()));
         }
         let mut result = Ok(());
         let mut explicit_return: Option<Value> = None;
@@ -1618,7 +1619,7 @@ impl Interpreter {
         // panic mid-loop above, the guard's `Drop` still runs during unwind
         // even though this line is never reached.
         if pushed_samewith_context {
-            self.pop_samewith_context();
+            self.dispatch.pop_samewith_context();
         }
         let mut ret_val = if result.is_ok() {
             if self.stack.len() > saved_stack_depth {
@@ -2144,17 +2145,32 @@ impl Interpreter {
                     && self.env().len() < data.env.len_upper_bound()
                 {
                     let captured = data.env.inner();
-                    // Sized up front: the `filter` hides the exact size hint the
-                    // two iterators have, so `collect` would otherwise walk
-                    // hashbrown's growth ladder for a handful of names.
-                    let mut keys = Vec::with_capacity(self.env().len() + cc.free_var_syms.len());
-                    keys.extend(
-                        self.env()
-                            .keys()
-                            .copied()
-                            .chain(cc.free_var_syms.iter().copied())
-                            .filter(|k| captured.contains_key(k)),
-                    );
+                    // Not sized up front: almost every call keeps no name at
+                    // all (a `use Test` file's closure calls do not), and an
+                    // empty `Vec` allocates nothing, where a pre-sized one paid
+                    // an allocation and a free per closure return (#7565).
+                    let mut keys = Vec::new();
+                    // The same set either way: the captured names this frame's
+                    // overlay or free variables name. Walk the smaller side,
+                    // since each step is a hash probe of the other; a closure
+                    // created in a routine captures a name or two against an
+                    // overlay holding its parameters and `$_`/`$/`/`$!`
+                    // (#7565).
+                    let env = self.env();
+                    if captured.len() < env.len() + cc.free_var_syms.len() {
+                        keys.extend(captured.keys().copied().filter(|k| {
+                            env.keys_contain_sym(*k)
+                                || (!cc.free_var_syms.is_empty()
+                                    && cc.capture_free_var_set().contains(k))
+                        }));
+                    } else {
+                        keys.extend(
+                            env.keys()
+                                .copied()
+                                .chain(cc.free_var_syms.iter().copied())
+                                .filter(|k| captured.contains_key(k)),
+                        );
+                    }
                     keys
                 } else {
                     data.env.written_name_candidates()

@@ -26,13 +26,9 @@ impl Interpreter {
                 .is_some_and(|name| self.module.world.need_hidden_classes.read().contains(name))
             || crate::qualified::split_qualified(Symbol::intern(key))
                 .is_some_and(|(_, short)| self.module.world.need_hidden_classes.read().contains(short.as_str()))
-            || self.key_ends_with_need_hidden_class(key)
+            || self.module.key_ends_with_need_hidden_class(key)
     }
 
-    /// [`key_ends_with_any_as_qualified_tail`] over the hidden `need` classes.
-    fn key_ends_with_need_hidden_class(&self, key: &str) -> bool {
-        key_ends_with_any_as_qualified_tail(key, &self.module.world.need_hidden_classes.read())
-    }
 
     /// Check if a name is a known pseudo-package (MY, OUTER, CORE, etc.)
     pub(crate) fn is_pseudo_package_name(name: &str) -> bool {
@@ -299,7 +295,7 @@ impl Interpreter {
         };
         drop(module_owned_exports_r);
         let module_protos = self.module_protos_missing_from(&proto_functions);
-        let mut guard = self.routines_mut();
+        let mut guard = self.types.routines_mut();
         let registry = guard.deref_mut_tables();
         registry.functions = functions;
         registry.proto_functions = proto_functions;
@@ -712,6 +708,13 @@ impl crate::runtime::control_state::ControlState {
     /// Discard let_saves from `mark` without restoring (block succeeded).
     pub(crate) fn discard_let_saves(&mut self, mark: usize) {
         self.let_saves.truncate(mark);
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// [`key_ends_with_any_as_qualified_tail`] over the hidden `need` classes.
+    fn key_ends_with_need_hidden_class(&self, key: &str) -> bool {
+        key_ends_with_any_as_qualified_tail(key, &self.world.need_hidden_classes.read())
     }
 }
 

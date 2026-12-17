@@ -241,7 +241,7 @@ impl Interpreter {
         let snapshot = self.snapshot_routine_registry();
         let keys: Vec<Symbol> = missing.iter().map(|(key, _)| *key).collect();
         for (key, def) in missing {
-            self.routines_mut()
+            self.types.routines_mut()
                 .deref_mut_tables()
                 .install_function(*key, def.clone());
         }

@@ -81,7 +81,10 @@ impl Interpreter {
         let start_pos = *pos;
         let consumed_base = out.consumed;
         let produced_base = out.produced.len();
-        if (needed == usize::MAX && self.can_batch_pure_int_chain(&chain, func.as_ref(), mode))
+        if (needed == usize::MAX
+            && self
+                .dispatch
+                .can_batch_pure_int_chain(&chain, func.as_ref(), mode))
             || !plan.prefix_pullable(|| map_grep_pullable_by_prefix(func.as_ref(), mode))
         {
             while chain.extend(|source| self.pull_map_grep_prefix(source, usize::MAX))? > 0 {}

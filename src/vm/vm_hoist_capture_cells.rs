@@ -85,51 +85,15 @@ impl Interpreter {
         Some(boxed)
     }
 
-    /// Record `cell`, a BEGIN-time capture of the unit-mainline scalar `name`
-    /// made before its declaration ran, as the container that declaration
-    /// adopts (ADR-19885): the declaration's reset and store then go through
-    /// it, as they do for a hoisted sub's seeded cell.
-    // Cost: O(p), p = pending hoist cells.
-    pub(super) fn note_begin_time_cell(&mut self, cell: &Value, name: &str) {
-        let ValueView::ContainerRef(cell) = cell.view() else {
-            return;
-        };
-        if self
-            .lexicals
-            .hoist_pending_cells
-            .iter()
-            .any(|p| Gc::ptr_eq(&p.cell, &cell))
-        {
-            return;
-        }
-        self.lexicals.hoist_pending_cells.push(HoistPendingCell {
-            cell: (*cell).clone(),
-            unit_key: String::new(),
-            name: name.to_string(),
-        });
-    }
-
     /// The pending hoist cell `slot` already holds, if any: a second hoisted
     /// sub reading the same not-yet-declared variable must share the first
     /// one's cell, or the first is left holding a cell no declaration adopts.
     // Cost: O(p), p = pending hoist cells.
     pub(super) fn pending_hoist_cell_at(&self, slot: usize) -> Option<Value> {
         let cur = self.locals.get(slot)?;
-        self.cell_is_hoist_pending_at(cur).then(|| cur.clone())
-    }
-
-    /// Whether `cur` is a container cell on the pending hoist list: a tag
-    /// probe first, so a slot holding a plain value costs no view decode.
-    // Cost: O(1) unless `cur` is a container, else O(p), p = pending cells.
-    #[inline]
-    fn cell_is_hoist_pending_at(&self, cur: &Value) -> bool {
-        let Some(cell) = cur.as_container_ref() else {
-            return false;
-        };
         self.lexicals
-            .hoist_pending_cells
-            .iter()
-            .any(|p| Gc::ptr_eq(&p.cell, &cell))
+            .cell_is_hoist_pending_at(cur)
+            .then(|| cur.clone())
     }
 
     /// Whether `slot` holds a cell a hoisted sub seeded for a declaration
@@ -150,17 +114,7 @@ impl Interpreter {
             && self
                 .locals
                 .get(slot)
-                .is_some_and(|cur| self.cell_is_hoist_pending_at(cur))
-    }
-
-    /// Whether `cell` is one a hoisted sub seeded for a declaration that has
-    /// not run yet.
-    // Cost: O(p), p = pending hoist cells.
-    pub(super) fn is_hoist_pending_cell(&self, cell: &Gc<ContainerCell>) -> bool {
-        self.lexicals
-            .hoist_pending_cells
-            .iter()
-            .any(|p| Gc::ptr_eq(&p.cell, cell))
+                .is_some_and(|cur| self.lexicals.cell_is_hoist_pending_at(cur))
     }
 
     /// Before a declaration's store into `slot`: take the pending hoist cell
@@ -273,7 +227,7 @@ impl Interpreter {
     }
 
     fn set_hoist_store_entry(&mut self, pending: &HoistPendingCell, value: Option<Value>) {
-        self.unit_lexicals_write(|table| {
+        self.lexicals.unit_lexicals_write(|table| {
             if let Some(bucket) = table.get_mut(&pending.unit_key) {
                 match value {
                     Some(v) => {
@@ -366,7 +320,7 @@ impl Interpreter {
         // the name the way they did before they captured it.
         let entry = new.is_container_ref().then_some(new);
         let key = self.eval_unit_declaring_key();
-        self.unit_lexicals_write(|table| {
+        self.lexicals.unit_lexicals_write(|table| {
             if let Some(bucket) =
                 table.get_mut(key.as_deref().unwrap_or(crate::runtime::MAINLINE_UNIT_KEY))
             {
@@ -380,5 +334,52 @@ impl Interpreter {
                 }
             }
         });
+    }
+}
+
+impl crate::runtime::lexical_state::LexicalState {
+    /// Record `cell`, a BEGIN-time capture of the unit-mainline scalar `name`
+    /// made before its declaration ran, as the container that declaration
+    /// adopts (ADR-19885): the declaration's reset and store then go through
+    /// it, as they do for a hoisted sub's seeded cell.
+    // Cost: O(p), p = pending hoist cells.
+    pub(super) fn note_begin_time_cell(&mut self, cell: &Value, name: &str) {
+        let ValueView::ContainerRef(cell) = cell.view() else {
+            return;
+        };
+        if self
+            .hoist_pending_cells
+            .iter()
+            .any(|p| Gc::ptr_eq(&p.cell, &cell))
+        {
+            return;
+        }
+        self.hoist_pending_cells.push(HoistPendingCell {
+            cell: (*cell).clone(),
+            unit_key: String::new(),
+            name: name.to_string(),
+        });
+    }
+
+    /// Whether `cur` is a container cell on the pending hoist list: a tag
+    /// probe first, so a slot holding a plain value costs no view decode.
+    // Cost: O(1) unless `cur` is a container, else O(p), p = pending cells.
+    #[inline]
+    fn cell_is_hoist_pending_at(&self, cur: &Value) -> bool {
+        let Some(cell) = cur.as_container_ref() else {
+            return false;
+        };
+        self.hoist_pending_cells
+            .iter()
+            .any(|p| Gc::ptr_eq(&p.cell, &cell))
+    }
+
+    /// Whether `cell` is one a hoisted sub seeded for a declaration that has
+    /// not run yet.
+    // Cost: O(p), p = pending hoist cells.
+    pub(super) fn is_hoist_pending_cell(&self, cell: &Gc<ContainerCell>) -> bool {
+        self.hoist_pending_cells
+            .iter()
+            .any(|p| Gc::ptr_eq(&p.cell, cell))
     }
 }

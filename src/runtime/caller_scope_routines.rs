@@ -91,7 +91,7 @@ impl Interpreter {
             // into its unit's private table (`seclude_role_lexical_routine`):
             // it is in the role file's lexical scope all the same.
             .or_else(|| {
-                self.unit_private_routine_from(scope.unit, name_sym)
+                self.module.unit_private_routine_from(scope.unit, name_sym)
                     .map(|def| self.sub_value_from_function_def((*def).clone()))
             })
     }

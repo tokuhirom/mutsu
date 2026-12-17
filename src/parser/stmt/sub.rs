@@ -5,7 +5,6 @@ use crate::token_kind::{TokenKind, lookup_unicode_char_by_name};
 
 use crate::ast::{Expr, ParamDef, Stmt};
 use crate::symbol::Symbol;
-use crate::value::Value;
 
 use super::super::add_parse_warning;
 use super::{block_inner, ident, keyword, parse_raku_ident, routine_block};

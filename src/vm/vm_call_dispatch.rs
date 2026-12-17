@@ -68,7 +68,7 @@ impl Interpreter {
     pub(crate) fn has_multi_candidates_cached_sym(&mut self, sym: Symbol) -> bool {
         // A scoped family's answer depends on the executing compunit, which
         // the key does not carry (#11004, `runtime/unit_multi_scope.rs`).
-        if self.operator_has_import_scope_sym(sym) {
+        if self.module.operator_has_import_scope_sym(sym) {
             return self.has_multi_candidates(&sym.resolve());
         }
         let generation = self.caches.fn_resolve_gen;
@@ -125,7 +125,7 @@ impl Interpreter {
         // A scoped family's answer depends on the executing compunit, which
         // this key does not carry (#11004, `runtime/unit_multi_scope.rs`);
         // the memo keyed by the deciding units answers it (#15786).
-        if self.operator_has_import_scope_sym(name_sym) {
+        if self.module.operator_has_import_scope_sym(name_sym) {
             return self.has_proto_memoized(name, name_sym);
         }
         let pgen = self.routines().proto_generation();
@@ -162,7 +162,7 @@ impl Interpreter {
         // With a spliced prelude the answer also depends on which compunit is
         // executing (`prelude_visible_here`), which the key does not carry —
         // answer uncached then rather than leak one unit's answer into another.
-        if self.has_prelude_functions() || self.is_unit_scoped_routine_sym(name_sym) {
+        if self.module.has_prelude_functions() || self.module.is_unit_scoped_routine_sym(name_sym) {
             return self.has_declared_function(name);
         }
         let generation = self.caches.fn_resolve_gen;
@@ -190,7 +190,7 @@ impl Interpreter {
     pub(crate) fn has_multi_function_cached_sym(&mut self, name: &str, name_sym: Symbol) -> bool {
         // A scoped family's answer depends on the executing compunit, which
         // the key does not carry (#11004, `runtime/unit_multi_scope.rs`).
-        if self.operator_has_import_scope_sym(name_sym) {
+        if self.module.operator_has_import_scope_sym(name_sym) {
             return self.has_multi_function(name);
         }
         let generation = self.caches.fn_resolve_gen;
@@ -417,7 +417,7 @@ impl Interpreter {
             }
             // Resolve $?DISTRIBUTION from the function's defining package (or an
             // enclosing module's distribution for a nested package / role method).
-            compiler.current_distribution = self.resolve_package_distribution(&pkg);
+            compiler.current_distribution = self.module.resolve_package_distribution(&pkg);
             if !import_sets.is_empty() {
                 compiler.seed_lexical_import_chain(import_sets.to_vec());
             }
@@ -646,7 +646,7 @@ impl Interpreter {
         // binder only. Held here and handed back right before it, so neither
         // a TRIR run nor a light call below (which never consume them) leaves
         // them for an unrelated nested call to bind against (mutsu#10520).
-        let arg_sources = self.take_pending_call_arg_sources();
+        let arg_sources = self.dispatch.take_pending_call_arg_sources();
         loan_env!(
             self,
             check_deprecation_for_def_with_line(def, callsite_line)
@@ -822,9 +822,9 @@ impl Interpreter {
             self.call_compiled_function_named(&cf, args, fns, def.package, def.name, &site)
         };
 
-        self.pop_samewith_context();
+        self.dispatch.pop_samewith_context();
         if pushed_dispatch {
-            self.pop_multi_dispatch();
+            self.dispatch.pop_multi_dispatch();
         }
 
         result
@@ -860,9 +860,9 @@ impl Interpreter {
         // against them (mutsu#10520).
         let result = self.vm_call_on_value(code, args, Some(compiled_fns));
         self.set_pending_call_arg_sources(None);
-        self.pop_samewith_context();
+        self.dispatch.pop_samewith_context();
         if pushed_dispatch {
-            self.pop_multi_dispatch();
+            self.dispatch.pop_multi_dispatch();
         }
         result
     }

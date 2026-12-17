@@ -3,7 +3,7 @@ use crate::symbol::Symbol;
 use crate::value::AttrMap;
 
 /// Where an attribute declaration was written -- see
-/// [`Interpreter::attribute_decl_scope`].
+/// [`crate::runtime::module_state::ModuleState::attribute_decl_scope`].
 #[derive(Clone, Copy)]
 pub(crate) struct AttrWhereScope {
     pub(crate) unit: Option<Symbol>,
@@ -11,38 +11,9 @@ pub(crate) struct AttrWhereScope {
 }
 
 impl Interpreter {
-    /// The scope an attribute declaration was written in: its compunit (the
-    /// captured unit of a role-composed declaration, else the unit that
-    /// declared its owning package) and that owning package, falling back to
-    /// `fallback_class` for a declaration that does not record its package.
-    // Cost: O(1) hash lookups.
-    pub(crate) fn attribute_decl_scope(
-        &self,
-        attr: &ClassAttributeDef,
-        fallback_class: &str,
-    ) -> AttrWhereScope {
-        let package = attr
-            .declaring_package
-            .unwrap_or_else(|| Symbol::intern(fallback_class));
-        let unit = attr
-            .captured_unit
-            .or_else(|| {
-                self.module
-                    .world.class_declaring_units.read()
-                    .get(package.as_str())
-                    .copied()
-            })
-            .or_else(|| {
-                self.module
-                    .world.class_declaring_units.read()
-                    .get(fallback_class)
-                    .copied()
-            });
-        AttrWhereScope { unit, package }
-    }
 
     /// Does `value` satisfy an attribute's `where` predicate? `scope` is where
-    /// the declaration was written (see [`Self::attribute_decl_scope`]): the
+    /// the declaration was written (see [`crate::runtime::module_state::ModuleState::attribute_decl_scope`]): the
     /// predicate is checked during construction or through an accessor called
     /// from another compunit, so -- like an attribute default
     /// (`eval_attr_default_expr`) -- it has to run with its own unit and
@@ -291,7 +262,7 @@ impl Interpreter {
             if matches!(value.view(), ValueView::Package(_)) {
                 continue;
             }
-            let scope = self.attribute_decl_scope(attr, class_name);
+            let scope = self.module.attribute_decl_scope(attr, class_name);
             // On an `@` or `%` attribute the `where` refines the element type,
             // as the declared type does: rakudo checks each element (each
             // value of a hash), never the collection (#21857).
@@ -775,5 +746,35 @@ impl Interpreter {
             attrs.insert("__baggy_data__".to_string(), bag_value);
             Ok(Value::make_instance(Symbol::intern(class_name), attrs))
         }
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// The scope an attribute declaration was written in: its compunit (the
+    /// captured unit of a role-composed declaration, else the unit that
+    /// declared its owning package) and that owning package, falling back to
+    /// `fallback_class` for a declaration that does not record its package.
+    // Cost: O(1) hash lookups.
+    pub(crate) fn attribute_decl_scope(
+        &self,
+        attr: &ClassAttributeDef,
+        fallback_class: &str,
+    ) -> AttrWhereScope {
+        let package = attr
+            .declaring_package
+            .unwrap_or_else(|| Symbol::intern(fallback_class));
+        let unit = attr
+            .captured_unit
+            .or_else(|| {
+                self.world.class_declaring_units.read()
+                    .get(package.as_str())
+                    .copied()
+            })
+            .or_else(|| {
+                self.world.class_declaring_units.read()
+                    .get(fallback_class)
+                    .copied()
+            });
+        AttrWhereScope { unit, package }
     }
 }

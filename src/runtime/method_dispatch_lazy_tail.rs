@@ -133,17 +133,18 @@ impl Interpreter {
         }
     }
 
+}
+
+impl crate::runtime::dispatch_state::DispatchState {
     /// Pop the frame `run_resolved_instance_method` pushed under `token`,
     /// unless building its lazy tail already removed it.
     // Cost: O(1).
     pub(crate) fn pop_method_dispatch_frame_with_token(&mut self, token: u64) {
-        if self
-            .dispatch
-            .method_dispatch_stack
+        if self.method_dispatch_stack
             .last()
             .is_some_and(|frame| frame.dispatch_token == token)
         {
-            self.dispatch.method_dispatch_stack.pop();
+            self.method_dispatch_stack.pop();
         }
     }
 }

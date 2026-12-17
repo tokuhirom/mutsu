@@ -882,10 +882,10 @@ impl Interpreter {
             && let Some(formatter) = attributes.as_map().get("formatter")
         {
             let saved_env = self.env().clone();
-            let saved_readonly = self.enter_readonly_frame();
+            let saved_readonly = self.lexicals.enter_readonly_frame();
             let rendered = self.eval_call_on_value(formatter.clone(), vec![target.clone()])?;
             *self.env_mut() = saved_env;
-            self.exit_readonly_frame(saved_readonly);
+            self.lexicals.exit_readonly_frame(saved_readonly);
             return Ok(Value::str(rendered.to_string_value()));
         }
         // A receiver-mutating built-in method answered from its row

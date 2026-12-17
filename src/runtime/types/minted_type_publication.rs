@@ -126,7 +126,7 @@ impl Interpreter {
             if !type_names.iter().any(|m| m == n) {
                 continue;
             }
-            self.package_lexicals_write(|table| {
+            self.lexicals.package_lexicals_write(|table| {
                 let dst = table.entry(n.clone()).or_default();
                 for (bare, value) in store {
                     if dst.get(bare).is_none() {

@@ -312,6 +312,16 @@ cold, warm and with `MUTSU_EAGER_REGISTRATION=1` against one expected output:
 - a read of the imported name before the first call: `&f`, `&f.name`, `M.can`, `&::("f")`,
   `MY::<&f>` inside `M`, and an `EVAL` inside `M`.
 
+Implementation note (2026-12-17, slice 2). The bookkeeping above was not the cause. The class
+body's `use` probe (`registration_class_body_tail.rs`) marks a class as having class-scoped
+subs when the `use` added keys under the class's prefix, and it counted only materialized keys.
+With the import pending, the class was not marked, so its methods resolved a bare name from
+`GLOBAL` and missed the import's `Pkg::name` key. The probe now counts pending alias keys too.
+A `Pkg::<&name>` read also materializes the base first. The `module_registered_functions` write
+is kept, as the epilogue does it for an eager import. Of the collision cases, "`M` declares
+`f` and imports `f`" is a compile-time redeclaration error in rakudo, so it never reaches a
+warm load; `M.can` does not list subs. The shipped test covers the rest.
+
 #### A3.2 What a deferred class-body `sub` changes (A2.2)
 
 A deferred `sub` registers when its name is first looked up. These are the declaration-time

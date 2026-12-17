@@ -51,7 +51,7 @@ impl Interpreter {
             return self.trir_seed_frame_lexical_outers(chunk, frame.activation);
         }
         let key = chunk.id;
-        let cache_gen = self.trir_outer_cache_gen();
+        let cache_gen = self.lexicals.trir_outer_cache_gen();
         // A package lexical is found by the CURRENT package, which is the
         // routine's own only when it has one (`trir_body_package`); a
         // binding resolved under one package is not another's.
@@ -139,7 +139,7 @@ impl Interpreter {
             }
         } else if !self.env().runs_in_activation_frame()
             && let Some((g, p, bindings)) = self.trir_outer_cache.get(&key)
-            && *g == self.trir_outer_cache_gen()
+            && *g == self.lexicals.trir_outer_cache_gen()
             && *p == self.current_package_sym()
         {
             // The call may have re-resolved the bindings (a recursive seed
@@ -267,7 +267,7 @@ impl Interpreter {
     // otherwise as `trir_frame_lexical_bindings`.
     #[inline(never)]
     fn trir_seed_frame_lexical_outers(&mut self, chunk: &TrChunk, activation: u32) -> bool {
-        let generation = self.trir_outer_cache_gen();
+        let generation = self.lexicals.trir_outer_cache_gen();
         if let Some(bindings) = self.trir.lex_memo_get(activation, chunk.id, generation) {
             self.trir.seed_lazy(&bindings);
             return true;

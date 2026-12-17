@@ -202,7 +202,7 @@ impl Interpreter {
                 crate::runtime::cow_table_mut(&mut self.lexicals.lexsub_latest_cells)
                     .insert((sub, a.var), LexSubLatestCell { owner, cell });
             }
-            self.note_lexsub_alias(sub, a);
+            self.lexicals.note_lexsub_alias(sub, a);
         }
         self.record_lexsub_activation(plan, compiled_fns);
     }
@@ -259,22 +259,6 @@ impl Interpreter {
             .lexsub_latest_cells
             .get(&(frame.name, crate::symbol::wk::self_()))?;
         (entry.owner == (frame.package, frame.def_file)).then(|| entry.cell.clone())
-    }
-
-    /// Record in `lexsub_free_aliases` that `sub` reads `a.var` through
-    /// `a.alias`, once.
-    fn note_lexsub_alias(&mut self, sub: Symbol, a: &LexSubFreeAlias) {
-        let known = self
-            .lexicals
-            .lexsub_free_aliases
-            .get(&sub)
-            .is_some_and(|list| list.contains(&(a.var, a.alias)));
-        if !known {
-            crate::runtime::cow_table_mut(&mut self.lexicals.lexsub_free_aliases)
-                .entry(sub)
-                .or_default()
-                .push((a.var, a.alias));
-        }
     }
 
     /// The cell `a`'s free variable is bound to in the running (declaring)
@@ -583,7 +567,7 @@ impl Interpreter {
         for a in &plan.lexsub_free_aliases {
             // The table is what marks a frame of the sub as one whose free
             // variables resolve here, on the write paths too.
-            self.note_lexsub_alias(plan.name, a);
+            self.lexicals.note_lexsub_alias(plan.name, a);
             let key = (plan.name, a.var);
             if self.lexicals.lexsub_latest_cells.contains_key(&key) {
                 continue;
@@ -644,5 +628,22 @@ impl crate::runtime::topic_state::TopicState {
         self.active_loop_param_names
             .iter()
             .any(|params| params.contains(name))
+    }
+}
+
+impl crate::runtime::lexical_state::LexicalState {
+    /// Record in `lexsub_free_aliases` that `sub` reads `a.var` through
+    /// `a.alias`, once.
+    fn note_lexsub_alias(&mut self, sub: Symbol, a: &LexSubFreeAlias) {
+        let known = self
+            .lexsub_free_aliases
+            .get(&sub)
+            .is_some_and(|list| list.contains(&(a.var, a.alias)));
+        if !known {
+            crate::runtime::cow_table_mut(&mut self.lexsub_free_aliases)
+                .entry(sub)
+                .or_default()
+                .push((a.var, a.alias));
+        }
     }
 }

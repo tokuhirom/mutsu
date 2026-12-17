@@ -1263,6 +1263,7 @@ impl Interpreter {
                 code: code.clone(),
                 fns: fns.clone(),
                 documented: std::mem::take(&mut self.module.next_mainline_doc_names),
+                class_sub_chunk: None,
             },
         );
         let ran = self.run_module_mainline_code(&code, &fns, plan);
@@ -1280,9 +1281,9 @@ impl Interpreter {
         plan: Option<crate::runtime::begin_replay::Plan>,
     ) -> Result<(), RuntimeError> {
         let guard = crate::runtime::begin_replay::begin_mainline(code, plan);
-        let parent_twins = self.begin_multi_twin_mainline(code);
+        let parent_twins = self.dispatch.begin_multi_twin_mainline(code);
         let ran = self.run_compiled_block_raw(code, fns);
-        self.end_multi_twin_mainline(code, parent_twins);
+        self.dispatch.end_multi_twin_mainline(code, parent_twins);
         guard.finish(ran.is_ok());
         ran
     }
@@ -1496,7 +1497,7 @@ impl Interpreter {
                 }
             }
         }
-        self.inherit_frame_lexical_for_body(stmts, &mut code, &mut fns);
+        self.lexicals.inherit_frame_lexical_for_body(stmts, &mut code, &mut fns);
         (code, fns)
     }
 
@@ -1540,7 +1541,7 @@ impl Interpreter {
         compiler.enter_role_body();
         let _unit_file = crate::unit_source_file::UnitSourceFileGuard::enter(compile_unit);
         let (mut code, mut fns) = compiler.compile(stmts);
-        self.inherit_frame_lexical_for_body(stmts, &mut code, &mut fns);
+        self.lexicals.inherit_frame_lexical_for_body(stmts, &mut code, &mut fns);
         self.run_compiled_block_raw(&code, &fns)
     }
 

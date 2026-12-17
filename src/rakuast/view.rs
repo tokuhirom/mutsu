@@ -4623,7 +4623,7 @@ fn parameter(
         return Ok(node);
     }
     if let Some(value) = &pd.literal_value {
-        return super::literal_parameter::view_node(names, pd, value);
+        return super::literal_parameter::view_node(names, pd, &value.to_value());
     }
     if let Some(node) = super::literal_parameter::special_num_view(names, pd) {
         return node;

@@ -462,7 +462,7 @@ impl Interpreter {
                             body_facts_cache: std::sync::OnceLock::new(),
                             routine_cell: method_cell.clone(),
                         };
-                        self.routines_mut().functions_mut().insert(
+                        self.types.routines_mut().functions_mut().insert(
                             Symbol::intern(&qualified_name),
                             std::sync::Arc::new(func_def),
                         );
@@ -502,7 +502,7 @@ impl Interpreter {
                             body_facts_cache: std::sync::OnceLock::new(),
                             routine_cell: method_cell.clone(),
                         };
-                        self.routines_mut().functions_mut().insert(
+                        self.types.routines_mut().functions_mut().insert(
                             Symbol::intern(&resolved_method_name),
                             std::sync::Arc::new(func_def.clone()),
                         );
@@ -510,12 +510,12 @@ impl Interpreter {
                             crate::qualified::qualified_text(name, &resolved_method_name)
                                 .as_str()
                                 .to_string();
-                        self.routines_mut().functions_mut().insert(
+                        self.types.routines_mut().functions_mut().insert(
                             Symbol::intern(&qualified_name),
                             std::sync::Arc::new(func_def),
                         );
                         self.invalidate_fn_resolution();
-                        self.mark_my_scoped_package_item(qualified_name);
+                        self.types.mark_my_scoped_package_item(qualified_name);
                     }
                     // ADR-0019 D3-6: `is export` on an augmented method,
                     // matching the class walker (confirmed against `raku`:
@@ -1867,7 +1867,7 @@ impl Interpreter {
             // A `use`/`need`'s installed functions must survive an enclosing
             // bare block's routine-registry restore (#8646) — see
             // `run_role_deferred_use_stmt`.
-            let import_mark = self.deferred_body_import_mark();
+            let import_mark = self.module.deferred_body_import_mark();
             // See the twin in `run_composed_role_deferred_body`.
             self.lexicals
                 .nested_capture_owners
@@ -1889,7 +1889,7 @@ impl Interpreter {
             if is_use_or_need {
                 self.module.import_target_package = None;
                 // See the twin in `run_composed_role_deferred_body` (#8842).
-                self.record_deferred_body_imports(type_owner, import_mark);
+                self.module.record_deferred_body_imports(type_owner, import_mark);
             }
             if r.is_ok()
                 && let Some(key) = sub_proto_key

@@ -138,9 +138,9 @@ impl Interpreter {
                 site,
             )
         };
-        self.pop_samewith_context();
+        self.dispatch.pop_samewith_context();
         if pushed_dispatch {
-            self.pop_multi_dispatch();
+            self.dispatch.pop_multi_dispatch();
         }
         let result = match result {
             Ok(v) => loan_env!(self, maybe_fetch_rw_proxy(v, cf.fetches_returned_proxy()))?,
@@ -176,7 +176,7 @@ impl Interpreter {
             return;
         };
         let pkg_sym = self.current_package_sym();
-        if self.operator_has_import_scope_sym(name_sym) {
+        if self.module.operator_has_import_scope_sym(name_sym) {
             return;
         }
         if !self.func_multi_dispatch_type_cacheable(pkg_sym, name_sym, name) {

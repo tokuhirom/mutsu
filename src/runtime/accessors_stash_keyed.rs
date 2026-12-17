@@ -51,7 +51,7 @@ impl Interpreter {
         // qualified name (`M::C`) but marked under its mangled registry
         // storage name (`M::C\0<decl-id>`), so the package-item marker alone
         // cannot identify this env entry.
-        if self.is_my_scoped_package_item(key_s) || self.is_my_scoped_type_name(key_s) {
+        if self.types.is_my_scoped_package_item(key_s) || self.is_my_scoped_type_name(key_s) {
             return None;
         }
         // GLOBAL's env scan sees the self-qualified mirror of a root
@@ -115,7 +115,7 @@ impl Interpreter {
         }
         // A sigil-less `our constant` is mirrored in the env under the same
         // spelling as a scalar; it is a term, not `$name` (#11877).
-        if Symbol::lookup(key_s).is_some_and(|sym| self.our_table().is_term_key(sym)) {
+        if Symbol::lookup(key_s).is_some_and(|sym| self.lexicals.our_table().is_term_key(sym)) {
             return Some(EnvStashMember::Value(rest.to_string()));
         }
         // An enum's key is a term too: `M::ea` of `module M { enum E <ea> }`
@@ -176,7 +176,7 @@ impl Interpreter {
         }
         // A sigil-less `our constant` is a term: its stash name is the bare
         // spelling, not the `$`-scalar its store key looks like (#11877).
-        if Symbol::lookup(key).is_some_and(|sym| self.our_table().is_term_key(sym)) {
+        if Symbol::lookup(key).is_some_and(|sym| self.lexicals.our_table().is_term_key(sym)) {
             let rest = Self::stash_member_tail(key, package_name)?;
             // A term of a nested package (`outer::Inner::x`) makes that package
             // a member of this one (`Inner`), not the qualified name.
@@ -222,7 +222,7 @@ impl Interpreter {
         // An uppercase bare key holding anything but a type object is a
         // scalar too (`our $OV`): only `GLOBAL::`-spelled writes are marked.
         let sigilless = !bare.starts_with(['$', '@', '%', '&', '*', '\\'])
-            && !Symbol::lookup(key).is_some_and(|sym| self.our_table().is_term_key(sym))
+            && !Symbol::lookup(key).is_some_and(|sym| self.lexicals.our_table().is_term_key(sym))
             && crate::runtime::term_names::term_spelling(bare).is_none();
         if sigilless
             && (self.is_our_scalar_key(key)
@@ -241,7 +241,7 @@ impl Interpreter {
     /// rather than a term of the same spelling (#17364).
     // Cost: O(1).
     fn is_our_scalar_key(&self, key: &str) -> bool {
-        Symbol::lookup(key).is_some_and(|sym| self.our_table().is_scalar_key(sym))
+        Symbol::lookup(key).is_some_and(|sym| self.lexicals.our_table().is_scalar_key(sym))
     }
 
     /// `c2` of `rest` = `M::c2` when `M` is the last component of the package
@@ -331,7 +331,7 @@ impl Interpreter {
             return None;
         }
         // Skip my-scoped subs (they should not appear in the package stash)
-        if self.is_my_scoped_package_item(
+        if self.types.is_my_scoped_package_item(
             crate::qualified::qualified(package, Symbol::intern(base)).as_str(),
         ) {
             return None;

@@ -40,7 +40,7 @@ impl Interpreter {
                 .collect()
         };
         if !foreign.is_empty() {
-            let mut reg = self.routines_mut();
+            let mut reg = self.types.routines_mut();
             let functions = reg.functions_mut();
             for key in &foreign {
                 functions.remove(key);
@@ -72,7 +72,7 @@ impl Interpreter {
         if !foreign {
             return None;
         }
-        let mut routines = self.routines_mut();
+        let mut routines = self.types.routines_mut();
         routines.proto_functions_mut().remove(&main);
         let marker = main.resolve();
         routines.proto_subs_retain(|key| *key != marker);

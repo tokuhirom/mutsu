@@ -129,7 +129,7 @@ impl Interpreter {
                     template.insert_seed(sym, Self::itemize_attr_store_value('$', seed));
                 }
                 Some(arg) => {
-                    let lit = self.decl_arg_constant(arg)?.into_owned();
+                    let lit = self.module.decl_arg_constant(arg)?.into_owned();
                     if lit.is_nil() || !lit.is_inert_scalar_store_payload() {
                         return None;
                     }

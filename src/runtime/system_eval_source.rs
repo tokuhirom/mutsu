@@ -71,7 +71,7 @@ impl Interpreter {
         let pod_failed = pod_err.is_some();
         // Collect operator sub names so the parser recognizes them in EVAL context
         let op_names = self.collect_operator_sub_names();
-        let op_assoc = self.collect_operator_assoc_map();
+        let op_assoc = self.dispatch.collect_operator_assoc_map();
         let bracketed_stmt_inner = unwrap_bracketed_statements(trimmed)
             .filter(|inner| looks_like_bracketed_statement_list(inner));
         // General case: parse and evaluate as Raku code

@@ -32,7 +32,7 @@ impl Interpreter {
         packages
             .iter()
             .any(|pkg| self.routines().has_proto(pkg.as_str(), name))
-            && (!self.operator_has_import_scope(name) || self.scoped_proto_visible(&packages, name))
+            && (!self.module.operator_has_import_scope(name) || self.scoped_proto_visible(&packages, name))
     }
 
     /// Check if any multi candidates exist for this function name (any arity).
@@ -73,7 +73,7 @@ impl Interpreter {
             }
         };
         in_registry
-            && (!self.operator_has_import_scope(name)
+            && (!self.module.operator_has_import_scope(name)
                 || self.scoped_family_visible(name, base_keys, false))
     }
 
@@ -108,7 +108,7 @@ impl Interpreter {
                 .has_multi_candidates(base_keys, &packages, name)
         });
         in_registry
-            && (!self.operator_has_import_scope(name)
+            && (!self.module.operator_has_import_scope(name)
                 || self.any_visible_candidate_of(base_keys, &packages, name))
     }
 
@@ -181,7 +181,7 @@ impl Interpreter {
             return Err(Self::reject_args_for_empty_sig(args));
         }
         let saved_env = self.env.clone();
-        let saved_readonly = self.enter_readonly_frame();
+        let saved_readonly = self.lexicals.enter_readonly_frame();
         // A `{*}`-only proto never binds its own signature: Rakudo hands the
         // arguments straight to the candidates (#13250).
         // Rakudo still rejects a call whose arguments are ALL literals at
@@ -218,7 +218,7 @@ impl Interpreter {
             Ok(bindings) => bindings,
             Err(e) => {
                 self.env = saved_env;
-                self.exit_readonly_frame(saved_readonly);
+                self.lexicals.exit_readonly_frame(saved_readonly);
                 // Convert binding type-check errors to X::TypeCheck::Argument for proto calls
                 let is_binding_param = e.exception.as_ref().is_some_and(|ex| {
                     if let ValueView::Instance { class_name, .. } = ex.as_ref().view() {
@@ -330,14 +330,14 @@ impl Interpreter {
         } else {
             self.eval_block_value(&def.body)
         };
-        self.pop_proto_dispatch_frame();
+        self.dispatch.pop_proto_dispatch_frame();
         self.routine_stack.pop();
         let mut restored_env = saved_env;
         let mut rw_bindings = rw_bindings;
         self.drop_shared_aggregate_rw_bindings(&mut rw_bindings, &restored_env);
         self.apply_rw_bindings_to_env(&rw_bindings, &mut restored_env);
         self.restore_env_preserving_existing(&restored_env, &def.params);
-        self.exit_readonly_frame(saved_readonly);
+        self.lexicals.exit_readonly_frame(saved_readonly);
         match result {
             Err(e) if e.return_value.is_some() => Ok(e.return_value.unwrap()),
             other => other,
@@ -372,7 +372,7 @@ impl Interpreter {
                 .iter()
                 .any(|pd| pd.traits.iter().any(|t| t == "rw" || t == "raw"))
         {
-            let call_arg_sources = self.take_pending_call_arg_sources();
+            let call_arg_sources = self.dispatch.take_pending_call_arg_sources();
             self.push_proto_dispatch_frame(
                 method_name.to_string(),
                 args,
@@ -393,7 +393,7 @@ impl Interpreter {
                 return Err(RuntimeError::new("proto dispatch frame was not pushed"));
             };
             let result = self.in_method_call(|interp| interp.dispatch_proto_frame(frame));
-            self.pop_proto_dispatch_frame();
+            self.dispatch.pop_proto_dispatch_frame();
             return result;
         }
         let mut method_def = MethodDef {
@@ -452,7 +452,7 @@ impl Interpreter {
             method_def.compiled_code = Some(cc);
             method_def.compiled_fns = fns;
         } else {
-            let dist = self.resolve_package_distribution(owner_class);
+            let dist = self.module.resolve_package_distribution(owner_class);
             Self::compile_method_def_in_place_with_dist(&mut method_def, owner_class, dist);
             if let Some(cc) = method_def.compiled_code.clone() {
                 self.registry_mut().set_proto_compiled(
@@ -490,7 +490,7 @@ impl Interpreter {
             Some(invocant),
         );
         self.pop_method_samewith_context();
-        self.pop_proto_dispatch_frame();
+        self.dispatch.pop_proto_dispatch_frame();
         result.map(|(v, _)| v)
     }
 

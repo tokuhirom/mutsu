@@ -159,7 +159,7 @@ impl Interpreter {
                 self.leave_nesting_level(parked);
             }
             if let Some(saved) = readonly {
-                self.restore_readonly_state(saved);
+                self.lexicals.restore_readonly_state(saved);
             }
             self.control.catch_handlers.extend(inner);
             self.routine_stack.truncate(routine_len);

@@ -85,7 +85,7 @@ impl Interpreter {
         marks.insert(bare.clone());
     }
 });
-        self.package_lexicals_write(|table| {
+        self.lexicals.package_lexicals_write(|table| {
             let store = table.entry(owner.to_string()).or_default();
             for (bare, v) in new_lexicals {
                 let v = if bound.contains(&bare) {
@@ -935,7 +935,7 @@ impl Interpreter {
             // A `use`/`need`'s installed functions must survive an enclosing
             // bare block's routine-registry restore (#8646) — see
             // `run_role_deferred_use_stmt`.
-            let import_mark = self.deferred_body_import_mark();
+            let import_mark = self.module.deferred_body_import_mark();
             // A method declared in a nested block of the role body files its
             // capture under the role, not the composing class's package.
             self.lexicals
@@ -966,7 +966,7 @@ impl Interpreter {
                 // The role's compunit finished loading long before this body
                 // ran, so nothing will ever fold these names into the role's own
                 // package scope. Do it here (#8842).
-                self.record_deferred_body_imports(base_role_name, import_mark);
+                self.module.record_deferred_body_imports(base_role_name, import_mark);
             }
             if r.is_ok()
                 && let Some(key) = sub_proto_key

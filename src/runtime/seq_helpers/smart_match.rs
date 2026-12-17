@@ -733,7 +733,7 @@ impl Interpreter {
                 let is_fff = map.get("is_fff").and_then(Value::as_bool) == Some(true);
 
                 let seq = self
-                    .get_state_var(key)
+                    .lexicals.get_state_var(key)
                     .and_then(|v| match v.view() {
                         ValueView::Int(i) if i > 0 => Some(i),
                         _ => None,

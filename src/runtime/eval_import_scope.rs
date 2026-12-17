@@ -131,7 +131,7 @@ impl Interpreter {
                 importer_type_aliases,
                 ..
             } = snapshot;
-            self.restore_importer_type_aliases(importer_type_aliases);
+            self.types.restore_importer_type_aliases(importer_type_aliases);
             self.module.unit_env_imports = unit_env_imports;
         }
         result

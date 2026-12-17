@@ -47,7 +47,6 @@ pub(crate) use walk_stmt::{walk_stmt, walk_stmts};
 use crate::ast::host_value::HostName;
 use crate::ast::{CallArg, Expr, HandleSpec, HostValue, LitView, Literal, ParamDef, Stmt};
 use crate::regex_tree::{RegexNode, RegexTree, SubruleArgs};
-use crate::value::{Value, ValueView};
 
 /// The position an identifier string was found in. See the variants for
 /// which AST fields report which kind.
@@ -217,7 +216,7 @@ pub(crate) fn walk_param<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, p: &'ast Para
     names(v, type_constraint.iter(), NameKind::Type);
     names(v, type_capture.iter(), NameKind::Type);
     if let Some(value) = literal_value {
-        walk_literal(v, value);
+        walk_ast_literal(v, value);
     }
     for sub in [sub_signature, outer_sub_signature].into_iter().flatten() {
         params(v, sub);
@@ -260,17 +259,6 @@ pub(crate) fn walk_host<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, host: &HostVal
         Some(HostName::Type(name)) => v.visit_name(name.as_str(), NameKind::Type),
         Some(HostName::Routine(name)) => v.visit_name(name.as_str(), NameKind::LiteralRoutine),
         None => {}
-    }
-}
-
-/// Reports the names a literal value carries: a type object's or a
-/// routine's. Literal data (strings, numbers, ...) is not a name.
-// Cost: O(1).
-pub(crate) fn walk_literal<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, value: &Value) {
-    match value.view() {
-        ValueView::Package(name) => v.visit_name(name.as_str(), NameKind::Type),
-        ValueView::Routine { name, .. } => v.visit_name(name.as_str(), NameKind::LiteralRoutine),
-        _ => {}
     }
 }
 

@@ -185,7 +185,7 @@ impl Interpreter {
         };
         let type_name = self.mop_receiver_owner(target);
         let revision = Value::str(rev.to_string_value());
-        self.type_metadata_mut(type_name)
+        self.types.type_metadata_mut(type_name)
             .insert("language-revision".to_string(), revision);
         Ok(Value::NIL)
     }

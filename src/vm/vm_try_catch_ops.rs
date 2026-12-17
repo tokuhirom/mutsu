@@ -797,7 +797,7 @@ impl Interpreter {
                 installing_call_depth: self.call_frames.len(),
                 installing_scope,
                 installing_routine_depth: self.routine_stack_len(),
-                installing_method_depth: self.method_class_depth(),
+                installing_method_depth: self.types.method_class_depth(),
                 return_target,
                 installing_package: self.current_package_sym(),
                 installing_readonly_journal: self.lexicals.readonly_undo.borrow().len(),

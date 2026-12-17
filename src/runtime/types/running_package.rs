@@ -32,7 +32,7 @@ impl Interpreter {
     // Cost: O(f), f = routine frames above the module-mainline floor walked to
     // the nearest non-block frame (usually 1-2).
     pub(crate) fn running_package_candidate_syms(&self) -> [Option<Symbol>; 4] {
-        let floor = self.module_mainline_routine_floor().unwrap_or(0);
+        let floor = self.module.module_mainline_routine_floor().unwrap_or(0);
         let frames = self.routine_stack.get(floor..).unwrap_or_default();
         let own_block = frames
             .last()

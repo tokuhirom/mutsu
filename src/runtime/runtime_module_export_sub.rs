@@ -487,7 +487,7 @@ impl Interpreter {
         // the hook merged into the unit (`set-unit`) belongs to the unit, not
         // to the block, so it is bound now, past the scope's rollback, as the
         // BEGIN-time preload binds it (`install_unit_generated_lexical`).
-        if self.in_preload_scope() {
+        if self.module.in_preload_scope() {
             let (unit, block): (Vec<_>, Vec<_>) =
                 generated.into_iter().partition(|(into_block, _, _)| !*into_block);
             for (_, name, value) in unit {
@@ -621,15 +621,6 @@ impl Interpreter {
         }
     }
 
-    /// Whether the innermost import scope is a preload's (`push_preload_scope`),
-    /// whose installs are rolled back when it closes.
-    // Cost: O(1).
-    fn in_preload_scope(&self) -> bool {
-        self.module
-            .import_scope_stack
-            .last()
-            .is_some_and(|scope| !scope.scope_classes)
-    }
 
     /// Install a declaration a `sub EXPORT` merged into its importing unit
     /// (`set-unit`). At the unit's top level that is where an export goes
@@ -640,7 +631,7 @@ impl Interpreter {
     /// there, past the preload scope's rollback, so it outlives the block.
     // Cost: as `install_export_symbol`.
     fn install_unit_generated_lexical(&mut self, key: String, value: Value, importer: Option<&str>) {
-        if importer.is_some() || !self.in_preload_scope() {
+        if importer.is_some() || !self.module.in_preload_scope() {
             self.install_export_symbol(key, value, importer);
             return;
         }
@@ -840,7 +831,7 @@ impl Interpreter {
         // compiles to a bare (sigil-stripped) `GetGlobal` — the same key an
         // `our $x` module global lands under — so the sigil must be dropped for
         // scalars. Arrays/hashes/subs are read under their sigilled name.
-        self.unsuppress_name(&key);
+        self.types.unsuppress_name(&key);
         let env_key = match sigil {
             Some('$') => key[1..].to_string(),
             _ => key,
@@ -852,7 +843,7 @@ impl Interpreter {
         } else {
             env_key.clone()
         };
-        self.unsuppress_name(&normalized_env_key);
+        self.types.unsuppress_name(&normalized_env_key);
         if sigil == Some('&') {
             let package = self.current_package();
             self.record_imported_routine_alias(&package, &env_key[1..]);
@@ -945,5 +936,16 @@ impl Interpreter {
             self.import_env_insert(&normalized_env_key, value);
         }
         self.invalidate_fn_resolution();
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// Whether the innermost import scope is a preload's (`push_preload_scope`),
+    /// whose installs are rolled back when it closes.
+    // Cost: O(1).
+    fn in_preload_scope(&self) -> bool {
+        self.import_scope_stack
+            .last()
+            .is_some_and(|scope| !scope.scope_classes)
     }
 }

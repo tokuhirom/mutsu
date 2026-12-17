@@ -84,7 +84,7 @@ impl Interpreter {
             }
             let build_result = self.run_build_phase(class_name, &inv, args);
             let build_writes = if track_writes {
-                self.pop_build_write_frame()
+                self.types.pop_build_write_frame()
             } else {
                 Default::default()
             };

@@ -260,7 +260,7 @@ impl Interpreter {
         // caller's env by that source name, so leaving them in place binds the
         // invocant into the method's first parameter. This call site supplies
         // values, not source names.
-        let saved_sources = self.take_pending_call_arg_sources();
+        let saved_sources = self.dispatch.take_pending_call_arg_sources();
         let result = if let Some(meta) = method.strip_prefix('^').filter(|m| !m.is_empty()) {
             // `Foo.^bar` is `Foo.HOW.bar(Foo, ...)`: the invocant travels as
             // the first argument, as in the rvalue metamethod dispatch.
@@ -359,7 +359,7 @@ impl Interpreter {
         }
         let owner = self.attribute_accessor_owner(&class_name, method)?;
         let chain = self.get_method_wrap_chain(owner.resolve().as_str(), method, 0)?;
-        let saved_sources = self.take_pending_call_arg_sources();
+        let saved_sources = self.dispatch.take_pending_call_arg_sources();
         let result = self.dispatch_wrapped_attribute_accessor(
             target.clone(),
             &class_name,
@@ -439,7 +439,7 @@ impl Interpreter {
         self.in_lvalue_assignment = true;
         // As in `try_rw_method_container_lvalue`: the pending argument-source
         // names describe the enclosing `__mutsu_assign_method_lvalue` call.
-        let saved_sources = self.take_pending_call_arg_sources();
+        let saved_sources = self.dispatch.take_pending_call_arg_sources();
         let result = self.call_method_with_values(target, method, method_args.to_vec());
         self.set_pending_call_arg_sources(saved_sources);
         self.in_lvalue_assignment = was_lvalue;
@@ -498,7 +498,7 @@ impl Interpreter {
         // call, whose first "argument" is the invocant, so a sigilless (`\x`)
         // parameter would re-read the invocant by that name. This call site
         // supplies values.
-        let saved_sources = self.take_pending_call_arg_sources();
+        let saved_sources = self.dispatch.take_pending_call_arg_sources();
         let result = self.call_method_with_values(target.clone(), method, method_args.to_vec());
         self.set_pending_call_arg_sources(saved_sources);
         self.in_lvalue_assignment = was_lvalue;
@@ -559,7 +559,7 @@ impl Interpreter {
         self.in_lvalue_assignment = true;
         // As in `try_rw_method_container_lvalue`: the pending argument-source
         // names describe the enclosing `__mutsu_assign_method_lvalue` call.
-        let saved_sources = self.take_pending_call_arg_sources();
+        let saved_sources = self.dispatch.take_pending_call_arg_sources();
         let result = self.call_method_with_values(target, method, method_args.to_vec());
         self.set_pending_call_arg_sources(saved_sources);
         self.in_lvalue_assignment = was_lvalue;

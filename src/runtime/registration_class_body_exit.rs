@@ -223,7 +223,7 @@ impl Interpreter {
             // that module's `%useragents`). Recording those as statics is harmless;
             // *unbinding* them is not, and it broke the exported `get-ua` that
             // reads `%useragents`.
-            let static_names = self.package_lexicals_write(|table| {
+            let static_names = self.lexicals.package_lexicals_write(|table| {
                 let store = table.entry(name.to_string()).or_default();
                 let mut static_names = Vec::with_capacity(body_lexicals.len());
                 for (bare, v) in body_lexicals {

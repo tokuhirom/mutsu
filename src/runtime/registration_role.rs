@@ -338,7 +338,7 @@ impl Interpreter {
                     // bindings nor the readonly marks of its parameters may
                     // stay on the resolving scope's same-named lexicals.
                     let saved_env = self.env.clone();
-                    let readonly_mark = self.enter_readonly_frame();
+                    let readonly_mark = self.lexicals.enter_readonly_frame();
                     let saved_scope =
                         self.enter_role_declaring_scope(base_role_name, &candidate.role_def);
                     // A candidate probe: a default that dies is reported as
@@ -356,7 +356,7 @@ impl Interpreter {
                     // before the scope is restored: the selected candidate's
                     // are the resolution's, so it is not bound a second time.
                     let values = bound.as_ref().ok().map(|_| self.bound_role_param_values(&candidate));
-                    self.exit_readonly_frame(readonly_mark);
+                    self.lexicals.exit_readonly_frame(readonly_mark);
                     self.env = saved_env;
                     match bound {
                         Ok(_) => values,

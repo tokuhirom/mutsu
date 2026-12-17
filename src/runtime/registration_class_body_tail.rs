@@ -53,10 +53,16 @@ impl Interpreter {
                 .as_str()
                 .to_string();
             let multi_prefix = format!("{fq}/");
-            self.materialize_pending_base(crate::runtime::function_table_pending::pending_base_of(
-                Symbol::intern(&fq),
-            ));
-            let registered = {
+            let fq_sym = Symbol::intern(&fq);
+            let base = crate::runtime::function_table_pending::pending_base_of(fq_sym);
+            // A `sub` whose registration deferred (ADR-21203 amendment A2.2)
+            // is the class's routine already; only another pending one under
+            // the same base must register before the keys are read.
+            let deferred = !self.routines().functions.pending_registrations_for(base, fq_sym).is_empty();
+            if !deferred {
+                self.materialize_pending_base(base);
+            }
+            let registered = deferred || {
                 let registry = self.routines();
                 registry.functions.keys_materialized().any(|k| {
                     let ks = k.resolve();
@@ -94,9 +100,13 @@ impl Interpreter {
             let prefix = format!("{}::", cx.name);
             let new_keys: Vec<String> = {
                 let registry = self.routines();
+                // An import the cache-served class deferred (ADR-21203
+                // amendment A2.1) installs its key at the first lookup: it
+                // counts as the class's routine already.
                 registry
                     .functions
                     .keys_materialized()
+                    .chain(registry.functions.alias_keys())
                     .filter_map(|k| {
                         let ks = k.resolve();
                         (ks.starts_with(&prefix) && !saved_functions_keys.contains(&ks))

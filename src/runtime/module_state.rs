@@ -364,7 +364,7 @@ pub(crate) struct ModuleState {
     /// declaring unit and to these importers (#9944); see
     /// `runtime/operator_scope.rs`.
     ///
-    /// An `rustc_hash` map: [`Interpreter::operator_has_import_scope_sym`]
+    /// An `rustc_hash` map: [`crate::runtime::module_state::ModuleState::operator_has_import_scope_sym`]
     /// probes it on every function call once any unit imported an operator
     /// (`use Test` does), and std's SipHash made that probe ~65 instructions
     /// for a `Symbol` that is already a small integer (#7565).
@@ -413,7 +413,7 @@ pub(crate) struct ModuleState {
     /// a project-local module, or an `mzef`-installed (site-repo) version all
     /// shadow it. This is the batteries "floor + independent-update" mechanism
     /// (BATTERIES.md §3/§6). Resolved on first use (exe-relative, or via
-    /// `MUTSU_BUNDLE_DIR`), through [`Interpreter::bundled_lib_paths`]: the
+    /// `MUTSU_BUNDLE_DIR`), through [`crate::runtime::module_state::ModuleState::bundled_lib_paths`]: the
     /// directory scan was ~5% of a `say "hello"`'s instructions, for a list
     /// only module loading reads (#19197).
     pub(crate) bundled_lib_paths: std::sync::OnceLock<std::sync::Arc<Vec<String>>>,

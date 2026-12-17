@@ -269,85 +269,9 @@ pub(crate) fn value_is_defined(value: &Value) -> bool {
 }
 
 impl Interpreter {
-    /// Open a readonly scope (call before function body execution) and return
-    /// its rollback mark. Replaces the old whole-set `Arc` snapshot
-    /// (`save_readonly_vars`): the two `lock inc/dec`s of the snapshot's
-    /// clone + drop were a measured ~15% of the hottest call path's self time
-    /// (ADR-0004 J4d), while the set almost never changes inside a frame. The
-    /// mutators below journal their *actual* changes into `readonly_undo`
-    /// while at least one scope is open, and [`Self::exit_readonly_frame`] replays
-    /// the inverses — a frame whose params are already marked (the
-    /// monomorphic/recursive steady state) journals nothing and pays two
-    /// integer ops total.
-    #[inline]
-    pub(crate) fn enter_readonly_frame(&mut self) -> usize {
-        self.lexicals
-            .readonly_frames
-            .set(self.lexicals.readonly_frames.get() + 1);
-        // The scope sentinel bounds the cancellation peephole in
-        // `unmark_readonly_sym`: an unmark may only cancel a mark journaled by
-        // the *same* frame — cancelling across the sentinel would erase an
-        // outer frame's rollback entry (e.g. an `is copy` param transiently
-        // unmarking the caller's same-named readonly param would eat the
-        // caller's own mark, leaving it writable after the inner call).
-        let mut undo = self.lexicals.readonly_undo.borrow_mut();
-        undo.push(ReadonlyUndo::Scope);
-        undo.len()
-    }
 
-    /// Close a readonly scope: undo every journaled mutation made since the
-    /// matching [`Self::enter_readonly_frame`], newest first, then pop the scope
-    /// sentinel. Scopes are strictly LIFO (each pairs entry/exit around one
-    /// call frame); an inner scope abandoned by an error unwind is cleaned up
-    /// by the enclosing exit, since rolling back to a lower mark replays the
-    /// abandoned entries (and drops their sentinels) too.
-    ///
-    /// The actual replay lives in [`super::replay_readonly_undo`] so
-    /// [`crate::vm::vm_call_state_guard::ReadonlyFrameGuard`]'s `Drop` impl —
-    /// which cannot obtain `&mut Interpreter` — can run the identical logic
-    /// through raw pointers into these fields' own boxed allocations.
-    pub(crate) fn exit_readonly_frame(&mut self, mark: usize) {
-        super::replay_readonly_undo(
-            &self.lexicals.readonly_vars,
-            &self.lexicals.readonly_undo,
-            &self.lexicals.readonly_frames,
-            mark,
-        );
-    }
 
-    /// Swap out the whole readonly state for a lazily-forced body run
-    /// (gather / lazy list). The body was compiled and captured in its OWN
-    /// frame's readonly context, but at force time the CONSUMER frame's marks
-    /// are in effect — so a same-named writable variable of the body
-    /// (`sub f($n is copy) { gather { $n div= 2 } }` forced inside
-    /// `sub phi($n)`) false-positives the readonly check
-    /// (99problems-31-to-40.t P37). Clearing for the duration of the force
-    /// loses in-body protection of captured outer readonly names (rare) but
-    /// never blocks the body's own writes. Restore with
-    /// [`Self::restore_readonly_state`] on every exit path.
-    ///
-    /// Swaps the *contents* of the boxed cells in place rather than replacing
-    /// the `Box`es themselves (which `std::mem::take`/`replace` on the field
-    /// would do) — a live [`crate::vm::vm_call_state_guard::ReadonlyFrameGuard`]
-    /// further up the call stack may hold a raw pointer into these fields'
-    /// current allocations, and replacing the `Box` would free that
-    /// allocation out from under it.
-    pub(crate) fn take_readonly_state(&mut self) -> super::SavedReadonlyState {
-        super::SavedReadonlyState {
-            vars: std::mem::take(&mut *self.lexicals.readonly_vars.borrow_mut()),
-            undo: std::mem::take(&mut *self.lexicals.readonly_undo.borrow_mut()),
-            frames: self.lexicals.readonly_frames.replace(0),
-        }
-    }
 
-    /// Restore the readonly state saved by [`Self::take_readonly_state`].
-    /// See that method's doc comment for why this writes into the existing
-    /// boxed cells' contents instead of replacing the `Box`es.
-    pub(crate) fn restore_readonly_state(&mut self, saved: super::SavedReadonlyState) {
-        *self.lexicals.readonly_vars.borrow_mut() = saved.vars;
-        *self.lexicals.readonly_undo.borrow_mut() = saved.undo;
-        self.lexicals.readonly_frames.set(saved.frames);
-    }
 
     /// Check if a variable is readonly.
     pub(crate) fn is_readonly(&self, name: &str) -> bool {
@@ -1873,6 +1797,87 @@ fn readonly_name_sym(name: &str) -> Symbol {
     }
 }
 
+impl crate::runtime::lexical_state::LexicalState {
+    /// Open a readonly scope (call before function body execution) and return
+    /// its rollback mark. Replaces the old whole-set `Arc` snapshot
+    /// (`save_readonly_vars`): the two `lock inc/dec`s of the snapshot's
+    /// clone + drop were a measured ~15% of the hottest call path's self time
+    /// (ADR-0004 J4d), while the set almost never changes inside a frame. The
+    /// mutators below journal their *actual* changes into `readonly_undo`
+    /// while at least one scope is open, and [`Self::exit_readonly_frame`] replays
+    /// the inverses — a frame whose params are already marked (the
+    /// monomorphic/recursive steady state) journals nothing and pays two
+    /// integer ops total.
+    #[inline]
+    pub(crate) fn enter_readonly_frame(&mut self) -> usize {
+        self.readonly_frames
+            .set(self.readonly_frames.get() + 1);
+        // The scope sentinel bounds the cancellation peephole in
+        // `unmark_readonly_sym`: an unmark may only cancel a mark journaled by
+        // the *same* frame — cancelling across the sentinel would erase an
+        // outer frame's rollback entry (e.g. an `is copy` param transiently
+        // unmarking the caller's same-named readonly param would eat the
+        // caller's own mark, leaving it writable after the inner call).
+        let mut undo = self.readonly_undo.borrow_mut();
+        undo.push(ReadonlyUndo::Scope);
+        undo.len()
+    }
+
+    /// Close a readonly scope: undo every journaled mutation made since the
+    /// matching [`Self::enter_readonly_frame`], newest first, then pop the scope
+    /// sentinel. Scopes are strictly LIFO (each pairs entry/exit around one
+    /// call frame); an inner scope abandoned by an error unwind is cleaned up
+    /// by the enclosing exit, since rolling back to a lower mark replays the
+    /// abandoned entries (and drops their sentinels) too.
+    ///
+    /// The actual replay lives in [`super::replay_readonly_undo`] so
+    /// [`crate::vm::vm_call_state_guard::ReadonlyFrameGuard`]'s `Drop` impl —
+    /// which cannot obtain `&mut Interpreter` — can run the identical logic
+    /// through raw pointers into these fields' own boxed allocations.
+    pub(crate) fn exit_readonly_frame(&mut self, mark: usize) {
+        super::replay_readonly_undo(
+            &self.readonly_vars,
+            &self.readonly_undo,
+            &self.readonly_frames,
+            mark,
+        );
+    }
+
+    /// Swap out the whole readonly state for a lazily-forced body run
+    /// (gather / lazy list). The body was compiled and captured in its OWN
+    /// frame's readonly context, but at force time the CONSUMER frame's marks
+    /// are in effect — so a same-named writable variable of the body
+    /// (`sub f($n is copy) { gather { $n div= 2 } }` forced inside
+    /// `sub phi($n)`) false-positives the readonly check
+    /// (99problems-31-to-40.t P37). Clearing for the duration of the force
+    /// loses in-body protection of captured outer readonly names (rare) but
+    /// never blocks the body's own writes. Restore with
+    /// [`Self::restore_readonly_state`] on every exit path.
+    ///
+    /// Swaps the *contents* of the boxed cells in place rather than replacing
+    /// the `Box`es themselves (which `std::mem::take`/`replace` on the field
+    /// would do) — a live [`crate::vm::vm_call_state_guard::ReadonlyFrameGuard`]
+    /// further up the call stack may hold a raw pointer into these fields'
+    /// current allocations, and replacing the `Box` would free that
+    /// allocation out from under it.
+    pub(crate) fn take_readonly_state(&mut self) -> super::SavedReadonlyState {
+        super::SavedReadonlyState {
+            vars: std::mem::take(&mut *self.readonly_vars.borrow_mut()),
+            undo: std::mem::take(&mut *self.readonly_undo.borrow_mut()),
+            frames: self.readonly_frames.replace(0),
+        }
+    }
+
+    /// Restore the readonly state saved by [`Self::take_readonly_state`].
+    /// See that method's doc comment for why this writes into the existing
+    /// boxed cells' contents instead of replacing the `Box`es.
+    pub(crate) fn restore_readonly_state(&mut self, saved: super::SavedReadonlyState) {
+        *self.readonly_vars.borrow_mut() = saved.vars;
+        *self.readonly_undo.borrow_mut() = saved.undo;
+        self.readonly_frames.set(saved.frames);
+    }
+}
+
 #[cfg(test)]
 mod value_is_defined_tests {
     use super::*;
@@ -1893,4 +1898,3 @@ mod value_is_defined_tests {
         assert!(value_is_defined(&cell_val));
     }
 }
-

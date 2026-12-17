@@ -1,0 +1,25 @@
+# Which issue tracks each Raku++ suite kernel that mutsu loses.
+#
+# The rakupp-suite series (bench.yml's daily pass, scripts/bench-rakupp-suite.py)
+# times the kernels of Raku++'s own benchmark suite (tools/bench/ of
+# github.com/ash/rakupp) on mutsu, Rakudo and Raku++. Its dashboard,
+# site/rakupp-suite-trend.html, is rendered by scripts/bench-visualize.py with
+# this file as `--tracking`; the format is benchmarks/bench-tracking.toml's.
+#
+# Kernels are keyed by their name in Raku++'s tools/run-bench.raku. A kernel
+# mutsu loses to RAKUDO gets a `todo:perf` issue and an entry here. Losing
+# only to Raku++ is shown on the page but not tracked per kernel: these are
+# Raku++'s own workloads, the ones it is tuned for.
+
+["multiwhere"]
+issues = [22467]
+
+["multiwhere-steady"]
+issues = [22467]
+
+["objects-steady"]
+issues = [22468]
+
+["pi"]
+issues = [22466]
+note = "mutsu prints wrong digits (Int / Int ignores $*RAT-OVERFLOW = FatRat), so the kernel has no mutsu point."

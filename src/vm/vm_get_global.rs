@@ -174,7 +174,7 @@ impl Interpreter {
                 // A dynamic or a `PROCESS::` name may resolve to the
                 // process stash instead (ADR-11318); the slow chain
                 // asks it first.
-                && !(self.process_dynamics_published()
+                && !(self.lexicals.process_dynamics_published()
                     && (b0 == Some(b'*') || name.starts_with("PROCESS::")))
                 && (name == "_" || !name.contains('_'))
                 // A package-qualified name reads `our_vars` first.

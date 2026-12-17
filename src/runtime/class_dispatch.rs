@@ -476,7 +476,7 @@ impl Interpreter {
         if pushed_dispatch {
             let rw_params =
                 super::builtins_dispatch_next::rw_scalar_positional_params(&method_def.param_defs);
-            let dispatch_token = self.next_dispatch_token();
+            let dispatch_token = self.dispatch.next_dispatch_token();
             pushed_token = dispatch_token;
             self.dispatch
                 .method_dispatch_stack
@@ -518,7 +518,7 @@ impl Interpreter {
         );
         self.pop_method_samewith_context();
         if pushed_dispatch {
-            self.pop_method_dispatch_frame_with_token(pushed_token);
+            self.dispatch.pop_method_dispatch_frame_with_token(pushed_token);
         }
         result
     }
@@ -634,7 +634,7 @@ impl Interpreter {
         let method_def: &MethodDef =
             if method_def.compiled_code.is_none() && method_def.delegation.is_none() {
                 let mut owned = method_def.clone();
-                let dist = self.resolve_package_distribution(owner_class);
+                let dist = self.module.resolve_package_distribution(owner_class);
                 Self::compile_method_def_in_place_with_dist(&mut owned, owner_class, dist);
                 compiled_holder = Some(owned);
                 compiled_holder.as_ref().unwrap()

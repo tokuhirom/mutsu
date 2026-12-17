@@ -86,7 +86,7 @@ impl Interpreter {
                         .find(|attr| attr.name == bare && attr.sigil == sigil)
                         .and_then(|attr| {
                             let pred = attr.where_constraint.clone()?;
-                            Some((pred, self.attribute_decl_scope(attr, cls.as_str())))
+                            Some((pred, self.module.attribute_decl_scope(attr, cls.as_str())))
                         })
                 })
         })
@@ -944,6 +944,7 @@ impl Interpreter {
         // (#22371). So that is not published either.
         if local.is_container_ref()
             && self
+                .lexicals
                 .get_state_var(scoped)
                 .is_some_and(|stored| stored.same_binding(local) || stored.is_container_ref())
         {
@@ -970,7 +971,7 @@ impl Interpreter {
     fn load_state_locals(&mut self, code: &CompiledCode) {
         for (slot, key) in &code.state_locals {
             let scoped_key = self.scoped_state_key(*key);
-            if let Some(val) = self.get_state_var(scoped_key) {
+            if let Some(val) = self.lexicals.get_state_var(scoped_key) {
                 self.locals[*slot] = val.clone();
             }
         }
@@ -1034,7 +1035,7 @@ impl Interpreter {
                     .get(local_name)
                     .or_else(|| self.locals.get(*slot))
             };
-            if current.is_some_and(|v| self.state_var_holds(scoped_key, v)) {
+            if current.is_some_and(|v| self.lexicals.state_var_holds(scoped_key, v)) {
                 return;
             }
             let val = if slot_authoritative {

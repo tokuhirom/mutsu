@@ -56,7 +56,7 @@ impl Interpreter {
             return;
         }
         {
-            let mut routines = self.routines_mut();
+            let mut routines = self.types.routines_mut();
             let functions = routines.functions_mut();
             for key in &stale {
                 functions.remove(key);

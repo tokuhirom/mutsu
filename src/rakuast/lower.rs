@@ -2686,7 +2686,7 @@ fn lower_parameter(
             def.target = ParamTarget::TypeOnly;
             def.type_constraint = Some(name.to_string());
         } else {
-            def.literal_value = Some(value.clone());
+            def.literal_value = Some(crate::ast::Literal::from(value.clone()));
             def.required = false;
         }
         // A pointy block's literal parameter keeps no type of its own (the

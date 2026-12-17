@@ -337,7 +337,7 @@ impl Interpreter {
         cell: &crate::gc::Gc<crate::value::ContainerCell>,
         name: &str,
     ) {
-        if !self.has_var_defaults() {
+        if !self.types.has_var_defaults() {
             return;
         }
         let def = self

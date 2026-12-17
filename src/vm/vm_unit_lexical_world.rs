@@ -91,7 +91,7 @@ impl Interpreter {
         if self.lexicals.unit_lexicals.read().is_empty() || name.is_empty() {
             return None;
         }
-        if !self.unit_lexicals_may_hold(name, name_sym) {
+        if !self.lexicals.unit_lexicals_may_hold(name, name_sym) {
             return None;
         }
         // An enclosing routine's own binding shadows the file-scope one.
@@ -200,7 +200,7 @@ impl Interpreter {
         let stored = if shares_node(&stored) {
             stored
         } else {
-            self.unit_lexicals_write(|table| {
+            self.lexicals.unit_lexicals_write(|table| {
                 let slot = table.get_value_mut(&bucket, &key)?;
                 if !shares_node(slot) {
                     *slot = slot.clone().into_container_ref();
@@ -233,12 +233,14 @@ impl Interpreter {
                 None => false,
             },
             Some(UnitLexicalTarget::Entry(bucket, key)) => {
-                self.unit_lexicals_write(|table| match table.get_value_mut(&bucket, &key) {
-                    Some(slot) => {
-                        *slot = value;
-                        true
+                self.lexicals.unit_lexicals_write(|table| {
+                    match table.get_value_mut(&bucket, &key) {
+                        Some(slot) => {
+                            *slot = value;
+                            true
+                        }
+                        None => false,
                     }
-                    None => false,
                 })
             }
         }

@@ -607,6 +607,7 @@ impl Interpreter {
                     return;
                 }
                 let cascade = Compiler::callers_name_cascades(&bare);
+                self.materialize_pending_code_name(&bare);
                 let val = self
                     .get_callers_var(&bare, depth, cascade)
                     .unwrap_or(Value::NIL);

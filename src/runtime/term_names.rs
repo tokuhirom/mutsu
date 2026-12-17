@@ -121,7 +121,7 @@ impl Interpreter {
         {
             return true;
         }
-        let our = self.our_table();
+        let our = self.lexicals.our_table();
         our.contains_key(key) || our.has_unqualified(crate::qualified::unqualified_part(key_sym))
     }
 

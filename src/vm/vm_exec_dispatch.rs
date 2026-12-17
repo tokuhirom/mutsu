@@ -664,7 +664,7 @@ impl Interpreter {
                 // compiler's `X::Dynamic::Postdeclaration` check already exempt.
                 if !self.env().contains_key(name)
                     && !self.is_var_dynamic(name)
-                    && !self.process_dynamics_contains(name)
+                    && !self.lexicals.process_dynamics_contains(name)
                     && !runtime::utils::is_builtin_dynamic_var(name)
                 {
                     let display = if name.starts_with(['@', '%', '&']) {
@@ -6488,7 +6488,7 @@ impl Interpreter {
                 if *declare_ancestors {
                     self.declare_package_ancestors(code.const_sym(*name_idx));
                 }
-                self.release_foreign_provenance(&name);
+                self.module.release_foreign_provenance(&name);
                 // A child module's `unit package Parent;` runs after `Parent`
                 // declared itself a class (`unit class Parent; use Parent::Child;`):
                 // the package statement re-opens the namespace, it does not
@@ -6546,19 +6546,20 @@ impl Interpreter {
                 self.update_local_if_exists(code, &name, &pkg_val);
                 if storage != name {
                     self.bind_lexical_type_keys(&storage, &[name.as_str()]);
-                    self.adopt_lexical_type_metadata(&storage);
+                    self.types.adopt_lexical_type_metadata(&storage);
                 }
                 // Mark as my-scoped so the package is hidden from global
                 // lookups and package stash resolution outside its scope.
-                self.mark_my_scoped_package_item(storage.clone());
+                self.types.mark_my_scoped_package_item(storage.clone());
                 let name_sym = Symbol::intern(&name);
                 self.record_lexical_package_unit(name_sym);
                 // A module's routine names `Name::member` from wherever it is
                 // called, through its unit's record of the lexical heads; a
                 // package holding no type records no type key (#17720).
-                if storage != name && self.module_load_active() {
+                if storage != name && self.module.module_load_active() {
                     let unit = self.executing_unit_sym_for_module_load();
-                    self.record_unit_lexical_types(unit, std::iter::once(&storage));
+                    self.module
+                        .record_unit_lexical_types(unit, std::iter::once(&storage));
                 }
                 // Mark as block-declared so the name is cleaned up
                 // when the enclosing block scope exits.
@@ -6892,7 +6893,7 @@ impl Interpreter {
                 if name == "attributes"
                     && let ValueView::Str(s) = value.view()
                 {
-                    loan_env!(self, set_attributes_pragma(&s));
+                    loan_env!(self, module.set_attributes_pragma(&s));
                 }
                 *ip += 1;
             }
@@ -7687,6 +7688,7 @@ impl Interpreter {
                 cascade,
             } => {
                 let name = Self::const_str(code, *name_idx);
+                self.materialize_pending_code_name(name);
                 let val = loan_env!(self, get_callers_var(name, *depth as usize, *cascade))?;
                 // An rvalue read: the frame's cell must not travel onto the
                 // stack, or `our $*d = CALLERS::<$*d>` stores a cell into itself.

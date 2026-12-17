@@ -539,7 +539,7 @@ impl Interpreter {
             // routine, as the plain read does, not bound cell by cell (#16546).
             if !matches!(resolved.view(), ValueView::Array(..))
                 || (is_positional
-                    && self.lexical_postcircumfix_in_scope()
+                    && self.dispatch.lexical_postcircumfix_in_scope()
                     && !matches!(
                         crate::runtime::utils::value_type_name(&resolved),
                         "Array" | "List"
@@ -814,20 +814,6 @@ impl Interpreter {
             }
             _ => false,
         }
-    }
-
-    /// Whether a `postcircumfix:<[ ]>` family is lexically imported here (a
-    /// `LexImportBuiltinOp` scope is active), so an Array receiver may be
-    /// subscripted by one of its candidates rather than natively.
-    // Cost: O(s), s = active lexical operator scopes.
-    fn lexical_postcircumfix_in_scope(&self) -> bool {
-        let op_name = crate::symbol::Symbol::intern(
-            crate::lexical_builtin_op::postcircumfix_of_subscript(true),
-        );
-        self.dispatch
-            .lexical_operator_scopes
-            .iter()
-            .any(|scope| scope.name == op_name)
     }
 
     /// Whether `target` is an instance whose class declares its own `AT-POS`.
@@ -4467,5 +4453,20 @@ impl Interpreter {
             result.push(vm.resolve_array_entry(items, kind, i, default.clone()));
         }
         Some(result)
+    }
+}
+
+impl crate::runtime::dispatch_state::DispatchState {
+    /// Whether a `postcircumfix:<[ ]>` family is lexically imported here (a
+    /// `LexImportBuiltinOp` scope is active), so an Array receiver may be
+    /// subscripted by one of its candidates rather than natively.
+    // Cost: O(s), s = active lexical operator scopes.
+    fn lexical_postcircumfix_in_scope(&self) -> bool {
+        let op_name = crate::symbol::Symbol::intern(
+            crate::lexical_builtin_op::postcircumfix_of_subscript(true),
+        );
+        self.lexical_operator_scopes
+            .iter()
+            .any(|scope| scope.name == op_name)
     }
 }

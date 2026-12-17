@@ -78,7 +78,7 @@ impl Interpreter {
         // were holding. Keeping `fn_resolve_gen == functions_version()` as a
         // whole-program invariant is also what makes the mirror easy to reason
         // about: there is exactly one name for "which map is installed".
-        self.routines_mut().renew_functions_version();
+        self.types.routines_mut().renew_functions_version();
         self.sync_fn_resolve_gen();
     }
 
@@ -555,6 +555,21 @@ impl Interpreter {
         if self.module.no_module_packages_epoch.get() == epoch {
             return None;
         }
+        // The memo answers before the two lock reads below: an entry is only
+        // made once the tables are non-empty, and its epoch says they have not
+        // changed since. With a module loaded (`use Test`) every routine call
+        // used to pay both reads before reaching it (#7565).
+        let ambient = if def_file.is_none() {
+            Some(self.current_unit)
+        } else {
+            None
+        };
+        let memos = self.module.lexical_package_memo.get();
+        if let Some(memo) = memos.iter().flatten().find(|memo| {
+            memo.epoch == epoch && memo.def_file == def_file && memo.ambient_unit == ambient
+        }) {
+            return memo.package;
+        }
         if self.module.world.unit_module_packages.read().is_empty()
             && self.module.world.module_source_packages.read().is_empty()
         {
@@ -570,21 +585,10 @@ impl Interpreter {
         // does, which bumps the epoch (#15048). The unit the walk starts from is
         // a function of `def_file` alone, except for a frame with no file, which
         // starts from the running unit.
-        let ambient = if def_file.is_none() {
-            Some(self.current_unit)
-        } else {
-            None
-        };
-        let memos = self.module.lexical_package_memo.get();
-        if let Some(memo) = memos.iter().flatten().find(|memo| {
-            memo.epoch == epoch && memo.def_file == def_file && memo.ambient_unit == ambient
-        }) {
-            return memo.package;
-        }
         let start = def_file
             .map(|file| self.unit_of_source_sym(Some(file)))
             .unwrap_or(self.current_unit);
-        let package = self.lexical_package_walk(def_file, start);
+        let package = self.module.lexical_package_walk(def_file, start);
         self.module.lexical_package_memo.set([
             Some(crate::runtime::module_state::LexicalPackageMemo {
                 epoch,
@@ -608,23 +612,9 @@ impl Interpreter {
         {
             return None;
         }
-        self.lexical_package_walk(None, unit)
+        self.module.lexical_package_walk(None, unit)
     }
 
-    // Cost: O(u), u = EVAL unit parents between `start` and a module unit.
-    fn lexical_package_walk(&self, def_file: Option<Symbol>, start: Symbol) -> Option<Symbol> {
-        let mut unit = start;
-        loop {
-            if let Some(package) = self.module.world.unit_module_packages.read().get(&unit) {
-                return Some(*package);
-            }
-            let Some(parent) = crate::runtime::eval_unit_parent(unit) else {
-                break;
-            };
-            unit = parent;
-        }
-        def_file.and_then(|file| self.module.world.module_source_packages.read().get(&file).copied())
-    }
 
     /// The fixture record of the innermost routine frame that has one: the
     /// invocant, `?CLASS` and `?ROLE` of the running method call
@@ -1879,6 +1869,23 @@ impl crate::runtime::resolution_caches::ResolutionCaches {
         self.light_call_cache.clear();
         self.pos_light_call_cache.clear();
         self.otf_call_cache.clear();
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    // Cost: O(u), u = EVAL unit parents between `start` and a module unit.
+    fn lexical_package_walk(&self, def_file: Option<Symbol>, start: Symbol) -> Option<Symbol> {
+        let mut unit = start;
+        loop {
+            if let Some(package) = self.world.unit_module_packages.read().get(&unit) {
+                return Some(*package);
+            }
+            let Some(parent) = crate::runtime::eval_unit_parent(unit) else {
+                break;
+            };
+            unit = parent;
+        }
+        def_file.and_then(|file| self.world.module_source_packages.read().get(&file).copied())
     }
 }
 

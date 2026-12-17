@@ -447,7 +447,7 @@ impl Interpreter {
             dispatch_token: 0,
         });
         let result = self.call_sub_value(outermost, call_args);
-        self.pop_wrap_dispatch_frame();
+        self.dispatch.pop_wrap_dispatch_frame();
         result
     }
 

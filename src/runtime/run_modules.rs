@@ -103,7 +103,7 @@ impl Interpreter {
         // `use lib`/`-I`/`MUTSULIB` module or an `mzef`-installed (site-repo)
         // version always shadows the bundled copy (BATTERIES.md §3/§6).
         let base_name = module.replace("::", "/");
-        self.bundled_lib_paths().iter().find_map(|base| {
+        self.module.bundled_lib_paths().iter().find_map(|base| {
             let base_path = Path::new(base.as_str());
             [".rakumod", ".pm6", ".pm"]
                 .iter()
@@ -322,19 +322,10 @@ impl Interpreter {
     /// keyword during the scan of `use OO::Monitors`.
     pub(crate) fn parser_scan_lib_paths(&self) -> Vec<String> {
         let mut paths = self.repo_chain_specs();
-        paths.extend(self.bundled_lib_paths().iter().cloned());
+        paths.extend(self.module.bundled_lib_paths().iter().cloned());
         paths
     }
 
-    /// This interpreter's bundled-battery search paths: the process-wide scan
-    /// ([`crate::bundle_paths::shared`]), taken on first use.
-    // Cost: O(1) after the first call, which is the scan's O(d),
-    // d = bundled distributions.
-    pub(crate) fn bundled_lib_paths(&self) -> &Arc<Vec<String>> {
-        self.module
-            .bundled_lib_paths
-            .get_or_init(crate::bundle_paths::shared)
-    }
 
     /// Reads `XDG_DATA_HOME` / `HOME` through `%*ENV`, which a program may
     /// change (writes never reach the process environment, #11241).
@@ -1332,7 +1323,7 @@ impl Interpreter {
             self.module
                 .module_loading_unit_stack
                 .push((module_unit_for_loading_stack, self.routine_stack_len()));
-            self.premerge_modules(module_unit_for_loading_stack, facts.top_level_uses.clone());
+            self.module.premerge_modules(module_unit_for_loading_stack, facts.top_level_uses.clone());
             // Scope `current_unit` to this module's own compilation unit while
             // its mainline runs, exactly like `?FILE` just below. Without this,
             // a top-level declaration made directly in the module's own body
@@ -1560,7 +1551,7 @@ impl Interpreter {
             // name, and the body runs in the loader's env: the mark is the
             // module's own and goes with the load, or the loader's `my $x`
             // of the same name is refused its assignment.
-            let readonly_mark = self.enter_readonly_frame();
+            let readonly_mark = self.lexicals.enter_readonly_frame();
             let result = match self.establish_pod_variables_from_stmts_in(
                 &module_source,
                 facts.pod_ranges.as_ref(),
@@ -1597,7 +1588,7 @@ impl Interpreter {
             {
                 self.finish_rule_plans(session);
             }
-            self.exit_readonly_frame(readonly_mark);
+            self.lexicals.exit_readonly_frame(readonly_mark);
             self.module.import_target_package = saved_import_target;
             // The importer's tables come back, but the module's named docs are
             // kept under its unit: its declarations outlive the load, and so
@@ -1745,7 +1736,7 @@ impl Interpreter {
                 )
                 .cloned()
                 .collect();
-            self.record_unit_lexical_types(module_unit_for_loading_stack, registered_here.iter());
+            self.module.record_unit_lexical_types(module_unit_for_loading_stack, registered_here.iter());
             let lexical_enums_here: Vec<String> = self
                 .registry()
                 .enum_types
@@ -1753,7 +1744,7 @@ impl Interpreter {
                 .filter(|k| k.contains('\u{0}') && !before_lexical_enums.contains(*k))
                 .cloned()
                 .collect();
-            self.record_unit_lexical_types(
+            self.module.record_unit_lexical_types(
                 module_unit_for_loading_stack,
                 lexical_enums_here.iter(),
             );
@@ -1816,7 +1807,7 @@ impl Interpreter {
                             // lets a private type shadow a same-named declaration
                             // in the importing compunit (#8120).
                             (!exported_type_names.contains(*name)
-                                && self.is_my_scoped_package_item(&target))
+                                && self.types.is_my_scoped_package_item(&target))
                                 || (!Self::package_is_owned_by(&target, module)
                                     && !registered_here.contains(&target))
                         }
@@ -1839,7 +1830,7 @@ impl Interpreter {
                             return None;
                         };
                         (Self::package_is_owned_by(&target.resolve(), module)
-                            && self.is_my_scoped_package_item(&target.resolve()))
+                            && self.types.is_my_scoped_package_item(&target.resolve()))
                         .then(|| {
                             (
                                 crate::runtime::term_names::lexical_type_key(name),
@@ -1849,7 +1840,7 @@ impl Interpreter {
                     })
                     .collect();
                 for (key, value) in own_lexical_types {
-                    self.unit_lexicals_write(|t| {
+                    self.lexicals.unit_lexicals_write(|t| {
                         t.entry(unit.to_string()).or_default().insert(key, value);
                     });
                 }
@@ -1889,7 +1880,7 @@ impl Interpreter {
                         } else {
                             value.clone().into_container_ref()
                         };
-                        self.unit_lexicals_write(|t| {
+                        self.lexicals.unit_lexicals_write(|t| {
                             t.entry(unit.to_string())
                                 .or_default()
                                 .insert(name.clone(), cell);
@@ -1964,7 +1955,7 @@ impl Interpreter {
                     } else {
                         value.into_container_ref()
                     };
-                    self.unit_lexicals_write(|t| {
+                    self.lexicals.unit_lexicals_write(|t| {
                         t.entry(unit.to_string()).or_default().insert(name, cell);
                     });
                 }
@@ -1992,7 +1983,7 @@ impl Interpreter {
                         self.mark_fresh_cell_declared_untyped(&cell, name);
                         cell
                     };
-                    self.unit_lexicals_write(|t| {
+                    self.lexicals.unit_lexicals_write(|t| {
                         t.entry(unit.to_string())
                             .or_default()
                             .insert(name.clone(), cell);
@@ -2021,7 +2012,7 @@ impl Interpreter {
                 } else {
                     pod.into_container_ref()
                 };
-                self.unit_lexicals_write(|t| {
+                self.lexicals.unit_lexicals_write(|t| {
                     t.entry(unit.to_string())
                         .or_default()
                         .insert("=pod".to_string(), cell);
@@ -2037,7 +2028,7 @@ impl Interpreter {
                 } else {
                     finish.into_container_ref()
                 };
-                self.unit_lexicals_write(|t| {
+                self.lexicals.unit_lexicals_write(|t| {
                     t.entry(unit.to_string())
                         .or_default()
                         .insert("=finish".to_string(), cell);
@@ -2198,7 +2189,7 @@ impl Interpreter {
                     })
                     || self.parse_time_hook_exports_main(module));
             Self::remove_leaked_main_routines(
-                self.routines_mut().functions_mut(),
+                self.types.routines_mut().functions_mut(),
                 &before_function_keys,
                 main_exported,
             );
@@ -2320,7 +2311,7 @@ impl Interpreter {
         // the registry delta, which also holds the stub parent packages
         // (`Log` for `class Log::Timeline`) and lazily-registered core types.
         let own_names = own_scope_names;
-        self.record_module_provenance(module, module_unit, own_names);
+        self.module.record_module_provenance(module, module_unit, own_names);
         self.merge_module_into_importer(importer_unit, module, &grant);
         // Remember the grant so a LATER importer of this same module gets it
         // too. Its `use` will be an already-loaded no-op that never reaches
@@ -2449,7 +2440,7 @@ impl Interpreter {
                 .collect();
             if !aliases.is_empty() {
                 for (_, qualified) in &aliases {
-                    self.record_module_exported_type_alias(module, qualified);
+                    self.module.record_module_exported_type_alias(module, qualified);
                 }
                 // Keep them against the module's own name: each `use` copies
                 // the ones its tags select from there into ITS importer
@@ -2999,5 +2990,16 @@ impl Interpreter {
                 .entry(cf.fingerprint)
                 .or_insert_with(|| cf);
         }
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// This interpreter's bundled-battery search paths: the process-wide scan
+    /// ([`crate::bundle_paths::shared`]), taken on first use.
+    // Cost: O(1) after the first call, which is the scan's O(d),
+    // d = bundled distributions.
+    pub(crate) fn bundled_lib_paths(&self) -> &Arc<Vec<String>> {
+        self.bundled_lib_paths
+            .get_or_init(crate::bundle_paths::shared)
     }
 }

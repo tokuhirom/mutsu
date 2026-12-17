@@ -545,6 +545,16 @@ pub(crate) struct ResolutionCaches {
     /// (i.e. cacheable in `multi_resolve_cache`). Computed once by scanning the MRO
     /// candidates for value-dependent constraints.
     pub(crate) multi_type_cacheable: rustc_hash::FxHashMap<(Symbol, Symbol), bool>,
+    /// `(class, method, argument type keys) ->` the recorded `where` walks of
+    /// a multi whose only value-dependent candidates are `where` clauses of
+    /// `multi` candidates (`where_plan_cache`, #22467). Cleared with the
+    /// other method caches.
+    pub(crate) where_plan_cache: rustc_hash::FxHashMap<
+        (Symbol, Symbol, Vec<Symbol>),
+        Arc<crate::runtime::where_plan_cache::WherePlan>,
+    >,
+    /// Memoized `(class, method) ->` may it use `where_plan_cache`.
+    pub(crate) where_plan_cacheable: rustc_hash::FxHashMap<(Symbol, Symbol), bool>,
     /// The private-method twin of `multi_resolve_cache`: `$obj!name(args)`
     /// resolved against `(receiver class, "!name", arg-type-keys)`. Filled only
     /// when no candidate of that name is value-dependent

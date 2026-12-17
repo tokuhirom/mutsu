@@ -442,7 +442,7 @@ impl Interpreter {
                 body_facts_cache: std::sync::OnceLock::new(),
                 routine_cell: Default::default(),
             };
-            self.routines_mut().functions_mut().insert(
+            self.types.routines_mut().functions_mut().insert(
                 Symbol::intern(&qualified_name),
                 std::sync::Arc::new(func_def),
             );
@@ -511,7 +511,7 @@ impl Interpreter {
                 lexical_sub,
             );
             // Register under the short name (lexical scope)
-            self.routines_mut().functions_mut().insert(
+            self.types.routines_mut().functions_mut().insert(
                 Symbol::intern(&resolved_method_name),
                 std::sync::Arc::new(func_def.clone()),
             );
@@ -519,14 +519,14 @@ impl Interpreter {
             let qualified_name = crate::qualified::qualified_text(cx.name, &resolved_method_name)
                 .as_str()
                 .to_string();
-            self.routines_mut().functions_mut().insert(
+            self.types.routines_mut().functions_mut().insert(
                 Symbol::intern(&qualified_name),
                 std::sync::Arc::new(func_def),
             );
             // Invalidate name-keyed resolution caches.
             self.invalidate_fn_resolution();
             // Mark as my-scoped so it doesn't appear in the package stash
-            self.mark_my_scoped_package_item(qualified_name);
+            self.types.mark_my_scoped_package_item(qualified_name);
         }
         Ok(())
     }

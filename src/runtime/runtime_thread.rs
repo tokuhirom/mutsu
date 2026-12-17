@@ -38,7 +38,7 @@ impl Interpreter {
         // sequence" under prove. Gate on the Test module being loaded: an
         // empty `TestState` flips `test_mode_active`, which would otherwise
         // change bare-word resolution for non-Test programs that spawn threads.
-        if self.test_module_loaded() && !self.io.tap.active() {
+        if self.module.test_module_loaded() && !self.io.tap.active() {
             // `spawn_clone` below shares the counter of an EXISTING state.
             self.io.tap.ensure_state();
         }

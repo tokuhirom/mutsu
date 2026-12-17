@@ -356,7 +356,7 @@ impl Interpreter {
         // what a call of the name reaches when the program declares no
         // routine of its own by that name, as with rakudo's one shared CORE
         // stash (#18779).
-        if self.our_table().core_routine_bound(name_sym)
+        if self.lexicals.our_table().core_routine_bound(name_sym)
             && !code.routine_shadowed_calls.contains(&name_sym)
             && !self.fn_base_name_registered_sym(name, name_sym)
             && !self.has_proto_cached_sym(name, name_sym)
@@ -712,11 +712,11 @@ impl Interpreter {
         if self.lexicals.amp_param_shadowed_names.is_empty()
             && self.module.export_amp_override_names.is_empty()
         {
-            self.is_unit_scoped_routine_sym(name_sym)
+            self.module.is_unit_scoped_routine_sym(name_sym)
         } else {
             self.lexicals.amp_param_shadowed_names.contains(&name_sym)
                 || self.module.export_amp_override_names.contains(&name_sym)
-                || self.is_unit_scoped_routine_sym(name_sym)
+                || self.module.is_unit_scoped_routine_sym(name_sym)
         }
     }
 
@@ -903,7 +903,7 @@ impl Interpreter {
                             // holds one (its fill skips a wrapped name and a
                             // wrap retires it), so only a pending scope
                             // prototype keeps the chunk out.
-                            && !self.any_scope_routine_prototype()
+                            && !self.dispatch.any_scope_routine_prototype()
                             && !has_junction
                             && !call_has_slip
                             && !call_has_named
@@ -1558,9 +1558,9 @@ impl Interpreter {
                                 &site.with_arg_sources(decoded_sources.map(std::sync::Arc::new)),
                             );
                             self.set_pending_call_arg_sources(None);
-                            self.pop_samewith_context();
+                            self.dispatch.pop_samewith_context();
                             if pushed_dispatch {
-                                self.pop_multi_dispatch();
+                                self.dispatch.pop_multi_dispatch();
                             }
                             r
                         };
@@ -2794,9 +2794,9 @@ impl Interpreter {
                         Some(code),
                         site,
                     );
-                    self.pop_samewith_context();
+                    self.dispatch.pop_samewith_context();
                     if pushed_dispatch {
-                        self.pop_multi_dispatch();
+                        self.dispatch.pop_multi_dispatch();
                     }
                     let result = result?;
                     return loan_env!(
@@ -2930,9 +2930,9 @@ impl Interpreter {
                     &site,
                 );
                 self.set_pending_call_arg_sources(None);
-                self.pop_samewith_context();
+                self.dispatch.pop_samewith_context();
                 if pushed_dispatch {
-                    self.pop_multi_dispatch();
+                    self.dispatch.pop_multi_dispatch();
                 }
                 // Slice 6.3 step 2: no blanket mark. call_compiled_function_named
                 // now signals env_dirty precisely — its return merge sets it when a
@@ -3664,7 +3664,7 @@ impl Interpreter {
         let fns = cf.compiled_fns.as_deref().unwrap_or(compiled_fns);
         let result =
             self.call_compiled_function_named(&cf, args, fns, pkg_sym, Symbol::intern(name), site);
-        self.pop_proto_dispatch_frame();
+        self.dispatch.pop_proto_dispatch_frame();
         Some(result)
     }
 
@@ -3706,9 +3706,9 @@ impl Interpreter {
         }
         // The winning candidate runs as a method call: a `{*}` inside it finds
         // the candidate's own dispatcher, not this proto body again.
-        self.enter_method_call();
+        self.dispatch.enter_method_call();
         let result = self.vm_dispatch_proto_frame(code, compiled_fns, frame, site);
-        self.leave_method_call();
+        self.dispatch.leave_method_call();
         result
     }
 
@@ -4151,7 +4151,7 @@ impl Interpreter {
         }
         let result = self.call_compiled_function_named(shared, args, fns, pkg, name, site);
         if pushed_samewith {
-            self.pop_samewith_context();
+            self.dispatch.pop_samewith_context();
         }
         self.lexicals.state_scope_id.set(saved_scope);
         result

@@ -27,7 +27,7 @@ impl Interpreter {
         tags: &[String],
     ) -> Option<Vec<String>> {
         let (module, _) = Self::split_dist_selectors(module);
-        if !self.is_module_loaded(module) {
+        if !self.module.is_module_loaded(module) {
             return None;
         }
         let admits = |declared: &HashSet<String>| {

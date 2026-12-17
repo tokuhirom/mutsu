@@ -106,7 +106,7 @@ impl Interpreter {
         // (#11004), so the units that decide it join the memo key (as they do
         // the dispatch plan's, `BareMultiPlanKey`) instead of bypassing the
         // memo: an exported multi paid the whole gather on every call.
-        let units = self.operator_has_import_scope_sym(name_sym).then(|| {
+        let units = self.module.operator_has_import_scope_sym(name_sym).then(|| {
             (
                 self.current_unit,
                 self.executing_unit_sym(),
