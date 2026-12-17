@@ -4,6 +4,7 @@ use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
 use crate::value::ValueView;
 use num_traits::{Signed, ToPrimitive, Zero};
+use crate::core_ext::LazyListLazyPipeCtorsExt;
 
 impl Interpreter {
     pub(crate) fn repeat_error(class_name: &str, message: String) -> RuntimeError {

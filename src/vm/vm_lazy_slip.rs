@@ -3,6 +3,7 @@
 //! list the list constructor builds when the Slip lands in a list literal.
 
 use super::*;
+use crate::core_ext::LazyListLazyPipeCtorsExt;
 
 impl Interpreter {
     /// The receiver a method call on `target` reads: the lazy concatenation of

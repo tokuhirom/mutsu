@@ -1,5 +1,6 @@
 //! Type-declaration registration ops: enum / class / augment / role / subset.
 use super::*;
+use crate::core_ext::CompiledClassDeclPlanRegistrationClassSiteExt;
 use crate::meta_ns::MetaNs;
 use crate::symbol::Symbol;
 

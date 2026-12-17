@@ -1,4 +1,5 @@
 use super::*;
+use crate::core_ext::NqpAttrSiteNqpAttrExt;
 use crate::value::LiteralValueExt;
 
 /// `nqp::const::*` names that compile to integer literals. The values follow

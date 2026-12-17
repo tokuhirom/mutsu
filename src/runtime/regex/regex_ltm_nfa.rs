@@ -21,6 +21,7 @@
 
 use super::super::*;
 use std::sync::Arc;
+use crate::core_ext::RegexPatternRegexEngineCachesExt;
 
 /// One node of the NFA. Edges point at node indices.
 pub(super) enum NfaNode {

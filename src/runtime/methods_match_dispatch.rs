@@ -1,4 +1,5 @@
 use super::*;
+use crate::core_ext::RegexCapturesRegexSpanFinishExt;
 
 impl Interpreter {
     /// Dispatch .match method

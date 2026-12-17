@@ -8,13 +8,23 @@
 
 use crate::runtime::RegexCaptures;
 
-impl RegexCaptures {
+/// `RegexCaptures` methods kept beside their callers: `RegexCaptures` lives in `mutsu-core`,
+/// and an inherent method has to live in its type's crate (ADR-22524 D2).
+pub(crate) trait RegexCapturesRegexSpanFinishExt: Sized {
+    fn finish_span(&mut self, start: usize, end: usize);
+    fn cursor_from(&self) -> usize;
+    fn cursor_pos(&self) -> usize;
+    fn narrowed_pos(&self) -> Option<usize>;
+    fn cursor_span(&self) -> Option<(usize, usize)>;
+}
+
+impl RegexCapturesRegexSpanFinishExt for RegexCaptures {
     /// Settle a match that ran from `start` to `end`: `.from`/`.to` take the
     /// `<(` / `)>` markers when any fired, and the cursor span is kept
     /// alongside them in that case. Numbered captures move to the positional
     /// slots they name (#10895).
     // Cost: O(n + p), n = the distinct capture names, p = the positional slots.
-    pub(crate) fn finish_span(&mut self, start: usize, end: usize) {
+    fn finish_span(&mut self, start: usize, end: usize) {
         self.settle_numbered_captures();
         self.from = self.capture_start.unwrap_or(start);
         self.to = self.capture_end.unwrap_or(end);
@@ -25,19 +35,19 @@ impl RegexCaptures {
 
     /// Where the cursor started (`.from` unless `<(` moved it).
     // Cost: O(1).
-    pub(crate) fn cursor_from(&self) -> usize {
+    fn cursor_from(&self) -> usize {
         self.cursor_span().map_or(self.from, |(start, _)| start)
     }
 
     /// Where the cursor ended — Raku's `.pos` (`.to` unless `)>` moved it).
     // Cost: O(1).
-    pub(crate) fn cursor_pos(&self) -> usize {
+    fn cursor_pos(&self) -> usize {
         self.cursor_span().map_or(self.to, |(_, end)| end)
     }
 
     /// `.pos` when it differs from `.to`, for a Match built from this span.
     // Cost: O(1).
-    pub(crate) fn narrowed_pos(&self) -> Option<usize> {
+    fn narrowed_pos(&self) -> Option<usize> {
         Some(self.cursor_pos()).filter(|&pos| pos != self.to)
     }
 

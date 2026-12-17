@@ -9,6 +9,7 @@ use super::{RxProgram, rx_compile};
 use crate::runtime::Interpreter;
 use crate::runtime::regex_types::{RegexCaptures, RegexPattern};
 use crate::symbol::Symbol;
+use crate::core_ext::RegexPatternRegexEngineCachesExt;
 
 /// What a run is looking for at the pattern's own `Match`.
 pub(super) enum Goal<'a> {

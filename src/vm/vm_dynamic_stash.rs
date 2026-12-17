@@ -19,7 +19,13 @@
 use super::*;
 use crate::value::ValueMap;
 
-impl CompiledCode {
+/// `CompiledCode` methods kept beside their callers: `CompiledCode` lives in `mutsu-core`,
+/// and an inherent method has to live in its type's crate (ADR-22524 D2).
+pub(crate) trait CompiledCodeVmDynamicStashExt: Sized {
+    fn slot_declared_only_in_nested_block(&self, slot: usize) -> bool;
+}
+
+impl CompiledCodeVmDynamicStashExt for CompiledCode {
     /// Whether every `my` declaration of `slot` sits inside a nested
     /// `BlockScope` of this code, so the slot belongs to a block that is not
     /// the frame's own scope. Such a slot holds `Nil` unless that block is

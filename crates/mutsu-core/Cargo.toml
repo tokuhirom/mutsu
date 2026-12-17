@@ -1,0 +1,42 @@
+[package]
+name = "mutsu-core"
+description = "The value model, GC, environments and bytecode data of the mutsu Raku interpreter (ADR-22524). An implementation detail of `mutsu`; its API is not stable."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+default = []
+# `cfg` switches the moved code tests; the library `mutsu` forwards its own
+# features of the same names here.
+jit = []
+libffi = []
+alloc-stats = []
+wasm = ["wasm-bindgen"]
+
+[dependencies]
+mutsu-syntax = { path = "../mutsu-syntax", version = "1.0.0" }
+regex-syntax = { version = "0.8", default-features = false, features = [
+    "std",
+    "unicode-age",
+    "unicode-bool",
+    "unicode-gencat",
+    "unicode-perl",
+    "unicode-script",
+    "unicode-segment",
+] }
+num-bigint = { version = "0.5", features = ["serde"] }
+num-traits = "0.2"
+num-integer = "0.1"
+unicode-normalization = "0.1"
+wasm-bindgen = { version = "0.2", optional = true }
+rustc-hash = "2.1.1"
+crossbeam-epoch = "=0.9.21"
+foldhash = "0.2"
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+bincode = { version = "2", default-features = false, features = ["std", "serde", "derive"] }
+
+[dev-dependencies]
+regex = "1.12.3"

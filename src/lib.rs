@@ -1,135 +1,123 @@
+pub use mutsu_core::alloc_stats;
 pub(crate) use mutsu_syntax::adverb_name;
 pub(crate) use mutsu_syntax::alias_key_log;
-pub mod alloc_stats;
 pub mod analysis;
+pub(crate) use mutsu_core::binding_desc;
+pub(crate) use mutsu_core::builtin_enum_values;
 pub use mutsu_syntax::anon_names;
 use mutsu_syntax::ast;
 pub(crate) use mutsu_syntax::ast_visit;
-pub(crate) mod binding_desc;
 pub(crate) use mutsu_syntax::builtin_enum_consts;
-pub(crate) mod builtin_enum_values;
 pub(crate) use mutsu_syntax::builtin_functions;
 use mutsu_syntax::builtin_types;
 mod builtins;
+pub(crate) use mutsu_core::closure_entry_params;
+use mutsu_core::compiled_lazy;
+use mutsu_core::compiled_operator;
 pub(crate) use mutsu_syntax::bundle_paths;
 pub(crate) use mutsu_syntax::c_types;
 pub(crate) use mutsu_syntax::cache_files;
 pub(crate) use mutsu_syntax::chain_compare;
-pub(crate) mod closure_entry_params;
 pub(crate) use mutsu_syntax::codepoint;
 use mutsu_syntax::compile_session;
 pub(crate) use mutsu_syntax::compile_time_loader;
-mod compiled_lazy;
-mod compiled_operator;
 mod compiler;
-pub(crate) mod const_pool_stats;
+pub(crate) use mutsu_core::const_pool_stats;
 pub(crate) use mutsu_syntax::core_infix_names;
 pub(crate) use mutsu_syntax::core_type_names;
 pub(crate) mod coverage_log;
 pub mod crash_report;
 pub(crate) use mutsu_syntax::decl_doc;
 pub mod doc_mode;
-pub(crate) mod env;
-pub(crate) mod env_capture_view;
-pub(crate) mod env_dyn_base;
+pub(crate) use mutsu_core::env;
+pub(crate) use mutsu_core::env_capture_view;
+pub(crate) use mutsu_core::env_tier;
 pub(crate) use mutsu_syntax::env_key_names;
-pub(crate) mod env_tier;
 pub mod error_render;
-pub(crate) mod exit_handover;
-pub(crate) mod gc;
+pub(crate) use mutsu_core::exit_handover;
+pub(crate) use mutsu_core::gc;
 pub(crate) use mutsu_syntax::grapheme_break;
-pub(crate) use mutsu_syntax::grapheme_index;
 mod interpreter;
-pub(crate) mod jit_flag;
+pub(crate) use mutsu_core::jit_flag;
+use mutsu_core::lex_scope;
 pub(crate) use mutsu_syntax::known_compound_types;
 pub(crate) use mutsu_syntax::known_types;
-mod lex_scope;
 mod lexical_builtin_op;
-mod light_closure_shape;
+use mutsu_core::light_closure_shape;
 pub(crate) use mutsu_syntax::lvalue_call;
 pub(crate) mod lvalue_call_values;
-pub(crate) mod map_grep_plan_data;
+pub(crate) use mutsu_core::map_grep_plan_data;
+pub(crate) use mutsu_core::method_signature_shared;
 pub(crate) use mutsu_syntax::meta_ns;
-pub(crate) mod method_signature_shared;
 pub(crate) use mutsu_syntax::module_display_files;
 pub mod native_exit_gate;
+pub(crate) use mutsu_core::native_values;
+pub(crate) use mutsu_core::nqp_istype_site;
+pub(crate) use mutsu_core::nqp_op_ids;
+use mutsu_core::opcode;
+use mutsu_core::opcode_native_int_step;
+pub(crate) use mutsu_core::opcode_sites;
 pub(crate) use mutsu_syntax::native_stack;
 pub(crate) use mutsu_syntax::native_types;
-pub(crate) mod native_values;
-pub(crate) mod nqp_istype_site;
-pub(crate) mod nqp_op_ids;
-use mutsu_syntax::numeral_text;
 pub(crate) use mutsu_syntax::op_names;
 use mutsu_syntax::op_prec;
-mod op_scan_index;
-mod op_scan_routine_state;
-mod opcode;
-mod opcode_native_int_step;
-mod opcode_param_fills;
-pub(crate) mod opcode_sites;
 mod outer_frame_vars;
-pub(crate) mod poll_state;
+pub(crate) use mutsu_core::param_bind_shape;
+pub(crate) use mutsu_core::param_code;
+pub(crate) use mutsu_core::poll_state;
 pub(crate) use mutsu_syntax::packed_strs;
-pub(crate) mod param_bind_shape;
-pub(crate) mod param_code;
 use mutsu_syntax::param_destructure;
 use mutsu_syntax::parse_dispatch;
-use mutsu_syntax::parse_hooks;
 use mutsu_syntax::parser;
 use mutsu_syntax::placeholder_order;
 pub(crate) mod precomp;
-pub(crate) mod precomp_codec;
+pub(crate) use mutsu_core::precomp_codec;
+pub(crate) use mutsu_core::profile;
 pub(crate) use mutsu_syntax::predicate_shape;
-pub(crate) mod profile;
 pub(crate) use mutsu_syntax::qualified;
 pub(crate) mod qualified_tail_index;
-pub(crate) use mutsu_syntax::raku_text;
+use mutsu_core::rakuast_model;
+pub(crate) use mutsu_core::regex_syntax;
 use mutsu_syntax::rakuast;
-mod rakuast_model;
 pub(crate) use mutsu_syntax::regex_code_nested;
-pub(crate) mod regex_diagnostics;
 pub(crate) use mutsu_syntax::regex_named_lookup;
 pub(crate) use mutsu_syntax::regex_qq_atoms;
 pub(crate) use mutsu_syntax::regex_source_scan;
-pub(crate) mod regex_syntax;
 pub(crate) use mutsu_syntax::regex_tree;
 #[cfg(feature = "native")]
 pub mod repl;
 pub(crate) mod repl_core;
 pub mod repl_session;
-pub(crate) mod routine_frame;
-pub(crate) mod routine_scans;
+pub(crate) use mutsu_core::routine_frame;
+pub(crate) use mutsu_core::routine_scans;
 mod runtime;
-pub(crate) mod scheduler_host;
+pub(crate) use mutsu_core::scheduler_host;
+pub(crate) use mutsu_core::sigilless_alias_index;
+pub(crate) use mutsu_core::spec_gate;
 use mutsu_syntax::scope;
-pub(crate) mod sigilless_alias_index;
 pub(crate) use mutsu_syntax::signal_table;
 pub(crate) use mutsu_syntax::slang_link;
-pub(crate) use mutsu_syntax::source_comments;
 pub(crate) use mutsu_syntax::source_excerpt;
-pub(crate) mod spec_gate;
 pub(crate) use mutsu_syntax::stack_budget;
 mod state_scope;
-pub(crate) mod static_code_info;
-pub(crate) mod static_str;
+pub(crate) use mutsu_core::static_code_info;
+pub(crate) use mutsu_core::static_str;
+use mutsu_core::stats_gate;
+pub(crate) use mutsu_core::supply_serialize;
+pub(crate) use mutsu_core::thread_compat;
 use mutsu_syntax::static_str_set;
-mod stats_gate;
 use mutsu_syntax::str_scan;
-pub(crate) mod supply_serialize;
 pub use mutsu_syntax::symbol;
-pub(crate) use mutsu_syntax::symbol_serde;
-mod syntax_host;
 pub(crate) use mutsu_syntax::term_names;
-pub(crate) mod thread_compat;
 use mutsu_syntax::token_kind;
 use mutsu_syntax::trace;
 pub(crate) mod trir;
-pub(crate) mod trir_ir;
+pub(crate) use mutsu_core::trir_ir;
+pub(crate) use mutsu_core::unit_diagnostics;
 pub(crate) use mutsu_syntax::type_captures;
 pub(crate) use mutsu_syntax::type_id;
 pub(crate) use mutsu_syntax::type_smiley;
 use mutsu_syntax::ucd;
-pub(crate) mod unit_diagnostics;
 pub(crate) use mutsu_syntax::unit_source_file;
 #[cfg(test)]
 #[path = "scan_cache_tests.rs"]
@@ -139,22 +127,64 @@ mod scan_cache_tests;
 mod unit_source_file_tests;
 pub(crate) use mutsu_syntax::unit_source_text;
 pub(crate) mod unit_values;
-mod value;
+use mutsu_core::value;
 pub(crate) use mutsu_syntax::var_trait_lift;
 mod vm;
-/// Cooperative scheduler standing in for OS threads in the browser.
 #[cfg(target_arch = "wasm32")]
-pub(crate) mod wasm_sched;
+pub(crate) use mutsu_core::wasm_sched;
 pub(crate) use mutsu_syntax::whatever_curry;
 pub(crate) use mutsu_syntax::with_desugar;
 pub(crate) use mutsu_syntax::word_wrap;
 
 pub use interpreter::{Entry, Interpreter};
+
+// Tests of `mutsu-core` modules that need the compiler or the interpreter,
+// which that crate cannot name (ADR-22524).
+#[cfg(test)]
+#[path = "core_tests/gc_soundness_smoke.rs"]
+mod core_test_gc_soundness_smoke;
+#[cfg(test)]
+#[path = "core_tests/nqp_op_ids.rs"]
+mod core_test_nqp_op_ids;
+#[cfg(test)]
+#[path = "core_tests/opcode_lexsub_free_slots.rs"]
+mod core_test_opcode_lexsub_free_slots;
+#[cfg(test)]
+#[path = "core_tests/precomp_codec.rs"]
+mod core_test_precomp_codec;
+#[cfg(test)]
+#[path = "core_tests/regex_syntax_grapheme.rs"]
+mod core_test_regex_syntax_grapheme;
+#[cfg(test)]
+#[path = "core_tests/value_seq_body_gather_source.rs"]
+mod core_test_value_seq_body_gather_source;
+
+/// The methods the layers here define on `mutsu-core` types (ADR-22524 D2).
+/// An inherent method has to live in its type's crate, so these are traits;
+/// a caller imports the one it needs from here.
+pub(crate) mod core_ext {
+    pub(crate) use crate::runtime::LazyListLazyPipeCtorsExt;
+    pub(crate) use crate::runtime::map_grep_plan::MapGrepPlanSlotMapGrepPlanExt;
+    pub(crate) use crate::runtime::map_grep_plan::MapGrepPlanSlotSourceExt;
+    pub(crate) use crate::runtime::methods_collection_ops::DistinctStateUniqueSquishExt;
+    pub(crate) use crate::runtime::nqp_attr::NqpAttrCSiteNqpAttrExt;
+    pub(crate) use crate::runtime::nqp_attr::NqpAttrConvNqpAttrExt;
+    pub(crate) use crate::runtime::nqp_attr::NqpAttrNameNqpAttrExt;
+    pub(crate) use crate::runtime::nqp_attr::NqpAttrSiteNqpAttrExt;
+    pub(crate) use crate::runtime::regex::RegexCapturesRegexBackrefScopeExt;
+    pub(crate) use crate::runtime::regex::RegexCapturesRegexSpanFinishExt;
+    pub(crate) use crate::runtime::regex::regex_engine_caches::RegexPatternRegexEngineCachesExt;
+    pub(crate) use crate::runtime::registration_class_site::CompiledClassDeclPlanRegistrationClassSiteExt;
+    pub(crate) use crate::trir::TrLinkLinkExt;
+    pub(crate) use crate::trir::forward::TrForwardForwardExt;
+}
+
+pub use mutsu_core::{HashKey, RuntimeError, RuntimeErrorCode, Value};
+pub(crate) use mutsu_core::{alloc_scope, alloc_scope_dyn, alloc_scope_end, alloc_scope_named};
 pub(crate) use mutsu_syntax::grow_and_reenter;
 pub use mutsu_syntax::{sym, sym_in};
 #[doc(hidden)]
 pub use runtime::utils::translate_nl_in;
-pub use value::{HashKey, RuntimeError, RuntimeErrorCode, Value};
 
 /// Arm the deep-recursion guard (ADR-0100) for the calling thread, which must
 /// have `stack_size` bytes of stack and must call this near the *top* of it.

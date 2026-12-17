@@ -9,14 +9,14 @@ set grew past 340), so they are generated from the places that are
 authoritative by construction:
 
   site/content/opcodes.json (site/opcodes.html)
-    - src/opcode.rs, `enum OpCode`: each variant, its operands, the `///` doc
+    - crates/mutsu-core/src/opcode.rs, `enum OpCode`: each variant, its operands, the `///` doc
       comment above it, and the `// -- Section --` comment it sits under;
     - src/vm/vm_exec_dispatch.rs, `exec_one_dispatch`'s groups, and
       src/vm/vm_exec_front.rs, its front: the `// Cost:` line AGENTS.md
       requires above every `OpCode::` arm (docs/complexity-annotations.md).
 
   site/content/types.json (site/types.html)
-    - src/value/nanbox/mod.rs, `enum Kind` and `payload_op`: every tag a
+    - crates/mutsu-core/src/value/nanbox/mod.rs, `enum Kind` and `payload_op`: every tag a
       NaN-boxed `Value` word can carry, and whether its payload is inline, an
       `Arc<T>`, a cycle-collected `Gc<T>` or a `WeakGc<T>` -- read from the
       match that actually bumps and releases it, not from a comment;
@@ -45,12 +45,12 @@ import subprocess
 import sys
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OPCODE_RS = "src/opcode.rs"
+OPCODE_RS = "crates/mutsu-core/src/opcode.rs"
 DISPATCH_RS = "src/vm/vm_exec_dispatch.rs"
 # The dispatcher's frameless front answers a few thin opcodes; their only arm
 # is there (`exec_one_front`).
 DISPATCH_FRONT_RS = "src/vm/vm_exec_front.rs"
-NANBOX_RS = "src/value/nanbox/mod.rs"
+NANBOX_RS = "crates/mutsu-core/src/value/nanbox/mod.rs"
 CATALOG_RS = "crates/mutsu-syntax/src/builtin_types/catalog.rs"
 CATALOG_ROW_FILES = (
     "crates/mutsu-syntax/src/builtin_types/catalog_rows_a.rs",
@@ -161,7 +161,7 @@ def split_top_level(s: str) -> list[str]:
 
 def parse_opcodes() -> list[dict]:
     lines = read_lines(OPCODE_RS)
-    start = next(i for i, l in enumerate(lines) if re.match(r"^pub\(crate\) enum OpCode\s*\{", l))
+    start = next(i for i, l in enumerate(lines) if re.match(r"^pub(?:\(crate\))? enum OpCode\s*\{", l))
     ops = []
     section = "(uncategorized)"
     doc: list[str] = []

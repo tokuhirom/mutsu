@@ -9,6 +9,7 @@
 //! evaluated once, up front: Rakudo inlines it into the declarative prefix.
 
 use super::super::*;
+use crate::core_ext::RegexCapturesRegexBackrefScopeExt;
 
 impl Interpreter {
     /// What a scope install binds under the qq key `key` for the thunk

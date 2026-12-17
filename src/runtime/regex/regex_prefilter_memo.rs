@@ -35,6 +35,7 @@ use super::regex_prefilter::Prefilter;
 use super::regex_prefilter_analysis::Analyzer;
 use crate::symbol::Symbol;
 use std::sync::Arc;
+use crate::core_ext::RegexPatternRegexEngineCachesExt;
 
 /// This pattern's memoized [`Prefilter`], for a pattern that mentions no rule
 /// name — the derivation is then a pure function of the pattern.

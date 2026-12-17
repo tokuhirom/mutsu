@@ -6,14 +6,24 @@
 use crate::value::{IndexTransform, LazyList, MapGrepSpec, PipeAdaptor, Value, ValueView};
 use std::sync::Mutex;
 
-impl LazyList {
+/// `LazyList` methods kept beside their callers: `LazyList` lives in `mutsu-core`,
+/// and an inherent method has to live in its type's crate (ADR-22524 D2).
+pub(crate) trait LazyListLazyPipeCtorsExt: Sized {
+    fn new_pipe(source: Value, func: Value, is_grep: bool) -> Self;
+    fn new_index_pipe(source: Value, transform: IndexTransform) -> Self;
+    fn new_adaptor_pipe(source: Value, func: Value, adaptor: PipeAdaptor) -> Self;
+    fn new_stream_pipe(source: Value) -> Self;
+    fn new_skip_first_pipe(source: Value) -> Self;
+}
+
+impl LazyListLazyPipeCtorsExt for LazyList {
     /// Create a lazy `map`/`grep` pipeline stage over `source`.
     ///
     /// The result stays lazy: its elements are produced on demand by pulling
     /// from `source` and applying `func`. The `__mutsu_lazylist_from_gather`
     /// marker is set so the VM's `.head`/`.first`/index dispatch routes through
     /// the bounded incremental-pull path.
-    pub(crate) fn new_pipe(source: Value, func: Value, is_grep: bool) -> Self {
+    fn new_pipe(source: Value, func: Value, is_grep: bool) -> Self {
         let mut env = crate::env::Env::new();
         env.insert("__mutsu_lazylist_from_gather".to_string(), Value::TRUE);
         // `.is-lazy` of a map/grep Seq delegates to its source, so a stage
@@ -75,7 +85,7 @@ impl LazyList {
     /// keeps it lazy, matching Rakudo where these methods are `.is-lazy` over a
     /// lazy list). Elements are produced on demand by pulling from `source` and
     /// applying the index transform with the source position as the key.
-    pub(crate) fn new_index_pipe(source: Value, transform: IndexTransform) -> Self {
+    fn new_index_pipe(source: Value, transform: IndexTransform) -> Self {
         let mut env = crate::env::Env::new();
         env.insert("__mutsu_lazylist_from_gather".to_string(), Value::TRUE);
         // An `IO::Handle.lines` / `.words` source (#16065) is finite: the
@@ -140,7 +150,7 @@ impl LazyList {
     /// is only read by [`PipeAdaptor::MultiMap`]. For the multi-operand
     /// adaptors `source` is the first operand; the adaptor pulls from its own
     /// operand list.
-    pub(crate) fn new_adaptor_pipe(source: Value, func: Value, adaptor: PipeAdaptor) -> Self {
+    fn new_adaptor_pipe(source: Value, func: Value, adaptor: PipeAdaptor) -> Self {
         let mut ll = Self::new_pipe(source, func, false);
         ll.hyper_kind = Default::default();
         ll.hyper_config = None;
@@ -155,7 +165,7 @@ impl LazyList {
     /// which is `.lazy` and so always lazy). A streamed gather is one over
     /// its Seq (`Interpreter::gather_stream`): `.is-lazy` stays `False` and a
     /// strict consumer may reify it, as for the gather itself.
-    pub(crate) fn new_stream_pipe(source: Value) -> Self {
+    fn new_stream_pipe(source: Value) -> Self {
         let mut ll = Self::new_pipe(source, Value::NIL, false);
         if let Some(spec) = ll.lazy_pipe.as_mut() {
             spec.get_mut().unwrap_or_else(|e| e.into_inner()).index_transform =
@@ -167,7 +177,7 @@ impl LazyList {
     /// Create the lazy view used by the left-exclusive sequence operators.
     /// The view drops one item as it pulls, preserving any generator carried
     /// by the source instead of snapshotting its currently-realized cache.
-    pub(crate) fn new_skip_first_pipe(source: Value) -> Self {
+    fn new_skip_first_pipe(source: Value) -> Self {
         Self::new_index_pipe(source, IndexTransform::SkipFirst)
     }
 }

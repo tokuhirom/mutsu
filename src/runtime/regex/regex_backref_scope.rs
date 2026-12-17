@@ -88,7 +88,18 @@ impl ViewFold {
     }
 }
 
-impl OuterBackrefCaps {
+/// `OuterBackrefCaps` methods kept beside their callers: `OuterBackrefCaps` lives in `mutsu-core`,
+/// and an inherent method has to live in its type's crate (ADR-22524 D2).
+pub(crate) trait OuterBackrefCapsRegexBackrefScopeExt: Sized {
+    fn visible_len(&self) -> Option<usize>;
+    fn visible_positional(&self, idx: usize) -> Option<&PosSlot>;
+    fn append_captures(&self, out: &mut RegexCaptures);
+    fn merged_len(&self) -> usize;
+    fn own_fold(&self) -> ViewFold;
+    fn child_fold(&self) -> ViewFold;
+}
+
+impl OuterBackrefCapsRegexBackrefScopeExt for OuterBackrefCaps {
     /// How many positional slots this level and every enclosing one show, in
     /// `append_captures` order; `None` when a level folds into a separated
     /// quantifier's slots (`merge_positional`), which does not number
@@ -126,7 +137,7 @@ impl OuterBackrefCaps {
     /// `merge_positional` says (the enclosing level may itself be an iteration
     /// of a separated quantifier).
     // Cost: O(c), c = the captures along the chain.
-    pub(crate) fn append_captures(&self, out: &mut RegexCaptures) {
+    fn append_captures(&self, out: &mut RegexCaptures) {
         match self.parent.as_ref() {
             Some(parent) => {
                 parent.append_captures(out);
@@ -167,7 +178,7 @@ impl OuterBackrefCaps {
     /// quantifier's iteration folds into that iteration's slots too
     /// (`[ (\d) [ (x) { … } ] ]+`: the `x` is the iteration's second slot).
     // Cost: O(d²), d = the nesting depth.
-    pub(crate) fn child_fold(&self) -> ViewFold {
+    fn child_fold(&self) -> ViewFold {
         match self.merge_positional {
             Some(merge) => ViewFold::new(self.merged_len(), Some(merge)),
             None => self.own_fold().shifted(self.positional.len()),
@@ -175,7 +186,18 @@ impl OuterBackrefCaps {
     }
 }
 
-impl RegexCaptures {
+/// `RegexCaptures` methods kept beside their callers: `RegexCaptures` lives in `mutsu-core`,
+/// and an inherent method has to live in its type's crate (ADR-22524 D2).
+pub(crate) trait RegexCapturesRegexBackrefScopeExt: Sized {
+    fn inline_view_slot(&self, k: usize) -> usize;
+    fn inline_view_fold(&self) -> ViewFold;
+    fn inline_capture_view(&self) -> RegexCaptures;
+    fn inline_cursor_bounds(&self, matched_so_far: &str) -> (i64, i64);
+    fn inline_capture_view_unsettled(&self) -> RegexCaptures;
+    fn backref_positional(&self, idx: usize) -> Option<&PosSlot>;
+}
+
+impl RegexCapturesRegexBackrefScopeExt for RegexCaptures {
     /// Where this level's own positional capture `k` sits in the view it reads
     /// (`inline_capture_view`). An iteration of a separated quantifier folds
     /// the captures it takes into slot `inline_view_slot(first)`, where `first`
@@ -183,13 +205,13 @@ impl RegexCaptures {
     /// `[ … ]` that holds the quantifier keeps its own slot) plus the
     /// iteration's offset in the quantifier's slots.
     // Cost: O(d²), d = the nesting depth of inline levels.
-    pub(crate) fn inline_view_slot(&self, k: usize) -> usize {
+    fn inline_view_slot(&self, k: usize) -> usize {
         self.inline_view_fold().slot(k)
     }
 
     /// The placement of this level's own captures in the view it reads.
     // Cost: O(d²), d = the nesting depth of inline levels.
-    pub(crate) fn inline_view_fold(&self) -> ViewFold {
+    fn inline_view_fold(&self) -> ViewFold {
         match self.outer_backref() {
             Some(outer) => outer.child_fold(),
             None => ViewFold::new(0, None),
@@ -201,7 +223,7 @@ impl RegexCaptures {
     /// captures already taken by the enclosing regex as well. Numbered
     /// captures are seen at the slots they name (#10895).
     // Cost: O(c), c = the captures along the chain of enclosing levels.
-    pub(crate) fn inline_capture_view(&self) -> RegexCaptures {
+    fn inline_capture_view(&self) -> RegexCaptures {
         let mut visible = self.inline_capture_view_unsettled();
         visible.settle_numbered_captures();
         visible
@@ -212,7 +234,7 @@ impl RegexCaptures {
     /// `<(` / `)>` already passed, exactly as they narrow the final match
     /// (`/ x <( a )> b { make ~$/ } /` makes "a").
     // Cost: O(n), n = the matched-so-far text (its char count).
-    pub(crate) fn inline_cursor_bounds(&self, matched_so_far: &str) -> (i64, i64) {
+    fn inline_cursor_bounds(&self, matched_so_far: &str) -> (i64, i64) {
         let so_far_end = self.match_from + matched_so_far.chars().count();
         let from = self
             .capture_start
@@ -257,7 +279,7 @@ impl RegexCaptures {
     /// (`inline_view_fold`) wins, then the innermost one.
     // Cost: O(d² + k), d = the nesting depth of inline levels, k = the level's
     // own captures.
-    pub(crate) fn backref_positional(&self, idx: usize) -> Option<&PosSlot> {
+    fn backref_positional(&self, idx: usize) -> Option<&PosSlot> {
         let Some(outer) = self.outer_backref() else {
             return self.positional.get(idx);
         };

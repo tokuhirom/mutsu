@@ -744,6 +744,7 @@ dependencies = [
  "libffi",
  "libloading",
  "memchr",
+ "mutsu-core",
  "mutsu-syntax",
  "num-bigint",
  "num-integer",
@@ -768,6 +769,26 @@ dependencies = [
  "mutsu",
  "serde_json",
  "tikv-jemallocator",
+]
+
+[[package]]
+name = "mutsu-core"
+version = "1.0.0"
+dependencies = [
+ "bincode",
+ "crossbeam-epoch",
+ "foldhash",
+ "mutsu-syntax",
+ "num-bigint",
+ "num-integer",
+ "num-traits",
+ "regex",
+ "regex-syntax",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "unicode-normalization",
+ "wasm-bindgen",
 ]
 
 [[package]]

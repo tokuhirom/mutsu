@@ -42,7 +42,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src"
 # The parser crate (ADR-21905) is counted with the interpreter.
-SRCS = [SRC, ROOT / "crates" / "mutsu-syntax" / "src"]
+SRCS = [SRC, ROOT / "crates" / "mutsu-syntax" / "src", ROOT / "crates" / "mutsu-core" / "src"]
 BASELINE = ROOT / "scripts" / "panic-surface-baseline.txt"
 
 PANIC_RE = re.compile(

@@ -7,7 +7,7 @@
 
 use crate::gc::SafepointKind;
 use crate::opcode::CompiledCode;
-use crate::poll_state::{STATE_CODE_WATCH, STATE_GC, STATE_PROFILER, state, test_profiler_enabled};
+use crate::poll_state::{STATE_CODE_WATCH, STATE_GC, STATE_PROFILER, state};
 pub(crate) use crate::poll_state::{armed, code_watch_on, profiler_armed, set_code_watch};
 use crate::runtime::Interpreter;
 
@@ -249,6 +249,23 @@ fn profiler_poll(_kind: SafepointKind, _site: PollSite) {
     }
 }
 
+/// Arms the profiler consumer for this module's tests without the
+/// process-wide state byte.
+#[cfg(test)]
+static TEST_PROFILER_ARMED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(test)]
+fn test_profiler_enabled() -> bool {
+    TEST_PROFILER_ARMED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[cfg(not(test))]
+#[inline(always)]
+fn test_profiler_enabled() -> bool {
+    false
+}
+
 #[cfg(test)]
 static TEST_POLLS: std::sync::Mutex<Vec<(SafepointKind, PollSite)>> =
     std::sync::Mutex::new(Vec::new());
@@ -277,7 +294,7 @@ mod tests {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clear();
-        crate::poll_state::TEST_PROFILER_ARMED.store(true, std::sync::atomic::Ordering::Relaxed);
+        TEST_PROFILER_ARMED.store(true, std::sync::atomic::Ordering::Relaxed);
 
         // The helper has the same ABI used by Cranelift. Calling it here pins
         // the value that a generated native backedge supplies to vm_poll.
@@ -285,7 +302,7 @@ mod tests {
             super::super::vm_jit_helpers::profile_safepoint(&mut interp, &code, 73);
         }
 
-        crate::poll_state::TEST_PROFILER_ARMED.store(false, std::sync::atomic::Ordering::Relaxed);
+        TEST_PROFILER_ARMED.store(false, std::sync::atomic::Ordering::Relaxed);
         assert_eq!(
             *TEST_POLLS
                 .lock()

@@ -1,6 +1,7 @@
 //! Sequence and short-circuit infix routines with non-folding behavior.
 use super::*;
 use crate::value::ValueView;
+use crate::core_ext::LazyListLazyPipeCtorsExt;
 
 impl Interpreter {
     // Cost: O(n), n = operand count plus produced sequence length.

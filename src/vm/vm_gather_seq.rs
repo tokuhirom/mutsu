@@ -4,6 +4,7 @@
 //! argument the way the builtin routine or method it is passed to reads it.
 
 use super::*;
+use crate::core_ext::LazyListLazyPipeCtorsExt;
 
 impl Interpreter {
     /// The first `needed` elements of a gather's inner coroutine list
