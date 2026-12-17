@@ -1,7 +1,6 @@
 # A multi method with `where` candidates replays its `where` walk
 
-A call to a multi method whose candidates differ by `where` clauses (or
-literal parameters) ranked every candidate again on every call: the
+A call to a multi method whose candidates differ by `where` clauses ranked every candidate again on every call: the
 type-keyed winner cache cannot hold a value-dependent winner, so Raku++'s
 `multiwhere` benchmark kernel (400k calls of a two-candidate multi, one with
 `where * > 0`) spent ~58k instructions a call, 8x rakudo.

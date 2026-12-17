@@ -619,8 +619,8 @@ impl Interpreter {
         (shape.any_multi, shape.value_dependent || shape.multi_where)
     }
 
-    /// [`Self::method_candidate_shape`] with a `where` clause or literal
-    /// parameter of a `multi` candidate reported apart (`multi_where`) from
+    /// [`Self::method_candidate_shape`] with a `where` clause of a `multi`
+    /// candidate reported apart (`multi_where`) from
     /// every other value dependence (`value_dependent`): the former is what
     /// `where_plan_cache` replays (#22467).
     // Cost: O(m * c * p), m = MRO length, c = candidates per class, p = params.
@@ -661,7 +661,11 @@ impl Interpreter {
                 }
                 for pd in def.param_defs.iter() {
                     if pd.where_constraint.is_some() || pd.literal_value.is_some() {
-                        if def.is_multi {
+                        // Only a `where` clause of a multi candidate is
+                        // checked lazily (`resolution_lazy_where`), through
+                        // the hook that records it; a literal parameter is
+                        // decided in the candidate's ordinary match.
+                        if def.is_multi && pd.literal_value.is_none() {
                             multi_where = true;
                             continue;
                         }

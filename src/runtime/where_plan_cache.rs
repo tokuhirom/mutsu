@@ -1,5 +1,5 @@
 //! A multi method whose only value-dependent candidates are `where` clauses
-//! (and literal parameters) of `multi` candidates is resolved by replaying a
+//! of `multi` candidates is resolved by replaying a
 //! recorded plan instead of ranking every call (#22467).
 //!
 //! `resolution_lazy_where` already decides such a call the way rakudo does:
@@ -82,7 +82,7 @@ type PlanKey = (Symbol, Symbol, Vec<Symbol>);
 pub(crate) struct CandidateShape {
     /// Some candidate is a `multi`.
     pub(crate) any_multi: bool,
-    /// Some `multi` candidate has a `where` clause or a literal parameter.
+    /// Some `multi` candidate has a `where` clause (not a literal parameter).
     pub(crate) multi_where: bool,
     /// Some candidate's match depends on more than the argument type keys
     /// in any other way.
@@ -188,8 +188,8 @@ impl Interpreter {
     }
 
     /// Whether `(class, method)` is a multi whose dispatch is a function of
-    /// the argument type keys apart from `where` clauses and literal
-    /// parameters of its `multi` candidates: the shape
+    /// the argument type keys apart from `where` clauses of its `multi`
+    /// candidates: the shape
     /// [`Self::resolve_via_where_plan`] replays. Memoized per
     /// `(class, method)`.
     pub(crate) fn multi_dispatch_where_plan_cacheable(
