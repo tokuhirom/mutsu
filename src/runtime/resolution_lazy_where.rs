@@ -108,7 +108,7 @@ impl Interpreter {
             }) else {
                 return Ok(Some((owner, def)));
             };
-            if !unverified[idx] || self.method_args_match_full(call, &def)? {
+            if !unverified[idx] || self.method_args_match_where_checked(call, &def)? {
                 return Ok(Some((owner, def)));
             }
             let (owner, def) = all_matches.remove(idx);
@@ -134,7 +134,7 @@ impl Interpreter {
         while i < all_matches.len() {
             if unverified[i] {
                 let def = all_matches[i].1.clone();
-                if !self.method_args_match_full(call, &def)? {
+                if !self.method_args_match_where_checked(call, &def)? {
                     let (owner, def) = all_matches.remove(i);
                     unverified.remove(i);
                     rivals.push((owner, Rival::owned(def)));
