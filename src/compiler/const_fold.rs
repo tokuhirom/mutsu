@@ -44,6 +44,8 @@
 //! anyway); it diverges only if a module supersedes the operator for the very
 //! literal types being folded.
 
+use crate::value::LiteralValueExt;
+use crate::value::RegexLitValueExt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 

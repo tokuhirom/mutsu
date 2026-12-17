@@ -3,6 +3,7 @@
 //! by name only, the multi families' cells, and the static prototypes a
 //! parse-time `BEGIN` left.
 
+use crate::value::{FunctionDefHostExt};
 use crate::compiled_lazy::RoutineBodySlot;
 use super::*;
 /// The routine `.wrap` state of the program (ADR-17216: world, shared by
@@ -93,7 +94,7 @@ pub(crate) fn family_anchor(
 ) -> Option<&std::sync::Arc<FunctionDef>> {
     debug_assert!(candidates.is_sorted_by_key(|cand| cand.decl_order));
     let mut anchor: Option<&std::sync::Arc<FunctionDef>> = None;
-    for cand in candidates.iter().filter(|cand| cand.dispatchee.is_none()) {
+    for cand in candidates.iter().filter(|cand| cand.dispatchee().is_none()) {
         if anchor.is_none_or(|first| cand.scope_depth > first.scope_depth) {
             anchor = Some(cand);
         }
@@ -112,7 +113,7 @@ pub(crate) fn family_anchor(
 /// stamped nothing on (an `EVAL`'s, a module's) is kept: nothing places it.
 // Cost: O(c), c = candidates.
 pub(crate) fn retain_derived_family<T>(candidates: &mut Vec<T>, def: impl Fn(&T) -> &FunctionDef) {
-    let declared = || candidates.iter().map(&def).filter(|cand| cand.dispatchee.is_none());
+    let declared = || candidates.iter().map(&def).filter(|cand| cand.dispatchee().is_none());
     let depth = declared().map(|cand| cand.scope_depth).max().unwrap_or(0);
     if depth == 0 {
         return;
@@ -222,12 +223,12 @@ impl crate::runtime::dispatch_state::DispatchState {
     /// declaration of `cand`, whichever registration of it this is.
     // Cost: O(1).
     pub(crate) fn family_cell_of(&self, cand: &FunctionDef) -> crate::value::RoutineCell {
-        if let Some(code) = &cand.dispatchee
+        if let Some(code) = cand.dispatchee()
             && let ValueView::Sub(data) = code.view()
         {
             return data.routine_cell.family_cell(Default::default);
         }
-        cand.routine_cell.family_cell(|| {
+        cand.routine_cell().family_cell(|| {
             let Some(body) = cand.routine_body().map(|body| body.source()) else {
                 return Default::default();
             };

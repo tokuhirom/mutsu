@@ -1,3 +1,4 @@
+use crate::value::{FunctionDefHostExt};
 use crate::compiled_lazy::RoutineBodySlot;
 use super::*;
 
@@ -221,7 +222,7 @@ impl Interpreter {
                 .is_some_and(|cf| {
                     std::sync::Arc::ptr_eq(cf, &l.cf) || cf.fingerprint == l.cf.fingerprint
                 })
-                .then(|| def.routine_cell.clone())
+                .then(|| def.routine_cell().clone())
         });
         let (Some(cell), ValueView::Sub(data)) = (cell, sub_val.view()) else {
             return sub_val;

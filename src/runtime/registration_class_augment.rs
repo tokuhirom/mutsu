@@ -456,11 +456,11 @@ impl Interpreter {
                             scope_depth: 0,
                             parse_order: None,
                             compiled: Default::default(),
-                            dispatchee: None,
+                            dispatchee_host: Default::default(),
                             body_fp_cache: std::sync::OnceLock::new(),
-                            captured_readonly: None,
+                            captured_readonly_host: Default::default(),
                             body_facts_cache: std::sync::OnceLock::new(),
-                            routine_cell: method_cell.clone(),
+                            routine_host: crate::value::routine_cell_slot(method_cell.clone()),
                         };
                         self.types.routines_mut().functions_mut().insert(
                             Symbol::intern(&qualified_name),
@@ -496,11 +496,11 @@ impl Interpreter {
                             scope_depth: 0,
                             parse_order: None,
                             compiled: Default::default(),
-                            dispatchee: None,
+                            dispatchee_host: Default::default(),
                             body_fp_cache: std::sync::OnceLock::new(),
-                            captured_readonly: None,
+                            captured_readonly_host: Default::default(),
                             body_facts_cache: std::sync::OnceLock::new(),
-                            routine_cell: method_cell.clone(),
+                            routine_host: crate::value::routine_cell_slot(method_cell.clone()),
                         };
                         self.types.routines_mut().functions_mut().insert(
                             Symbol::intern(&resolved_method_name),

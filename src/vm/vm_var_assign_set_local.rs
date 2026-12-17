@@ -734,7 +734,7 @@ impl Interpreter {
             && matches!(top.view(), ValueView::Bool(_) | ValueView::Enum { .. })
         {
             let v = std::mem::replace(top, Value::NIL);
-            *top = crate::native_types::unbox_enum_to_native_int(v);
+            *top = crate::native_values::unbox_enum_to_native_int(v);
         }
         // The incoming value is an ordinary scalar — nothing to unwrap, reify,
         // decontainerize or record — and the slot holds one too, so the store

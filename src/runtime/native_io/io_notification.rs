@@ -32,6 +32,7 @@
 
 mod watch_state;
 
+use crate::builtin_enum_values::BuiltinEnumValueExt;
 use super::*;
 use crate::runtime::native_methods::SupplyEvent;
 use crate::runtime::nqp_ops_async::QueueSink;

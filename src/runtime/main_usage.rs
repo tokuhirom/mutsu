@@ -7,6 +7,7 @@
 //! followed by a table of the parameters documented with `#=` / `#|` and
 //! their defaults.
 
+use crate::value::LiteralValueExt;
 use super::*;
 use crate::ast::{FunctionDef, ParamDef};
 use crate::value::signature::{SigParam, param_def_to_sig_param};

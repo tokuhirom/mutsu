@@ -4,6 +4,7 @@
 
 use super::super::{Handler, MethodRow, Named, RowFlags};
 use super::rakuast_visit::native_node;
+use crate::value::ItemValueExt;
 use crate::value::{RuntimeError, Value, ValueView};
 
 // Cost: O(f), f = fields of the node.

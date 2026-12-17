@@ -151,8 +151,8 @@ build-baseline)
         cd "$BASELINE_DIR"
         git checkout -q --detach "$sha"
         # The toggled function must be a symbol; `main` carries this attribute, the baseline does not.
-        if ! grep -q 'inline(never)' src/parse_dispatch.rs; then
-            sed -i 's|^pub(crate) fn parse_compilation_unit_of(|#[inline(never)]\n&|' src/parse_dispatch.rs
+        if ! grep -q 'inline(never)' crates/mutsu-syntax/src/parse_dispatch.rs; then
+            sed -i 's|^pub(crate) fn parse_compilation_unit_of(|#[inline(never)]\n&|' crates/mutsu-syntax/src/parse_dispatch.rs
         fi
         CARGO_TARGET_DIR="$PWD/target" cargo build --profile profiling
     )

@@ -1,3 +1,4 @@
+use crate::builtin_enum_values::BuiltinEnumValueExt;
 use super::*;
 
 /// Whether the lexical type key `key` -- which starts with `Name\u{0}`, that
@@ -200,7 +201,7 @@ impl Interpreter {
     /// `Order::Same`), or `None` when no core enum has such a variant.
     // Cost: O(V), V = the core enums' variants (about 55).
     pub(crate) fn builtin_enum_variant_value(name: &str) -> Option<Value> {
-        crate::builtin_enum_consts::variant_value(name)
+        crate::builtin_enum_values::variant_value(name)
     }
 
     /// Record the process-constant built-in enum types (`Endian`,

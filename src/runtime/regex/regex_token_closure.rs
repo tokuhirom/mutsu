@@ -20,6 +20,7 @@
 //!
 //! [`Registry::token_captures`]: crate::runtime::routine_tables::RoutineTables::token_captures
 
+use crate::value::StmtConstantExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::super::*;

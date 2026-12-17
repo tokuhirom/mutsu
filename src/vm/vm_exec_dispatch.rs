@@ -7302,8 +7302,8 @@ impl Interpreter {
                     &|routine| self.unit_routine_imported(routine),
                     &|name| self.has_class(name) || self.slang_minted_type(name),
                 );
-                let queued = crate::unit_source_text::take_check_code();
-                crate::unit_source_text::publish_late_imports(
+                let queued = crate::unit_values::take_check_code();
+                crate::unit_values::publish_late_imports(
                     queued.iter().map(|(_, cu)| cu),
                     &|routine| self.unit_routine_imported(routine),
                 );
@@ -7312,7 +7312,7 @@ impl Interpreter {
                 }
                 // A tree the CHECK phasers or the closures rewrote makes the
                 // unit continue from the rewritten tree (#17244, #17501).
-                let rewritten = crate::unit_source_text::rewritten_cu();
+                let rewritten = crate::unit_values::rewritten_cu();
                 // The unit's compile phase ends after its CHECK phasers and
                 // queued check code: `$*CU` is a Failure from here on.
                 crate::unit_source_text::end_compile_phase();
@@ -7322,7 +7322,9 @@ impl Interpreter {
                 // CHECK phasers, as rakudo's optimizer reports it (#18874).
                 self.report_deferred_refutations()?;
                 if let Some(cu) = &rewritten
-                    && crate::unit_source_text::request_module_restart(cu)
+                    && crate::unit_source_text::request_module_restart(
+                        &<crate::rakuast::Item as crate::value::ItemValueExt>::from_value(cu),
+                    )
                 {
                     // A module's load restarts from the tree (`run_modules`),
                     // in the module's own env and package: its mainline ends.

@@ -18,6 +18,7 @@
 //! content. Only a declaration whose content is known without running code is
 //! taken: auto-numbered variants, no base type, no `does`, not exported.
 
+use crate::value::LiteralValueExt;
 use super::*;
 use crate::ast::EnumVariantForm;
 use crate::ast_visit::{Visit, walk_stmt, walk_stmts};

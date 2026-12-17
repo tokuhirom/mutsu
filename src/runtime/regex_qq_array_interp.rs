@@ -4,6 +4,8 @@
 //! literal a bare `@a` is an alternation over the elements instead, which is
 //! what `interpolate_regex_scalars`' `@` arm does.
 
+use crate::value::HostValueExt;
+use crate::value::StmtConstantExt;
 use super::*;
 use crate::meta_ns::MetaNs;
 use std::cell::Cell;

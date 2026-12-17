@@ -5,6 +5,7 @@ use super::params::{native_kind_of, sized_int_width};
 use super::{Binding, TrirCompiler};
 use crate::ast::{Expr, Stmt};
 use crate::trir::{TrKind, TrOp};
+use crate::value::LiteralValueExt;
 use crate::value::Value;
 
 impl TrirCompiler<'_> {

@@ -4,6 +4,7 @@
 
 use super::super::{Handler, MethodRow, RowFlags};
 use super::rakuast_visit::native_node;
+use crate::value::ItemValueExt;
 use crate::value::{RuntimeError, Value, ValueView};
 
 /// A row and its handler for one query.

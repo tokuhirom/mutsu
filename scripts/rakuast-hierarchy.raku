@@ -1,12 +1,12 @@
-# Regenerates src/rakuast/hierarchy.tsv from the reference rakudo:
+# Regenerates crates/mutsu-syntax/src/rakuast/hierarchy.tsv from the reference rakudo:
 #
-#   raku scripts/rakuast-hierarchy.raku > src/rakuast/hierarchy.tsv
+#   raku scripts/rakuast-hierarchy.raku > crates/mutsu-syntax/src/rakuast/hierarchy.tsv
 #
 # One line per name in the `RakuAST::` package tree: the name, its kind
 # (`class`, `role` or `package`), its `.^mro` and its `.^roles` (both
 # space-separated, `Any`/`Mu` and the name itself left out of the MRO). mutsu
 # answers `.^mro`, `.^roles` and smartmatch of the RakuAST type objects and
-# nodes from this table (src/rakuast/hierarchy.rs), so the hierarchy is
+# nodes from this table (crates/mutsu-syntax/src/rakuast/hierarchy.rs), so the hierarchy is
 # measured, never hand-written.
 use nqp;
 use MONKEY-SEE-NO-EVAL;

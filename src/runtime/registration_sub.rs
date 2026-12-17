@@ -1,3 +1,5 @@
+use crate::value::{FunctionDefHostExt};
+use crate::value::HostValueExt;
 use crate::compiled_lazy::RoutineBodySlot;
 use super::*;
 use crate::meta_ns::MetaNs;
@@ -219,11 +221,11 @@ impl Interpreter {
     /// stays on the clone it was made on (ADR-20889 W1).
     // Cost: O(1) when unwrapped; one `FunctionDef` clone otherwise.
     fn unwrapped_clone_of(&self, def: std::sync::Arc<FunctionDef>) -> std::sync::Arc<FunctionDef> {
-        if !def.routine_cell.has_wrappers() {
+        if !def.routine_cell().has_wrappers() {
             return def;
         }
         let mut fresh = (*def).clone();
-        fresh.routine_cell = self.dispatch.fresh_clone_cell(&def.routine_cell);
+        fresh.set_routine_cell(self.dispatch.fresh_clone_cell(def.routine_cell()));
         std::sync::Arc::new(fresh)
     }
 
@@ -235,7 +237,7 @@ impl Interpreter {
         let Some(current) = self.routines().functions.get(&fq_sym).cloned() else {
             return;
         };
-        if !current.routine_cell.has_wrappers() {
+        if !current.routine_cell().has_wrappers() {
             return;
         }
         let fresh = self.unwrapped_clone_of(current);
@@ -1326,7 +1328,7 @@ impl Interpreter {
                 crate::method_signature_shared::auto_signature_uses(body);
             let mut defs = Vec::new();
             if use_positional {
-                defs.push(ParamDef { spans: Default::default(), trait_meta: Default::default(),
+                defs.push(ParamDef { spans: Default::default(), trait_host: Default::default(),
                     implicit_invocant: Default::default(),
                     does_target: Default::default(),
                     target: Default::default(),
@@ -1358,7 +1360,7 @@ impl Interpreter {
                 });
             }
             if use_named {
-                defs.push(ParamDef { spans: Default::default(), trait_meta: Default::default(),
+                defs.push(ParamDef { spans: Default::default(), trait_host: Default::default(),
                     implicit_invocant: Default::default(),
                     does_target: Default::default(),
                     target: Default::default(),
@@ -1541,7 +1543,7 @@ impl Interpreter {
             parse_order: crate::runtime::compile_time_use::parse_decl_order(custom_traits)
                 .or_else(|| crate::runtime::compile_time_use::parse_scope_order(custom_traits)),
             compiled: Default::default(),
-            dispatchee: None,
+            dispatchee_host: Default::default(),
             // Seed the structural fingerprint eagerly from the plan (ADR-0019
             // C6e-3): the lazy fill re-hashes `def.body` on a miss, which a
             // body-less plan-derived def will not be able to serve once
@@ -1555,7 +1557,7 @@ impl Interpreter {
             },
             // The declaring frame's readonly marks, for a code value of this
             // routine (#11070; see `sub_value_for_routine`).
-            captured_readonly: Some(self.capture_declaring_readonly_state()),
+            captured_readonly_host: crate::value::captured_readonly_slot(self.capture_declaring_readonly_state()),
             // Seed the OTF-gate body facts eagerly from the plan (ADR-0019
             // C6e): same reason as above. A metadata-less caller (the prelude /
             // forward-declaration walkers) keeps the lazy fill.
@@ -1566,10 +1568,10 @@ impl Interpreter {
                 }
                 cell
             },
-            routine_cell: Default::default(),
+            routine_host: Default::default(),
         };
         if let Some(prec) = &new_def.op_prec {
-            new_def.routine_cell.note_op_prec(prec.clone());
+            new_def.routine_cell().note_op_prec(prec.clone());
         }
         // The seeded values must equal what the lazy fill would compute while
         // the body is still attached — a divergence here would silently change
@@ -2774,11 +2776,11 @@ impl Interpreter {
                         crate::compiled_lazy::RoutineBody::plain(lazy.clone()),
                     ))
                 }),
-                dispatchee: None,
+                dispatchee_host: Default::default(),
                 body_fp_cache: std::sync::OnceLock::new(),
-                captured_readonly: None,
+                captured_readonly_host: Default::default(),
                 body_facts_cache: std::sync::OnceLock::new(),
-                routine_cell: Default::default(),
+                routine_host: Default::default(),
             }),
         );
         Ok(())
@@ -2862,11 +2864,11 @@ impl Interpreter {
                         crate::compiled_lazy::RoutineBody::plain(lazy.clone()),
                     ))
                 }),
-                dispatchee: None,
+                dispatchee_host: Default::default(),
                 body_fp_cache: std::sync::OnceLock::new(),
-                captured_readonly: None,
+                captured_readonly_host: Default::default(),
                 body_facts_cache: std::sync::OnceLock::new(),
-                routine_cell: Default::default(),
+                routine_host: Default::default(),
             }),
         );
         Ok(())

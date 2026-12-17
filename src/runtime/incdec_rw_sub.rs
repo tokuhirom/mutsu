@@ -214,8 +214,8 @@ impl Interpreter {
         &mut self,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let Some(crate::lvalue_call::ValueLvalueCall::IncDecNamedSub(call)) =
-            crate::lvalue_call::classify_values(crate::lvalue_call::INCDEC_NAMED_SUB, args)
+        let Some(crate::lvalue_call_values::ValueLvalueCall::IncDecNamedSub(call)) =
+            crate::lvalue_call_values::classify_values(crate::lvalue_call::INCDEC_NAMED_SUB, args)
         else {
             return Err(RuntimeError::new(
                 "__mutsu_incdec_named_sub_lvalue expects name, call args, and op label",

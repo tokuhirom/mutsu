@@ -1,3 +1,4 @@
+use crate::builtin_enum_values::BuiltinEnumValueExt;
 use super::*;
 use crate::symbol::Symbol;
 

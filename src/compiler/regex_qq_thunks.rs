@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::meta_ns::MetaNs;
+use crate::value::StmtConstantExt;
 use crate::value::ValueView;
 
 impl Compiler {

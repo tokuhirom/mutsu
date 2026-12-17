@@ -1,5 +1,6 @@
 //! Signature/candidate introspection: named-param keys, call-arg matching,
 //! candidate routine lookup, and arity/count Value builders.
+use crate::value::{FunctionDefHostExt};
 use crate::compiled_lazy::RoutineBodySlot;
 use super::*;
 use crate::symbol::Symbol;
@@ -350,7 +351,7 @@ impl Interpreter {
         defs.into_iter()
             .enumerate()
             .map(|(multi_idx, (def, is_multi_key))| {
-                if let Some(code) = &def.dispatchee {
+                if let Some(code) = def.dispatchee() {
                     return code.clone();
                 }
                 let mut env = self.env.clone();
@@ -392,7 +393,7 @@ impl Interpreter {
                 // is asked (`.WHERE`, `nqp::objectid`), and it keeps the roles
                 // a `does` composed into it (the declaration's cell, #19955).
                 data.id = stable_candidate_id(package_sym, name_sym, fingerprint);
-                data.routine_cell = def.routine_cell.clone();
+                data.routine_cell = def.routine_cell().clone();
                 Value::from_sub_data(data)
             })
             .collect()
@@ -495,7 +496,7 @@ impl Interpreter {
                                 let display_name = named_name
                                     .map(|named| format!("{sigil}{named}"))
                                     .unwrap_or_else(|| name.clone());
-                                ParamDef { spans: Default::default(), trait_meta: Default::default(),
+                                ParamDef { spans: Default::default(), trait_host: Default::default(),
                                     implicit_invocant: Default::default(),
                                     does_target: Default::default(),
                                     target: Default::default(),
@@ -543,7 +544,7 @@ impl Interpreter {
                             .as_ref()
                             .is_some_and(|cc| cc.is_pointy_block);
                         if data.is_bare_block && !is_pointy && !use_positional {
-                            defs.push(ParamDef { spans: Default::default(), trait_meta: Default::default(),
+                            defs.push(ParamDef { spans: Default::default(), trait_host: Default::default(),
                                 implicit_invocant: Default::default(),
                                 does_target: Default::default(),
                                 target: Default::default(),
@@ -575,7 +576,7 @@ impl Interpreter {
                             });
                         }
                         if use_positional {
-                            defs.push(ParamDef { spans: Default::default(), trait_meta: Default::default(),
+                            defs.push(ParamDef { spans: Default::default(), trait_host: Default::default(),
                                 implicit_invocant: Default::default(),
                                 does_target: Default::default(),
                                 target: Default::default(),
@@ -607,7 +608,7 @@ impl Interpreter {
                             });
                         }
                         if use_named {
-                            defs.push(ParamDef { spans: Default::default(), trait_meta: Default::default(),
+                            defs.push(ParamDef { spans: Default::default(), trait_host: Default::default(),
                                 implicit_invocant: Default::default(),
                                 does_target: Default::default(),
                                 target: Default::default(),

@@ -9,6 +9,7 @@
 //! caller may overwrite the position afterwards, which is what `static` does.
 
 use crate::unit_source_text::{UNITS, active_index};
+use crate::value::HostValueExt;
 use crate::value::{Value, ValueView};
 
 /// How much of the first line rakudo echoes after the `<HERE>` marker.
@@ -40,9 +41,9 @@ pub(crate) fn add(exception: &Value, worry: bool) {
             attributes.store_through_container("is-compile-time", Value::TRUE);
         }
         if worry {
-            unit.worries.push(exception);
+            unit.worries.push(crate::ast::HostValue::new(exception));
         } else {
-            unit.sorries.push(exception);
+            unit.sorries.push(crate::ast::HostValue::new(exception));
         }
     });
 }
@@ -97,7 +98,7 @@ pub(crate) fn add_parse_sorry(exception: &Value, source: &str, at: usize) -> boo
             }
             _ => false,
         };
-        if unit.sorries.iter().any(same) {
+        if unit.sorries.iter().any(|host| same(host.value())) {
             return true;
         }
         if let ValueView::Instance { attributes, .. } = exception.view() {
@@ -108,7 +109,8 @@ pub(crate) fn add_parse_sorry(exception: &Value, source: &str, at: usize) -> boo
             attributes.store_through_container("is-compile-time", Value::TRUE);
             attributes.store_through_container(PARSE_SORRY, Value::TRUE);
         }
-        unit.sorries.push(exception.clone());
+        unit.sorries
+            .push(crate::ast::HostValue::new(exception.clone()));
         true
     })
 }
@@ -159,6 +161,15 @@ pub(crate) fn take_deferred_refutations() -> Vec<Refutation> {
     })
 }
 
+/// The runtime exceptions a unit's diagnostic queue holds.
+// Cost: O(d), d = queued diagnostics.
+fn values(queue: Vec<crate::ast::HostValue>) -> Vec<Value> {
+    queue
+        .into_iter()
+        .map(crate::ast::HostValue::into_value)
+        .collect()
+}
+
 /// The innermost unit's queued `(sorries, worries)`; both queues are emptied.
 // Cost: O(d), d = queued diagnostics.
 pub(crate) fn take() -> (Vec<Value>, Vec<Value>) {
@@ -168,8 +179,8 @@ pub(crate) fn take() -> (Vec<Value>, Vec<Value>) {
             .last_mut()
             .map(|unit| {
                 (
-                    std::mem::take(&mut unit.sorries),
-                    std::mem::take(&mut unit.worries),
+                    values(std::mem::take(&mut unit.sorries)),
+                    values(std::mem::take(&mut unit.worries)),
                 )
             })
             .unwrap_or_default()
@@ -184,7 +195,7 @@ pub(crate) fn peek() -> (Vec<Value>, Vec<Value>) {
         let units = units.borrow();
         active_index(&units)
             .and_then(|i| units.get(i))
-            .map(|unit| (unit.sorries.clone(), unit.worries.clone()))
+            .map(|unit| (values(unit.sorries.clone()), values(unit.worries.clone())))
             .unwrap_or_default()
     })
 }

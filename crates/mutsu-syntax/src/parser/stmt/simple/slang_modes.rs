@@ -1,0 +1,252 @@
+//! Slang activation parser modes (ADR-0026 §2.3).
+//!
+//! A slang-activating `use` (e.g. `use Slang::Tuxic;`) maps the grammar
+//! rules its roles override onto these mode flags for the remainder of the
+//! current compilation unit. The flags are unit-scoped parser state modeled
+//! on `CURRENT_LANGUAGE_VERSION` / `DECLARE_KEYWORDS`: cleared at parse
+//! start (`reset_user_subs`) and snapshot/restored around nested module
+//! scans. Slang state does not leak into EVAL strings or importing units.
+
+use std::cell::Cell;
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct SlangModes {
+    /// `term:sym<identifier>` override: an identifier followed by
+    /// whitespace and `(` parses as a call with the parenthesized
+    /// arguments (Tuxic's `foo (42)`), except for control keywords and
+    /// known type names.
+    pub spaced_call: bool,
+    /// `statement-control:sym<use>` override (the `if` pragma, ADR-0098): a
+    /// `:if(EXPR)` adverb on a `use` statement is a load condition rather than
+    /// part of the module spec — `use Foo:if($*DISTRO.is-win)` loads `Foo`
+    /// only when EXPR is true. Without the pragma the adverb is inert and the
+    /// module loads unconditionally, as in stock Rakudo.
+    pub use_if_adverb: bool,
+}
+
+thread_local! {
+    static SLANG_MODES: Cell<SlangModes> = const { Cell::new(SlangModes {
+        spaced_call: false,
+        use_if_adverb: false,
+    }) };
+}
+
+pub fn slang_modes() -> SlangModes {
+    SLANG_MODES.with(|m| m.get())
+}
+
+/// Enable/replace the slang mode set for the remainder of the current
+/// compilation unit. Callers that flip modes mid-parse must also reset the
+/// statement/term memo tables (a memoized parse from before the flip would
+/// otherwise be replayed under the wrong grammar).
+pub fn set_slang_modes(modes: SlangModes) {
+    SLANG_MODES.with(|m| m.set(modes));
+}
+
+pub(in crate::parser) fn reset_slang_modes() {
+    set_slang_modes(SlangModes::default());
+}
+
+/// Snapshot / restore around a nested module scan: the scanned module's
+/// slang state is lexical to that module, not to the importer (and vice
+/// versa).
+pub(in crate::parser) fn slang_modes_snapshot() -> SlangModes {
+    slang_modes()
+}
+
+pub(in crate::parser) fn restore_slang_modes(saved: SlangModes) {
+    set_slang_modes(saved);
+}
+
+pub fn slang_spaced_call() -> bool {
+    slang_modes().spaced_call
+}
+
+pub fn slang_use_if_adverb() -> bool {
+    slang_modes().use_if_adverb
+}
+
+/// Every production name [`apply_slang_rule_override`] maps onto a mode, for
+/// the "recognized: ..." part of the unsupported-override error and for the
+/// test that each one is a production of Rakudo's grammar (ADR-13220: an
+/// actions-role method naming no production is an inert helper, so a
+/// recognized name missing from that table would be silently ignored).
+pub const RECOGNIZED_PRODUCTION_OVERRIDES: &[&str] = &[
+    "term:sym<identifier>",
+    "routine-declarator:sym<sub>",
+    "routine_declarator:sym<sub>",
+    "statement-control:sym<use>",
+];
+
+/// The recognized-override map (ADR-0026 §2.3): apply one overridden
+/// grammar-rule name from a slang role to the mode set. Returns `None` when
+/// the rule is not supported — the caller must raise a hard compile-time
+/// error naming the rule (an unknown override means the slang's semantics
+/// would be silently wrong), never ignore it.
+pub fn apply_slang_rule_override(modes: &mut SlangModes, rule: &str) -> Option<()> {
+    match rule {
+        "term:sym<identifier>" => modes.spaced_call = true,
+        // Tuxic's override re-states the stock sub-declarator rule so the
+        // spaced form composes with sub declarations; stock mutsu already
+        // accepts `sub foo ($x) { }`, so this maps to a no-op.
+        "routine-declarator:sym<sub>" | "routine_declarator:sym<sub>" => {}
+        // The `if` pragma's actions role (ADR-0098): a `:if(EXPR)` adverb on
+        // `use` becomes a load condition instead of part of the module spec.
+        "statement-control:sym<use>" => modes.use_if_adverb = true,
+        _ => return None,
+    }
+    Some(())
+}
+
+/// This module's per-unit thread-locals, for [`crate::parser::unit_state::suspend`].
+// Cost: O(1).
+pub(in crate::parser) fn suspend_unit_state(unit: &mut crate::parser::unit_state::SuspendedUnit) {
+    unit.take_cell(&SLANG_MODES, SlangModes::default());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ast::{Expr, Stmt};
+
+    const TUXIC: SlangModes = SlangModes {
+        spaced_call: true,
+        use_if_adverb: false,
+    };
+
+    fn parse_with_modes(modes: SlangModes, input: &str) -> Result<Vec<Stmt>, String> {
+        crate::parser::stmt::simple::reset_user_subs();
+        crate::parser::stmt::reset_statement_memo();
+        set_slang_modes(modes);
+        let result = crate::parser::stmt::program(input);
+        reset_slang_modes();
+        match result {
+            Ok((rest, stmts)) if rest.trim().is_empty() => {
+                Ok(crate::parser::test_lower::stmts(stmts))
+            }
+            Ok((rest, _)) => Err(format!("unparsed trailing input: {rest:?}")),
+            Err(e) => Err(format!("{e:?}")),
+        }
+    }
+
+    fn first_expr(stmts: &[Stmt]) -> &Expr {
+        stmts
+            .iter()
+            .find_map(|s| match s {
+                Stmt::Expr(e) => Some(e),
+                _ => None,
+            })
+            .expect("expected an expression statement")
+    }
+
+    #[test]
+    fn spaced_call_mode_parses_identifier_ws_paren_as_call() {
+        let stmts = parse_with_modes(TUXIC, "foo (1, 2);").unwrap();
+        match first_expr(&stmts) {
+            Expr::Call { name, args, .. } => {
+                assert_eq!(name.as_str(), "foo");
+                assert_eq!(
+                    args.len(),
+                    2,
+                    "spaced call must take the paren contents as an arg list, got {args:?}"
+                );
+            }
+            other => panic!("expected Call, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn spaced_call_off_keeps_listop_semantics() {
+        let stmts = parse_with_modes(SlangModes::default(), "foo (1, 2);").unwrap();
+        match first_expr(&stmts) {
+            Expr::Call { name, args, .. } => {
+                assert_eq!(name.as_str(), "foo");
+                assert_eq!(
+                    args.len(),
+                    1,
+                    "stock grammar: one parenthesized List argument"
+                );
+            }
+            other => panic!("expected Call, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn spaced_methodop_off_stays_an_error() {
+        assert!(parse_with_modes(SlangModes::default(), "$x.blah (1, 2);").is_err());
+    }
+
+    #[test]
+    fn spaced_private_methodop_off_unchanged() {
+        // Stock grammar: `self!ready` is a no-arg private call; the
+        // parenthesized list does not attach to it as arguments.
+        if let Ok(stmts) = parse_with_modes(SlangModes::default(), "self!ready (0, 2);")
+            && let Expr::MethodCall { args, .. } = first_expr(&stmts)
+        {
+            assert!(args.len() < 2, "stock parse must not bind the spaced args");
+        }
+    }
+
+    #[test]
+    fn spaced_call_mode_excludes_control_keywords() {
+        let stmts = parse_with_modes(TUXIC, "if (1) { 2 }").unwrap();
+        assert!(
+            stmts.iter().any(|s| matches!(s, Stmt::If { .. })),
+            "`if (1) {{ }}` must stay an if statement under Tuxic mode, got {stmts:?}"
+        );
+    }
+
+    #[test]
+    fn reset_user_subs_clears_slang_modes() {
+        set_slang_modes(TUXIC);
+        crate::parser::stmt::simple::reset_user_subs();
+        assert_eq!(slang_modes(), SlangModes::default());
+    }
+
+    #[test]
+    fn rule_override_map_matches_adr_0026() {
+        let mut modes = SlangModes::default();
+        assert!(apply_slang_rule_override(&mut modes, "term:sym<identifier>").is_some());
+        // `methodop` is a lexeme hook the slang host runs, not a mode.
+        assert!(apply_slang_rule_override(&mut modes, "methodop").is_none());
+        assert!(apply_slang_rule_override(&mut modes, "routine-declarator:sym<sub>").is_some());
+        assert!(apply_slang_rule_override(&mut modes, "routine_declarator:sym<sub>").is_some());
+        assert_eq!(modes, TUXIC);
+        let mut fresh = SlangModes::default();
+        assert!(apply_slang_rule_override(&mut fresh, "term:sym<colonpair>").is_none());
+        assert_eq!(fresh, SlangModes::default());
+    }
+
+    /// The `if` pragma's actions role overrides exactly one production
+    /// (ADR-0098); it must reach the mode set, and must not drag any other
+    /// mode along with it.
+    #[test]
+    fn rule_override_maps_statement_control_use_to_the_if_adverb() {
+        let mut modes = SlangModes::default();
+        assert!(apply_slang_rule_override(&mut modes, "statement-control:sym<use>").is_some());
+        assert_eq!(
+            modes,
+            SlangModes {
+                use_if_adverb: true,
+                ..SlangModes::default()
+            }
+        );
+    }
+
+    #[test]
+    fn stock_grammar_leaves_a_trailing_punct_out_of_a_call_name() {
+        // In the stock grammar, a bare `?` after an identifier is not part of the
+        // name: `pass` is a term of its own and `?"ok"` a second term on the
+        // same line — "Two terms in a row" (rakudo: "Bogus postfix"), never a
+        // single call named "pass?".
+        let Ok(stmts) = parse_with_modes(SlangModes::default(), "pass? \"ok\";") else {
+            return;
+        };
+        assert!(
+            !stmts.iter().any(
+                |s| matches!(s, Stmt::Expr(Expr::Call { name, .. }) if *name == crate::sym!("pass?"))
+            ),
+            "must not parse as a single Call named \"pass?\", got {stmts:?}"
+        );
+    }
+}

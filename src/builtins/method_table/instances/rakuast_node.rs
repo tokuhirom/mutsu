@@ -19,6 +19,7 @@ use crate::rakuast::Item;
 use crate::rakuast::{RakuAstFieldValue, RakuAstNode};
 use crate::runtime::Interpreter;
 use crate::symbol::Symbol;
+use crate::value::ItemValueExt;
 use crate::value::{RuntimeError, Value, ValueView};
 
 macro_rules! origin_row {
@@ -134,7 +135,7 @@ pub(super) static ROWS: &[MethodRow] = &[
     // `static::CLI` calls (maintainer-approved, #15513); queues the closure
     // for the unit's CHECK phase.
     node_row!("RakuAST::CompUnit", "add-check-code", |t, a| {
-        crate::unit_source_text::add_check_code(t.clone(), a[0].clone());
+        crate::unit_values::add_check_code(t.clone(), a[0].clone());
         Some(Ok(Value::NIL))
     }),
     node_row!(
@@ -523,7 +524,7 @@ fn meta_object_of(
     }
     // A package's meta-object is its type, declared ahead of `EVAL` when the
     // unit has not run yet (ADR-17472).
-    if crate::rakuast::declared_ahead::is_package_class(node.class) {
+    if crate::rakuast_model::declared_ahead::is_package_class(node.class) {
         return Some(interp.package_node_meta_object(node));
     }
     // A block's meta-object is its closure, as its `compile-time-value`.
@@ -822,7 +823,7 @@ fn children_without_docs(node: &RakuAstNode) -> Vec<Item> {
         return children_without_docs(&filled);
     }
     // A package's traits are visited from its body.
-    if let Some(package) = crate::rakuast::package_children::reshaped(node) {
+    if let Some(package) = crate::rakuast_model::package_children::reshaped(node) {
         return field_children(&package);
     }
     if let Some(shaped) = rakudo_shaped_children(node) {
@@ -1233,8 +1234,8 @@ fn routine_stand_in(
         // Nameless, so it is no declaration of anything, but it answers the
         // name it stands in for (`$method.meta-object.name`, #19949). The name
         // lives in its cell, which the declaration adopts with that name.
-        if let Some(cell) = crate::rakuast::minted::routine_cell_of(routine) {
-            if let Some(name) = crate::rakuast::minted::declared_name(node) {
+        if let Some(cell) = crate::rakuast_model::minted::routine_cell_of(routine) {
+            if let Some(name) = crate::rakuast_model::minted::declared_name(node) {
                 cell.rename(crate::symbol::Symbol::intern(&name));
             }
             // A `proto` declarator's stand-in is the dispatcher it becomes.

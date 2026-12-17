@@ -1,0 +1,701 @@
+use crate::ast::Expr;
+use crate::parser::expr::operators::{
+    enrich_expected_error, parse_additive_op, parse_multiplicative_op,
+};
+use crate::parser::expr::postfix::{
+    postfix_expr_continue_from, postfix_expr_tight_pub, prefix_expr,
+};
+use crate::parser::helpers::ws;
+use crate::parser::parse_result::{PError, PResult};
+use crate::parser::stmt::assign::parse_meta_compound_assign_op;
+use crate::symbol::Symbol;
+use crate::token_kind::TokenKind;
+
+use super::meta_bracket::{
+    BracketInfix, block_newline_terminates, op_str_to_token_kind, parse_bracket_infix_op,
+    parse_meta_op,
+};
+
+/// Try to parse a custom infix word operator at a given precedence range.
+/// Returns Some(remaining_input) if a custom infix was parsed, None otherwise.
+/// `min_level` is exclusive, `max_level` is inclusive.
+pub fn try_custom_infix_at_level<'a>(
+    r: &'a str,
+    left: &mut Expr,
+    min_level: i32,
+    max_level: i32,
+    operand_parser: fn(&str) -> PResult<'_, Expr>,
+) -> Result<Option<&'a str>, PError> {
+    // Only an operator with a declared precedence is taken here; the shared
+    // custom-infix application then applies its `is assoc` folding (an
+    // `is assoc<list> is equiv(&[~])` chain is ONE n-ary call, OneSeq's
+    // `@a >>> @b >>> @c`) and trailing adverbs exactly as at every other layer.
+    let Some((name, _)) = crate::parser::expr::precedence::parse_custom_infix_word(r) else {
+        return Ok(None);
+    };
+    if crate::parser::stmt::simple::lookup_custom_infix_precedence(&name).is_none() {
+        return Ok(None);
+    }
+    crate::parser::expr::precedence::try_custom_infix_word(
+        r,
+        left,
+        min_level,
+        max_level,
+        &operand_parser,
+    )
+}
+
+/// Classify an operator string by its precedence level.
+pub enum OpPrecedence {
+    Multiplicative,
+    Additive,
+    Concatenation,
+    Comparison,
+    Other,
+}
+
+pub fn classify_base_op(op: &str) -> OpPrecedence {
+    // Strip all meta prefixes to find the base operator
+    let mut s = op;
+    while let Some(rest) = s
+        .strip_prefix('R')
+        .or_else(|| s.strip_prefix('Z'))
+        .or_else(|| s.strip_prefix('X'))
+    {
+        s = rest;
+    }
+    match s {
+        "*" | "/" | "%" | "gcd" | "lcm" | "~&" => OpPrecedence::Multiplicative,
+        "+" | "-" | "~|" | "~^" => OpPrecedence::Additive,
+        "~" => OpPrecedence::Concatenation,
+        "==" | "!=" | "=:=" | "!=:=" | "<" | ">" | "<=" | ">=" | "<=>" | "===" | "eq" | "ne"
+        | "lt" | "gt" | "le" | "ge" | "leg" | "cmp" | "coll" | "unicmp" | "~~" | "%%" => {
+            OpPrecedence::Comparison
+        }
+        _ => OpPrecedence::Other,
+    }
+}
+
+/// Try to parse a bracket meta-op or bracket infix at a specific precedence level.
+/// Returns Some((meta, op, total_len)) for meta-ops,
+/// or Some(("", op, total_len)) for plain bracket infix.
+pub(super) fn try_bracket_op_at_level(
+    input: &str,
+    level: &OpPrecedence,
+) -> Option<(String, String, usize)> {
+    // Try R[op], Z[op], X[op]
+    // Skip Z/X meta-ops — they need list-infix comma handling
+    if let Some((meta, op, len)) = parse_meta_op(input)
+        && meta != "Z"
+        && meta != "X"
+    {
+        let full_op = format!("{}{}", meta, op);
+        if std::mem::discriminant(&classify_base_op(&full_op)) == std::mem::discriminant(level) {
+            return Some((meta, op, len));
+        }
+    }
+    // Try [op] bracket infix — but `[op]=` (a bracket meta-op compound
+    // assignment like `@a[$i] [+]= 1`) is not an infix operator; leave it for
+    // the assignment handler so the trailing `=` is not stranded.
+    if crate::parser::stmt::assign::parse_bracket_meta_assign_op(input).is_none()
+        && let Some(bracket_infix) = parse_bracket_infix_op(input)
+    {
+        match &bracket_infix {
+            BracketInfix::PlainOp(op, len) => {
+                if std::mem::discriminant(&classify_base_op(op)) == std::mem::discriminant(level) {
+                    return Some((String::new(), op.clone(), *len));
+                }
+            }
+            BracketInfix::MetaOp(meta, op, len) if meta != "Z" && meta != "X" => {
+                let full_op = format!("{}{}", meta, op);
+                if std::mem::discriminant(&classify_base_op(&full_op))
+                    == std::mem::discriminant(level)
+                {
+                    return Some((meta.clone(), op.clone(), *len));
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Addition/subtraction: + -
+pub fn additive_expr(input: &str) -> PResult<'_, Expr> {
+    let (mut rest, mut left) = multiplicative_expr(input)?;
+    // Whether `left` is an application this loop built (#18907).
+    let mut built_here = false;
+    loop {
+        let built_here_before = std::mem::replace(&mut built_here, true);
+        let (r, _) = ws(rest)?;
+        // No operator of this level, which is tighter than item assignment,
+        // can start here (ADR-19807 stage 1).
+        if crate::parser::expr::no_tight_infix_at(r) {
+            break;
+        }
+        if block_newline_terminates(input, rest, r, &left) {
+            break;
+        }
+        // Longest-token rule (Raku LTM): a user-declared *symbol* infix that is
+        // LONGER than the built-in additive operator starting at this position
+        // wins — e.g. `sub infix:<+-*/>` makes `5 +-*/ 2` one operator, not
+        // `5 + (-*/2)`. Only applies when the custom operator sits at additive
+        // precedence (its declared level, or the default for a trait-less infix),
+        // so a `is tighter`/`is looser` custom op is still handled at its own level.
+        if let Some((uname, ulen)) =
+            crate::parser::stmt::simple::match_user_declared_infix_symbol_op(r)
+        {
+            let builtin_len = parse_additive_op(r).map(|(_, l)| l).unwrap_or(0);
+            let is_additive_level =
+                match crate::parser::stmt::simple::lookup_custom_infix_precedence(&uname) {
+                    Some(level) => level == crate::parser::stmt::simple::PREC_ADDITIVE,
+                    None => true, // trait-less infix defaults to additive precedence
+                };
+            // Only override when a built-in operator would otherwise grab a
+            // PREFIX of the custom symbol (`+` inside `+-*/`). When no built-in
+            // matches here (`builtin_len == 0`, e.g. a word operator `rr`), leave
+            // it to the normal custom-infix machinery, which honors the operator's
+            // associativity/precedence traits.
+            if builtin_len > 0 && ulen > builtin_len && is_additive_level {
+                let r2 = &r[ulen..];
+                let (r2, _) = ws(r2)?;
+                let (r2, right) = multiplicative_expr(r2).map_err(|err| {
+                    enrich_expected_error(err, "expected expression after infix operator", r2.len())
+                })?;
+                left = Expr::InfixFunc {
+                    name: uname,
+                    left: Box::new(left),
+                    right: vec![right],
+                    modifier: None,
+                };
+                rest = r2;
+                continue;
+            }
+            // The longer user symbol is declared at a LOOSER level
+            // (`is equiv(&[~])`): the built-in prefix of it must not be taken
+            // here either, or `1 +++ 2` reads as `1 + (++2)`. Stop this layer
+            // and let the operator's own level take the whole token.
+            if builtin_len > 0 && ulen > builtin_len {
+                break;
+            }
+        }
+        if let Some((op, len)) = parse_additive_op(r) {
+            let r = &r[len..];
+            let (r, _) = ws(r)?;
+            let (r, right) = multiplicative_expr(r).map_err(|err| {
+                enrich_expected_error(err, "expected expression after additive operator", r.len())
+            })?;
+            left = Expr::Binary {
+                left: Box::new(left),
+                op: op.token_kind(),
+                right: Box::new(right),
+                form: Default::default(),
+            };
+            rest = r;
+            continue;
+        }
+        // Custom infix ops at additive level: `is equiv(&infix:<+>)` and — the
+        // common case — every trait-less `sub infix:<...>`, whose default
+        // precedence in rakudo is additive. Handling them here (rather than at
+        // the much looser list-infix layer) is what makes `1 op 2 ~ 3` parse as
+        // `(1 op 2) ~ 3` and `1 op 2 ?? "y" !! "n"` as `(1 op 2) ?? "y" !! "n"`.
+        {
+            use crate::parser::stmt::simple::PREC_ADDITIVE;
+            // A *speculative* custom infix word must not span a statement
+            // boundary: a bare identifier opening the next line is a new
+            // statement, not an infix. An operator the parser has seen declared
+            // is unambiguous and does continue the expression, exactly as a
+            // symbolic infix on a continuation line already does.
+            let crossed_newline = rest[..rest.len() - r.len()].contains('\n');
+            if (!crossed_newline
+                || crate::parser::expr::precedence::is_declared_custom_infix_word(r))
+                && let Some(new_rest) = crate::parser::expr::precedence::try_custom_infix_word(
+                    r,
+                    &mut left,
+                    PREC_ADDITIVE - 1,
+                    PREC_ADDITIVE,
+                    &multiplicative_expr,
+                )?
+            {
+                rest = new_rest;
+                continue;
+            }
+        }
+        if let Some((_, meta, op_name)) = parse_meta_compound_assign_op(r)
+            && meta == "R"
+            && matches!(classify_base_op(&op_name), OpPrecedence::Additive)
+        {
+            break;
+        }
+        // Try bracket meta-op at additive level: R[+], R[-], [R+], [R-], etc.
+        // `R-` / `R/`: right-associative, binding the nearest left operand
+        // (#18907).
+        if let Some((meta, op, len)) = try_bracket_op_at_level(r, &OpPrecedence::Additive)
+            && meta == "R"
+        {
+            let (r, _) = ws(&r[len..])?;
+            let (r, right) =
+                super::reverse_assoc::right_chain(r, &OpPrecedence::Additive, multiplicative_expr)?;
+            left = super::reverse_assoc::attach(left, built_here_before, op, right);
+            rest = r;
+            continue;
+        }
+        if let Some((meta, op, len)) = try_bracket_op_at_level(r, &OpPrecedence::Additive) {
+            let r = &r[len..];
+            let (r, _) = ws(r)?;
+            let (r, right) = multiplicative_expr(r).map_err(|err| {
+                enrich_expected_error(
+                    err,
+                    "expected expression after bracket additive operator",
+                    r.len(),
+                )
+            })?;
+            if meta.is_empty() {
+                // Plain bracket infix: [+] or [-]
+                if let Some(tk) = op_str_to_token_kind(&op) {
+                    left = Expr::Binary {
+                        left: Box::new(left),
+                        op: tk,
+                        right: Box::new(right),
+                        form: Default::default(),
+                    };
+                }
+            } else {
+                left = Expr::MetaOp {
+                    meta,
+                    op,
+                    left: Box::new(left),
+                    right: Box::new(right),
+                };
+            }
+            rest = r;
+            continue;
+        }
+        break;
+    }
+    Ok((rest, left))
+}
+
+/// Call `prefix_expr` and then apply whitespace-separated dotty method calls.
+/// This places ws-dot at a precedence level between prefix/power and multiplicative,
+/// so that `-2**2 . abs` parses as `(-(2**2)).abs` (ws-dot looser than prefix and **)
+/// while `-1 * -1 . abs` parses as `-1 * ((-1).abs)` (ws-dot tighter than *).
+fn prefix_expr_with_ws_dot(input: &str) -> PResult<'_, Expr> {
+    let (rest, expr) = prefix_expr(input)?;
+    // Raku's line-ending-block rule: an expression whose consumed text ends
+    // with `}` at end of line terminates the statement, so a `.method` on the
+    // NEXT line is a new (topic) statement, not a chained call
+    // (`supply { ... }\n.append-header(...)` inside a `given` — Cro's
+    // serializer tests; a `}`-final hash composer behaves the same in rakudo).
+    let (brace_final, newline_inside) = crate::parser::expr::postfix::consumed_span(input, rest)
+        .map_or(
+            (false, false),
+            crate::parser::expr::postfix::brace_newline_state,
+        );
+    // A `}` closing a hash subscript is not a block boundary (#9330).
+    if brace_final && !crate::parser::expr::postfix::is_subscript_expr(&expr) {
+        let (after_ws, _) = ws(rest)?;
+        let crossed_newline = newline_inside || rest[..rest.len() - after_ws.len()].contains('\n');
+        if crossed_newline && after_ws.starts_with('.') && !after_ws.starts_with("..") {
+            return Ok((rest, expr));
+        }
+    }
+    let (rest, expr) = postfix_expr_continue_from(input, rest, expr)?;
+    // A chain continued over whitespace (`(1, 2)\n  .map(...)`) is a term of
+    // its own, written from `input` (ADR-10723 Stage 2).
+    crate::parser::primary::note_origin(input, rest, &expr);
+    Ok((rest, expr))
+}
+
+/// Multiplication/division: * / % div mod gcd lcm
+pub fn multiplicative_expr(input: &str) -> PResult<'_, Expr> {
+    let (mut rest, mut left) = prefix_expr_with_ws_dot(input)?;
+    // Whether `left` is an application this loop built (#18907).
+    let mut built_here = false;
+    loop {
+        let built_here_before = std::mem::replace(&mut built_here, true);
+        let (r, _) = ws(rest)?;
+        // No operator of this level, which is tighter than item assignment,
+        // can start here (ADR-19807 stage 1).
+        if crate::parser::expr::no_tight_infix_at(r) {
+            break;
+        }
+        if block_newline_terminates(input, rest, r, &left) {
+            break;
+        }
+        // Longest-token rule (Raku LTM): a user-declared *symbol* infix that is
+        // LONGER than the built-in multiplicative operator starting at this
+        // position wins — e.g. `sub infix:<*+>` makes `2 *+ 5` one operator,
+        // not `2 * (+5)`. Mirrors the additive-level fix below/above; see
+        // `additive_expr` for the full rationale.
+        if let Some((uname, ulen)) =
+            crate::parser::stmt::simple::match_user_declared_infix_symbol_op(r)
+        {
+            let builtin_len = parse_multiplicative_op(r).map(|(_, l)| l).unwrap_or(0);
+            let is_multiplicative_level =
+                match crate::parser::stmt::simple::lookup_custom_infix_precedence(&uname) {
+                    Some(level) => level == crate::parser::stmt::simple::PREC_MULTIPLICATIVE,
+                    None => true, // trait-less infix defaults to additive precedence, but see below
+                };
+            if builtin_len > 0 && ulen > builtin_len && is_multiplicative_level {
+                let r2 = &r[ulen..];
+                let (r2, _) = ws(r2)?;
+                let (r2, right) = prefix_expr_with_ws_dot(r2).map_err(|err| {
+                    enrich_expected_error(err, "expected expression after infix operator", r2.len())
+                })?;
+                left = Expr::InfixFunc {
+                    name: uname,
+                    left: Box::new(left),
+                    right: vec![right],
+                    modifier: None,
+                };
+                rest = r2;
+                continue;
+            }
+            // The longer user symbol is declared at a LOOSER level
+            // (`is equiv(&[~])`): the built-in prefix of it must not be taken
+            // here either, or `1 +++ 2` reads as `1 + (++2)`. Stop this layer
+            // and let the operator's own level take the whole token.
+            if builtin_len > 0 && ulen > builtin_len {
+                break;
+            }
+        }
+        if let Some((op, len)) = parse_multiplicative_op(r) {
+            let r = &r[len..];
+            let (r, _) = ws(r)?;
+            let (r, right) = prefix_expr_with_ws_dot(r).map_err(|err| {
+                enrich_expected_error(
+                    err,
+                    "expected expression after multiplicative operator",
+                    r.len(),
+                )
+            })?;
+            left = Expr::Binary {
+                left: Box::new(left),
+                op: op.token_kind(),
+                right: Box::new(right),
+                form: Default::default(),
+            };
+            rest = r;
+            continue;
+        }
+        // Unicode `×`/`÷` when the user declared `infix:<×>`/`infix:<÷>`:
+        // `parse_multiplicative_op` deliberately skipped them so the user
+        // candidate can win, but they keep their canonical MULTIPLICATIVE
+        // precedence (Rakudo: `×` is `equiv(&infix:<*>)`). Emit the operator call
+        // here rather than deferring to the generic custom-infix path, which
+        // would give a trait-less declaration the wrong (additive) level and
+        // strand `×` as "two terms in a row".
+        if let Some(sym) = ["\u{00D7}", "\u{00F7}"].into_iter().find(|s| {
+            r.starts_with(*s)
+                && r.as_bytes().get(s.len()) != Some(&b'=')
+                && crate::parser::stmt::simple::is_user_defined_infix(s)
+        }) {
+            let r2 = &r[sym.len()..];
+            let (r2, _) = ws(r2)?;
+            let (r2, right) = prefix_expr_with_ws_dot(r2).map_err(|err| {
+                enrich_expected_error(err, "expected expression after infix operator", r2.len())
+            })?;
+            left = Expr::InfixFunc {
+                name: sym.to_string(),
+                left: Box::new(left),
+                right: vec![right],
+                modifier: None,
+            };
+            rest = r2;
+            continue;
+        }
+        // Custom infix ops at multiplicative level (between additive and multiplicative inclusive)
+        // (covers is equiv<*>, is tighter<+>, is looser<*>)
+        {
+            use crate::parser::stmt::simple::{PREC_ADDITIVE, PREC_MULTIPLICATIVE};
+            if let Some(new_rest) = try_custom_infix_at_level(
+                r,
+                &mut left,
+                PREC_ADDITIVE,
+                PREC_MULTIPLICATIVE,
+                prefix_expr_with_ws_dot,
+            )? {
+                rest = new_rest;
+                continue;
+            }
+        }
+        if let Some((_, meta, op_name)) = parse_meta_compound_assign_op(r)
+            && meta == "R"
+            && matches!(classify_base_op(&op_name), OpPrecedence::Multiplicative)
+        {
+            break;
+        }
+        // Try bracket meta-op at multiplicative level: R[*], R[/], [R*], [R/], etc.
+        // `R-` / `R/`: right-associative, binding the nearest left operand
+        // (#18907).
+        if let Some((meta, op, len)) = try_bracket_op_at_level(r, &OpPrecedence::Multiplicative)
+            && meta == "R"
+        {
+            let (r, _) = ws(&r[len..])?;
+            let (r, right) = super::reverse_assoc::right_chain(
+                r,
+                &OpPrecedence::Multiplicative,
+                prefix_expr_with_ws_dot,
+            )?;
+            left = super::reverse_assoc::attach(left, built_here_before, op, right);
+            rest = r;
+            continue;
+        }
+        if let Some((meta, op, len)) = try_bracket_op_at_level(r, &OpPrecedence::Multiplicative) {
+            let r = &r[len..];
+            let (r, _) = ws(r)?;
+            let (r, right) = prefix_expr_with_ws_dot(r).map_err(|err| {
+                enrich_expected_error(
+                    err,
+                    "expected expression after bracket multiplicative operator",
+                    r.len(),
+                )
+            })?;
+            if meta.is_empty() {
+                if let Some(tk) = op_str_to_token_kind(&op) {
+                    left = Expr::Binary {
+                        left: Box::new(left),
+                        op: tk,
+                        right: Box::new(right),
+                        form: Default::default(),
+                    };
+                }
+            } else {
+                left = Expr::MetaOp {
+                    meta,
+                    op,
+                    left: Box::new(left),
+                    right: Box::new(right),
+                };
+            }
+            rest = r;
+            continue;
+        }
+        break;
+    }
+    Ok((rest, left))
+}
+
+/// Autoincrement prefix: ++expr, --expr
+/// Binds tighter than ** (exponentiation) but looser than postfix.
+/// e.g. `++$i ** 2` parses as `(++$i) ** 2`.
+fn autoincrement_expr(
+    input: &str,
+    base_parser: fn(&str) -> PResult<'_, Expr>,
+) -> PResult<'_, Expr> {
+    use crate::parser::expr::operators::PrefixUnaryOp;
+    use crate::parser::expr::operators::parse_prefix_unary_op;
+    if let Some((op @ (PrefixUnaryOp::PreInc | PrefixUnaryOp::PreDec), len)) =
+        parse_prefix_unary_op(input)
+    {
+        let rest = &input[len..];
+        // Raku allows (but doesn't require) whitespace between a prefix
+        // ++/-- and its operand, e.g. `++ $count` is equivalent to
+        // `++$count`. Consume it before checking for the hyper-prefix
+        // marker or recursing into the operand.
+        let (rest, _) = ws(rest)?;
+        // Check for hyper prefix: ++<< / --<< / ++« / --«
+        {
+            let hm_len = if rest.starts_with('\u{00AB}') {
+                Some('\u{00AB}'.len_utf8())
+            } else if rest.starts_with("<<") {
+                Some(2)
+            } else {
+                None
+            };
+            if let Some(marker_len) = hm_len {
+                let symbol = match op {
+                    PrefixUnaryOp::PreInc => "++",
+                    PrefixUnaryOp::PreDec => "--",
+                    _ => unreachable!(),
+                };
+                let r = &rest[marker_len..];
+                let (r, _) = ws(r)?;
+                let (r, arg) = prefix_expr(r)?;
+                return Ok((r, crate::rakuast::hyper_prefix_expr(symbol, arg)));
+            }
+        }
+        // Recurse to allow nested ++/-- (e.g. ++++$x)
+        let (rest, expr) = autoincrement_expr(rest, base_parser)?;
+        if matches!(
+            expr,
+            Expr::PostfixOp {
+                op: TokenKind::PlusPlus | TokenKind::MinusMinus,
+                ..
+            }
+        ) {
+            let message = match op {
+                PrefixUnaryOp::PreInc => "prefix:<++>",
+                PrefixUnaryOp::PreDec => "prefix:<-->",
+                _ => unreachable!(),
+            };
+            let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+            attrs.insert(
+                "message",
+                crate::ast::compile_error::ErrAttr::str(format!(
+                    "Non-associative operator '{}' cannot be chained",
+                    message
+                )),
+            );
+            let exception = crate::ast::compile_error::CompileError::make_instance(
+                Symbol::intern("X::Syntax::NonAssociative"),
+                attrs,
+            );
+            return Err(PError::fatal_with_exception(
+                format!("Non-associative operator '{}' cannot be chained", message),
+                Box::new(exception),
+            ));
+        }
+        return Ok((
+            rest,
+            Expr::Unary {
+                op: op.token_kind(),
+                expr: Box::new(expr),
+                word: false,
+            },
+        ));
+    }
+    base_parser(input)
+}
+
+/// Exponentiation: **
+/// Uses tight postfix (no whitespace-separated dotty) so that ws-dot
+/// method calls bind looser than `**` and prefix operators.
+/// e.g. `-2**2 . abs` parses as `(-(2**2)).abs` = `4`.
+pub fn power_expr(input: &str) -> PResult<'_, Expr> {
+    power_expr_inner(input, postfix_expr_tight_pub)
+}
+
+/// Like `power_expr` but uses tight postfix parsing (no whitespace-separated
+/// dotty method calls).  Used as the operand parser for prefix `^` so that
+/// `^2**64` correctly parses as `^(2**64)` while `^10 .batch(3)` still parses
+/// as `(^10).batch(3)`.
+pub fn power_expr_tight(input: &str) -> PResult<'_, Expr> {
+    power_expr_inner(input, postfix_expr_tight_pub)
+}
+
+fn power_expr_inner(input: &str, base_parser: fn(&str) -> PResult<'_, Expr>) -> PResult<'_, Expr> {
+    let (rest, base) = autoincrement_expr(input, base_parser)?;
+    power_expr_loop(input, rest, base)
+}
+
+/// Continue the exponentiation level after an already-parsed operand: a user
+/// prefix operator declared tighter than `**` (`sub prefix:<!> is
+/// tighter(&infix:<**>)`) is that operand, so `!1**2` is `(!1)**2`.
+pub fn power_expr_continue<'a>(input: &'a str, rest: &'a str, base: Expr) -> PResult<'a, Expr> {
+    power_expr_loop(input, rest, base)
+}
+
+fn power_expr_loop<'a>(input: &'a str, rest: &'a str, base: Expr) -> PResult<'a, Expr> {
+    let mut rest = rest;
+    let mut base = base;
+    // Tracks whether `base`'s top-level `**` shape (if any) was built by this
+    // loop's own "other" arm below, as opposed to e.g. a parenthesized `(a**b)`
+    // group returned by `base_parser`. Only in the former case is it correct to
+    // re-associate `base` for right-associativity; a parenthesized group must
+    // stay an opaque single operand for a following `** exp`.
+    let mut base_is_own_chain = false;
+    // Check for custom infixes at power level (tighter than multiplicative)
+    loop {
+        let (r, _) = ws(rest)?;
+        // No operator of this level, which is tighter than item assignment,
+        // can start here (ADR-19807 stage 1).
+        if crate::parser::expr::no_tight_infix_at(r) {
+            break;
+        }
+        if block_newline_terminates(input, rest, r, &base) {
+            break;
+        }
+        // Custom infix ops at power level (between multiplicative and prefix exclusive)
+        // (covers is equiv<**>, is tighter<*>, is tighter<**>)
+        {
+            use crate::parser::stmt::simple::{PREC_MULTIPLICATIVE, PREC_PREFIX};
+            if let Some(new_rest) = try_custom_infix_at_level(
+                r,
+                &mut base,
+                PREC_MULTIPLICATIVE,
+                PREC_PREFIX - 1,
+                postfix_expr_tight_pub,
+            )? {
+                rest = new_rest;
+                base_is_own_chain = false;
+                continue;
+            }
+        }
+        // Longest-token rule (#11323): a user-declared symbol infix that starts
+        // with `**` and is longer (`infix:<**+>`) wins over the built-in `**`.
+        // One declared at this level was taken just above; any other is
+        // looser, so stop this layer and let its own level take the token
+        // (as `multiplicative_expr` does), instead of reading `2 ** (+3)`.
+        if r.starts_with("**")
+            && let Some((_, ulen)) =
+                crate::parser::stmt::simple::match_user_declared_infix_symbol_op(r)
+            && ulen > 2
+        {
+            break;
+        }
+        // The hyper form of `**` (`»**»`, `«**«`, ...) has `**`'s precedence, tighter
+        // than a prefix operator: `^256 »**» 2` is `^(256 »**» 2)`
+        // (MIDI::Make's `Pow2`). Hyper operators are otherwise parsed at the
+        // concatenation level, after the prefix has bound.
+        if let Some((op, dwim_left, dwim_right, len)) = super::hyper_spelling::parse_hyper_op(r)
+            && op == "**"
+        {
+            let (r, _) = ws(&r[len..])?;
+            let (r, exp) = prefix_expr(r).map_err(|err| {
+                enrich_expected_error(err, "expected expression after hyper operator", r.len())
+            })?;
+            base = Expr::HyperOp {
+                op,
+                left: Box::new(base),
+                right: Box::new(exp),
+                dwim_left,
+                dwim_right,
+            };
+            base_is_own_chain = false;
+            rest = r;
+            continue;
+        }
+        // Leave the compound-assignment form `**=` for the assignment parser so
+        // an indexed lvalue (`@a[0] **= 2`) reaches it as the bare operand
+        // instead of the `**` here eating the base op and stranding the `=`.
+        if !r.starts_with("**=")
+            && let Some(stripped) = r.strip_prefix("**")
+        {
+            let (r, _) = ws(stripped)?;
+            let (r, exp) = prefix_expr(r).map_err(|err| {
+                enrich_expected_error(err, "expected exponent expression after '**'", r.len())
+            })?; // right-associative, allow prefix on RHS
+            base = match base {
+                Expr::Binary {
+                    left,
+                    op: TokenKind::StarStar,
+                    right,
+                    ..
+                } if base_is_own_chain => Expr::Binary {
+                    left,
+                    op: TokenKind::StarStar,
+                    right: Box::new(Expr::Binary {
+                        left: right,
+                        op: TokenKind::StarStar,
+                        right: Box::new(exp),
+                        form: Default::default(),
+                    }),
+                    form: Default::default(),
+                },
+                other => Expr::Binary {
+                    left: Box::new(other),
+                    op: TokenKind::StarStar,
+                    right: Box::new(exp),
+                    form: Default::default(),
+                },
+            };
+            base_is_own_chain = true;
+            rest = r;
+            continue;
+        }
+        break;
+    }
+    Ok((rest, base))
+}

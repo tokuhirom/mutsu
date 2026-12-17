@@ -19,6 +19,7 @@
 use super::super::{Handler, MethodRow, Named, RowFlags};
 use super::rakuast_visit::native_node;
 use crate::rakuast::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
+use crate::value::ItemValueExt;
 use crate::value::{RuntimeError, Value, ValueView};
 
 /// One word of a `words`/`quotewords` quote: its text, and whether any of it
@@ -77,7 +78,7 @@ fn str_literal(segment: &Value) -> Option<String> {
         return None;
     };
     (node.class == RakuAstClass::StrLiteral).then(|| {
-        crate::rakuast::literal_queries::literal_compile_time_value(node).to_string_value()
+        crate::rakuast_model::literal_queries::literal_compile_time_value(node).to_string_value()
     })
 }
 

@@ -40,6 +40,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src"
+# The parser crate (ADR-21905) is checked with the interpreter.
+SRCS = [SRC, ROOT / "crates" / "mutsu-syntax" / "src"]
 BASELINE = ROOT / "scripts" / "slow-path-baseline.txt"
 
 _spec = importlib.util.spec_from_file_location(
@@ -79,7 +81,7 @@ def count_vm_wrapper_calls(src: str) -> int:
 def current_counts() -> dict[tuple[str, str], int]:
     skip = _ps.test_only_module_files()
     counts: dict[tuple[str, str], int] = {}
-    for path in sorted(SRC.rglob("*.rs")):
+    for path in sorted(p for root in SRCS for p in root.rglob("*.rs")):
         if path.resolve() in skip:
             continue
         rel = path.relative_to(ROOT).as_posix()

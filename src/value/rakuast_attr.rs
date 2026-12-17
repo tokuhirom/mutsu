@@ -1,18 +1,19 @@
 //! In-place edits of a RakuAST node value that write through the node shared
 //! by every holder: `nqp::getattr` / `nqp::bindattr` of a node's attribute
-//! (#17327, [`crate::rakuast::attr_bind`]) and `StatementList.insert-statement`
-//! (#14916, [`crate::rakuast::statement_insert`]).
+//! (#17327, [`crate::rakuast_model::attr_bind`]) and `StatementList.insert-statement`
+//! (#14916, [`crate::rakuast_model::statement_insert`]).
 
 use super::{RuntimeError, Value, ValueView};
+use crate::value::ItemValueExt;
 
 impl Value {
     /// The attribute `attr` (`$!left`) of this RakuAST node: `None` when this
     /// is no node or the attribute is not one of its class's model fields.
-    // Cost: as [`crate::rakuast::attr_bind::get_attribute`].
+    // Cost: as [`crate::rakuast_model::attr_bind::get_attribute`].
     pub(crate) fn rakuast_get_attribute(&self, attr: &str) -> Option<Value> {
         match self.view() {
             ValueView::RakuAst(node) => {
-                (crate::rakuast::attr_bind::get_attribute(node, attr)).map(|i| i.to_value())
+                (crate::rakuast_model::attr_bind::get_attribute(node, attr)).map(|i| i.to_value())
             }
             _ => None,
         }
@@ -21,11 +22,11 @@ impl Value {
     /// Bind the attribute `attr` of this RakuAST node to `value`, in place:
     /// `false` when this is no node or the attribute is not one of its class's
     /// model fields.
-    // Cost: as [`crate::rakuast::attr_bind::bind_attribute`].
+    // Cost: as [`crate::rakuast_model::attr_bind::bind_attribute`].
     pub(crate) fn rakuast_bind_attribute(&self, attr: &str, value: Value) -> bool {
         self.0
             .with_rakuast_inplace(|node| {
-                crate::rakuast::attr_bind::bind_attribute(
+                crate::rakuast_model::attr_bind::bind_attribute(
                     node,
                     attr,
                     crate::rakuast::Item::from(value),
@@ -36,7 +37,7 @@ impl Value {
 
     /// `StatementList.insert-statement($index, $statement)`, in place. `None`
     /// when this is no RakuAST node.
-    // Cost: as [`crate::rakuast::statement_insert::insert_statement`].
+    // Cost: as [`crate::rakuast_model::statement_insert::insert_statement`].
     pub(crate) fn rakuast_insert_statement(
         &self,
         index: &Value,
@@ -49,7 +50,7 @@ impl Value {
         }
         let index = crate::value::numeric_coerce::to_int(index);
         (self.0.with_rakuast_inplace(|node| {
-            crate::rakuast::statement_insert::insert_statement(
+            crate::rakuast_model::statement_insert::insert_statement(
                 node,
                 index,
                 crate::rakuast::Item::from(statement.clone()),

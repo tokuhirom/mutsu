@@ -1,3 +1,4 @@
+use crate::value::ItemValueExt;
 use super::*;
 use crate::value::ValueView;
 
@@ -442,9 +443,9 @@ impl Interpreter {
                 Self::inject_closure_prologue(&mut stmts, prologue);
             }
             // The tree is the unit `$*CU` names while it compiles.
-            let _unit = crate::unit_source_text::UnitSourceTextGuard::enter_tree(first_arg.clone());
+            let _unit = crate::unit_source_text::UnitSourceTextGuard::enter_tree(crate::rakuast::Item::from_value(first_arg));
             // The tree's Pod belongs to EVAL; the caller's is restored afterwards.
-            let docs = crate::rakuast::eval_docs::collect(node);
+            let docs = crate::rakuast_model::eval_docs::collect(node);
             let finish = crate::rakuast::unit_finish::read(node);
             let finish = matches!(finish.view(), crate::rakuast::ItemView::Str(_)).then_some(finish);
             // A parsed tree's Pod may need its source (table, comment, margin):

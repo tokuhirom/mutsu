@@ -1,0 +1,660 @@
+use crate::ast::Expr;
+use crate::parser::helpers::is_ident_char;
+use crate::parser::stmt::simple::match_user_declared_infix_symbol_op;
+use crate::token_kind::TokenKind;
+
+/// Raku's "statement-ending block" rule: a closing brace `}` followed by a
+/// newline terminates the current statement, so an infix operator on the next
+/// line must NOT be consumed as part of the same expression.
+///
+/// `input` is the string that was passed to the current precedence function.
+/// `rest` is the remaining input right after the left-hand expression.
+/// `after_ws` is the remaining input after consuming whitespace from `rest`.
+///
+/// Returns `true` when the infix loop should break.
+pub fn block_newline_terminates(input: &str, rest: &str, after_ws: &str, left: &Expr) -> bool {
+    // `consumed_span` rather than an `input.len() - rest.len()` subtraction: a
+    // heredoc left-hand side with trailing code on its marker line resumes the
+    // parse on a freshly built buffer, so `rest` is not a tail slice of `input`
+    // and the subtraction names an unrelated byte (#7954). No consumed span means
+    // no `}` to find, and no statement for this rule to end.
+    let Some(consumed) = crate::parser::expr::postfix::consumed_span(input, rest) else {
+        return false;
+    };
+    // The `}` belongs to the LAST operand parsed, not to the whole left side:
+    // in `$a ~ q{>}\n~ $b` the loop's `left` is already `$a ~ q{>}`, and the
+    // brace that ends it is the quote's.
+    let mut left = left;
+    while let Expr::Binary { right, .. } = left {
+        left = right;
+    }
+    // A `q{...}`/`qq{...}` quote also leaves a literal expression whose source
+    // ends in `}`.  Its delimiter is not a block boundary: `qq{head}\n~ $x`
+    // continues the expression in Rakudo.  The AST is the reliable
+    // distinction here; a code block is represented by a block expression,
+    // while a quote is a literal or string interpolation.  An anonymous
+    // `regex`/`token`/`rule { ... }` declarator is a literal too, but its
+    // `}` is a block's: it carries its declared source, a quote does not.
+    let is_regex_declarator = match left {
+        Expr::Literal(v) | Expr::LiteralSrc(v, ..) => v.regex_declared_source().is_some(),
+        _ => false,
+    };
+    if !is_regex_declarator
+        && matches!(
+            left,
+            Expr::Literal(_) | Expr::LiteralSrc(..) | Expr::StringInterpolation(_)
+        )
+    {
+        return false;
+    }
+    // Nor is the `}` closing a hash subscript: `%h{"a"}\n~ $x` continues the
+    // expression in rakudo (#9330).
+    if crate::parser::expr::postfix::is_subscript_expr(left) {
+        return false;
+    }
+    // Check if the character just before `rest` is `}`
+    if !consumed.ends_with('}') {
+        return false;
+    }
+    // Check if the whitespace gap between rest and after_ws contains a newline
+    let gap = &rest[..rest.len() - after_ws.len()];
+    gap.contains('\n')
+}
+
+pub fn parse_infix_func_op(input: &str) -> Option<(Option<String>, String, usize)> {
+    // A block's `}` ending the previous line ended the statement: an
+    // operator spelled here starts a new one (`parser::stmt_ending_brace`).
+    if crate::parser::stmt_ending_brace::infix_barred_by_stmt_ending_brace(input) {
+        return None;
+    }
+    let (modifier, bracket_start) = if input.starts_with("R[&") {
+        (Some("R".to_string()), 1)
+    } else if input.starts_with("X[&") {
+        (Some("X".to_string()), 1)
+    } else if input.starts_with("Z[&") {
+        (Some("Z".to_string()), 1)
+    } else if input.starts_with("[&") {
+        (None, 0)
+    } else {
+        return None;
+    };
+    let r = &input[bracket_start + 2..]; // skip "[&"
+    let end = r.find(']')?;
+    let name = &r[..end];
+    if name.is_empty()
+        || !name
+            .chars()
+            .all(|c| c.is_alphanumeric() || c == '-' || c == '_')
+    {
+        return None;
+    }
+    let total_len = bracket_start + 2 + end + 1; // prefix + "[&" + name + "]"
+    Some((modifier, name.to_string(), total_len))
+}
+
+/// Convert an operator string to its TokenKind for bracket infix notation.
+pub fn op_str_to_token_kind(op: &str) -> Option<TokenKind> {
+    match op {
+        "..." | "…" => Some(TokenKind::DotDotDot),
+        "...^" | "…^" => Some(TokenKind::DotDotDotCaret),
+        "+" => Some(TokenKind::Plus),
+        "-" => Some(TokenKind::Minus),
+        "*" => Some(TokenKind::Star),
+        "/" => Some(TokenKind::Slash),
+        "%" => Some(TokenKind::Percent),
+        "**" => Some(TokenKind::StarStar),
+        "~" => Some(TokenKind::Tilde),
+        "==" => Some(TokenKind::EqEq),
+        "!=" => Some(TokenKind::BangEq),
+        "=:=" => Some(TokenKind::Ident("=:=".to_string())),
+        "!=:=" => Some(TokenKind::Ident("!=:=".to_string())),
+        "<" => Some(TokenKind::Lt),
+        ">" => Some(TokenKind::Gt),
+        "<=" => Some(TokenKind::Lte),
+        ">=" => Some(TokenKind::Gte),
+        "<=>" => Some(TokenKind::LtEqGt),
+        "===" => Some(TokenKind::EqEqEq),
+        "~~" => Some(TokenKind::SmartMatch),
+        "&&" => Some(TokenKind::AndAnd),
+        "||" => Some(TokenKind::OrOr),
+        "^^" => Some(TokenKind::XorXor),
+        "//" => Some(TokenKind::SlashSlash),
+        "%%" => Some(TokenKind::PercentPercent),
+        "+&" => Some(TokenKind::BitAnd),
+        "+|" => Some(TokenKind::BitOr),
+        "+^" => Some(TokenKind::BitXor),
+        "~&" => Some(TokenKind::Ident("~&".to_string())),
+        "~|" => Some(TokenKind::Ident("~|".to_string())),
+        "~^" => Some(TokenKind::Ident("~^".to_string())),
+        "(|)" => Some(TokenKind::SetUnion),
+        "∪" => Some(TokenKind::Ident(op.to_string())),
+        "(+)" => Some(TokenKind::SetAddition),
+        "⊎" => Some(TokenKind::Ident(op.to_string())),
+        "(&)" => Some(TokenKind::SetIntersect),
+        "∩" => Some(TokenKind::Ident(op.to_string())),
+        "(.)" => Some(TokenKind::SetMultiply),
+        "⊍" => Some(TokenKind::Ident(op.to_string())),
+        "(^)" => Some(TokenKind::SetSymDiff),
+        "⊖" => Some(TokenKind::Ident(op.to_string())),
+        "(elem)" | "∈" => Some(TokenKind::SetElem),
+        "(cont)" | "∋" => Some(TokenKind::SetCont),
+        // Word operators are represented as Ident tokens
+        "eq" | "ne" | "lt" | "gt" | "le" | "ge" | "leg" | "cmp" | "coll" | "unicmp" | "min"
+        | "max" | "gcd" | "lcm" | "and" | "or" | "not" | "after" | "before" => {
+            Some(TokenKind::Ident(op.to_string()))
+        }
+        _ => None,
+    }
+}
+
+/// Find the index of the closing `]` that matches the opening `[` at position 0.
+/// Returns the index of the matching `]`, or None if not found.
+fn find_matching_bracket(input: &str) -> Option<usize> {
+    let mut depth = 0;
+    for (i, c) in input.char_indices() {
+        match c {
+            '[' => depth += 1,
+            ']' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Flatten nested bracket operator notation into a simple string.
+/// e.g., "+" → "+", "R-" → "R-", "R[R-]" → "RR-", "[+]" → "+", "R[R[R-]]" → "RRR-"
+fn flatten_bracket_op(s: &str) -> String {
+    if s.is_empty() {
+        return String::new();
+    }
+    let first = s.as_bytes()[0];
+    // Handle plain bracket: [op] → flatten(op)
+    if first == b'['
+        && let Some(end) = find_matching_bracket(s)
+    {
+        let inner = &s[1..end];
+        return flatten_bracket_op(inner);
+    }
+    // Handle meta + bracket: R[op] → R + flatten(op)
+    if (first == b'R' || first == b'Z' || first == b'X')
+        && s.len() > 1
+        && s.as_bytes()[1] == b'['
+        && let Some(end) = find_matching_bracket(&s[1..])
+    {
+        let inner = &s[2..1 + end];
+        let flattened_inner = flatten_bracket_op(inner);
+        let rest = &s[1 + end + 1..];
+        return format!("{}{}{}", first as char, flattened_inner, rest);
+    }
+    s.to_string()
+}
+
+/// Known operators for bracket infix and meta-op bracket notation.
+const KNOWN_OPS: &[&str] = &[
+    "...^", "...", "…^", "…", "**", "==", "!=", "=:=", "!=:=", "<=", ">=", "<=>", "===", "~~",
+    "%%", "//", "||", "&&", "~&", "~|", "~^", "~", "+", "-", "*", "/", "%", "<", ">", "+&", "+|",
+    "+^", "?&", "?|", "?^", "cmp", "coll", "unicmp", "min", "max", "eq", "ne", "lt", "gt", "le",
+    "ge", "leg", "and", "or", "not", "after", "before", "gcd", "lcm", ",", "(|)", "(&)", "(.)",
+    "(+)", "(^)", "(elem)", "(cont)", "∪", "∩", "⊍", "⊎", "⊖", "∈", "∋",
+];
+
+fn parse_meta_set_op(input: &str) -> Option<(String, usize)> {
+    const META_SET_OPS: &[(&str, &str)] = &[
+        ("(|)", "(|)"),
+        ("(&)", "(&)"),
+        ("(.)", "(.)"),
+        ("(+)", "(+)"),
+        ("(-)", "(-)"),
+        ("(^)", "(^)"),
+        ("(elem)", "(elem)"),
+        ("(cont)", "(cont)"),
+        ("∪", "∪"),
+        ("∩", "∩"),
+        ("⊍", "(.)"),
+        ("⊎", "(+)"),
+        ("∖", "(-)"),
+        ("⊖", "⊖"),
+        ("∈", "∈"),
+        ("∋", "∋"),
+    ];
+    for (prefix, normalized) in META_SET_OPS {
+        if input.starts_with(prefix) {
+            return Some(((*normalized).to_string(), prefix.len()));
+        }
+    }
+    None
+}
+
+/// Detect `Z??`, `X??`, `R??`, `S??` -- a meta-op letter immediately (no
+/// space) adjacent to the ternary's opening `??`. rakudo refuses to
+/// distribute the ternary conditional pairwise like an ordinary infix and
+/// diagnoses this by name: `X::Syntax::CannotMeta`, e.g. "Cannot zip with ??
+/// 2 !! because conditional operators are too fiddly"
+/// (`roast/S03-operators/ternary.t` "fiddly meta error indicates what
+/// operator is used").
+///
+/// `S` has no meaning as a meta-op letter anywhere else in Raku (there is no
+/// general `S`-prefixed metaop) -- it exists purely so this specific
+/// diagnostic can name it, matching rakudo's own grammar.
+///
+/// A *spaced* `Z ??`/`R ??`/... does NOT hit this path: `Z` there is either a
+/// complete bare zip (`Z`/`X`) or an incomplete `R`/`S` with its own separate
+/// diagnosis, and the `??` that follows starts its own term (raising
+/// `X::Syntax::DuplicatedPrefix` via `duplicated_prefix_run` once that lands).
+/// Adjacency is exactly how rakudo tells the two apart, mirroring `Z^^`
+/// (`news/2026-08/metaop-doubled-infix-base.md`).
+///
+/// Returns `None` when `input` doesn't start with one of the four adjacent
+/// spellings, so callers fall through to their normal parse attempts.
+pub fn cannot_meta_ternary_error(input: &str) -> Option<crate::parser::parse_result::PError> {
+    let meta_word = if input.starts_with("Z??") {
+        "zip with"
+    } else if input.starts_with("X??") {
+        "cross with"
+    } else if input.starts_with("R??") {
+        "reverse the args of"
+    } else if input.starts_with("S??") {
+        "sequence the args of"
+    } else {
+        return None;
+    };
+    let after_letter = &input[1..];
+    // The `operator` attribute is the ternary's `?? … !!` span -- up to and
+    // including the first `!!`, matching rakudo's own text. A malformed
+    // ternary with no `!!` at all falls back to the whole remainder; this
+    // only affects the diagnostic's cosmetic operand text.
+    let operand_text = match after_letter.find("!!") {
+        Some(idx) => &after_letter[..idx + 2],
+        None => after_letter,
+    };
+    Some(cannot_meta_error(
+        meta_word,
+        operand_text,
+        "conditional",
+        input.len(),
+    ))
+}
+
+/// rakudo's own phrase for what each metaop letter does, as it appears in an
+/// `X::Syntax::CannotMeta` message and in the exception's `.meta` attribute.
+/// `S` has no other meaning as a metaop letter (see `cannot_meta_ternary_error`).
+fn meta_letter_phrase(letter: char) -> Option<&'static str> {
+    Some(match letter {
+        'R' => "reverse the args of",
+        'Z' => "zip with",
+        'X' => "cross with",
+        'S' => "sequence the args of",
+        _ => return None,
+    })
+}
+
+/// Infix operators looser than assignment. `[OP]=` only composes into an
+/// assignment metaop when `OP` is *tighter* than assignment, so for these the
+/// `=` stays a plain assignment operator — and a metaop letter in front then
+/// has nothing but that `=` left to meta, which rakudo refuses.
+const LOOSER_THAN_ASSIGNMENT: &[&str] =
+    &["and", "andthen", "notandthen", "or", "orelse", "xor", ","];
+
+/// Detect `R[and]= 42` and friends — a metaop letter over a bracketed infix
+/// that is looser than assignment, followed by `=`. rakudo names the leftover
+/// `=` itself: "Cannot reverse the args of = because assignment operator
+/// operators are too fiddly" (`roast/S03-metaops/reverse.t`, which matches
+/// `.meta` / `.operator` / `.reason`). Verified against
+/// `raku -e 'my $a; $a R[and]= 42'` and its `Z`/`X`/`S` and
+/// `or`/`xor`/`orelse`/`,` variants; the tighter `R[+]= 42` really does
+/// compose and must keep parsing.
+///
+/// What follows the `=` does not matter — rakudo raises this for `R[and]== 42`
+/// and `R[and]=> 42` alike.
+pub fn cannot_meta_loose_bracket_assign_error(
+    input: &str,
+) -> Option<crate::parser::parse_result::PError> {
+    let phrase = meta_letter_phrase(input.chars().next()?)?;
+    let r = &input[1..];
+    if !r.starts_with('[') {
+        return None;
+    }
+    let end = find_matching_bracket(r)?;
+    if !LOOSER_THAN_ASSIGNMENT.contains(&r[1..end].trim()) {
+        return None;
+    }
+    if !r[end + 1..].starts_with('=') {
+        return None;
+    }
+    Some(cannot_meta_error(
+        phrase,
+        "=",
+        "assignment operator",
+        input.len(),
+    ))
+}
+
+/// Build the `X::Syntax::CannotMeta` rakudo raises for a metaop it refuses to
+/// compose. `operand_text` is the operator spelling that both the message and
+/// the `.operator` attribute name; `dba` is rakudo's own category word for it
+/// ("conditional", "assignment operator", ...), which the message repeats as
+/// "{dba} operators are too fiddly".
+fn cannot_meta_error(
+    meta_word: &str,
+    operand_text: &str,
+    dba: &str,
+    remaining_len: usize,
+) -> crate::parser::parse_result::PError {
+    let message =
+        format!("Cannot {meta_word} {operand_text} because {dba} operators are too fiddly");
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(message.clone()),
+    );
+    attrs.insert(
+        "meta",
+        crate::ast::compile_error::ErrAttr::str(meta_word.to_string()),
+    );
+    attrs.insert(
+        "operator",
+        crate::ast::compile_error::ErrAttr::str(operand_text.to_string()),
+    );
+    attrs.insert(
+        "reason",
+        crate::ast::compile_error::ErrAttr::str("too fiddly".to_string()),
+    );
+    attrs.insert(
+        "dba",
+        crate::ast::compile_error::ErrAttr::str(dba.to_string()),
+    );
+    let exception = crate::ast::compile_error::CompileError::make_instance(
+        crate::symbol::Symbol::intern("X::Syntax::CannotMeta"),
+        attrs,
+    );
+    let mut err = crate::parser::parse_result::PError::raw(
+        format!("X::Syntax::CannotMeta: {message}"),
+        Some(remaining_len),
+    );
+    err.exception = Some(Box::new(exception));
+    err
+}
+
+/// Parse meta operator: R-, X+, Zcmp, R[+], Z[~], R[R[R-]], RR[R-], etc.
+pub fn parse_meta_op(input: &str) -> Option<(String, String, usize)> {
+    // A block's `}` ending the previous line ended the statement: an
+    // operator spelled here starts a new one (`parser::stmt_ending_brace`).
+    if crate::parser::stmt_ending_brace::infix_barred_by_stmt_ending_brace(input) {
+        return None;
+    }
+    let meta = if input.starts_with('R') {
+        "R"
+    } else if input.starts_with('X') {
+        "X"
+    } else if input.starts_with('Z') {
+        "Z"
+    } else {
+        return None;
+    };
+    let r = &input[1..];
+
+    // Try bracket notation: R[op], Z[op], X[op]
+    if r.starts_with('[')
+        && let Some(end) = find_matching_bracket(r)
+    {
+        let inner = &r[1..end];
+        let op = flatten_bracket_op(inner);
+        return Some((meta.to_string(), op, 1 + end + 1));
+    }
+
+    // Try chained meta with brackets: RR[op], RZ[op], etc.
+    if let Some((inner_meta, inner_op, inner_len)) = parse_meta_op(r) {
+        let op = format!("{}{}", inner_meta, inner_op);
+        return Some((meta.to_string(), op, 1 + inner_len));
+    }
+
+    // Set operators in parenthesized and unicode form used by meta ops:
+    // Z(&), Z∩, X(|), X∪, etc.
+    if let Some((op, len)) = parse_meta_set_op(r) {
+        return Some((meta.to_string(), op, 1 + len));
+    }
+
+    // A declared symbolic infix may extend a built-in prefix (`+%`, `+++`,
+    // `<>`). Let it win when it is the longer token. Equal-length spellings
+    // stay with the built-in operator, matching the ordinary infix parser.
+    let user_sym = crate::parser::stmt::simple::match_user_declared_infix_symbol_op(r);
+
+    // Try symbolic operators first (multi-char then single-char)
+    let ops: &[&str] = &[
+        // Sequence (`...`/`...^`) and range (`..`/`..^`/`^..`/`^..^`) operators must
+        // precede the shorter forms: `...` before `..`, `^..^` before `^..`, `..^`
+        // before `..`. This lets `R..`/`R^..^`/etc. (reversed range) parse as a
+        // meta-op over the range base op.
+        // `===` must precede `==`, and `^^` must precede the bare `^` at the
+        // end — a metaop base is matched by longest spelling, and a shorter
+        // prefix winning silently changes the program: `1 Z^^ 2` used to parse
+        // as bare `Z` over `^(^2)` and die with `X::Range::InvalidArg` instead
+        // of zipping two booleans. The range/sequence forms above are ordered
+        // for the same reason.
+        "...^", "...", "…^", "…", "^..^", "^..", "..^", "..", "**", "=>", "===", "==", "!=:=",
+        "=:=", "!=", "<=", ">=", "~~", "%%", "//", "&&", "||", "^^", "+&", "+|", "+^", "+<", "+>",
+        "~&", "~|", "~^", "~", "+", "-", "*", "/", "%", "^", "<", ">", ",",
+    ];
+    let builtin_len = ops
+        .iter()
+        .filter(|op| r.starts_with(**op))
+        .map(|op| op.len())
+        .max()
+        .unwrap_or(0);
+    if let Some((op, len)) = user_sym.as_ref()
+        && *len > builtin_len
+    {
+        return Some((meta.to_string(), op.clone(), 1 + len));
+    }
+    for op in ops {
+        if r.starts_with(op) {
+            return Some((meta.to_string(), op.to_string(), 1 + op.len()));
+        }
+    }
+    // Unicode infix aliases (`×`, `÷`, `≤`, `−`, ...). The runtime already
+    // folds these for exactly these meta forms — `canonical_infix` turns `Z×`
+    // into a `Zip` layer over a `*` leaf — but the scan above is ASCII-only, so
+    // the parser stopped at the non-ASCII byte and `@a Z× @b` never got that
+    // far (#9034). They are matched after the ASCII table, not inside it, so an
+    // alias can never shadow a longer ASCII spelling; no alias is a prefix of
+    // an ASCII operator, so the order between the two is not otherwise
+    // load-bearing. The alias is kept verbatim in the returned op: the fold to
+    // ASCII belongs to `canonical_infix` at lowering time, and rewriting it
+    // here would make `Z×` indistinguishable from `Z*` in the AST.
+    for (alias, _) in crate::op_names::UNICODE_INFIX_ALIASES {
+        if r.starts_with(alias) {
+            return Some((meta.to_string(), (*alias).to_string(), 1 + alias.len()));
+        }
+    }
+    // Try word operators: cmp, min, max, eq, ne, lt, gt, le, ge, leg
+    let word_ops: &[&str] = &[
+        "unicmp", "cmp", "coll", "min", "max", "eq", "ne", "lt", "gt", "le", "ge", "leg",
+    ];
+    for op in word_ops {
+        if r.starts_with(op) && !is_ident_char(r.as_bytes().get(op.len()).copied()) {
+            return Some((meta.to_string(), op.to_string(), 1 + op.len()));
+        }
+    }
+    if let Some((op, len)) = parse_meta_set_op(r) {
+        return Some((meta.to_string(), op, 1 + len));
+    }
+    // User-declared symbol infix operators: R⋅, Z⋅, X⋅, RT*, etc.
+    // Try this before word ops since declared symbols may start with a letter
+    // but extend with non-word chars (e.g. T* should match the declared infix,
+    // not just the word portion "T").
+    // Custom word operators: Xwtf, Zfoo-bar, Rcustom-op
+    let word_op = parse_meta_word_op(r);
+    // Prefer the longer match between user-declared symbol and word ops
+    match (user_sym, word_op) {
+        (Some((sym, sym_len)), Some((word, word_len))) => {
+            if sym_len >= word_len {
+                return Some((meta.to_string(), sym, 1 + sym_len));
+            } else {
+                return Some((meta.to_string(), word, 1 + word_len));
+            }
+        }
+        (Some((sym, sym_len)), None) => {
+            return Some((meta.to_string(), sym, 1 + sym_len));
+        }
+        (None, Some((word, word_len))) => {
+            return Some((meta.to_string(), word, 1 + word_len));
+        }
+        (None, None) => {}
+    }
+    // Bare Z (zip with comma) or bare X (cross product) — followed by non-ident, non-operator char
+    if (meta == "Z" || meta == "X") && !is_ident_char(r.as_bytes().first().copied()) {
+        return Some((meta.to_string(), String::new(), 1));
+    }
+    None
+}
+
+fn parse_meta_word_op(input: &str) -> Option<(String, usize)> {
+    let first = input.chars().next()?;
+    if !first.is_alphabetic() && first != '_' {
+        return None;
+    }
+    let mut end = first.len_utf8();
+    for ch in input[end..].chars() {
+        if ch.is_alphanumeric() || ch == '_' || ch == '-' {
+            end += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    Some((input[..end].to_string(), end))
+}
+
+pub fn strip_sequence_op(input: &str) -> Option<(&str, TokenKind, &str)> {
+    // Left-exclusive sequence operators (`^...`, `^...^`) generate the same
+    // series as `...`/`...^` but drop the first element. The `op_str` keeps its
+    // leading `^` so the caller can wrap the result in `.skip(1)`; the returned
+    // `TokenKind` is the plain end-inclusive/exclusive sequence op.
+    if let Some(rest) = input.strip_prefix("^...^") {
+        Some((rest, TokenKind::DotDotDotCaret, "^...^"))
+    } else if let Some(rest) = input.strip_prefix("^…^") {
+        Some((rest, TokenKind::DotDotDotCaret, "^…^"))
+    } else if let Some(rest) = input.strip_prefix("^…") {
+        Some((rest, TokenKind::DotDotDot, "^…"))
+    } else if input.starts_with("^...") && !input.starts_with("^....") {
+        Some((&input[4..], TokenKind::DotDotDot, "^..."))
+    } else if let Some(rest) = input.strip_prefix("...^") {
+        Some((rest, TokenKind::DotDotDotCaret, "...^"))
+    } else if let Some(rest) = input.strip_prefix("…^") {
+        Some((rest, TokenKind::DotDotDotCaret, "…^"))
+    } else if input.starts_with("...") && !input.starts_with("....") {
+        Some((&input[3..], TokenKind::DotDotDot, "..."))
+    } else if let Some(rest) = input.strip_prefix("…") {
+        Some((rest, TokenKind::DotDotDot, "…"))
+    } else {
+        None
+    }
+}
+
+/// Parse bracket infix operator: `[+]`, `[R-]`, `[Z*]`, `[Z[cmp]]`, `[blue]`, etc.
+/// Returns (kind, total_consumed_len) where kind is an enum describing
+/// whether it's a plain op, meta op, or user-defined infix.
+pub enum BracketInfix {
+    /// A plain operator like `+`, `-`, `*`, `cmp`
+    PlainOp(String, usize),
+    /// A meta operator like `R-`, `Z*`, `Zcmp`
+    MetaOp(String, String, usize),
+    /// A user-defined infix like `blue`
+    UserInfix(String, usize),
+}
+
+pub fn parse_bracket_infix_op(input: &str) -> Option<BracketInfix> {
+    // A block's `}` ending the previous line ended the statement: an
+    // operator spelled here starts a new one (`parser::stmt_ending_brace`).
+    if crate::parser::stmt_ending_brace::infix_barred_by_stmt_ending_brace(input) {
+        return None;
+    }
+    if !input.starts_with('[') {
+        return None;
+    }
+    // Don't match [&func] (handled by parse_infix_func_op)
+    if input.starts_with("[&") {
+        return None;
+    }
+    let end = find_matching_bracket(input)?;
+    let inner = &input[1..end];
+    if inner.is_empty() {
+        return None;
+    }
+    let total_len = end + 1;
+    let flattened = flatten_bracket_op(inner);
+
+    // Check if it's a meta-prefixed op
+    let first = flattened.as_bytes()[0];
+    if first == b'R' || first == b'Z' || first == b'X' || first == b'!' {
+        let meta_ch = &flattened[..1];
+        let op = &flattened[1..];
+        // Make sure inner op is valid (known op or known meta pattern)
+        if !op.is_empty() {
+            return Some(BracketInfix::MetaOp(
+                meta_ch.to_string(),
+                op.to_string(),
+                total_len,
+            ));
+        }
+    }
+
+    // Check if it's a known plain operator
+    if KNOWN_OPS.contains(&flattened.as_str()) {
+        return Some(BracketInfix::PlainOp(flattened, total_len));
+    }
+
+    // Check if it's a user-defined infix name (identifier)
+    if flattened
+        .chars()
+        .all(|c| c.is_alphanumeric() || c == '-' || c == '_')
+    {
+        return Some(BracketInfix::UserInfix(flattened, total_len));
+    }
+
+    // Check if it matches a user-declared infix symbol operator (e.g. [T+], [⋅])
+    if let Some((symbol, len)) = match_user_declared_infix_symbol_op(inner)
+        && len == inner.len()
+    {
+        return Some(BracketInfix::UserInfix(symbol, total_len));
+    }
+
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_meta_op;
+
+    #[test]
+    fn parse_meta_op_accepts_set_union_variants() {
+        assert_eq!(
+            parse_meta_op("Z(|) 2..4"),
+            Some(("Z".to_string(), "(|)".to_string(), 4))
+        );
+        assert_eq!(
+            parse_meta_op("Z∪ 2..4"),
+            Some(("Z".to_string(), "∪".to_string(), 1 + "∪".len()))
+        );
+    }
+
+    #[test]
+    fn parse_meta_op_accepts_not_container_identity() {
+        assert_eq!(
+            parse_meta_op("X!=:= $a, $b"),
+            Some(("X".to_string(), "!=:=".to_string(), 5))
+        );
+    }
+
+    #[test]
+    fn parse_meta_op_accepts_container_identity() {
+        assert_eq!(
+            parse_meta_op("X=:= $a, $b"),
+            Some(("X".to_string(), "=:=".to_string(), 4))
+        );
+    }
+}

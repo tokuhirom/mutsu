@@ -1,6 +1,6 @@
-# Regenerates src/rakuast/ctor_names.tsv from the reference rakudo:
+# Regenerates crates/mutsu-syntax/src/rakuast/ctor_names.tsv from the reference rakudo:
 #
-#   raku scripts/rakuast-ctor-names.raku > src/rakuast/ctor_names.tsv
+#   raku scripts/rakuast-ctor-names.raku > crates/mutsu-syntax/src/rakuast/ctor_names.tsv
 #
 # One line per RakuAST class whose `new` declares named parameters and does not
 # take a slurpy hash: the class name, then the union of the named parameters of
