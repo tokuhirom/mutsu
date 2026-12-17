@@ -155,13 +155,13 @@ impl<'de> serde::Deserialize<'de> for HostCell {
     }
 }
 
+/// The same text whether or not the cell is filled yet: a cell fills lazily
+/// on first use, and code that compares declarations by their `Debug` text
+/// (role method matching, multi candidate dedup) must not see two copies of
+/// one declaration as different because only one of them was touched.
 impl std::fmt::Debug for HostCell {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(if self.is_filled() {
-            "HostCell(filled)"
-        } else {
-            "HostCell(empty)"
-        })
+        f.write_str("HostCell")
     }
 }
 
@@ -173,4 +173,19 @@ impl std::hash::Hash for HostCell {
 
 impl std::hash::Hash for HostSlot {
     fn hash<H: std::hash::Hasher>(&self, _state: &mut H) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::HostCell;
+
+    /// A lazily filled cell must not change its declaration's `Debug` text:
+    /// candidate dedup compares declarations that way, and a precompiled
+    /// module's copy (never touched) met a touched copy as a second candidate.
+    #[test]
+    fn debug_text_ignores_fill_state() {
+        let empty = HostCell::default();
+        let filled = HostCell::filled(7u32);
+        assert_eq!(format!("{empty:?}"), format!("{filled:?}"));
+    }
 }
