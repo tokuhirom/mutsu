@@ -38,7 +38,7 @@ impl Compiler {
             return None;
         }
         self.local_map
-            .get(crate::runtime::term_names::term_key(name).as_str())
+            .get(crate::term_names::term_key(name).as_str())
             .copied()
     }
 
@@ -107,7 +107,7 @@ impl Compiler {
     // Cost: O(1) expected.
     pub(super) fn sigilless_target_is_unknown(&self, name: &str) -> bool {
         !name.starts_with(['$', '@', '%', '&', '!', '.', '*', '?', '^'])
-            && !crate::runtime::utils::has_double_colon(name)
+            && !crate::str_scan::has_double_colon(name)
             && !self.local_map.contains_key(name)
             && !self.sigilless_locals.contains(name)
             && !self.enclosing_sigilless.contains(name)
@@ -140,7 +140,7 @@ impl Compiler {
         (self.names_sigilless_binding(name)
             || self.names_term_constant(name)
             || self.sigilless_target_is_unknown(name))
-        .then(|| crate::runtime::term_names::term_key(name))
+        .then(|| crate::term_names::term_key(name))
     }
 
     /// The storage key of the sigil-less term `name` used as an lvalue root
@@ -149,7 +149,7 @@ impl Compiler {
     // Cost: O(|name|).
     pub(super) fn sigilless_storage_key(&self, name: &str) -> String {
         if self.names_sigilless_binding(name) || self.names_term_constant(name) {
-            crate::runtime::term_names::term_key(name)
+            crate::term_names::term_key(name)
         } else {
             name.to_string()
         }
@@ -184,7 +184,7 @@ impl Compiler {
         Some(match target.lvalue_root(peel)? {
             crate::ast::LvalueRoot::Key(key) => key,
             crate::ast::LvalueRoot::Sigilless(name) if self.sigilless_target_is_unknown(name) => {
-                crate::runtime::term_names::term_key(name)
+                crate::term_names::term_key(name)
             }
             crate::ast::LvalueRoot::Sigilless(name) => self.sigilless_storage_key(name),
         })

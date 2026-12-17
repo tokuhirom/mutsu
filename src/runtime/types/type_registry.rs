@@ -21,62 +21,8 @@ fn is_mixin_lexical_key(key: &str, prefix_len: usize) -> bool {
         .starts_with("+{")
 }
 
-/// The built-in roles mutsu models natively rather than as a registered
-/// `RoleDef`. They are still roles: in Rakudo each carries a
-/// `ParametricRoleGroupHOW`, is composable with `but`/`does`, and shows up in
-/// a mixed value's `+{...}` name suffix. This is the single list every
-/// "is this name a role?" site consults; before it existed the
-/// `but`-composition path and the `but`-on-a-type-object error path each kept
-/// their own copy and disagreed, which is why `%h but Associative[Int,Int]`
-/// died as "non-composable".
-///
-/// Some of these names ALSO have a real `RoleDef` in the registry (`Iterable`,
-/// `Iterator`, `Dateish`, ... are pre-registered by the prelude). Listing them
-/// here anyway is deliberate: every consumer ORs the two sources, so the list
-/// can be read as "the complete set of core role names" without a caller having
-/// to know which half of the model any given one lives in. `.HOW` reporting
-/// (`methods_introspect`) and the class-header `does` validation both consult it
-/// for exactly that reason — before they did, `Blob.HOW` said `ClassHOW` and
-/// `class C does PositionalBindFailover {}` died as `X::InvalidType`.
-pub(crate) const BUILTIN_ROLE_NAMES: &[&str] = &[
-    "Positional",
-    "Associative",
-    "Callable",
-    "Iterable",
-    "Iterator",
-    "PredictiveIterator",
-    "Numeric",
-    "Real",
-    "Rational",
-    "Stringy",
-    "Mixy",
-    "Setty",
-    "Baggy",
-    "QuantHash",
-    "Blob",
-    "Buf",
-    "Dateish",
-    "Scheduler",
-    "Sequence",
-    "PositionalBindFailover",
-    "Systemic",
-    "Awaitable",
-    // Supplied as a real role with state by `ENUMERATION_ROLE_PRELUDE`, so
-    // most consumers see it through `has_role`. It is listed here too because
-    // one consumer runs BEFORE any prelude is registered: the compiler
-    // qualifies a class header's `does` parent with the enclosing package
-    // unless the name is a known core type, so without this entry
-    // `unit module M; class C does Enumeration` compiled a parent named
-    // `M::Enumeration` that nothing could ever resolve.
-    "Enumeration",
-    "NumericEnumeration",
-    "StringyEnumeration",
-];
 
-/// Is `name` one of [`BUILTIN_ROLE_NAMES`]?
-pub(crate) fn is_builtin_role_name(name: &str) -> bool {
-    BUILTIN_ROLE_NAMES.contains(&name)
-}
+pub(crate) use crate::compile_shared::is_builtin_role_name;
 
 /// The types every role type object "pretends to be" (Rakudo's
 /// `Metamodel::TypePretense`, mixed into `ParametricRoleGroupHOW` /

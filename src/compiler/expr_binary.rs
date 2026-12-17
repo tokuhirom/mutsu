@@ -1088,7 +1088,7 @@ impl Compiler {
         };
         let constraint = self.local_types.get(var_name)?;
         let base = crate::type_smiley::strip_type_smiley(constraint);
-        if crate::runtime::native_types::is_native_int_type(base) {
+        if crate::native_types::is_native_int_type(base) {
             Some(base.to_string())
         } else {
             None
@@ -1112,12 +1112,12 @@ impl Compiler {
             } => self.native_int_operand_signedness(expr),
             Expr::Var(name) => self
                 .expr_native_int_type(expr.peel_parens())
-                .map(|type_name| crate::runtime::native_types::is_signed_native(&type_name))
+                .map(|type_name| crate::native_types::is_signed_native(&type_name))
                 .or_else(|| {
                     self.local_types.get(name).and_then(|constraint| {
                         let base = crate::type_smiley::strip_type_smiley(constraint);
-                        crate::runtime::native_types::is_native_int_type(base)
-                            .then(|| crate::runtime::native_types::is_signed_native(base))
+                        crate::native_types::is_native_int_type(base)
+                            .then(|| crate::native_types::is_signed_native(base))
                     })
                 }),
             // Only while it fits in 32 bits: a wider integer literal is an

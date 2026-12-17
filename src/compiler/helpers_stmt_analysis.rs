@@ -1,6 +1,6 @@
 use super::*;
 
-use crate::runtime::lexical_imports::EVAL_UNIT_MARK;
+use crate::lexical_import_marks::EVAL_UNIT_MARK;
 
 impl Compiler {
     /// Whether `stmts` declares a `state` variable at its OWN statement level.
@@ -192,11 +192,11 @@ impl Compiler {
             .partition(|name| name.contains(":<"));
         let mut text = id.resolve().to_string();
         if !multis.is_empty() {
-            text.push_str(crate::runtime::lexical_imports::BLOCK_MULTIS_MARK);
+            text.push_str(crate::lexical_import_marks::BLOCK_MULTIS_MARK);
             text.push_str(&multis.join(","));
         }
         if !ops.is_empty() {
-            text.push_str(crate::runtime::lexical_imports::BLOCK_OPS_MARK);
+            text.push_str(crate::lexical_import_marks::BLOCK_OPS_MARK);
             text.push_str(&ops.join(","));
         }
         Symbol::intern(&text)
@@ -206,7 +206,7 @@ impl Compiler {
     /// `multi` of its own (`BLOCK_MULTIS_MARK` / `BLOCK_OPS_MARK`).
     // Cost: O(n), n = length of the id.
     fn set_extends_family(id: Symbol, name: Symbol) -> bool {
-        use crate::runtime::lexical_imports::{BLOCK_MULTIS_MARK, BLOCK_OPS_MARK, id_section};
+        use crate::lexical_import_marks::{BLOCK_MULTIS_MARK, BLOCK_OPS_MARK, id_section};
         let text = id.resolve();
         (text.contains(BLOCK_MULTIS_MARK) || text.contains(BLOCK_OPS_MARK))
             && (id_section(&text, BLOCK_MULTIS_MARK).contains(&name)
@@ -269,8 +269,8 @@ impl Compiler {
         let text = id.resolve();
         text.as_str() == base_text
             || text.strip_prefix(base_text).is_some_and(|rest| {
-                rest.starts_with(crate::runtime::lexical_imports::BLOCK_MULTIS_MARK)
-                    || rest.starts_with(crate::runtime::lexical_imports::BLOCK_OPS_MARK)
+                rest.starts_with(crate::lexical_import_marks::BLOCK_MULTIS_MARK)
+                    || rest.starts_with(crate::lexical_import_marks::BLOCK_OPS_MARK)
             })
     }
 
@@ -693,7 +693,7 @@ impl Compiler {
     /// top-level `use`, the sets [`Self::lexical_import_chain_idx`] drops for
     /// their line. Raku binds the `use` at compile time, so a name that meant
     /// nothing before it still reaches the imported routine. The sets are kept
-    /// in a chain led by [`crate::runtime::lexical_imports::LATE_IMPORT_MARK`]
+    /// in a chain led by [`crate::lexical_import_marks::LATE_IMPORT_MARK`]
     /// that no op names: the run-time lookup that is about to report the name
     /// as unknown consults it last (`Interpreter::unit_late_import`), so a
     /// name that means anything else keeps that meaning.
@@ -703,7 +703,7 @@ impl Compiler {
             || self.lexically_in_routine
             || crate::qualified::is_qualified(name)
             || name.resolve().starts_with("__mutsu")
-            || crate::runtime::Interpreter::is_builtin_function(&name.resolve())
+            || crate::builtin_functions::is_builtin_function(&name.resolve())
             || self.amp_binding_in_active_scope(&name.resolve())
             || self
                 .inherited_scope_routine_decls
@@ -717,7 +717,7 @@ impl Compiler {
             return;
         };
         let mut chain = vec![Symbol::intern(
-            crate::runtime::lexical_imports::LATE_IMPORT_MARK,
+            crate::lexical_import_marks::LATE_IMPORT_MARK,
         )];
         for id in self.lexical_import_chain.iter().rev() {
             if self

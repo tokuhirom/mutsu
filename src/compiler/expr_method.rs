@@ -130,7 +130,7 @@ impl Compiler {
             // literal, so a same-named `$Any` slot cannot lend its container
             // to the type object. Lexical term aliases and `my \\Any` also
             // live in that namespace and remain dynamically resolved.
-            Expr::BareWord(n) if n == "Any" => crate::runtime::term_names::term_key(n),
+            Expr::BareWord(n) if n == "Any" => crate::term_names::term_key(n),
             // A constructor call does not write its type receiver. Keep the
             // ordinary bareword key so raw constructor arguments retain
             // their source containers through the existing call path.
@@ -146,7 +146,7 @@ impl Compiler {
             // scalar `$Any`, and the root env holds a `Nil` slot under it), so
             // it takes a term key, which a mutator refuses as a containerless
             // type object (`Any.push(1)`, #14107).
-            Expr::Literal(_) => crate::runtime::term_names::term_key("Any"),
+            Expr::Literal(_) => crate::term_names::term_key("Any"),
             Expr::DoStmt(stmt) => match stmt.as_ref() {
                 Stmt::VarDecl { name, .. } => name.clone(),
                 _ => unreachable!(),

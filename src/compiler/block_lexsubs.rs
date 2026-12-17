@@ -108,7 +108,7 @@ impl Compiler {
             n.starts_with(|c: char| c.is_alphabetic() || c == '_')
                 && n.chars()
                     .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '\''))
-                && !crate::runtime::Interpreter::is_builtin_function(n)
+                && !crate::builtin_functions::is_builtin_function(n)
         })
     }
 

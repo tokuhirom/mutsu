@@ -399,7 +399,7 @@ impl<'ast> Visit<'ast> for TypeAliasScan {
         // `native_default_expr_for_constraint` reads as "not native here".
         if let Stmt::SubsetDecl { name, .. } = stmt {
             let n = name.resolve();
-            if crate::runtime::native_types::is_native_int_type(&n)
+            if crate::native_types::is_native_int_type(&n)
                 || matches!(n.as_str(), "num" | "num32" | "num64" | "str")
             {
                 self.out.push((n.clone(), n));

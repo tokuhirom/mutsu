@@ -39,9 +39,9 @@ impl Compiler {
             // Well-known builtin types should not be package-qualified.
             // "Grammar" inside a module should stay "Grammar", not become
             // "MyModule::Grammar".
-            if crate::runtime::types::is_builtin_role_name(
+            if crate::compile_shared::is_builtin_role_name(
                 p.split_once('[').map(|(base, _)| base).unwrap_or(p),
-            ) || crate::runtime::BUILTIN_PARENT_TYPES.contains(&p.as_str())
+            ) || crate::compile_shared::BUILTIN_PARENT_TYPES.contains(&p.as_str())
             {
                 return p.clone();
             }
@@ -1205,7 +1205,7 @@ impl Compiler {
                         // A sigil-less target is spelled by its term key
                         // (ADR-12441).
                         name: if *target_is_sigilless {
-                            crate::runtime::term_names::bareword_target_key(name)
+                            crate::term_names::bareword_target_key(name)
                         } else {
                             name.clone()
                         },
@@ -1345,14 +1345,13 @@ impl Compiler {
                 let term_storage;
                 let declares_term =
                     marks.term != TermMark::No && !name.starts_with(['$', '@', '%', '&', '\\']);
-                let name = if declares_term
-                    || crate::runtime::term_names::is_term_constant_decl(name, *constant)
-                {
-                    term_storage = crate::runtime::term_names::term_key(name);
-                    &term_storage
-                } else {
-                    name
-                };
+                let name =
+                    if declares_term || crate::term_names::is_term_constant_decl(name, *constant) {
+                        term_storage = crate::term_names::term_key(name);
+                        &term_storage
+                    } else {
+                        name
+                    };
                 // Whether the declared name is a sigilless binding in scope (a
                 // readonly `my \x`, registered before its declaration, or a
                 // multi-parameter `for` loop's `-> \k`, which the parser already
@@ -1556,7 +1555,7 @@ impl Compiler {
                     self.note_constant_decl(spelled, expr);
                 } else if !self
                     .local_map
-                    .contains_key(crate::runtime::term_names::term_key(name).as_str())
+                    .contains_key(crate::term_names::term_key(name).as_str())
                 {
                     // An ordinary `my`/`state` of the same spelling shadows a
                     // same-sigil constant (`constant $DEBUG` / `my $DEBUG`):
@@ -2509,7 +2508,7 @@ impl Compiler {
                     // `$`-scalar export (`our $x is export` records `x`).
                     let scalar = !spelled.starts_with(['@', '%', '&', '\\'])
                         && !declares_term
-                        && !crate::runtime::term_names::is_term_constant_decl(spelled, *constant);
+                        && !crate::term_names::is_term_constant_decl(spelled, *constant);
                     self.code.emit(OpCode::RegisterVarExport {
                         name_idx,
                         tags_idx,
@@ -3043,7 +3042,7 @@ impl Compiler {
                         .emit(OpCode::SigillessAggregateStore { name_idx, slot });
                 }
                 if matches!(op, AssignOp::Assign)
-                    && crate::runtime::term_names::term_spelling(effective_name)
+                    && crate::term_names::term_spelling(effective_name)
                         .is_some_and(|n| self.sigilless_locals.contains(n))
                 {
                     self.code.emit(OpCode::MarkParamRawBindContext);
@@ -5034,9 +5033,7 @@ impl Compiler {
                 // calling one with no arguments. Prepending an invocant there
                 // would only break a spelling this ticket has no baseline for.
                 let (sub_params, mut sub_param_defs) = if *is_my || *is_our || *is_submethod {
-                    crate::runtime::registration_class_body_method_forms::method_sub_form_params(
-                        params, param_defs,
-                    )
+                    crate::compile_shared::method_sub_form_params(params, param_defs)
                 } else {
                     (params.clone(), param_defs.clone())
                 };
@@ -5406,7 +5403,7 @@ impl Compiler {
                         && arg.is_none()
                         && set_id
                             .resolve()
-                            .contains(crate::runtime::lexical_imports::BLOCK_VARS_MARK)
+                            .contains(crate::lexical_import_marks::BLOCK_VARS_MARK)
                     {
                         self.bind_block_imported_vars(module, tags, set_id, set_idx);
                     }

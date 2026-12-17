@@ -195,7 +195,7 @@ impl Compiler {
         if !self.constant_vars_in_scope.contains(name)
             && self
                 .local_map
-                .contains_key(crate::runtime::term_names::term_key(name).as_str())
+                .contains_key(crate::term_names::term_key(name).as_str())
         {
             return None;
         }

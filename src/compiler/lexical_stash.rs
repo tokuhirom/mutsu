@@ -403,7 +403,7 @@ impl Compiler {
         let mut segments = prefix.split("::");
         let all_pseudo = segments
             .clone()
-            .all(crate::runtime::Interpreter::is_pseudo_package_name);
+            .all(crate::compile_shared::is_pseudo_package_name);
         if last.is_empty() || !all_pseudo || segments.nth(1).is_none() {
             return false;
         }
@@ -443,7 +443,7 @@ impl Compiler {
 
     /// The key a pseudo-stash lists the scope-frame entry `var_name` under.
     fn lexical_stash_display_name(var_name: &str) -> String {
-        if let Some(term) = crate::runtime::term_names::term_spelling(var_name) {
+        if let Some(term) = crate::term_names::term_spelling(var_name) {
             // A sigil-less constant is listed under its spelling (#9962).
             term.to_string()
         } else if var_name.starts_with(['$', '@', '%', '&'])

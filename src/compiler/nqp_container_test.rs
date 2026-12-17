@@ -26,7 +26,7 @@ use super::*;
 // Cost: O(1).
 pub(super) fn native_kind_of_type(constraint: &str) -> Option<char> {
     let base = crate::type_smiley::strip_type_smiley(constraint);
-    if crate::runtime::native_types::is_native_int_type(base) {
+    if crate::native_types::is_native_int_type(base) {
         Some('i')
     } else if matches!(base, "num" | "num32" | "num64") {
         Some('n')

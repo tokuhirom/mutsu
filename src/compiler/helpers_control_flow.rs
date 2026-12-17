@@ -168,7 +168,7 @@ impl Compiler {
         // A smiley (`buf8:D`, `int:D`) leaves the name a type.
         let unsmiled = crate::type_smiley::strip_type_smiley(s);
         if s.chars().next().is_some_and(|c| c.is_ascii_lowercase())
-            && !crate::runtime::utils::is_known_type_constraint(unsmiled)
+            && !crate::known_types::is_known_type_constraint(unsmiled)
         {
             if super::compile_inputs::is_imported_value_term(s) {
                 return None;
@@ -259,8 +259,8 @@ impl Compiler {
                     Stmt::VarDecl { .. } => {
                         self.compile_stmt(stmt);
                         // VarDecl returns the variable value (like Raku)
-                        let name = crate::runtime::term_names::stmt_decl_storage_name(stmt)
-                            .unwrap_or_default();
+                        let name =
+                            crate::term_names::stmt_decl_storage_name(stmt).unwrap_or_default();
                         if let Some(&slot) = self.local_map.get(name.as_str()) {
                             self.code.emit(OpCode::GetLocal(slot));
                         } else {
@@ -300,7 +300,7 @@ impl Compiler {
                             // A sigil-less target is spelled by its term key
                             // (ADR-12441).
                             name: if *target_is_sigilless {
-                                crate::runtime::term_names::bareword_target_key(name)
+                                crate::term_names::bareword_target_key(name)
                             } else {
                                 name.clone()
                             },

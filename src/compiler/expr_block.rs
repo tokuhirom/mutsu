@@ -122,10 +122,10 @@ impl Compiler {
             // declaration knows how to set up. Declare it there and yield the
             // value back from its term slot.
             Stmt::VarDecl { name, constant, .. }
-                if crate::runtime::term_names::is_term_constant_decl(name, *constant) =>
+                if crate::term_names::is_term_constant_decl(name, *constant) =>
             {
                 self.compile_stmt(stmt);
-                let key = crate::runtime::term_names::term_key(name);
+                let key = crate::term_names::term_key(name);
                 match self.local_map.get(key.as_str()).copied() {
                     Some(slot) => {
                         self.code.emit(OpCode::GetLocal(slot));
@@ -431,9 +431,9 @@ impl Compiler {
                         || wants_preapply_default
                         || Self::container_slot_read_applies(name)
                         || (name.starts_with('@')
-                            && crate::runtime::utils::has_anon_marker(name)
+                            && crate::str_scan::has_anon_marker(name)
                             && type_constraint.as_ref().is_some_and(|tc| {
-                                crate::runtime::native_types::is_native_array_element_type(
+                                crate::native_types::is_native_array_element_type(
                                     &self.resolve_type_alias_constraint(tc),
                                 )
                             }))
@@ -602,7 +602,7 @@ impl Compiler {
                     // elements into native-width storage.
                     if name.starts_with('@')
                         && let Some(tc) = type_constraint
-                        && crate::runtime::native_types::is_native_array_element_type(
+                        && crate::native_types::is_native_array_element_type(
                             &self.resolve_type_alias_constraint(tc),
                         )
                         && !custom_traits.iter().any(|(t, _)| t == "default")
@@ -1183,7 +1183,7 @@ impl Compiler {
                     && !is_constant_decl
                     && let Some(tc) = type_constraint
                     && !matches!(tc.as_str(), "Any" | "Mu" | "")
-                    && !crate::runtime::native_types::is_native_array_element_type(
+                    && !crate::native_types::is_native_array_element_type(
                         &self.resolve_type_alias_constraint(tc),
                     )
                 {

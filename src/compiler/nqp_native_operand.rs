@@ -65,7 +65,7 @@ impl Compiler {
             return;
         }
         if let Some(coerce) = crate::nqp_op_ids::nqp_native_coerce_op(from, to)
-            && let Some(id) = crate::runtime::nqp_op_ids::nqp_op_id(coerce)
+            && let Some(id) = crate::nqp_op_ids::nqp_op_id(coerce)
         {
             self.code.emit(OpCode::NqpOp { id, arity: 1 });
         }

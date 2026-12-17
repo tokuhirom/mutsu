@@ -2842,7 +2842,7 @@ impl Compiler {
         // never a package variable.
         if self.current_package == "GLOBAL"
             || name.contains("::")
-            || name.starts_with(crate::runtime::term_names::TERM_PREFIX)
+            || name.starts_with(crate::term_names::TERM_PREFIX)
             || self.for_param_names.iter().any(|p| p == name)
             || self.package_body_lexicals.contains(name)
             // A class body's `my &t` is a lexical too: `&t = ...` in a later
@@ -3031,7 +3031,7 @@ impl Compiler {
 
     pub(crate) fn is_simple_scalar_store_name(name: &str) -> bool {
         Self::is_plain_lexical_name(name)
-            && !crate::runtime::utils::has_anon_marker(name)
+            && !crate::str_scan::has_anon_marker(name)
             && crate::runtime::Interpreter::term_symbol_from_name(name).is_none()
     }
 
@@ -4467,7 +4467,7 @@ impl Compiler {
                 .and_then(|c| c.as_str().map(str::to_owned));
             if let Some(tc) = tc {
                 self.code.note_declared_constraint(name, &tc);
-                let plain = crate::runtime::utils::is_known_type_constraint(&tc)
+                let plain = crate::known_types::is_known_type_constraint(&tc)
                     && !tc
                         .bytes()
                         .any(|b| matches!(b, b':' | b'(' | b'[' | b'{' | b' '));
@@ -4609,7 +4609,7 @@ impl Compiler {
         match expr {
             // A sigilless binding is stored under its term key (ADR-12441).
             Expr::BareWord(name) if self.names_sigilless_binding(name) => {
-                Some(crate::runtime::term_names::term_key(name))
+                Some(crate::term_names::term_key(name))
             }
             // An EVAL unit has no slot map for its caller. Its by-name
             // bareword read can still resolve a caller's sigilless term, so
@@ -4620,12 +4620,12 @@ impl Compiler {
                     && !self.class_names_current_scope.contains(name.as_str())
                     && !self.lexical_types_in_scope.contains(name.as_str()) =>
             {
-                Some(crate::runtime::term_names::term_key(name))
+                Some(crate::term_names::term_key(name))
             }
             // A core type name is a type reference, not a variable: `A(Any)` /
             // `A(Int)` is a coercion literal, which the call checks by the
             // argument having no variable source.
-            Expr::BareWord(name) if crate::runtime::utils::is_known_type_constraint(name) => None,
+            Expr::BareWord(name) if crate::known_types::is_known_type_constraint(name) => None,
             // A `::T` type capture (this routine's, or an enclosing one's read
             // from a closure) is a type too. Recorded as a source, a sigilless
             // callee parameter (`sub f(\type)`) aliased the caller's `T` and
@@ -4658,7 +4658,7 @@ impl Compiler {
                 // term key, as a positional one is (#16230).
                 let val_name = match right.as_ref() {
                     Expr::BareWord(n) if self.names_sigilless_binding(n) => {
-                        Some(crate::runtime::term_names::term_key(n))
+                        Some(crate::term_names::term_key(n))
                     }
                     _ => Self::extract_inner_varname(right),
                 };
@@ -4725,12 +4725,12 @@ impl Compiler {
         for (i, arg) in args
             .iter()
             .enumerate()
-            .take(crate::runtime::LITERAL_MASK_SHIFT as usize)
+            .take(crate::opcode::LITERAL_MASK_SHIFT as usize)
         {
             if self.is_declared_native_arg(arg) {
                 mask |= 1 << i;
             } else if self.is_native_literal_arg(arg) {
-                mask |= 1 << (i as u32 + crate::runtime::LITERAL_MASK_SHIFT);
+                mask |= 1 << (i as u32 + crate::opcode::LITERAL_MASK_SHIFT);
             }
         }
         mask
@@ -4757,13 +4757,13 @@ impl Compiler {
                 ..
             } = stmt.as_ref()
             && !name.starts_with(['@', '%', '&'])
-            && crate::runtime::native_types::is_native_array_element_type(type_constraint)
+            && crate::native_types::is_native_array_element_type(type_constraint)
         {
             return true;
         }
         if let Expr::Var(name) = arg
             && self.local_types.get(name).is_some_and(|type_constraint| {
-                crate::runtime::native_types::is_native_array_element_type(type_constraint)
+                crate::native_types::is_native_array_element_type(type_constraint)
             })
         {
             return true;
@@ -6184,7 +6184,7 @@ impl Compiler {
                             target_is_sigilless: true,
                         } => {
                             self.compile_expr(&Expr::AssignExpr {
-                                name: crate::runtime::term_names::bareword_target_key(name),
+                                name: crate::term_names::bareword_target_key(name),
                                 expr: Box::new(expr.clone()),
                                 is_bind: matches!(op, AssignOp::Bind),
                             });
@@ -6292,8 +6292,8 @@ impl Compiler {
                             // VarDecl as last statement: compile normally, then
                             // load the declared variable back and set as topic
                             // so that implicit return works correctly.
-                            let var_name = crate::runtime::term_names::stmt_decl_storage_name(stmt)
-                                .unwrap_or_default();
+                            let var_name =
+                                crate::term_names::stmt_decl_storage_name(stmt).unwrap_or_default();
                             self.compile_stmt(stmt);
                             // The declaration compiled under its BEGIN-time
                             // resolved name (`our &infix:["\c[DOUBLE PLUS]"]`).

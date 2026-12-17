@@ -237,7 +237,7 @@ impl Compiler {
         let params: Vec<String> = if param.is_empty() {
             Vec::new()
         } else if param_sigilless {
-            vec![crate::runtime::term_names::term_key(param)]
+            vec![crate::term_names::term_key(param)]
         } else {
             vec![param.to_string()]
         };

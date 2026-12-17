@@ -9,7 +9,7 @@
 //! exports an `Atom`), so the name keeps the run-time import.
 
 use super::*;
-use crate::runtime::lexical_imports::{BLOCK_VARS_MARK, MODULE_UNIT_MARK};
+use crate::lexical_import_marks::{BLOCK_VARS_MARK, MODULE_UNIT_MARK};
 
 impl Compiler {
     /// The id of a module unit's set for the block set id `id`: the same

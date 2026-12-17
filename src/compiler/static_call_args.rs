@@ -74,7 +74,7 @@ impl Compiler {
             Expr::BareWord(name) => {
                 !name.contains(':')
                     && (super::compile_inputs::is_user_declared_type(name)
-                        || crate::runtime::utils::is_known_type_constraint(name))
+                        || crate::known_types::is_known_type_constraint(name))
             }
             // The synthetic marker the parser appends to a parenthesized
             // zero-argument call (`f()`) is not an argument at all.

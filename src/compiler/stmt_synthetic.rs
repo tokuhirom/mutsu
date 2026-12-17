@@ -114,8 +114,8 @@ impl Compiler {
         // A term declared after a `use` of the same name is the nearer binding.
         self.use_declared_names.remove(name);
         if kind == TermMark::Readonly {
-            let key =
-                crate::runtime::sigilless_readonly_key(&crate::runtime::term_names::term_key(name));
+            let key = crate::meta_ns::MetaNs::SigillessReadonly
+                .key_for_str(&crate::term_names::term_key(name));
             let key_idx = self.code.add_constant(Value::str(key.as_str().to_string()));
             // The slot is allocated by the declaration itself; `end_term_decl`
             // fills it in once it exists.
@@ -146,7 +146,7 @@ impl Compiler {
     ) {
         let slot = self
             .local_map
-            .get(&crate::runtime::term_names::term_key(name))
+            .get(&crate::term_names::term_key(name))
             .copied();
         // Only a bound term pairs with the verdict; any other kind drops it.
         if from_stack && kind != TermMark::Bound {
@@ -186,7 +186,7 @@ impl Compiler {
                 } else {
                     self.note_other_term_binding(slot);
                 }
-                let key = crate::runtime::term_names::term_key(name);
+                let key = crate::term_names::term_key(name);
                 let name_idx = self.code.add_constant(Value::str(key));
                 self.code.emit(OpCode::MarkSigillessBind {
                     name_idx,
@@ -204,7 +204,7 @@ impl Compiler {
         // sharing the slot keeps the env marker (ADR-17376).
         let slot = self
             .local_map
-            .get(&crate::runtime::term_names::term_key(name))
+            .get(&crate::term_names::term_key(name))
             .copied();
         self.note_other_term_binding(slot);
         self.emit_term_readonly_mark(name, slot);
@@ -213,8 +213,8 @@ impl Compiler {
     /// The `SetTermMark { on: true }` of the sigilless term `name`.
     fn emit_term_readonly_mark(&mut self, name: &str, slot: Option<u32>) {
         self.sigilless_locals.insert(name.to_string());
-        let key =
-            crate::runtime::sigilless_readonly_key(&crate::runtime::term_names::term_key(name));
+        let key = crate::meta_ns::MetaNs::SigillessReadonly
+            .key_for_str(&crate::term_names::term_key(name));
         let key_idx = self.code.add_constant(Value::str(key.as_str().to_string()));
         self.code.emit(OpCode::SetTermMark {
             key_idx,

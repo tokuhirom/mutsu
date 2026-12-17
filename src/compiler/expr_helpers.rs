@@ -140,7 +140,7 @@ impl Compiler {
         // A sigilless alias is not a container: its store suppresses
         // itemization through `MarkParamRawBindContext`, which this op does
         // not emit.
-        if name.starts_with(crate::runtime::term_names::TERM_PREFIX)
+        if name.starts_with(crate::term_names::TERM_PREFIX)
             || !(Self::is_plain_compound_target(name) || private_attr)
             || !(self.local_map.contains_key(name) || private_attr)
         {
@@ -538,9 +538,9 @@ impl Compiler {
                 if self.names_sigilless_binding(name)
                     || self
                         .local_map
-                        .contains_key(crate::runtime::term_names::term_key(name).as_str()) =>
+                        .contains_key(crate::term_names::term_key(name).as_str()) =>
             {
-                Some(crate::runtime::term_names::term_key(name))
+                Some(crate::term_names::term_key(name))
             }
             e => Self::resolve_container_var_name(e),
         }

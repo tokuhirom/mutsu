@@ -263,7 +263,7 @@ impl Compiler {
                 AtomicTargetDecl::Declared(ty) => {
                     let native = ty.as_deref().is_some_and(|t| {
                         crate::native_types::is_atomic_int_target_type(
-                            crate::runtime::types::strip_type_smiley(t).0,
+                            crate::value::missing_param::strip_type_smiley(t).0,
                         )
                     });
                     if native {
@@ -391,7 +391,7 @@ impl Compiler {
             AtomicTargetDecl::Declared(ty) => {
                 let narrow = ty.as_deref().is_some_and(|t| {
                     crate::native_types::is_narrow_atomic_int_type(
-                        crate::runtime::types::strip_type_smiley(t).0,
+                        crate::value::missing_param::strip_type_smiley(t).0,
                     )
                 });
                 if !narrow {

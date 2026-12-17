@@ -159,7 +159,7 @@ impl Compiler {
             // At the top of the unit the alias's own name already resolves
             // to the class wherever the routine is called from.
             if self.current_package != "GLOBAL" {
-                let (base, smiley) = crate::runtime::types::strip_type_smiley(&resolved);
+                let (base, smiley) = crate::value::missing_param::strip_type_smiley(&resolved);
                 let key =
                     crate::qualified::qualified_text(self.current_package.as_str(), base).resolve();
                 if self.class_names_current_scope.contains(&key) {

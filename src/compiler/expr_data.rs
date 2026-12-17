@@ -696,7 +696,7 @@ impl Compiler {
                 Some('$' | '@' | '%') => key.chars().skip(1).collect(),
                 // A sigil-less key names a term: a constant's binding is its
                 // term key (#9962, #17846).
-                _ => crate::runtime::term_names::term_key(key),
+                _ => crate::term_names::term_key(key),
             };
             // Immediate-block `CALLERS::<$x>` is the lexical `OUTERS::` walk, the
             // stash twin of the `$CALLERS::x` routing in `emit_var_read`.
@@ -731,7 +731,7 @@ impl Compiler {
             let bare: String = match key.chars().next() {
                 Some('$' | '@' | '%' | '&') => key.chars().skip(1).collect(),
                 // A sigil-less key names a term (#9962, #17846).
-                _ => crate::runtime::term_names::term_key(key),
+                _ => crate::term_names::term_key(key),
             };
             // Immediate-block `CALLER::<$x>` resolves lexically, the stash twin of
             // the `$CALLER::x` routing in `emit_var_read`.
@@ -791,7 +791,7 @@ impl Compiler {
                 // A sigil-less key names a term: a constant's binding is its
                 // term key (#9962) when one is declared in the scope chain.
                 Some(c) if !matches!(c, '@' | '%' | '&') => {
-                    let term = crate::runtime::term_names::term_key(key);
+                    let term = crate::term_names::term_key(key);
                     if self
                         .full_scope_chain()
                         .iter()
@@ -1106,7 +1106,7 @@ impl Compiler {
             .then(|| {
                 if self.sigilless_locals.contains(name) {
                     self.local_map
-                        .get(crate::runtime::term_names::term_key(name).as_str())
+                        .get(crate::term_names::term_key(name).as_str())
                         .copied()
                 } else {
                     self.term_constant_slot(name)
@@ -1114,7 +1114,7 @@ impl Compiler {
             })
             .flatten();
         let storage = match term_slot {
-            Some(_) => crate::runtime::term_names::term_key(name),
+            Some(_) => crate::term_names::term_key(name),
             None => name.to_string(),
         };
         let plain_slot = || {

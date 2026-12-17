@@ -242,7 +242,9 @@ impl Compiler {
             }
             None => return None,
         };
-        if crate::runtime::types::strip_type_smiley(tc).1.is_some()
+        if crate::value::missing_param::strip_type_smiley(tc)
+            .1
+            .is_some()
             || tc.starts_with("::")
             || tc.contains('{')
         {

@@ -496,7 +496,7 @@ impl Compiler {
                 .iter()
                 .filter(|r| {
                     chunk.calls.iter().any(|c| {
-                        c.name == r.name && matches!(c.callee, crate::trir::TrCallee::Generic)
+                        c.name == r.name && matches!(c.callee, crate::trir_ir::TrCallee::Generic)
                     })
                 })
                 .copied()

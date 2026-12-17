@@ -207,7 +207,7 @@ pub(crate) fn preloadable_use_shape<'a>(
 }
 
 /// A `use` of something that loads no compunit of its own: the pragmas mutsu
-/// applies itself (`crate::runtime::begin_prologue::is_known_pragma_name`,
+/// applies itself (`crate::compile_shared::is_known_pragma_name`,
 /// `lib`) and the handful of uppercase ones built into the VM. Any other
 /// lowercase name is an ordinary module that happens to be spelled like a
 /// pragma (`use has-word`, `use vars <$x>`): its imports are lexical to the
@@ -215,7 +215,7 @@ pub(crate) fn preloadable_use_shape<'a>(
 /// still sees them.
 fn is_pragma_like(module: &str) -> bool {
     if module.starts_with(|c: char| !c.is_ascii_uppercase()) {
-        return module == "lib" || crate::runtime::begin_prologue::is_known_pragma_name(module);
+        return module == "lib" || crate::compile_shared::is_known_pragma_name(module);
     }
     matches!(
         module,

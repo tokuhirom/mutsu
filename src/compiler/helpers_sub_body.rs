@@ -821,7 +821,7 @@ impl Compiler {
             outer_var_reads_cache: std::sync::OnceLock::new(),
         };
         cf.precompute_param_local_slots();
-        cf.precompute_named_call_plan(crate::runtime::named_fast_fill);
+        cf.precompute_named_call_plan(crate::opcode::named_fast::named_fast_fill);
         cf.precompute_param_name_syms();
         cf.detect_inner_subs();
         cf.compute_declared_locals();
@@ -1106,7 +1106,7 @@ impl Compiler {
     ) {
         // A declaration is read back under its storage key — a sigil-less
         // constant's is its term key (#9962).
-        let storage = crate::runtime::term_names::stmt_decl_storage_name(stmt).or_else(|| {
+        let storage = crate::term_names::stmt_decl_storage_name(stmt).or_else(|| {
             // A sigil-less assignment target is read back under its term key
             // when it is a term (ADR-12441).
             match stmt {

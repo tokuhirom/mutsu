@@ -27,14 +27,13 @@ impl Compiler {
             && self
                 .local_types
                 .get(target)
-                .is_some_and(|tc| crate::runtime::native_types::is_native_int_type(tc))
+                .is_some_and(|tc| crate::native_types::is_native_int_type(tc))
     }
 
     /// Emit the `nqp::coerce_si` of the str on the stack.
     // Cost: O(1) at compile time.
     pub(super) fn emit_native_str_to_int(&mut self) {
-        let id =
-            crate::runtime::nqp_op_ids::nqp_op_id("coerce_si").expect("coerce_si is an nqp op");
+        let id = crate::nqp_op_ids::nqp_op_id("coerce_si").expect("coerce_si is an nqp op");
         self.code.emit(OpCode::NqpOp { id, arity: 1 });
     }
 }

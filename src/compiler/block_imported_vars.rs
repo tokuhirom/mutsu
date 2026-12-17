@@ -40,7 +40,7 @@ impl Compiler {
         // own names out, `module_unit_sets`).
         let text = set_id.resolve();
         let listed: Vec<&str> = text
-            .split_once(crate::runtime::lexical_imports::BLOCK_VARS_MARK)
+            .split_once(crate::lexical_import_marks::BLOCK_VARS_MARK)
             .map(|(_, rest)| rest.split('\u{1}').next().unwrap_or_default())
             .unwrap_or_default()
             .split(',')
@@ -96,7 +96,7 @@ impl Compiler {
         }
         format!(
             "{}{}",
-            crate::runtime::lexical_imports::BLOCK_VARS_MARK,
+            crate::lexical_import_marks::BLOCK_VARS_MARK,
             names.join(",")
         )
     }

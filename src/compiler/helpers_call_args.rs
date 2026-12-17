@@ -195,7 +195,7 @@ impl Compiler {
         };
         // The binding's storage key is its term key (ADR-12441).
         (Self::is_plain_lexical_name(name) && self.names_sigilless_binding(name))
-            .then(|| crate::runtime::term_names::term_key(name))
+            .then(|| crate::term_names::term_key(name))
     }
 
     /// Whether a bareword names an in-scope lexical term -- a sigilless
@@ -1731,7 +1731,7 @@ impl Compiler {
             .or_else(|| constraint.strip_suffix(":U"))
             .or_else(|| constraint.strip_suffix(":_"))
             .unwrap_or(&constraint);
-        crate::runtime::native_types::is_native_int_type(constraint)
+        crate::native_types::is_native_int_type(constraint)
             || matches!(constraint, "num" | "num32" | "num64" | "str")
     }
 
@@ -1837,7 +1837,7 @@ impl Compiler {
             .iter()
             .filter(|pd| {
                 let is_native = pd.type_constraint.as_deref().is_some_and(|tc| {
-                    crate::runtime::native_types::is_native_int_type(tc)
+                    crate::native_types::is_native_int_type(tc)
                         || matches!(tc, "num" | "num32" | "num64" | "str")
                 });
                 let has_rw_or_copy = pd

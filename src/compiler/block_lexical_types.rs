@@ -181,7 +181,7 @@ impl Compiler {
     ///
     /// Cost: O(s), s = scope frames, after an O(1) core-type probe.
     pub(super) fn shadowed_core_type_constraint(&self, constraint: &str) -> Option<String> {
-        let (base, smiley) = crate::runtime::types::strip_type_smiley(constraint);
+        let (base, smiley) = crate::value::missing_param::strip_type_smiley(constraint);
         crate::builtin_types::catalog::builtin_type_info(base)?;
         let registered = self
             .local_scopes

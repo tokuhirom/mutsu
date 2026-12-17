@@ -24,7 +24,7 @@ use std::sync::Arc;
 
 use super::Compiler;
 use crate::symbol::Symbol;
-use crate::trir::TrChunk;
+use crate::trir_ir::TrChunk;
 
 /// What one scope declares under one routine name.
 #[derive(Debug, Clone, Copy)]
@@ -89,7 +89,7 @@ impl Compiler {
     // Cost: O(c), c = the chunk's call sites.
     pub(super) fn trir_forward_queue(&mut self, chunk: &Arc<TrChunk>, own: &[Symbol]) {
         for (i, call) in chunk.calls.iter().enumerate() {
-            if !matches!(call.callee, crate::trir::TrCallee::Generic)
+            if !matches!(call.callee, crate::trir_ir::TrCallee::Generic)
                 || own.contains(&call.name)
                 || crate::qualified::is_qualified(call.name)
             {

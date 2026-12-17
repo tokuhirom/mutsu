@@ -62,7 +62,7 @@ pub(super) fn token_body_reads(body: &[Stmt], out: &mut Vec<Symbol>) -> Option<(
             ValueView::RegexWithAdverbs(a) => a.pattern.as_str().to_string(),
             _ => return None,
         };
-        if !crate::runtime::regex_parse::regex_pattern_is_static(&pattern)
+        if !crate::regex_source_scan::regex_pattern_is_static(&pattern)
             || pattern.contains(['{', '&'])
         {
             return None;

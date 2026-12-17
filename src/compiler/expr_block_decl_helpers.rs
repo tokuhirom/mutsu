@@ -25,7 +25,7 @@ impl Compiler {
         let tc = type_constraint.as_ref()?;
         let resolved_tc = self.resolve_type_alias_constraint(tc);
         let is_native_value_type = if name.starts_with('@') {
-            crate::runtime::native_types::is_native_array_element_type(&resolved_tc)
+            crate::native_types::is_native_array_element_type(&resolved_tc)
         } else {
             self.is_native_type_constraint(&resolved_tc)
         };

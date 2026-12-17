@@ -98,7 +98,7 @@ impl Compiler {
                         it.as_ref(),
                         Expr::PseudoStash(name)
                             if name.trim_end_matches("::").split("::").any(
-                                crate::runtime::Interpreter::is_pseudo_package_name
+                                crate::compile_shared::is_pseudo_package_name
                             )
                     )
         )

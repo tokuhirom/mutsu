@@ -60,9 +60,13 @@ pub mod alloc_stats;
 #[doc(hidden)]
 pub mod binding_desc;
 #[doc(hidden)]
+pub mod block_operator_set_id;
+#[doc(hidden)]
 pub mod builtin_enum_values;
 #[doc(hidden)]
 pub mod closure_entry_params;
+#[doc(hidden)]
+pub mod compile_shared;
 #[doc(hidden)]
 pub mod compiled_lazy;
 #[doc(hidden)]
@@ -85,6 +89,8 @@ pub mod gc;
 pub mod jit_flag;
 #[doc(hidden)]
 pub mod lex_scope;
+#[doc(hidden)]
+pub mod lexical_import_marks;
 #[doc(hidden)]
 pub mod light_closure_shape;
 #[doc(hidden)]

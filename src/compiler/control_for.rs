@@ -162,9 +162,7 @@ impl Compiler {
         // uses. The parser already spells a multi-parameter `\k`, which IS
         // that key; a single parameter is spelled bare and keyed here.
         let storage_param = param.as_ref().map(|p| match param_def {
-            Some(def) if def.sigilless && !p.starts_with('\\') => {
-                crate::runtime::term_names::term_key(p)
-            }
+            Some(def) if def.sigilless && !p.starts_with('\\') => crate::term_names::term_key(p),
             _ => p.clone(),
         });
         let param = &storage_param;

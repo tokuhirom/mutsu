@@ -196,7 +196,7 @@ impl Compiler {
                 // (ADR-12441).
                 let name = match &args[0] {
                     Expr::Var(name) => name.clone(),
-                    Expr::BareWord(name) => crate::runtime::term_names::bareword_target_key(name),
+                    Expr::BareWord(name) => crate::term_names::bareword_target_key(name),
                     _ => return false,
                 };
                 self.compile_expr(&Expr::AssignExpr {
@@ -213,7 +213,7 @@ impl Compiler {
             "nqp::bind" if args.len() == 2 => {
                 let name = match &args[0] {
                     Expr::Var(name) => name.clone(),
-                    Expr::BareWord(name) => crate::runtime::term_names::bareword_target_key(name),
+                    Expr::BareWord(name) => crate::term_names::bareword_target_key(name),
                     _ => {
                         self.compile_expr(&Expr::Call {
                             name: crate::symbol::Symbol::intern("die"),
@@ -693,7 +693,7 @@ impl Compiler {
         if args.len() > u8::MAX as usize || args.iter().any(Self::is_named_arg_expr) {
             return false;
         }
-        let Some(id) = crate::runtime::nqp_op_ids::nqp_op_id(op) else {
+        let Some(id) = crate::nqp_op_ids::nqp_op_id(op) else {
             return false;
         };
         if self.try_compile_nqp_attr_op(op, args) || self.try_compile_nqp_create(op, args) {
@@ -708,8 +708,7 @@ impl Compiler {
         for (i, arg) in args.iter().enumerate() {
             if ((op == "push_s" && i == 1) || (op == "bindpos_s" && i == 2))
                 && let Expr::Literal(value) = arg
-                && let Some(native) =
-                    crate::runtime::nqp_ops_text::nqp_string_literal(&(value.to_value()))
+                && let Some(native) = crate::compile_shared::nqp_string_literal(&(value.to_value()))
             {
                 let idx = self.code.add_constant(native);
                 self.code.emit(OpCode::LoadConst(idx));
@@ -755,7 +754,7 @@ impl Compiler {
     /// The object and class operands still compile in source order.
     ///
     /// A class operand that compiled to a lone `GetBareWord` is folded into
-    /// the site as a [`ClassOperandSite`](crate::trir::class_operand::ClassOperandSite),
+    /// the site as a [`ClassOperandSite`](crate::opcode_sites::ClassOperandSite),
     /// which remembers its resolution for one registry write generation, as
     /// TRIR's `ClassOperand` does: the attribute ops ignore the operand's
     /// value, so only its effect (resolving at all) is owed.
@@ -766,7 +765,7 @@ impl Compiler {
         let crate::ast::LitView::Str(name) = lit.view() else {
             return false;
         };
-        let Some(site) = crate::runtime::nqp_attr::NqpAttrSite::of_op(op, args.len(), name) else {
+        let Some(site) = crate::opcode_sites::NqpAttrSite::of_op(op, args.len(), name) else {
             return false;
         };
         // A Scalar's `'$!descriptor'` belongs to the container, not to the
@@ -793,12 +792,12 @@ impl Compiler {
         self.compile_expr(&args[1]);
         let class = self
             .take_lone_bareword(before)
-            .map(crate::trir::class_operand::ClassOperandSite::new);
+            .map(crate::opcode_sites::ClassOperandSite::new);
         if let Some(val) = args.get(3) {
             self.compile_expr(val);
         }
         self.code.emit(OpCode::NqpAttrC(Box::new(
-            crate::runtime::nqp_attr::NqpAttrCSite { site, class },
+            crate::opcode_sites::NqpAttrCSite { site, class },
         )));
         true
     }
@@ -816,10 +815,10 @@ impl Compiler {
         self.compile_expr(&args[0]);
         match self.take_lone_bareword(before) {
             Some(sym) => self.code.emit(OpCode::NqpCreateC(Box::new(
-                crate::trir::class_operand::ClassOperandSite::term(sym),
+                crate::opcode_sites::ClassOperandSite::term(sym),
             ))),
             None => self.code.emit(OpCode::NqpOp {
-                id: crate::runtime::nqp_op_ids::nqp_op_id(op).expect("create is an nqp op"),
+                id: crate::nqp_op_ids::nqp_op_id(op).expect("create is an nqp op"),
                 arity: 1,
             }),
         };

@@ -16,7 +16,7 @@ impl Compiler {
         if name.is_empty()
             || name.starts_with('^')
             || name.contains("__")
-            || name.starts_with(crate::runtime::term_names::TERM_PREFIX)
+            || name.starts_with(crate::term_names::TERM_PREFIX)
         {
             return None;
         }

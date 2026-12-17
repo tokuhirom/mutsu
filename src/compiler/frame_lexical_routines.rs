@@ -263,7 +263,7 @@ impl Compiler {
                 || !custom_traits.is_empty()
                 || Some(*name) == last_decl
                 || self.lexical_dup_routines.contains(s)
-                || crate::runtime::Interpreter::is_builtin_function(s)
+                || crate::builtin_functions::is_builtin_function(s)
                 || param_defs.iter().any(|pd| {
                     pd.traits
                         .iter()
@@ -478,7 +478,7 @@ impl Compiler {
                 .iter()
                 .filter(|r| {
                     chunk.calls.iter().any(|c| {
-                        c.name == r.name && matches!(c.callee, crate::trir::TrCallee::Generic)
+                        c.name == r.name && matches!(c.callee, crate::trir_ir::TrCallee::Generic)
                     })
                 })
                 .copied()

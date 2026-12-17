@@ -429,7 +429,7 @@ impl Compiler {
                 // chain by name on every read.
                 if let Some(id) = name
                     .strip_prefix(crate::symbol::NQP_OP_PREFIX)
-                    .and_then(crate::runtime::nqp_op_ids::nqp_op_id)
+                    .and_then(crate::nqp_op_ids::nqp_op_id)
                 {
                     self.code.emit(OpCode::NqpOp { id, arity: 0 });
                     return;
@@ -475,7 +475,7 @@ impl Compiler {
                 // scope's type rather than resolving the name wherever it
                 // runs, and a same-named scalar keeps the bare key.
                 if self.reads_enclosing_lexical_type(name) {
-                    let key = crate::runtime::term_names::lexical_type_key(name);
+                    let key = crate::term_names::lexical_type_key(name);
                     let name_idx = self.code.add_constant(Value::str(key));
                     self.code.emit(OpCode::GetGlobal(name_idx));
                     return;
@@ -506,7 +506,7 @@ impl Compiler {
                     // the name coincides with a native lowercase type (`my \str`,
                     // an `Int \ch` param). One without a slot of its own (a
                     // `for` loop's `-> \i`, bound by name) is read by name.
-                    let key = crate::runtime::term_names::term_key(name);
+                    let key = crate::term_names::term_key(name);
                     if let Some(&slot) = self.local_map.get(key.as_str()) {
                         self.code.emit(OpCode::GetLocal(slot));
                     } else {
@@ -541,7 +541,7 @@ impl Compiler {
                     // its caller bound under the same name. Its type-only key
                     // is distinct from a same-named scalar. Package-local
                     // lexical types instead use qualified keys.
-                    let key = crate::runtime::term_names::lexical_type_key(name);
+                    let key = crate::term_names::lexical_type_key(name);
                     let name_idx = self.code.add_constant(Value::str(key));
                     self.code.emit(OpCode::GetGlobal(name_idx));
                 } else if self.in_eval_unit
@@ -566,7 +566,7 @@ impl Compiler {
                     // the name coincides with a builtin type (`\str`): a
                     // module sub's `Str \str` parameter must not read the `str`
                     // TYPE OBJECT (String::Rotate's `sub rotate`).
-                    let key = crate::runtime::term_names::term_key(name);
+                    let key = crate::term_names::term_key(name);
                     let name_idx = self.code.add_constant(Value::str(key));
                     self.code.emit(OpCode::GetGlobal(name_idx));
                 } else if self.reads_outer_term_constant(name) {
@@ -579,7 +579,7 @@ impl Compiler {
                     // re-derived the answer on every read, and its cost grew
                     // with the calling context (App::Moneymoor's `valid-date`,
                     // ~0.5 ms per read inside `compute`).
-                    let key = crate::runtime::term_names::term_key(name);
+                    let key = crate::term_names::term_key(name);
                     self.emit_outer_term_constant_read(key);
                 } else if let Some(registered) = self.enclosing_declared_type_at_site(name) {
                     // A closure binds a type at its definition site. A later
@@ -599,7 +599,7 @@ impl Compiler {
                         // constants fall through to GetBareWord, which resolves
                         // them as `our`-scoped package globals.)
                         self.code.emit(OpCode::GetLocal(slot));
-                    } else if crate::runtime::Interpreter::is_builtin_type(name) {
+                    } else if crate::compile_shared::is_builtin_type(name) {
                         let name_idx = self.code.add_constant(Value::str(name.clone()));
                         self.code.emit(OpCode::GetBareWord(name_idx));
                     } else {
@@ -1414,8 +1414,8 @@ impl Compiler {
                 // binding (ADR-12441) both live; a name this unit cannot see
                 // is resolved by the VM. A qualified symbol (`Pkg::<x> := v`)
                 // is a package store, not a term.
-                let package_store = crate::runtime::term_names::term_spelling(name)
-                    .filter(|spelled| crate::runtime::utils::has_double_colon(spelled));
+                let package_store = crate::term_names::term_spelling(name)
+                    .filter(|spelled| crate::str_scan::has_double_colon(spelled));
                 self.compile_expr_assign(package_store.unwrap_or(name), expr, *is_bind);
             }
             // Source-preserving annotation for `x += y` and friends. The

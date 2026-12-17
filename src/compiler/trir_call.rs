@@ -12,7 +12,7 @@
 
 use super::*;
 use crate::core_ext::TrLinkLinkExt;
-use crate::trir::TrCallSite;
+use crate::trir_ir::TrCallSite;
 
 impl Compiler {
     /// Record what a bare call to `name` at this arity now resolves to.
@@ -60,7 +60,7 @@ impl Compiler {
             .compiled_functions
             .get(&key)
             .filter(|cf| cf.fingerprint == fingerprint)
-            .and_then(|cf| crate::trir::TrLink::to(key, cf))
+            .and_then(|cf| crate::trir_ir::TrLink::to(key, cf))
         else {
             return false;
         };

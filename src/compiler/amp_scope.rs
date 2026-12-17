@@ -140,7 +140,7 @@ impl Compiler {
     pub(crate) fn seed_enclosing_terms_from(&mut self, origin: &crate::opcode::CompiledCode) {
         for sym in &origin.free_var_syms {
             sym.with_str(|key| {
-                if let Some(term) = crate::runtime::term_names::term_spelling(key) {
+                if let Some(term) = crate::term_names::term_spelling(key) {
                     self.enclosing_sigilless.insert(term.to_string());
                 }
             });

@@ -3,7 +3,7 @@
 //! `runtime::block_operator_sets`).
 
 use super::*;
-use crate::runtime::block_operator_sets::{BLOCK_OPS_MARK, block_operator_set_names};
+use crate::block_operator_set_id::{BLOCK_OPS_MARK, block_operator_set_names};
 
 impl Compiler {
     /// The built-in operator routines `stmts` (a block body below the unit's

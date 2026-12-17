@@ -181,8 +181,7 @@ impl Compiler {
             // clause left nothing on the stack and `exec_when_op` peeked the
             // ENCLOSING frame's stack top instead.
             Stmt::VarDecl { .. } => {
-                let var_name =
-                    crate::runtime::term_names::stmt_decl_storage_name(stmt).unwrap_or_default();
+                let var_name = crate::term_names::stmt_decl_storage_name(stmt).unwrap_or_default();
                 self.compile_stmt(stmt);
                 let slot = self.alloc_local(&var_name);
                 self.code.emit(OpCode::GetLocal(slot));
@@ -477,7 +476,7 @@ impl Compiler {
                     } if custom_traits.iter().any(|(t, _)| !t.starts_with("__"))
                         // A sigil-less constant's term-namespace storage
                         // (#9962) is likewise set up by that path only.
-                        || crate::runtime::term_names::is_term_constant_decl(
+                        || crate::term_names::is_term_constant_decl(
                             name,
                             *constant,
                         ) =>
