@@ -821,6 +821,9 @@ fn rehome_attribute_object(obj: &Value, owner: &str) -> Value {
         } => {
             let mut map = attributes.as_map().clone();
             map.insert("__mutsu_attr_owner", Value::str(owner.to_string()));
+            // A role's own meta-object names the role's generic `$?CLASS` as
+            // its package; the class's copy belongs to the class.
+            map.remove("__mutsu_attr_package");
             Value::make_instance(class_name, map)
         }
         _ => obj.clone(),
