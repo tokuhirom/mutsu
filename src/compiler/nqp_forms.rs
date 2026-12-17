@@ -1,4 +1,5 @@
 use super::*;
+use crate::value::LiteralValueExt;
 
 /// `nqp::const::*` names that compile to integer literals. The values follow
 /// MoarVM: the low 2 bits of a binary read/write flag are the endianness

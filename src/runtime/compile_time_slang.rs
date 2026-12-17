@@ -12,6 +12,7 @@
 //! interpreter too (slice 4b, `slang_host_inline.rs`): its hooks run here
 //! through the compile-time loader.
 
+use crate::value::SlangUseArgExt;
 use super::regex_grammar_state::ParseTimeSlangActivation;
 use super::*;
 use crate::slang_link::{SlangActivation, SlangUseArg};
@@ -157,7 +158,9 @@ impl Interpreter {
             declarators: found.declarators.clone(),
             supersede_keywords: found.supersede_keywords.clone(),
             host: found.hosted.then(|| {
-                crate::slang_link::in_process(found.grammar_roles.clone(), found.action_roles.clone())
+                use crate::value::HostValueExt;
+                let hosts = |roles: &[Value]| roles.iter().cloned().map(crate::ast::HostValue::new).collect();
+                crate::slang_link::in_process(hosts(&found.grammar_roles), hosts(&found.action_roles))
             }),
             exports: Vec::new(),
         })

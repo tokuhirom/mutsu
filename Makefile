@@ -59,7 +59,7 @@ PROVE_JOBS ?= 4
 # (`named_call_intern_budget`, found by the first `scripts/dev gate` run).
 test: checks
 	@mkdir -p tmp
-	(cargo build --release && RUST_MIN_STACK=8388608 MUTSU_GC=on cargo test -p mutsu -p mutsu-cli -p mutsu-lsp -- --test-threads=1 && MUTSU_BIN='$(CARGO_TARGET_DIR)/release/mutsu' MUTSU_T_TIMEOUT=60 prove -r -e 'scripts/run-t-test.sh' t/) 2>&1 | tee tmp/make-test.log
+	(cargo build --release && RUST_MIN_STACK=8388608 MUTSU_GC=on cargo test -p mutsu -p mutsu-syntax -p mutsu-cli -p mutsu-lsp -- --test-threads=1 && MUTSU_BIN='$(CARGO_TARGET_DIR)/release/mutsu' MUTSU_T_TIMEOUT=60 prove -r -e 'scripts/run-t-test.sh' t/) 2>&1 | tee tmp/make-test.log
 
 # The static guards: no build, seconds in total. `make test` depends on them,
 # and `scripts/dev gate` runs them as its first stage (`checks`), ahead of
@@ -102,7 +102,7 @@ check-t-layout:
 	python3 scripts/migrate-t-layout.py --check
 
 # Hand-built `format!("__mutsu_...::{name}")` metadata keys are banned (#8087).
-# Build them with `MetaNs` (src/meta_ns.rs) instead, which memoizes the
+# Build them with `MetaNs` (crates/mutsu-syntax/src/meta_ns.rs) instead, which memoizes the
 # key per (namespace, name). This was a shrinking per-file ratchet while the
 # 276 pre-existing sites were worked through; they are all converted now, so
 # the baseline file is gone and any new site simply fails.
@@ -125,8 +125,8 @@ check-panic-surface:
 
 # Ban on run-time package-name string surgery (#8899): `format!("{pkg}::
 # {name}")`, `== "GLOBAL"`, and `"::"` splitting/classification outside
-# src/parser/ and src/compiler/. A qualified name is derived from two things
-# the caller already holds, so it belongs in src/qualified.rs's memoizing
+# crates/mutsu-syntax/src/parser/ and src/compiler/. A qualified name is derived from two things
+# the caller already holds, so it belongs in crates/mutsu-syntax/src/qualified.rs's memoizing
 # constructor, built once per pair. A ban since #11507 took the last of the
 # 577 original sites to zero: any match fails.
 check-name-scans:
@@ -263,7 +263,7 @@ check-integration-tests:
 	scripts/check-integration-tests.sh
 
 # ADR-15334 section 3.3: SyntheticBlock sites and `__...` literals in src/parser and the lines of
-# src/rakuast/view.rs may not rise above the ceilings in scripts/frontend-debt.d/.
+# crates/mutsu-syntax/src/rakuast/view.rs may not rise above the ceilings in scripts/frontend-debt.d/.
 check-frontend-debt:
 	scripts/frontend-cost.sh self-test
 	scripts/check-frontend-debt.sh --self-test

@@ -4,6 +4,7 @@
 use super::super::{Handler, MethodRow, RowFlags};
 use super::rakuast_visit::native_node;
 use crate::rakuast::diagnostics;
+use crate::value::ItemValueExt;
 use crate::value::{RuntimeError, Value, ValueView};
 
 // Cost: O(f + p), f = fields of the node, p = problems held.

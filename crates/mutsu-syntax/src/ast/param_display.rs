@@ -1,0 +1,53 @@
+//! How a parameter reads in introspection (`.signature.params`, a `#=` doc's
+//! target): its sigil and its name without the sigil.
+
+use super::{ParamDef, is_anonymous_param_name};
+
+/// `p`'s introspected sigil and bare name: `'$'` and `""` for an anonymous
+/// or parser-synthesized parameter, `"_"` for a block's implicit topic, and a
+/// named parameter's name without its `:`.
+// Cost: O(n), n = length of the parameter's name.
+pub fn sigil_and_name(p: &ParamDef) -> (char, String) {
+    let is_implicit_topic = p.block_param && p.name == "$_";
+    let sigil = if p.name.starts_with('@') {
+        '@'
+    } else if p.name.starts_with('%') {
+        '%'
+    } else if p.name.starts_with('&') {
+        '&'
+    } else {
+        '$'
+    };
+    let name = if is_implicit_topic {
+        "_".to_string()
+    } else if is_anonymous_param_name(&p.name) || p.is_implicit_invocant() {
+        // A parser-synthesized invocant (`Foo:D:`) is stored as `self` for the
+        // binder, but the source never named it: it introspects as `$`.
+        String::new()
+    } else if p.name.starts_with('@') || p.name.starts_with('%') || p.name.starts_with('&') {
+        p.name[1..].to_string()
+    } else {
+        p.name.clone()
+    };
+    let name = if p.named {
+        name.strip_prefix(':').unwrap_or(&name).to_string()
+    } else {
+        name
+    };
+    (sigil, name)
+}
+
+/// Whether a parameter in `params` carries code that reads names of the
+/// scope the signature is written in: a `where` clause (`:($x where &ok)`)
+/// or a computed default (`:($x = $fallback)`), in a sub-signature too. A
+/// literal or host-made default is a constant, not code.
+// Cost: O(p), p = the parameters, sub-signatures included.
+pub fn params_carry_code(params: &[ParamDef]) -> bool {
+    params.iter().any(|p| {
+        p.where_constraint.is_some()
+            || p.default
+                .as_ref()
+                .is_some_and(|e| !matches!(e, super::Expr::Literal(_) | super::Expr::Host(_)))
+            || p.sub_signature.as_deref().is_some_and(params_carry_code)
+    })
+}

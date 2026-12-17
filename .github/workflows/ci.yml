@@ -322,9 +322,9 @@ jobs:
 
       - name: Run-time package-name string surgery did not grow
         # A ratchet, not a ban: `format!("{pkg}::{name}")`, `== "GLOBAL"` and
-        # `"::"` splitting outside src/parser/ and src/compiler/ may go down
+        # `"::"` splitting outside crates/mutsu-syntax/src/parser/ and src/compiler/ may go down
         # but never up (#8899). A qualified name is derived from two things
-        # the caller already holds, so src/qualified.rs builds it once per
+        # the caller already holds, so crates/mutsu-syntax/src/qualified.rs builds it once per
         # pair; doing it per execution was 5.11% of a JSON::Fast decode in
         # `resolve_type_in_current_package` alone. The script self-tests its
         # patterns against synthetic snippets first, so a regex that stopped
@@ -384,7 +384,7 @@ jobs:
 
       - name: Frontend debt does not grow
         # ADR-15334 section 3.3: SyntheticBlock references and `"__..."`
-        # literals in src/parser, and the lines of src/rakuast/view.rs, stay
+        # literals in src/parser, and the lines of crates/mutsu-syntax/src/rakuast/view.rs, stay
         # at or below the ceilings in scripts/frontend-debt.d/. Self-tests its
         # comparison first.
         run: make check-frontend-debt
@@ -478,20 +478,20 @@ jobs:
         # exactly this reason). Nine warnings had accumulated in test code
         # under that blind spot by 2026-09-06.
         #
-        # `-p mutsu -p mutsu-cli -p mutsu-lsp` in ONE invocation, not a root
+        # `-p mutsu -p mutsu-syntax -p mutsu-cli -p mutsu-lsp` in ONE invocation, not a root
         # run plus a separate `-p mutsu-lsp` one: features unify per
         # invocation, and the root's dev-dependency `regex` turns on
         # `regex-syntax` features that `-p mutsu-lsp` alone does not. A
         # different `regex-syntax` is a different build of the whole
         # interpreter, so the separate server step used to check and then
         # compile mutsu a second time -- about 5 of this job's 13 minutes on
-        # every PR. The first two packages are exactly the root's
+        # every PR. The first three packages are exactly the root's
         # `default-members`, so what is linted is unchanged. The server lives
         # in this repository so a parser change that breaks it fails here
         # (ADR-0065 D7); `--all-targets` lints its tests too, whose positional
         # assertions are the only thing standing between a wrong range and a
         # consumer that will never report one (D5).
-        run: cargo clippy --all-targets -p mutsu -p mutsu-cli -p mutsu-lsp -- -D warnings
+        run: cargo clippy --all-targets -p mutsu -p mutsu-syntax -p mutsu-cli -p mutsu-lsp -- -D warnings
 
       - name: Unit tests
         # `--test-threads=1`: the collector's `COLLECTING` flag is
@@ -527,7 +527,7 @@ jobs:
         # All four invocations name the same packages, so features unify the
         # same way and nothing is compiled twice.
         run: |
-          P="-p mutsu -p mutsu-cli -p mutsu-lsp"
+          P="-p mutsu -p mutsu-syntax -p mutsu-cli -p mutsu-lsp"
           IN_PROCESS="attribute_source_file_alloc_budget closure_call_intern_budget
             dynamic_method_intern_budget gc_parallel_interpreters
             grammar_parse_alloc_budget long_lived_parse named_call_intern_budget

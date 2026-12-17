@@ -1,10 +1,10 @@
 #!/usr/bin/env raku
 # Prints the public rule/method names of rakudo's main grammar that carry no
 # `:sym<>` adverb, one per line, sorted, behind a header naming the rakudo
-# version. src/parser/stmt/simple/core_grammar_rules.txt is this script's
+# version. crates/mutsu-syntax/src/parser/stmt/simple/core_grammar_rules.txt is this script's
 # output; regenerate it whenever the `raku` oracle is upgraded:
 #
-#   raku scripts/gen-core-grammar-rules.raku > src/parser/stmt/simple/core_grammar_rules.txt
+#   raku scripts/gen-core-grammar-rules.raku > crates/mutsu-syntax/src/parser/stmt/simple/core_grammar_rules.txt
 #
 # A slang's override of one of these names changes the core grammar; any other
 # colon-free rule a slang declares is its own helper (ADR-16888). Private

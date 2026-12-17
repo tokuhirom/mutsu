@@ -65,7 +65,7 @@ impl NativeNilStore {
     /// type is native.
     // Cost: O(1).
     pub(crate) fn for_type(value_type: &str) -> Option<Self> {
-        crate::native_types::native_element_default(value_type).map(|_| Self {
+        crate::native_values::native_element_default(value_type).map(|_| Self {
             native_type: value_type.to_string(),
             got: Value::NIL,
         })
@@ -105,7 +105,7 @@ impl NativeNilStore {
     /// and what a slice store (`@a[0, 1] = Nil, Nil`) leaves, as rakudo's does.
     // Cost: O(1).
     pub(crate) fn zero(&self) -> Value {
-        crate::native_types::native_element_default(&self.native_type).unwrap_or(Value::NIL)
+        crate::native_values::native_element_default(&self.native_type).unwrap_or(Value::NIL)
     }
 
     /// The array class family rakudo names in its message: `int` for every

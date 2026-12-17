@@ -202,7 +202,7 @@ impl Interpreter {
                 if !method_params.iter().any(|p| p == "%_") {
                     method_params.push("%_".to_string());
                 }
-                let mut method_param_defs = vec![crate::ast::ParamDef { spans: Default::default(), trait_meta: Default::default(),
+                let mut method_param_defs = vec![crate::ast::ParamDef { spans: Default::default(), trait_host: Default::default(),
                     implicit_invocant: true,
                     does_target: Default::default(),
                     target: Default::default(),
@@ -239,7 +239,7 @@ impl Interpreter {
                         .cloned(),
                 );
                 if !method_param_defs.iter().any(|p| p.name == "%_") {
-                    method_param_defs.push(crate::ast::ParamDef { spans: Default::default(), trait_meta: Default::default(),
+                    method_param_defs.push(crate::ast::ParamDef { spans: Default::default(), trait_host: Default::default(),
                         implicit_invocant: Default::default(),
                         does_target: Default::default(),
                         target: Default::default(),

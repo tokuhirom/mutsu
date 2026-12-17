@@ -322,6 +322,7 @@ pub(super) fn carried_slots(
     let array_slot = |s: u32| super::vm_kernel_elem::kernel_elem_slot_ok(code, s);
     let hash_slot = |s: u32| super::vm_kernel_hash::kernel_hash_slot_ok(code, s);
     let mut declared = Vec::new();
+    let mut ladder_slots: Vec<u32> = Vec::new();
     // Nested loops' parameters: readonly per-iteration bindings the kernel
     // owns, neither carried nor `my` declarations.
     let mut loop_vars = Vec::new();
@@ -456,6 +457,20 @@ pub(super) fn carried_slots(
                     written.push(*slot);
                 }
                 OpCode::SetVarDynamic { .. } => declared.push(plain_decl(op)?),
+                // A flattened `given` ladder over an Int topic (ADR-22515 D3):
+                // its topic slot is the ladder's own compiler slot, stored at
+                // its entry and never typed, so it is neither carried nor a
+                // user declaration.
+                OpCode::GivenEnter {
+                    slot,
+                    tagged_source: false,
+                    ..
+                } => ladder_slots.push(*slot),
+                OpCode::WhenTest {
+                    slot,
+                    matcher_kind: crate::opcode::WhenMatcherKind::Literal,
+                } => used.push(*slot),
+                OpCode::GivenLeave => {}
                 OpCode::SetLocalDecl { .. }
                 | OpCode::LoadConst(_)
                 | OpCode::Add
@@ -516,7 +531,12 @@ pub(super) fn carried_slots(
     };
     let mut out: Vec<u32> = used
         .into_iter()
-        .filter(|s| !declared.contains(s) && !loop_vars.contains(s) && Some(*s) != var)
+        .filter(|s| {
+            !declared.contains(s)
+                && !ladder_slots.contains(s)
+                && !loop_vars.contains(s)
+                && Some(*s) != var
+        })
         .collect();
     out.sort_unstable();
     out.dedup();

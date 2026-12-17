@@ -13,7 +13,7 @@ impl ArrayData {
             return (**d).clone();
         }
         let ty = self.value_type.as_deref().unwrap_or("Any");
-        crate::native_types::native_zero_value(ty)
+        crate::native_values::native_zero_value(ty)
             .unwrap_or_else(|| Value::Package(crate::symbol::Symbol::intern(ty)))
     }
 

@@ -74,7 +74,7 @@ impl DynBase {
     pub(crate) fn get(&self, key: &Symbol) -> Option<&Value> {
         match self.map.get(key) {
             Some(value) => Some(value),
-            None => match crate::builtin_enum_consts::get(*key) {
+            None => match crate::builtin_enum_values::get(*key) {
                 Some(value) => Some(value),
                 None if self.lazy.is_empty() => None,
                 None => self.lazy_get(*key),
@@ -132,7 +132,7 @@ impl DynBase {
     // Cost: O(1) to create; walking it is O(n + l + C), plus each lazy entry's
     // and constant's first build.
     pub(crate) fn iter(&self) -> impl Iterator<Item = (&Symbol, &Value)> {
-        let consts = crate::builtin_enum_consts::iter()
+        let consts = crate::builtin_enum_values::iter()
             .filter(|(key, _)| !self.map.contains_key(*key))
             .map(|(key, value)| -> (&Symbol, &Value) { (key, value) });
         self.map

@@ -5,12 +5,19 @@ use crate::ast::regex_lit::{RegexLit, RegexLitAdverbs, RegexLitKind};
 use crate::value::{RegexAdverbs, Value};
 use std::sync::Arc;
 
-impl RegexLit {
+/// The runtime side of [`RegexLit`] (ADR-21905 slice 8: the syntax crate
+/// cannot carry these inherent methods).
+pub(crate) trait RegexLitValueExt: Sized {
+    fn to_value(&self) -> Value;
+    fn to_value_with_tree(&self, tree: &crate::regex_tree::RegexTree) -> Value;
+}
+
+impl RegexLitValueExt for RegexLit {
     /// The regex value this literal stands for. Every call builds a payload
     /// of its own, as the literal's evaluation does; the pattern and the tree
     /// stay shared with the literal.
     // Cost: O(1) (shared handles; one or two allocations).
-    pub(crate) fn to_value(&self) -> Value {
+    fn to_value(&self) -> Value {
         match self.kind() {
             RegexLitKind::Plain => Value::regex_closure(
                 Arc::clone(self.pattern_arc()),
@@ -33,14 +40,12 @@ impl RegexLit {
             }
         }
     }
-}
 
-impl RegexLit {
     /// [`RegexLit::to_value`] for a literal whose node also carries `tree`.
     /// The node's tree wins: the walks that rewrite a regex's code (phaser
     /// lifting, finalization) edit the node's copy.
     // Cost: O(|tree|), the tree is cloned into the value.
-    pub(crate) fn to_value_with_tree(&self, tree: &crate::regex_tree::RegexTree) -> Value {
+    fn to_value_with_tree(&self, tree: &crate::regex_tree::RegexTree) -> Value {
         self.with_source_tree(tree.clone()).to_value()
     }
 }

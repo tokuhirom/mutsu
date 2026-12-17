@@ -1,3 +1,5 @@
+use crate::value::HostValueExt;
+use crate::value::LiteralValueExt;
 use std::collections::{HashMap, HashSet};
 
 use crate::ast::{ArgSupply, AssignOp, CallArg, Expr, PhaserKind, Stmt, make_anon_sub};
@@ -1155,6 +1157,7 @@ mod frame_lexical_ast_scan;
 pub(crate) mod frame_lexical_inherit;
 pub(crate) mod frame_lexical_routines;
 mod given_topic_slot;
+mod given_when_ladder;
 mod helpers;
 mod helpers_ast_utils;
 mod helpers_block_inline;

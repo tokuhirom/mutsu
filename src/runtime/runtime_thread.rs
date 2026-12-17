@@ -24,6 +24,7 @@ impl Interpreter {
         // source location separately so an anonymous callback can still expose
         // a useful bottom backtrace frame without duplicating a located entry
         // block (see `thread_origin_frame`).
+        crate::runtime::note_thread_spawned();
         let thread_spawn_origin = self
             .current_source_file_sym()
             .zip(self.current_source_line());

@@ -17,6 +17,7 @@
 
 use super::*;
 use crate::compiled_lazy::RoutineBodySlot;
+use crate::value::FunctionDefHostExt;
 
 impl Interpreter {
     /// Run `def`, the resolved winner of a trivial proto, through the positional
@@ -37,7 +38,7 @@ impl Interpreter {
         let name = name_sym.as_str();
         // The general entry runs a dispatchee and the deprecation report; a
         // winner with either keeps it.
-        if def.dispatchee.is_some() || def.deprecated_message.is_some() {
+        if def.dispatchee().is_some() || def.deprecated_message.is_some() {
             return None;
         }
         let cf = def.compiled_fn()?.clone();

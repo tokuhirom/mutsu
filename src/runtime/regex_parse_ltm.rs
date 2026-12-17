@@ -1,6 +1,7 @@
 use super::regex_parse::*;
 use super::*;
 use crate::regex_tree::RegexTree;
+use super::regex_tree_lower::RegexTreeLowerExt;
 use std::hash::{Hash, Hasher};
 
 /// Lower the static subset of the shared source tree directly to the matcher

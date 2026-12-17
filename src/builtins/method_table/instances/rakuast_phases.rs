@@ -11,6 +11,7 @@
 
 use super::super::{Handler, MethodRow, Named, RowFlags};
 use crate::runtime::Interpreter;
+use crate::value::ItemValueExt;
 use crate::value::{RuntimeError, Value};
 
 // Cost: O(1).

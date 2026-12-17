@@ -1,0 +1,594 @@
+use crate::ast::Expr;
+use crate::ast::parsed::{WordItem, WordSource};
+use crate::ast::spelled::Spelling;
+use crate::parser::expr::expression;
+use crate::parser::helpers::{is_non_breaking_space, split_angle_words};
+use crate::parser::parse_result::{PError, PResult};
+use crate::parser::primary::quote_adverbs::QuoteFlags;
+use crate::parser::primary::string::parse_quotewords_quoted_atom;
+use crate::symbol::Symbol;
+
+use super::allomorph::{angle_word_is_numeric_literal, angle_word_literal};
+
+/// Parse a < > quote-word list.
+pub fn angle_list(input: &str) -> PResult<'_, Expr> {
+    parse_quote_word_list(input, "<", ">", true, false)
+}
+
+/// A `<…>` word list in term position. Unlike [`angle_list`], whose callers
+/// want the plain expression (an `is trait<arg>` argument), it keeps the raw
+/// text between the brackets when the parse asks for spellings (ADR-12199): RakuAST
+/// writes `<a b  c>` as `QuotedString(processors => <words val>, segments =>
+/// ("a b  c",))`. A single numeric literal (`<1/2>`, `<1+2i>`) is a number
+/// term, not a quote, and keeps no spelling.
+pub fn angle_term(input: &str) -> PResult<'_, Expr> {
+    let (rest, expr) = angle_list(input)?;
+    // `input` is `<` + content + `>` + `rest`.
+    let content = &input[1..input.len() - rest.len() - 1];
+    if matches!(expr, Expr::Literal(_)) && angle_word_is_numeric_literal(content) {
+        return Ok((rest, expr));
+    }
+    Ok((
+        rest,
+        Expr::spelled(expr, || Spelling::Words(content.into())),
+    ))
+}
+
+/// Parse a « » quote-word list.
+pub fn french_quote_list(input: &str) -> PResult<'_, Expr> {
+    parse_quote_word_list(input, "«", "»", false, true)
+}
+
+/// Parse a << >> quote-word list.
+pub fn double_angle_list(input: &str) -> PResult<'_, Expr> {
+    parse_quote_word_list(input, "<<", ">>", false, true)
+}
+
+/// A `«…»` term; see [`angle_term`].
+pub fn french_quote_term(input: &str) -> PResult<'_, Expr> {
+    french_quote_list(input)
+}
+
+/// A `<<…>>` term; see [`angle_term`].
+pub fn double_angle_term(input: &str) -> PResult<'_, Expr> {
+    double_angle_list(input)
+}
+
+/// The source of a `«…»` / `<<…>>` list or interpolating angle subscript: the
+/// raw text as `processors => <quotewords val>`; one that interpolates or
+/// quotes a word also has segments.
+fn quotewords_source(content: &str, delimiter: Option<char>) -> WordSource {
+    if crate::parser::primary::string::word_quote_text_is_plain(content) {
+        WordSource::Plain {
+            quotewords: true,
+            text: content.into(),
+        }
+    } else {
+        WordSource::Interpolating {
+            text: content.into(),
+            delimiter,
+            interpolates: true,
+        }
+    }
+}
+
+fn parse_quote_word_list<'a>(
+    input: &'a str,
+    open: &str,
+    close: &str,
+    reject_lt_operators: bool,
+    quoted_words: bool,
+) -> PResult<'a, Expr> {
+    let Some(input) = input.strip_prefix(open) else {
+        return Err(PError::expected("quote-word list"));
+    };
+    // For `<...>`, reject a leading `-` operator form. Allow negative
+    // words/numerics such as <-1/0> and word lists starting with a bare hyphen
+    // like <- a - b ->.
+    //
+    // A leading `=` is NOT rejected: this parser only runs in *term* position
+    // (the infix `<`/`<=`/`<=>` operators are parsed elsewhere, after a term),
+    // where `<=>`, `<==>`, `<=foo>` are ordinary quote-words (`'='`, `'=='`,
+    // `'=foo'`) — matching Rakudo. Rejecting `=` broke both the bare word-quote
+    // `<=>` and the hash subscript `%h<=>`.
+    if reject_lt_operators
+        && input.starts_with('-')
+        && !input.as_bytes().get(1).copied().is_some_and(|b| {
+            b.is_ascii_alphanumeric() || b == b' ' || matches!(b, b'_' | b'/' | b'.' | b'+' | b'-')
+        })
+    {
+        return Err(PError::expected("angle list"));
+    }
+    let end = if quoted_words {
+        find_quote_word_close(input, open, close)
+    } else if close == ">" {
+        find_nested_angle_close(input)
+    } else {
+        input.find(close)
+    };
+    let Some(end) = end else {
+        return Err(PError::expected("closing quote-word delimiter"));
+    };
+    let content = &input[..end];
+    let rest = &input[end + close.len()..];
+    // A bare *empty* `<>` is the obsolete Perl diamond. `< >` (with whitespace)
+    // is a legal empty `List`, so only the truly-empty form errors.
+    if reject_lt_operators && content.is_empty() {
+        return Err(crate::parser::parse_result::PError::obsolete(
+            "<>",
+            "lines() to read input, ('') to represent a null string or () to \
+             represent an empty list",
+        ));
+    }
+    if quoted_words {
+        let items = split_quotish_words(content, Some((open, close)))?;
+        return Ok((
+            rest,
+            crate::rakuast::word_list_expr(
+                items,
+                true,
+                quotewords_source(content, open.chars().next()),
+            ),
+        ));
+    }
+    Ok((rest, angle_words_expr(content)))
+}
+
+/// The term a plain `<…>` quote-word list with bracket content `content`
+/// evaluates to: one allomorph (or a numeric literal term) for a single word,
+/// a list for several.
+// Cost: O(n), n = length of `content`.
+pub fn angle_words_expr(content: &str) -> Expr {
+    let glued = glue_nested_angle_whitespace(content);
+    let words = split_angle_words(&glued);
+    if words.len() == 1 {
+        // `<...>` is quote-words, and quote-words always yield the *allomorph*
+        // (IntStr, RatStr, NumStr, ComplexStr). The only exceptions are Raku's
+        // dedicated numeric literal terms `<nu/de>` and `<re±im i>`, which the
+        // grammar recognises solely when the bracket content is exactly that
+        // literal — padding whitespace disqualifies it. So build the allomorph
+        // first and unwrap it only for a genuine literal term, which is what
+        // makes `<42/10>` a Rat but `< 42/10 >` a RatStr.
+        let mut literal = angle_word_literal(words[0]);
+        if angle_word_is_numeric_literal(content) {
+            literal = literal.without_allomorph();
+        }
+        Expr::Literal(literal)
+    } else {
+        // Multi-element lists are always plain quote-words, so every
+        // number-shaped word stays allomorphic.
+        let exprs = words
+            .iter()
+            .map(|w| Expr::Literal(crate::parser::angle_word_literal(w)))
+            .collect();
+        Expr::ArrayLiteral(exprs)
+    }
+}
+
+/// Inside a nested `<...>` pair of a `<...>` quote-word list, rakudo drops the
+/// whitespace right after the inner `<` and right before the inner `>`:
+/// `<a < b > c>` is `("a", "<b>", "c")` and `<& < > '>` is `("&", "<>", "'")`.
+/// Whitespace in the middle of the pair still separates words
+/// (`<a < b c > d>` is `("a", "<b", "c>", "d")`).
+// Cost: O(n), n = length of `content`.
+fn glue_nested_angle_whitespace(content: &str) -> std::borrow::Cow<'_, str> {
+    if !content.contains('<') {
+        return std::borrow::Cow::Borrowed(content);
+    }
+    let mut out = String::with_capacity(content.len());
+    let mut depth = 0usize;
+    let mut skip_ws = false;
+    let mut chars = content.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            skip_ws = false;
+            out.push(c);
+            if let Some(next) = chars.next() {
+                out.push(next);
+            }
+            continue;
+        }
+        if skip_ws && c.is_whitespace() && !is_non_breaking_space(c) {
+            continue;
+        }
+        skip_ws = false;
+        match c {
+            '<' => {
+                depth += 1;
+                skip_ws = true;
+            }
+            '>' if depth > 0 => {
+                depth -= 1;
+                while out
+                    .chars()
+                    .next_back()
+                    .is_some_and(|l| l.is_whitespace() && !is_non_breaking_space(l))
+                {
+                    out.pop();
+                }
+            }
+            _ => {}
+        }
+        out.push(c);
+    }
+    std::borrow::Cow::Owned(out)
+}
+
+pub fn find_quote_word_close(input: &str, open: &str, close: &str) -> Option<usize> {
+    let mut i = 0usize;
+    let mut quoted_by: Option<char> = None;
+    let mut escaped = false;
+    // Only a full copy of the opener nests (`<< a <<b>> c >>`,
+    // `« a «b» c »`); each one needs its own closer before the list ends.
+    let mut depth = 0usize;
+    // A `<` inside `<< >>` / `« »` is word text, not a nested opener (rakudo:
+    // `<< < <= >>` is `("<", "<=")`, `<< a<b >>` is `"a<b"`). Only the closing
+    // delimiter is special, and a `>>` immediately followed by another `>` is
+    // not it: that first `>` ends a subscript in the last word (`<<$h<a>>>`).
+    while i < input.len() {
+        let rest = &input[i..];
+        if quoted_by.is_none() && rest.starts_with(open) {
+            depth += 1;
+            i += open.len();
+            continue;
+        }
+        if quoted_by.is_none() && depth > 0 && rest.starts_with(close) {
+            depth -= 1;
+            i += close.len();
+            continue;
+        }
+        if quoted_by.is_none()
+            && rest.starts_with(close)
+            && !rest
+                .strip_prefix(close)
+                .is_some_and(|after| close == ">>" && after.starts_with('>'))
+        {
+            return Some(i);
+        }
+        if quoted_by.is_none() && rest.starts_with("#`") {
+            let after = skip_quotish_embedded_comment(&rest[2..])?;
+            i = input.len() - after.len();
+            continue;
+        }
+        if quoted_by.is_none() && rest.starts_with('#') {
+            let end = rest.find('\n').unwrap_or(rest.len());
+            i += end;
+            continue;
+        }
+        let mut chars = rest.chars();
+        let ch = chars.next()?;
+        let ch_len = ch.len_utf8();
+        if let Some(quote) = quoted_by {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == quote {
+                quoted_by = None;
+            }
+        } else if ch == '"'
+            || ch == '\''
+            || ch == '\u{201C}'
+            || ch == '\u{201D}'
+            || ch == '\u{201E}'
+            || ch == '\u{2018}'
+            || ch == '\u{2019}'
+            || ch == '\u{201A}'
+        {
+            quoted_by = Some(match ch {
+                '"' => '"',
+                '\'' => '\'',
+                '\u{201C}' => '\u{201D}',
+                '\u{201D}' => '\u{201D}',
+                '\u{201E}' => '\u{201D}',
+                '\u{2018}' => '\u{2019}',
+                '\u{2019}' => '\u{2019}',
+                '\u{201A}' => '\u{2019}',
+                _ => unreachable!(),
+            });
+        }
+        i += ch_len;
+    }
+    None
+}
+
+/// Find the closing `>` for `<...>`, handling nested `<>` pairs
+/// (e.g. `<:13<01>/:13<07>>`).
+pub fn find_nested_angle_close_pub(input: &str) -> Option<usize> {
+    find_nested_angle_close(input)
+}
+
+fn find_nested_angle_close(input: &str) -> Option<usize> {
+    let mut depth: usize = 0;
+    let mut i = 0usize;
+    let bytes = input.as_bytes();
+    while i < bytes.len() {
+        let b = bytes[i];
+        // Backslash escapes the next byte (allows `\<`, `\>`, `\\` etc.)
+        if b == b'\\' && i + 1 < bytes.len() {
+            i += 2;
+            continue;
+        }
+        if b == b'<' {
+            depth += 1;
+        } else if b == b'>' {
+            if depth == 0 {
+                return Some(i);
+            }
+            depth -= 1;
+        }
+        i += 1;
+    }
+    None
+}
+
+/// The words of an interpolating angle subscript (`%h«...»` / `%h<<...>>`),
+/// split by the qqww word-splitter so quoted words (`"$x"`, `'lit'`) and sigil
+/// interpolation (`$x`, `@a[]`, `%h{}`) behave exactly as in a standalone
+/// `«...»` term.
+pub fn angle_words_subscript_items(content: &str) -> Result<Vec<WordItem>, PError> {
+    split_quotish_words(content, None)
+}
+
+/// The index expression of an interpolating angle subscript: a single word
+/// yields a scalar key, several a slice (matching Rakudo's `%h«a b»`). RakuAST
+/// writes it `LiteralHashIndex(index => QuotedString(processors => <quotewords
+/// val>, ...))`. Falls back to a plain literal key if the content cannot be
+/// tokenised as quote-words.
+pub fn spelled_subscript_index_expr(content: &str, delimiter: char) -> Expr {
+    match angle_words_subscript_items(content) {
+        Ok(items) => {
+            crate::rakuast::word_list_expr(items, true, quotewords_source(content, Some(delimiter)))
+        }
+        Err(_) => Expr::Literal(crate::ast::Literal::str(content.to_string())),
+    }
+}
+
+/// `delims` is the list's own `(open, close)` pair when known: a nested copy of
+/// it ends the word it is glued to (`<< a<<b>>c >>` is `("a<<", "b", ">>c")`).
+fn split_quotish_words(
+    content: &str,
+    delims: Option<(&str, &str)>,
+) -> Result<Vec<WordItem>, PError> {
+    let mut words = Vec::new();
+    let mut rest = content;
+    let flags = QuoteFlags::qq_double();
+    loop {
+        rest = trim_quotish_ws_and_comments(rest)?;
+        if rest.is_empty() {
+            break;
+        }
+        if let Some((r, quoted)) = parse_quoted_word(rest)? {
+            words.push(WordItem::Expr(quoted));
+            rest = r;
+            continue;
+        }
+        let word_len = find_quotish_word_end(rest, delims);
+        let (word, r) = rest.split_at(word_len);
+        // `:<a b>` inside the quote words is that quote-word list: the colon only
+        // separates it from what precedes.
+        if let Some(inner) = word.strip_prefix(":<").and_then(|w| w.strip_suffix('>')) {
+            for w in split_angle_words(inner) {
+                words.push(WordItem::Expr(Expr::Literal(
+                    crate::parser::angle_word_literal(w),
+                )));
+            }
+            rest = r;
+            continue;
+        }
+        if word.starts_with(':')
+            && let Ok((remaining, expr)) = expression(word)
+            && remaining.is_empty()
+        {
+            words.push(WordItem::Expr(Expr::MethodCall {
+                target: Box::new(expr),
+                name: Symbol::intern("item"),
+                args: vec![],
+                modifier: None,
+                quoted: false,
+                sugar: false,
+            }));
+        } else if word.contains('$')
+            || word.contains('@')
+            || word.contains('%')
+            || word.contains('&')
+            || word.contains('{')
+            || word.contains('\\')
+        {
+            let expr =
+                crate::parser::primary::quote_adverbs::process_content_with_flags(word, &flags)?;
+            words.push(WordItem::Atom {
+                string: expr,
+                allomorphic: true,
+            });
+        } else {
+            // «...» and <<...>> are equivalent to qqww:v, so fractions
+            // also produce allomorphic types (RatStr).
+            words.push(WordItem::Expr(Expr::Literal(
+                crate::parser::angle_word_literal(word),
+            )));
+        }
+        rest = r;
+    }
+    Ok(words)
+}
+
+fn trim_quotish_ws_and_comments(mut input: &str) -> Result<&str, PError> {
+    loop {
+        let trimmed = trim_breaking_ws(input);
+        if trimmed.len() != input.len() {
+            input = trimmed;
+            continue;
+        }
+        if let Some(after) = input.strip_prefix("#`") {
+            input = skip_quotish_embedded_comment(after)
+                .ok_or_else(|| PError::expected("Opening bracket required for #` comment"))?;
+            continue;
+        }
+        if let Some(after) = input.strip_prefix('#') {
+            let end = after.find('\n').unwrap_or(after.len());
+            input = &after[end..];
+            continue;
+        }
+        return Ok(input);
+    }
+}
+
+fn skip_quotish_embedded_comment(input: &str) -> Option<&str> {
+    let mut chars = input.chars();
+    let open = chars.next()?;
+    let close = match open {
+        '(' => ')',
+        '[' => ']',
+        '{' => '}',
+        '<' => '>',
+        '\u{00AB}' => '\u{00BB}',
+        '\u{201C}' => '\u{201D}',
+        '\u{201D}' => '\u{201D}',
+        '\u{201E}' => '\u{201D}',
+        '\u{2018}' => '\u{2019}',
+        '\u{2019}' => '\u{2019}',
+        '\u{201A}' => '\u{2019}',
+        _ => return None,
+    };
+    let mut count = 1usize;
+    let mut rest = chars.as_str();
+    while rest.starts_with(open) {
+        count += 1;
+        rest = &rest[open.len_utf8()..];
+    }
+    let close_seq: String = std::iter::repeat_n(close, count).collect();
+    let open_seq: String = std::iter::repeat_n(open, count).collect();
+    if count == 1 {
+        let mut depth = 1i32;
+        let mut scan = rest;
+        while !scan.is_empty() {
+            let ch = scan.chars().next().unwrap();
+            if ch == open {
+                depth += 1;
+            } else if ch == close {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(&scan[ch.len_utf8()..]);
+                }
+            }
+            scan = &scan[ch.len_utf8()..];
+        }
+        None
+    } else {
+        let mut depth = 1i32;
+        let mut scan = rest;
+        while !scan.is_empty() {
+            if scan.starts_with(&close_seq) {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(&scan[close_seq.len()..]);
+                }
+                scan = &scan[close_seq.len()..];
+            } else if scan.starts_with(&open_seq) {
+                depth += 1;
+                scan = &scan[open_seq.len()..];
+            } else {
+                let ch = scan.chars().next().unwrap();
+                scan = &scan[ch.len_utf8()..];
+            }
+        }
+        None
+    }
+}
+
+/// Where the colonpair that opens `input` (`:name`, `:<word>`, `:name<word>`,
+/// `:name(...)`) ends, or `None` when `input` does not open with one.
+// Cost: O(n), n = length of the colonpair.
+fn colonpair_word_len(input: &str) -> Option<usize> {
+    let after = input.strip_prefix(':')?;
+    let mut len = 1usize;
+    let mut chars = after.char_indices().peekable();
+    match chars.peek() {
+        Some(&(_, c)) if c.is_alphabetic() || c == '_' => {
+            while let Some(&(i, c)) = chars.peek() {
+                if c.is_alphanumeric() || c == '_' || c == '-' {
+                    len = 1 + i + c.len_utf8();
+                    chars.next();
+                } else {
+                    break;
+                }
+            }
+        }
+        Some(&(_, '<')) => {}
+        _ => return None,
+    }
+    let tail = &input[len..];
+    let (open, close) = match tail.chars().next() {
+        Some('<') => ('<', '>'),
+        Some('(') => ('(', ')'),
+        _ => return Some(len),
+    };
+    let mut depth = 0usize;
+    for (i, c) in tail.char_indices() {
+        if c == open {
+            depth += 1;
+        } else if c == close {
+            depth -= 1;
+            if depth == 0 {
+                return Some(len + i + c.len_utf8());
+            }
+        }
+    }
+    // An unclosed bracket: the colonpair is just its name.
+    (len > 1).then_some(len)
+}
+
+fn find_quotish_word_end(input: &str, delims: Option<(&str, &str)>) -> usize {
+    // A colonpair opening the word is a word of its own (`«a:<b>c»` is `a`, `b`,
+    // `c`); one inside a word ends it first.
+    if let Some(len) = colonpair_word_len(input) {
+        return len;
+    }
+    for (idx, c) in input.char_indices() {
+        if idx > 0 && c == ':' && colonpair_word_len(&input[idx..]).is_some() {
+            return idx;
+        }
+        if let Some((open, close)) = delims {
+            // A nested opener closes the word it ends; a nested closer starts
+            // a new one (rakudo: `<< a<<b>>c >>` is `("a<<", "b", ">>c")`).
+            if input[idx..].starts_with(open) {
+                return idx + open.len();
+            }
+            if idx > 0 && input[idx..].starts_with(close) {
+                return idx;
+            }
+        }
+        if (c.is_whitespace() && !is_non_breaking_space(c))
+            || c == '#'
+            || c == '"'
+            || c == '\''
+            || c == '\u{201C}'
+            || c == '\u{2018}'
+            || c == '\u{201D}'
+            || c == '\u{2019}'
+            || c == '\u{201E}'
+            || c == '\u{201A}'
+            || c == '\u{FF62}'
+        {
+            return idx;
+        }
+    }
+    input.len()
+}
+
+fn trim_breaking_ws(input: &str) -> &str {
+    let mut idx = 0usize;
+    for (i, c) in input.char_indices() {
+        if !c.is_whitespace() || is_non_breaking_space(c) {
+            idx = i;
+            break;
+        }
+        idx = i + c.len_utf8();
+    }
+    &input[idx..]
+}
+
+fn parse_quoted_word(input: &str) -> Result<Option<(&str, Expr)>, PError> {
+    parse_quotewords_quoted_atom(input)
+}

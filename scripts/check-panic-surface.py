@@ -41,6 +41,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src"
+# The parser crate (ADR-21905) is counted with the interpreter.
+SRCS = [SRC, ROOT / "crates" / "mutsu-syntax" / "src"]
 BASELINE = ROOT / "scripts" / "panic-surface-baseline.txt"
 
 PANIC_RE = re.compile(
@@ -236,7 +238,7 @@ def test_only_module_files() -> set[Path]:
     inside it for `blank_test_regions` to key on.
     """
     found: set[Path] = set()
-    for path in sorted(SRC.rglob("*.rs")):
+    for path in sorted(p for root in SRCS for p in root.rglob("*.rs")):
         src = path.read_text(encoding="utf-8")
         for m in CFG_TEST_PATH_MOD_RE.finditer(src):
             rel = m.group("path") or m.group("path2")
@@ -249,7 +251,7 @@ def test_only_module_files() -> set[Path]:
 def total_counts() -> tuple[int, int]:
     panics = allows = 0
     skip = test_only_module_files()
-    for path in sorted(SRC.rglob("*.rs")):
+    for path in sorted(p for root in SRCS for p in root.rglob("*.rs")):
         if path.resolve() in skip:
             continue
         p, a = counts_for_file(path)

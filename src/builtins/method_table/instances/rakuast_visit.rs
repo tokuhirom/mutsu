@@ -58,7 +58,7 @@ fn visit_tree(
     named: Named<'_>,
     depth_first: bool,
 ) -> Option<Result<Value, RuntimeError>> {
-    if !crate::rakuast::is_node_value(target) {
+    if !crate::value::rakuast_item_value::is_node_value(target) {
         return None;
     }
     let callable = args.first()?;

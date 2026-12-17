@@ -3,6 +3,7 @@
 use super::super::{Handler, MethodRow, Named, RowFlags};
 use crate::rakuast::{RakuAstClass, RakuAstNode, modeled_thunks};
 use crate::runtime::Interpreter;
+use crate::value::ItemValueExt;
 use crate::value::node_accessor_value as node_accessor;
 use crate::value::{RuntimeError, Value, ValueView};
 

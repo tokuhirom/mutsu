@@ -10,6 +10,8 @@
 //! the scan cannot account for statement by statement keeps its phasers where
 //! they are.
 
+use crate::value::HostValueExt;
+use crate::value::StmtConstantExt;
 use super::lift::Lifter;
 use crate::ast::{Expr, Stmt};
 use crate::ast_visit::VisitMut;

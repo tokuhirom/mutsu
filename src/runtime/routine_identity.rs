@@ -7,6 +7,7 @@
 //! captured it, a closure's `self`, a registry rebuild -- answers with the
 //! same roles, as rakudo's in-place rebless does.
 
+use crate::value::{FunctionDefHostExt};
 use super::*;
 use crate::value::RoutineCell;
 
@@ -55,7 +56,7 @@ impl Interpreter {
         if map.get("is_dispatcher").is_some_and(|v| v.truthy())
             && let Some(proto) = self.registry().method_entry_proto(&owner, &name)
         {
-            return Some(proto.routine_cell.clone());
+            return Some(proto.routine_cell().clone());
         }
         let idx = match map.get("__mutsu_lookup_candidate_idx").map(|v| v.view()) {
             Some(ValueView::Int(i)) => i as usize,
@@ -177,7 +178,7 @@ impl Interpreter {
     /// [`Self::routine_call_me_view`] of the routine `def` declares.
     // Cost: O(1) when the routine was never mixed into; else a def clone.
     pub(crate) fn call_me_view_of_def(&self, def: &crate::ast::FunctionDef) -> Option<Value> {
-        def.routine_cell.get()?;
+        def.routine_cell().get()?;
         self.routine_call_me_view(&self.sub_value_from_function_def(def.clone()))
     }
 

@@ -2,7 +2,7 @@
 # The RakuAST write-direction ratchet (ADR-10723; RakuAST C1, #15759).
 #
 # Since Stage 3 the default frontend runs every compilation unit as `parse ->
-# RakuAST -> lower` (src/rakuast/frontend.rs), so "passes by default" is what
+# RakuAST -> lower` (crates/mutsu-syntax/src/rakuast/frontend.rs), so "passes by default" is what
 # `make test` already gates. One ratchet remains here:
 #
 # - `eval-check` runs ci/rakuast-ast-eval-passing.txt through

@@ -72,7 +72,11 @@ impl Interpreter {
         }
         let probe = lexical_set.map(|_| self.import_effect_probe());
         let outer = lexical_set.map(|id| self.begin_lexical_import_capture(id));
-        let loaded = self.with_use_attach_depth(|vm| vm.vm_use_module_with_tags(module, &tags));
+        // What the load throws is the `use`'s compile error
+        // (`use_error_as_compile_time`) before any `CATCH` outside sees it.
+        let loaded = self.with_catch_marker(|vm| {
+            vm.with_use_attach_depth(|vm| vm.vm_use_module_with_tags(module, &tags))
+        });
         if let (Some(id), Some(outer)) = (lexical_set, outer) {
             if loaded.is_ok() {
                 self.finish_lexical_import_capture(id, outer);
@@ -92,6 +96,7 @@ impl Interpreter {
                 err.set_code(Some(crate::value::RuntimeErrorCode::ParseGeneric));
                 err.set_line(self.current_source_line().map(|line| line as usize));
             }
+            let err = self.use_error_as_compile_time(err);
             return Err(self.module.in_place_use_error(module, err));
         }
         // Shadow-only: confirms the claim above holds; does not affect

@@ -13,6 +13,7 @@
 use super::*;
 use crate::compiled_lazy::RoutineBodySlot;
 use crate::opcode::FrameLexicalRef;
+use crate::value::FunctionDefHostExt;
 
 /// What a frame-lexical call dispatches to: the routine's compiled body as
 /// registration would have adapted it, and the package it runs in.
@@ -106,10 +107,10 @@ impl Interpreter {
             // on it, and this entry starts from a cell of its own
             // (ADR-20889 W1). The site's prototype chain is adopted again.
             if let Some(def) = target.def.as_ref()
-                && def.routine_cell.has_wrappers()
+                && def.routine_cell().has_wrappers()
             {
                 let mut fresh = (**def).clone();
-                fresh.routine_cell = self.dispatch.fresh_clone_cell(&def.routine_cell);
+                fresh.set_routine_cell(self.dispatch.fresh_clone_cell(def.routine_cell()));
                 let mut target = target.clone();
                 target.def = Some(std::sync::Arc::new(fresh));
                 crate::runtime::cow_table_mut(&mut self.lexicals.frame_lexical_routines)
@@ -221,7 +222,7 @@ impl Interpreter {
         let r = code.lexical_routine_at(name_idx)?;
         let def = self.lexicals.frame_lexical_routines.get(&r)?.def.as_ref()?;
         // A wrapped routine runs its chain (ADR-20889 W1).
-        if self.any_routine_wrapped() && def.routine_cell.has_wrappers() {
+        if self.any_routine_wrapped() && def.routine_cell().has_wrappers() {
             return None;
         }
         Some(def)
@@ -364,7 +365,7 @@ impl Interpreter {
         // itself (ADR-20889 W1).
         if self.any_routine_wrapped()
             && let Some(def) = target.def.as_ref()
-            && def.routine_cell.has_wrappers()
+            && def.routine_cell().has_wrappers()
         {
             let routine = self.sub_value_from_function_def((**def).clone());
             return self.call_sub_value(routine, args);

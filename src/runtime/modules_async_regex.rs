@@ -37,6 +37,7 @@ mod regex_plan_codec;
 pub(crate) mod regex_stored_plans;
 mod regex_parse_host;
 mod regex_parse_ltm;
+pub(crate) mod regex_tree_lower;
 mod regex_parse_modifier;
 mod regex_variable_alias;
 pub(crate) use crate::regex_syntax::parse::regex_parse_numbering;

@@ -23,6 +23,8 @@ mod readonly_loop_params;
 mod reflective_names;
 mod regex_code_writes;
 mod state_slot_flags;
+use crate::value::HostValueExt;
+use crate::value::LiteralValueExt;
 use reflective_names::{names_package_member_prefix, pseudo_stash_names_enclosing_scope};
 mod role_body_outer_refs;
 mod sigilless_given_tag;
@@ -4397,6 +4399,15 @@ pub(crate) enum OpCode {
         /// there and binds nothing by name. `None`: the env-held `$_`.
         topic_slot: Option<u32>,
     },
+    /// The test of one clause of a flattened `when`/`default` ladder
+    /// (ADR-22515 D2). Stack: `[matcher] -> [Bool]`. Smartmatches the topic
+    /// held in `slot` against the matcher, as [`Self::When`] does, and pushes
+    /// whether it matched; a `JumpIfFalse` to the next clause follows, and the
+    /// clause body ends with a `Jump` to the ladder's `GivenLeave`.
+    WhenTest {
+        slot: u32,
+        matcher_kind: WhenMatcherKind,
+    },
     /// `when MATCHER { ... }` as one compound op. Stack: `[matcher] → [v]`
     /// on the non-matching and `proceed` paths; a matching clause exits by
     /// raising the succeed signal instead.
@@ -6282,7 +6293,7 @@ fn implicit_legacy_param(name: &str) -> ParamDef {
         does_target: Default::default(),
         target: Default::default(),
         spans: Default::default(),
-        trait_meta: Default::default(),
+        trait_host: Default::default(),
         type_capture: None,
         type_capture_smiley: None,
         name: name.to_string(),

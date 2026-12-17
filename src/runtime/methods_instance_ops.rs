@@ -1,3 +1,4 @@
+use crate::value::ItemValueExt;
 use super::methods_signature_errors::{
     make_method_not_found_error, make_private_permission_error,
     make_private_unqualified_error,
@@ -1999,7 +2000,7 @@ impl Interpreter {
                 // e.g. `RakuAST::Name.from-identifier("x")` (`.new` is handled
                 // earlier in methods_object_dispatch_new).
                 if type_name.starts_with("RakuAST::")
-                    && let Some(node) = crate::rakuast::construct(&crate::scope::NameScope::default(), &type_name, method, &args)?
+                    && let Some(node) = crate::rakuast_model::construct::construct(&crate::scope::NameScope::default(), &type_name, method, &args)?
                 {
                     return Ok(node.to_value());
                 }

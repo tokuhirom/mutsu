@@ -1,4 +1,6 @@
 use super::*;
+use crate::value::RegexLitValueExt;
+use crate::value::StmtConstantExt;
 use crate::value::ValueView;
 
 impl Compiler {

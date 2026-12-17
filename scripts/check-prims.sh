@@ -54,7 +54,7 @@ STR_RE='\.chars\(\)|\.char_indices\(\)|\.graphemes\(|\.grapheme_indices\(|Vec<ch
 # -- int (ADR-0118) --
 # Everything except the home itself and the parser/compiler.
 INT_SCOPE='^src/'
-INT_EXEMPT='^src/builtins/arith/|^src/parser/|^src/compiler/'
+INT_EXEMPT='^src/builtins/arith/|^crates/mutsu-syntax/src/parser/|^src/compiler/'
 INT_RE='Integer::(div_floor|mod_floor)|[^a-z_](div_floor|mod_floor)\(&'
 
 # -- native (ADR-0118) --

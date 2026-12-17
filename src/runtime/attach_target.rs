@@ -32,6 +32,7 @@
 //! again where it belongs. A phaser attached during the preload is therefore
 //! dropped, or the block would get it twice.
 
+use crate::value::ItemValueExt;
 use super::*;
 use crate::value::ValueView;
 

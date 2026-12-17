@@ -16,6 +16,7 @@
 //! routine the run registered, which a later run-time wrap of that clone
 //! extends, as on rakudo.
 
+use crate::value::{FunctionDefHostExt};
 use super::*;
 
 /// What a parse-time `BEGIN` changed of one scope routine declaration.
@@ -188,7 +189,7 @@ impl Interpreter {
             registry
                 .functions
                 .values_all()
-                .filter_map(|def| def.dispatchee.as_ref().and_then(dispatchee_id))
+                .filter_map(|def| def.dispatchee().and_then(dispatchee_id))
                 .filter(|id| dispatchees.iter().any(|d| dispatchee_id(&d.code) == Some(*id)))
                 .collect()
         };
@@ -243,7 +244,7 @@ impl Interpreter {
         {
             let mut registry = self.types.routines_mut();
             for def in registry.functions_mut().values_mut() {
-                let Some(id) = def.dispatchee.as_ref().and_then(dispatchee_id) else {
+                let Some(id) = def.dispatchee().and_then(dispatchee_id) else {
                     continue;
                 };
                 if let Some((_, order)) = orders.iter().find(|(known, _)| *known == id)
@@ -310,10 +311,10 @@ impl Interpreter {
                 key.with_str(|key| {
                     key.strip_prefix(family)
                         .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-                }) && def.dispatchee.is_some()
+                }) && def.dispatchee().is_some()
                     && !kept.holds_function_row(**key, def)
             })
-            .filter_map(|(_, def)| Some((def.decl_order, def.dispatchee.clone()?)))
+            .filter_map(|(_, def)| Some((def.decl_order, def.dispatchee().cloned()?)))
             .collect();
         added.sort_by_key(|(order, _)| *order);
         self.dispatch.write_wraps(|wraps| {

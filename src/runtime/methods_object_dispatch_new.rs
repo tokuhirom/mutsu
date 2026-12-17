@@ -1,3 +1,4 @@
+use crate::value::ItemValueExt;
 use super::*;
 use crate::meta_ns::MetaNs;
 use crate::symbol::Symbol;
@@ -1931,7 +1932,7 @@ impl Interpreter {
                     .iter()
                     .map(Symbol::resolve)
                     .find(|name| name.starts_with("RakuAST::"))
-                    && let Some(node) = crate::rakuast::construct(&crate::scope::NameScope::default(), &native_parent, "new", &args)?
+                    && let Some(node) = crate::rakuast_model::construct::construct(&crate::scope::NameScope::default(), &native_parent, "new", &args)?
                 {
                     inv_cell.set_rakuast_base(node.to_value());
                 }
@@ -2533,7 +2534,7 @@ impl Interpreter {
                 // RakuAST construction (Phase 4): `RakuAST::IntLiteral.new(42)`.
                 let resolved = name.resolve();
                 if resolved.starts_with("RakuAST::")
-                    && let Some(node) = crate::rakuast::construct(&crate::scope::NameScope::default(), &resolved, "new", &args)?
+                    && let Some(node) = crate::rakuast_model::construct::construct(&crate::scope::NameScope::default(), &resolved, "new", &args)?
                 {
                     return Ok(node.to_value());
                 }

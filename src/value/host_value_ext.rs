@@ -5,6 +5,7 @@
 use crate::ast::host_factory::{HostFactory, ScalarCell};
 use crate::ast::host_value::{HostName, HostObject, HostValueCodec, install_host_value_codec};
 use crate::ast::{HostValue, LitView, Literal};
+use crate::value::LiteralValueExt;
 use crate::value::{Value, ValueView};
 use std::any::Any;
 use std::sync::Arc;
@@ -150,6 +151,8 @@ static CODEC: HostValueCodec = HostValueCodec { encode, decode };
 pub(crate) fn install_codec() {
     install_host_value_codec(&CODEC);
     super::rakuast_item_value::install_item_host();
+    crate::syntax_host::install();
+    super::literal_value::install_literal_host();
 }
 
 /// A Scalar container as `cell` describes it.
@@ -172,6 +175,12 @@ fn host_scalar_cell(cell: &ScalarCell<'_>) -> HostValue {
 static FACTORY: HostFactory = HostFactory {
     scalar_cell: host_scalar_cell,
     comp_lang: super::slang_lang_value::comp_lang_object,
+    itemized_pair: |key, value| {
+        HostValue::new(Value::scalar(Value::pair(
+            key.to_string(),
+            value.into_value(),
+        )))
+    },
 };
 
 /// Install what the parser asks the host to make (`ast::host_factory`), and
@@ -182,17 +191,28 @@ pub(crate) fn install_host_factory() {
     crate::ast::host_factory::install_host_factory(&FACTORY);
 }
 
-impl HostValue {
+/// The runtime side of [`HostValue`] (ADR-21905 slice 8: the syntax crate
+/// cannot carry these inherent methods).
+pub(crate) trait HostValueExt: Sized {
+    /// Wraps a runtime value.
+    fn new(value: Value) -> Self;
+    /// The runtime value the host placed.
+    fn value(&self) -> &Value;
+    /// The runtime value, owned.
+    fn into_value(self) -> Value;
+}
+
+impl HostValueExt for HostValue {
     /// Wraps a runtime value.
     #[inline]
-    pub(crate) fn new(value: Value) -> Self {
+    fn new(value: Value) -> Self {
         install_codec();
         HostValue::from_host(Arc::new(value))
     }
 
     /// The runtime value the host placed.
     #[inline]
-    pub(crate) fn value(&self) -> &Value {
+    fn value(&self) -> &Value {
         self.object()
             .as_any()
             .downcast_ref::<Value>()
@@ -201,7 +221,7 @@ impl HostValue {
 
     /// The runtime value, owned.
     #[inline]
-    pub(crate) fn into_value(self) -> Value {
+    fn into_value(self) -> Value {
         self.value().clone()
     }
 }
