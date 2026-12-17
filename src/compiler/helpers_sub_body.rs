@@ -2210,7 +2210,7 @@ impl Compiler {
             std::collections::HashSet::new();
         for pd in param_defs {
             let mut names: std::collections::HashSet<String> = std::collections::HashSet::new();
-            crate::runtime::Interpreter::collect_sub_signature_names(&pd.sub_signature, &mut names);
+            crate::compile_shared::collect_sub_signature_names(&pd.sub_signature, &mut names);
             for n in names {
                 let bare = n.trim_start_matches(['$', '@', '%', '&']);
                 runtime_bound.insert(crate::symbol::Symbol::intern(bare));

@@ -3032,7 +3032,7 @@ impl Compiler {
     pub(crate) fn is_simple_scalar_store_name(name: &str) -> bool {
         Self::is_plain_lexical_name(name)
             && !crate::str_scan::has_anon_marker(name)
-            && crate::runtime::Interpreter::term_symbol_from_name(name).is_none()
+            && crate::compile_shared::term_symbol_from_name(name).is_none()
     }
 
     /// Store a finalized closure body in this frame's `closure_compiled_codes`,
@@ -5199,7 +5199,7 @@ impl Compiler {
                 Some(d) if d.default.is_some() => Some(d.default.clone().unwrap()),
                 Some(d) if d.optional_marker => {
                     Some(crate::ast::Expr::Host(crate::ast::HostValue::new(
-                        crate::runtime::Interpreter::missing_optional_param_value(d),
+                        crate::value::missing_param::missing_optional_param_value(d),
                     )))
                 }
                 _ => None,
@@ -5850,8 +5850,8 @@ impl Compiler {
                 && pd.traits.iter().any(|t| t == "raw");
             if !pd.name.is_empty()
                 && (raw_scalar
-                    || crate::runtime::Interpreter::scalar_param_bind(pd)
-                        == crate::vm::ScalarParamBind::Decont)
+                    || crate::param_bind_shape::scalar_param_bind(pd)
+                        == crate::param_bind_shape::ScalarParamBind::Decont)
             {
                 self.decont_scalar_params.insert(pd.name.clone());
             }

@@ -302,7 +302,7 @@ impl Compiler {
     /// a `my $*X` is legal and must NOT trip X::Dynamic::Postdeclaration (which only
     /// applies to a genuinely user-declared dynamic used before its declaration).
     ///
-    /// The whitelist itself lives in `crate::runtime::utils::is_builtin_dynamic_var`,
+    /// The whitelist itself lives in `crate::compile_shared::is_builtin_dynamic_var`,
     /// shared with the VM's read-side X::Dynamic::NotFound check, so it cannot drift
     /// between compile time and run time.
     pub(super) fn is_builtin_dynamic_var(name: &str) -> bool {

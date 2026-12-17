@@ -92,11 +92,7 @@ impl Interpreter {
     /// sub` declared directly inside such a package (see
     /// `exec_register_sub_op`'s `SubScope::Our` branch).
     pub(crate) fn export_stash_tag(package: &str) -> Option<&str> {
-        let tag = match package.strip_prefix("EXPORT::") {
-            Some(tag) => tag,
-            None => package.split_once("::EXPORT::")?.1,
-        };
-        (!tag.is_empty() && !crate::qualified::is_qualified_str(tag)).then_some(tag)
+        crate::compile_shared::export_stash_tag(package)
     }
 
     /// Publish a routine bound through an `OUR::` code stash entry.

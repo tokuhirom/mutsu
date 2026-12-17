@@ -9,7 +9,7 @@ use crate::value::LiteralValueExt;
 /// (`1 << (flags >> 2)` bytes).
 pub(crate) fn nqp_const_value(name: &str) -> Option<i64> {
     let konst = name.strip_prefix("nqp::const::")?;
-    if let Some(v) = crate::runtime::nqp_control_const_value(konst) {
+    if let Some(v) = crate::compile_shared::control_const_value(konst) {
         return Some(v);
     }
     if let Some(v) = super::compile_inputs::uname_const_value(konst) {

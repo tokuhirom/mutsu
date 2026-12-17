@@ -218,7 +218,7 @@ impl Compiler {
     // Cost: O(m), m = bytes of `name`.
     pub(super) fn is_user_only_operator(name: &str) -> bool {
         !crate::lexical_builtin_op::binds_lexically(name)
-            && crate::runtime::Interpreter::lexically_bindable_operator(name)
+            && crate::lexical_builtin_op::lexically_bindable_operator(name)
     }
 
     /// The lexical import set the `use` statement `stmt` fills: its id as

@@ -413,3 +413,38 @@ pub(crate) fn infix_of_compound(op: CompoundBaseOp) -> Option<&'static str> {
 pub(crate) fn infix_of_meta(op: &str) -> Option<String> {
     is_lexical_infix(op).then(|| format!("infix:<{op}>"))
 }
+
+/// Whether the operator routine `name` binds in a lexical import set
+/// instead of the registry: an `infix:<op>` that is not a built-in
+/// operator, whose every use site reads the set (`LexImportInfix`,
+/// `LexImportMeta`, `LexImportCall` for `&infix:<op>`), or a `prefix`,
+/// `postfix` or `circumfix` operator that is not a built-in one: the
+/// parser turns each use of one into a bareword call of its full name,
+/// which reads the set through `LexImportCall`. A built-in operator's
+/// opcode finds user candidates in the registry, so it keeps the alias,
+/// as does `postcircumfix` (its uses compile to subscript ops).
+// Cost: O(m), m = bytes of `name`.
+pub(crate) fn lexically_bindable_operator(name: &str) -> bool {
+    use crate::compiled_operator::{
+        is_builtin_circumfix, is_builtin_infix, is_builtin_postfix, is_builtin_prefix,
+    };
+    let Some((category, rest)) = name.split_once(":<") else {
+        return false;
+    };
+    let Some(op) = rest.strip_suffix('>').filter(|op| !op.is_empty()) else {
+        return false;
+    };
+    match category {
+        // `(elem)` / `(cont)` are built-ins the reduction tables do not
+        // list; `crate::lexical_builtin_op` names them.
+        "infix" => {
+            (!is_builtin_infix(op) && !binds_lexically(name))
+                || is_call_spelled_infix(op)
+                || is_replaced_infix(op)
+        }
+        "prefix" => !is_builtin_prefix(op),
+        "postfix" => !is_builtin_postfix(op) || is_lexical_postfix(op),
+        "circumfix" => !is_builtin_circumfix(op),
+        _ => false,
+    }
+}

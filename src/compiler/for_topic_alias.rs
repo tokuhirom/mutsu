@@ -450,9 +450,7 @@ impl<'ast> Visit<'ast> for AliasScan<'_> {
             } if self.calls_for.is_some()
                 && !binding_observing_name(name.as_str())
                 && !(self.passes_param(target)
-                    && crate::builtins::method_table::writes_undefined_receiver_binding(
-                        name.as_str(),
-                    )) =>
+                    && crate::compile_shared::writes_undefined_receiver_binding(name.as_str())) =>
             {
                 if matches!(**target, Expr::ArrayVar(_) | Expr::BareWord(_)) {
                     self.index_target = &**target;

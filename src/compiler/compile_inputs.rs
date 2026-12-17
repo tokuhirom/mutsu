@@ -193,10 +193,10 @@ fn ask(key: &InputKey) -> InputValue {
             InputValue::Bool(crate::parser::current_language_version_starts_with(prefix))
         }
         InputKey::UnameConst(name) => {
-            InputValue::Int(crate::runtime::nqp_ops_sys::uname_const_value(name))
+            InputValue::Int(crate::compile_shared::uname_const_value(name))
         }
         InputKey::NoUserInfixDecls => InputValue::Bool(
-            crate::vm::vm_jit::USER_INFIX_DECLS.load(std::sync::atomic::Ordering::Relaxed) == 0,
+            crate::jit_flag::USER_INFIX_DECLS.load(std::sync::atomic::Ordering::Relaxed) == 0,
         ),
         InputKey::StaticOuterObserved => {
             InputValue::Bool(crate::parser::static_outer_latch::static_outer_observed())

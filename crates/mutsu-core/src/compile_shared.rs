@@ -465,3 +465,207 @@ pub fn is_builtin_type(name: &str) -> bool {
             }
         }
 }
+
+/// Format the variable name for error messages, adding `$` sigil for
+/// scalar variables that don't already have a sigil prefix.
+/// Prefix of the compiler temp an lvalue subscript chain rooted at a method call
+/// is bound to (`compile_expr_index_assign`). The rest of the name is the
+/// accessor spelling plus a `#<n>` uniquifier, so an element type check raised
+/// against the temp can still report `@!a` instead of an internal name.
+pub const LVALUE_ROOT_TEMP_PREFIX: &str = "__mutsu_lvroot_";
+
+/// Whether `name` (an internal `*`-prefixed dynamic var name, e.g. `*TOLERANCE`,
+/// or an array/hash form that keeps its sigil, e.g. `%*OPTS`) is a built-in
+/// dynamic variable provided by the runtime. Built-in dynamics are always
+/// "declared" by the setting, so reading or assigning one before any user
+/// `my $*X` must never be treated as a genuinely undeclared dynamic var --
+/// shared by the compiler's X::Dynamic::Postdeclaration check
+/// (`Compiler::check_dynamic_var_decl_errors`) and the VM's read-side
+/// X::Dynamic::NotFound fallback (`OpCode::GetGlobal`'s final miss branch),
+/// so the one whitelist cannot drift between the two.
+pub fn is_builtin_dynamic_var(name: &str) -> bool {
+    let bare = name.trim_start_matches(['$', '@', '%', '&']);
+    let Some(bare) = bare.strip_prefix('*') else {
+        return false;
+    };
+    matches!(
+        bare,
+        "OUT"
+            | "ERR"
+            | "IN"
+            | "ARGFILES"
+            | "ARGS"
+            | "SPEC"
+            | "CWD"
+            | "TMPDIR"
+            | "HOME"
+            | "EXECUTABLE"
+            | "EXECUTABLE-NAME"
+            | "PROGRAM"
+            | "PROGRAM-NAME"
+            | "DISTRO"
+            | "PERL"
+            | "RAKU"
+            | "VM"
+            | "KERNEL"
+            | "PID"
+            | "TOLERANCE"
+            | "COLLATION"
+            | "DEFAULT-READ-ELEMS"
+            | "INIT-INSTANT"
+            | "REPO"
+            | "RAT-OVERFLOW"
+            | "SCHEDULER"
+            | "THREAD"
+            | "SAMPLER"
+            | "USER"
+            | "GROUP"
+            | "LANG"
+    )
+}
+
+/// `nqp::const::UNAME_*`: the indices of `nqp::uname`'s result.
+pub fn uname_const_value(name: &str) -> Option<i64> {
+    Some(match name {
+        "UNAME_SYSNAME" => 0,
+        "UNAME_RELEASE" => 1,
+        "UNAME_VERSION" => 2,
+        "UNAME_MACHINE" => 3,
+        _ => return None,
+    })
+}
+
+/// Whether a method of this name binds its invocant `is rw` to replace the
+/// value it holds (`Str.subst-mutate`): a receiver that is a subscript or an
+/// `is rw` accessor is then compiled as the element's or attribute's location,
+/// so the row can store the new value through it (ADR-13823's producers).
+// Cost: O(1), one name compare.
+pub fn writes_receiver_value(name: &str) -> bool {
+    name == "subst-mutate"
+}
+
+/// Whether a method of this name appends elements to its receiver at either
+/// end (`push`, `append`, `unshift`, `prepend`): its arguments are stored as
+/// elements (so a native receiver wraps them to its element width first), an
+/// undefined receiver vivifies into an `Array`, and a receiver held by an
+/// instance's storage answers the updated instance. The VM's call-method ops
+/// ask this instead of naming the four methods (ADR-21132 D6).
+// Cost: O(1), a short name compare.
+pub fn appends_elements(name: &str) -> bool {
+    matches!(name, "push" | "append" | "unshift" | "prepend")
+}
+
+/// Whether an undefined receiver of a method of this name vivifies as a
+/// `Hash` (the key stores, `ASSIGN-KEY` / `BIND-KEY`) rather than as an
+/// `Array` (the push family).
+// Cost: O(1), a short name compare.
+pub fn vivifies_as_hash(name: &str) -> bool {
+    matches!(name, "ASSIGN-KEY" | "BIND-KEY")
+}
+
+/// Whether a method of this name autovivifies an undefined receiver (the rows
+/// above): the subscript receiver producer hands such a call the element's
+/// location even when the element does not exist yet (ADR-13823).
+// Cost: O(1), a short name compare.
+pub fn vivifies_undefined_receiver(name: &str) -> bool {
+    appends_elements(name) || vivifies_as_hash(name)
+}
+
+/// Whether a method of this name may write its receiver's *binding*: one of
+/// `Any`'s rows above, which on an undefined receiver vivifies the binding
+/// (or refuses a read-only one with the assignment's error). A receiver whose
+/// binding is a `for` parameter's slot only (#19625) takes such a call through
+/// the by-name binding instead (`for_topic_alias::param_alias_unobservable`).
+// Cost: O(1), a short name compare.
+pub fn writes_undefined_receiver_binding(name: &str) -> bool {
+    vivifies_undefined_receiver(name) || name == "ASSIGN-POS"
+}
+
+pub fn term_symbol_from_name(name: &str) -> Option<&str> {
+    // A sigilless `my \term:<x>` is stored under its term key (ADR-12441).
+    let name = crate::term_names::term_spelling(name).unwrap_or(name);
+    let bytes = name.as_bytes();
+    if bytes.is_empty() {
+        return None;
+    }
+    let starts_like_term = if bytes[0] == b't' {
+        name.starts_with("term:<")
+    } else if bytes[0] == b'&' {
+        name.starts_with("&term:<")
+    } else {
+        false
+    };
+    if !starts_like_term {
+        return None;
+    }
+    name.strip_prefix("term:<")
+        .or_else(|| name.strip_prefix("&term:<"))
+        .and_then(|s| s.strip_suffix('>'))
+}
+
+/// The export tag a package name denotes when it names a module's export
+/// stash: `EXPORT::DEFAULT` -> `DEFAULT`, `Foo::EXPORT::ALL` -> `ALL`.
+/// Any other package (including a deeper `EXPORT::A::B`) is not one.
+///
+/// `pub(crate)`: also consulted by `vm_register_sub_ops.rs`, which is a
+/// different module tree, to implicitly export an `our sub`/`our multi
+/// sub` declared directly inside such a package (see
+/// `exec_register_sub_op`'s `SubScope::Our` branch).
+pub fn export_stash_tag(package: &str) -> Option<&str> {
+    let tag = match package.strip_prefix("EXPORT::") {
+        Some(tag) => tag,
+        None => package.split_once("::EXPORT::")?.1,
+    };
+    (!tag.is_empty() && !crate::qualified::is_qualified_str(tag)).then_some(tag)
+}
+
+/// The `nqp::const::CONTROL_*` bits (rakudo `src/core.c/Exception.rakumod`).
+pub const CONTROL_ANY: i64 = 2;
+pub const CONTROL_NEXT: i64 = 4;
+pub const CONTROL_REDO: i64 = 8;
+pub const CONTROL_LAST: i64 = 16;
+pub const CONTROL_RETURN: i64 = 32;
+pub const CONTROL_TAKE: i64 = 128;
+pub const CONTROL_WARN: i64 = 256;
+pub const CONTROL_SUCCEED: i64 = 512;
+pub const CONTROL_PROCEED: i64 = 1024;
+pub const CONTROL_LABELED: i64 = 4096;
+pub const CONTROL_EMIT: i64 = 16384;
+pub const CONTROL_DONE: i64 = 32768;
+
+/// The `nqp::const::CONTROL_*` constants, by name, for the compiler's
+/// constant folding (`nqp_const_value`).
+pub fn control_const_value(name: &str) -> Option<i64> {
+    Some(match name {
+        "CONTROL_ANY" => CONTROL_ANY,
+        "CONTROL_NEXT" => CONTROL_NEXT,
+        "CONTROL_REDO" => CONTROL_REDO,
+        "CONTROL_LAST" => CONTROL_LAST,
+        "CONTROL_RETURN" => CONTROL_RETURN,
+        "CONTROL_TAKE" => CONTROL_TAKE,
+        "CONTROL_WARN" => CONTROL_WARN,
+        "CONTROL_SUCCEED" => CONTROL_SUCCEED,
+        "CONTROL_PROCEED" => CONTROL_PROCEED,
+        "CONTROL_LABELED" => CONTROL_LABELED,
+        "CONTROL_AWAIT" => 8192,
+        "CONTROL_EMIT" => CONTROL_EMIT,
+        "CONTROL_DONE" => CONTROL_DONE,
+        _ => return None,
+    })
+}
+
+/// Recursively collect variable names from sub_signature parameters.
+// Cost: O(n), n = parameters in the nested signatures.
+pub fn collect_sub_signature_names(
+    sub_sig: &Option<Vec<ParamDef>>,
+    names: &mut std::collections::HashSet<String>,
+) {
+    if let Some(params) = sub_sig {
+        for sp in params {
+            if !sp.name.is_empty() {
+                names.insert(sp.storage_name().into_owned());
+            }
+            collect_sub_signature_names(&sp.sub_signature, names);
+        }
+    }
+}

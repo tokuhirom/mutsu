@@ -695,7 +695,7 @@ impl Compiler {
         self.compile_expr(root_expr);
         let tmp = format!(
             "{}{}#{}",
-            crate::runtime::utils::LVALUE_ROOT_TEMP_PREFIX,
+            crate::compile_shared::LVALUE_ROOT_TEMP_PREFIX,
             spelling,
             self.code.constants.len()
         );

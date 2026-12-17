@@ -67,7 +67,7 @@ fn nominal_base(raw: &str) -> &str {
 /// #20065) by the same resolver the binder uses (#20151).
 // Cost: O(|type_name|) plus O(m) for a catalog type, m = its MRO length.
 pub(crate) fn param_user_type(type_name: Option<&str>) -> Option<&str> {
-    use crate::vm::vm_scalar_param_bind::{nominal_base, nominal_type_skips_item_wrap};
+    use crate::param_bind_shape::{nominal_base, nominal_type_skips_item_wrap};
     let raw = type_name?;
     (!param_type_itemizes(Some(raw)) && nominal_type_skips_item_wrap(raw).is_none())
         .then(|| nominal_base(raw))

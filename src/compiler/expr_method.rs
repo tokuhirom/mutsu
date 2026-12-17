@@ -964,9 +964,8 @@ impl Compiler {
                 index,
                 is_positional,
                 ..
-            } if crate::builtins::method_table::vivifies_undefined_receiver(
-                name.resolve().as_str(),
-            ) && self.vivifying_chain_root_supported(index_target) =>
+            } if crate::compile_shared::vivifies_undefined_receiver(name.resolve().as_str())
+                && self.vivifying_chain_root_supported(index_target) =>
             {
                 self.compile_vivifying_receiver_base(index_target);
                 self.compile_subscript_index(index);
@@ -997,10 +996,9 @@ impl Compiler {
         // Inert for every other zero-argument call, which ignores the flag.
         // A method that replaces its receiver's value (`$o.s.subst-mutate`)
         // needs the attribute's container to store the new value into.
-        let writes_value =
-            crate::builtins::method_table::writes_receiver_value(name.resolve().as_str());
+        let writes_value = crate::compile_shared::writes_receiver_value(name.resolve().as_str());
         if (writes_value
-            || crate::builtins::method_table::vivifies_undefined_receiver(name.resolve().as_str()))
+            || crate::compile_shared::vivifies_undefined_receiver(name.resolve().as_str()))
             && matches!(
                 target,
                 Expr::MethodCall { args, modifier: None, quoted: false, .. } if args.is_empty()
@@ -1017,7 +1015,7 @@ impl Compiler {
         // unconditional and the gate is at run time.
         self.mark_trailing_index_as_invocant_ref(
             target,
-            crate::builtins::method_table::vivifies_undefined_receiver(name.resolve().as_str()),
+            crate::compile_shared::vivifies_undefined_receiver(name.resolve().as_str()),
             Self::method_iterates_receiver_elements(name.resolve().as_str()),
             writes_value,
         );

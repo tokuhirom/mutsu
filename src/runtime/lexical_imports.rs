@@ -421,30 +421,7 @@ impl Interpreter {
     /// as does `postcircumfix` (its uses compile to subscript ops).
     // Cost: O(m), m = bytes of `name`.
     pub(crate) fn lexically_bindable_operator(name: &str) -> bool {
-        use crate::compiled_operator::{
-            is_builtin_circumfix, is_builtin_infix, is_builtin_postfix, is_builtin_prefix,
-        };
-        let Some((category, rest)) = name.split_once(":<") else {
-            return false;
-        };
-        let Some(op) = rest.strip_suffix('>').filter(|op| !op.is_empty()) else {
-            return false;
-        };
-        match category {
-            // `(elem)` / `(cont)` are built-ins the reduction tables do not
-            // list; `crate::lexical_builtin_op` names them.
-            "infix" => {
-                (!is_builtin_infix(op) && !crate::lexical_builtin_op::binds_lexically(name))
-                    || crate::lexical_builtin_op::is_call_spelled_infix(op)
-                    || crate::lexical_builtin_op::is_replaced_infix(op)
-            }
-            "prefix" => !is_builtin_prefix(op),
-            "postfix" => {
-                !is_builtin_postfix(op) || crate::lexical_builtin_op::is_lexical_postfix(op)
-            }
-            "circumfix" => !is_builtin_circumfix(op),
-            _ => false,
-        }
+        crate::lexical_builtin_op::lexically_bindable_operator(name)
     }
 
     /// Finish the capture [`Self::begin_lexical_import_capture`] started and

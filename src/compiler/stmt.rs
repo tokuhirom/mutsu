@@ -2485,8 +2485,7 @@ impl Compiler {
                 }
                 if *is_our
                     && !*is_export
-                    && crate::runtime::Interpreter::export_stash_tag(&self.current_package)
-                        .is_some()
+                    && crate::compile_shared::export_stash_tag(&self.current_package).is_some()
                 {
                     let name_idx = self.code.add_constant(Value::str(spelled.clone()));
                     self.code.emit(OpCode::PublishExportStashVar { name_idx });

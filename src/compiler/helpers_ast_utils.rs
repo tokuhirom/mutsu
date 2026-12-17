@@ -156,7 +156,7 @@ impl Compiler {
         method_name: &crate::symbol::Symbol,
     ) -> bool {
         let method = method_name.resolve();
-        if !crate::builtins::method_table::vivifies_undefined_receiver(method.as_str())
+        if !crate::compile_shared::vivifies_undefined_receiver(method.as_str())
             || matches!(method.as_str(), "ASSIGN-KEY" | "BIND-KEY")
         {
             return false;
@@ -184,7 +184,7 @@ impl Compiler {
         method_name: &crate::symbol::Symbol,
     ) -> bool {
         let method = method_name.resolve();
-        if !crate::builtins::method_table::vivifies_undefined_receiver(method.as_str())
+        if !crate::compile_shared::vivifies_undefined_receiver(method.as_str())
             || matches!(method.as_str(), "ASSIGN-KEY" | "BIND-KEY")
         {
             return false;

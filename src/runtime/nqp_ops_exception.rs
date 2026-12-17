@@ -23,39 +23,11 @@ const BOOT_EXCEPTION: &str = "BOOTException";
 /// The category of an ordinary (non-control) exception — what MoarVM calls
 /// `MVM_EX_CAT_CATCH`. It has no `nqp::const::` spelling.
 const CAT_CATCH: i64 = 1;
-const CONTROL_ANY: i64 = 2;
-const CONTROL_NEXT: i64 = 4;
-const CONTROL_REDO: i64 = 8;
-const CONTROL_LAST: i64 = 16;
-const CONTROL_RETURN: i64 = 32;
-const CONTROL_TAKE: i64 = 128;
-const CONTROL_WARN: i64 = 256;
-const CONTROL_SUCCEED: i64 = 512;
-const CONTROL_PROCEED: i64 = 1024;
-const CONTROL_LABELED: i64 = 4096;
-const CONTROL_EMIT: i64 = 16384;
-const CONTROL_DONE: i64 = 32768;
+use crate::compile_shared::{
+    CONTROL_DONE, CONTROL_EMIT, CONTROL_LABELED, CONTROL_LAST, CONTROL_NEXT,
+    CONTROL_PROCEED, CONTROL_REDO, CONTROL_RETURN, CONTROL_SUCCEED, CONTROL_TAKE, CONTROL_WARN,
+};
 
-/// The `nqp::const::CONTROL_*` constants, by name, for the compiler's
-/// constant folding (`nqp_const_value`).
-pub(crate) fn control_const_value(name: &str) -> Option<i64> {
-    Some(match name {
-        "CONTROL_ANY" => CONTROL_ANY,
-        "CONTROL_NEXT" => CONTROL_NEXT,
-        "CONTROL_REDO" => CONTROL_REDO,
-        "CONTROL_LAST" => CONTROL_LAST,
-        "CONTROL_RETURN" => CONTROL_RETURN,
-        "CONTROL_TAKE" => CONTROL_TAKE,
-        "CONTROL_WARN" => CONTROL_WARN,
-        "CONTROL_SUCCEED" => CONTROL_SUCCEED,
-        "CONTROL_PROCEED" => CONTROL_PROCEED,
-        "CONTROL_LABELED" => CONTROL_LABELED,
-        "CONTROL_AWAIT" => 8192,
-        "CONTROL_EMIT" => CONTROL_EMIT,
-        "CONTROL_DONE" => CONTROL_DONE,
-        _ => return None,
-    })
-}
 
 /// A fresh `BOOTException` with the given fields.
 // Cost: O(1).
