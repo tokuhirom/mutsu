@@ -190,6 +190,10 @@ pub(crate) struct NewCodeEntry<'a> {
 
 // Cost: O(1).
 fn code_file(source_path: &Path) -> Option<(PathBuf, String)> {
+    // A built-in core module names no file to key a cache entry by.
+    if crate::bundle_paths::is_builtin(source_path) {
+        return None;
+    }
     let canonical = source_path.canonicalize().ok()?;
     let dir = cache_dir().ok()?;
     let file = dir.join(format!("{}.code", path_hash(&canonical)));

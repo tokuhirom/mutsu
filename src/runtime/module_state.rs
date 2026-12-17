@@ -417,6 +417,11 @@ pub(crate) struct ModuleState {
     /// directory scan was ~5% of a `say "hello"`'s instructions, for a list
     /// only module loading reads (#19197).
     pub(crate) bundled_lib_paths: std::sync::OnceLock<std::sync::Arc<Vec<String>>>,
+    /// Whether [`Self::bundled_lib_paths`] was named by whoever built this
+    /// interpreter (an embedder's `bundle_dir`, or the built-in core library)
+    /// rather than discovered from `MUTSU_BUNDLE_DIR` or the executable's
+    /// location; the parser then searches exactly these paths too.
+    pub(crate) bundle_pinned: bool,
     /// Set while `require` resolves a module: a missing `Test::`-namespace
     /// module must surface as a catchable X::CompUnit::UnsatisfiedDependency
     /// instead of the silent no-op `use Test::Util` relies on.
@@ -933,6 +938,7 @@ impl ModuleState {
             stash_unit_exports: HashMap::new(),
             parse_time_repo_consulted: Vec::new(),
             bundled_lib_paths: std::sync::OnceLock::new(),
+            bundle_pinned: false,
             require_propagates_missing_module: false,
             preload_modules: Vec::new(),
             cli_use_count: 0,
@@ -1036,6 +1042,7 @@ impl ModuleState {
             stash_unit_exports: self.stash_unit_exports.clone(),
             parse_time_repo_consulted: Vec::new(),
             bundled_lib_paths: self.bundled_lib_paths.clone(),
+            bundle_pinned: self.bundle_pinned,
             require_propagates_missing_module: false,
             preload_modules: Vec::new(),
             cli_use_count: 0,

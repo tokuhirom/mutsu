@@ -20,7 +20,7 @@ impl Interpreter {
         {
             return Some(cu);
         }
-        crate::parser::set_parser_lib_paths_with_bundle(self.parser_runtime_lib_paths());
+        self.set_parser_lib_paths_for_parse();
         // A type the unit imported resolves as an import, as at the end of
         // the BEGIN prologue (`OpCode::EndBeginPrologue`): its short name is
         // no class-table key (`class Foo is export` in `unit module TT` is

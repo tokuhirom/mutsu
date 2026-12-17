@@ -39,6 +39,7 @@ pub(crate) mod coverage_log;
 #[doc(hidden)]
 pub mod crash_report;
 pub(crate) use mutsu_syntax::decl_doc;
+mod builtin_core;
 #[doc(hidden)]
 pub mod doc_mode;
 pub mod embed;

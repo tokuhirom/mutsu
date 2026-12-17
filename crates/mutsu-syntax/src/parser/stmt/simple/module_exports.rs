@@ -804,7 +804,7 @@ fn scan_module_at(module: &str, path: String) -> Option<Rc<ModuleScanResult>> {
         record_scan_result_as_dep(module, &path, &hit);
         return Some(hit);
     }
-    let source = std::fs::read_to_string(&path).ok()?;
+    let source = crate::bundle_paths::read_source(std::path::Path::new(&path)).ok()?;
     SCAN_DEP_FRAMES.with(|frames| frames.borrow_mut().push(Vec::new()));
     SCAN_SKIP_FRAMES.with(|frames| frames.borrow_mut().push(HashSet::new()));
     let mut result = scan_module_source(&source, &path);
@@ -885,7 +885,8 @@ fn disk_scan_cache_usable() -> bool {
 }
 
 fn load_scan_from_disk(path: &str) -> Option<Rc<ModuleScanResult>> {
-    if !disk_scan_cache_usable() {
+    // A built-in core module names no file to key a cache entry by.
+    if !disk_scan_cache_usable() || crate::bundle_paths::is_builtin(std::path::Path::new(path)) {
         return None;
     }
     let loaded = scan_cache::load::<ModuleScanResult>(std::path::Path::new(path), &|module| {
@@ -898,7 +899,7 @@ fn load_scan_from_disk(path: &str) -> Option<Rc<ModuleScanResult>> {
 }
 
 fn save_scan_to_disk(path: &str, source: &str, result: &ModuleScanResult) {
-    if !disk_scan_cache_usable() {
+    if !disk_scan_cache_usable() || crate::bundle_paths::is_builtin(std::path::Path::new(path)) {
         return;
     }
     // `no precompilation;` opts a module out of the run-time AST cache; honour
@@ -936,6 +937,18 @@ fn find_module_file(module: &str) -> Option<String> {
                 continue;
             }
             let base_path = std::path::Path::new(base);
+            // The built-in core library is a table, not a directory: no
+            // `lib/` below it and no META6.json to read.
+            if crate::bundle_paths::is_builtin(base_path) {
+                let found = extensions
+                    .iter()
+                    .map(|ext| base_path.join(format!("{base_name}{ext}")))
+                    .find(|candidate| crate::bundle_paths::source_exists(candidate));
+                if let Some(found) = found {
+                    return Some(found.to_string_lossy().into_owned());
+                }
+                continue;
+            }
             for ext in &extensions {
                 let filename = format!("{}{}", base_name, ext);
                 let candidate = base_path.join(&filename);

@@ -91,7 +91,12 @@ impl Interpreter {
     fn build_bundled_chain(&self) -> Value {
         // Build the sub-chain back to front so each link can point at the next.
         let mut head = Value::NIL;
+        // The built-in core library has no directory for a FileSystem
+        // repository to look at; it is searched, not listed.
         for lib in self.module.bundled_lib_paths().iter().rev() {
+            if crate::bundle_paths::is_builtin(Path::new(lib.as_str())) {
+                continue;
+            }
             head = self.bundled_repo_link(lib, head);
         }
         head
@@ -178,7 +183,8 @@ impl Interpreter {
     // `name`/`ver` overwrite is O(1).
     pub(crate) fn bundled_core_distribution(&self) -> Option<Value> {
         let lib = self.module.bundled_lib_paths().iter().find(|lib| {
-            Path::new(lib.as_str())
+            !crate::bundle_paths::is_builtin(Path::new(lib.as_str()))
+                && Path::new(lib.as_str())
                 .parent()
                 .and_then(|p| p.file_name())
                 .is_some_and(|n| n == CORE_DIST_DIR)
@@ -255,7 +261,8 @@ impl Interpreter {
     /// ignore list read) keep describing the repository itself.
     pub(crate) fn bundled_core_repo(&self) -> Option<Value> {
         let lib = self.module.bundled_lib_paths().iter().find(|lib| {
-            Path::new(lib.as_str())
+            !crate::bundle_paths::is_builtin(Path::new(lib.as_str()))
+                && Path::new(lib.as_str())
                 .parent()
                 .and_then(|p| p.file_name())
                 .is_some_and(|n| n == CORE_DIST_DIR)

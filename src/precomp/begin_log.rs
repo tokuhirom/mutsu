@@ -26,6 +26,10 @@ const BEGIN_MAGIC: &[u8; 4] = b"MTSB";
 
 // Cost: O(1) (a canonicalize and a hash of the path).
 fn begin_file(source_path: &Path) -> Option<PathBuf> {
+    // A built-in core module names no file to key a cache entry by.
+    if crate::bundle_paths::is_builtin(source_path) {
+        return None;
+    }
     let canonical = source_path.canonicalize().ok()?;
     let dir = cache_dir().ok()?;
     Some(dir.join(format!("{}.begin", path_hash(&canonical))))

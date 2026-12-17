@@ -93,7 +93,7 @@ impl Interpreter {
         let code = std::fs::read_to_string(path)
             .map_err(|e| RuntimeError::new(format!("Failed to read module {}: {}", file, e)))?;
         let preprocessed = Self::maybe_preprocess_roast_directives(&code);
-        crate::parser::set_parser_lib_paths_with_bundle(self.parser_runtime_lib_paths());
+        self.set_parser_lib_paths_for_parse();
         crate::parser::set_parser_program_path(self.io.program_path.clone());
         // `$?FILE` inside the required file is its own file, not the
         // requirer's — mirrors `run_modules::parse_module_source`.

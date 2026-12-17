@@ -30,6 +30,7 @@ pub struct RakuBuilder {
     args: Vec<String>,
     program_name: Option<String>,
     lib_paths: Vec<String>,
+    bundle_dir: Option<PathBuf>,
     precomp: bool,
     thread_stack_size: Option<usize>,
 }
@@ -67,6 +68,17 @@ impl RakuBuilder {
         self
     }
 
+    /// A directory of bundled distributions (`<dir>/<Dist>/lib`, the layout
+    /// of the binary's `modules/`), searched after every other location.
+    /// Without it only the core modules built into the crate (`Test`,
+    /// `NativeCall`, ...) are there: an embedder gets no bundle found through
+    /// `MUTSU_BUNDLE_DIR` or the executable's location. The core modules are
+    /// always the built-in ones, whatever `dir` holds.
+    pub fn bundle_dir(mut self, dir: impl AsRef<Path>) -> Self {
+        self.bundle_dir = Some(dir.as_ref().to_path_buf());
+        self
+    }
+
     /// Cache compiled modules on disk (mutsu's precompilation store, as the
     /// binary does). Off by default: an embedder writes no files unless it
     /// asks to.
@@ -92,6 +104,10 @@ impl RakuBuilder {
             crate::arm_stack_guard(bytes);
         }
         let mut interpreter = Interpreter::for_entry(crate::Entry::Library);
+        crate::builtin_core::install();
+        interpreter
+            .module
+            .pin_bundled_lib_paths(bundle_search_paths(self.bundle_dir.as_deref()));
         interpreter.set_immediate_stdout(self.stream_output);
         interpreter.set_precomp_enabled(self.precomp);
         for path in self.lib_paths {
@@ -104,6 +120,34 @@ impl RakuBuilder {
             stream_output: self.stream_output,
         }
     }
+}
+
+/// The bundled-distribution search paths of an embedded interpreter: the
+/// distributions in `dir`, with the built-in core library standing where
+/// `Rakudo-Core` sorts among them.
+// Cost: O(d), d = entries of `dir`.
+fn bundle_search_paths(dir: Option<&Path>) -> Vec<String> {
+    const CORE: &str = "Rakudo-Core";
+    let dist_of = |lib: &str| -> String {
+        Path::new(lib)
+            .parent()
+            .and_then(Path::file_name)
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    };
+    let mut libs: Vec<(String, String)> = dir
+        .map(crate::bundle_paths::scan)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|lib| (dist_of(&lib), lib))
+        .filter(|(dist, _)| dist != CORE)
+        .collect();
+    libs.push((
+        CORE.to_owned(),
+        crate::bundle_paths::BUILTIN_CORE_LIB.to_owned(),
+    ));
+    libs.sort();
+    libs.into_iter().map(|(_, lib)| lib).collect()
 }
 
 /// An embedded Raku interpreter. It keeps its state between calls, so a

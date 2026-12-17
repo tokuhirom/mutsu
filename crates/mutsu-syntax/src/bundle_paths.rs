@@ -55,7 +55,14 @@ pub fn resolve() -> Vec<String> {
     let Some(base) = bundle_base() else {
         return Vec::new();
     };
-    let Ok(entries) = std::fs::read_dir(&base) else {
+    scan(&base)
+}
+
+/// The `lib/` directory of every distribution in the bundle directory `base`,
+/// sorted.
+// Cost: O(d), d = entries of `base` (a `read_dir` and a `stat` each).
+pub fn scan(base: &std::path::Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(base) else {
         return Vec::new();
     };
     let mut paths: Vec<String> = Vec::new();
@@ -122,6 +129,79 @@ pub fn bundle_base() -> Option<std::path::PathBuf> {
         })
     };
     base.filter(|b| b.is_dir())
+}
+
+/// The search path of the built-in core library: `Rakudo-Core`'s `lib/`,
+/// compiled into the `mutsu` crate and served from memory (ADR-22524 D9).
+///
+/// A module found under it has a path such as
+/// `mutsu:core/Rakudo-Core/lib/Test.rakumod`, which names no file: every
+/// read and existence probe of a module source goes through [`read_source`]
+/// and [`source_exists`], which answer a path under this root from the table
+/// alone and never ask the filesystem about it.
+pub const BUILTIN_CORE_LIB: &str = "mutsu:core/Rakudo-Core/lib";
+
+/// One built-in module source: its path below [`BUILTIN_CORE_LIB`]
+/// (`Test.rakumod`, `NativeCall/Types.rakumod`) and its text.
+pub type BuiltinSource = (&'static str, &'static str);
+
+static BUILTIN_CORE: std::sync::OnceLock<&'static [BuiltinSource]> = std::sync::OnceLock::new();
+
+/// Install the built-in core library's sources (the `mutsu` crate does, before
+/// it builds an interpreter). The first installation wins.
+// Cost: O(1).
+pub fn install_builtin_core(sources: &'static [BuiltinSource]) {
+    let _ = BUILTIN_CORE.set(sources);
+}
+
+/// The part of `path` below [`BUILTIN_CORE_LIB`], when `path` is under it.
+// Cost: O(l), l = path length.
+fn builtin_relative(path: &std::path::Path) -> Option<&str> {
+    let text = path.to_str()?;
+    let rest = text.strip_prefix(BUILTIN_CORE_LIB)?;
+    rest.strip_prefix('/').or_else(|| rest.strip_prefix('\\'))
+}
+
+/// Whether `path` lies under the built-in core library's root (whether or not
+/// the table holds a source there): such a path names no file.
+// Cost: O(l), l = path length.
+pub fn is_builtin(path: &std::path::Path) -> bool {
+    path.to_str()
+        .is_some_and(|text| text.starts_with(BUILTIN_CORE_LIB))
+}
+
+/// The built-in source at `path`, when `path` is under [`BUILTIN_CORE_LIB`]
+/// and the table holds it.
+// Cost: O(m), m = built-in modules (about a dozen).
+pub fn builtin_source(path: &std::path::Path) -> Option<&'static str> {
+    let rel = builtin_relative(path)?.replace('\\', "/");
+    BUILTIN_CORE
+        .get()?
+        .iter()
+        .find(|(name, _)| *name == rel)
+        .map(|(_, source)| *source)
+}
+
+/// Read a module source: from the built-in table for a path under
+/// [`BUILTIN_CORE_LIB`] (never from the filesystem), else from the file.
+// Cost: O(n), n = source bytes.
+pub fn read_source(path: &std::path::Path) -> std::io::Result<String> {
+    if is_builtin(path) {
+        return builtin_source(path).map(str::to_owned).ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::NotFound, "no such built-in core module")
+        });
+    }
+    std::fs::read_to_string(path)
+}
+
+/// Whether a module source exists at `path`: in the built-in table for a path
+/// under [`BUILTIN_CORE_LIB`], else on disk.
+// Cost: O(m) for a built-in path, else one `stat`.
+pub fn source_exists(path: &std::path::Path) -> bool {
+    if is_builtin(path) {
+        return builtin_source(path).is_some();
+    }
+    path.exists()
 }
 
 #[cfg(test)]

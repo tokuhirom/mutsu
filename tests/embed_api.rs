@@ -141,3 +141,36 @@ fn check_runs_nothing() {
     assert!(!diags.is_empty());
     assert!(diags.iter().all(|d| !d.message.contains("ran")));
 }
+
+#[test]
+fn core_modules_are_built_in() {
+    let mut raku = Raku::builder().build();
+    let out = raku
+        .run("use Test; plan 1; ok 1, 'built in'; say &ok.file")
+        .unwrap();
+    assert!(
+        out.stdout
+            .starts_with("1..1\nok 1 - built in\nmutsu:core/Rakudo-Core/lib/Test.rakumod"),
+        "{}",
+        out.stdout
+    );
+    let out = raku.run("use NativeCall; say 'loaded'").unwrap();
+    assert_eq!(out.stdout, "loaded\n");
+}
+
+#[test]
+fn bundled_distributions_only_with_bundle_dir() {
+    let mut raku = Raku::builder().build();
+    let err = raku.run("use Base64; say 1").unwrap_err();
+    assert!(err.message().contains("Base64"), "{}", err.message());
+
+    let modules = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("modules");
+    let mut raku = Raku::builder().bundle_dir(&modules).build();
+    let out = raku
+        .run("use Base64; say encode-base64('hi', :str); use Test; say &ok.file")
+        .unwrap();
+    assert_eq!(
+        out.stdout,
+        "aGk=\nmutsu:core/Rakudo-Core/lib/Test.rakumod (Test)\n"
+    );
+}
