@@ -42,6 +42,10 @@ pub(super) enum K {
     /// That construction's object: only the store into its declared slot
     /// consumes it.
     Virt(u32),
+    /// A plain `Str` held by the `Str` value lane at this index (ADR-22513
+    /// D1): a `Str` value slot's lane or a `~` result's. Only a `~` or the
+    /// store into a `Str` value slot consumes it.
+    StrVal(u8),
 }
 
 impl K {
@@ -55,6 +59,8 @@ impl K {
             // Never read as a value either: only an inlined call reads a
             // carried object (`Walk::readable`, ADR-22416 D3).
             SlotKind::Obj => K::Sunk,
+            // Read through its lane (`K::StrVal`), never as a machine word.
+            SlotKind::Str => K::Sunk,
         }
     }
 
@@ -74,7 +80,8 @@ impl K {
             | K::StrItem
             | K::Sunk
             | K::Ctor(_)
-            | K::Virt(_) => None,
+            | K::Virt(_)
+            | K::StrVal(_) => None,
         }
     }
 
@@ -99,5 +106,6 @@ pub(super) fn k_is_pending(k: &K) -> bool {
             | K::Sunk
             | K::Ctor(_)
             | K::Virt(_)
+            | K::StrVal(_)
     )
 }

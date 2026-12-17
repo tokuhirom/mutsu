@@ -1,6 +1,6 @@
 # ADR-22521: Loop kernels hold a small `Rat` as two machine words
 
-- **Status**: Proposed
+- **Status**: Accepted (maintainer (via project chat, 2026-12-17); recorded in [#22522](https://github.com/tokuhirom/mutsu/pull/22522#issuecomment-7805183418); proposed 2026-12-17)
 - Date: 2026-12-17
 - Issue: [#22521](https://github.com/tokuhirom/mutsu/issues/22521)
 - Extends: [ADR-19288](19288-native-int-num-kernels.md) (native `Int`/`Num` loop kernels and their

@@ -50,6 +50,11 @@ pub enum SlotKind {
     /// of an attribute goes through a helper on the slot itself. Never an
     /// element or declaration kind.
     Obj,
+    /// A plain `Str` the region reads or assigns with `=` (ADR-22513 D1, a
+    /// *`Str` value slot*). The kernel's word is unused: the value lives in
+    /// the run's `Str` lanes, and the exit stores the final one through the
+    /// ordinary store. Never an element or declaration kind.
+    Str,
 }
 
 /// One op of an inlined method call or accessor read (ADR-22416 D4), over
@@ -178,6 +183,9 @@ pub struct LoopKernelInfo {
     /// lane kinds)`, materialized from their lanes when the kernel finishes
     /// the loop; their words follow `decls`' in the buffer.
     pub virt_decls: Box<[VirtDecl]>,
+    /// The region has a `~` over `Str` value lanes (ADR-22513): the entry
+    /// checks that no user `infix:<~>` or `^find_method` could answer it.
+    pub str_concat: bool,
 }
 
 /// An array local a loop kernel's body reads (`@a[$i]`) or stores into
@@ -217,6 +225,11 @@ pub struct LoopSite {
     /// region (an inlined call when its receiver holds an object), and the
     /// `CallMethodMut` of each `my $v = C.new(...)` (ADR-22416).
     pub obj_sites: std::sync::Arc<[u32]>,
+    /// The locals the region appends to or appends from (`SlotKind::StrLen`
+    /// when they hold a `Str`), and the locals it assigns with `=`
+    /// (ADR-22513).
+    pub str_appended: std::sync::Arc<[u32]>,
+    pub str_assigned: std::sync::Arc<[u32]>,
     /// Compiled (or declined) variants, keyed by the carried slots' kinds.
     pub variants: Vec<LoopVariant>,
 }
