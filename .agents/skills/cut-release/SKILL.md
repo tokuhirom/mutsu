@@ -1,6 +1,6 @@
 ---
 name: cut-release
-description: Cut a mutsu release — choose the version by semver judgment, land a version-bump pull request, push the `vX.Y.Z` tag on its merge commit, and verify that the tag build publishes all four tarballs, the npm package, and the GitHub Release. Use when asked to release, cut a version, tag a release, bump the version, or publish mutsu.
+description: Cut a mutsu release — choose the version by semver judgment, land a version-bump pull request, push the `vX.Y.Z` tag on its merge commit, and verify that the tag build publishes all four tarballs, the npm package, and the GitHub Release; publish the library crates to crates.io when asked. Use when asked to release, cut a version, tag a release, bump the version, or publish mutsu.
 metadata:
   short-description: Release mutsu with a bump PR and a hand-pushed tag
 ---
@@ -68,15 +68,19 @@ git log --oneline "$(git describe --tags --abbrev=0 origin/main)"..origin/main
 V=0.25.0                                   # no `v` prefix
 git checkout -b "release/v$V" origin/main
 sed -i -E "0,/^version = \".*\"$/ s//version = \"$V\"/" Cargo.toml   # [workspace.package]
-cargo update -p mutsu -p mutsu-cli --offline   # syncs the library's and the binaries' Cargo.lock entries
-git diff --stat                            # exactly Cargo.toml (one line) and Cargo.lock (two)
+# The published crates pin each other exactly (ADR-22524 D8): move the pins too.
+sed -i -E 's/(mutsu-(syntax|core|compiler) = \{ path = "[^"]+", version = )"=[^"]+"/\1"='"$V"'"/' \
+    Cargo.toml crates/mutsu-core/Cargo.toml crates/mutsu-compiler/Cargo.toml
+cargo update -p mutsu -p mutsu-cli -p mutsu-syntax -p mutsu-core -p mutsu-compiler --offline
+scripts/check-package-size.sh              # pins match, archives under 9 MiB
+git diff --stat                            # Cargo.toml, the two crate manifests, Cargo.lock
 git commit -am "Release v$V"
 git push -u origin "release/v$V"
 gh pr create --title "chore(release): v$V" --body "Bump the version to $V for the v$V release."
 gh pr merge --auto --merge
 ```
 
-The bump touches only the root package. `crates/mutsu-lsp` is versioned on its own
+The bump touches the workspace version and the exact pins between the four library crates. `crates/mutsu-lsp` is versioned on its own
 (docs/language-server.md). The PR runs full CI, since `Cargo.toml` is a build input, so the
 commit you are about to tag has passed CI. Wait for GitHub to report the PR `MERGED`.
 
@@ -115,6 +119,8 @@ tag ruleset lets only the maintainer create these tags.
 root `[workspace.package]` version (ADR-20842), so the version written in step 2 is the version
 that ships.
 
+`crates.io` is not published by the tag build yet; see step 7.
+
 ## 5. Hand the npm approval to the maintainer
 
 The `npm` job pauses at "Waiting for review" until someone approves the `release` deployment, and
@@ -145,6 +151,30 @@ If `verify-tag` fails, the tag is wrong and nothing was published. Delete it
 If a later job fails, the bump commit and the tag are already on `main`, and npm or Docker may
 already be published. Decide with the user whether to fix forward with a new patch version or to
 delete and re-push the tag. Do neither silently.
+
+## 7. Publish the library crates (only when asked)
+
+The library is four crates on crates.io (ADR-22524 D8): `mutsu-syntax`, `mutsu-core`,
+`mutsu-compiler` and `mutsu`, published in that order from the tagged commit. Only `mutsu`'s
+`embed` module follows semver; the other three are implementation crates pinned exactly.
+
+Publish them only when the user asks for the crates in this release. The token belongs to the
+maintainer, so the maintainer runs it at a terminal (a session never holds a crates.io token):
+
+```bash
+git checkout "v$V"
+scripts/publish-crates.sh --dry-run   # packages and builds all four from their archives
+CARGO_REGISTRY_TOKEN=... scripts/publish-crates.sh
+```
+
+The script refuses a commit that is not the `v$V` tag, re-runs `check-package-size`, and skips a
+crate already on crates.io, so a run that stopped half-way is repeated as is. `cargo publish`
+waits for each crate to reach the index before the next one resolves it.
+
+crates.io's trusted publishing (OIDC from `release.yml`, like npm) only works on a crate that
+already exists, so the first publication is this manual one. Moving the publish into
+`release.yml`'s `release` environment afterwards is a workflow change for the maintainer to
+review (CODEOWNERS).
 
 ## Release notes
 
