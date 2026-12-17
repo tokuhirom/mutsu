@@ -86,6 +86,7 @@ mod compile_time_begin_pad;
 mod compile_time_begin_tokens;
 pub(crate) mod compile_time_slang;
 mod compile_time_sub;
+mod compile_time_error;
 pub(crate) mod compile_time_use;
 mod import_tags;
 mod module_preload_failure;
