@@ -55,7 +55,7 @@ LOWER = [
     # Leaf modules below all of them: name and key construction (including the
     # sigil-less constant term keys), native type names, and the Unicode
     # tables the parser reads.
-    "symbol.rs", "qualified.rs", "type_id.rs", "meta_ns.rs", "lvalue_call.rs", "str_scan.rs", "numeral_text.rs", "type_smiley.rs", "grapheme_break.rs", "grapheme_break_data.rs",
+    "symbol.rs", "qualified.rs", "type_id.rs", "meta_ns.rs", "lvalue_call.rs", "str_scan.rs", "numeral_text.rs", "type_smiley.rs", "grapheme_break.rs", "grapheme_break_data.rs", "grapheme_index.rs",
     "native_types.rs", "term_names.rs", "ucd", "stats_gate.rs",
     # The built-in types' static MRO/roles catalog (ADR-0051).
     "builtin_types",
@@ -100,7 +100,7 @@ SYNTAX = [
     "regex_tree", "regex_syntax", "regex_code_nested", "regex_named_lookup", "regex_qq_atoms",
     "regex_source_scan", "qualified", "meta_ns", "scope", "source_comments",
     "source_excerpt", "unit_source_text", "decl_doc", "trace", "ucd",
-    "grapheme_break", "grapheme_break_data", "codepoint", "str_scan",
+    "grapheme_break", "grapheme_break_data", "grapheme_index", "codepoint", "str_scan",
     "static_str_set", "term_names", "anon_names", "adverb_name", "type_smiley",
     "type_captures", "known_types", "known_compound_types", "native_types",
     "c_types", "core_type_names", "core_infix_names", "builtin_functions",

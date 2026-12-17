@@ -133,7 +133,7 @@ impl SlangHost {
         // converts the initial offset for its public `subparse(:pos)` call;
         // shim cursor positions remain code points. A finished production's
         // visible `.to` counts graphemes and is converted back here (#17486).
-        use crate::value::match_helpers::grapheme_to_cp_index;
+        use crate::grapheme_index::grapheme_to_cp_index;
         let shift = |answer: HostAnswer| {
             answer.map(|found| {
                 found.map(|(end, node)| {

@@ -24,7 +24,6 @@ src/parser/stmt/simple/lib_paths.rs              1
 src/parser/stmt/simple/module_exports.rs         3
 src/parser/stmt/simple/registry.rs               3
 src/parser/stmt/simple/slang_hooks.rs            1
-src/parser/stmt/simple/slang_lang.rs             1
 src/parser/stmt/simple/slang_wrapper_block.rs    1
 src/parser/stmt/slang_statement_offer.rs         1
 src/parser/stmt/tests_2.rs                       1
@@ -282,7 +281,7 @@ src/regex_syntax/parse_state.rs                  1
 src/regex_syntax/types.rs                        5
 src/regex_syntax/value_keyed.rs                  3
 src/regex_tree.rs                                2
-src/slang_link.rs                                2
+src/slang_link.rs                                1
 src/slang_replay.rs                              1
 src/symbol.rs                                    5
 src/token_kind.rs                                1

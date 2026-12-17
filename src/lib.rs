@@ -36,6 +36,7 @@ pub mod error_render;
 pub(crate) mod exit_handover;
 pub(crate) mod gc;
 pub(crate) mod grapheme_break;
+pub(crate) mod grapheme_index;
 mod grapheme_break_data;
 mod interpreter;
 pub(crate) mod known_compound_types;
