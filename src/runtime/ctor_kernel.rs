@@ -103,6 +103,7 @@ impl CtorKernel {
     /// The layout every instance this kernel builds has (its template's),
     /// when the template has one and no undeclared attribute.
     // Cost: O(1).
+    #[cfg(feature = "jit")]
     pub(crate) fn layout_id(&self) -> Option<u32> {
         if self.template.has_undeclared() {
             return None;
