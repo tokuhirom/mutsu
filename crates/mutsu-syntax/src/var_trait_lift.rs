@@ -122,6 +122,20 @@ pub fn trait_body(
     body
 }
 
+/// Whether `body` is a `BEGIN` body [`trait_body`] built: the lifted trait
+/// application of a declaration, whose trait arguments the source wrote in
+/// the declaration's own scope (`my @c is probe(my $r)` declares `$r` there).
+// Cost: O(1).
+pub(crate) fn is_trait_body(body: &[Stmt]) -> bool {
+    matches!(
+        body.get(1),
+        Some(Stmt::VarTrait {
+            op: VarTraitOp::Site(Some(_)),
+            ..
+        })
+    )
+}
+
 /// The declaration `decl` of the lifted variable `name`, keeping the value
 /// the block's ENTER queue may already have seeded through `Variable.var`, as
 /// Rakudo's pre-allocated lexical does.

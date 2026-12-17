@@ -3236,6 +3236,16 @@ impl Interpreter {
     // Cost: O(1) amortized, one hash probe through the chunk's name index (built
     // once per chunk, O(L)); a `position` scan here made every bare call in a
     // frame with L locals cost O(L) (#9170).
+    /// The first local slot named `$_` (a `sub f ($_)` parameter, a `my $_`,
+    /// a `for` topic), by symbol: [`Self::find_local_slot`] for `"_"` without
+    /// the per-call string lookup of the name.
+    // Cost: O(1) amortized (one hash probe of the chunk's slot index).
+    pub(super) fn find_topic_local_slot(&self, code: &CompiledCode) -> Option<usize> {
+        code.local_slots_of(crate::symbol::wk::topic())
+            .first()
+            .map(|&slot| slot as usize)
+    }
+
     pub(super) fn find_local_slot(&self, code: &CompiledCode, name: &str) -> Option<usize> {
         code.local_slots_named(name)
             .first()

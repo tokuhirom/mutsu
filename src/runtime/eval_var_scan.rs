@@ -597,8 +597,13 @@ impl<'ast> Visit<'ast> for UndeclaredVars<'_> {
             // starts with a `SetLine`) is a scope of its own, below. The
             // parser marks the statement form `bare`, whatever statement it
             // holds (`NEXT (state $b) max= $_`).
+            // So does a declaration's lifted trait application: its trait
+            // arguments are written in the declaration's scope
+            // (`my @c is probe(my $r); say $r`, #22490).
             Stmt::Phaser { body, bare, .. }
-                if *bare || matches!(body.as_slice(), [Stmt::VarDecl { .. }]) =>
+                if *bare
+                    || matches!(body.as_slice(), [Stmt::VarDecl { .. }])
+                    || crate::var_trait_lift::is_trait_body(body) =>
             {
                 self.judging(true, |v| walk_stmts(v, body))
             }

@@ -812,6 +812,7 @@ pub(crate) use value_methods_c::ParseResultExtras;
 mod value_setbagmix;
 mod value_str_append;
 mod value_str_append_nfc;
+pub(crate) use str_body::InlineStr;
 pub(crate) use str_body::STRAND_MIN_BYTES;
 pub use str_body::StrBody;
 #[cfg(feature = "jit")]

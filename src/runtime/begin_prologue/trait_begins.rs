@@ -47,6 +47,28 @@ fn user_trait(name: &str) -> bool {
         )
 }
 
+/// The routines the trait arguments name as `&name`.
+// Cost: O(n), n = size of the trait argument expressions.
+fn trait_arg_code_vars(traits: &[(String, Option<Expr>)]) -> Vec<String> {
+    struct Codes(Vec<String>);
+    impl<'ast> Visit<'ast> for Codes {
+        fn visit_expr(&mut self, expr: &'ast Expr) {
+            if let Expr::CodeVar(name) = expr {
+                if !self.0.contains(name) {
+                    self.0.push(name.clone());
+                }
+                return;
+            }
+            walk_expr(self, expr);
+        }
+    }
+    let mut codes = Codes(Vec::new());
+    for arg in traits.iter().filter_map(|(_, arg)| arg.as_ref()) {
+        codes.visit_expr(arg);
+    }
+    codes.0
+}
+
 /// A read of each variable the trait arguments name, as statements.
 // Cost: O(n), n = size of the trait argument expressions.
 fn trait_arg_reads(traits: &[(String, Option<Expr>)]) -> Vec<Stmt> {
@@ -90,7 +112,26 @@ impl VisitMut for TraitBegins {
                 // whose slot a later trait mixin never reaches. The trait
                 // arguments' variables are read ahead of it, so the lift sees
                 // them (a scan of the declaration does not reach its traits).
-                let mut begin_body = trait_arg_reads(custom_traits);
+                // A `&name` argument naming a routine declared beside this one
+                // (`sub lib() {...}; sub f() is native(&lib) {*}` in a sub
+                // body) gets a copy of that declaration too: the routine only
+                // exists once its block is entered, and rakudo hands the
+                // trait the compile-time code object (SSH::LibSSH, #22453).
+                let siblings: Vec<Stmt> = trait_arg_code_vars(custom_traits)
+                    .iter()
+                    .filter_map(|code| {
+                        body.iter().find(|stmt| {
+                            // One with user traits of its own is not copied:
+                            // its traits run once, in its own BEGIN.
+                            matches!(stmt, Stmt::SubDecl { name, name_expr: None, custom_traits, .. }
+                                if name.as_str() == code.as_str()
+                                    && !custom_traits.iter().any(|(t, _)| user_trait(t)))
+                        })
+                    })
+                    .cloned()
+                    .collect();
+                let mut begin_body = siblings;
+                begin_body.extend(trait_arg_reads(custom_traits));
                 begin_body.push(body[i].clone());
                 let begin = Stmt::Phaser {
                     kind: PhaserKind::Begin,

@@ -159,6 +159,12 @@ impl Joiner {
                         (buf, Some(arc))
                     }
                     None => {
+                        // A short ASCII result lives in the body itself: one
+                        // allocation (the body) instead of two (body and
+                        // buffer), and none to free for the buffer later.
+                        if let Some(inline) = inline_plain(pieces) {
+                            return Some(Value::str_from_body(StrBody::Inline(inline)));
+                        }
                         let mut buf = String::with_capacity(cap);
                         push_plain(&mut buf, pieces);
                         (buf, None)
@@ -338,6 +344,59 @@ fn push_plain<P: PlainPiece>(out: &mut String, pieces: &[P]) {
             None => {}
         }
     }
+}
+
+/// The pieces' text as an inline string when it fits one (at most
+/// `str_body::INLINE_MAX` bytes) and is all ASCII, else `None`.
+/// ASCII text is NFC and composes with nothing across a seam, so the result
+/// is the text `nfc_string` would leave as it is.
+// Cost: O(n), n = bytes appended (at most 30).
+fn inline_plain<P: PlainPiece>(pieces: &[P]) -> Option<crate::value::InlineStr> {
+    inline_pieces(pieces.iter().map(PlainPiece::piece))
+}
+
+/// `left ~ right` as an inline string, when both are a plain `Str` or `Int`
+/// and the result is short ASCII (see [`inline_plain`]); `None` otherwise.
+// Cost: O(n), n = bytes of the result (at most 30).
+pub(super) fn concat_inline(left: &Value, right: &Value) -> Option<Value> {
+    inline_pieces([left.piece(), right.piece()])
+        .map(|inline| Value::str_from_body(StrBody::Inline(inline)))
+}
+
+/// [`inline_plain`] over the pieces' views; a `None` piece declines.
+// Cost: O(n), n = bytes appended (at most 30).
+fn inline_pieces<'a>(
+    pieces: impl IntoIterator<Item = Option<Piece<'a>>>,
+) -> Option<crate::value::InlineStr> {
+    crate::value::InlineStr::build_ascii(|buf| {
+        let mut len = 0usize;
+        for piece in pieces {
+            match piece? {
+                Piece::Int(i) => {
+                    let text = super::IntDecimal::of(i);
+                    let end = len.checked_add(text.as_str().len())?;
+                    buf.get_mut(len..end)?
+                        .copy_from_slice(text.as_str().as_bytes());
+                    len = end;
+                }
+                Piece::Val(v) => {
+                    // A tag probe first: `view()` would decode a lazy
+                    // `Match` just to refuse it.
+                    if !v.is_str_value() {
+                        return None;
+                    }
+                    let crate::value::ValueView::Str(arc) = v.view() else {
+                        return None;
+                    };
+                    let text = arc.as_str();
+                    let end = len.checked_add(text.len())?;
+                    buf.get_mut(len..end)?.copy_from_slice(text.as_bytes());
+                    len = end;
+                }
+            }
+        }
+        Some(len)
+    })
 }
 
 /// Bytes of a `Str` value's payload (without flattening a strand list).

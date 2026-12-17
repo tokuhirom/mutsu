@@ -42,3 +42,31 @@ pub(super) unsafe extern "C" fn str_eq_local_const_step(
     // SAFETY: the same pointers, passed on unchanged.
     unsafe { super::vm_jit_helpers::step(interp, code, op_idx, fns) }
 }
+
+/// `extern "C"` shim: the `StrCmpLocals` op at `op_idx` (`$a lt $b` on two
+/// plain lexicals), its narrow arm else the generic op through `step`.
+///
+/// # Safety
+/// As every `vm_jit_helpers` shim: the pointers are the live interpreter,
+/// chunk and function table the JIT entry received.
+// Cost: O(p), p = common prefix of the two strings; the generic op's cost
+// when the narrow arm declines.
+pub(super) unsafe extern "C" fn str_cmp_locals_step(
+    interp: *mut Interpreter,
+    code: *const CompiledCode,
+    op_idx: u32,
+    fns: *const CompiledFns,
+) -> u32 {
+    {
+        // SAFETY: see the function's safety contract; the borrows end before
+        // `step` re-derives its own.
+        let (vm, chunk) = unsafe { (&mut *interp, &*code) };
+        if let Some(&OpCode::StrCmpLocals { left, right, kind }) = chunk.ops.get(op_idx as usize)
+            && vm.str_cmp_locals_narrow_push(chunk, left, right, kind)
+        {
+            return JIT_STATUS_OK;
+        }
+    }
+    // SAFETY: the same pointers, passed on unchanged.
+    unsafe { super::vm_jit_helpers::step(interp, code, op_idx, fns) }
+}

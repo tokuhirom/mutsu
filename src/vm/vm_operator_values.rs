@@ -63,7 +63,13 @@ impl StrCmp {
         }
     }
 
-    fn holds(self, ord: std::cmp::Ordering) -> bool {
+    /// The comparison a fused `StrCmpLocals` op's `kind` byte names
+    /// (0 eq, 1 ne, 2 lt, 3 gt, 4 le, 5 ge).
+    pub(crate) fn from_u8(kind: u8) -> Option<Self> {
+        Self::ALL.get(kind as usize).copied()
+    }
+
+    pub(super) fn holds(self, ord: std::cmp::Ordering) -> bool {
         use std::cmp::Ordering::*;
         match self {
             StrCmp::Eq => ord == Equal,

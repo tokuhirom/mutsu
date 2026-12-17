@@ -1063,10 +1063,22 @@ impl Interpreter {
                 }
             }
         }
-        if let ValueView::Package(pkg) = self.resolve_indirect_type_name(lookup).view() {
+        // A compiler-qualified spelling (`M::Backend` for `does Backend` in
+        // `unit module M`) can name the bare namespace a nested declaration
+        // vivified (`class Backend::Q` makes `M::Backend`); that is no type,
+        // so it must not shadow the imported role the bare name means. Only a
+        // real type, or the name as given, answers here (Rakuish, #22496).
+        let qualified_namespace_only = |pkg: &str| {
+            crate::qualified::is_qualified_str(lookup) && pkg == lookup && !registry_has_lookup(self, pkg)
+        };
+        if let ValueView::Package(pkg) = self.resolve_indirect_type_name(lookup).view()
+            && !qualified_namespace_only(&pkg.resolve())
+        {
             return format!("{}{}", pkg.resolve(), suffix);
         }
-        if let Some(ValueView::Package(pkg)) = self.env.get(lookup).map(Value::view) {
+        if let Some(ValueView::Package(pkg)) = self.env.get(lookup).map(Value::view)
+            && !qualified_namespace_only(&pkg.resolve())
+        {
             return format!("{}{}", pkg.resolve(), suffix);
         }
         // A bare binding this frame hides (a block-scoped `use`'s import of
