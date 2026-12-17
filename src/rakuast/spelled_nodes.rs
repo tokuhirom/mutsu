@@ -5,7 +5,7 @@ use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::Value;
+use crate::rakuast::Item;
 
 /// `Statement::Empty`, the node of a bare `;`.
 // Cost: O(1).
@@ -34,7 +34,7 @@ pub(super) fn hyper_meta_method(
                 class: RakuAstClass::MetaPostfixHyper,
                 fields: vec![leaf_field(None, postfix.clone())],
             };
-            field.value = RakuAstFieldValue::Node(Value::rakuast(Box::new(hyper)));
+            field.value = RakuAstFieldValue::Node(Item::rakuast(Box::new(hyper)));
         }
     }
     Ok(node)

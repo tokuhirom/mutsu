@@ -5,7 +5,7 @@
 //! reads them, as can any Raku-level walker.
 
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode, node_accessor};
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// The names [`call`] answers for `class`, for `.^can` / `.^methods`.
 // Cost: O(1).
@@ -105,22 +105,22 @@ const SPECIAL_OPS: &[&str] = &["WHAT", "HOW", "WHO", "VAR", "WHERE", "REPR", "DE
 
 /// The answer to `method` on `node` when it is one of the computed methods.
 // Cost: O(f), f = fields of the node (a name's parts for the Name methods).
-pub(super) fn call(node: &RakuAstNode, method: &str) -> Option<Value> {
+pub(super) fn call(node: &RakuAstNode, method: &str) -> Option<Item> {
     use RakuAstClass::*;
     match (node.class, method) {
         // rakudo 2026.11 answers the Name predicates with a Bool (#18976).
         (DocBlock | DocParagraph | DocMarkup | DocLegacyRow, "Str") => {
-            Some(Value::str(super::doc_str::text(node)))
+            Some(Item::str(super::doc_str::text(node)))
         }
         (Name, "is-empty") => {
             let parts = name_parts(node);
             let empty = parts.is_empty() || (parts.len() == 1 && is_empty_part(&parts[0]));
-            Some(Value::truth(empty))
+            Some(Item::truth(empty))
         }
         (Name, "is-anonymous") => {
             // The name is just `::`.
             let parts = name_parts(node);
-            Some(Value::truth(
+            Some(Item::truth(
                 parts.len() == 2 && parts.iter().all(is_empty_part),
             ))
         }
@@ -135,7 +135,7 @@ pub(super) fn call(node: &RakuAstNode, method: &str) -> Option<Value> {
                 .and_then(|v| str_of(&v))
                 .filter(|s| !s.is_empty() && s != ".")
                 .unwrap_or_default();
-            Some(Value::str(if method == "dispatch" || short.is_empty() {
+            Some(Item::str(if method == "dispatch" || short.is_empty() {
                 short
             } else {
                 format!("dispatch:<{short}>")
@@ -147,45 +147,45 @@ pub(super) fn call(node: &RakuAstNode, method: &str) -> Option<Value> {
             // The type object `RakuAST::Type` when none was written, as `type`.
             Some(
                 field(node, "type").unwrap_or_else(|| {
-                    Value::package(crate::symbol::Symbol::intern("RakuAST::Type"))
+                    Item::package(crate::symbol::Symbol::intern("RakuAST::Type"))
                 }),
             )
         }
         // The type written before a signature declaration (`my Int ($a, $b)`),
         // Nil when none was.
-        (VarDeclarationSignature, "type") => Some(field(node, "type").unwrap_or(Value::NIL)),
+        (VarDeclarationSignature, "type") => Some(field(node, "type").unwrap_or(Item::NIL)),
         // A signature whose parameter list was given at all (even empty), or
         // its return type. A parsed signature always has one.
-        (Signature, "parameters-initialized") => Some(Value::truth(
+        (Signature, "parameters-initialized") => Some(Item::truth(
             has_field(node, "parameters") || has_field(node, "returns"),
         )),
-        (_, "default-scope") => default_scope(node).map(Value::str_from),
+        (_, "default-scope") => default_scope(node).map(Item::str_from),
         (_, "scope") if default_scope_rule(node.class).is_some() => {
             match field(node, "scope").and_then(|v| str_of(&v)) {
-                Some(scope) => Some(Value::str(scope)),
-                None => default_scope(node).map(Value::str_from),
+                Some(scope) => Some(Item::str(scope)),
+                None => default_scope(node).map(Item::str_from),
             }
         }
-        (Class | Role | Grammar | Module | Package | Native, "augmented") => Some(Value::truth(
+        (Class | Role | Grammar | Module | Package | Native, "augmented") => Some(Item::truth(
             field(node, "augmented").is_some_and(|v| v.truthy()),
         )),
-        (Sub, "declarator") => Some(Value::str_from("sub")),
-        (Class, "declarator") => Some(Value::str_from("class")),
-        (Role, "declarator") => Some(Value::str_from("role")),
-        (Grammar, "declarator") => Some(Value::str_from("grammar")),
-        (Module, "declarator") => Some(Value::str_from("module")),
-        (Package, "declarator") => Some(Value::str_from("package")),
-        (Native, "declarator") => Some(Value::str_from("native")),
-        (Method, "declarator") => Some(Value::str_from("method")),
-        (Submethod, "declarator") => Some(Value::str_from("submethod")),
-        (RegexDeclaration, "declarator") => Some(Value::str_from("regex")),
-        (TokenDeclaration, "declarator") => Some(Value::str_from("token")),
-        (RuleDeclaration, "declarator") => Some(Value::str_from("rule")),
+        (Sub, "declarator") => Some(Item::str_from("sub")),
+        (Class, "declarator") => Some(Item::str_from("class")),
+        (Role, "declarator") => Some(Item::str_from("role")),
+        (Grammar, "declarator") => Some(Item::str_from("grammar")),
+        (Module, "declarator") => Some(Item::str_from("module")),
+        (Package, "declarator") => Some(Item::str_from("package")),
+        (Native, "declarator") => Some(Item::str_from("native")),
+        (Method, "declarator") => Some(Item::str_from("method")),
+        (Submethod, "declarator") => Some(Item::str_from("submethod")),
+        (RegexDeclaration, "declarator") => Some(Item::str_from("regex")),
+        (TokenDeclaration, "declarator") => Some(Item::str_from("token")),
+        (RuleDeclaration, "declarator") => Some(Item::str_from("rule")),
         // `nqp::istrue` of the special-op lookup: an integer.
         (CallMethod, "macroish") => {
             let special = field(node, "name")
                 .and_then(|name| match name.view() {
-                    ValueView::RakuAst(n) => {
+                    ItemView::RakuAst(n) => {
                         super::name_parts::name_shape(n).and_then(|shape| match shape {
                             super::name_parts::NameShape::Identifier(s) => Some(s),
                             _ => None,
@@ -194,7 +194,7 @@ pub(super) fn call(node: &RakuAstNode, method: &str) -> Option<Value> {
                     _ => None,
                 })
                 .is_some_and(|s| SPECIAL_OPS.contains(&s.as_str()));
-            Some(Value::int(i64::from(special)))
+            Some(Item::int(i64::from(special)))
         }
         // mutsu keeps an infix's adverbs out of `visit-children`, as rakudo
         // does; the accessor still answers them.
@@ -202,85 +202,85 @@ pub(super) fn call(node: &RakuAstNode, method: &str) -> Option<Value> {
             ApplyInfix | Postfix | CallMethod | CallQuotedMethod | CallPrivateMethod
             | CallMetaMethod | CallNameAsMethod | CallTermAsMethod,
             "colonpairs",
-        ) => Some(field(node, "colonpairs").unwrap_or_else(|| Value::array(Vec::new()))),
+        ) => Some(field(node, "colonpairs").unwrap_or_else(|| Item::array(Vec::new()))),
         (ApplyPostfix, "on-topic") => {
-            Some(Value::truth(field(node, "operand").is_some_and(|op| {
-                matches!(op.view(), ValueView::RakuAst(n)
+            Some(Item::truth(field(node, "operand").is_some_and(|op| {
+                matches!(op.view(), ItemView::RakuAst(n)
                 if n.class == VarLexical
                     && n.fields.first().is_some_and(|f| matches!(&f.value,
                         RakuAstFieldValue::Node(v) if str_of(v).as_deref() == Some("$_"))))
             })))
         }
-        (Assignment, "operator") => Some(Value::str_from("=")),
+        (Assignment, "operator") => Some(Item::str_from("=")),
         // The trait keyword (`&trait_mod:<is>`), which a deparser writes.
-        (TraitIs, "IMPL-TRAIT-NAME") => Some(Value::str_from("is")),
-        (TraitHides, "IMPL-TRAIT-NAME") => Some(Value::str_from("hides")),
-        (TraitDoes, "IMPL-TRAIT-NAME") => Some(Value::str_from("does")),
-        (TraitOf, "IMPL-TRAIT-NAME") => Some(Value::str_from("of")),
-        (TraitReturns, "IMPL-TRAIT-NAME") => Some(Value::str_from("returns")),
-        (TraitWillBuild | TraitWill, "IMPL-TRAIT-NAME") => Some(Value::str_from("will")),
-        (TraitHandles, "IMPL-TRAIT-NAME") => Some(Value::str_from("handles")),
-        (TraitTrusts, "IMPL-TRAIT-NAME") => Some(Value::str_from("trusts")),
+        (TraitIs, "IMPL-TRAIT-NAME") => Some(Item::str_from("is")),
+        (TraitHides, "IMPL-TRAIT-NAME") => Some(Item::str_from("hides")),
+        (TraitDoes, "IMPL-TRAIT-NAME") => Some(Item::str_from("does")),
+        (TraitOf, "IMPL-TRAIT-NAME") => Some(Item::str_from("of")),
+        (TraitReturns, "IMPL-TRAIT-NAME") => Some(Item::str_from("returns")),
+        (TraitWillBuild | TraitWill, "IMPL-TRAIT-NAME") => Some(Item::str_from("will")),
+        (TraitHandles, "IMPL-TRAIT-NAME") => Some(Item::str_from("handles")),
+        (TraitTrusts, "IMPL-TRAIT-NAME") => Some(Item::str_from("trusts")),
         // The keyword of a conditional's first branch.
-        (StatementIf | StatementElsif, "IMPL-QAST-TYPE") => Some(Value::str_from("if")),
-        (StatementWith | StatementOrwith, "IMPL-QAST-TYPE") => Some(Value::str_from("with")),
+        (StatementIf | StatementElsif, "IMPL-QAST-TYPE") => Some(Item::str_from("if")),
+        (StatementWith | StatementOrwith, "IMPL-QAST-TYPE") => Some(Item::str_from("with")),
         // Whether the type came from an outer list declaration
         // (`my Int ($a, $b)`); an nqp integer.
-        (Parameter, "outer-type") => Some(Value::int(i64::from(
+        (Parameter, "outer-type") => Some(Item::int(i64::from(
             field(node, "outer-type").is_some_and(|v| v.truthy()),
         ))),
         // A literal-value parameter (`sub f(1)`); any other answers `Mu`.
         (Parameter, "value") => Some(
             field(node, "value")
-                .unwrap_or_else(|| Value::package(crate::symbol::Symbol::intern("Mu"))),
+                .unwrap_or_else(|| Item::package(crate::symbol::Symbol::intern("Mu"))),
         ),
-        (QuotedString | Heredoc, "has-variables") => Some(Value::truth(quoted_has_variables(node))),
+        (QuotedString | Heredoc, "has-variables") => Some(Item::truth(quoted_has_variables(node))),
         // A heredoc of a parsed tree has its body (only a heredoc still being
         // parsed awaits it).
-        (Heredoc, "IMPL-AWAITS-BODY") => Some(Value::truth(false)),
+        (Heredoc, "IMPL-AWAITS-BODY") => Some(Item::truth(false)),
         (Heredoc, "processors") => {
-            Some(field(node, "processors").unwrap_or_else(|| Value::array(Vec::new())))
+            Some(field(node, "processors").unwrap_or_else(|| Item::array(Vec::new())))
         }
         // `$x.^name` with no arguments has an empty argument list.
         // A coercion without a source type (`Int()`) constrains by `Any`.
         (TypeCoercion, "constraint") => Some(
             field(node, "constraint")
-                .unwrap_or_else(|| Value::rakuast(Box::new(super::view::type_setting_any()))),
+                .unwrap_or_else(|| Item::rakuast(Box::new(super::view::type_setting_any()))),
         ),
         // The declaration without the compiler's attachments: the node
         // without its implicit `Enumeration` traits.
-        (TypeEnum, "clean-clone") => Some(Value::rakuast(Box::new(
+        (TypeEnum, "clean-clone") => Some(Item::rakuast(Box::new(
             super::enum_implicit_traits::clean_clone(node),
         ))),
         (CallMetaMethod | CallQuotedMethod, "args") => Some(
             field(node, "args")
                 .unwrap_or_else(|| super::empty_fields::empty_node(node, "args", ArgList)),
         ),
-        (StubFail, "name") => Some(Value::str_from("...")),
-        (StubDie, "name") => Some(Value::str_from("!!!")),
-        (StubWarn, "name") => Some(Value::str_from("???")),
-        (VarCompilerRoutine, "name") => Some(Value::str_from("&?ROUTINE")),
-        (VarCompilerDistribution, "name") => Some(Value::str_from("$?DISTRIBUTION")),
-        (VarCompilerResources, "name") => Some(Value::str_from("%?RESOURCES")),
+        (StubFail, "name") => Some(Item::str_from("...")),
+        (StubDie, "name") => Some(Item::str_from("!!!")),
+        (StubWarn, "name") => Some(Item::str_from("???")),
+        (VarCompilerRoutine, "name") => Some(Item::str_from("&?ROUTINE")),
+        (VarCompilerDistribution, "name") => Some(Item::str_from("$?DISTRIBUTION")),
+        (VarCompilerResources, "name") => Some(Item::str_from("%?RESOURCES")),
         // A `meta` method (`method ^m`) is declared with the caret.
-        (Method | Submethod, "meta") => Some(Value::truth(
+        (Method | Submethod, "meta") => Some(Item::truth(
             field(node, "meta").is_some_and(|v| v.truthy()),
         )),
-        (VarDeclarationPlaceholderSlurpyArray, "lexical-name") => Some(Value::str_from("@_")),
-        (VarDeclarationPlaceholderSlurpyHash, "lexical-name") => Some(Value::str_from("%_")),
+        (VarDeclarationPlaceholderSlurpyArray, "lexical-name") => Some(Item::str_from("@_")),
+        (VarDeclarationPlaceholderSlurpyHash, "lexical-name") => Some(Item::str_from("%_")),
         (TypeSubset, "of") | (VarDeclarationTerm, "type") => {
-            Some(field(node, method).unwrap_or(Value::NIL))
+            Some(field(node, method).unwrap_or(Item::NIL))
         }
         (ParameterTargetVar, "declaration") => {
-            Some(super::resolve::target_declaration(node).unwrap_or(Value::NIL))
+            Some(super::resolve::target_declaration(node).unwrap_or(Item::NIL))
         }
         (VarDeclarationSimple, "return-type") => Some(super::resolve::return_type(node)),
-        (InitializerAssign | InitializerCallAssign, "is-binding") => Some(Value::truth(false)),
-        (InitializerBind, "is-binding") => Some(Value::truth(true)),
-        (ContextualizerItem, "sigil") => Some(Value::str_from("$")),
-        (ContextualizerList, "sigil") => Some(Value::str_from("@")),
-        (ContextualizerHash, "sigil") => Some(Value::str_from("%")),
-        (_, "type") => statement_prefix_type(node.class).map(Value::str),
+        (InitializerAssign | InitializerCallAssign, "is-binding") => Some(Item::truth(false)),
+        (InitializerBind, "is-binding") => Some(Item::truth(true)),
+        (ContextualizerItem, "sigil") => Some(Item::str_from("$")),
+        (ContextualizerList, "sigil") => Some(Item::str_from("@")),
+        (ContextualizerHash, "sigil") => Some(Item::str_from("%")),
+        (_, "type") => statement_prefix_type(node.class).map(Item::str),
         // The blorst as written (rakudo keeps it apart once a block made
         // around it takes its place; mutsu never replaces it).
         (StatementPrefixPhaserFirst | StatementPrefixPhaserPost, "original-blorst") => {
@@ -290,28 +290,28 @@ pub(super) fn call(node: &RakuAstNode, method: &str) -> Option<Value> {
         (Parameter, "is-declared-optional" | "is-declared-required") => {
             let want = method == "is-declared-optional";
             let declared = field(node, "optional")
-                .is_some_and(|v| matches!(v.view(), ValueView::Bool(b) if b == want));
-            Some(Value::int(i64::from(declared)))
+                .is_some_and(|v| matches!(v.view(), ItemView::Bool(b) if b == want));
+            Some(Item::int(i64::from(declared)))
         }
         // `True` when a part is computed (`::($name)`), else `Mu`.
         (Name, "is-indirect-lookup") => {
             let indirect = name_parts(node).iter().any(|part| {
-                matches!(part.view(), ValueView::RakuAst(n) if n.class == NamePartExpression)
+                matches!(part.view(), ItemView::RakuAst(n) if n.class == NamePartExpression)
             });
-            Some(Value::truth(indirect))
+            Some(Item::truth(indirect))
         }
         // `Term::Enum.from-identifier("Less")` keeps the identifier; rakudo
         // answers the Name.
         (TermEnum, "name") => node.fields.first().and_then(|f| match &f.value {
             RakuAstFieldValue::Node(v) => {
-                str_of(v).map(|s| Value::rakuast(Box::new(super::name_parts::qualified_name(&s))))
+                str_of(v).map(|s| Item::rakuast(Box::new(super::name_parts::qualified_name(&s))))
             }
             _ => None,
         }),
         (TypeCapture, "smiley") => {
-            Some(field(node, "smiley").unwrap_or_else(|| Value::str_from("")))
+            Some(field(node, "smiley").unwrap_or_else(|| Item::str_from("")))
         }
-        (WhateverCodeArgument, "is-hyper") => Some(Value::truth(
+        (WhateverCodeArgument, "is-hyper") => Some(Item::truth(
             field(node, "hyper").is_some_and(|v| v.truthy()),
         )),
         (
@@ -320,7 +320,7 @@ pub(super) fn call(node: &RakuAstNode, method: &str) -> Option<Value> {
             "named-arg-name",
         ) => node_accessor(node, "key"),
         (ColonPairTrue | ColonPairFalse, "named-arg-value") => {
-            Some(Value::truth(node.class == ColonPairTrue))
+            Some(Item::truth(node.class == ColonPairTrue))
         }
         (FatArrow | ColonPairValue | ColonPairVariable | ColonPairNumber, "named-arg-value") => {
             node_accessor(node, "value")
@@ -333,12 +333,12 @@ pub(super) fn call(node: &RakuAstNode, method: &str) -> Option<Value> {
         // A parameterized role's signature; any other package has none.
         (Role, "parameterization") => node_accessor(node, "body")
             .and_then(|body| match body.view() {
-                ValueView::RakuAst(b) => node_accessor(b, "signature"),
+                ItemView::RakuAst(b) => node_accessor(b, "signature"),
                 _ => None,
             })
             // A role without one has an empty, initialized signature.
             .or_else(|| {
-                Some(Value::rakuast(Box::new(RakuAstNode {
+                Some(Item::rakuast(Box::new(RakuAstNode {
                     class: Signature,
                     fields: vec![super::RakuAstField {
                         name: Some("parameters"),
@@ -349,10 +349,10 @@ pub(super) fn call(node: &RakuAstNode, method: &str) -> Option<Value> {
             }),
         // mutsu does not model a `class C {...}` stub: no package is one.
         (Class | Role | Grammar | Module | Package | Native, "is-stub") => {
-            Some(field(node, "is-stub").unwrap_or_else(|| Value::truth(false)))
+            Some(field(node, "is-stub").unwrap_or_else(|| Item::truth(false)))
         }
         (Class | Grammar | Module | Package | Native, "parameterization") => {
-            Some(Value::package(crate::symbol::Symbol::intern("Mu")))
+            Some(Item::package(crate::symbol::Symbol::intern("Mu")))
         }
         _ => None,
     }
@@ -363,15 +363,15 @@ pub(super) fn call(node: &RakuAstNode, method: &str) -> Option<Value> {
 // Cost: O(s), s = segments, nested ones included.
 fn quoted_has_variables(node: &RakuAstNode) -> bool {
     let segments = field(node, "segments")
-        .and_then(|v| v.as_list_items().map(<[Value]>::to_vec))
+        .and_then(|v| v.as_list_items().map(std::borrow::Cow::into_owned))
         .unwrap_or_default();
     segments.iter().any(|segment| match segment.view() {
-        ValueView::RakuAst(n) => match n.class {
+        ItemView::RakuAst(n) => match n.class {
             RakuAstClass::StrLiteral => false,
             RakuAstClass::QuotedString => quoted_has_variables(n),
             RakuAstClass::QuoteWordsAtom => n.fields.first().is_some_and(|f| match &f.value {
                 RakuAstFieldValue::Node(atom) => match atom.view() {
-                    ValueView::RakuAst(a) => match a.class {
+                    ItemView::RakuAst(a) => match a.class {
                         RakuAstClass::StrLiteral => false,
                         RakuAstClass::QuotedString => quoted_has_variables(a),
                         _ => true,
@@ -461,14 +461,14 @@ fn default_scope(node: &RakuAstNode) -> Option<&'static str> {
 }
 
 // Cost: O(f), f = fields of the node.
-fn field(node: &RakuAstNode, name: &str) -> Option<Value> {
+fn field(node: &RakuAstNode, name: &str) -> Option<Item> {
     node.fields
         .iter()
         .find(|f| f.name == Some(name))
         .map(|f| match &f.value {
             RakuAstFieldValue::Node(v) => v.clone(),
-            RakuAstFieldValue::List(items) => Value::array(items.clone()),
-            RakuAstFieldValue::Adverb(_) => Value::truth(true),
+            RakuAstFieldValue::List(items) => Item::array(items.clone()),
+            RakuAstFieldValue::Adverb(_) => Item::truth(true),
         })
 }
 
@@ -478,28 +478,28 @@ fn has_field(node: &RakuAstNode, name: &str) -> bool {
 }
 
 // Cost: O(1).
-fn str_of(value: &Value) -> Option<String> {
+fn str_of(value: &Item) -> Option<String> {
     match value.view() {
-        ValueView::Str(s) => Some(s.to_string()),
+        ItemView::Str(s) => Some(s.to_string()),
         _ => None,
     }
 }
 
 // Cost: O(p), p = parts of the name.
-fn name_parts(node: &RakuAstNode) -> Vec<Value> {
+fn name_parts(node: &RakuAstNode) -> Vec<Item> {
     node_accessor(node, "parts")
-        .and_then(|v| v.as_list_items().map(<[Value]>::to_vec))
+        .and_then(|v| v.as_list_items().map(std::borrow::Cow::into_owned))
         .unwrap_or_default()
 }
 
 // Cost: O(1).
-fn is_empty_part(part: &Value) -> bool {
+fn is_empty_part(part: &Item) -> bool {
     match part.view() {
-        ValueView::RakuAst(n) => {
+        ItemView::RakuAst(n) => {
             matches!(n.class, RakuAstClass::NamePartEmptyEdge)
         }
         // A hand-built name may hold the `Name::Part::EmptyEdge` type object.
-        ValueView::Package(name) => name.with_str(|n| n == "RakuAST::Name::Part::EmptyEdge"),
+        ItemView::Package(name) => name.with_str(|n| n == "RakuAST::Name::Part::EmptyEdge"),
         _ => false,
     }
 }

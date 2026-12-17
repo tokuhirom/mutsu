@@ -5,7 +5,7 @@ use super::{RakuAstClass, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::ValueView;
+use crate::rakuast::ItemView;
 const DEFAULT_TAG: &str = "DEFAULT";
 
 /// The flag-valued `is` traits a routine can carry.
@@ -39,11 +39,11 @@ impl IsTraits {
             return Ok(false);
         };
         let name = positional_leaf(name_node)?;
-        let ValueView::Str(name) = name.view() else {
+        let ItemView::Str(name) = name.view() else {
             return Ok(false);
         };
         let argument = named_child(t, "argument").ok();
-        match (name.as_str(), argument) {
+        match (name, argument) {
             ("assoc", Some(argument)) if t.fields.len() == 2 => {
                 let Some(value) = assoc_value(names, argument)? else {
                     return Ok(false);
@@ -119,11 +119,11 @@ fn assoc_value(names: &NameScope, argument: &RakuAstNode) -> Result<Option<Strin
     let [segment] = super::lower::list_field(argument, "segments")? else {
         return Ok(None);
     };
-    let ValueView::RakuAst(segment) = segment.view() else {
+    let ItemView::RakuAst(segment) = segment.view() else {
         return Ok(None);
     };
     match positional_leaf(segment)?.view() {
-        ValueView::Str(word) if !word.is_empty() && !word.contains(char::is_whitespace) => {
+        ItemView::Str(word) if !word.is_empty() && !word.contains(char::is_whitespace) => {
             Ok(Some(word.to_string()))
         }
         _ => Ok(None),
@@ -150,7 +150,7 @@ fn precedence_reference(
         return Ok(None);
     }
     match positional_leaf(variable)?.view() {
-        ValueView::Str(reference) => {
+        ItemView::Str(reference) => {
             let reference = canonical_operator_reference(&reference);
             Ok(is_operator_reference(&reference).then_some(reference))
         }

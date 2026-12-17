@@ -14,7 +14,7 @@ use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
 use crate::token_kind::TokenKind;
-use crate::value::ValueView;
+use crate::rakuast::ItemView;
 
 /// The `Term::TopicCall` of a marked `.++` / `.--` or `.&...` call; any other marked shape
 /// renders as the expression it wraps.
@@ -77,7 +77,7 @@ pub(super) fn lower(postfix: &RakuAstNode) -> Result<Expr, ParseFailure> {
         .find(|f| f.name == Some("operator"))
         .and_then(|f| match &f.value {
             super::RakuAstFieldValue::Node(v) => match v.view() {
-                ValueView::Str(s) => Some(s.to_string()),
+                ItemView::Str(s) => Some(s.to_string()),
                 _ => None,
             },
             _ => None,

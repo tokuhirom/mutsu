@@ -40,7 +40,7 @@ use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, SubstThunk};
 use crate::regex_tree::{RegexAdverb, RegexTree};
 use crate::scope::NameScope;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// `s///`, `S///` and `tr///` as their RakuAST nodes.
 // Cost: O(n), n = size of the pattern and replacement.
@@ -102,8 +102,8 @@ fn substitution(
         .iter()
         .any(|a| matches!(a.name.as_str(), "ss" | "samespace"));
     let mut fields = vec![
-        leaf_field(Some("immutable"), Value::truth(!destructive)),
-        leaf_field(Some("samespace"), Value::truth(samespace && !written_ss)),
+        leaf_field(Some("immutable"), Item::truth(!destructive)),
+        leaf_field(Some("samespace"), Item::truth(samespace && !written_ss)),
     ];
     push_adverbs(
         &mut fields,
@@ -171,9 +171,9 @@ fn transliteration(
     adverbs: &[String],
 ) -> Result<RakuAstNode, ParseFailure> {
     let mut fields = vec![
-        leaf_field(Some("destructive"), Value::truth(destructive)),
-        node_field(Some("left"), quoted_string(Value::str(from.to_string()))),
-        node_field(Some("right"), quoted_string(Value::str(to.to_string()))),
+        leaf_field(Some("destructive"), Item::truth(destructive)),
+        node_field(Some("left"), quoted_string(Item::str(from.to_string()))),
+        node_field(Some("right"), quoted_string(Item::str(to.to_string()))),
     ];
     push_adverbs(
         &mut fields,
@@ -181,7 +181,7 @@ fn transliteration(
             Ok(RakuAstNode {
                 origin: Default::default(),
                 class: RakuAstClass::ColonPairTrue,
-                fields: vec![leaf_field(None, Value::str(name.clone()))],
+                fields: vec![leaf_field(None, Item::str(name.clone()))],
             })
         }),
     )?;
@@ -198,7 +198,7 @@ fn push_adverbs(
     nodes: impl Iterator<Item = Result<RakuAstNode, ParseFailure>>,
 ) -> Result<(), ParseFailure> {
     let nodes = nodes
-        .map(|node| node.map(|n| Value::rakuast(Box::new(n))))
+        .map(|node| node.map(|n| Item::rakuast(Box::new(n))))
         .collect::<Result<Vec<_>, _>>()?;
     if !nodes.is_empty() {
         fields.push(RakuAstField {
@@ -229,13 +229,13 @@ pub(super) fn adverb_node(
             origin: Default::default(),
             class: RakuAstClass::ColonPairNumber,
             fields: vec![
-                leaf_field(Some("key"), Value::str(key.to_string())),
+                leaf_field(Some("key"), Item::str(key.to_string())),
                 node_field(
                     Some("value"),
                     RakuAstNode {
                         origin: Default::default(),
                         class: RakuAstClass::IntLiteral,
-                        fields: vec![leaf_field(None, Value::int(count))],
+                        fields: vec![leaf_field(None, Item::int(count))],
                     },
                 ),
             ],
@@ -245,7 +245,7 @@ pub(super) fn adverb_node(
         return Ok(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::ColonPairTrue,
-            fields: vec![leaf_field(None, Value::str(adverb.name.clone()))],
+            fields: vec![leaf_field(None, Item::str(adverb.name.clone()))],
         });
     };
     let expr = crate::parser::parse_adverb_argument(argument)
@@ -264,7 +264,7 @@ pub(super) fn adverb_node(
         origin: Default::default(),
         class: RakuAstClass::ColonPairValue,
         fields: vec![
-            leaf_field(Some("key"), Value::str(adverb.name.clone())),
+            leaf_field(Some("key"), Item::str(adverb.name.clone())),
             node_field(
                 Some("value"),
                 RakuAstNode {
@@ -281,9 +281,9 @@ pub(super) fn adverb_node(
 /// range of those or a comma list of those; `None` for anything else.
 // Cost: O(n), n = size of the argument.
 fn argument_text(node: &RakuAstNode) -> Option<String> {
-    let text_of = |v: Value| match v.view() {
-        ValueView::Str(s) => Some(s.to_string()),
-        ValueView::Int(_) | ValueView::BigInt(_) => Some(v.to_string_value()),
+    let text_of = |v: Item| match v.view() {
+        ItemView::Str(s) => Some(s.to_string()),
+        ItemView::Int(_) | ItemView::BigInt(_) => Some(v.to_string_value()),
         _ => None,
     };
     match node.class {
@@ -335,8 +335,8 @@ pub(super) fn lower_adverb(
     names: &NameScope,
     node: &RakuAstNode,
 ) -> Result<RegexAdverb, ParseFailure> {
-    let string = |v: Value| match v.view() {
-        ValueView::Str(s) => Ok(s.to_string()),
+    let string = |v: Item| match v.view() {
+        ItemView::Str(s) => Ok(s.to_string()),
         _ => Err(unsupported(node)),
     };
     match node.class {
@@ -486,7 +486,7 @@ pub(super) fn lower_substitution(
                     return Err(unsupported(node));
                 }
                 compound_op = match positional_leaf(plain)?.view() {
-                    ValueView::Str(op) => Some(op.to_string()),
+                    ItemView::Str(op) => Some(op.to_string()),
                     _ => return Err(unsupported(node)),
                 };
             }

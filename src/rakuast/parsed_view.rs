@@ -16,7 +16,7 @@ use crate::ast::parsed::{
     LoopStmt, Modified, ModifierKind, ParsedBlock, ParsedExpr, ParsedStmt,
 };
 use crate::scope::NameScope;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// The RakuAST node of a construct the parser built in its RakuAST shape.
 // Cost: O(n), n = size of the construct.
@@ -27,7 +27,7 @@ pub(super) fn parsed_node(
     Ok(match node {
         // The node the slang's action attached stands for the statement.
         ParsedStmt::Lowered { node, .. } => match node.view() {
-            crate::value::ValueView::RakuAst(node) => node.clone(),
+            ItemView::RakuAst(node) => node.clone(),
             _ => {
                 return Err(ParseFailure::new(
                     "RakuAST: a slang production's statement lost its node",
@@ -183,10 +183,10 @@ pub(super) fn parsed_node(
                 .ok_or_else(|| super::view::unsupported("empty for loop"))?;
             if let Some(field) = node.fields.iter_mut().find(|f| f.name == Some("body"))
                 && let RakuAstFieldValue::Node(value) = &field.value
-                && let ValueView::RakuAst(body) = value.view()
+                && let ItemView::RakuAst(body) = value.view()
             {
                 let body = with_block_origins(RakuAstNode::clone(body), *block);
-                field.value = RakuAstFieldValue::Node(Value::rakuast(Box::new(body)));
+                field.value = RakuAstFieldValue::Node(Item::rakuast(Box::new(body)));
             }
             node
         }
@@ -206,7 +206,7 @@ pub(super) fn parsed_expr_node(
     match node {
         // The node the slang's action attached stands for the expression.
         ParsedExpr::Lowered { node, .. } => match node.view() {
-            crate::value::ValueView::RakuAst(node) => Ok(node.clone()),
+            ItemView::RakuAst(node) => Ok(node.clone()),
             _ => Err(ParseFailure::new(
                 "RakuAST: a slang production's expression lost its node",
             )),
@@ -286,7 +286,7 @@ fn inline_subset_node(names: &NameScope, declaration: &Stmt) -> Result<RakuAstNo
         .find(|field| field.name == Some("expression"))
         .and_then(|field| match &field.value {
             RakuAstFieldValue::Node(value) => match value.view() {
-                ValueView::RakuAst(node) => Some(node.clone()),
+                ItemView::RakuAst(node) => Some(node.clone()),
                 _ => None,
             },
             _ => None,
@@ -425,8 +425,8 @@ pub(super) fn meta_assignment_eq_node(
             RakuAstField {
                 name: Some("operands"),
                 value: RakuAstFieldValue::List(vec![
-                    Value::rakuast(Box::new(target)),
-                    Value::rakuast(Box::new(source)),
+                    Item::rakuast(Box::new(target)),
+                    Item::rakuast(Box::new(source)),
                 ]),
             },
         ],
@@ -472,7 +472,7 @@ pub(super) fn with_compound_meta(
         let RakuAstFieldValue::Node(value) = field.value else {
             return None;
         };
-        let ValueView::RakuAst(inner) = value.view() else {
+        let ItemView::RakuAst(inner) = value.view() else {
             return None;
         };
         Some(RakuAstNode::clone(inner))
@@ -484,7 +484,7 @@ pub(super) fn with_compound_meta(
         let RakuAstFieldValue::Node(value) = &field.value else {
             continue;
         };
-        let ValueView::RakuAst(assign) = value.view() else {
+        let ItemView::RakuAst(assign) = value.view() else {
             continue;
         };
         let mut inner = infix(RakuAstNode::clone(assign))
@@ -557,12 +557,12 @@ fn modified_node(names: &NameScope, m: &Modified) -> Result<RakuAstNode, ParseFa
             .iter_mut()
             .find(|f| f.name == Some("expression"))
         && let RakuAstFieldValue::Node(value) = &field.value
-        && let ValueView::RakuAst(expression) = value.view()
+        && let ItemView::RakuAst(expression) = value.view()
     {
         let mut expression = RakuAstNode::clone(expression);
         super::origin::set_span(&mut expression, m.body);
         super::infix_origins::derive(names, &mut expression);
-        field.value = RakuAstFieldValue::Node(Value::rakuast(Box::new(expression)));
+        field.value = RakuAstFieldValue::Node(Item::rakuast(Box::new(expression)));
     }
     for modifier in m.modifiers() {
         let mut operand = {
@@ -713,7 +713,7 @@ pub(super) fn conditional_node(
                 node_field(Some("then"), clause_block(names, &clause.then, orwith)?),
             ],
         };
-        elsifs.push(Value::rakuast(Box::new(clause_node)));
+        elsifs.push(Item::rakuast(Box::new(clause_node)));
         else_topical = orwith;
     }
     if !elsifs.is_empty() {
@@ -811,19 +811,19 @@ fn with_block_origins(mut node: RakuAstNode, block: BlockSpans) -> RakuAstNode {
     let RakuAstFieldValue::Node(value) = &body.value else {
         return node;
     };
-    let ValueView::RakuAst(blockoid) = value.view() else {
+    let ItemView::RakuAst(blockoid) = value.view() else {
         return node;
     };
     let mut blockoid = RakuAstNode::clone(blockoid);
     super::origin::set_span(&mut blockoid, block.blockoid);
     if let Some(list_field) = blockoid.fields.first_mut()
         && let RakuAstFieldValue::Node(list) = &list_field.value
-        && let ValueView::RakuAst(list) = list.view()
+        && let ItemView::RakuAst(list) = list.view()
     {
         let mut list = RakuAstNode::clone(list);
         super::origin::set_span(&mut list, block.list);
-        list_field.value = RakuAstFieldValue::Node(Value::rakuast(Box::new(list)));
+        list_field.value = RakuAstFieldValue::Node(Item::rakuast(Box::new(list)));
     }
-    body.value = RakuAstFieldValue::Node(Value::rakuast(Box::new(blockoid)));
+    body.value = RakuAstFieldValue::Node(Item::rakuast(Box::new(blockoid)));
     node
 }

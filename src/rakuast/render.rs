@@ -9,7 +9,7 @@
 //! multi-line despite its single leaf, because the field is named).
 
 use super::{Constructor, RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 pub(super) fn render_node(node: &RakuAstNode, indent: usize) -> String {
     let docs = super::declarator_docs::suffix(node, indent);
@@ -77,9 +77,9 @@ fn render_node_body(node: &RakuAstNode, indent: usize) -> String {
     if node.class == RakuAstClass::TermEnum
         && let Some(f) = node.fields.first()
         && let RakuAstFieldValue::Node(v) = &f.value
-        && let ValueView::Str(s) = v.view()
+        && let ItemView::Str(s) = v.view()
     {
-        return format!("{name}.{ctor}('{}')", s.as_str());
+        return format!("{name}.{ctor}('{}')", s);
     }
 
     // An empty `{}` composer: raku renders its absent `expression` as a blank
@@ -160,7 +160,7 @@ fn render_type_from_identifier(node: &RakuAstNode, indent: usize) -> Option<Stri
     let RakuAstFieldValue::Node(value) = &field.value else {
         return None;
     };
-    let ValueView::RakuAst(name) = value.view() else {
+    let ItemView::RakuAst(name) = value.view() else {
         return None;
     };
     if field.name.is_some()
@@ -223,7 +223,7 @@ fn render_name_with_colonpairs(node: &RakuAstNode, indent: usize) -> Option<Stri
     for pair in pairs {
         s.push_str(&pair_pad);
         match pair.view() {
-            ValueView::RakuAst(pair) => s.push_str(&render_node(pair, indent + 4)),
+            ItemView::RakuAst(pair) => s.push_str(&render_node(pair, indent + 4)),
             _ => s.push_str(&render_leaf(pair)),
         }
         s.push_str(",\n");
@@ -268,7 +268,7 @@ fn render_name_parts(node: &RakuAstNode, indent: usize) -> Option<String> {
         .iter()
         .map(|part| {
             let part = match part.view() {
-                ValueView::RakuAst(part) => render_node(part, child_indent),
+                ItemView::RakuAst(part) => render_node(part, child_indent),
                 _ => render_leaf(part),
             };
             format!("{pad}{part}")
@@ -283,8 +283,8 @@ fn render_name_parts(node: &RakuAstNode, indent: usize) -> Option<String> {
 
 /// The rendered string literal of a `Name::Part::Simple`, or `None` for any
 /// other part.
-fn simple_part_identifier(part: &Value) -> Option<String> {
-    let ValueView::RakuAst(part) = part.view() else {
+fn simple_part_identifier(part: &Item) -> Option<String> {
+    let ItemView::RakuAst(part) = part.view() else {
         return None;
     };
     if part.class != RakuAstClass::NamePartSimple {
@@ -297,7 +297,7 @@ fn simple_part_identifier(part: &Value) -> Option<String> {
     let RakuAstFieldValue::Node(value) = &field.value else {
         return None;
     };
-    matches!(value.view(), ValueView::Str(_)).then(|| render_leaf(value))
+    matches!(value.view(), ItemView::Str(_)).then(|| render_leaf(value))
 }
 
 /// Rakudo keeps `Regex::NamedCapture.array` observable through its accessor,
@@ -322,7 +322,7 @@ fn rendered_fields(node: &RakuAstNode) -> Vec<&RakuAstField> {
                     && super::derived_methods::routine_default_scope(node).is_some_and(|default| {
                         node.class == RakuAstClass::Submethod
                             || matches!(&field.value, RakuAstFieldValue::Node(value)
-                                if matches!(value.view(), ValueView::Str(_))
+                                if matches!(value.view(), ItemView::Str(_))
                                     && value.to_string_value() == default)
                     })
                 || super::doc_phaser::is_source_field(field)
@@ -350,7 +350,7 @@ fn rendered_fields(node: &RakuAstNode) -> Vec<&RakuAstField> {
                 || node.class == RakuAstClass::PointyBlock
                     && field.name == Some("signature")
                     && matches!(&field.value, RakuAstFieldValue::Node(value)
-                        if matches!(value.view(), ValueView::RakuAst(signature)
+                        if matches!(value.view(), ItemView::RakuAst(signature)
                             if signature.class == RakuAstClass::Signature
                                 && signature.fields.iter().all(|part|
                                     part.name == Some("parameters")
@@ -432,7 +432,7 @@ fn render_processors(fv: &RakuAstFieldValue, indent: usize) -> String {
     let values = items
         .iter()
         .map(|item| match item.view() {
-            ValueView::Str(value) => value.to_string(),
+            ItemView::Str(value) => value.to_string(),
             _ => render_leaf(item),
         })
         .collect::<Vec<_>>();
@@ -457,7 +457,7 @@ fn render_field_value(fv: &RakuAstFieldValue, indent: usize) -> String {
 /// (so a single element reads `( x, )`). An *empty* list is `()`, as raku
 /// 2026.09's gist prints it (e.g. the `parameters` of a parameter-less
 /// `RakuAST::Signature`); older rakudo printed the itemized `$( )`.
-fn render_paren_list(items: &[Value], indent: usize) -> String {
+fn render_paren_list(items: &[Item], indent: usize) -> String {
     if items.is_empty() {
         return "()".to_string();
     }
@@ -474,27 +474,27 @@ fn render_paren_list(items: &[Value], indent: usize) -> String {
     s
 }
 
-fn render_node_value(value: &Value, indent: usize) -> Option<String> {
+fn render_node_value(value: &Item, indent: usize) -> Option<String> {
     let mut current = value;
     loop {
         match current.view() {
-            ValueView::RakuAst(node) => return Some(render_node(node, indent)),
-            ValueView::Instance {
+            crate::value::ValueView::RakuAst(node) => return Some(render_node(node, indent)),
+            crate::value::ValueView::Instance {
                 class_name,
                 attributes,
                 ..
             } => {
                 let base = attributes.rakuast_base()?;
-                let ValueView::RakuAst(node) = base.view() else {
+                let crate::value::ValueView::RakuAst(node) = base.view() else {
                     return None;
                 };
                 let name = class_name.resolve();
                 let display = crate::value::user_facing_type_name(&name);
                 return Some(super::subclass::gist_at(display.as_ref(), node, indent));
             }
-            ValueView::Mixin(inner, _) => current = inner,
+            crate::value::ValueView::Mixin(inner, _) => current = inner,
             // A `config` entry of a `Doc::Block`.
-            ValueView::Pair(key, value) => {
+            crate::value::ValueView::Pair(key, value) => {
                 let rendered = render_node_value(value, indent)?;
                 return Some(format!(":{key}({rendered})"));
             }
@@ -503,26 +503,26 @@ fn render_node_value(value: &Value, indent: usize) -> Option<String> {
     }
 }
 
-fn render_leaf(v: &Value) -> String {
+fn render_leaf(v: &Item) -> String {
     match v.view() {
-        ValueView::Str(s) => render_str_literal(&s),
+        ItemView::Str(s) => render_str_literal(&s),
         // A TYPE OBJECT field value renders as its bare class name, not as the
         // `(Name)` form `Mu.gist` gives a type object on its own: rakudo's
         // `Parameter` gist shows `slurpy => RakuAST::Parameter::Slurpy::Flattened`
         // while `.slurpy.gist` alone is `(Flattened)`. See `slurpy_marker_value`
         // for why the field holds a type object at all (GH #8157).
-        ValueView::Package(name) => name.resolve(),
+        ItemView::Package(name) => name.resolve(),
         // A version leaf renders as its literal (`LanguageVersion.new(v6.d)`),
         // which is its `.gist`, not its `.Str` (`6.d`).
-        ValueView::Version { .. } => format!("v{}", v.to_string_value()),
+        ItemView::Version { .. } => format!("v{}", v.to_string_value()),
         // A Num leaf renders as its literal (`NumLiteral.new(1e0)`, `Inf`).
-        ValueView::Num(f) => crate::value::raku_repr::format_num_raku(f),
+        ItemView::Num(f) => crate::value::raku_repr::format_num_raku(f),
         // A complex leaf renders as the angle-bracket literal that is its
         // `.raku` (`ComplexLiteral.new(<1+2i>)`).
-        ValueView::Complex(..) => format!("<{}>", v.to_string_value()),
+        ItemView::Complex(..) => format!("<{}>", v.to_string_value()),
         // A pair leaf (the `meta` of a `Doc::Markup` entity code) renders as its
         // `.raku`: `:gt(">")` for an identifier key, `"0x41" => "A"` otherwise.
-        ValueView::Pair(key, value) => {
+        ItemView::Pair(key, value) => {
             let key = key.to_string();
             let mut chars = key.chars();
             let identifier = chars.next().is_some_and(|c| c.is_alphabetic() || c == '_')
@@ -535,7 +535,7 @@ fn render_leaf(v: &Value) -> String {
         }
         // A rational leaf renders as its `.raku`, exactly (`RatLiteral.new(1.0)`,
         // every decimal digit), not as its `.Str` (`1`, rounded).
-        ValueView::Rat(..) | ValueView::FatRat(..) | ValueView::BigRat(..) => {
+        ItemView::Rat(..) | ItemView::FatRat(..) | ItemView::BigRat(..) => {
             crate::value::raku_repr::raku_value(v)
         }
         _ => v.to_string_value(),

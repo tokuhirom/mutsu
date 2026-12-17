@@ -6,14 +6,14 @@ use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, Stmt};
 use crate::scope::NameScope;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 // Cost: O(a + t), a = constructor arguments, t = traits.
 pub(super) fn construct(
     names: &NameScope,
     name: &str,
-    args: &[Value],
-) -> Option<Result<Value, ParseFailure>> {
+    args: &[Item],
+) -> Option<Result<Item, ParseFailure>> {
     let class = match name {
         "RakuAST::Module" => RakuAstClass::Module,
         "RakuAST::Package" => RakuAstClass::Package,
@@ -22,7 +22,7 @@ pub(super) fn construct(
     Some((|| {
         let mut fields = Vec::new();
         if let Some(scope) = super::named_arg(args, "scope") {
-            if !matches!(scope.view(), ValueView::Str(_)) {
+            if !matches!(scope.view(), ItemView::Str(_)) {
                 return Err(ParseFailure::new(format!("{name}.new expects a Str scope")));
             }
             if !scope.to_string_value().is_empty() {
@@ -60,7 +60,7 @@ pub(super) fn construct(
             }
         }
         let body = super::named_arg(args, "body").unwrap_or_else(|| {
-            Value::rakuast(Box::new(
+            Item::rakuast(Box::new(
                 super::view::block_node(names, &[]).expect("empty block is supported"),
             ))
         });
@@ -69,7 +69,7 @@ pub(super) fn construct(
             name: Some("body"),
             value: RakuAstFieldValue::Node(body),
         });
-        Ok(Value::rakuast(Box::new(RakuAstNode {
+        Ok(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class,
             fields,
@@ -93,7 +93,7 @@ pub(super) fn apply(
 
 pub(super) fn has_export(node: &RakuAstNode) -> bool {
     list_field(node, "traits").unwrap_or(&[]).iter().any(|item| {
-        let ValueView::RakuAst(trait_node) = item.view() else { return false };
+        let ItemView::RakuAst(trait_node) = item.view() else { return false };
         if trait_node.class != RakuAstClass::TraitIs { return false; }
         named_child(trait_node, "name").ok().is_some_and(|name| {
             matches!(super::name_parts::name_shape(name), Some(super::name_parts::NameShape::Identifier(name)) if name == "export")
@@ -110,7 +110,7 @@ pub(super) fn lower(
     }
     let mut result = Vec::new();
     for item in list_field(node, "traits")? {
-        let ValueView::RakuAst(item) = item.view() else {
+        let ItemView::RakuAst(item) = item.view() else {
             return Err(super::lower::unsupported(node));
         };
         if item.class != RakuAstClass::TraitIs {

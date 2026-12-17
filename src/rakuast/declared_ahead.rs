@@ -16,7 +16,7 @@
 //! The layout keeps offsets only, never nodes: a node's origin points back at
 //! the source, so a stored tree would be a reference cycle.
 
-use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
+use super::{Item, RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::value::{Value, ValueView};
 
 /// The `[kind, from, to]` rows of a unit's top-level statements.
@@ -43,7 +43,7 @@ pub(crate) fn is_package_class(class: RakuAstClass) -> bool {
 /// The unit source and `[from, to]` of a node's origin.
 // Cost: O(1).
 pub(super) fn origin_span(node: &RakuAstNode) -> Option<(Value, i64, i64)> {
-    let origin = super::origin::origin_of(node)?;
+    let origin = super::origin::origin_of(node)?.to_value();
     let ValueView::Instance { attributes, .. } = origin.view() else {
         return None;
     };
@@ -57,9 +57,15 @@ pub(super) fn origin_span(node: &RakuAstNode) -> Option<(Value, i64, i64)> {
     Some((source, from, to))
 }
 
+/// The node an item holds.
+// Cost: O(1).
+pub(super) fn node_of(value: &Item) -> Option<&RakuAstNode> {
+    value.as_rakuast()
+}
+
 /// The node a `Value` holds.
 // Cost: O(1).
-pub(super) fn node_of(value: &Value) -> Option<&RakuAstNode> {
+fn value_node(value: &Value) -> Option<&RakuAstNode> {
     match value.view() {
         ValueView::RakuAst(node) => Some(node),
         _ => None,
@@ -70,7 +76,7 @@ pub(super) fn node_of(value: &Value) -> Option<&RakuAstNode> {
 /// `StatementList`) on its source.
 // Cost: O(s), s = top-level statements.
 pub(crate) fn record_unit_layout(tree: &Value) {
-    let Some(list) = node_of(tree) else {
+    let Some(list) = value_node(tree) else {
         return;
     };
     if list.class != RakuAstClass::StatementList {
@@ -256,9 +262,9 @@ pub(crate) fn package_name(node: &RakuAstNode) -> Option<String> {
 /// The first statement of the statement list `tree`.
 // Cost: O(1).
 pub(crate) fn first_statement(tree: &Value) -> Option<Value> {
-    let list = node_of(tree)?;
+    let list = value_node(tree)?;
     list.fields.iter().find_map(|f| match &f.value {
-        RakuAstFieldValue::Node(v) if node_of(v).is_some() => Some(v.clone()),
+        RakuAstFieldValue::Node(v) if node_of(v).is_some() => Some(v.to_value()),
         _ => None,
     })
 }

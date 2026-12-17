@@ -13,7 +13,7 @@ use super::view::leaf_field;
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// The node for the compiler variable the parser keeps as `Var(name)`
 /// (`name` without the `$` sigil, `?PACKAGE`), or `None` for any other name.
@@ -27,7 +27,7 @@ pub(super) fn view_var(name: &str) -> Option<RakuAstNode> {
         "DISTRIBUTION" => node(RakuAstClass::VarCompilerDistribution, None),
         _ => node(
             RakuAstClass::VarCompilerLookup,
-            Some(Value::str(format!("${name}"))),
+            Some(Item::str(format!("${name}"))),
         ),
     })
 }
@@ -51,7 +51,7 @@ pub(super) fn view_folded(written: &str, value: &Expr) -> Result<RakuAstNode, Pa
         "$?FILE" => node(RakuAstClass::VarCompilerFile, Some(literal.into_value())),
         _ => node(
             RakuAstClass::VarCompilerLookup,
-            Some(Value::str(written.to_string())),
+            Some(Item::str(written.to_string())),
         ),
     })
 }
@@ -61,7 +61,7 @@ pub(super) fn view_folded(written: &str, value: &Expr) -> Result<RakuAstNode, Pa
 pub(super) fn view_pseudo_package(written: &str) -> RakuAstNode {
     node(
         RakuAstClass::VarLexicalConstant,
-        Some(Value::str(written.to_string())),
+        Some(Item::str(written.to_string())),
     )
 }
 
@@ -71,7 +71,7 @@ pub(super) fn lower_pseudo_package(node: &RakuAstNode) -> Result<Expr, ParseFail
     let Some(RakuAstFieldValue::Node(name)) = node.fields.first().map(|f| &f.value) else {
         return Err(super::lower::unsupported(node));
     };
-    let ValueView::Str(name) = name.view() else {
+    let ItemView::Str(name) = name.view() else {
         return Err(super::lower::unsupported(node));
     };
     match name.strip_prefix("::?") {
@@ -98,7 +98,7 @@ pub(super) fn lower(node: &RakuAstNode) -> Result<Expr, ParseFailure> {
         RakuAstClass::VarCompilerResources => Expr::HashVar("?RESOURCES".to_string()),
         _ => {
             let name = leaf()?;
-            let ValueView::Str(name) = name.view() else {
+            let ItemView::Str(name) = name.view() else {
                 return Err(super::lower::unsupported(node));
             };
             match name.strip_prefix('$') {
@@ -111,7 +111,7 @@ pub(super) fn lower(node: &RakuAstNode) -> Result<Expr, ParseFailure> {
 }
 
 // Cost: O(1).
-fn node(class: RakuAstClass, value: Option<Value>) -> RakuAstNode {
+fn node(class: RakuAstClass, value: Option<Item>) -> RakuAstNode {
     RakuAstNode {
         origin: Default::default(),
         class,

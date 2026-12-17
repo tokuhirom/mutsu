@@ -51,7 +51,7 @@ fn read_conditional(
     };
     let mut clauses = Vec::with_capacity(items.len());
     for item in items {
-        let ValueView::RakuAst(clause) = item.view() else {
+        let ItemView::RakuAst(clause) = item.view() else {
             return Err(unsupported(node));
         };
         let kind = match clause.class {
@@ -201,11 +201,11 @@ fn read_block_statement(names: &NameScope, node: &RakuAstNode) -> Result<ParsedS
 // Cost: O(n), n = size of the increment.
 fn loop_increment(names: &NameScope, increment: &RakuAstNode) -> Result<Expr, ParseFailure> {
     if increment.class == RakuAstClass::ApplyListInfix
-        && matches!(positional_leaf(named_child(increment, "infix")?)?.view(), ValueView::Str(op) if op.as_str() == ",")
+        && matches!(positional_leaf(named_child(increment, "infix")?)?.view(), ItemView::Str(op) if op == ",")
     {
         let mut statements = Vec::new();
         for operand in list_field(increment, "operands")? {
-            let ValueView::RakuAst(operand) = operand.view() else {
+            let ItemView::RakuAst(operand) = operand.view() else {
                 return Err(unsupported(increment));
             };
             statements.push(Stmt::Expr(lower_expr(names, operand)?));

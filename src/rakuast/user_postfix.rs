@@ -15,7 +15,7 @@ use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
 use crate::symbol::Symbol;
-use crate::value::Value;
+use crate::rakuast::Item;
 
 /// The origin mark of a `Postfix` node whose operator is a user routine.
 const USER_POSTFIX_MARK: &str = "user-postfix";
@@ -33,7 +33,7 @@ pub(super) fn view_spelled(names: &NameScope, call: &Expr) -> Result<RakuAstNode
     let mut postfix = RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::Postfix,
-        fields: vec![leaf_field(Some("operator"), Value::str(symbol.to_string()))],
+        fields: vec![leaf_field(Some("operator"), Item::str(symbol.to_string()))],
     };
     postfix.origin.3 = Some(USER_POSTFIX_MARK.into());
     // `*!`: an operator applied to a bare `*` primes it, as Rakudo's tree

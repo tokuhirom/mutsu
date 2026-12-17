@@ -21,7 +21,7 @@ use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, Stmt};
 use crate::scope::NameScope;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// The operand an expression node starts with: the left of an infix, the first
 /// operand of a list infix, and (with `postfix`) the operand of a postfix.
@@ -80,7 +80,7 @@ fn replace_leftmost(node: &RakuAstNode, replacement: &RakuAstNode) -> RakuAstNod
             }
             let value = match &field.value {
                 RakuAstFieldValue::Node(child) => match rakuast_node_of(child) {
-                    Some(child) => RakuAstFieldValue::Node(Value::rakuast(Box::new(
+                    Some(child) => RakuAstFieldValue::Node(Item::rakuast(Box::new(
                         replace_leftmost(child, replacement),
                     ))),
                     None => field.value.clone(),
@@ -91,7 +91,7 @@ fn replace_leftmost(node: &RakuAstNode, replacement: &RakuAstNode) -> RakuAstNod
                         .enumerate()
                         .map(|(at, item)| match (at, rakuast_node_of(item)) {
                             (0, Some(first)) => {
-                                Value::rakuast(Box::new(replace_leftmost(first, replacement)))
+                                Item::rakuast(Box::new(replace_leftmost(first, replacement)))
                             }
                             _ => item.clone(),
                         })
@@ -160,7 +160,7 @@ fn spell_loose_xor(node: &mut RakuAstNode) {
     {
         let mut held = held.clone();
         spell_loose_xor(&mut held);
-        *first = Value::rakuast(Box::new(held));
+        *first = Item::rakuast(Box::new(held));
     }
 }
 
@@ -257,10 +257,10 @@ pub(super) fn view_call_assign_list(
     }
     let statement = view_stmt(names, head)?.ok_or_else(unsupported_statement)?;
     let declaration = expression_of(&statement).ok_or_else(unsupported_statement)?;
-    let mut operands = vec![Value::rakuast(Box::new(declaration))];
-    operands.push(Value::rakuast(Box::new(first)));
+    let mut operands = vec![Item::rakuast(Box::new(declaration))];
+    operands.push(Item::rakuast(Box::new(first)));
     for item in rest {
-        operands.push(Value::rakuast(Box::new(view_expr(names, item)?)));
+        operands.push(Item::rakuast(Box::new(view_expr(names, item)?)));
     }
     Ok(RakuAstNode {
         origin: Default::default(),
@@ -311,12 +311,12 @@ fn replace_leading(node: &RakuAstNode, replacement: &RakuAstNode) -> Option<Raku
             }
             let value = match (&field.value, node.class) {
                 (RakuAstFieldValue::Node(_), RakuAstClass::ApplyInfix) => {
-                    RakuAstFieldValue::Node(Value::rakuast(Box::new(replacement.clone())))
+                    RakuAstFieldValue::Node(Item::rakuast(Box::new(replacement.clone())))
                 }
                 (RakuAstFieldValue::List(items), RakuAstClass::ApplyListInfix) => {
                     let mut items = items.clone();
                     let first = items.first_mut()?;
-                    *first = Value::rakuast(Box::new(replacement.clone()));
+                    *first = Item::rakuast(Box::new(replacement.clone()));
                     RakuAstFieldValue::List(items)
                 }
                 _ => return None,
@@ -345,12 +345,12 @@ fn is_comma_list(node: &RakuAstNode) -> bool {
     let RakuAstFieldValue::Node(value) = &infix.value else {
         return false;
     };
-    let ValueView::RakuAst(infix) = value.view() else {
+    let ItemView::RakuAst(infix) = value.view() else {
         return false;
     };
     matches!(infix.fields.first(), Some(RakuAstField {
         value: RakuAstFieldValue::Node(value), ..
-    }) if matches!(value.view(), ValueView::Str(op) if op.as_str() == ","))
+    }) if matches!(value.view(), ItemView::Str(op) if op == ","))
 }
 
 // Cost: O(1).

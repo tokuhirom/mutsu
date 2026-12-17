@@ -5,7 +5,7 @@ use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::ParamDef;
 use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// The parser's name for a literal-value parameter.
 pub(super) const NAME: &str = crate::ast::LITERAL_PARAM;
@@ -14,13 +14,13 @@ pub(super) const NAME: &str = crate::ast::LITERAL_PARAM;
 /// stores large rational literals in more than one representation, but all of
 /// them are Raku `Rat` values at this boundary.
 // Cost: O(1).
-pub(super) fn value_type(value: &Value) -> Option<&'static str> {
+pub(super) fn value_type(value: &Item) -> Option<&'static str> {
     match value.view() {
-        ValueView::Int(_) | ValueView::BigInt(_) => Some("Int"),
-        ValueView::Num(_) => Some("Num"),
-        ValueView::Rat(..) | ValueView::FatRat(..) | ValueView::BigRat(..) => Some("Rat"),
-        ValueView::Complex(..) => Some("Complex"),
-        ValueView::Str(_) => Some("Str"),
+        ItemView::Int(_) | ItemView::BigInt(_) => Some("Int"),
+        ItemView::Num(_) => Some("Num"),
+        ItemView::Rat(..) | ItemView::FatRat(..) | ItemView::BigRat(..) => Some("Rat"),
+        ItemView::Complex(..) => Some("Complex"),
+        ItemView::Str(_) => Some("Str"),
         _ => None,
     }
 }
@@ -31,7 +31,7 @@ pub(super) fn value_type(value: &Value) -> Option<&'static str> {
 pub(super) fn view_node(
     names: &NameScope,
     pd: &ParamDef,
-    value: &Value,
+    value: &Item,
 ) -> Result<RakuAstNode, ParseFailure> {
     if !pd.is_literal() {
         return Err(unsupported("literal-value parameter of another kind"));
@@ -46,7 +46,7 @@ pub(super) fn view_node(
             node_field(Some("type"), build_type_node(names, type_name)?),
             RakuAstField {
                 name: Some("optional"),
-                value: RakuAstFieldValue::Node(Value::truth(false)),
+                value: RakuAstFieldValue::Node(Item::truth(false)),
             },
             leaf_field(Some("value"), value.clone()),
         ],
@@ -82,16 +82,16 @@ pub(super) fn special_num_view(
         type_constraint: None,
         ..pd.clone()
     };
-    Some(view_node(names, &literal, &Value::num(num)))
+    Some(view_node(names, &literal, &Item::num(num)))
 }
 
 /// The parser's type name for a `Num` literal parameter it reads as a type
 /// (`Inf`, `NaN`), the inverse of [`special_num`].
 // Cost: O(1).
-pub(super) fn special_num_name(value: &Value) -> Option<&'static str> {
+pub(super) fn special_num_name(value: &Item) -> Option<&'static str> {
     match value.view() {
-        ValueView::Num(f) if f.is_nan() => Some("NaN"),
-        ValueView::Num(f) if f == f64::INFINITY => Some("Inf"),
+        ItemView::Num(f) if f.is_nan() => Some("NaN"),
+        ItemView::Num(f) if f == f64::INFINITY => Some("Inf"),
         _ => None,
     }
 }

@@ -29,7 +29,7 @@ use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{ParamTrait, SignatureDecl, SignatureGroup, SignatureInit, SignatureVar, Stmt};
 use crate::scope::NameScope;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// The `VarDeclaration::Signature` an expansion's source-form record describes.
 pub(super) fn view_node(
@@ -45,7 +45,7 @@ pub(super) fn view_node(
     } else {
         decl.vars
             .iter()
-            .map(|var| parameter(names, var, is_binding).map(|node| Value::rakuast(Box::new(node))))
+            .map(|var| parameter(names, var, is_binding).map(|node| Item::rakuast(Box::new(node))))
             .collect::<Result<Vec<_>, _>>()?
     };
     let mut signature_fields = vec![RakuAstField {
@@ -78,19 +78,19 @@ pub(super) fn view_node(
             .find(|f| f.name == Some("parameters"))
     {
         for value in parameters.iter_mut() {
-            if let ValueView::RakuAst(param) = value.view() {
+            if let ItemView::RakuAst(param) = value.view() {
                 let mut param = RakuAstNode::clone(param);
                 super::infix_origins::with_child(&mut param, "target", |target| {
                     super::signature_decl_traits::with_declaration(target, &traits)
                 });
-                *value = Value::rakuast(Box::new(param));
+                *value = Item::rakuast(Box::new(param));
             }
         }
     }
     let mut fields = vec![node_field(Some("signature"), signature)];
     if decl.is_our || decl.is_state {
         let scope = if decl.is_our { "our" } else { "state" };
-        fields.push(leaf_field(Some("scope"), Value::str(scope.to_string())));
+        fields.push(leaf_field(Some("scope"), Item::str(scope.to_string())));
     }
     // The declaration's own type is also a field of the declaration.
     if let Some(type_name) = &decl.type_constraint {
@@ -133,7 +133,7 @@ fn view_group(
     vars: &[SignatureVar],
     is_binding: bool,
     depth: usize,
-) -> Result<Value, ParseFailure> {
+) -> Result<Item, ParseFailure> {
     if depth > 128 {
         return Err(unsupported(
             "signature declaration group exceeds 128 levels",
@@ -155,7 +155,7 @@ fn view_group(
                 origin: Default::default(),
                 class: RakuAstClass::Parameter,
                 fields: vec![
-                    leaf_field(Some("optional"), Value::truth(false)),
+                    leaf_field(Some("optional"), Item::truth(false)),
                     node_field(
                         Some("sub-signature"),
                         RakuAstNode {
@@ -171,7 +171,7 @@ fn view_group(
             }
         }
     };
-    Ok(Value::rakuast(Box::new(node)))
+    Ok(Item::rakuast(Box::new(node)))
 }
 
 /// `Parameter([type,] [names,] [default-rw => True,] target => …[, optional =>
@@ -203,7 +203,7 @@ fn parameter(
             class: RakuAstClass::ParameterTargetVar,
             fields: vec![leaf_field(
                 Some("name"),
-                Value::str(match anonymous_sigil(&var.name) {
+                Item::str(match anonymous_sigil(&var.name) {
                     Some(sigil) => sigil.to_string(),
                     None => var.spelling(),
                 }),
@@ -221,16 +221,16 @@ fn parameter(
         let name = var.name.trim_start_matches(['@', '%', '&']);
         fields.push(RakuAstField {
             name: Some("names"),
-            value: RakuAstFieldValue::List(vec![Value::str(name.to_string())]),
+            value: RakuAstFieldValue::List(vec![Item::str(name.to_string())]),
         });
     }
     // A `:=` declaration binds the targets as they are: no writable default.
     if !is_binding {
-        fields.push(leaf_field(Some("default-rw"), Value::truth(true)));
+        fields.push(leaf_field(Some("default-rw"), Item::truth(true)));
     }
     fields.push(node_field(Some("target"), target));
     if !var.is_named && !var.is_slurpy && (var.default.is_none() || var.is_optional) {
-        fields.push(leaf_field(Some("optional"), Value::truth(var.is_optional)));
+        fields.push(leaf_field(Some("optional"), Item::truth(var.is_optional)));
     }
     if let Some(default) = &var.default {
         fields.push(node_field(Some("default"), view_expr(names, default)?));
@@ -247,7 +247,7 @@ fn parameter(
     if let Some(param_trait) = var.param_trait {
         fields.push(RakuAstField {
             name: Some("traits"),
-            value: RakuAstFieldValue::List(vec![Value::rakuast(Box::new(
+            value: RakuAstFieldValue::List(vec![Item::rakuast(Box::new(
                 super::routine_traits::trait_is(trait_name(param_trait), None),
             ))]),
         });
@@ -281,7 +281,7 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, Parse
         None => None,
         Some(field) => match &field.value {
             RakuAstFieldValue::Node(v) => match v.view() {
-                ValueView::RakuAst(type_node) => {
+                ItemView::RakuAst(type_node) => {
                     Some(super::lower::simple_type_name(names, node, type_node)?)
                 }
                 _ => return Err(super::lower::unsupported(node)),
@@ -292,7 +292,7 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, Parse
     let mut vars = Vec::new();
     let mut shape = Vec::new();
     for param in list_field(signature, "parameters")? {
-        let ValueView::RakuAst(param) = param.view() else {
+        let ItemView::RakuAst(param) = param.view() else {
             return Err(super::lower::unsupported(node));
         };
         shape.push(lower_group_parameter(names, param, &mut vars, 0)?);
@@ -306,7 +306,7 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, Parse
         .find(|f| f.name == Some("scope"))
         .map(|f| match &f.value {
             RakuAstFieldValue::Node(v) => match v.view() {
-                ValueView::Str(s) => Ok(s.to_string()),
+                ItemView::Str(s) => Ok(s.to_string()),
                 _ => Err(super::lower::unsupported(node)),
             },
             _ => Err(super::lower::unsupported(node)),
@@ -360,7 +360,7 @@ fn lower_group_parameter(
         }
         let mut members = Vec::new();
         for value in list_field(sub_signature, "parameters")? {
-            let ValueView::RakuAst(member) = value.view() else {
+            let ItemView::RakuAst(member) = value.view() else {
                 return Err(super::lower::unsupported(param));
             };
             members.push(lower_group_parameter(names, member, vars, depth + 1)?);
@@ -405,7 +405,7 @@ fn lower_parameter(names: &NameScope, param: &RakuAstNode) -> Result<SignatureVa
                 let [name] = names.as_slice() else {
                     return Err(unsupported());
                 };
-                let ValueView::Str(name) = name.view() else {
+                let ItemView::Str(name) = name.view() else {
                     return Err(unsupported());
                 };
                 named = true;
@@ -429,7 +429,7 @@ fn lower_parameter(names: &NameScope, param: &RakuAstNode) -> Result<SignatureVa
                 let [item] = list_field(param, "traits")? else {
                     return Err(unsupported());
                 };
-                let ValueView::RakuAst(item) = item.view() else {
+                let ItemView::RakuAst(item) = item.view() else {
                     return Err(unsupported());
                 };
                 if item.class != RakuAstClass::TraitIs || item.fields.len() != 1 {
@@ -437,10 +437,10 @@ fn lower_parameter(names: &NameScope, param: &RakuAstNode) -> Result<SignatureVa
                 }
                 let name = super::lower::positional_leaf(named_child(item, "name")?)?;
                 var.param_trait = Some(match name.view() {
-                    ValueView::Str(s) if s.as_str() == "rw" => ParamTrait::Rw,
-                    ValueView::Str(s) if s.as_str() == "raw" => ParamTrait::Raw,
-                    ValueView::Str(s) if s.as_str() == "copy" => ParamTrait::Copy,
-                    ValueView::Str(s) if s.as_str() == "readonly" => ParamTrait::Readonly,
+                    ItemView::Str(s) if s == "rw" => ParamTrait::Rw,
+                    ItemView::Str(s) if s == "raw" => ParamTrait::Raw,
+                    ItemView::Str(s) if s == "copy" => ParamTrait::Copy,
+                    ItemView::Str(s) if s == "readonly" => ParamTrait::Readonly,
                     _ => return Err(unsupported()),
                 });
             }

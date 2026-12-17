@@ -31,7 +31,7 @@ use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, ParamDef, ParamTarget};
 use crate::scope::NameScope;
-use crate::value::Value;
+use crate::rakuast::Item;
 
 /// The parts of a named parameter, read off the parser's alias chain.
 struct Flat<'a> {
@@ -166,7 +166,7 @@ pub(super) fn named_parameter(
     }
     fields.push(RakuAstField {
         name: Some("names"),
-        value: RakuAstFieldValue::List(flat.names.into_iter().map(Value::str).collect()),
+        value: RakuAstFieldValue::List(flat.names.into_iter().map(Item::str).collect()),
     });
     if let Some(name) = type_capture_name(pd) {
         fields.push(type_captures_field(type_capture_node(names, name)?));
@@ -179,7 +179,7 @@ pub(super) fn named_parameter(
                 class: RakuAstClass::ParameterTargetVar,
                 fields: vec![super::view::leaf_field(
                     Some("name"),
-                    Value::str(format!("{sigil}{desigil}")),
+                    Item::str(format!("{sigil}{desigil}")),
                 )],
             },
         ));
@@ -190,7 +190,7 @@ pub(super) fn named_parameter(
         Some(d) => fields.push(node_field(Some("default"), view_expr(names, d)?)),
         None if pd.required || pd.optional_marker => fields.push(RakuAstField {
             name: Some("optional"),
-            value: RakuAstFieldValue::Node(Value::truth(!pd.required)),
+            value: RakuAstFieldValue::Node(Item::truth(!pd.required)),
         }),
         None => {}
     }

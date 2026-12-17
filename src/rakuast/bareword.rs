@@ -30,7 +30,7 @@ fn setting_type(name: &str) -> bool {
         || super::is_registered_type_object(name)
 }
 use crate::symbol::Symbol;
-use crate::value::Value;
+use crate::rakuast::Item;
 
 mod package_alias;
 mod parameterized;
@@ -662,7 +662,7 @@ pub(super) fn view_node(names: &NameScope, name: &str) -> Option<RakuAstNode> {
             return Some(RakuAstNode {
                 origin: Default::default(),
                 class: RakuAstClass::TermEnum,
-                fields: vec![leaf_field(None, Value::str(name.to_string()))],
+                fields: vec![leaf_field(None, Item::str(name.to_string()))],
             });
         }
         Some(core_term_names::TermKind::Name) => return Some(term_name(name)),
@@ -677,14 +677,14 @@ pub(super) fn view_node(names: &NameScope, name: &str) -> Option<RakuAstNode> {
         return Some(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::NqpConst,
-            fields: vec![leaf_field(None, Value::str(constant.to_string()))],
+            fields: vec![leaf_field(None, Item::str(constant.to_string()))],
         });
     }
     if let Some(op) = super::view::nqp_op(name) {
         return Some(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::Nqp,
-            fields: vec![leaf_field(None, Value::str(op.to_string()))],
+            fields: vec![leaf_field(None, Item::str(op.to_string()))],
         });
     }
     if CORE_BARE_CALLS.contains(&name) {

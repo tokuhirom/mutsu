@@ -12,6 +12,7 @@ use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
 use crate::token_kind::TokenKind;
+use crate::rakuast::Item;
 
 /// The `ApplyPostfix` of the `**` the parser built for a superscript power.
 // Cost: O(n), n = size of the operand.
@@ -49,7 +50,7 @@ pub(super) fn view_power(names: &NameScope, power: &Expr) -> Result<RakuAstNode,
 
 /// `Postfix::Power(exponent)`.
 // Cost: O(1).
-fn power_node(exponent: &crate::value::Value) -> RakuAstNode {
+fn power_node(exponent: &Item) -> RakuAstNode {
     RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::PostfixPower,

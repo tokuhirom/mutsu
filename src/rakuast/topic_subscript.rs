@@ -7,6 +7,7 @@ use super::{RakuAstClass, RakuAstField, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, IndexSpelling};
 use crate::scope::NameScope;
+use crate::rakuast::Item;
 
 /// The `TopicCall` for the `ApplyPostfix` `node` that was built over `$_`: it
 /// keeps the postfix only.
@@ -51,7 +52,7 @@ pub(super) fn lower(names: &NameScope, call: &RakuAstNode) -> Result<Expr, Parse
             super::view::node_field(Some("operand"), super::view::var_lexical("$", "_")),
             RakuAstField {
                 name: Some("postfix"),
-                value: super::RakuAstFieldValue::Node(crate::value::Value::rakuast(Box::new(
+                value: super::RakuAstFieldValue::Node(Item::rakuast(Box::new(
                     call.clone(),
                 ))),
             },

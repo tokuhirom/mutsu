@@ -21,6 +21,7 @@ use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, Stmt};
 use crate::ast_visit::{Visit, VisitMut};
 use crate::scope::NameScope;
+use crate::rakuast::Item;
 
 /// A short name of the frontend level, part of the precompilation cache key: a
 /// module cached under one level is never read under another.
@@ -66,7 +67,7 @@ pub(crate) fn strip_execution_spellings(stmts: &mut Vec<Stmt>) {
 
     struct Strip;
     impl Strip {
-        fn regex_value(&mut self, value: &mut crate::value::Value) {
+        fn regex_value(&mut self, value: &mut Item) {
             if let Some(tree) = value.regex_source_tree() {
                 // Regex values carry a second, shared copy of their source
                 // tree. Finalization can read that copy before the reachable

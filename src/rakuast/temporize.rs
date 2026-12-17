@@ -19,7 +19,7 @@ use crate::ast::parse_failure::ParseFailure;
 use crate::ast::temporize::{self, Assigned, Target, Temporized};
 use crate::ast::{Expr, Stmt};
 use crate::scope::NameScope;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// `ApplyPrefix(Prefix "temp" | "let", operand)`.
 fn prefix_node(is_temp: bool, operand: RakuAstNode) -> RakuAstNode {
@@ -34,7 +34,7 @@ fn prefix_node(is_temp: bool, operand: RakuAstNode) -> RakuAstNode {
                     class: RakuAstClass::Prefix,
                     fields: vec![leaf_field(
                         None,
-                        Value::str(if is_temp { "temp" } else { "let" }.to_string()),
+                        Item::str(if is_temp { "temp" } else { "let" }.to_string()),
                     )],
                 },
             ),
@@ -149,7 +149,7 @@ fn view_method_assign(
             class: RakuAstClass::VarAttributePublic,
             fields: vec![leaf_field(
                 Some("name"),
-                Value::str(format!("$.{method_name}")),
+                Item::str(format!("$.{method_name}")),
             )],
         }
     } else {
@@ -260,8 +260,8 @@ fn temporizer(node: &RakuAstNode) -> Option<bool> {
     }
     let prefix = named_child(node, "prefix").ok()?;
     match positional_leaf(prefix).ok()?.view() {
-        ValueView::Str(s) if s.as_str() == "temp" => Some(true),
-        ValueView::Str(s) if s.as_str() == "let" => Some(false),
+        ItemView::Str(s) if s == "temp" => Some(true),
+        ItemView::Str(s) if s == "let" => Some(false),
         _ => None,
     }
 }
@@ -476,7 +476,7 @@ fn lower_method_assign(
             let left = lower_expr(names, operand)?;
             let meta = named_child(wrapper, "infix")?;
             let base = match positional_leaf(named_child_or_positional(meta)?)?.view() {
-                ValueView::Str(operator) => operator.to_string(),
+                ItemView::Str(operator) => operator.to_string(),
                 _ => return Err(unsupported(node)),
             };
             let compound = super::compound::op::compound_assign_op_from_name(&base)

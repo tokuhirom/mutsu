@@ -8,7 +8,7 @@
 //! which no walk, render or lowering reads.
 
 use super::{RakuAstField, RakuAstFieldValue, RakuAstNode};
-use crate::value::Value;
+use crate::rakuast::Item;
 
 const SORRIES: &str = "sorries";
 const WORRIES: &str = "worries";
@@ -19,7 +19,7 @@ pub(super) fn is_hidden(_node: &RakuAstNode, field: &RakuAstField) -> bool {
     matches!(field.name, Some(SORRIES | WORRIES))
 }
 
-fn held(node: &RakuAstNode, name: &str) -> Vec<Value> {
+fn held(node: &RakuAstNode, name: &str) -> Vec<Item> {
     node.fields
         .iter()
         .find(|f| f.name == Some(name))
@@ -29,7 +29,7 @@ fn held(node: &RakuAstNode, name: &str) -> Vec<Value> {
         })
 }
 
-fn put(node: &mut RakuAstNode, name: &'static str, items: Vec<Value>) {
+fn put(node: &mut RakuAstNode, name: &'static str, items: Vec<Item>) {
     node.fields.retain(|f| f.name != Some(name));
     if !items.is_empty() {
         node.fields.push(RakuAstField {
@@ -41,8 +41,8 @@ fn put(node: &mut RakuAstNode, name: &'static str, items: Vec<Value>) {
 
 /// `sorries` (`worries`): the exceptions collected so far, in order.
 // Cost: O(f + p), f = fields of the node, p = problems held.
-pub(crate) fn list(node: &RakuAstNode, worries: bool) -> Value {
-    Value::array(held(node, if worries { WORRIES } else { SORRIES }))
+pub(crate) fn list(node: &RakuAstNode, worries: bool) -> Item {
+    Item::array(held(node, if worries { WORRIES } else { SORRIES }))
 }
 
 /// `has-check-time-problems`.
@@ -53,27 +53,27 @@ pub(crate) fn has_problems(node: &RakuAstNode) -> bool {
 
 /// `add-sorry($ex)` / `add-worry($ex)`.
 // Cost: O(f + p).
-pub(crate) fn add(node: &mut RakuAstNode, worry: bool, ex: &Value) -> Value {
+pub(crate) fn add(node: &mut RakuAstNode, worry: bool, ex: &Item) -> Item {
     let name = if worry { WORRIES } else { SORRIES };
     let mut items = held(node, name);
     items.push(ex.clone());
     put(node, name, items);
-    Value::NIL
+    Item::NIL
 }
 
 /// `clear-worries`.
 // Cost: O(f).
-pub(crate) fn clear_worries(node: &mut RakuAstNode) -> Value {
+pub(crate) fn clear_worries(node: &mut RakuAstNode) -> Item {
     put(node, WORRIES, Vec::new());
-    Value::NIL
+    Item::NIL
 }
 
 /// `promote-worries-to-sorries`: the worries join the sorries, in order.
 // Cost: O(f + p).
-pub(crate) fn promote(node: &mut RakuAstNode) -> Value {
+pub(crate) fn promote(node: &mut RakuAstNode) -> Item {
     let mut sorries = held(node, SORRIES);
     sorries.extend(held(node, WORRIES));
     put(node, SORRIES, sorries);
     put(node, WORRIES, Vec::new());
-    Value::NIL
+    Item::NIL
 }

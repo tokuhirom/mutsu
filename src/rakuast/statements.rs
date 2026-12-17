@@ -6,7 +6,7 @@ use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode, bareword, origin};
 use crate::ast::Stmt;
 use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::ValueView;
+use crate::rakuast::ItemView;
 
 /// Top-level: a parsed program becomes a `RakuAST::StatementList`.
 pub(super) fn statement_list(
@@ -29,7 +29,7 @@ pub(super) fn block_statements(
         .into_iter()
         .filter_map(|field| match field.value {
             RakuAstFieldValue::Node(value) => match value.view() {
-                ValueView::RakuAst(node) => Some(node.clone()),
+                ItemView::RakuAst(node) => Some(node.clone()),
                 _ => None,
             },
             _ => None,

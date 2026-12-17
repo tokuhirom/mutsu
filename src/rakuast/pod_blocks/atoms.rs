@@ -2,7 +2,7 @@
 //! as rakudo's RakuDoc reader reads them, and their `Doc::Markup` nodes.
 
 use crate::rakuast::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
-use crate::value::Value;
+use crate::rakuast::Item;
 
 /// A formatting code of a paragraph: `B<bold>`.
 pub(super) struct Markup {
@@ -202,8 +202,8 @@ pub(super) fn paragraph_node(atoms: &[Atom]) -> RakuAstNode {
         .map(|atom| RakuAstField {
             name: None,
             value: RakuAstFieldValue::Node(match atom {
-                Atom::Text(text) => Value::str(text.clone()),
-                Atom::Markup(markup) => Value::rakuast(Box::new(markup_node(markup))),
+                Atom::Text(text) => Item::str(text.clone()),
+                Atom::Markup(markup) => Item::rakuast(Box::new(markup_node(markup))),
             }),
         })
         .collect();
@@ -217,7 +217,7 @@ pub(super) fn paragraph_node(atoms: &[Atom]) -> RakuAstNode {
 /// The `Doc::Markup` of a formatting code.
 // Cost: O(size of the code).
 fn markup_node(markup: &Markup) -> RakuAstNode {
-    let field = |name: &'static str, value: Value| RakuAstField {
+    let field = |name: &'static str, value: Item| RakuAstField {
         name: Some(name),
         value: RakuAstFieldValue::Node(value),
     };
@@ -225,14 +225,14 @@ fn markup_node(markup: &Markup) -> RakuAstNode {
         .atoms
         .iter()
         .map(|atom| match atom {
-            Atom::Text(text) => Value::str(text.clone()),
-            Atom::Markup(inner) => Value::rakuast(Box::new(markup_node(inner))),
+            Atom::Text(text) => Item::str(text.clone()),
+            Atom::Markup(inner) => Item::rakuast(Box::new(markup_node(inner))),
         })
         .collect::<Vec<_>>();
     let mut fields = vec![
-        field("letter", Value::str(markup.letter.to_string())),
-        field("opener", Value::str(markup.opener.to_string())),
-        field("closer", Value::str(markup.closer.to_string())),
+        field("letter", Item::str(markup.letter.to_string())),
+        field("opener", Item::str(markup.opener.to_string())),
+        field("closer", Item::str(markup.closer.to_string())),
     ];
     if !atoms.is_empty() {
         fields.push(RakuAstField {
@@ -243,7 +243,7 @@ fn markup_node(markup: &Markup) -> RakuAstNode {
     if let Some(meta) = &markup.meta {
         fields.push(RakuAstField {
             name: Some("meta"),
-            value: RakuAstFieldValue::List(vec![Value::str(meta.clone())]),
+            value: RakuAstFieldValue::List(vec![Item::str(meta.clone())]),
         });
     }
     if let Some(entities) = markup.entities.as_ref().filter(|e| !e.is_empty()) {
@@ -252,7 +252,7 @@ fn markup_node(markup: &Markup) -> RakuAstNode {
             value: RakuAstFieldValue::List(
                 entities
                     .iter()
-                    .map(|(key, value)| Value::pair(key.clone(), Value::str(value.clone())))
+                    .map(|(key, value)| Item::pair(key.clone(), Item::str(value.clone())))
                     .collect(),
             ),
         });

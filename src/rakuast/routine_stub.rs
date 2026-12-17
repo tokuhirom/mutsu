@@ -11,7 +11,7 @@
 //! class and origin.
 
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// Whether `node` is a resolution's body-less copy of a routine declaration.
 // Cost: O(f), f = fields of the node.
@@ -24,13 +24,13 @@ pub(super) fn is_stub(node: &RakuAstNode) -> bool {
 /// The `from`/`to` offsets of a node's origin.
 // Cost: O(1).
 fn span(node: &RakuAstNode) -> Option<(i64, i64)> {
-    let origin = node.origin.0.as_ref()?;
-    let ValueView::Instance { attributes, .. } = origin.view() else {
+    let origin = node.origin.0.as_ref()?.to_value();
+    let crate::value::ValueView::Instance { attributes, .. } = origin.view() else {
         return None;
     };
     let map = attributes.as_map();
     let offset = |name: &str| match map.get(name)?.view() {
-        ValueView::Int(n) => Some(n),
+        crate::value::ValueView::Int(n) => Some(n),
         _ => None,
     };
     Some((offset("from")?, offset("to")?))
@@ -38,15 +38,15 @@ fn span(node: &RakuAstNode) -> Option<(i64, i64)> {
 
 /// The `field` of the declaration in `root` that `stub` copies.
 // Cost: O(n), n = nodes of the tree under `root`.
-pub(super) fn declaration_field(root: &Value, stub: &RakuAstNode, field: &str) -> Option<Value> {
+pub(super) fn declaration_field(root: &Item, stub: &RakuAstNode, field: &str) -> Option<Item> {
     let want = span(stub)?;
     find(root, stub.class, want, field)
 }
 
 // Cost: O(n), n = nodes of the subtree; recursion depth = the tree's depth,
 // which the parser that built the tree already bounded.
-fn find(value: &Value, class: RakuAstClass, want: (i64, i64), field: &str) -> Option<Value> {
-    let ValueView::RakuAst(node) = value.view() else {
+fn find(value: &Item, class: RakuAstClass, want: (i64, i64), field: &str) -> Option<Item> {
+    let ItemView::RakuAst(node) = value.view() else {
         return None;
     };
     if node.class == class

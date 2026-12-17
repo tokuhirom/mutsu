@@ -19,7 +19,7 @@ use crate::ast::parsed::{ConditionalKind, Modified, ModifierKind, StatementModif
 use crate::ast::{ContextKind, Expr, ParamDef, ParamTarget, Stmt};
 use crate::regex_tree::{RegexNode, RegexTree};
 use crate::symbol::Symbol;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 pub(super) fn unsupported(node: &RakuAstNode) -> ParseFailure {
     ParseFailure::new(format!(
@@ -817,13 +817,13 @@ fn lower_comma_declarations(
     }
     let infix = named_child(node, "infix")?;
     if infix.class != RakuAstClass::Infix
-        || !matches!(positional_leaf(infix)?.view(), ValueView::Str(op) if op.as_str() == ",")
+        || !matches!(positional_leaf(infix)?.view(), ItemView::Str(op) if op == ",")
     {
         return Ok(None);
     }
     let operands = list_field(node, "operands")?;
-    let is_declaration = |value: &Value| {
-        matches!(value.view(), ValueView::RakuAst(child) if matches!(child.class,
+    let is_declaration = |value: &Item| {
+        matches!(value.view(), ItemView::RakuAst(child) if matches!(child.class,
             RakuAstClass::VarDeclarationSimple
                 | RakuAstClass::VarDeclarationSignature
                 | RakuAstClass::VarDeclarationTerm
@@ -840,7 +840,7 @@ fn lower_comma_declarations(
     }
     let mut declarations = Vec::with_capacity(operands.len());
     for (at, value) in operands.iter().enumerate() {
-        let ValueView::RakuAst(child) = value.view() else {
+        let ItemView::RakuAst(child) = value.view() else {
             return Err(unsupported(node));
         };
         if at < leading {
@@ -910,7 +910,7 @@ fn lower_for(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure
     // `for ... otherwise { ... }` (rakudo 2026.09): the block runs when the loop
     // produced nothing, the loop's own result otherwise -- `(for ...) || do { ... }`.
     let block = super::for_otherwise::otherwise(node);
-    let ValueView::RakuAst(otherwise) = block.view() else {
+    let ItemView::RakuAst(otherwise) = block.view() else {
         return Ok(for_loop);
     };
     let body = lower_block(names, otherwise)?;
@@ -1006,7 +1006,7 @@ fn has_default_rw(block: &RakuAstNode) -> bool {
         return false;
     };
     parameters.iter().any(|parameter| {
-        matches!(parameter.view(), ValueView::RakuAst(p)
+        matches!(parameter.view(), ItemView::RakuAst(p)
             if p.fields.iter().any(|f| f.name == Some("default-rw")))
     })
 }
@@ -1098,7 +1098,7 @@ fn class_traits(names: &NameScope, node: &RakuAstNode) -> Result<ClassTraits, Pa
     let mut custom_traits = Vec::new();
     let mut trusts = Vec::new();
     for item in items {
-        let ValueView::RakuAst(t) = item.view() else {
+        let ItemView::RakuAst(t) = item.view() else {
             return Err(unsupported(node));
         };
         match t.class {
@@ -1113,11 +1113,11 @@ fn class_traits(names: &NameScope, node: &RakuAstNode) -> Result<ClassTraits, Pa
                     parents.push(parent);
                 } else if let Ok(name_node) = named_child(t, "name") {
                     match positional_leaf(name_node)?.view() {
-                        ValueView::Str(s) if s.as_str() == "rw" => is_rw = true,
-                        ValueView::Str(s) if s.as_str() == "hidden" => is_hidden = true,
-                        ValueView::Str(s)
+                        ItemView::Str(s) if s == "rw" => is_rw = true,
+                        ItemView::Str(s) if s == "hidden" => is_hidden = true,
+                        ItemView::Str(s)
                             if matches!(node.class, RakuAstClass::Native | RakuAstClass::Class)
-                                && matches!(s.as_str(), "ctype" | "unsigned" | "nativesize") =>
+                                && matches!(s, "ctype" | "unsigned" | "nativesize") =>
                         {
                             let argument = match named_child(t, "argument") {
                                 Ok(argument) => Some(trait_argument(names, t, argument)?),
@@ -1127,14 +1127,14 @@ fn class_traits(names: &NameScope, node: &RakuAstNode) -> Result<ClassTraits, Pa
                         }
                         // A class can spell a parent as a bare name here.
                         // On a grammar, written parents are already type nodes.
-                        ValueView::Str(s)
+                        ItemView::Str(s)
                             if node.class != RakuAstClass::Grammar
                                 && super::decl_traits::is_class_trait(&s)
                                 && named_child(t, "argument").is_err() =>
                         {
                             parents.push(s.to_string());
                         }
-                        ValueView::Str(s) if super::decl_traits::is_class_trait(&s) => {
+                        ItemView::Str(s) if super::decl_traits::is_class_trait(&s) => {
                             let argument = match named_child(t, "argument") {
                                 Ok(argument) => {
                                     let value = trait_argument(names, t, argument)?;
@@ -1748,7 +1748,7 @@ pub(super) fn package_head(
                 .is_some_and(|f| match &f.value {
                     RakuAstFieldValue::Node(v) => matches!(
                         v.view(),
-                        ValueView::RakuAst(n) if name_parts::has_leading_empty(n)
+                        ItemView::RakuAst(n) if name_parts::has_leading_empty(n)
                             && !matches!(
                                 name_parts::name_shape(n),
                                 Some(NameShape::Indirect { .. })
@@ -2034,10 +2034,10 @@ fn lower_subset(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFail
         None => None,
     };
     let mut base = ("Any".to_string(), false);
-    let mut is_traits: Vec<Value> = Vec::new();
+    let mut is_traits: Vec<Item> = Vec::new();
     if node.fields.iter().any(|f| f.name == Some("traits")) {
         for item in list_field(node, "traits")? {
-            let ValueView::RakuAst(t) = item.view() else {
+            let ItemView::RakuAst(t) = item.view() else {
                 return Err(unsupported(node));
             };
             match t.class {
@@ -2204,7 +2204,7 @@ pub(super) fn routine_return_type(
             return Err(unsupported(node));
         };
         for item in items {
-            let ValueView::RakuAst(t) = item.view() else {
+            let ItemView::RakuAst(t) = item.view() else {
                 return Err(unsupported(node));
             };
             match t.class {
@@ -2323,7 +2323,7 @@ pub(super) fn lower_signature_parameters(
     };
     let mut defs = Vec::with_capacity(params.len());
     for v in params {
-        let ValueView::RakuAst(p) = v.view() else {
+        let ItemView::RakuAst(p) = v.view() else {
             return Err(unsupported(owner));
         };
         let mut def = lower_parameter(names, p, owner)?;
@@ -2367,7 +2367,7 @@ fn lower_parameter(
         let [type_capture] = items.as_slice() else {
             return Err(unsupported(owner));
         };
-        let ValueView::RakuAst(type_capture) = type_capture.view() else {
+        let ItemView::RakuAst(type_capture) = type_capture.view() else {
             return Err(unsupported(owner));
         };
         if type_capture.class != RakuAstClass::TypeCapture {
@@ -2378,7 +2378,7 @@ fn lower_parameter(
             Some(indirect)
         } else {
             let name_value = positional_leaf(name_node)?;
-            let ValueView::Str(name) = name_value.view() else {
+            let ItemView::Str(name) = name_value.view() else {
                 return Err(unsupported(owner));
             };
             Some(name.to_string())
@@ -2394,7 +2394,7 @@ fn lower_parameter(
     {
         Some(field) => match &field.value {
             RakuAstFieldValue::Node(value) => match value.view() {
-                ValueView::Bool(b) => b,
+                ItemView::Bool(b) => b,
                 _ => return Err(unsupported(owner)),
             },
             _ => return Err(unsupported(owner)),
@@ -2501,7 +2501,7 @@ fn lower_parameter(
             };
             let mut param_names = Vec::with_capacity(items.len());
             for item in items {
-                let ValueView::Str(name) = item.view() else {
+                let ItemView::Str(name) = item.view() else {
                     return Err(unsupported(owner));
                 };
                 param_names.push(name.to_string());
@@ -2518,7 +2518,7 @@ fn lower_parameter(
         let RakuAstFieldValue::Node(value) = &optional.value else {
             return Err(unsupported(owner));
         };
-        let ValueView::Bool(is_optional) = value.view() else {
+        let ItemView::Bool(is_optional) = value.view() else {
             return Err(unsupported(owner));
         };
         def.required = !is_optional;
@@ -2531,7 +2531,7 @@ fn lower_parameter(
             return Err(unsupported(owner));
         };
         for item in items {
-            let ValueView::RakuAst(t) = item.view() else {
+            let ItemView::RakuAst(t) = item.view() else {
                 return Err(unsupported(owner));
             };
             if t.class != RakuAstClass::TraitIs {
@@ -2539,7 +2539,7 @@ fn lower_parameter(
             }
             let name = positional_leaf(named_child(t, "name")?)?;
             let name = match name.view() {
-                ValueView::Str(name) => name.to_string(),
+                ItemView::Str(name) => name.to_string(),
                 _ => return Err(unsupported(owner)),
             };
             let argument = match named_child(t, "argument") {
@@ -2605,7 +2605,7 @@ fn lower_parameter(
     // ignored, and richer type forms (definite/coercion/parameterised) defer.
     if let Some(t) = parameter.fields.iter().find(|f| f.name == Some("type")) {
         if let RakuAstFieldValue::Node(val) = &t.value
-            && let ValueView::RakuAst(type_node) = val.view()
+            && let ItemView::RakuAst(type_node) = val.view()
         {
             if type_node.class != RakuAstClass::TypeSetting {
                 // `Type::Setting(Any)` is the implicit type of an untyped param.
@@ -2633,7 +2633,7 @@ fn lower_parameter(
     if let Some(d) = parameter.fields.iter().find(|f| f.name == Some("default")) {
         let default_node = match &d.value {
             RakuAstFieldValue::Node(val) => match val.view() {
-                ValueView::RakuAst(child) => child,
+                ItemView::RakuAst(child) => child,
                 _ => return Err(unsupported(owner)),
             },
             _ => return Err(unsupported(owner)),
@@ -2644,7 +2644,7 @@ fn lower_parameter(
     if let Some(w) = parameter.fields.iter().find(|f| f.name == Some("where")) {
         let where_node = match &w.value {
             RakuAstFieldValue::Node(val) => match val.view() {
-                ValueView::RakuAst(child) => child,
+                ItemView::RakuAst(child) => child,
                 _ => return Err(unsupported(owner)),
             },
             _ => return Err(unsupported(owner)),
@@ -2676,7 +2676,7 @@ fn lower_parameter(
         let RakuAstFieldValue::Node(value) = &value.value else {
             return Err(unsupported(owner));
         };
-        if matches!(value.view(), ValueView::RakuAst(_)) || has_target {
+        if matches!(value.view(), ItemView::RakuAst(_)) || has_target {
             return Err(unsupported(owner));
         }
         if let Some(name) = super::literal_parameter::special_num_name(value)
@@ -2870,7 +2870,7 @@ fn infix_is_bind(node: &RakuAstNode) -> bool {
     named_child(node, "infix").is_ok_and(|infix| {
         infix.class == RakuAstClass::Infix
             && positional_leaf(infix)
-                .is_ok_and(|op| matches!(op.view(), ValueView::Str(s) if s.as_str() == ":="))
+                .is_ok_and(|op| matches!(op.view(), ItemView::Str(s) if s == ":="))
     })
 }
 
@@ -2955,7 +2955,7 @@ fn compound_assign_base(assign: &RakuAstNode) -> Option<(String, usize)> {
         return None;
     }
     match positional_leaf(inner).ok()?.view() {
-        ValueView::Str(op) => Some((op.to_string(), depth)),
+        ItemView::Str(op) => Some((op.to_string(), depth)),
         _ => None,
     }
 }
@@ -2989,7 +2989,7 @@ fn bracketed_meta_assign(assign: &RakuAstNode) -> Option<(&'static str, String, 
         return None;
     }
     match positional_leaf(base).ok()?.view() {
-        ValueView::Str(op) => Some((meta, op.to_string(), depth)),
+        ItemView::Str(op) => Some((meta, op.to_string(), depth)),
         _ => None,
     }
 }
@@ -3010,7 +3010,7 @@ fn reverse_assign_base(infix: &RakuAstNode) -> Option<String> {
                 return None;
             }
             match positional_leaf(plain).ok()?.view() {
-                ValueView::Str(value) => Some(value.to_string()),
+                ItemView::Str(value) => Some(value.to_string()),
                 _ => None,
             }
         }
@@ -3256,13 +3256,13 @@ fn variable_spelling(node: &RakuAstNode) -> Result<String, ParseFailure> {
     match node.class {
         RakuAstClass::VarLexical | RakuAstClass::VarDynamic | RakuAstClass::VarAttribute => {
             match positional_leaf(node)?.view() {
-                ValueView::Str(s) => Ok(s.to_string()),
+                ItemView::Str(s) => Ok(s.to_string()),
                 _ => Err(unsupported(node)),
             }
         }
         // `Var::Doc.new("pod")` is `$=pod`, which the parser names `=pod`.
         RakuAstClass::VarDoc => match positional_leaf(node)?.view() {
-            ValueView::Str(s) => Ok(format!("$={}", s.as_str())),
+            ItemView::Str(s) => Ok(format!("$={}", s)),
             _ => Err(unsupported(node)),
         },
         // `Var::Slang.new(name => "MAIN")` is `$~MAIN`.
@@ -3728,7 +3728,7 @@ pub(super) fn leaf_str(node: &RakuAstNode, name: &str) -> Result<String, ParseFa
         .ok_or_else(|| unsupported(node))?;
     match &field.value {
         RakuAstFieldValue::Node(v) => match v.view() {
-            ValueView::Str(s) => Ok(s.to_string()),
+            ItemView::Str(s) => Ok(s.to_string()),
             _ => Err(unsupported(node)),
         },
         _ => Err(unsupported(node)),
@@ -3757,7 +3757,7 @@ pub(super) fn named_child_or_positional(node: &RakuAstNode) -> Result<&RakuAstNo
 pub(super) fn term_identifier_expr(names: &NameScope, name: &str) -> Expr {
     match name {
         "True" | "False" if !super::shadowed_terms::is_keyword_shadowed(names, name) => {
-            let value = Value::truth(name == "True");
+            let value = Item::truth(name == "True");
             // In a unit that imported through a run-time `sub EXPORT` hook the
             // parser keeps the keyword shadowable (#9047); so does lowering.
             if crate::parser::term_keywords_shadowable() {
@@ -3772,7 +3772,7 @@ pub(super) fn term_identifier_expr(names: &NameScope, name: &str) -> Expr {
         // `Empty` is the empty Slip literal the parser folds it to (a
         // `BareWord("Empty")` as a `use` argument would be read as a tag).
         "Empty" if !super::shadowed_terms::is_shadowed(names, name) => {
-            let value = Value::slip_arc(std::sync::Arc::new(Vec::new()));
+            let value = Item::slip_arc(std::sync::Arc::new(Vec::new()));
             if crate::parser::term_keywords_shadowable() {
                 Expr::ShadowableTermKeyword {
                     name: crate::symbol::Symbol::intern(name),
@@ -3830,14 +3830,14 @@ pub(super) fn lower_regex_subrule_name(node: &RakuAstNode) -> Result<String, Par
         }
         let mut names = Vec::with_capacity(parts.len());
         for part in parts {
-            let ValueView::RakuAst(part) = part.view() else {
+            let ItemView::RakuAst(part) = part.view() else {
                 return Err(unsupported(node));
             };
             if part.class != RakuAstClass::NamePartSimple {
                 return Err(unsupported(node));
             }
             let value = positional_leaf(part)?;
-            let ValueView::Str(name) = value.view() else {
+            let ItemView::Str(name) = value.view() else {
                 return Err(unsupported(node));
             };
             if name.is_empty() {
@@ -3848,7 +3848,7 @@ pub(super) fn lower_regex_subrule_name(node: &RakuAstNode) -> Result<String, Par
         return Ok(names.join("::"));
     }
     let value = positional_leaf(node)?;
-    let ValueView::Str(name) = value.view() else {
+    let ItemView::Str(name) = value.view() else {
         return Err(unsupported(node));
     };
     Ok(name.to_string())
@@ -3990,17 +3990,17 @@ pub(super) fn regex_subrule_argument_source(
     }
     if is_colonpair_true(node) {
         let value = positional_leaf(node)?;
-        let ValueView::Str(key) = value.view() else {
+        let ItemView::Str(key) = value.view() else {
             return Err(unsupported(node));
         };
-        return Ok(format!(":{}", *key));
+        return Ok(format!(":{key}"));
     }
     if is_colonpair_false(node) {
         let value = positional_leaf(node)?;
-        let ValueView::Str(key) = value.view() else {
+        let ItemView::Str(key) = value.view() else {
             return Err(unsupported(node));
         };
-        return Ok(format!(":!{}", *key));
+        return Ok(format!(":!{key}"));
     }
     if is_colonpair_variable(node) {
         let value = lower_expr(names, named_child(node, "value")?)?;
@@ -4208,7 +4208,7 @@ pub(super) fn lower_regex_node(
     }
     match node.class {
         RakuAstClass::RegexLiteral => match positional_leaf(node)?.view() {
-            ValueView::Str(text) => Ok(RegexNode::Literal(text.to_string())),
+            ItemView::Str(text) => Ok(RegexNode::Literal(text.to_string())),
             _ => Err(unsupported(node)),
         },
         RakuAstClass::RegexQuote => {
@@ -4220,14 +4220,14 @@ pub(super) fn lower_regex_node(
             let [segment] = segments else {
                 return Err(unsupported(node));
             };
-            let ValueView::RakuAst(segment) = segment.view() else {
+            let ItemView::RakuAst(segment) = segment.view() else {
                 return Err(unsupported(node));
             };
             if segment.class != RakuAstClass::StrLiteral {
                 return Err(unsupported(node));
             }
             match positional_leaf(segment)?.view() {
-                ValueView::Str(text) => Ok(RegexNode::Quote(text.to_string())),
+                ItemView::Str(text) => Ok(RegexNode::Quote(text.to_string())),
                 _ => Err(unsupported(node)),
             }
         }
@@ -4370,7 +4370,7 @@ pub(super) fn lower_regex_node(
                 variable_spelling(var)?
             } else if var.class.is_simple_variable() {
                 let name_value = positional_leaf(var)?;
-                let ValueView::Str(name) = name_value.view() else {
+                let ItemView::Str(name) = name_value.view() else {
                     return Err(unsupported(node));
                 };
                 name.to_string()
@@ -4461,10 +4461,10 @@ pub(super) fn lower_regex_node(
                 return Err(unsupported(node));
             }
             let name_value = positional_leaf(name_node)?;
-            let ValueView::Str(name) = name_value.view() else {
+            let ItemView::Str(name) = name_value.view() else {
                 return Err(unsupported(node));
             };
-            let is_behind = match name.as_str() {
+            let is_behind = match name {
                 "before" => false,
                 "after" => true,
                 _ => return Err(unsupported(node)),
@@ -4484,7 +4484,7 @@ pub(super) fn lower_regex_node(
                 variable_spelling(var)?
             } else if var.class.is_simple_variable() {
                 let name_value = positional_leaf(var)?;
-                let ValueView::Str(name) = name_value.view() else {
+                let ItemView::Str(name) = name_value.view() else {
                     return Err(unsupported(node));
                 };
                 name.to_string()
@@ -5172,8 +5172,8 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
         // `nqp::const::NAME`: the constant as the bareword the parser keeps.
         RakuAstClass::NqpConst => match node.fields.first().map(|f| &f.value) {
             Some(RakuAstFieldValue::Node(name)) => match name.view() {
-                ValueView::Str(name) => {
-                    Ok(Expr::BareWord(format!("nqp::const::{}", name.as_str())))
+                ItemView::Str(name) => {
+                    Ok(Expr::BareWord(format!("nqp::const::{}", name)))
                 }
                 _ => Err(unsupported(node)),
             },
@@ -5187,7 +5187,7 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
                     name: None,
                     value: RakuAstFieldValue::Node(op),
                 }) => match op.view() {
-                    ValueView::Str(op) => op.to_string(),
+                    ItemView::Str(op) => op.to_string(),
                     _ => return Err(unsupported(node)),
                 },
                 _ => return Err(unsupported(node)),
@@ -5295,13 +5295,13 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
         // positional.
         RakuAstClass::ColonPairTrue | RakuAstClass::ColonPairFalse => {
             let value = positional_leaf(node)?;
-            let ValueView::Str(key) = value.view() else {
+            let ItemView::Str(key) = value.view() else {
                 return Err(unsupported(node));
             };
             let value = if node.class == RakuAstClass::ColonPairTrue {
-                Value::TRUE
+                Item::TRUE
             } else {
-                Value::FALSE
+                Item::FALSE
             };
             Ok(Expr::Binary {
                 left: Box::new(Expr::Literal(crate::ast::Literal::str(key.to_string()))),
@@ -5416,8 +5416,8 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
         // `Term::Named.new("now")` -> the argument-less call the parser
         // produces for the term (`now`, or a unit's `term:<NAME>`).
         RakuAstClass::TermNamed => match positional_leaf(node)?.view() {
-            ValueView::Str(s) => Ok(Expr::Call {
-                name: Symbol::intern(&super::term_named::routine_name(s.as_str())),
+            ItemView::Str(s) => Ok(Expr::Call {
+                name: Symbol::intern(&super::term_named::routine_name(s)),
                 args: vec![],
                 listop: false,
             }),
@@ -5428,7 +5428,7 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
         RakuAstClass::TermDeclaration => {
             let declaration = positional_leaf(node)?;
             match declaration.view() {
-                ValueView::RakuAst(inner)
+                ItemView::RakuAst(inner)
                     if inner.class == RakuAstClass::DeclarationResolvedConstant =>
                 {
                     match inner
@@ -5465,7 +5465,7 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
         // `True`/`False` -> the Bool literal; any other setting enum value
         // (`Less`, `Kept`) -> the bareword the parser produces for it.
         RakuAstClass::TermEnum => match positional_leaf(node)?.view() {
-            ValueView::Str(s) if !s.is_empty() => Ok(term_identifier_expr(names, &s)),
+            ItemView::Str(s) if !s.is_empty() => Ok(term_identifier_expr(names, &s)),
             _ => Err(unsupported(node)),
         },
         // `$x` / `@a` / `%h` / `&f` -> the sigil-specific variable expression.
@@ -5599,7 +5599,7 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
             let dwim_right = bool_field(hyper, "dwim-right")?;
             if infix.class == RakuAstClass::FunctionInfix {
                 let function = positional_leaf(infix)?;
-                let ValueView::RakuAst(function) = function.view() else {
+                let ItemView::RakuAst(function) = function.view() else {
                     return Err(unsupported(node));
                 };
                 let Expr::CodeVar(func_name) = lower_expr(names, function)? else {
@@ -5622,7 +5622,7 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
                 ));
             }
             let op_value = positional_leaf(infix)?;
-            let ValueView::Str(op) = op_value.view() else {
+            let ItemView::Str(op) = op_value.view() else {
                 return Err(unsupported(node));
             };
             Ok(Expr::HyperOp {
@@ -5684,10 +5684,10 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
             // `so EXPR` / `not EXPR`: the loose word prefixes, which the parser
             // folds into `?` / `!`.
             let word_op = match positional_leaf(prefix)?.view() {
-                ValueView::Str(s) if s.as_str() == "so" => {
+                ItemView::Str(s) if s == "so" => {
                     Some(crate::token_kind::TokenKind::Question)
                 }
-                ValueView::Str(s) if s.as_str() == "not" => {
+                ItemView::Str(s) if s == "not" => {
                     Some(crate::token_kind::TokenKind::Bang)
                 }
                 _ => None,
@@ -5701,7 +5701,7 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
             }
             // A prefix the core does not define is a user-declared operator,
             // and so is a core one the parser saw a user candidate of.
-            if let ValueView::Str(symbol) = positional_leaf(prefix)?.view()
+            if let ItemView::Str(symbol) = positional_leaf(prefix)?.view()
                 && (!super::user_prefix::is_core_prefix(&symbol)
                     || super::user_prefix::is_user_override(prefix))
             {
@@ -5761,7 +5761,7 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
         RakuAstClass::ApplyListInfix => {
             let infix = named_child(node, "infix")?;
             let infix_value = positional_leaf(infix)?;
-            let ValueView::Str(op) = infix_value.view() else {
+            let ItemView::Str(op) = infix_value.view() else {
                 return Err(unsupported(node));
             };
             let op = super::infix_spelling::lowered_name(&op).to_string();
@@ -5769,7 +5769,7 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
             let op = left_exclusive.map_or(op, str::to_string);
             let mut items = Vec::new();
             for v in list_field(node, "operands")? {
-                let ValueView::RakuAst(child) = v.view() else {
+                let ItemView::RakuAst(child) = v.view() else {
                     return Err(unsupported(node));
                 };
                 items.push(lower_expr(names, child)?);
@@ -6191,11 +6191,11 @@ pub(super) fn dispatch_modifier(node: &RakuAstNode) -> Result<Option<char>, Pars
     let RakuAstFieldValue::Node(v) = &f.value else {
         return Err(unsupported(node));
     };
-    let ValueView::Str(s) = v.view() else {
+    let ItemView::Str(s) = v.view() else {
         return Err(unsupported(node));
     };
     // `self!"name"` renders its dispatch as a bare `!`.
-    if &**s == "!" {
+    if s == "!" {
         return Ok(Some('!'));
     }
     // The rendered form is `.?` / `.+` / `.*`; mutsu keeps only the modifier.
@@ -6228,14 +6228,14 @@ fn quoted_method_name(node: &RakuAstNode) -> Result<String, ParseFailure> {
     let [only] = items.as_slice() else {
         return Err(unsupported(node));
     };
-    let ValueView::RakuAst(seg) = only.view() else {
+    let ItemView::RakuAst(seg) = only.view() else {
         return Err(unsupported(node));
     };
     if seg.class != RakuAstClass::StrLiteral {
         return Err(unsupported(node));
     }
     match positional_leaf(seg)?.view() {
-        ValueView::Str(s) => Ok(s.to_string()),
+        ItemView::Str(s) => Ok(s.to_string()),
         _ => Err(unsupported(node)),
     }
 }
@@ -6253,7 +6253,7 @@ pub(super) fn infix_token(
     node: &RakuAstNode,
 ) -> Result<crate::token_kind::TokenKind, ParseFailure> {
     let name = positional_leaf(node)?;
-    let ValueView::Str(s) = name.view() else {
+    let ItemView::Str(s) = name.view() else {
         return Err(unsupported(node));
     };
     crate::op_names::op_name_to_token_kind(super::infix_spelling::lowered_name(&s))
@@ -6265,7 +6265,7 @@ pub(super) fn prefix_token(
     node: &RakuAstNode,
 ) -> Result<crate::token_kind::TokenKind, ParseFailure> {
     let name = positional_leaf(node)?;
-    let ValueView::Str(s) = name.view() else {
+    let ItemView::Str(s) = name.view() else {
         return Err(unsupported(node));
     };
     crate::op_names::prefix_op_name_to_token_kind(&s).ok_or_else(|| unsupported(node))
@@ -6278,7 +6278,7 @@ pub(super) fn bool_field(node: &RakuAstNode, name: &str) -> Result<bool, ParseFa
         None => Ok(false),
         Some(f) => match &f.value {
             RakuAstFieldValue::Node(v) => match v.view() {
-                ValueView::Bool(b) => Ok(b),
+                ItemView::Bool(b) => Ok(b),
                 _ => Err(unsupported(node)),
             },
             _ => Err(unsupported(node)),
@@ -6287,7 +6287,7 @@ pub(super) fn bool_field(node: &RakuAstNode, name: &str) -> Result<bool, ParseFa
 }
 
 /// The value of a node's single positional (name-less) leaf field.
-pub(super) fn positional_leaf(node: &RakuAstNode) -> Result<Value, ParseFailure> {
+pub(super) fn positional_leaf(node: &RakuAstNode) -> Result<Item, ParseFailure> {
     match node.fields.first() {
         Some(f) if f.name.is_none() => match &f.value {
             RakuAstFieldValue::Node(v) => Ok(v.clone()),
@@ -6317,10 +6317,10 @@ pub(super) fn named_child<'a>(
 /// only adds methods for the caller's own bookkeeping, and the node it
 /// wraps is what lowers.
 // Cost: O(d), d = depth of nested mixins (normally 0 or 1).
-pub(super) fn rakuast_node_of(v: &Value) -> Option<&RakuAstNode> {
+pub(super) fn rakuast_node_of(v: &Item) -> Option<&RakuAstNode> {
     match v.view() {
-        ValueView::RakuAst(node) => Some(node),
-        ValueView::Mixin(inner, _) => rakuast_node_of(inner),
+        ItemView::RakuAst(node) => Some(node),
+        ItemView::Mixin(inner, _) => rakuast_node_of(inner),
         _ => None,
     }
 }
@@ -6338,7 +6338,7 @@ pub(super) fn child_node(fv: &RakuAstFieldValue) -> Result<&RakuAstNode, ParseFa
 pub(super) fn list_field<'a>(
     node: &'a RakuAstNode,
     name: &str,
-) -> Result<&'a [Value], ParseFailure> {
+) -> Result<&'a [Item], ParseFailure> {
     match node.fields.iter().find(|f| f.name == Some(name)) {
         Some(f) => match &f.value {
             RakuAstFieldValue::List(items) => Ok(items),
@@ -6351,10 +6351,10 @@ pub(super) fn list_field<'a>(
 /// The imaginary part an `Int` / `Rat` / `Num` literal denotes under the `i`
 /// postfix, as the parser computes it (an `f64`).
 // Cost: O(1).
-fn imaginary_part(number: &Value) -> Option<f64> {
+fn imaginary_part(number: &Item) -> Option<f64> {
     match number.view() {
-        ValueView::Int(n) => Some(n as f64),
-        ValueView::Rat(..) | ValueView::BigRat(..) | ValueView::Num(_) => Some(number.to_f64()),
+        ItemView::Int(n) => Some(n as f64),
+        ItemView::Rat(..) | ItemView::BigRat(..) | ItemView::Num(_) => Some(number.to_f64()),
         _ => None,
     }
 }
@@ -6391,7 +6391,7 @@ fn take_does_roles(
             return Err(unsupported(node));
         };
         for item in items {
-            let ValueView::RakuAst(t) = item.view() else {
+            let ItemView::RakuAst(t) = item.view() else {
                 return Err(unsupported(node));
             };
             if t.class != RakuAstClass::TraitDoes {

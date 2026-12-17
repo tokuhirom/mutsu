@@ -3,12 +3,12 @@
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use super::{named_arg, require_any_rakuast, require_rakuast_class};
 use crate::ast::parse_failure::ParseFailure;
-use crate::value::Value;
+use crate::rakuast::Item;
 
 const CONSTRUCTOR: &str = "RakuAST::Trait::Is.new";
 
 // Cost: O(a), a = arguments.
-pub(super) fn construct(args: &[Value]) -> Result<Value, ParseFailure> {
+pub(super) fn construct(args: &[Item]) -> Result<Item, ParseFailure> {
     let mut fields = Vec::new();
     if let Some(name) = named_arg(args, "name")
         && !name.is_nil()
@@ -29,14 +29,14 @@ pub(super) fn construct(args: &[Value]) -> Result<Value, ParseFailure> {
         require_any_rakuast(&argument, CONSTRUCTOR, "argument")?;
         fields.push(field("argument", argument));
     }
-    Ok(Value::rakuast(Box::new(RakuAstNode {
+    Ok(Item::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::TraitIs,
         fields,
     })))
 }
 
-fn field(name: &'static str, value: Value) -> RakuAstField {
+fn field(name: &'static str, value: Item) -> RakuAstField {
     RakuAstField {
         name: Some(name),
         value: RakuAstFieldValue::Node(value),

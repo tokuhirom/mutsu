@@ -11,7 +11,7 @@
 use super::infix_origins::{byte_range, leaf_text};
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::SrcSpan;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// Place the segments of `node`, an interpolating `QuotedString` with an
 /// origin.
@@ -31,7 +31,7 @@ pub(super) fn interpolated(names: &crate::scope::NameScope, node: &mut RakuAstNo
         f.name == Some("segments")
             && matches!(&f.value, RakuAstFieldValue::List(segments) if matches!(
                 segments.as_slice(),
-                [only] if matches!(only.view(), ValueView::RakuAst(n) if n.class == RakuAstClass::StrLiteral)
+                [only] if matches!(only.view(), ItemView::RakuAst(n) if n.class == RakuAstClass::StrLiteral)
             ))
     });
     if !single_literal {
@@ -60,7 +60,7 @@ pub(super) fn segments(
     };
     let mut cursor = start;
     for i in 0..segments.len() {
-        let ValueView::RakuAst(segment) = segments[i].view() else {
+        let ItemView::RakuAst(segment) = segments[i].view() else {
             return;
         };
         let mut segment = RakuAstNode::clone(segment);
@@ -69,8 +69,8 @@ pub(super) fn segments(
         }
         let placed = match segment.class {
             RakuAstClass::StrLiteral => {
-                let next = match segments.get(i + 1).map(Value::view) {
-                    Some(ValueView::RakuAst(next)) => written_start(next, cursor, end),
+                let next = match segments.get(i + 1).map(Item::view) {
+                    Some(ItemView::RakuAst(next)) => written_start(next, cursor, end),
                     Some(_) => None,
                     None => Some(end),
                 };
@@ -83,8 +83,8 @@ pub(super) fn segments(
                 .map(|next| (cursor, next))
             }
             class if super::string_variable_origins::is_variable(class) => {
-                let literal = match segments.get(i + 1).map(Value::view) {
-                    Some(ValueView::RakuAst(next)) if next.class == RakuAstClass::StrLiteral => {
+                let literal = match segments.get(i + 1).map(Item::view) {
+                    Some(ItemView::RakuAst(next)) if next.class == RakuAstClass::StrLiteral => {
                         leaf_text(next)
                     }
                     _ => None,
@@ -110,7 +110,7 @@ pub(super) fn segments(
             return;
         };
         super::origin::set_span(&mut segment, SrcSpan::new(at, next));
-        segments[i] = Value::rakuast(Box::new(segment));
+        segments[i] = Item::rakuast(Box::new(segment));
         cursor = next;
     }
 }
@@ -336,12 +336,12 @@ pub(super) fn heredoc(
             _ => None,
         });
     if let Some(only) = single_literal
-        && let ValueView::RakuAst(text) = only.view()
+        && let ItemView::RakuAst(text) = only.view()
         && text.class == RakuAstClass::StrLiteral
     {
         let mut text = RakuAstNode::clone(text);
         super::origin::set_span(&mut text, written);
-        *only = Value::rakuast(Box::new(text));
+        *only = Item::rakuast(Box::new(text));
         return;
     }
     segments(
@@ -367,17 +367,17 @@ fn leading_indent_literal(node: &mut RakuAstNode, indent: usize) {
     let RakuAstFieldValue::List(segments) = &mut field.value else {
         return;
     };
-    let starts_with_literal = match segments.first().map(Value::view) {
-        Some(ValueView::RakuAst(first)) => first.class == RakuAstClass::StrLiteral,
+    let starts_with_literal = match segments.first().map(Item::view) {
+        Some(ItemView::RakuAst(first)) => first.class == RakuAstClass::StrLiteral,
         _ => true,
     };
     if !starts_with_literal {
         segments.insert(
             0,
-            Value::rakuast(Box::new(RakuAstNode {
+            Item::rakuast(Box::new(RakuAstNode {
                 origin: Default::default(),
                 class: RakuAstClass::StrLiteral,
-                fields: vec![super::view::leaf_field(None, Value::str_from(""))],
+                fields: vec![super::view::leaf_field(None, Item::str_from(""))],
             })),
         );
     }

@@ -11,7 +11,7 @@
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::SrcSpan;
-use crate::value::Value;
+use crate::rakuast::Item;
 
 /// The piece of a split quote: text, or the quote an inner bracket pair holds.
 enum Piece {
@@ -30,7 +30,7 @@ enum Piece {
 /// The segments for a quote written at `span` whose single literal reads
 /// `value`, when it is a bracketed `q`/`Q` quote holding an inner bracket pair.
 // Cost: O(n), n = length of the quote's source.
-pub(super) fn segments(value: &str, span: SrcSpan) -> Option<Vec<Value>> {
+pub(super) fn segments(value: &str, span: SrcSpan) -> Option<Vec<Item>> {
     let from = span.from as usize;
     let split = super::unit_source::with_text(span, |written| {
         let mut chars = written.chars();
@@ -120,7 +120,7 @@ fn pieces(content: &str, open: char, close: char, base: usize) -> Option<Vec<Pie
 }
 
 // Cost: O(size of the piece).
-fn node(piece: &Piece) -> Value {
+fn node(piece: &Piece) -> Item {
     let (node, from, to) = match piece {
         Piece::Text { text, from, to } => (
             RakuAstNode {
@@ -128,7 +128,7 @@ fn node(piece: &Piece) -> Value {
                 class: RakuAstClass::StrLiteral,
                 fields: vec![RakuAstField {
                     name: None,
-                    value: RakuAstFieldValue::Node(Value::str(text.clone())),
+                    value: RakuAstFieldValue::Node(Item::str(text.clone())),
                 }],
             },
             *from,
@@ -149,5 +149,5 @@ fn node(piece: &Piece) -> Value {
     };
     let mut node = node;
     super::origin::set_span(&mut node, SrcSpan::new(from, to));
-    Value::rakuast(Box::new(node))
+    Item::rakuast(Box::new(node))
 }

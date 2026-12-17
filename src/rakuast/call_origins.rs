@@ -9,17 +9,17 @@
 
 use super::origin::set_span;
 use super::{RakuAstFieldValue, RakuAstNode};
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// The character offset an origin ends at.
 // Cost: O(1).
 fn origin_end(node: &RakuAstNode) -> Option<i64> {
-    let origin = node.origin.0.as_ref()?;
-    let ValueView::Instance { attributes, .. } = origin.view() else {
+    let origin = node.origin.0.as_ref()?.to_value();
+    let crate::value::ValueView::Instance { attributes, .. } = origin.view() else {
         return None;
     };
     match attributes.as_map().get("to")?.view() {
-        ValueView::Int(to) => Some(to),
+        crate::value::ValueView::Int(to) => Some(to),
         _ => None,
     }
 }
@@ -83,7 +83,7 @@ pub(super) fn postfix_call(node: &mut RakuAstNode, span: crate::ast::SrcSpan) {
         .find(|f| f.name == Some("operand"))
         .and_then(|f| match &f.value {
             RakuAstFieldValue::Node(v) => match v.view() {
-                ValueView::RakuAst(operand) => Some(RakuAstNode::clone(operand)),
+                ItemView::RakuAst(operand) => Some(RakuAstNode::clone(operand)),
                 _ => None,
             },
             _ => None,
@@ -220,12 +220,12 @@ pub(super) fn dotty_assign(node: &mut RakuAstNode, span: crate::ast::SrcSpan) {
             _ => continue,
         };
         if let RakuAstFieldValue::Node(v) = &mut f.value
-            && let ValueView::RakuAst(part) = v.view()
+            && let ItemView::RakuAst(part) = v.view()
             && part.origin.0.is_none()
         {
             let mut part = RakuAstNode::clone(part);
             set_span(&mut part, crate::ast::SrcSpan::new(at.0, at.1));
-            *v = Value::rakuast(Box::new(part));
+            *v = Item::rakuast(Box::new(part));
         }
     }
     place_call(node, Some("right"), from + op_at + 2, span, true);
@@ -305,14 +305,14 @@ fn place_call(
     let RakuAstFieldValue::Node(held) = &mut field.value else {
         return;
     };
-    let ValueView::RakuAst(call) = held.view() else {
+    let ItemView::RakuAst(call) = held.view() else {
         return;
     };
     let class = call.class;
     if class == RakuAstClass::CallQuotedMethod && !dotty {
         let mut call = RakuAstNode::clone(call);
         if super::quoted_method_origins::place(&mut call, from, span) {
-            *held = Value::rakuast(Box::new(call));
+            *held = Item::rakuast(Box::new(call));
         }
         return;
     }
@@ -396,14 +396,14 @@ fn place_call(
             _ => continue,
         };
         if let RakuAstFieldValue::Node(v) = &mut f.value
-            && let ValueView::RakuAst(part) = v.view()
+            && let ItemView::RakuAst(part) = v.view()
         {
             let mut part = RakuAstNode::clone(part);
             set_span(&mut part, crate::ast::SrcSpan::new(at.0, at.1));
-            *v = Value::rakuast(Box::new(part));
+            *v = Item::rakuast(Box::new(part));
         }
     }
-    *held = Value::rakuast(Box::new(call));
+    *held = Item::rakuast(Box::new(call));
 }
 
 /// Where a call's arguments were written: a range already known, or the
@@ -431,7 +431,7 @@ pub(super) fn parenthesized(
                 .iter()
                 .filter_map(|f| match &f.value {
                     RakuAstFieldValue::Node(v) => match v.view() {
-                        ValueView::RakuAst(arg) => Some(super::infix_origins::byte_range(arg)),
+                        ItemView::RakuAst(arg) => Some(super::infix_origins::byte_range(arg)),
                         _ => None,
                     },
                     _ => None,

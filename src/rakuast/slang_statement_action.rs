@@ -19,20 +19,20 @@ use super::RakuAstFieldValue;
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{SrcSpan, Stmt};
 use crate::scope::NameScope;
-use crate::value::Value;
+use crate::rakuast::Item;
 use std::cell::RefCell;
 
 thread_local! {
     /// The lexicals the running offer's action merged (`$*R.current-scope.
     /// merge-generated-lexical-declaration`), as `(name, value)`; `None` while
     /// no offer runs.
-    static MERGES: RefCell<Option<Vec<(String, Value)>>> = const { RefCell::new(None) };
+    static MERGES: RefCell<Option<Vec<(String, Item)>>> = const { RefCell::new(None) };
 }
 
 /// Record a lexical the running `statement` action merged into the scope being
 /// parsed: `false` when no parse-time offer is running.
 // Cost: O(1) amortized.
-pub(crate) fn note_merge(name: String, value: Value) -> bool {
+pub(crate) fn note_merge(name: String, value: Item) -> bool {
     MERGES.with(|m| match m.borrow_mut().as_mut() {
         Some(merges) => {
             merges.push((name, value));
@@ -50,7 +50,7 @@ pub(crate) struct Offered {
     pub(crate) replacement: Option<Stmt>,
     /// The lexicals the action declared in the scope of the statement, in the
     /// order it merged them.
-    pub(crate) merges: Vec<(String, Value)>,
+    pub(crate) merges: Vec<(String, Item)>,
 }
 
 /// Offer `stmt`, which occupies `span` of the unit's source, to the slang's

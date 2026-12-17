@@ -15,7 +15,7 @@ use crate::ast::parse_failure::ParseFailure;
 use crate::ast::spelled::Spelling;
 use crate::scope::NameScope;
 use crate::symbol::Symbol;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// The `Term::RadixNumber` of a marked `UNBASE(radix, value)` call; any other
 /// marked shape renders as the call it wraps.
@@ -30,8 +30,8 @@ pub(super) fn view_node(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, P
             origin: Default::default(),
             class: RakuAstClass::TermRadixNumber,
             fields: vec![
-                leaf_field(Some("radix"), Value::int(radix)),
-                leaf_field(Some("multi-part"), Value::FALSE),
+                leaf_field(Some("radix"), Item::int(radix)),
+                leaf_field(Some("multi-part"), Item::FALSE),
                 node_field(Some("value"), parenthesized_expression(names, value)?),
             ],
         });
@@ -50,7 +50,7 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Expr, Parse
         .find(|f| f.name == Some("radix"))
         .and_then(|f| match &f.value {
             super::RakuAstFieldValue::Node(v) => match v.view() {
-                ValueView::Int(radix) if (2..=36).contains(&radix) => Some(radix),
+                ItemView::Int(radix) if (2..=36).contains(&radix) => Some(radix),
                 _ => None,
             },
             _ => None,

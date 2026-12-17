@@ -14,7 +14,7 @@ use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::regex_tree::{RegexCode, RegexExtension, RegexNode};
 use crate::scope::NameScope;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// `extension` as its RakuAST node.
 // Cost: O(n), n = size of the construct.
@@ -26,7 +26,7 @@ pub(super) fn view_node(
         RegexExtension::Lookahead { negated, assertion } => {
             let mut fields = Vec::new();
             if *negated {
-                fields.push(leaf_field(Some("negated"), Value::truth(true)));
+                fields.push(leaf_field(Some("negated"), Item::truth(true)));
             }
             fields.push(node_field(Some("assertion"), regex_node(names, assertion)?));
             RakuAstNode {
@@ -36,12 +36,12 @@ pub(super) fn view_node(
             }
         }
         RegexExtension::Words(text) => {
-            let mut quoted = quoted_string(Value::str(unescape_words(text)));
+            let mut quoted = quoted_string(Item::str(unescape_words(text)));
             quoted.fields.insert(
                 0,
                 RakuAstField {
                     name: Some("processors"),
-                    value: RakuAstFieldValue::List(vec![Value::str("words".to_string())]),
+                    value: RakuAstFieldValue::List(vec![Item::str("words".to_string())]),
                 },
             );
             RakuAstNode {
@@ -75,12 +75,12 @@ pub(super) fn view_node(
         RegexExtension::BackReferenceNamed(name) => RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::RegexBackReferenceNamed,
-            fields: vec![leaf_field(None, Value::str(name.clone()))],
+            fields: vec![leaf_field(None, Item::str(name.clone()))],
         },
         RegexExtension::BackReferencePositional(index) => RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::RegexBackReferencePositional,
-            fields: vec![leaf_field(None, Value::int(i64::from(*index)))],
+            fields: vec![leaf_field(None, Item::int(i64::from(*index)))],
         },
         RegexExtension::Recurse => RakuAstNode {
             origin: Default::default(),
@@ -120,7 +120,7 @@ pub(super) fn view_node(
                     .collect(),
             };
             let mut fields = vec![
-                leaf_field(Some("sequential"), Value::truth(*sequential)),
+                leaf_field(Some("sequential"), Item::truth(*sequential)),
                 node_field(
                     Some("var"),
                     RakuAstNode {
@@ -151,7 +151,7 @@ pub(super) fn view_node(
             origin: Default::default(),
             class: RakuAstClass::RegexInterpolation,
             fields: vec![
-                leaf_field(Some("sequential"), Value::truth(*sequential)),
+                leaf_field(Some("sequential"), Item::truth(*sequential)),
                 node_field(
                     Some("var"),
                     RakuAstNode {
@@ -166,7 +166,7 @@ pub(super) fn view_node(
             origin: Default::default(),
             class: RakuAstClass::RegexInterpolation,
             fields: vec![
-                leaf_field(Some("sequential"), Value::truth(*sequential)),
+                leaf_field(Some("sequential"), Item::truth(*sequential)),
                 node_field(
                     Some("var"),
                     super::placeholder::placeholder_node(
@@ -181,15 +181,15 @@ pub(super) fn view_node(
             origin: Default::default(),
             class: RakuAstClass::RegexInterpolation,
             fields: vec![
-                leaf_field(Some("sequential"), Value::truth(*sequential)),
+                leaf_field(Some("sequential"), Item::truth(*sequential)),
                 node_field(
                     Some("var"),
                     RakuAstNode {
                         origin: Default::default(),
                         class: RakuAstClass::VarDeclarationAnonymous,
                         fields: vec![
-                            leaf_field(Some("scope"), Value::str_from("state")),
-                            leaf_field(Some("sigil"), Value::str_from("$")),
+                            leaf_field(Some("scope"), Item::str_from("state")),
+                            leaf_field(Some("sigil"), Item::str_from("$")),
                         ],
                     },
                 ),
@@ -199,7 +199,7 @@ pub(super) fn view_node(
             origin: Default::default(),
             class: RakuAstClass::RegexAssertionAlias,
             fields: vec![
-                leaf_field(Some("name"), Value::str(alias.clone())),
+                leaf_field(Some("name"), Item::str(alias.clone())),
                 node_field(Some("assertion"), regex_node(names, assertion)?),
             ],
         },
@@ -276,13 +276,13 @@ pub(super) fn lower(
         RakuAstClass::RegexStatement => lower_statement(names, node),
         RakuAstClass::RegexBackReferenceNamed => {
             positional_leaf(node).and_then(|name| match name.view() {
-                ValueView::Str(name) => Ok(RegexExtension::BackReferenceNamed(name.to_string())),
+                ItemView::Str(name) => Ok(RegexExtension::BackReferenceNamed(name.to_string())),
                 _ => Err(super::lower::unsupported(node)),
             })
         }
         RakuAstClass::RegexBackReferencePositional => {
             positional_leaf(node).and_then(|index| match index.view() {
-                ValueView::Int(n) if n >= 0 => u32::try_from(n)
+                ItemView::Int(n) if n >= 0 => u32::try_from(n)
                     .map(RegexExtension::BackReferencePositional)
                     .map_err(|_| super::lower::unsupported(node)),
                 _ => Err(super::lower::unsupported(node)),
@@ -359,7 +359,7 @@ fn lower_words(node: &RakuAstNode) -> Option<Result<RegexNode, ParseFailure>> {
     let RakuAstFieldValue::List(items) = &processors.value else {
         return None;
     };
-    if !matches!(items.as_slice(), [only] if matches!(only.view(), ValueView::Str(s) if s.as_str() == "words"))
+    if !matches!(items.as_slice(), [only] if matches!(only.view(), ItemView::Str(s) if s == "words"))
     {
         return None;
     }
@@ -371,7 +371,7 @@ fn lower_words(node: &RakuAstNode) -> Option<Result<RegexNode, ParseFailure>> {
             let segment =
                 rakuast_node_of(segment).ok_or_else(|| super::lower::unsupported(node))?;
             match positional_leaf(segment)?.view() {
-                ValueView::Str(text) => Ok(RegexNode::Extension(RegexExtension::Words(
+                ItemView::Str(text) => Ok(RegexNode::Extension(RegexExtension::Words(
                     escape_words(&text),
                 ))),
                 _ => Err(super::lower::unsupported(node)),
@@ -441,7 +441,7 @@ fn lower_contextualized(
             }
             let name = positional_leaf(sequence)?;
             return match name.view() {
-                ValueView::Str(name)
+                ItemView::Str(name)
                     if name.len() > 1
                         && name.starts_with('$')
                         && name[1..]
@@ -619,7 +619,7 @@ fn lower_statement(names: &NameScope, node: &RakuAstNode) -> Result<RegexExtensi
 /// The accessors of `Regex::Nested`, whose two positional children are
 /// `goal` and `expr`.
 // Cost: O(1).
-pub(super) fn nested_accessor(node: &RakuAstNode, method: &str) -> Option<Value> {
+pub(super) fn nested_accessor(node: &RakuAstNode, method: &str) -> Option<Item> {
     if node.class != RakuAstClass::RegexNested {
         return None;
     }

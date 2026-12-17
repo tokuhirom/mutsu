@@ -9,13 +9,13 @@
 //! own copy.
 
 use super::{RakuAstField, RakuAstFieldValue, RakuAstNode};
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// `value` with every RakuAST node below it copied; any other value is shared.
 // Cost: O(n), n = nodes of the tree.
-pub(crate) fn fresh_copy(value: &Value) -> Value {
+pub(crate) fn fresh_copy(value: &Item) -> Item {
     match value.view() {
-        ValueView::RakuAst(node) => Value::rakuast(Box::new(copy_node(node))),
+        ItemView::RakuAst(node) => Item::rakuast(Box::new(copy_node(node))),
         _ => value.clone(),
     }
 }

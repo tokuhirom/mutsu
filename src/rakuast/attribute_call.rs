@@ -17,7 +17,8 @@ use crate::ast::parse_failure::ParseFailure;
 use crate::ast::spelled::Spelling;
 use crate::scope::NameScope;
 use crate::symbol::Symbol;
-use crate::value::Value;
+use crate::rakuast::Item;
+use crate::rakuast::ItemView;
 
 /// The RakuAST node of `expr` when it is one of the spellings above.
 // Cost: O(n), n = size of the call's arguments.
@@ -80,7 +81,7 @@ fn public(
 ) -> Result<RakuAstNode, ParseFailure> {
     let mut fields = vec![leaf_field(
         Some("name"),
-        Value::str(format!("{sigil}.{name}")),
+        Item::str(format!("{sigil}.{name}")),
     )];
     if sigil != '&' || !args.is_empty() {
         fields.push(node_field(Some("args"), arg_list(names, args)?));
@@ -146,7 +147,7 @@ pub(super) fn lower(
     // `&.name` reads the accessor whether or not it has arguments.
     let args = match arg_node {
         Some(arg_node) => {
-            let crate::value::ValueView::RakuAst(arg_node) = arg_node.view() else {
+            let ItemView::RakuAst(arg_node) = arg_node.view() else {
                 return Some(Err(super::view::unsupported("attribute call arguments")));
             };
             match args(arg_node) {

@@ -43,7 +43,14 @@ pub enum ItemView<'a> {
     Str(&'a str),
     Rat(i64, i64),
     Package(Symbol),
-    /// Any other literal kind (a big integer, a version, a complex number).
+    BigInt(&'a num_bigint::BigInt),
+    BigRat(&'a num_bigint::BigInt, &'a num_bigint::BigInt),
+    Complex(f64, f64),
+    /// A version, as written after the `v`.
+    Version(&'a str),
+    /// A regex literal.
+    Regex(&'a crate::ast::regex_lit::RegexLit),
+    /// Any other literal kind (`∅`, an allomorph, a `Uni`).
     OtherLit(&'a Literal),
     /// A host object (see the module documentation).
     Host(&'a HostValue),
@@ -140,6 +147,11 @@ impl Item {
             Item::List(items) => ItemView::List(items),
             Item::Lit(lit) => match &lit.0 {
                 Repr::Host(host) => ItemView::Host(host),
+                Repr::BigInt(n) => ItemView::BigInt(n),
+                Repr::BigRat(n, d) => ItemView::BigRat(n, d),
+                Repr::Complex(re, im) => ItemView::Complex(*re, *im),
+                Repr::Version(v) => ItemView::Version(v),
+                Repr::Regex(r) => ItemView::Regex(r),
                 _ => match lit.view() {
                     LitView::Nil => ItemView::Nil,
                     LitView::Bool(b) => ItemView::Bool(b),
@@ -246,6 +258,135 @@ impl Item {
                 _ => true,
             },
         }
+    }
+}
+
+/// What the host answers about its objects in a tree, and the string form
+/// of the literal kinds whose spelling the runtime owns (a float's, a
+/// rational's). The host installs it before it builds or reads a tree.
+pub(crate) struct ItemHost {
+    /// The item's `Str`.
+    pub(crate) to_string: fn(&Item) -> String,
+    /// A host list's items (`as_list_items`), `None` for a non-list.
+    pub(crate) list_items: fn(&HostValue) -> Option<Vec<Item>>,
+    /// What a host container holds; the object itself for a non-container.
+    pub(crate) deref: fn(&HostValue) -> Item,
+    /// A host itemized list without its item container.
+    pub(crate) deitemize: fn(&HostValue) -> Item,
+    /// Value equivalence (`eqv`) of two items.
+    pub(crate) eqv: fn(&Item, &Item) -> bool,
+    /// The item's type name, as an error message shows it.
+    pub(crate) type_name: fn(&Item) -> String,
+    /// A node, pair or list item as a host literal.
+    pub(crate) to_literal: fn(&Item) -> Literal,
+}
+
+static ITEM_HOST: std::sync::OnceLock<&'static ItemHost> = std::sync::OnceLock::new();
+
+/// Install the host's answers. The first install wins; there is one host.
+// Cost: O(1).
+pub(crate) fn install_item_host(host: &'static ItemHost) {
+    let _ = ITEM_HOST.set(host);
+}
+
+impl Item {
+    /// The item's `Str`, as the runtime value it stands for answers it.
+    // Cost: O(1) for a string or an integer; the host's work otherwise.
+    pub fn to_string_value(&self) -> String {
+        match self {
+            Item::Lit(lit) => match &lit.0 {
+                Repr::Str(s) => return s.to_string(),
+                Repr::Int(n) => return n.to_string(),
+                Repr::Bool(b) => return if *b { "True" } else { "False" }.to_string(),
+                _ => {}
+            },
+            Item::Node(_) | Item::Pair(_) | Item::List(_) => {}
+        }
+        match ITEM_HOST.get() {
+            Some(host) => (host.to_string)(self),
+            None => format!("{self:?}"),
+        }
+    }
+
+    /// The items of a list (or a host list or array).
+    // Cost: O(1) for a list; O(n) for a host list of n items.
+    pub fn as_list_items(&self) -> Option<std::borrow::Cow<'_, [Item]>> {
+        match self {
+            Item::List(items) => Some(std::borrow::Cow::Borrowed(&items[..])),
+            Item::Lit(Literal(Repr::Host(host))) => {
+                (ITEM_HOST.get()?.list_items)(host).map(std::borrow::Cow::Owned)
+            }
+            _ => None,
+        }
+    }
+
+    /// What a host container holds; the item itself otherwise.
+    // Cost: O(1) besides the host's work.
+    pub fn deref_container(&self) -> Item {
+        match self {
+            Item::Lit(Literal(Repr::Host(host))) if let Some(h) = ITEM_HOST.get() => {
+                (h.deref)(host)
+            }
+            _ => self.clone(),
+        }
+    }
+
+    /// A host itemized list without its item container; the item itself
+    /// otherwise.
+    // Cost: O(1) besides the host's work.
+    pub fn deitemize_element(self) -> Item {
+        match &self {
+            Item::Lit(Literal(Repr::Host(host))) if let Some(h) = ITEM_HOST.get() => {
+                (h.deitemize)(host)
+            }
+            _ => self,
+        }
+    }
+
+    /// The item's type name, as an error message shows it (`Int`,
+    /// `RakuAST::Block`).
+    // Cost: O(1) besides the host's work.
+    pub fn type_name(&self) -> String {
+        match ITEM_HOST.get() {
+            Some(host) => (host.type_name)(self),
+            None => match self {
+                Item::Node(node) => format!("{:?}", node.class),
+                Item::Pair(_) => "Pair".to_string(),
+                Item::List(_) => "List".to_string(),
+                Item::Lit(_) => "Any".to_string(),
+            },
+        }
+    }
+
+    /// Value equivalence (`eqv`).
+    // Cost: the host's equivalence check; O(size) structurally without one.
+    pub fn eqv(&self, other: &Item) -> bool {
+        match ITEM_HOST.get() {
+            Some(host) => (host.eqv)(self, other),
+            None => self == other,
+        }
+    }
+}
+
+impl From<Item> for Literal {
+    /// The literal a leaf item is; a node, a pair or a list is the host's
+    /// object for it.
+    // Cost: O(1) for a leaf; the host's conversion otherwise.
+    fn from(item: Item) -> Self {
+        match item {
+            Item::Lit(lit) => lit,
+            other => match ITEM_HOST.get() {
+                Some(host) => (host.to_literal)(&other),
+                None => Literal(Repr::Nil),
+            },
+        }
+    }
+}
+
+impl From<&Item> for Literal {
+    #[inline]
+    fn from(item: &Item) -> Self {
+        Literal::from(item.clone())
     }
 }
 

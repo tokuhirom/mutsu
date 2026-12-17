@@ -27,7 +27,7 @@
 use super::RakuAstClass;
 pub(super) use super::positional_fields::positional_accessor;
 use crate::symbol::Symbol;
-use crate::value::Value;
+use crate::rakuast::Item;
 
 /// What a declared model field answers with when a node does not carry it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,15 +61,15 @@ pub(super) enum Absent {
 
 impl Absent {
     /// The value the accessor answers with, or `None` for a required field.
-    pub(super) fn value(self) -> Option<Value> {
+    pub(super) fn value(self) -> Option<Item> {
         Some(match self {
-            Absent::TypeObject(name) => Value::package(Symbol::intern(name)),
-            Absent::EmptyList => Value::array(Vec::new()),
-            Absent::EmptyMap => Value::hash(crate::value::ValueMap::default()),
-            Absent::False => Value::truth(false),
-            Absent::Zero => Value::int(0),
-            Absent::Str(s) => Value::str(s.to_string()),
-            Absent::EmptyNode(class) => Value::rakuast(Box::new(super::RakuAstNode {
+            Absent::TypeObject(name) => Item::package(Symbol::intern(name)),
+            Absent::EmptyList => Item::array(Vec::new()),
+            Absent::EmptyMap => Item::hash(crate::value::ValueMap::default()),
+            Absent::False => Item::truth(false),
+            Absent::Zero => Item::int(0),
+            Absent::Str(s) => Item::str(s.to_string()),
+            Absent::EmptyNode(class) => Item::rakuast(Box::new(super::RakuAstNode {
                 origin: Default::default(),
                 class,
                 fields: Vec::new(),

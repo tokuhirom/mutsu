@@ -14,7 +14,7 @@ use crate::ast::parse_failure::ParseFailure;
 use crate::ast::parsed::{ParsedExpr, WordItem, WordList, WordSource, WordsAtom};
 use crate::scope::NameScope;
 use crate::symbol::Symbol;
-use crate::value::Value;
+use crate::rakuast::Item;
 
 /// The `List` a word quote evaluates to.
 ///
@@ -88,9 +88,9 @@ fn lower_glued_atom(string: Expr, allomorphic: bool) -> Expr {
                 if let Expr::Literal(lit) = &part
                     && let Some(text) = lit.as_str()
                 {
-                    Expr::Literal(crate::ast::Literal::from(Value::scalar(Value::pair(
+                    Expr::Literal(crate::ast::Literal::from(Item::scalar(Item::pair(
                         QW_LITERAL.to_string(),
-                        Value::str(text.to_string()),
+                        Item::str(text.to_string()),
                     ))))
                 } else {
                     part
@@ -180,14 +180,14 @@ pub(super) fn atom_node(names: &NameScope, atom: &WordsAtom) -> Result<RakuAstNo
     let segments = items
         .iter()
         .map(|item| {
-            Ok(Value::rakuast(Box::new(super::view::interp_segment(
+            Ok(Item::rakuast(Box::new(super::view::interp_segment(
                 names, item,
             )?)))
         })
         .collect::<Result<Vec<_>, ParseFailure>>()?;
-    let mut processors = vec![Value::str("words".to_string())];
+    let mut processors = vec![Item::str("words".to_string())];
     if atom.allomorphic {
-        processors.push(Value::str("val".to_string()));
+        processors.push(Item::str("val".to_string()));
     }
     Ok(RakuAstNode {
         origin: Default::default(),

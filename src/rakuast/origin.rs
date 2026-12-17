@@ -21,7 +21,7 @@ use std::cell::Cell;
 use super::{RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Stmt;
 use crate::ast::parse_failure::ParseFailure;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 thread_local! {
     /// The line of the statement being lowered, for the call-site markers the
@@ -40,9 +40,9 @@ pub(super) fn trace_field(stmt: &Stmt) -> Option<RakuAstField> {
     Some(RakuAstField {
         name: Some(TRACE_FIELD),
         value: RakuAstFieldValue::List(vec![
-            Value::int(i64::from(*id)),
-            Value::int(*line),
-            Value::str(source.clone()),
+            Item::int(i64::from(*id)),
+            Item::int(*line),
+            Item::str(source.clone()),
         ]),
     })
 }
@@ -59,7 +59,7 @@ pub(super) fn trace_of(node: &RakuAstNode) -> Result<Option<Stmt>, ParseFailure>
     let [id, line, source] = values.as_slice() else {
         return Err(super::lower::unsupported(node));
     };
-    let (ValueView::Int(id), ValueView::Int(line), ValueView::Str(source)) =
+    let (ItemView::Int(id), ItemView::Int(line), ItemView::Str(source)) =
         (id.view(), line.view(), source.view())
     else {
         return Err(super::lower::unsupported(node));
@@ -79,7 +79,7 @@ pub(super) fn trace_of(node: &RakuAstNode) -> Result<Option<Stmt>, ParseFailure>
 pub(super) fn set(names: &NameScope, node: &mut RakuAstNode, line: i64, span: crate::ast::SrcSpan) {
     // The lowering reads only the line; the ranges are for `.AST`.
     if super::finalize::executing() {
-        node.origin.0 = Some(Value::int(line));
+        node.origin.0 = Some(Item::int(line));
         return;
     }
     node.origin.0 = Some(super::unit_source::origin_value(line, span));
@@ -104,7 +104,7 @@ pub(super) fn set(names: &NameScope, node: &mut RakuAstNode, line: i64, span: cr
             .iter_mut()
             .find(|f| f.name == Some("expression"))
         && let RakuAstFieldValue::Node(held) = &mut field.value
-        && let ValueView::RakuAst(expression) = held.view()
+        && let ItemView::RakuAst(expression) = held.view()
         && expression.origin.0.is_none()
     {
         let mut expression = RakuAstNode::clone(expression);
@@ -130,23 +130,23 @@ pub(super) fn set(names: &NameScope, node: &mut RakuAstNode, line: i64, span: cr
         super::call_origins::dotty_assign(&mut expression, span);
         super::call_origins::postfix_call(&mut expression, span);
         super::infix_origins::derive(names, &mut expression);
-        *held = Value::rakuast(Box::new(expression));
+        *held = Item::rakuast(Box::new(expression));
     }
 }
 
 /// The line an `origin` field value records: the `line` an `Origin` carries, or
 /// the plain number an `END` phaser's hidden index is.
 // Cost: O(1).
-fn line_in(value: &Value) -> Option<i64> {
+fn line_in(value: &Item) -> Option<i64> {
     match value.view() {
-        ValueView::Int(line) => Some(line),
-        ValueView::Instance { attributes, .. } => {
+        crate::value::ValueView::Int(line) => Some(line),
+        crate::value::ValueView::Instance { attributes, .. } => {
             match attributes
                 .as_map()
                 .get(super::unit_source::LINE_ATTR)?
                 .view()
             {
-                ValueView::Int(line) => Some(line),
+                crate::value::ValueView::Int(line) => Some(line),
                 _ => None,
             }
         }
@@ -157,17 +157,17 @@ fn line_in(value: &Value) -> Option<i64> {
 /// `set-origin($origin)`: the node's origin becomes `$origin` (a
 /// `RakuAST::Origin`, or its type object, which reads as none), answered back.
 // Cost: O(1).
-pub(crate) fn set_origin(node: &mut RakuAstNode, origin: &Value) -> Result<Value, ParseFailure> {
+pub(crate) fn set_origin(node: &mut RakuAstNode, origin: &Item) -> Result<Item, ParseFailure> {
     let is_origin = match origin.view() {
-        ValueView::Instance { class_name, .. } => class_name == crate::sym!("RakuAST::Origin"),
-        ValueView::Package(name) => name == crate::sym!("RakuAST::Origin"),
+        crate::value::ValueView::Instance { class_name, .. } => class_name == crate::sym!("RakuAST::Origin"),
+        crate::value::ValueView::Package(name) => name == crate::sym!("RakuAST::Origin"),
         _ => false,
     };
     if !is_origin {
         return Err(ParseFailure::new(format!(
             "X::TypeCheck::Binding::Parameter: Type check failed in binding to parameter \
              '$origin'; expected RakuAST::Origin but got {}",
-            crate::value::type_name::value_type_name(origin)
+            origin.type_name()
         )));
     }
     node.origin.0 = Some(origin.clone());
@@ -176,7 +176,7 @@ pub(crate) fn set_origin(node: &mut RakuAstNode, origin: &Value) -> Result<Value
 
 /// The `RakuAST::Origin` a node carries, if it has one.
 // Cost: O(1).
-pub(super) fn origin_of(node: &RakuAstNode) -> Option<Value> {
+pub(super) fn origin_of(node: &RakuAstNode) -> Option<Item> {
     node.origin.0.clone()
 }
 
@@ -190,7 +190,7 @@ const END_INDEX: &str = "end-index";
 pub(super) fn end_index_field(index: u32) -> RakuAstField {
     RakuAstField {
         name: Some(END_INDEX),
-        value: RakuAstFieldValue::Node(Value::int(i64::from(index))),
+        value: RakuAstFieldValue::Node(Item::int(i64::from(index))),
     }
 }
 
@@ -202,7 +202,7 @@ pub(super) fn end_index_of(node: &RakuAstNode) -> Option<u32> {
         return None;
     };
     match value.view() {
-        ValueView::Int(index) => u32::try_from(index).ok(),
+        ItemView::Int(index) => u32::try_from(index).ok(),
         _ => None,
     }
 }
@@ -230,8 +230,8 @@ const BEGIN_VALUE: &str = "begin-time-value";
 // Cost: O(l), l = the values left.
 pub(super) fn mark_begin_ran(
     phaser: &mut RakuAstNode,
-    left: &[(String, Value)],
-    value: Option<&Value>,
+    left: &[(String, Item)],
+    value: Option<&Item>,
 ) {
     if let Some(value) = value {
         phaser.fields.push(RakuAstField {
@@ -243,7 +243,7 @@ pub(super) fn mark_begin_ran(
         name: Some(BEGIN_LEFT),
         value: RakuAstFieldValue::List(
             left.iter()
-                .map(|(name, value)| Value::pair(name.clone(), value.clone()))
+                .map(|(name, value)| Item::pair(name.clone(), value.clone()))
                 .collect(),
         ),
     });
@@ -251,7 +251,7 @@ pub(super) fn mark_begin_ran(
 
 /// What `phaser`, a `BEGIN` node, left when it ran at parse time, if it did.
 // Cost: O(f + l), f = fields of `phaser`, l = the values left.
-pub(super) fn begin_ran_left(phaser: &RakuAstNode) -> Option<Vec<(String, Value)>> {
+pub(super) fn begin_ran_left(phaser: &RakuAstNode) -> Option<Vec<(String, Item)>> {
     let field = phaser.fields.iter().find(|f| f.name == Some(BEGIN_LEFT))?;
     let RakuAstFieldValue::List(pairs) = &field.value else {
         return None;
@@ -260,7 +260,7 @@ pub(super) fn begin_ran_left(phaser: &RakuAstNode) -> Option<Vec<(String, Value)
         pairs
             .iter()
             .filter_map(|pair| match pair.view() {
-                ValueView::Pair(name, value) => Some((name.to_string(), (*value).clone())),
+                ItemView::Pair(name, value) => Some((name.to_string_value(), (*value).clone())),
                 _ => None,
             })
             .collect(),
@@ -269,7 +269,7 @@ pub(super) fn begin_ran_left(phaser: &RakuAstNode) -> Option<Vec<(String, Value)
 
 /// The value `phaser`, a `BEGIN` node that ran at parse time, gave, if any.
 // Cost: O(f), f = fields of `phaser`.
-pub(super) fn begin_ran_value(phaser: &RakuAstNode) -> Option<Value> {
+pub(super) fn begin_ran_value(phaser: &RakuAstNode) -> Option<Item> {
     let field = phaser.fields.iter().find(|f| f.name == Some(BEGIN_VALUE))?;
     match &field.value {
         RakuAstFieldValue::Node(value) => Some(value.clone()),
@@ -395,7 +395,7 @@ pub(super) fn quoted_text(node: &mut RakuAstNode, span: crate::ast::SrcSpan) {
             && match &f.value {
                 RakuAstFieldValue::List(items) => items
                     .iter()
-                    .any(|v| !matches!(v.view(), ValueView::Str(s) if s.as_str() == "exec")),
+                    .any(|v| !matches!(v.view(), ItemView::Str(s) if s == "exec")),
                 _ => true,
             }
     });
@@ -422,7 +422,7 @@ pub(super) fn quoted_text(node: &mut RakuAstNode, span: crate::ast::SrcSpan) {
     let [only] = items.as_mut_slice() else {
         return;
     };
-    let ValueView::RakuAst(text) = only.view() else {
+    let ItemView::RakuAst(text) = only.view() else {
         return;
     };
     if text.class != super::RakuAstClass::StrLiteral || text.origin.0.is_some() {
@@ -480,7 +480,7 @@ pub(super) fn quoted_text(node: &mut RakuAstNode, span: crate::ast::SrcSpan) {
     if let Some(inside) = inside {
         let mut text = RakuAstNode::clone(text);
         set_span(&mut text, inside);
-        *only = Value::rakuast(Box::new(text));
+        *only = Item::rakuast(Box::new(text));
     }
 }
 
@@ -556,7 +556,7 @@ pub(super) fn word_quote_inner(quote: &mut RakuAstNode, inner: crate::ast::SrcSp
         .and_then(|f| match &f.value {
             RakuAstFieldValue::List(items) => match items.as_slice() {
                 [only] => match only.view() {
-                    ValueView::RakuAst(text) => super::infix_origins::leaf_text(text),
+                    ItemView::RakuAst(text) => super::infix_origins::leaf_text(text),
                     _ => None,
                 },
                 _ => None,
@@ -570,11 +570,11 @@ pub(super) fn word_quote_inner(quote: &mut RakuAstNode, inner: crate::ast::SrcSp
     if let Some(field) = quote.fields.iter_mut().find(|f| f.name == Some("segments"))
         && let RakuAstFieldValue::List(items) = &mut field.value
         && let [only] = items.as_mut_slice()
-        && let ValueView::RakuAst(text) = only.view()
+        && let ItemView::RakuAst(text) = only.view()
     {
         let mut text = RakuAstNode::clone(text);
         set_span(&mut text, inner);
-        *only = Value::rakuast(Box::new(text));
+        *only = Item::rakuast(Box::new(text));
     }
 }
 
@@ -608,11 +608,11 @@ pub(super) fn clear_tree(node: &mut super::RakuAstNode) {
 }
 
 // Cost: O(n), n = nodes under `value`.
-fn clear_value(value: &mut crate::value::Value) {
-    let ValueView::RakuAst(held) = value.view() else {
+fn clear_value(value: &mut Item) {
+    let ItemView::RakuAst(held) = value.view() else {
         return;
     };
     let mut held = super::RakuAstNode::clone(held);
     clear_tree(&mut held);
-    *value = crate::value::Value::rakuast(Box::new(held));
+    *value = Item::rakuast(Box::new(held));
 }

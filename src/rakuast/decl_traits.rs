@@ -25,7 +25,7 @@ use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// The parser's `custom_traits` entry for an `is default(…)` trait.
 const DEFAULT: &str = "default";
@@ -96,7 +96,7 @@ pub(super) fn split_of<'a>(
 // Cost: O(t + |of_type|), t = traits already in the list.
 pub(super) fn push_of(
     names: &NameScope,
-    traits: &mut Vec<Value>,
+    traits: &mut Vec<Item>,
     of_type: Option<&str>,
 ) -> Result<(), ParseFailure> {
     if let Some(of_type) = of_type {
@@ -107,8 +107,8 @@ pub(super) fn push_of(
 
 /// `of TYPE`: a `Trait::Of` over the type.
 // Cost: O(|of_type|).
-pub(super) fn of_trait(names: &NameScope, of_type: &str) -> Result<Value, ParseFailure> {
-    Ok(Value::rakuast(Box::new(RakuAstNode {
+pub(super) fn of_trait(names: &NameScope, of_type: &str) -> Result<Item, ParseFailure> {
+    Ok(Item::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::TraitOf,
         fields: vec![node_field(None, type_node(names, of_type)?)],
@@ -121,10 +121,10 @@ pub(super) fn of_trait(names: &NameScope, of_type: &str) -> Result<Value, ParseF
 pub(super) fn trait_is_name_or_type(
     names: &NameScope,
     name: &str,
-    trait_is: impl FnOnce(&str) -> Value,
-) -> Value {
+    trait_is: impl FnOnce(&str) -> Item,
+) -> Item {
     if is_container_type(names, name) {
-        return Value::rakuast(Box::new(RakuAstNode {
+        return Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::TraitIs,
             fields: vec![node_field(
@@ -142,7 +142,7 @@ pub(super) fn trait_is_name_or_type(
 pub(super) fn view_node(
     names: &NameScope,
     custom_traits: &[(String, Option<Expr>)],
-) -> Result<Vec<Value>, ParseFailure> {
+) -> Result<Vec<Item>, ParseFailure> {
     let mut items = Vec::new();
     for (name, arg) in custom_traits {
         if !is_rendered(names, name, arg) {
@@ -159,7 +159,7 @@ pub(super) fn view_node(
                     name_from_identifier(crate::ast::unescape_user_trait(name)),
                 )
             };
-            items.push(Value::rakuast(Box::new(RakuAstNode {
+            items.push(Item::rakuast(Box::new(RakuAstNode {
                 origin: Default::default(),
                 class: RakuAstClass::TraitIs,
                 fields: vec![field],
@@ -174,7 +174,7 @@ pub(super) fn view_node(
             }
             other => super::attribute::paren_argument(names, other)?,
         };
-        items.push(Value::rakuast(Box::new(RakuAstNode {
+        items.push(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::TraitIs,
             fields: vec![
@@ -191,7 +191,7 @@ pub(super) fn view_node(
 
 /// Put `items` into `decl` as its `traits` field, ahead of the initializer.
 // Cost: O(f), f = fields of `decl`.
-pub(super) fn insert(decl: &mut RakuAstNode, items: Vec<Value>) {
+pub(super) fn insert(decl: &mut RakuAstNode, items: Vec<Item>) {
     if items.is_empty() {
         return;
     }
@@ -216,7 +216,7 @@ pub(super) fn insert(decl: &mut RakuAstNode, items: Vec<Value>) {
 pub(super) fn dynamic_trait(
     names: &NameScope,
     argument: Option<&Expr>,
-) -> Result<Value, ParseFailure> {
+) -> Result<Item, ParseFailure> {
     let mut fields = vec![node_field(Some("name"), name_from_identifier(DYNAMIC))];
     if let Some(arg) = argument {
         fields.push(node_field(
@@ -224,7 +224,7 @@ pub(super) fn dynamic_trait(
             super::attribute::paren_argument(names, arg)?,
         ));
     }
-    Ok(Value::rakuast(Box::new(RakuAstNode {
+    Ok(Item::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::TraitIs,
         fields,
@@ -280,7 +280,7 @@ pub(super) fn lower_with_of(
     let mut dynamic = None;
     let mut of_type = None;
     for (index, item) in items.iter().enumerate() {
-        let ValueView::RakuAst(t) = item.view() else {
+        let ItemView::RakuAst(t) = item.view() else {
             return Err(refuse());
         };
         if index == 0 && t.class == RakuAstClass::TraitOf {
@@ -315,7 +315,7 @@ pub(super) fn lower_with_of(
             continue;
         }
         let name = match positional_leaf(named_child(t, "name")?)?.view() {
-            ValueView::Str(s) => s.to_string(),
+            ItemView::Str(s) => s.to_string(),
             _ => return Err(refuse()),
         };
         // A name that looks like a parser marker is a user trait here, kept

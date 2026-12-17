@@ -7,7 +7,7 @@ use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, Stmt};
 use crate::scope::NameScope;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 const SOURCE_CLOSED_BLOCK_HEREDOC: &str = "source-closed-block-heredoc";
 
@@ -25,7 +25,7 @@ pub(super) fn view_closed_block_heredoc(
     }
     quoted.fields.push(super::view::leaf_field(
         Some(SOURCE_CLOSED_BLOCK_HEREDOC),
-        Value::str(content.to_string()),
+        Item::str(content.to_string()),
     ));
     Ok(quoted)
 }
@@ -69,13 +69,13 @@ fn view_processed(
         let RakuAstFieldValue::List(processors) = &mut field.value else {
             return Err(unsupported(&quoted));
         };
-        processors.insert(0, Value::str_from(processor));
+        processors.insert(0, Item::str_from(processor));
     } else {
         quoted.fields.insert(
             0,
             RakuAstField {
                 name: Some("processors"),
-                value: RakuAstFieldValue::List(vec![Value::str_from(processor)]),
+                value: RakuAstFieldValue::List(vec![Item::str_from(processor)]),
             },
         );
     }
@@ -96,14 +96,14 @@ pub(super) fn word_quote_content(
     let [segment] = list_field(node, "segments")? else {
         return Err(unsupported(node));
     };
-    let ValueView::RakuAst(segment) = segment.view() else {
+    let ItemView::RakuAst(segment) = segment.view() else {
         return Err(unsupported(node));
     };
     if segment.class != RakuAstClass::StrLiteral {
         return Err(unsupported(node));
     }
     match positional_leaf(segment)?.view() {
-        ValueView::Str(text) => Ok(Some((quotewords, val, text.to_string()))),
+        ItemView::Str(text) => Ok(Some((quotewords, val, text.to_string()))),
         _ => Err(unsupported(node)),
     }
 }
@@ -134,7 +134,7 @@ fn words_processors(node: &RakuAstNode) -> Result<Option<(bool, bool)>, ParseFai
 // Cost: O(p), p = processors of the node.
 fn interpolating_words(
     node: &RakuAstNode,
-    segments: &[Value],
+    segments: &[Item],
 ) -> Result<Option<bool>, ParseFailure> {
     if !node.fields.iter().any(|f| f.name == Some("processors")) {
         return Ok(None);
@@ -147,7 +147,7 @@ fn interpolating_words(
         _ => return Ok(None),
     };
     let one_literal = matches!(segments, [s]
-        if matches!(s.view(), ValueView::RakuAst(seg) if seg.class == RakuAstClass::StrLiteral));
+        if matches!(s.view(), ItemView::RakuAst(seg) if seg.class == RakuAstClass::StrLiteral));
     Ok((!one_literal).then_some(val))
 }
 
@@ -161,7 +161,7 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Expr, Parse
         let RakuAstFieldValue::Node(content) = &field.value else {
             return Err(unsupported(node));
         };
-        let ValueView::Str(content) = content.view() else {
+        let ItemView::Str(content) = content.view() else {
             return Err(unsupported(node));
         };
         // The count is not kept; one closed block is what the field records.
@@ -176,7 +176,7 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Expr, Parse
         .any(|field| field.name == Some("processors"))
     {
         let processors = list_field(node, "processors")?;
-        let first = processors.first().and_then(Value::as_str);
+        let first = processors.first().and_then(Item::as_str);
         if matches!(first, Some("format" | "exec")) {
             let wrap = if first == Some("exec") {
                 crate::ast::quote_processing::exec
@@ -238,7 +238,7 @@ fn lower_contents(names: &NameScope, node: &RakuAstNode) -> Result<Expr, ParseFa
         });
     }
     if segments.len() == 1
-        && let ValueView::RakuAst(seg) = segments[0].view()
+        && let ItemView::RakuAst(seg) = segments[0].view()
         && seg.class == RakuAstClass::StrLiteral
     {
         return Ok(Expr::Literal(crate::ast::Literal::from(positional_leaf(
@@ -249,7 +249,7 @@ fn lower_contents(names: &NameScope, node: &RakuAstNode) -> Result<Expr, ParseFa
     // lowered segments (`StrLiteral` runs and interpolated terms alike).
     let mut parts = Vec::with_capacity(segments.len());
     for s in segments {
-        let ValueView::RakuAst(seg) = s.view() else {
+        let ItemView::RakuAst(seg) = s.view() else {
             return Err(unsupported(node));
         };
         // An interpolated code block (`"a{ $x }b"`) is a `Block`

@@ -20,7 +20,7 @@
 
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::op_prec::{self, PrecEntries};
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// One operator's properties, as the attributes of `OperatorProperties`.
 #[derive(Clone, Default)]
@@ -76,10 +76,10 @@ impl Props {
         }
     }
 
-    fn into_value(self) -> Value {
+    fn into_value(self) -> Item {
         let mut attrs = std::collections::HashMap::new();
         let mut text = |name: &str, v: String| {
-            attrs.insert(name.to_string(), Value::str(v));
+            attrs.insert(name.to_string(), Item::str(v));
         };
         text("precedence", self.prec);
         text("sub-precedence", self.sub);
@@ -94,16 +94,16 @@ impl Props {
             ("adverb", false),
             ("ternary", false),
         ] {
-            attrs.insert(name.to_string(), Value::int(i64::from(on)));
+            attrs.insert(name.to_string(), Item::int(i64::from(on)));
         }
-        Value::make_instance(crate::symbol::Symbol::intern("OperatorProperties"), attrs)
+        Item::make_instance(crate::symbol::Symbol::intern("OperatorProperties"), attrs)
     }
 }
 
 pub(super) fn symbol_text(node: &RakuAstNode) -> Option<String> {
     node.fields.iter().find_map(|f| match &f.value {
         RakuAstFieldValue::Node(v) => match v.view() {
-            ValueView::Str(s) => Some(s.to_string()),
+            ItemView::Str(s) => Some(s.to_string()),
             _ => None,
         },
         _ => None,
@@ -125,7 +125,7 @@ fn inner_infix(node: &RakuAstNode) -> Option<RakuAstNode> {
     node.fields.iter().find_map(|f| match &f.value {
         RakuAstFieldValue::Node(v) if f.name.is_none() || f.name == Some("infix") => {
             match v.view() {
-                ValueView::RakuAst(inner) => Some(inner.clone()),
+                ItemView::RakuAst(inner) => Some(inner.clone()),
                 _ => None,
             }
         }
@@ -215,7 +215,7 @@ const SUBSCRIPT_SYNTAX: &[&str] = &["< >", "<< >>", "\u{ab} \u{bb}"];
 /// `postcircumfix`: the class-level lookup by symbol, the same answer an
 /// operator node of that category gives (`None` for another category).
 // Cost: O(log n), n = built-in operator count.
-pub(crate) fn lookup(category: &str, symbol: &str) -> Option<Value> {
+pub(crate) fn lookup(category: &str, symbol: &str) -> Option<Item> {
     let props = match category {
         "infix" => infix_symbol_props(symbol),
         "prefix" => prefix_props(symbol),
@@ -276,13 +276,13 @@ fn props(node: &RakuAstNode) -> Option<Props> {
 
 /// `properties`.
 // Cost: O(d log n), d = nesting of metaoperators, n = built-in operator count.
-pub(crate) fn properties(node: &RakuAstNode) -> Option<Value> {
+pub(crate) fn properties(node: &RakuAstNode) -> Option<Item> {
     props(node).map(Props::into_value)
 }
 
 /// `reducer-name`.
 // Cost: O(d log n), d = nesting of metaoperators, n = built-in operator count.
-pub(crate) fn reducer_name(node: &RakuAstNode) -> Option<Value> {
+pub(crate) fn reducer_name(node: &RakuAstNode) -> Option<Item> {
     // `Assign` answers the properties of item / list assignment but reduces
     // like the inner infix (`+=` folds left, `**=` folds right).
     let basis = if node.class == RakuAstClass::MetaInfixAssign {
@@ -290,5 +290,5 @@ pub(crate) fn reducer_name(node: &RakuAstNode) -> Option<Value> {
     } else {
         props(node)
     };
-    basis.map(|p| Value::str(p.reducer_name().to_string()))
+    basis.map(|p| Item::str(p.reducer_name().to_string()))
 }

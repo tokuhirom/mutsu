@@ -24,7 +24,7 @@ use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// Whether the base operator `op` is list-associative, which makes a reversed
 /// application of it an `ApplyListInfix` (measured: `,` `min` `max` `minmax`
@@ -205,7 +205,7 @@ pub(super) fn view_node(
     operands.push(right);
     let mut nodes = Vec::with_capacity(operands.len());
     for operand in operands {
-        nodes.push(Value::rakuast(Box::new(view_expr(names, operand)?)));
+        nodes.push(Item::rakuast(Box::new(view_expr(names, operand)?)));
     }
     Ok(RakuAstNode {
         origin: Default::default(),
@@ -301,14 +301,14 @@ fn spelling(infix: &RakuAstNode) -> Result<Option<(&'static str, String)>, Parse
             return Err(unsupported(infix));
         }
         let leaf = positional_leaf(base)?;
-        let ValueView::Str(op) = leaf.view() else {
+        let ItemView::Str(op) = leaf.view() else {
             return Err(unsupported(infix));
         };
         return Ok(Some((meta, op.to_string())));
     }
     if infix.class == RakuAstClass::Infix {
         let leaf = positional_leaf(infix)?;
-        if let ValueView::Str(op) = leaf.view() {
+        if let ItemView::Str(op) = leaf.view() {
             match op.to_string().as_str() {
                 "Z" => return Ok(Some(("Z", String::new()))),
                 "X" => return Ok(Some(("X", String::new()))),

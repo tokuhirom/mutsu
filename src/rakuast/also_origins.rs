@@ -9,7 +9,7 @@
 use super::infix_origins::{byte_range, child, child_at, leaf_text, with_child, with_child_at};
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::SrcSpan;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// Place the leading `Statement::Also` statements of `decl`'s body.
 // Cost: O(n + s), n = length of the body's statements, s = its statements.
@@ -36,7 +36,7 @@ fn statements(list: &mut RakuAstNode) {
         let RakuAstFieldValue::Node(value) = &mut field.value else {
             continue;
         };
-        let ValueView::RakuAst(statement) = value.view() else {
+        let ItemView::RakuAst(statement) = value.view() else {
             continue;
         };
         if statement.class != RakuAstClass::StatementAlso {
@@ -54,7 +54,7 @@ fn statements(list: &mut RakuAstNode) {
         ) {
             return;
         }
-        *value = Value::rakuast(Box::new(statement));
+        *value = Item::rakuast(Box::new(statement));
     }
 }
 
@@ -118,7 +118,7 @@ fn place_statement(statement: &mut RakuAstNode, text: &str, at: usize) -> bool {
     let [only] = traits.as_mut_slice() else {
         return false;
     };
-    let ValueView::RakuAst(trait_node) = only.view() else {
+    let ItemView::RakuAst(trait_node) = only.view() else {
         return false;
     };
     if trait_node.class != class {
@@ -153,7 +153,7 @@ fn place_statement(statement: &mut RakuAstNode, text: &str, at: usize) -> bool {
     }
     if placed {
         super::origin::set_span(&mut trait_node, SrcSpan::new(trait_at, at + text.len()));
-        *only = Value::rakuast(Box::new(trait_node));
+        *only = Item::rakuast(Box::new(trait_node));
         super::origin::set_span(statement, SrcSpan::new(at, at + text.len()));
     }
     placed

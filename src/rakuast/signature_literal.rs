@@ -7,7 +7,7 @@ use super::{RakuAstClass as C, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, SignatureVar};
 use crate::scope::NameScope;
-use crate::value::Value;
+use crate::rakuast::Item;
 
 fn node(class: C, fields: Vec<RakuAstField>) -> RakuAstNode {
     RakuAstNode {
@@ -37,7 +37,7 @@ fn constraint() -> RakuAstNode {
                                     None,
                                     node(
                                         C::VarLexical,
-                                        vec![leaf_field(None, Value::str_from("$_"))],
+                                        vec![leaf_field(None, Item::str_from("$_"))],
                                     ),
                                 )],
                             ),
@@ -99,10 +99,10 @@ pub(super) fn view_node(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, P
                 Some("target"),
                 node(
                     C::ParameterTargetVar,
-                    vec![leaf_field(Some("name"), Value::str_from("$"))],
+                    vec![leaf_field(Some("name"), Item::str_from("$"))],
                 ),
             ),
-            leaf_field(Some("optional"), Value::truth(false)),
+            leaf_field(Some("optional"), Item::truth(false)),
             node_field(Some("where"), constraint()),
             leaf_field(Some("value"), value.clone().into_value()),
         ],
@@ -138,7 +138,7 @@ pub(super) fn lower(names: &NameScope, param: &RakuAstNode) -> Result<SignatureV
     // Only the generated value constraint can be replaced by the common
     // signature-declaration expansion. Reject other constraints explicitly.
     if let Ok(written) = named_child(param, "where")
-        && !Value::rakuast(Box::new(written.clone())).eqv(&Value::rakuast(Box::new(constraint())))
+        && !Item::rakuast(Box::new(written.clone())).eqv(&Item::rakuast(Box::new(constraint())))
     {
         return Err(super::lower::unsupported(param));
     }

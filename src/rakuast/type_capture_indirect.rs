@@ -12,7 +12,7 @@ use super::{RakuAstClass, RakuAstNode, name_parts};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// The captured name `(EXPR)` of an indirect capture, as the parser spells it.
 pub(super) fn is_indirect(name: &str) -> bool {
@@ -35,7 +35,7 @@ pub(super) fn capture_node(names: &NameScope, name: &str) -> Result<RakuAstNode,
         class: RakuAstClass::TypeCapture,
         fields: vec![node_field(
             None,
-            name_parts::name_from_parts(vec![Value::rakuast(Box::new(part))]),
+            name_parts::name_from_parts(vec![Item::rakuast(Box::new(part))]),
         )],
     })
 }
@@ -51,7 +51,7 @@ pub(super) fn lowered_name(names: &NameScope, name: &RakuAstNode) -> Option<Stri
     let [part] = parts.as_slice() else {
         return None;
     };
-    let ValueView::RakuAst(part) = part.view() else {
+    let ItemView::RakuAst(part) = part.view() else {
         return None;
     };
     if part.class != RakuAstClass::NamePartExpression {
@@ -60,7 +60,7 @@ pub(super) fn lowered_name(names: &NameScope, name: &RakuAstNode) -> Option<Stri
     let super::RakuAstFieldValue::Node(expr) = &part.fields.first()?.value else {
         return None;
     };
-    let ValueView::RakuAst(expr) = expr.view() else {
+    let ItemView::RakuAst(expr) = expr.view() else {
         return None;
     };
     let Ok(Expr::Literal(value)) = lower_expr(names, expr) else {

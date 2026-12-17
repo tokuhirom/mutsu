@@ -3,7 +3,7 @@
 use super::RakuAstField;
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 const DECLARATION_NAME: &str = "role-declaration-name";
 
@@ -13,17 +13,17 @@ const DECLARATION_NAME: &str = "role-declaration-name";
 pub(super) fn construct(
     class_name: &str,
     method: &str,
-    args: &[Value],
-) -> Option<Result<Value, ParseFailure>> {
+    args: &[Item],
+) -> Option<Result<Item, ParseFailure>> {
     if (class_name, method) != ("RakuAST::Statement::Also", "new") {
         return None;
     }
     let mut traits = Vec::new();
     for arg in args {
         match arg.view() {
-            ValueView::Pair(key, value) if key.as_str() == "traits" => {
+            ItemView::Pair(key, value) if key.as_str() == "traits" => {
                 traits = match value.view() {
-                    ValueView::RakuAst(_) => vec![value.clone()],
+                    ItemView::RakuAst(_) => vec![value.clone()],
                     _ => match value.as_list_items() {
                         Some(items) => items.to_vec(),
                         None => {
@@ -41,7 +41,7 @@ pub(super) fn construct(
             }
         }
     }
-    Some(Ok(Value::rakuast(Box::new(RakuAstNode {
+    Some(Ok(Item::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::StatementAlso,
         fields: vec![RakuAstField {
@@ -57,7 +57,7 @@ pub(super) fn retain_name(fields: &mut Vec<super::RakuAstField>, name: crate::sy
     if crate::value::is_internal_anon_type_name(name.as_str()) {
         fields.push(super::view::leaf_field(
             Some(DECLARATION_NAME),
-            Value::str_from(name.as_str()),
+            Item::str_from(name.as_str()),
         ));
     }
 }

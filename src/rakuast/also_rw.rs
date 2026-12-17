@@ -5,7 +5,7 @@
 //! the lowering turns it into the statement the parser reads `also is rw` as,
 //! which the class lowering lifts the same way.
 
-use super::{RakuAstNode, Value};
+use super::{RakuAstNode, Item};
 use crate::ast::{Expr, Stmt};
 use crate::token_kind::TokenKind;
 
@@ -13,7 +13,7 @@ use crate::token_kind::TokenKind;
 // Cost: O(1).
 pub(super) fn statement(rw_also: bool) -> Option<RakuAstNode> {
     rw_also.then(|| {
-        super::role::also_is_statement(Value::rakuast(Box::new(super::routine_traits::trait_is(
+        super::role::also_is_statement(Item::rakuast(Box::new(super::routine_traits::trait_is(
             "rw", None,
         ))))
     })

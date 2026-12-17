@@ -9,7 +9,7 @@
 //! a copy that carries them in front of its own fields.
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// `node` as `visit-children` walks it, when it is a package declaration:
 /// its traits (and a role's name and parameterization) moved into a copy of
@@ -28,7 +28,7 @@ pub(crate) fn reshaped(node: &RakuAstNode) -> Option<RakuAstNode> {
     let RakuAstFieldValue::Node(body) = &node.fields[body_at].value else {
         return None;
     };
-    let ValueView::RakuAst(body) = body.view() else {
+    let ItemView::RakuAst(body) = body.view() else {
         return None;
     };
     let mut front: Vec<RakuAstField> = Vec::new();
@@ -65,7 +65,7 @@ pub(crate) fn reshaped(node: &RakuAstNode) -> Option<RakuAstNode> {
     front.append(&mut body.fields);
     body.fields = front;
     let mut out = node.clone();
-    out.fields[body_at].value = RakuAstFieldValue::Node(Value::rakuast(Box::new(body)));
+    out.fields[body_at].value = RakuAstFieldValue::Node(Item::rakuast(Box::new(body)));
     out.fields.retain(|f| {
         !matches!(f.name, Some("traits")) && !(role && f.name == Some("parameterization"))
     });

@@ -28,7 +28,7 @@ use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// The `Call::TermAsMethod` / `Call::NameAsMethod` postfix of a dynamic call.
 // Cost: O(n), n = nodes of the name and arguments.
@@ -55,7 +55,7 @@ fn postfix_of(
     if modifier == Some('^') {
         return Err(unsupported_expr("dynamic metamethod call"));
     }
-    let dispatch = modifier.map(|m| leaf_field(Some("dispatch"), Value::str(format!(".{m}"))));
+    let dispatch = modifier.map(|m| leaf_field(Some("dispatch"), Item::str(format!(".{m}"))));
     let mut fields = Vec::new();
     let class = match name_expr {
         // `.&f`: the routine named `f`, called with the invocant first.
@@ -238,7 +238,7 @@ fn name_expr(names: &NameScope, postfix: &RakuAstNode) -> Result<Expr, ParseFail
             if callee.class == RakuAstClass::ContextualizerItem
                 && let Some(RakuAstFieldValue::Node(inner)) =
                     callee.fields.first().map(|f| &f.value)
-                && let ValueView::RakuAst(inner) = inner.view()
+                && let ItemView::RakuAst(inner) = inner.view()
             {
                 if inner.class == RakuAstClass::Block {
                     return lower_expr(names, inner);
@@ -247,7 +247,7 @@ fn name_expr(names: &NameScope, postfix: &RakuAstNode) -> Result<Expr, ParseFail
                 if inner.class == RakuAstClass::StatementSequence
                     && let [field] = inner.fields.as_slice()
                     && let RakuAstFieldValue::Node(statement) = &field.value
-                    && let ValueView::RakuAst(statement) = statement.view()
+                    && let ItemView::RakuAst(statement) = statement.view()
                     && statement.class == RakuAstClass::StatementExpression
                 {
                     let expression = named_child(statement, "expression")?;
@@ -267,7 +267,7 @@ fn modifier(postfix: &RakuAstNode) -> Result<Option<char>, ParseFailure> {
     let super::RakuAstFieldValue::Node(v) = &field.value else {
         return Err(unsupported(postfix));
     };
-    let ValueView::Str(s) = v.view() else {
+    let ItemView::Str(s) = v.view() else {
         return Err(unsupported(postfix));
     };
     match s

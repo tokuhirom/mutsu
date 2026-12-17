@@ -6,13 +6,13 @@ use super::{RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, Stmt};
 use crate::scope::NameScope;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// Parse the core production `rule` at the start of `text`: its length in bytes
 /// and its RakuAST node, `None` when it does not match there, or an error when
 /// the production has no shim yet.
 // Cost: O(n), n = size of the production (parse and conversion).
-pub(crate) fn parse_production(rule: &str, text: &str) -> Result<Option<(usize, Value)>, String> {
+pub(crate) fn parse_production(rule: &str, text: &str) -> Result<Option<(usize, Item)>, String> {
     // The node is read from the parse (`.AST`'s shapes), so the parse keeps the
     // term origins that reading wants.
     let _origins_wanted = crate::parser::term_origins::Wanted::enter();
@@ -59,12 +59,12 @@ pub(crate) fn parse_production(rule: &str, text: &str) -> Result<Option<(usize, 
 /// The `<blockoid>` core rule: the braces and statements at the start of `text`
 /// as the `RakuAST::Blockoid` of the block they parse to.
 // Cost: O(n), n = size of the block (parse and conversion).
-fn blockoid_production(text: &str) -> Result<Option<(usize, Value)>, String> {
+fn blockoid_production(text: &str) -> Result<Option<(usize, Item)>, String> {
     let Some((len, block)) = parse_production("block", text)? else {
         return Ok(None);
     };
     let body = match block.view() {
-        ValueView::RakuAst(node) => node.fields.iter().find_map(|f| match (&f.name, &f.value) {
+        ItemView::RakuAst(node) => node.fields.iter().find_map(|f| match (&f.name, &f.value) {
             (Some("body"), RakuAstFieldValue::Node(v)) => Some(v.clone()),
             _ => None,
         }),
@@ -77,7 +77,7 @@ fn blockoid_production(text: &str) -> Result<Option<(usize, Value)>, String> {
 /// The `<statementlist>` core rule: the statements at the start of `text` as a
 /// `RakuAST::StatementList` (ADR-16888).
 // Cost: O(n), n = size of the list (parse and conversion).
-fn statementlist_production(text: &str) -> Result<Option<(usize, Value)>, String> {
+fn statementlist_production(text: &str) -> Result<Option<(usize, Item)>, String> {
     let Some((rest, mut stmts)) = crate::parser::parse_slang_statementlist(text) else {
         return Ok(None);
     };
@@ -87,7 +87,7 @@ fn statementlist_production(text: &str) -> Result<Option<(usize, Value)>, String
         super::statements::statement_list(&names, &stmts).map_err(|e| e.message.to_string())?;
     Ok(Some((
         crate::parser::consumed_len(text, rest),
-        Value::rakuast(Box::new(node)),
+        Item::rakuast(Box::new(node)),
     )))
 }
 
@@ -95,7 +95,7 @@ fn statementlist_production(text: &str) -> Result<Option<(usize, Value)>, String
 /// action's `$/.panic` in a production nested inside it), which ends the parse
 /// as rakudo's exception does instead of letting the slang backtrack (#16888).
 // Cost: O(1).
-fn fatal_or_no_match(e: &crate::parser::PError) -> Result<Option<(usize, Value)>, String> {
+fn fatal_or_no_match(e: &crate::parser::PError) -> Result<Option<(usize, Item)>, String> {
     if e.is_fatal() {
         Err(e.to_string())
     } else {
@@ -106,7 +106,7 @@ fn fatal_or_no_match(e: &crate::parser::PError) -> Result<Option<(usize, Value)>
 /// The `<statement>` core rule: the one statement at the start of `text`, as the
 /// node rakudo's `statement` action makes (not unwrapped to its expression).
 // Cost: O(n), n = size of the statement (parse and conversion).
-fn statement_production(text: &str) -> Result<Option<(usize, Value)>, String> {
+fn statement_production(text: &str) -> Result<Option<(usize, Item)>, String> {
     let parsed = crate::parser::parse_slang_shim_production("statement", text)
         .ok_or_else(|| "the core rule <statement> has no slang shim".to_string())?;
     let (rest, mut stmt) = match parsed {
@@ -129,7 +129,7 @@ fn statement_production(text: &str) -> Result<Option<(usize, Value)>, String> {
 /// The `<arglist>` core rule: the arguments at the start of `text` as a
 /// `RakuAST::ArgList`.
 // Cost: O(n), n = size of the list (parse and conversion).
-fn arglist_production(text: &str) -> Result<Option<(usize, Value)>, String> {
+fn arglist_production(text: &str) -> Result<Option<(usize, Item)>, String> {
     let Some((rest, args)) = crate::parser::parse_slang_arglist(text) else {
         return Ok(None);
     };
@@ -139,7 +139,7 @@ fn arglist_production(text: &str) -> Result<Option<(usize, Value)>, String> {
     // unit's parse classifies them (ADR-0033); EEL reads them (#16888).
     crate::whatever_curry::mark::mark_call_args(&mut exprs);
     let node = super::view::arg_list(&names, &exprs).map_err(|e| e.message.to_string())?;
-    let mut node = Value::rakuast(Box::new(node));
+    let mut node = Item::rakuast(Box::new(node));
     super::annotate_slang_production(&mut node, &shadowed_by_unit);
     Ok(Some((crate::parser::consumed_len(text, rest), node)))
 }
@@ -163,14 +163,14 @@ fn shadowed_by_unit(name: &str) -> bool {
 /// The `<EXPR>` core rule as a `for` reads its iterable: the expression at the
 /// start of `text`, up to the block that follows.
 // Cost: O(n), n = size of the expression (parse and conversion).
-fn for_expr_production(text: &str) -> Result<Option<(usize, Value)>, String> {
+fn for_expr_production(text: &str) -> Result<Option<(usize, Item)>, String> {
     let Some((rest, mut expr)) = crate::parser::parse_slang_for_expr(text) else {
         return Ok(None);
     };
     crate::whatever_curry::mark::mark_expression(&mut expr);
     let names = NameScope::default();
     let node = super::view::view_expr(&names, &expr).map_err(|e| e.message.to_string())?;
-    let mut node = Value::rakuast(Box::new(node));
+    let mut node = Item::rakuast(Box::new(node));
     super::annotate_slang_production(&mut node, &shadowed_by_unit);
     Ok(Some((crate::parser::consumed_len(text, rest), node)))
 }
@@ -178,7 +178,7 @@ fn for_expr_production(text: &str) -> Result<Option<(usize, Value)>, String> {
 /// The `<pointy-block>` core rule: a pointy block (`-> $x { ... }`) or a bare
 /// block at the start of `text`, as its `RakuAST::PointyBlock` / `Block`.
 // Cost: O(n), n = size of the block (parse and conversion).
-fn pointy_block_production(text: &str) -> Result<Option<(usize, Value)>, String> {
+fn pointy_block_production(text: &str) -> Result<Option<(usize, Item)>, String> {
     let Some((rest, expr)) = crate::parser::parse_slang_pointy_block(text) else {
         return parse_production("block", text);
     };
@@ -186,14 +186,14 @@ fn pointy_block_production(text: &str) -> Result<Option<(usize, Value)>, String>
     let node = super::view::view_expr(&names, &expr).map_err(|e| e.message.to_string())?;
     Ok(Some((
         crate::parser::consumed_len(text, rest),
-        Value::rakuast(Box::new(node)),
+        Item::rakuast(Box::new(node)),
     )))
 }
 
 /// The `<variable>` core rule: the variable at the start of `text` as its
 /// `RakuAST::Var::*` node.
 // Cost: O(n), n = size of the variable.
-fn variable_production(text: &str) -> Result<Option<(usize, Value)>, String> {
+fn variable_production(text: &str) -> Result<Option<(usize, Item)>, String> {
     let Some((rest, expr)) = crate::parser::parse_slang_variable(text) else {
         return Ok(None);
     };
@@ -201,14 +201,14 @@ fn variable_production(text: &str) -> Result<Option<(usize, Value)>, String> {
     let node = super::view::view_expr(&names, &expr).map_err(|e| e.message.to_string())?;
     Ok(Some((
         crate::parser::consumed_len(text, rest),
-        Value::rakuast(Box::new(node)),
+        Item::rakuast(Box::new(node)),
     )))
 }
 
 /// The `<trait>` core rule: the one trait at the start of `text` as a
 /// `RakuAST::Trait::*` node.
 // Cost: O(n), n = size of the trait.
-fn trait_production(text: &str) -> Result<Option<(usize, Value)>, String> {
+fn trait_production(text: &str) -> Result<Option<(usize, Item)>, String> {
     let Some((rest, item)) = crate::parser::parse_slang_trait(text) else {
         return Ok(None);
     };
@@ -217,14 +217,14 @@ fn trait_production(text: &str) -> Result<Option<(usize, Value)>, String> {
         super::routine_source::trait_node(&names, &item).map_err(|e| e.message.to_string())?;
     Ok(Some((
         crate::parser::consumed_len(text, rest),
-        Value::rakuast(Box::new(node)),
+        Item::rakuast(Box::new(node)),
     )))
 }
 
 /// The `<signature>` core rule: the parameters at the start of `text` as a
 /// `RakuAST::Signature`.
 // Cost: O(n), n = size of the parameter list.
-fn signature_production(text: &str) -> Result<Option<(usize, Value)>, String> {
+fn signature_production(text: &str) -> Result<Option<(usize, Item)>, String> {
     let Some((rest, params, returns)) = crate::parser::parse_slang_signature(text) else {
         return Ok(None);
     };
@@ -233,20 +233,20 @@ fn signature_production(text: &str) -> Result<Option<(usize, Value)>, String> {
         .map_err(|e| e.message.to_string())?;
     Ok(Some((
         crate::parser::consumed_len(text, rest),
-        Value::rakuast(Box::new(node)),
+        Item::rakuast(Box::new(node)),
     )))
 }
 
 /// The node `stmt` stands for: the expression of its `Statement::Expression`
 /// (a `{ ... }` block is a `RakuAST::Block`), else the statement itself.
 // Cost: O(n), n = size of the statement.
-fn production_node(stmt: &Stmt) -> Result<Value, ParseFailure> {
+fn production_node(stmt: &Stmt) -> Result<Item, ParseFailure> {
     let names = NameScope::default();
     let list = super::statements::statement_list(&names, std::slice::from_ref(stmt))?;
     let Some(RakuAstFieldValue::Node(first)) = list.fields.first().map(|f| &f.value) else {
         return Err(ParseFailure::new("slang shim: the production has no node"));
     };
-    if let ValueView::RakuAst(statement) = first.view()
+    if let ItemView::RakuAst(statement) = first.view()
         && let Some(expression) = statement
             .fields
             .iter()
@@ -261,7 +261,7 @@ fn production_node(stmt: &Stmt) -> Result<Value, ParseFailure> {
 /// Lower the statement node a slang action attached into the statement it
 /// stands for at the hook.
 // Cost: O(n), n = size of the node.
-pub(crate) fn lower_statement(node: &Value) -> Result<Stmt, ParseFailure> {
+pub(crate) fn lower_statement(node: &Item) -> Result<Stmt, ParseFailure> {
     // The operators the scopes around the hook declare are the statement's
     // caller's (#20165).
     let names =
@@ -272,8 +272,8 @@ pub(crate) fn lower_statement(node: &Value) -> Result<Stmt, ParseFailure> {
 /// [`lower_statement`] in `names`, the scope of the statement list it stands
 /// in.
 // Cost: O(n), n = size of the node.
-fn lower_statement_in(names: &NameScope, node: &Value) -> Result<Stmt, ParseFailure> {
-    let ValueView::RakuAst(node) = node.view() else {
+fn lower_statement_in(names: &NameScope, node: &Item) -> Result<Stmt, ParseFailure> {
+    let ItemView::RakuAst(node) = node.view() else {
         return Err(ParseFailure::new(
             "slang production produced no RakuAST node",
         ));
@@ -319,7 +319,7 @@ fn lower_statement_in(names: &NameScope, node: &Value) -> Result<Stmt, ParseFail
     Ok(Stmt::Ast(Box::new(
         crate::ast::parsed::ParsedStmt::Lowered {
             stmt: Box::new(lowered),
-            node: Value::rakuast(Box::new(kept)),
+            node: Item::rakuast(Box::new(kept)),
         },
     )))
 }
@@ -328,8 +328,8 @@ fn lower_statement_in(names: &NameScope, node: &Value) -> Result<Stmt, ParseFail
 /// statements of a `RakuAST::StatementList`, each as it is lowered at a hook,
 /// or the one statement of any other node.
 // Cost: O(n), n = size of the node.
-pub(crate) fn lower_statements(node: &Value) -> Result<Vec<Stmt>, ParseFailure> {
-    let ValueView::RakuAst(list) = node.view() else {
+pub(crate) fn lower_statements(node: &Item) -> Result<Vec<Stmt>, ParseFailure> {
+    let ItemView::RakuAst(list) = node.view() else {
         return Err(ParseFailure::new(
             "slang production produced no RakuAST node",
         ));
@@ -351,7 +351,7 @@ pub(crate) fn lower_statements(node: &Value) -> Result<Vec<Stmt>, ParseFailure> 
         let RakuAstFieldValue::Node(child) = &field.value else {
             continue;
         };
-        let ValueView::RakuAst(inner) = child.view() else {
+        let ItemView::RakuAst(inner) = child.view() else {
             continue;
         };
         if inner.class == super::RakuAstClass::StatementEmpty {
@@ -367,8 +367,8 @@ pub(crate) fn lower_statements(node: &Value) -> Result<Vec<Stmt>, ParseFailure> 
 /// Lower the expression node a slang action attached into the expression it
 /// stands for at the hook (a `term`, `value` or `number` production).
 // Cost: O(n), n = size of the node.
-pub(crate) fn lower_expression(node: &Value) -> Result<Expr, ParseFailure> {
-    let ValueView::RakuAst(inner) = node.view() else {
+pub(crate) fn lower_expression(node: &Item) -> Result<Expr, ParseFailure> {
+    let ItemView::RakuAst(inner) = node.view() else {
         return Err(ParseFailure::new(
             "slang production produced no RakuAST node",
         ));
@@ -548,7 +548,7 @@ pub(crate) fn lower_numish(expr: &Expr, source: &str) -> Result<Expr, ParseFailu
 fn apply_action(rule: &str, expr: &Expr, source: &str) -> Result<Expr, ParseFailure> {
     let names = NameScope::default();
     let node = super::view::view_expr(&names, expr)?;
-    let core = Value::rakuast(Box::new(node));
+    let core = Item::rakuast(Box::new(node));
     let attached = crate::parser::run_slang_action(rule, core, source)
         .map_err(|e| ParseFailure::new(format!("slang action {rule}: {e}")))?;
     lower_expression(&attached)

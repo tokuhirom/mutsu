@@ -5,7 +5,7 @@ use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::Value;
+use crate::rakuast::Item;
 
 /// The raw text of the keys of a `%h<a b>` subscript: the words joined by a
 /// space, or `None` when the index is not a list of word literals.
@@ -58,7 +58,7 @@ pub(super) fn angle_subscript_node(
     target: &Expr,
     index: &Expr,
     assignee: Option<&Expr>,
-    colonpairs: Vec<Value>,
+    colonpairs: Vec<Item>,
 ) -> Result<RakuAstNode, ParseFailure> {
     let quote = if spelled_angle_text(index).is_some() {
         view_expr(names, index)?

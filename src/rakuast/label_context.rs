@@ -5,10 +5,10 @@ use std::cell::RefCell;
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
 use crate::symbol::Symbol;
-use crate::value::Value;
+use crate::rakuast::Item;
 
 thread_local! {
-    static LABELS: RefCell<Vec<(Symbol, Value)>> = const { RefCell::new(Vec::new()) };
+    static LABELS: RefCell<Vec<(Symbol, Item)>> = const { RefCell::new(Vec::new()) };
 }
 
 pub(super) struct Scope(bool);
@@ -40,7 +40,7 @@ pub(super) fn enter(name: Option<&str>) -> Result<Scope, ParseFailure> {
 }
 
 // Cost: O(n + d), n = name length, d = labelled statement nesting depth.
-pub(super) fn lookup(name: &str) -> Option<Value> {
+pub(super) fn lookup(name: &str) -> Option<Item> {
     let name = Symbol::intern(name);
     LABELS.with(|labels| {
         labels

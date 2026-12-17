@@ -8,7 +8,7 @@ use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
 use crate::symbol::Symbol;
-use crate::value::Value;
+use crate::rakuast::Item;
 
 /// The operator symbol of a routine name `prefix:<SYMBOL>`.
 // Cost: O(k), k = name length.
@@ -48,7 +48,7 @@ pub(super) fn view(
                 RakuAstNode {
                     origin: Default::default(),
                     class: RakuAstClass::Prefix,
-                    fields: vec![leaf_field(None, Value::str(symbol.to_string()))],
+                    fields: vec![leaf_field(None, Item::str(symbol.to_string()))],
                 },
             ),
             node_field(Some("operand"), operand),
@@ -100,7 +100,7 @@ pub(super) fn view_core_override(
         let mut prefix = RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::Prefix,
-            fields: vec![leaf_field(None, Value::str(symbol))],
+            fields: vec![leaf_field(None, Item::str(symbol))],
         };
         prefix.origin.3 = Some(USER_PREFIX_MARK.into());
         RakuAstNode {

@@ -6,7 +6,7 @@
 use super::infix_origins::{child, child_at, with_child, with_child_at};
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::SrcSpan;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// Place the labels of `node`, a statement written at `span` (labels
 /// included), each over its `NAME:`. The range the statement runs on after
@@ -22,7 +22,7 @@ pub(super) fn place(node: &mut RakuAstNode, span: SrcSpan) -> SrcSpan {
     let mut at = span.from as usize;
     let mut placed = Vec::with_capacity(labels.len());
     for label in labels.iter() {
-        let ValueView::RakuAst(label) = label.view() else {
+        let ItemView::RakuAst(label) = label.view() else {
             return span;
         };
         let Some(name) = label.fields.first().and_then(|f| match &f.value {
@@ -48,10 +48,10 @@ pub(super) fn place(node: &mut RakuAstNode, span: SrcSpan) -> SrcSpan {
         return span;
     }
     for (label, range) in labels.iter_mut().zip(placed) {
-        if let ValueView::RakuAst(inner) = label.view() {
+        if let ItemView::RakuAst(inner) = label.view() {
             let mut inner = RakuAstNode::clone(inner);
             super::origin::set_span(&mut inner, range);
-            *label = Value::rakuast(Box::new(inner));
+            *label = Item::rakuast(Box::new(inner));
         }
     }
     SrcSpan::new(at, span.to as usize)

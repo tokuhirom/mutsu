@@ -5,7 +5,7 @@
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode, named_arg};
 use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// The capture node `class_name.method(args)` builds, `None` when this is
 /// not a `Type::Capture` constructor.
@@ -14,14 +14,14 @@ pub(super) fn construct(
     names: &NameScope,
     class_name: &str,
     method: &str,
-    args: &[Value],
-) -> Option<Result<Value, ParseFailure>> {
+    args: &[Item],
+) -> Option<Result<Item, ParseFailure>> {
     if class_name != "RakuAST::Type::Capture" {
         return None;
     }
-    let positional: Vec<Value> = args
+    let positional: Vec<Item> = args
         .iter()
-        .filter(|a| !matches!(a.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
+        .filter(|a| !matches!(a.view(), ItemView::Pair(..)))
         .cloned()
         .collect();
     let (name, smiley) = match method {
@@ -64,7 +64,7 @@ pub(super) fn construct(
             value: RakuAstFieldValue::Node(smiley),
         });
     }
-    Some(Ok(Value::rakuast(Box::new(RakuAstNode {
+    Some(Ok(Item::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::TypeCapture,
         fields,
@@ -86,7 +86,7 @@ pub(super) fn parameter_capture_smiley(parameter: &RakuAstNode) -> Option<char> 
     let [capture] = items.as_slice() else {
         return None;
     };
-    let ValueView::RakuAst(capture) = capture.view() else {
+    let ItemView::RakuAst(capture) = capture.view() else {
         return None;
     };
     let smiley = capture.fields.iter().find(|f| f.name == Some("smiley"))?;
@@ -129,7 +129,7 @@ pub(super) fn capture_of(
     if let Some(smiley) = pd.type_capture_smiley {
         node.fields.push(RakuAstField {
             name: Some("smiley"),
-            value: RakuAstFieldValue::Node(Value::str(smiley.to_string())),
+            value: RakuAstFieldValue::Node(Item::str(smiley.to_string())),
         });
     }
     Ok(node)

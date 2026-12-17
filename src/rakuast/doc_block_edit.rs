@@ -18,7 +18,7 @@
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 fn block(node: &RakuAstNode, method: &str) -> Result<(), ParseFailure> {
     if node.class == RakuAstClass::DocBlock {
@@ -45,16 +45,16 @@ fn in_constructor_order(node: &mut RakuAstNode) {
     node.fields.sort_by_key(rank);
 }
 
-fn type_error(param: &str, expected: &str, got: &Value) -> ParseFailure {
+fn type_error(param: &str, expected: &str, got: &Item) -> ParseFailure {
     ParseFailure::new(format!(
         "X::TypeCheck::Binding::Parameter: Type check failed in binding to parameter \
          '${param}'; expected {expected} but got {}",
-        crate::value::type_name::value_type_name(got)
+        got.type_name()
     ))
 }
 
 // Cost: O(f), f = fields of the node.
-fn set_leaf(node: &mut RakuAstNode, name: &'static str, value: Option<Value>) {
+fn set_leaf(node: &mut RakuAstNode, name: &'static str, value: Option<Item>) {
     let at = node.fields.iter().position(|f| f.name == Some(name));
     match (at, value) {
         (Some(at), Some(value)) => node.fields[at].value = RakuAstFieldValue::Node(value),
@@ -71,42 +71,42 @@ fn set_leaf(node: &mut RakuAstNode, name: &'static str, value: Option<Value>) {
 
 /// `set-type($type)`.
 // Cost: O(f), f = fields of the node.
-pub(crate) fn set_type(node: &mut RakuAstNode, value: &Value) -> Result<Value, ParseFailure> {
+pub(crate) fn set_type(node: &mut RakuAstNode, value: &Item) -> Result<Item, ParseFailure> {
     block(node, "set-type")?;
-    if !matches!(value.view(), ValueView::Str(_)) {
+    if !matches!(value.view(), ItemView::Str(_)) {
         return Err(type_error("type", "Str", value));
     }
     set_leaf(node, "type", Some(value.clone()));
     in_constructor_order(node);
-    Ok(Value::NIL)
+    Ok(Item::NIL)
 }
 
 /// `set-margin($margin)`.
 // Cost: O(f), f = fields of the node.
-pub(crate) fn set_margin(node: &mut RakuAstNode, value: &Value) -> Result<Value, ParseFailure> {
+pub(crate) fn set_margin(node: &mut RakuAstNode, value: &Item) -> Result<Item, ParseFailure> {
     block(node, "set-margin")?;
-    if !matches!(value.view(), ValueView::Str(_)) {
+    if !matches!(value.view(), ItemView::Str(_)) {
         return Err(type_error("margin", "Str", value));
     }
     set_leaf(node, "margin", Some(value.clone()));
     in_constructor_order(node);
-    Ok(Value::NIL)
+    Ok(Item::NIL)
 }
 
 /// `set-level($level)`: `0` is no level at all.
 // Cost: O(f), f = fields of the node.
-pub(crate) fn set_level(node: &mut RakuAstNode, value: &Value) -> Result<Value, ParseFailure> {
+pub(crate) fn set_level(node: &mut RakuAstNode, value: &Item) -> Result<Item, ParseFailure> {
     block(node, "set-level")?;
     let Some(level) = value.as_int() else {
         return Err(type_error("level", "Int", value));
     };
     set_leaf(node, "level", (level != 0).then(|| value.clone()));
     in_constructor_order(node);
-    Ok(Value::NIL)
+    Ok(Item::NIL)
 }
 
 // Cost: O(f), f = fields of the node.
-fn list_mut<'a>(node: &'a mut RakuAstNode, name: &'static str) -> &'a mut Vec<Value> {
+fn list_mut<'a>(node: &'a mut RakuAstNode, name: &'static str) -> &'a mut Vec<Item> {
     let at = node
         .fields
         .iter()
@@ -126,22 +126,22 @@ fn list_mut<'a>(node: &'a mut RakuAstNode, name: &'static str) -> &'a mut Vec<Va
 
 /// `set-paragraphs(@paragraphs)`.
 // Cost: O(f + n), f = fields of the node, n = paragraphs given.
-pub(crate) fn set_paragraphs(node: &mut RakuAstNode, value: &Value) -> Result<Value, ParseFailure> {
+pub(crate) fn set_paragraphs(node: &mut RakuAstNode, value: &Item) -> Result<Item, ParseFailure> {
     block(node, "set-paragraphs")?;
     let items = value
         .as_list_items()
-        .map_or_else(|| vec![value.clone()], <[Value]>::to_vec);
+        .map_or_else(|| vec![value.clone()], std::borrow::Cow::into_owned);
     *list_mut(node, "paragraphs") = items;
     in_constructor_order(node);
-    Ok(Value::NIL)
+    Ok(Item::NIL)
 }
 
 /// `add-paragraph($paragraph)`.
 // Cost: O(f), f = fields of the node.
 pub(crate) fn add_paragraph(
     node: &mut RakuAstNode,
-    paragraph: &Value,
-) -> Result<Value, ParseFailure> {
+    paragraph: &Item,
+) -> Result<Item, ParseFailure> {
     block(node, "add-paragraph")?;
     list_mut(node, "paragraphs").push(paragraph.clone());
     in_constructor_order(node);
@@ -151,10 +151,10 @@ pub(crate) fn add_paragraph(
 /// `set-config(%config)`: the pairs of a `Map`/`Hash` in key order, or a list
 /// of pairs as given; `Nil` is accepted and changes nothing.
 // Cost: O(f + k log k), f = fields of the node, k = keys given.
-pub(crate) fn set_config(node: &mut RakuAstNode, config: &Value) -> Result<Value, ParseFailure> {
+pub(crate) fn set_config(node: &mut RakuAstNode, config: &Item) -> Result<Item, ParseFailure> {
     block(node, "set-config")?;
     if config.is_nil() {
-        return Ok(Value::NIL);
+        return Ok(Item::NIL);
     }
     let pairs = super::doc_block::config_pairs(config).or_else(|| {
         // A list of pairs, kept as `key => value` with a text key.
@@ -162,10 +162,7 @@ pub(crate) fn set_config(node: &mut RakuAstNode, config: &Value) -> Result<Value
             .as_list_items()?
             .iter()
             .map(|item| match item.view() {
-                ValueView::Pair(key, value) => Some(Value::pair(key.to_string(), value.clone())),
-                ValueView::ValuePair(key, value) => {
-                    Some(Value::pair(key.to_string_value(), value.clone()))
-                }
+                ItemView::Pair(key, value) => Some(Item::pair(key.to_string_value(), value.clone())),
                 _ => None,
             })
             .collect()
@@ -173,31 +170,31 @@ pub(crate) fn set_config(node: &mut RakuAstNode, config: &Value) -> Result<Value
     let Some(pairs) = pairs else {
         return Err(ParseFailure::new(format!(
             "A doc block config must be a map or a list of pairs, got {}",
-            crate::value::type_name::value_type_name(config)
+            config.type_name()
         )));
     };
     *list_mut(node, "config") = pairs;
     in_constructor_order(node);
-    Ok(Value::NIL)
+    Ok(Item::NIL)
 }
 
 /// `add-config($key, $value)`: the last value for a key wins.
 // Cost: O(f + k), f = fields of the node, k = config pairs.
 pub(crate) fn add_config(
     node: &mut RakuAstNode,
-    key: &Value,
-    value: &Value,
-) -> Result<Value, ParseFailure> {
+    key: &Item,
+    value: &Item,
+) -> Result<Item, ParseFailure> {
     block(node, "add-config")?;
-    let ValueView::Str(key) = key.view() else {
+    let ItemView::Str(key) = key.view() else {
         return Err(type_error("key", "Str", key));
     };
     let pairs = list_mut(node, "config");
     let key = key.to_string();
-    pairs.retain(|pair| !matches!(pair.view(), ValueView::Pair(k, _) if *k == key));
-    pairs.push(Value::pair(key, value.clone()));
+    pairs.retain(|pair| !matches!(pair.view(), ItemView::Pair(k, _) if k.as_str() == Some(key.as_str())));
+    pairs.push(Item::pair(key, value.clone()));
     pairs.sort_by_key(|pair| match pair.view() {
-        ValueView::Pair(k, _) => k.to_string(),
+        ItemView::Pair(k, _) => k.to_string_value(),
         _ => String::new(),
     });
     in_constructor_order(node);
@@ -206,12 +203,12 @@ pub(crate) fn add_config(
 
 /// `config-keys`: the configuration's keys, in order, as a `List`.
 // Cost: O(k), k = config pairs.
-pub(crate) fn config_keys(node: &RakuAstNode) -> Value {
-    Value::array(
+pub(crate) fn config_keys(node: &RakuAstNode) -> Item {
+    Item::array(
         config_items(node)
             .into_iter()
             .filter_map(|pair| match pair.view() {
-                ValueView::Pair(key, _) => Some(Value::str(key.to_string())),
+                ItemView::Pair(key, _) => Some(Item::str(key.to_string_value())),
                 _ => None,
             })
             .collect(),
@@ -220,11 +217,11 @@ pub(crate) fn config_keys(node: &RakuAstNode) -> Value {
 
 /// `config-pairs`: the configuration's pairs, in order, as a `List`.
 // Cost: O(k), k = config pairs.
-pub(crate) fn config_pairs(node: &RakuAstNode) -> Value {
-    Value::array(config_items(node))
+pub(crate) fn config_pairs(node: &RakuAstNode) -> Item {
+    Item::array(config_items(node))
 }
 
-fn config_items(node: &RakuAstNode) -> Vec<Value> {
+fn config_items(node: &RakuAstNode) -> Vec<Item> {
     node.fields
         .iter()
         .find(|f| f.name == Some("config"))
@@ -237,7 +234,7 @@ fn config_items(node: &RakuAstNode) -> Vec<Value> {
 
 /// `leading-whitespace`: the whitespace at the start of the first paragraph.
 // Cost: O(w), w = the leading whitespace.
-pub(crate) fn leading_whitespace(node: &RakuAstNode) -> Value {
+pub(crate) fn leading_whitespace(node: &RakuAstNode) -> Item {
     let first = node
         .fields
         .iter()
@@ -246,21 +243,20 @@ pub(crate) fn leading_whitespace(node: &RakuAstNode) -> Value {
             RakuAstFieldValue::List(items) => items.first().cloned(),
             _ => None,
         });
-    match first.as_ref().map(Value::view) {
-        Some(ValueView::RakuAst(paragraph)) => super::doc_edit::leading_whitespace(paragraph),
-        Some(_) => Value::str(String::new()),
-        None => Value::package(crate::symbol::Symbol::intern("Any")),
+    match first.as_ref().map(Item::view) {
+        Some(ItemView::RakuAst(paragraph)) => super::doc_edit::leading_whitespace(paragraph),
+        Some(_) => Item::str(String::new()),
+        None => Item::package(crate::symbol::Symbol::intern("Any")),
     }
 }
 
 /// The named arguments of `args` as `(name, value)`, the last of a repeated
 /// name winning (as `named_arg` does).
 // Cost: O(a), a = arguments.
-fn named_pairs(args: &[Value]) -> Vec<(String, Value)> {
+fn named_pairs(args: &[Item]) -> Vec<(String, Item)> {
     args.iter()
         .filter_map(|arg| match arg.view() {
-            ValueView::Pair(key, value) => Some((key.to_string(), value.clone())),
-            ValueView::ValuePair(key, value) => Some((key.to_string_value(), value.clone())),
+            ItemView::Pair(key, value) => Some((key.to_string_value(), value.clone())),
             _ => None,
         })
         .collect()
@@ -271,22 +267,22 @@ fn named_pairs(args: &[Value]) -> Vec<(String, Value)> {
 /// element ending in a newline (`""` when there are none). A missing lemma is
 /// the `Any` type object. The rest goes to `new` as it is.
 // Cost: O(a + n), a = arguments, n = size of the paragraphs.
-pub(crate) fn from_alias(args: &[Value]) -> Result<Value, ParseFailure> {
+pub(crate) fn from_alias(args: &[Item]) -> Result<Item, ParseFailure> {
     let mut pairs = named_pairs(args);
-    let take = |pairs: &mut Vec<(String, Value)>, name: &str| {
+    let take = |pairs: &mut Vec<(String, Item)>, name: &str| {
         let at = pairs.iter().rposition(|(key, _)| key == name)?;
         Some(pairs.remove(at).1)
     };
     let lemma = take(&mut pairs, "lemma")
-        .unwrap_or_else(|| Value::package(crate::symbol::Symbol::intern("Any")));
+        .unwrap_or_else(|| Item::package(crate::symbol::Symbol::intern("Any")));
     let given = take(&mut pairs, "paragraphs")
-        .and_then(|list| list.as_list_items().map(<[Value]>::to_vec))
+        .and_then(|list| list.as_list_items().map(std::borrow::Cow::into_owned))
         .unwrap_or_default();
     let text: String = given
         .iter()
         .map(|item| {
             let mut text = match item.view() {
-                ValueView::RakuAst(node) => super::doc_str::text(node),
+                ItemView::RakuAst(node) => super::doc_str::text(node),
                 _ => item.to_string_value(),
             };
             text.push('\n');
@@ -297,7 +293,7 @@ pub(crate) fn from_alias(args: &[Value]) -> Result<Value, ParseFailure> {
     let mut rest = pairs;
     rest.push((
         "paragraphs".to_string(),
-        Value::array(vec![lemma, Value::str(text)]),
+        Item::array(vec![lemma, Item::str(text)]),
     ));
     construct_block(rest)
 }
@@ -305,23 +301,23 @@ pub(crate) fn from_alias(args: &[Value]) -> Result<Value, ParseFailure> {
 /// `Doc::Block.from-config(:type, :$key, ...)`: a `Doc::Block` whose only
 /// paragraph is the key.
 // Cost: O(a), a = arguments.
-pub(crate) fn from_config(args: &[Value]) -> Result<Value, ParseFailure> {
+pub(crate) fn from_config(args: &[Item]) -> Result<Item, ParseFailure> {
     let mut pairs = named_pairs(args);
     let key = pairs
         .iter()
         .rposition(|(name, _)| name == "key")
         .map(|at| pairs.remove(at).1)
-        .unwrap_or_else(|| Value::package(crate::symbol::Symbol::intern("Any")));
+        .unwrap_or_else(|| Item::package(crate::symbol::Symbol::intern("Any")));
     pairs.retain(|(name, _)| name != "key" && name != "paragraphs");
-    pairs.push(("paragraphs".to_string(), Value::array(vec![key])));
+    pairs.push(("paragraphs".to_string(), Item::array(vec![key])));
     construct_block(pairs)
 }
 
 // Cost: O(a), a = arguments.
-fn construct_block(pairs: Vec<(String, Value)>) -> Result<Value, ParseFailure> {
-    let args: Vec<Value> = pairs
+fn construct_block(pairs: Vec<(String, Item)>) -> Result<Item, ParseFailure> {
+    let args: Vec<Item> = pairs
         .into_iter()
-        .map(|(name, value)| Value::pair(name, value))
+        .map(|(name, value)| Item::pair(name, value))
         .collect();
     super::named_ctor::construct("RakuAST::Doc::Block", &args).unwrap_or_else(|| {
         Err(ParseFailure::new(

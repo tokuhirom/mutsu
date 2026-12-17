@@ -12,7 +12,7 @@ use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{BinaryForm, Expr};
 use crate::scope::NameScope;
 use crate::token_kind::TokenKind;
-use crate::value::Value;
+use crate::rakuast::Item;
 
 /// An ordinary binary `left OP right` as its `ApplyInfix`: `but` and `does`
 /// are `Mixin` infixes in raku, and their `:value` adverb is the infix's
@@ -60,7 +60,7 @@ pub(super) fn apply_infix(
 fn view_right(
     names: &NameScope,
     right: &Expr,
-) -> Option<Result<(RakuAstNode, Vec<Value>), ParseFailure>> {
+) -> Option<Result<(RakuAstNode, Vec<Item>), ParseFailure>> {
     let Expr::Binary {
         left: role,
         right: value,
@@ -79,7 +79,7 @@ fn view_right(
     Some((|| {
         let role = view_expr(names, role)?;
         let pair = view_expr(names, &pair)?;
-        Ok((role, vec![Value::rakuast(Box::new(pair))]))
+        Ok((role, vec![Item::rakuast(Box::new(pair))]))
     })())
 }
 

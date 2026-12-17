@@ -20,7 +20,7 @@ use super::{RakuAstClass, RakuAstField, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::regex_tree::{RegexExtension, RegexNode};
 use crate::scope::NameScope;
-use crate::value::Value;
+use crate::rakuast::Item;
 
 /// The hidden field's name.
 const FIELD: &str = "source-alias";
@@ -50,7 +50,7 @@ pub(super) fn view_node(
     for (field, text) in [(GAP_BEFORE, gap.0), (GAP_AFTER, gap.1)] {
         if !text.is_empty() {
             node.fields
-                .push(leaf_field(Some(field), Value::str(text.to_string())));
+                .push(leaf_field(Some(field), Item::str(text.to_string())));
         }
     }
     Ok(node)

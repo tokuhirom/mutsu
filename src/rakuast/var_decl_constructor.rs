@@ -3,12 +3,12 @@
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use super::{named_arg, rakuast_node_list, require_any_rakuast, require_rakuast_class};
 use crate::ast::parse_failure::ParseFailure;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 const CONSTRUCTOR: &str = "RakuAST::VarDeclaration::Simple.new";
 
 // Cost: O(a + t + s), a = arguments, t = traits, s = stringified leaf length.
-pub(super) fn construct(args: &[Value]) -> Result<Value, ParseFailure> {
+pub(super) fn construct(args: &[Item]) -> Result<Item, ParseFailure> {
     let sigil = named_arg(args, "sigil")
         .ok_or_else(|| ParseFailure::new(format!("{CONSTRUCTOR} requires a `sigil` argument")))?;
     let desigilname = named_arg(args, "desigilname").ok_or_else(|| {
@@ -24,7 +24,7 @@ pub(super) fn construct(args: &[Value]) -> Result<Value, ParseFailure> {
                 "scope" => {
                     let scope = value.to_string_value();
                     if !scope.is_empty() && scope != "my" {
-                        fields.push(field(name, Value::str(scope)));
+                        fields.push(field(name, Item::str(scope)));
                     }
                     continue;
                 }
@@ -64,7 +64,7 @@ pub(super) fn construct(args: &[Value]) -> Result<Value, ParseFailure> {
         require_any_rakuast(&constraint, CONSTRUCTOR, "where")?;
         fields.push(field("where", constraint));
     }
-    Ok(Value::rakuast(Box::new(RakuAstNode {
+    Ok(Item::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::VarDeclarationSimple,
         fields,
@@ -72,13 +72,13 @@ pub(super) fn construct(args: &[Value]) -> Result<Value, ParseFailure> {
 }
 
 // Cost: O(a + s), a = arguments, s = scope spelling length.
-pub(super) fn construct_anonymous(args: &[Value]) -> Result<Value, ParseFailure> {
+pub(super) fn construct_anonymous(args: &[Item]) -> Result<Item, ParseFailure> {
     const CONSTRUCTOR: &str = "RakuAST::VarDeclaration::Anonymous.new";
     let mut fields = Vec::new();
     if let Some(scope) = named_arg(args, "scope") {
         let scope = scope.to_string_value();
         if !scope.is_empty() && scope != "my" {
-            fields.push(field("scope", Value::str(scope)));
+            fields.push(field("scope", Item::str(scope)));
         }
     }
     let sigil = named_arg(args, "sigil")
@@ -92,7 +92,7 @@ pub(super) fn construct_anonymous(args: &[Value]) -> Result<Value, ParseFailure>
         fields.push(field("type", constraint));
     }
     push_initializer(&mut fields, args, CONSTRUCTOR)?;
-    Ok(Value::rakuast(Box::new(RakuAstNode {
+    Ok(Item::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::VarDeclarationAnonymous,
         fields,
@@ -101,13 +101,13 @@ pub(super) fn construct_anonymous(args: &[Value]) -> Result<Value, ParseFailure>
 
 fn push_initializer(
     fields: &mut Vec<RakuAstField>,
-    args: &[Value],
+    args: &[Item],
     constructor: &str,
 ) -> Result<(), ParseFailure> {
     if let Some(initializer) = named_arg(args, "initializer")
         && !is_default_type(&initializer, "RakuAST::Initializer")
     {
-        if !matches!(initializer.view(), ValueView::RakuAst(n) if matches!(n.class,
+        if !matches!(initializer.view(), ItemView::RakuAst(n) if matches!(n.class,
             RakuAstClass::InitializerAssign | RakuAstClass::InitializerBind | RakuAstClass::InitializerCallAssign))
         {
             return Err(ParseFailure::new(format!(
@@ -119,11 +119,11 @@ fn push_initializer(
     Ok(())
 }
 
-fn is_default_type(value: &Value, expected: &str) -> bool {
-    matches!(value.view(), ValueView::Package(name) if name.with_str(|name| name == expected))
+fn is_default_type(value: &Item, expected: &str) -> bool {
+    matches!(value.view(), ItemView::Package(name) if name.with_str(|name| name == expected))
 }
 
-fn field(name: &'static str, value: Value) -> RakuAstField {
+fn field(name: &'static str, value: Item) -> RakuAstField {
     RakuAstField {
         name: Some(name),
         value: RakuAstFieldValue::Node(value),

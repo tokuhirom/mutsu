@@ -10,7 +10,7 @@
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// The hidden field holding the documentation node.
 const FIELD: &str = "WHY";
@@ -21,8 +21,8 @@ pub(super) fn is_hidden(_node: &RakuAstNode, field: &RakuAstField) -> bool {
     field.name == Some(FIELD)
 }
 
-fn doc_type() -> Value {
-    Value::package(crate::symbol::Symbol::intern("RakuAST::Doc::Declarator"))
+fn doc_type() -> Item {
+    Item::package(crate::symbol::Symbol::intern("RakuAST::Doc::Declarator"))
 }
 
 /// The classes that do `RakuAST::Doc::DeclaratorTarget` on rakudo 2026.09 but
@@ -41,11 +41,11 @@ fn is_declarator_target(class: &str) -> bool {
 /// `Doc::Declarator` built from its `#|` / `#=` comments; else the
 /// `Doc::Declarator` type object.
 // Cost: O(f + l), f = fields of the node, l = lines of its comments.
-pub(crate) fn why(node: &RakuAstNode) -> Value {
+pub(crate) fn why(node: &RakuAstNode) -> Item {
     // Only a `Doc::DeclaratorTarget` has docs; any other node answers `Nil`.
     let class = node.class.printed_name();
     if !is_declarator_target(class) && !super::ctor_names::declares(class, FIELD) {
-        return Value::NIL;
+        return Item::NIL;
     }
     if let Some(value) = node.fields.iter().find_map(|f| match (&f.name, &f.value) {
         (Some(FIELD), RakuAstFieldValue::Node(value)) => Some(value.clone()),
@@ -59,17 +59,17 @@ pub(crate) fn why(node: &RakuAstNode) -> Value {
         return doc_type();
     }
     let list =
-        |lines: Vec<String>| RakuAstFieldValue::List(lines.into_iter().map(Value::str).collect());
+        |lines: Vec<String>| RakuAstFieldValue::List(lines.into_iter().map(Item::str).collect());
     // rakudo's `WHEREFORE` is the declaration itself; a node is a value here,
     // so the doc holds a copy of it (#16783).
     let mut origin = super::NodeOrigin::default();
     origin.0 = super::declarator_docs::origin(node);
-    Value::rakuast(Box::new(RakuAstNode {
+    Item::rakuast(Box::new(RakuAstNode {
         origin,
         class: RakuAstClass::DocDeclarator,
         fields: [RakuAstField {
             name: Some("WHEREFORE"),
-            value: RakuAstFieldValue::Node(Value::rakuast(Box::new(node.clone()))),
+            value: RakuAstFieldValue::Node(Item::rakuast(Box::new(node.clone()))),
         }]
         .into_iter()
         // Rakudo prints only the part the source wrote.
@@ -88,10 +88,10 @@ pub(crate) fn why(node: &RakuAstNode) -> Value {
 /// Check that `value` is a `Doc::Declarator` (a node or its type object), as
 /// the `RakuAST::Doc::Declarator $WHY` parameter does.
 // Cost: O(1).
-fn check(value: &Value) -> Result<(), ParseFailure> {
+fn check(value: &Item) -> Result<(), ParseFailure> {
     let ok = match value.view() {
-        ValueView::RakuAst(node) => node.class == RakuAstClass::DocDeclarator,
-        ValueView::Package(name) => name == crate::sym!("RakuAST::Doc::Declarator"),
+        ItemView::RakuAst(node) => node.class == RakuAstClass::DocDeclarator,
+        ItemView::Package(name) => name == crate::sym!("RakuAST::Doc::Declarator"),
         _ => false,
     };
     if ok {
@@ -100,16 +100,16 @@ fn check(value: &Value) -> Result<(), ParseFailure> {
     Err(ParseFailure::new(format!(
         "X::TypeCheck::Binding::Parameter: Type check failed in binding to parameter '$WHY'; \
          expected RakuAST::Doc::Declarator but got {}",
-        crate::value::type_name::value_type_name(value)
+        value.type_name()
     )))
 }
 
 /// `set-WHY($doc)`: keep `$doc` when it is defined (a type object leaves the
 /// stored documentation alone, as rakudo does) and answer `Nil`.
 // Cost: O(f), f = fields of the node.
-pub(crate) fn set_why(node: &mut RakuAstNode, doc: &Value) -> Result<Value, ParseFailure> {
+pub(crate) fn set_why(node: &mut RakuAstNode, doc: &Item) -> Result<Item, ParseFailure> {
     check(doc)?;
-    if matches!(doc.view(), ValueView::RakuAst(_)) {
+    if matches!(doc.view(), ItemView::RakuAst(_)) {
         let value = RakuAstFieldValue::Node(without_cycle(node, doc));
         match node.fields.iter_mut().find(|f| f.name == Some(FIELD)) {
             Some(slot) => slot.value = value,
@@ -119,7 +119,7 @@ pub(crate) fn set_why(node: &mut RakuAstNode, doc: &Value) -> Result<Value, Pars
             }),
         }
     }
-    Ok(Value::NIL)
+    Ok(Item::NIL)
 }
 
 /// Split the `WHY` argument off a `new` call of a class that declares it, so
@@ -127,8 +127,8 @@ pub(crate) fn set_why(node: &mut RakuAstNode, doc: &Value) -> Result<Value, Pars
 // Cost: O(a), a = arguments.
 pub(super) fn split_arg(
     class_name: &str,
-    args: &[Value],
-) -> Result<(Vec<Value>, Option<Value>), ParseFailure> {
+    args: &[Item],
+) -> Result<(Vec<Item>, Option<Item>), ParseFailure> {
     if !super::ctor_names::declares(class_name, FIELD) {
         return Ok((args.to_vec(), None));
     }
@@ -136,10 +136,7 @@ pub(super) fn split_arg(
     let mut doc = None;
     for arg in args {
         let named_why = match arg.view() {
-            ValueView::Pair(key, value) if key == FIELD => Some(value.clone()),
-            ValueView::ValuePair(key, value) if key.to_string_value() == FIELD => {
-                Some(value.clone())
-            }
+            ItemView::Pair(key, value) if key.as_str() == Some(FIELD) => Some(value.clone()),
             _ => None,
         };
         match named_why {
@@ -155,12 +152,12 @@ pub(super) fn split_arg(
 
 /// Give the freshly built `node` the documentation `doc`.
 // Cost: O(f), f = fields of the node.
-pub(super) fn attach(built: Value, doc: Value) -> Value {
+pub(super) fn attach(built: Item, doc: Item) -> Item {
     match built.view() {
-        ValueView::RakuAst(node) if matches!(doc.view(), ValueView::RakuAst(_)) => {
+        ItemView::RakuAst(node) if matches!(doc.view(), ItemView::RakuAst(_)) => {
             let mut node = node.clone();
             let _ = set_why(&mut node, &doc);
-            Value::rakuast(Box::new(node))
+            Item::rakuast(Box::new(node))
         }
         _ => built,
     }
@@ -168,7 +165,7 @@ pub(super) fn attach(built: Value, doc: Value) -> Value {
 
 /// The lines of a documentation argument: a list of strings, or one string.
 // Cost: O(l), l = lines.
-fn lines_arg(value: &Value) -> Vec<String> {
+fn lines_arg(value: &Item) -> Vec<String> {
     let value = value.with_deref(|v| v.descalarize().clone());
     match value.as_list_items() {
         Some(items) => items.iter().map(|v| v.to_string_value()).collect(),
@@ -182,23 +179,23 @@ fn lines_arg(value: &Value) -> Vec<String> {
 // Cost: O(f + l), f = fields of the node, l = lines.
 pub(crate) fn declarator_docs(
     node: &mut RakuAstNode,
-    leading: Option<&Value>,
-    trailing: Option<&Value>,
+    leading: Option<&Item>,
+    trailing: Option<&Item>,
 ) {
-    let get = |v: Option<&Value>| v.map(lines_arg).unwrap_or_default();
+    let get = |v: Option<&Item>| v.map(lines_arg).unwrap_or_default();
     super::declarator_docs::replace(node, get(leading), get(trailing));
 }
 
 /// `cut-WHY`: the documentation the declaration holds (the `Doc::Declarator`
 /// type object when it has none), which it no longer holds afterwards.
 // Cost: O(f + l), f = fields of the node, l = lines.
-pub(crate) fn cut_why(node: &mut RakuAstNode) -> Value {
+pub(crate) fn cut_why(node: &mut RakuAstNode) -> Item {
     let doc = why(node);
     super::declarator_docs::clear(node);
     doc
 }
 
-fn doc_lines(node: &RakuAstNode, name: &str) -> Vec<Value> {
+fn doc_lines(node: &RakuAstNode, name: &str) -> Vec<Item> {
     node.fields
         .iter()
         .find(|f| f.name == Some(name))
@@ -209,7 +206,7 @@ fn doc_lines(node: &RakuAstNode, name: &str) -> Vec<Value> {
         })
 }
 
-fn put_lines(node: &mut RakuAstNode, name: &'static str, lines: Vec<Value>) {
+fn put_lines(node: &mut RakuAstNode, name: &'static str, lines: Vec<Item>) {
     node.fields.retain(|f| f.name != Some(name));
     if !lines.is_empty() {
         node.fields.push(RakuAstField {
@@ -221,40 +218,40 @@ fn put_lines(node: &mut RakuAstNode, name: &'static str, lines: Vec<Value>) {
 
 /// `Doc::Declarator.add-leading($line)` / `add-trailing`.
 // Cost: O(l), l = lines held.
-pub(crate) fn add_line(node: &mut RakuAstNode, name: &'static str, line: &Value) -> Value {
+pub(crate) fn add_line(node: &mut RakuAstNode, name: &'static str, line: &Item) -> Item {
     let mut lines = doc_lines(node, name);
-    lines.push(Value::str(line.to_string_value()));
+    lines.push(Item::str(line.to_string_value()));
     put_lines(node, name, lines);
-    Value::NIL
+    Item::NIL
 }
 
 /// `Doc::Declarator.set-leading(@lines)` / `set-trailing`.
 // Cost: O(l), l = lines given.
-pub(crate) fn set_lines(node: &mut RakuAstNode, name: &'static str, lines: &Value) -> Value {
-    let lines = lines_arg(lines).into_iter().map(Value::str).collect();
+pub(crate) fn set_lines(node: &mut RakuAstNode, name: &'static str, lines: &Item) -> Item {
+    let lines = lines_arg(lines).into_iter().map(Item::str).collect();
     put_lines(node, name, lines);
-    Value::NIL
+    Item::NIL
 }
 
 /// `Doc::Declarator.paragraphs`: the leading and trailing texts, each joined
 /// by newlines.
 // Cost: O(l), l = lines held.
-pub(crate) fn paragraphs(node: &RakuAstNode) -> Value {
+pub(crate) fn paragraphs(node: &RakuAstNode) -> Item {
     let join = |name| {
         doc_lines(node, name)
             .iter()
-            .map(Value::to_string_value)
+            .map(Item::to_string_value)
             .collect::<Vec<_>>()
             .join("\n")
     };
-    Value::array(vec![
-        Value::str(join("leading")),
-        Value::str(join("trailing")),
+    Item::array(vec![
+        Item::str(join("leading")),
+        Item::str(join("trailing")),
     ])
 }
 
 /// The `WHEREFORE` field of a `Doc::Declarator` node.
-fn wherefore_of(doc: &RakuAstNode) -> Option<&Value> {
+fn wherefore_of(doc: &RakuAstNode) -> Option<&Item> {
     doc.fields.iter().find_map(|f| match (&f.name, &f.value) {
         (Some("WHEREFORE"), RakuAstFieldValue::Node(v)) => Some(v),
         _ => None,
@@ -266,12 +263,12 @@ fn wherefore_of(doc: &RakuAstNode) -> Option<&Value> {
 /// same node would make the tree contain itself; [`why`] gives the doc its
 /// `WHEREFORE` back when it is read.
 // Cost: O(f), f = fields of the doc.
-fn without_cycle(node: &RakuAstNode, doc: &Value) -> Value {
-    let ValueView::RakuAst(held) = doc.view() else {
+fn without_cycle(node: &RakuAstNode, doc: &Item) -> Item {
+    let ItemView::RakuAst(held) = doc.view() else {
         return doc.clone();
     };
     let points_here = wherefore_of(held).is_some_and(|w| match w.view() {
-        ValueView::RakuAst(target) => std::ptr::eq(target, node),
+        ItemView::RakuAst(target) => std::ptr::eq(target, node),
         _ => false,
     });
     if !points_here {
@@ -279,13 +276,13 @@ fn without_cycle(node: &RakuAstNode, doc: &Value) -> Value {
     }
     let mut stripped = held.clone();
     stripped.fields.retain(|f| f.name != Some("WHEREFORE"));
-    Value::rakuast(Box::new(stripped))
+    Item::rakuast(Box::new(stripped))
 }
 
 /// `doc` with `WHEREFORE` set to (a copy of) `node` when it has none.
 // Cost: O(f), f = fields of the node.
-fn with_wherefore(node: &RakuAstNode, doc: Value) -> Value {
-    let ValueView::RakuAst(held) = doc.view() else {
+fn with_wherefore(node: &RakuAstNode, doc: Item) -> Item {
+    let ItemView::RakuAst(held) = doc.view() else {
         return doc;
     };
     if held.class != RakuAstClass::DocDeclarator || wherefore_of(held).is_some() {
@@ -296,8 +293,8 @@ fn with_wherefore(node: &RakuAstNode, doc: Value) -> Value {
         0,
         RakuAstField {
             name: Some("WHEREFORE"),
-            value: RakuAstFieldValue::Node(Value::rakuast(Box::new(node.clone()))),
+            value: RakuAstFieldValue::Node(Item::rakuast(Box::new(node.clone()))),
         },
     );
-    Value::rakuast(Box::new(full))
+    Item::rakuast(Box::new(full))
 }

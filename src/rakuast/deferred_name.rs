@@ -7,7 +7,7 @@ use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
 use crate::symbol::Symbol;
-use crate::value::Value;
+use crate::rakuast::Item;
 
 // Cost: O(n), n = nodes of the fallback expression.
 pub(super) fn view_node(
@@ -18,7 +18,7 @@ pub(super) fn view_node(
         Expr::ExportTermOrCall { name, call } => Some(view_expr(names, call).map(|mut node| {
             node.fields.push(leaf_field(
                 Some("export-term-name"),
-                Value::str(name.resolve()),
+                Item::str(name.resolve()),
             ));
             node
         })),
@@ -27,7 +27,7 @@ pub(super) fn view_node(
             Some(view_literal(names, &value).map(|mut node| {
                 node.fields.push(leaf_field(
                     Some("shadowable-term-name"),
-                    Value::str(name.resolve()),
+                    Item::str(name.resolve()),
                 ));
                 node.fields
                     .push(leaf_field(Some("shadowable-term-fallback"), value.clone()));

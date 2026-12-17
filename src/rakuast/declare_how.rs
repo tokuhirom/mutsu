@@ -17,7 +17,7 @@ use super::lower::leaf_str;
 use super::view::leaf_field;
 use super::{RakuAstClass, RakuAstField, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
-use crate::value::Value;
+use crate::rakuast::Item;
 
 /// The keyword a package node of `class` declares with when it is written
 /// with the built-in declarator.
@@ -50,7 +50,7 @@ pub(super) fn add_field(
     let at = usize::from(fields.first().is_some_and(|f| f.name == Some("scope")));
     fields.insert(
         at,
-        leaf_field(Some("parsed-declarator"), Value::str_from(keyword)),
+        leaf_field(Some("parsed-declarator"), Item::str_from(keyword)),
     );
 }
 

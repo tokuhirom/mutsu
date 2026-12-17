@@ -6,7 +6,7 @@
 use super::view::leaf_field;
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::{Expr, Stmt, stub};
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// Whether `body` is nothing but the `...` stub marker.
 // Cost: O(n), n = statements in the body.
@@ -20,9 +20,9 @@ fn is_stub_body(body: &[Stmt]) -> bool {
 }
 
 /// `value` with its node rebuilt by `f`; a leaf stays as it is.
-fn rebuilt(value: &Value, f: &dyn Fn(&RakuAstNode) -> RakuAstNode) -> Value {
+fn rebuilt(value: &Item, f: &dyn Fn(&RakuAstNode) -> RakuAstNode) -> Item {
     match value.view() {
-        ValueView::RakuAst(node) => Value::rakuast(Box::new(f(node))),
+        ItemView::RakuAst(node) => Item::rakuast(Box::new(f(node))),
         _ => value.clone(),
     }
 }
@@ -85,7 +85,7 @@ fn stub_package(package: &RakuAstNode) -> RakuAstNode {
             },
         })
         .collect();
-    fields.push(leaf_field(Some("is-stub"), Value::TRUE));
+    fields.push(leaf_field(Some("is-stub"), Item::TRUE));
     RakuAstNode {
         class: package.class,
         fields,
@@ -121,14 +121,14 @@ fn strip_stub(node: &RakuAstNode) -> RakuAstNode {
     }
 }
 
-fn is_stub_statement(value: &Value) -> bool {
-    let ValueView::RakuAst(node) = value.view() else {
+fn is_stub_statement(value: &Item) -> bool {
+    let ItemView::RakuAst(node) = value.view() else {
         return false;
     };
     node.class == RakuAstClass::StatementExpression
         && node.fields.iter().any(|f| {
             matches!(&f.value, RakuAstFieldValue::Node(v)
-                if matches!(v.view(), ValueView::RakuAst(n) if n.class == RakuAstClass::StubFail))
+                if matches!(v.view(), ItemView::RakuAst(n) if n.class == RakuAstClass::StubFail))
         })
 }
 
@@ -147,10 +147,10 @@ pub(super) fn restore(node: &RakuAstNode) -> Option<RakuAstNode> {
             name: field.name,
             value: match &field.value {
                 RakuAstFieldValue::Node(v) => match v.view() {
-                    ValueView::RakuAst(inner) => match restore_package(inner) {
+                    ItemView::RakuAst(inner) => match restore_package(inner) {
                         Some(restored) => {
                             changed = true;
-                            RakuAstFieldValue::Node(Value::rakuast(Box::new(restored)))
+                            RakuAstFieldValue::Node(Item::rakuast(Box::new(restored)))
                         }
                         None => field.value.clone(),
                     },
@@ -218,7 +218,7 @@ fn add_stub(node: &RakuAstNode) -> RakuAstNode {
             class: RakuAstClass::StatementExpression,
             fields: vec![RakuAstField {
                 name: Some("expression"),
-                value: RakuAstFieldValue::Node(Value::rakuast(Box::new(fail))),
+                value: RakuAstFieldValue::Node(Item::rakuast(Box::new(fail))),
             }],
             origin: Default::default(),
         };
@@ -231,7 +231,7 @@ fn add_stub(node: &RakuAstNode) -> RakuAstNode {
             at,
             RakuAstField {
                 name: None,
-                value: RakuAstFieldValue::Node(Value::rakuast(Box::new(statement))),
+                value: RakuAstFieldValue::Node(Item::rakuast(Box::new(statement))),
             },
         );
     }

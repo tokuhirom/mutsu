@@ -13,7 +13,7 @@ use super::infix_origins::with_child_at;
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::SrcSpan;
 use crate::scope::NameScope;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// Place the `Block` held by the `index`-th field of `node`, written at the
 /// start of `text` (byte `at` of the unit); the length of its text.
@@ -29,12 +29,12 @@ pub(super) fn held_code_block(
     let RakuAstFieldValue::Node(held) = &mut field.value else {
         return None;
     };
-    let ValueView::RakuAst(block) = held.view() else {
+    let ItemView::RakuAst(block) = held.view() else {
         return None;
     };
     let mut block = RakuAstNode::clone(block);
     let len = code_block(names, &mut block, text, at);
-    *held = Value::rakuast(Box::new(block));
+    *held = Item::rakuast(Box::new(block));
     len
 }
 

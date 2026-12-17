@@ -23,7 +23,7 @@ use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{PhaserKind, Stmt};
 use crate::scope::NameScope;
 use crate::symbol::Symbol;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// The hidden field's name.
 const FIELD: &str = "condition-source";
@@ -89,7 +89,7 @@ pub(super) fn view_node(
             node_field(None, positional),
             RakuAstField {
                 name: Some(FIELD),
-                value: RakuAstFieldValue::Node(Value::str(text)),
+                value: RakuAstFieldValue::Node(Item::str(text)),
             },
         ],
     })))
@@ -108,7 +108,7 @@ pub(super) fn lower(
         .find(|f| f.name == Some(FIELD))
         .and_then(|f| match &f.value {
             RakuAstFieldValue::Node(v) => match v.view() {
-                ValueView::Str(s) => Some(Symbol::intern(s.as_str())),
+                ItemView::Str(s) => Some(Symbol::intern(s)),
                 _ => None,
             },
             _ => None,
@@ -155,7 +155,7 @@ fn called_block(statement: &RakuAstNode) -> Option<&RakuAstNode> {
 /// `None` for a node with no recorded source text (a hand-built one), which has
 /// nothing to quote.
 // Cost: O(n), n = size of the node.
-pub(super) fn wrapped_blorst(node: &RakuAstNode) -> Option<Value> {
+pub(super) fn wrapped_blorst(node: &RakuAstNode) -> Option<Item> {
     let source = node.fields.iter().find(|f| f.name == Some(FIELD))?;
     let RakuAstFieldValue::Node(text) = &source.value else {
         return None;
@@ -180,7 +180,7 @@ pub(super) fn wrapped_blorst(node: &RakuAstNode) -> Option<Value> {
     let condition = node_of(
         RakuAstClass::ColonPairValue,
         vec![
-            super::view::leaf_field(Some("key"), Value::str("condition".to_string())),
+            super::view::leaf_field(Some("key"), Item::str("condition".to_string())),
             node_field(
                 Some("value"),
                 node_of(
@@ -230,7 +230,7 @@ pub(super) fn wrapped_blorst(node: &RakuAstNode) -> Option<Value> {
         class: RakuAstClass::StatementModifierUnless,
         fields: vec![node_field(None, written.clone())],
     };
-    Some(Value::rakuast(Box::new(RakuAstNode {
+    Some(Item::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::StatementExpression,
         fields: vec![

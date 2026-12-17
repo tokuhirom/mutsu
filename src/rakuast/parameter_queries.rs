@@ -6,7 +6,7 @@
 //! parameter after `;;`.
 
 use super::{RakuAstFieldValue, RakuAstNode};
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 // Cost: O(f), f = fields of the parameter.
 fn field<'a>(node: &'a RakuAstNode, name: &str) -> Option<&'a RakuAstFieldValue> {
@@ -32,38 +32,38 @@ fn is_slurpy(node: &RakuAstNode) -> bool {
 
 /// `named`: written with a name (`:$x`); a slurpy hash is not.
 // Cost: O(f), f = fields of the parameter.
-pub(crate) fn named(node: &RakuAstNode) -> Value {
-    Value::truth(has_names(node))
+pub(crate) fn named(node: &RakuAstNode) -> Item {
+    Item::truth(has_names(node))
 }
 
 /// `is-positional`: neither named nor slurpy.
 // Cost: O(f), f = fields of the parameter.
-pub(crate) fn is_positional(node: &RakuAstNode) -> Value {
-    Value::truth(!has_names(node) && !is_slurpy(node))
+pub(crate) fn is_positional(node: &RakuAstNode) -> Item {
+    Item::truth(!has_names(node) && !is_slurpy(node))
 }
 
 /// `is-optional`: an explicit `optional` wins; otherwise a slurpy is not, a
 /// named parameter is, and a positional one is when it has a default.
 // Cost: O(f), f = fields of the parameter.
-pub(crate) fn is_optional(node: &RakuAstNode) -> Value {
+pub(crate) fn is_optional(node: &RakuAstNode) -> Item {
     if let Some(RakuAstFieldValue::Node(v)) = field(node, "optional")
-        && let ValueView::Bool(b) = v.view()
+        && let ItemView::Bool(b) = v.view()
     {
-        return Value::truth(b);
+        return Item::truth(b);
     }
     if is_slurpy(node) {
-        return Value::truth(false);
+        return Item::truth(false);
     }
-    Value::truth(has_names(node) || field(node, "default").is_some())
+    Item::truth(has_names(node) || field(node, "default").is_some())
 }
 
 /// `multi-invocant`: true unless the parameter was written after `;;`.
 // Cost: O(f), f = fields of the parameter.
-pub(crate) fn multi_invocant(node: &RakuAstNode) -> Value {
+pub(crate) fn multi_invocant(node: &RakuAstNode) -> Item {
     if let Some(RakuAstFieldValue::Node(v)) = field(node, "multi-invocant")
-        && let ValueView::Bool(b) = v.view()
+        && let ItemView::Bool(b) = v.view()
     {
-        return Value::truth(b);
+        return Item::truth(b);
     }
-    Value::truth(true)
+    Item::truth(true)
 }

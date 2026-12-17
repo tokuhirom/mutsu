@@ -19,7 +19,7 @@ use super::infix_origins::{byte_range, leaf_text};
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::SrcSpan;
 use crate::scope::NameScope;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// Place the body of `node`, a `QuotedRegex` with a range, and its adverbs.
 // Cost: O(n), n = length of the regex's source.
@@ -299,12 +299,12 @@ impl Walk<'_> {
         let RakuAstFieldValue::Node(held) = value else {
             return None;
         };
-        let ValueView::RakuAst(inner) = held.view() else {
+        let ItemView::RakuAst(inner) = held.view() else {
             return None;
         };
         let mut inner = RakuAstNode::clone(inner);
         let placed = self.place(names, &mut inner);
-        *held = Value::rakuast(Box::new(inner));
+        *held = Item::rakuast(Box::new(inner));
         placed
     }
 
@@ -320,7 +320,7 @@ impl Walk<'_> {
         self.eat(open)?;
         self.blank();
         if let Some(RakuAstFieldValue::Node(held)) = node.fields.first().map(|f| &f.value)
-            && let ValueView::RakuAst(inner) = held.view()
+            && let ItemView::RakuAst(inner) = held.view()
         {
             self.leader(inner);
         }
@@ -342,7 +342,7 @@ impl Walk<'_> {
             let RakuAstFieldValue::Node(held) = &mut field.value else {
                 return None;
             };
-            let ValueView::RakuAst(spaced) = held.view() else {
+            let ItemView::RakuAst(spaced) = held.view() else {
                 return None;
             };
             let mut spaced = RakuAstNode::clone(spaced);
@@ -354,7 +354,7 @@ impl Walk<'_> {
                     SrcSpan::new(self.base + start, self.base + self.at),
                 );
             }
-            *held = Value::rakuast(Box::new(spaced));
+            *held = Item::rakuast(Box::new(spaced));
             placed?;
             self.blank();
         } else {
@@ -373,7 +373,7 @@ impl Walk<'_> {
             let RakuAstFieldValue::Node(held) = &mut field.value else {
                 return None;
             };
-            let ValueView::RakuAst(quantifier) = held.view() else {
+            let ItemView::RakuAst(quantifier) = held.view() else {
                 return None;
             };
             let mut quantifier = RakuAstNode::clone(quantifier);
@@ -384,7 +384,7 @@ impl Walk<'_> {
                     SrcSpan::new(self.base + quantifier_at, self.base + self.at),
                 );
             }
-            *held = Value::rakuast(Box::new(quantifier));
+            *held = Item::rakuast(Box::new(quantifier));
             placed?;
             return self.separator(names, node);
         }
@@ -614,7 +614,7 @@ impl Walk<'_> {
     fn named_capture(&mut self, names: &NameScope, node: &mut RakuAstNode) -> Option<()> {
         let name = node.fields.iter().find_map(|f| match &f.value {
             RakuAstFieldValue::Node(v) if f.name == Some("name") => match v.view() {
-                ValueView::Str(s) => Some(s.to_string()),
+                ItemView::Str(s) => Some(s.to_string()),
                 _ => None,
             },
             _ => None,
@@ -652,7 +652,7 @@ impl Walk<'_> {
             let RakuAstFieldValue::Node(held) = &mut field.value else {
                 return None;
             };
-            let ValueView::RakuAst(element) = held.view() else {
+            let ItemView::RakuAst(element) = held.view() else {
                 return None;
             };
             let property = element.class == RakuAstClass::RegexCharClassElementProperty;
@@ -692,7 +692,7 @@ impl Walk<'_> {
                     SrcSpan::new(self.base + start, self.base + self.at),
                 );
             }
-            *held = Value::rakuast(Box::new(element));
+            *held = Item::rakuast(Box::new(element));
             placed?;
         }
         self.eat(">")
@@ -721,7 +721,7 @@ impl Walk<'_> {
         };
         for item in items.iter_mut() {
             self.blank();
-            let ValueView::RakuAst(element) = item.view() else {
+            let ItemView::RakuAst(element) = item.view() else {
                 return None;
             };
             let start = self.at;
@@ -749,7 +749,7 @@ impl Walk<'_> {
                     let bound = |name: &str| {
                         element.fields.iter().find_map(|f| match &f.value {
                             RakuAstFieldValue::Node(v) if f.name == Some(name) => match v.view() {
-                                ValueView::Int(cp) => {
+                                ItemView::Int(cp) => {
                                     u32::try_from(cp).ok().and_then(char::from_u32)
                                 }
                                 _ => None,
@@ -780,7 +780,7 @@ impl Walk<'_> {
                 &mut element,
                 SrcSpan::new(self.base + start, self.base + self.at),
             );
-            *item = Value::rakuast(Box::new(element));
+            *item = Item::rakuast(Box::new(element));
         }
         self.blank();
         self.eat("]")
@@ -811,7 +811,7 @@ impl Walk<'_> {
         let [only] = segments.as_slice() else {
             return None;
         };
-        let ValueView::RakuAst(literal) = only.view() else {
+        let ItemView::RakuAst(literal) = only.view() else {
             return None;
         };
         if literal.class != RakuAstClass::StrLiteral || leaf_text(literal)? != written {

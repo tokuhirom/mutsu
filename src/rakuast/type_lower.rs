@@ -15,7 +15,7 @@ use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::ValueView;
+use crate::rakuast::ItemView;
 
 /// Return-value literals retain their expression form instead of becoming names.
 // Cost: O(n), n = constraint spelling length.
@@ -136,7 +136,7 @@ fn type_constraint_at(
                     let RakuAstFieldValue::Node(value) = &constraint.value else {
                         return Err(unsupported(owner));
                     };
-                    let ValueView::RakuAst(constraint) = value.view() else {
+                    let ItemView::RakuAst(constraint) = value.view() else {
                         return Err(unsupported(owner));
                     };
                     type_constraint_at(names, owner, constraint, depth + 1)?
@@ -161,7 +161,7 @@ fn type_constraint_at(
                 let RakuAstFieldValue::Node(value) = &field.value else {
                     return Err(unsupported(owner));
                 };
-                let ValueView::RakuAst(arg) = value.view() else {
+                let ItemView::RakuAst(arg) = value.view() else {
                     return Err(unsupported(owner));
                 };
                 if field.name.is_some() {
@@ -209,7 +209,7 @@ pub(super) fn type_application_args(
             let RakuAstFieldValue::Node(value) = &field.value else {
                 return Err(unsupported(owner));
             };
-            let ValueView::RakuAst(node) = value.view() else {
+            let ItemView::RakuAst(node) = value.view() else {
                 return Err(unsupported(owner));
             };
             if node.class == RakuAstClass::TypeSimple {
@@ -267,7 +267,7 @@ fn named_bool(node: &RakuAstNode, name: &str) -> Option<bool> {
         return None;
     };
     match value.view() {
-        ValueView::Bool(b) => Some(b),
+        ItemView::Bool(b) => Some(b),
         _ => None,
     }
 }

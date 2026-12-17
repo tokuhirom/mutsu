@@ -17,7 +17,7 @@ use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// Put the written colonpairs of the declared name onto `decl`'s
 /// `desigilname`, when the parse recorded them.
@@ -40,7 +40,7 @@ pub(super) fn apply(
     let RakuAstFieldValue::Node(name) = &field.value else {
         return Ok(());
     };
-    let ValueView::RakuAst(name) = name.view() else {
+    let ItemView::RakuAst(name) = name.view() else {
         return Ok(());
     };
     let Some(identifier) = identifier(name) else {
@@ -57,7 +57,7 @@ pub(super) fn apply(
         .ok_or_else(|| super::view::unsupported("a variable name's colonpairs"))?;
     let pairs = exprs
         .iter()
-        .map(|e| view_expr(names, e).map(|n| Value::rakuast(Box::new(n))))
+        .map(|e| view_expr(names, e).map(|n| Item::rakuast(Box::new(n))))
         .collect::<Result<Vec<_>, _>>()?;
     let mut named = super::view::name_from_identifier(stem);
     named.fields.push(RakuAstField {
@@ -96,7 +96,7 @@ pub(super) fn lower(names: &NameScope, name: &RakuAstNode) -> Option<Result<Stri
     let stem = stem.as_str()?.to_string();
     let mut source = String::new();
     for pair in pairs {
-        let ValueView::RakuAst(pair) = pair.view() else {
+        let ItemView::RakuAst(pair) = pair.view() else {
             return Some(Err(unsupported()));
         };
         match colonpair_source(names, pair) {
@@ -133,7 +133,7 @@ fn colonpair_source(names: &NameScope, pair: &RakuAstNode) -> Option<String> {
             let RakuAstFieldValue::Node(value) = &value.value else {
                 return None;
             };
-            let ValueView::RakuAst(value) = value.view() else {
+            let ItemView::RakuAst(value) = value.view() else {
                 return None;
             };
             Some(format!(":{}{}", key()?, value_source(names, value)?))
@@ -246,7 +246,7 @@ fn only(node: &RakuAstNode) -> Option<&RakuAstNode> {
                 ..
             },
         ] => match v.view() {
-            ValueView::RakuAst(n) => Some(n),
+            ItemView::RakuAst(n) => Some(n),
             _ => None,
         },
         _ => None,

@@ -6,15 +6,15 @@
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// Insert `statement` at statement index `index` of the list `node`.
 // Cost: O(f), f = fields of the list.
 pub(crate) fn insert_statement(
     node: &mut RakuAstNode,
     index: i64,
-    statement: Value,
-) -> Result<Value, ParseFailure> {
+    statement: Item,
+) -> Result<Item, ParseFailure> {
     if node.class != RakuAstClass::StatementList {
         return Err(ParseFailure::new(
             "insert-statement is only available on RakuAST::StatementList",
@@ -31,8 +31,8 @@ pub(crate) fn insert_statement(
             ))
         })?;
     let is_node = match statement.view() {
-        ValueView::RakuAst(_) => true,
-        ValueView::Mixin(inner, _) => matches!(inner.view(), ValueView::RakuAst(_)),
+        ItemView::RakuAst(_) => true,
+        ItemView::Mixin(inner, _) => matches!(inner.view(), ItemView::RakuAst(_)),
         _ => false,
     };
     if !is_node {
@@ -55,11 +55,11 @@ pub(crate) fn insert_statement(
         .into_iter()
         .map(|i| match &node.fields[i].value {
             RakuAstFieldValue::Node(v) => v.clone(),
-            RakuAstFieldValue::List(items) => Value::array(items.clone()),
-            RakuAstFieldValue::Adverb(name) => Value::str(name.to_string()),
+            RakuAstFieldValue::List(items) => Item::array(items.clone()),
+            RakuAstFieldValue::Adverb(name) => Item::str(name.to_string()),
         })
         .collect();
-    Ok(Value::array(statements))
+    Ok(Item::array(statements))
 }
 
 /// The field positions of the list's statements (not its origin or hidden

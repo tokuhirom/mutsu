@@ -3,7 +3,7 @@
 //! (`comment:sym<#>`), placed from the name's range.
 
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// The origins of the word quote an operator routine's name carries
 /// (`term:<forty-two>`, `trait_mod:<is>`): the `QuotedString` is the `<...>` that
@@ -29,7 +29,7 @@ pub(super) fn place(name: &mut RakuAstNode, span: crate::ast::SrcSpan) {
     let [pair] = pairs.as_mut_slice() else {
         return;
     };
-    let ValueView::RakuAst(node) = pair.view() else {
+    let ItemView::RakuAst(node) = pair.view() else {
         return;
     };
     let mut node = RakuAstNode::clone(node);
@@ -57,7 +57,7 @@ pub(super) fn place(name: &mut RakuAstNode, span: crate::ast::SrcSpan) {
     } else if word_quote_at_end(&mut node, span.from as usize, to).is_none() {
         return;
     }
-    *pair = Value::rakuast(Box::new(node));
+    *pair = Item::rakuast(Box::new(node));
 }
 
 /// The key of a `ColonPair::Value` (`sym` of `:sym<#>`).
@@ -87,7 +87,7 @@ fn word_quote_at_end(quote: &mut RakuAstNode, floor: usize, to: usize) -> Option
     let [item] = items.as_mut_slice() else {
         return None;
     };
-    let ValueView::RakuAst(literal) = item.view() else {
+    let ItemView::RakuAst(literal) = item.view() else {
         return None;
     };
     let mut literal = RakuAstNode::clone(literal);
@@ -113,7 +113,7 @@ fn word_quote_at_end(quote: &mut RakuAstNode, floor: usize, to: usize) -> Option
         &mut literal,
         crate::ast::SrcSpan::new(from + open, to - close),
     );
-    *item = Value::rakuast(Box::new(literal));
+    *item = Item::rakuast(Box::new(literal));
     super::origin::set_span(quote, crate::ast::SrcSpan::new(from, to));
     Some(from)
 }

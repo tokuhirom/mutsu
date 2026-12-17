@@ -10,7 +10,7 @@
 use super::infix_origins::{byte_range, child, child_at, leaf_text, with_child, with_child_at};
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::SrcSpan;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// `a OP b OP c`: the application spans its operands (and a trailing `,`),
 /// and its `Infix` covers the last operator, as Rakudo's does.
@@ -35,7 +35,7 @@ pub(super) fn apply_list_infix(node: &mut RakuAstNode) {
     let mut ranges: Vec<Option<(usize, usize)>> = operands
         .iter()
         .map(|v| match v.view() {
-            ValueView::RakuAst(operand) => byte_range(operand),
+            ItemView::RakuAst(operand) => byte_range(operand),
             _ => None,
         })
         .collect();
@@ -233,7 +233,7 @@ pub(super) fn place_lone_declaration(names: &crate::scope::NameScope, node: &mut
         let RakuAstFieldValue::Node(held) = &mut field.value else {
             return;
         };
-        let ValueView::RakuAst(statement) = held.view() else {
+        let ItemView::RakuAst(statement) = held.view() else {
             return;
         };
         if statement.class != RakuAstClass::StatementExpression || statement.fields.len() != 1 {
@@ -253,7 +253,7 @@ pub(super) fn place_lone_declaration(names: &crate::scope::NameScope, node: &mut
                 super::lone_term_origins::place(decl, span);
             }
         });
-        *held = Value::rakuast(Box::new(statement));
+        *held = Item::rakuast(Box::new(statement));
     });
 }
 
@@ -268,7 +268,7 @@ fn place_lone_dotty(list: &mut RakuAstNode, inside: SrcSpan) {
     let RakuAstFieldValue::Node(held) = &mut field.value else {
         return;
     };
-    let ValueView::RakuAst(statement) = held.view() else {
+    let ItemView::RakuAst(statement) = held.view() else {
         return;
     };
     if statement.class != RakuAstClass::StatementExpression || statement.fields.len() != 1 {
@@ -297,7 +297,7 @@ fn place_lone_dotty(list: &mut RakuAstNode, inside: SrcSpan) {
         super::origin::set_span(dotty, span);
         super::call_origins::dotty_assign(dotty, span);
     });
-    *held = Value::rakuast(Box::new(statement));
+    *held = Item::rakuast(Box::new(statement));
 }
 
 /// `operand[...]` / `operand{...}`: the subscript runs from the operand's
@@ -453,7 +453,7 @@ pub(super) fn statement_list(list: &mut RakuAstNode, inside: SrcSpan) {
         .iter()
         .filter_map(|f| match &f.value {
             RakuAstFieldValue::Node(held) => match held.view() {
-                ValueView::RakuAst(statement) => Some(byte_range(statement)),
+                ItemView::RakuAst(statement) => Some(byte_range(statement)),
                 _ => None,
             },
             _ => None,
@@ -485,7 +485,7 @@ fn statement_ranges(list: &mut RakuAstNode) {
         let RakuAstFieldValue::Node(held) = &mut field.value else {
             continue;
         };
-        let ValueView::RakuAst(statement) = held.view() else {
+        let ItemView::RakuAst(statement) = held.view() else {
             continue;
         };
         if statement.class != RakuAstClass::StatementExpression
@@ -499,6 +499,6 @@ fn statement_ranges(list: &mut RakuAstNode) {
         };
         let mut statement = RakuAstNode::clone(statement);
         super::origin::set_span(&mut statement, SrcSpan::new(range.0, range.1));
-        *held = Value::rakuast(Box::new(statement));
+        *held = Item::rakuast(Box::new(statement));
     }
 }

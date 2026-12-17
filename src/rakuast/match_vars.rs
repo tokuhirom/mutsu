@@ -22,7 +22,7 @@ use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::parsed::ParsedExpr;
 use crate::scope::NameScope;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// `$<name>` as `Var::NamedCapture`.
 // Cost: O(|name|).
@@ -32,7 +32,7 @@ pub(super) fn view_node(name: &str) -> Result<RakuAstNode, ParseFailure> {
         class: RakuAstClass::VarNamedCapture,
         fields: vec![
             node_field(None, word_quote(name)),
-            leaf_field(Some("sigil"), Value::str("$".to_string())),
+            leaf_field(Some("sigil"), Item::str("$".to_string())),
         ],
     })
 }
@@ -66,7 +66,7 @@ pub(super) fn interpolated_text(node: &RakuAstNode) -> Option<String> {
     match node.class {
         RakuAstClass::VarPositionalCapture => match node.fields.first()?.value {
             super::RakuAstFieldValue::Node(ref index) => match index.view() {
-                crate::value::ValueView::Int(index) => Some(format!("${index}")),
+                ItemView::Int(index) => Some(format!("${index}")),
                 _ => None,
             },
             _ => None,
@@ -80,7 +80,7 @@ pub(super) fn interpolated_text(node: &RakuAstNode) -> Option<String> {
             let [only] = items.as_slice() else {
                 return None;
             };
-            let crate::value::ValueView::RakuAst(word) = only.view() else {
+            let ItemView::RakuAst(word) = only.view() else {
                 return None;
             };
             Some(format!("$<{}>", super::infix_origins::leaf_text(word)?))
@@ -107,7 +107,7 @@ pub(super) fn view_sigiled(expr: &Expr, sigil: char) -> Result<RakuAstNode, Pars
         return Err(super::view::unsupported("sigiled named capture"));
     };
     let mut node = view_node(name)?;
-    node.fields[1] = leaf_field(Some("sigil"), Value::str(sigil.to_string()));
+    node.fields[1] = leaf_field(Some("sigil"), Item::str(sigil.to_string()));
     Ok(node)
 }
 
@@ -123,7 +123,7 @@ fn indexed_name(index: &RakuAstNode) -> Option<String> {
     let [only] = items.as_slice() else {
         return None;
     };
-    let ValueView::RakuAst(segment) = only.view() else {
+    let ItemView::RakuAst(segment) = only.view() else {
         return None;
     };
     if segment.class != RakuAstClass::StrLiteral {
@@ -131,7 +131,7 @@ fn indexed_name(index: &RakuAstNode) -> Option<String> {
     }
     let leaf = super::lower::positional_leaf(segment).ok()?;
     match leaf.view() {
-        ValueView::Str(s) => Some(s.to_string()),
+        ItemView::Str(s) => Some(s.to_string()),
         _ => None,
     }
 }
@@ -158,7 +158,7 @@ fn positional(index: i64) -> RakuAstNode {
     RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::VarPositionalCapture,
-        fields: vec![leaf_field(None, Value::int(index))],
+        fields: vec![leaf_field(None, Item::int(index))],
     }
 }
 
@@ -211,7 +211,7 @@ pub(super) fn lower_positional(
     node: &RakuAstNode,
 ) -> Result<Expr, ParseFailure> {
     let n = match super::lower::positional_leaf(node)?.view() {
-        ValueView::Int(n) if n >= 0 => n,
+        ItemView::Int(n) if n >= 0 => n,
         _ => return Err(unsupported(node)),
     };
     if let Some(pairs) = lower_colonpairs(names, node)? {
@@ -254,7 +254,7 @@ fn lower_colonpairs(
     }
     let mut pairs = Vec::with_capacity(items.len());
     for item in items {
-        let ValueView::RakuAst(pair) = item.view() else {
+        let ItemView::RakuAst(pair) = item.view() else {
             return Err(unsupported(node));
         };
         pairs.push(super::lower::lower_expr(names, pair)?);
@@ -310,7 +310,7 @@ pub(super) fn view_with_adverbs(
     let pairs = adverbs
         .pairs
         .iter()
-        .map(|pair| view_expr(names, pair).map(|n| Value::rakuast(Box::new(n))))
+        .map(|pair| view_expr(names, pair).map(|n| Item::rakuast(Box::new(n))))
         .collect::<Result<Vec<_>, _>>()?;
     node.fields.push(RakuAstField {
         name: Some("colonpairs"),

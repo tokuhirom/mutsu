@@ -43,6 +43,6 @@ fn literal(v: &Value) -> RakuAstNode {
     RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::Literal,
-        fields: vec![leaf_field(None, v.clone())],
+        fields: vec![leaf_field(None, super::Item::from_value(v))],
     }
 }

@@ -15,7 +15,7 @@
 //!
 //! - `Var::Lexical` to the `VarDeclaration::Simple` of an enclosing `my`/`our`/
 //!   `state` declaration, or the `ParameterTarget::Var` of a parameter. The
-//!   resolution is the very declaration `Value` of the tree, so it has the
+//!   resolution is the very declaration `Item` of the tree, so it has the
 //!   declaration's identity (`WHICH`, `nqp::objectid`).
 //! - an operator (`Infix`, `Prefix`, `Postfix`, the subscripts) and a call of a
 //!   core routine to a `Declaration::External::Setting`; a core type to a
@@ -42,12 +42,12 @@ pub(crate) use scope::{resolve_lexical, resolve_node_in};
 
 use super::lower::{call_name_str, leaf_str, positional_leaf};
 use super::{RakuAstClass as C, RakuAstField, RakuAstFieldValue, RakuAstNode};
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// The declarations visible at the node being walked, innermost scope last:
-/// the declaration node `Value` by the name it declares (`$x`, `@a`).
+/// the declaration node `Item` by the name it declares (`$x`, `@a`).
 struct Scopes<'a> {
-    scopes: Vec<HashMap<String, Value>>,
+    scopes: Vec<HashMap<String, Item>>,
     /// Whether the unit declares a routine of this name anywhere (routines are
     /// hoisted): a call of it is the unit's, not the setting's.
     declared_routine: &'a dyn Fn(&str) -> bool,
@@ -81,17 +81,17 @@ struct Scopes<'a> {
     /// The `multi` candidates of each routine name (`&baz`) the scope being
     /// hoisted declares, body-less, in declaration order: the scope's
     /// dispatcher stub carries them (#17826).
-    scope_candidates: HashMap<String, Vec<Value>>,
+    scope_candidates: HashMap<String, Vec<Item>>,
 }
 
 impl Scopes<'_> {
     // Cost: O(d), d = scope depth.
-    fn find(&self, name: &str) -> Option<&Value> {
+    fn find(&self, name: &str) -> Option<&Item> {
         self.scopes.iter().rev().find_map(|scope| scope.get(name))
     }
 
     // Cost: O(1) amortized.
-    fn declare(&mut self, name: String, declaration: Value) {
+    fn declare(&mut self, name: String, declaration: Item) {
         if let Some(scope) = self.scopes.last_mut() {
             scope.insert(name, declaration);
         }
@@ -175,7 +175,7 @@ fn retype_called_operand(node: &mut RakuAstNode, scopes: &Scopes) {
     let RakuAstFieldValue::Node(operand) = &field.value else {
         return;
     };
-    let ValueView::RakuAst(held) = operand.view() else {
+    let ItemView::RakuAst(held) = operand.view() else {
         return;
     };
     if held.class != C::CallName {
@@ -187,7 +187,7 @@ fn retype_called_operand(node: &mut RakuAstNode, scopes: &Scopes) {
     let has_args = held.fields.iter().any(|f| {
         f.name == Some("args")
             && matches!(&f.value, RakuAstFieldValue::Node(args)
-                if matches!(args.view(), ValueView::RakuAst(a)
+                if matches!(args.view(), ItemView::RakuAst(a)
                     if a.fields.iter().any(|f| matches!(&f.value, RakuAstFieldValue::List(l) if !l.is_empty()))))
     });
     if has_args
@@ -199,7 +199,7 @@ fn retype_called_operand(node: &mut RakuAstNode, scopes: &Scopes) {
     }
     let mut typed = super::bareword::simple_type_node(&name);
     typed.origin = held.origin.clone();
-    field.value = RakuAstFieldValue::Node(Value::rakuast(Box::new(typed)));
+    field.value = RakuAstFieldValue::Node(Item::rakuast(Box::new(typed)));
 }
 
 // Cost: O(size of the subtree * d).
@@ -251,7 +251,7 @@ fn walk(node: &mut RakuAstNode, scopes: &mut Scopes) {
         } else {
             owner.clone().into_boxed_str()
         });
-        node.origin.2 = Some(Value::str(owner));
+        node.origin.2 = Some(Item::str(owner));
     }
     // A `multi sub` remembers which candidate of its name it declares.
     if node.class == C::Sub
@@ -259,7 +259,7 @@ fn walk(node: &mut RakuAstNode, scopes: &mut Scopes) {
         && let Some(name) = super::declared_routines::declared_by(node)
     {
         let seen = scopes.multi_candidates.entry(name).or_insert(0);
-        node.origin.2 = Some(Value::str(format!("multi:{seen}")));
+        node.origin.2 = Some(Item::str(format!("multi:{seen}")));
         *seen += 1;
     }
     let named_package = package.is_some();
@@ -267,7 +267,7 @@ fn walk(node: &mut RakuAstNode, scopes: &mut Scopes) {
         scopes.packages.push(name);
         scopes.package_roles.push(node.class == C::Role);
         // A package remembers its qualified name, for `compile-time-value`.
-        node.origin.2 = Some(Value::str(scopes.packages.join("::")));
+        node.origin.2 = Some(Item::str(scopes.packages.join("::")));
     }
     // `*` arguments are numbered within one thunk: a statement, a parameter's
     // `where`, or a side of a short-circuit operator.
@@ -280,7 +280,7 @@ fn walk(node: &mut RakuAstNode, scopes: &mut Scopes) {
         && let Some(count) = scopes.whatever_args.last_mut()
     {
         *count += 1;
-        node.origin.2 = Some(Value::str(format!("_whatever_arg_{count}")));
+        node.origin.2 = Some(Item::str(format!("_whatever_arg_{count}")));
     }
     // `my Int $x where P` is a variable of an anonymous subset, as rakudo's tree
     // has it: the declaration's `type` is a `Type::Subset` (`P` over `Int`).
@@ -309,12 +309,12 @@ fn walk(node: &mut RakuAstNode, scopes: &mut Scopes) {
                 // A block that is a statement's expression is a block statement.
                 if node_class == C::StatementExpression
                     && field.name == Some("expression")
-                    && let ValueView::RakuAst(held) = child.view()
+                    && let ItemView::RakuAst(held) = child.view()
                     && matches!(held.class, C::Block | C::PointyBlock)
                 {
                     let mut marked = RakuAstNode::clone(held);
-                    marked.origin.2 = Some(Value::TRUE);
-                    *child = Value::rakuast(Box::new(marked));
+                    marked.origin.2 = Some(Item::TRUE);
+                    *child = Item::rakuast(Box::new(marked));
                 }
                 // The body of a conditional or a loop runs in place.
                 if matches!(
@@ -330,12 +330,12 @@ fn walk(node: &mut RakuAstNode, scopes: &mut Scopes) {
                         | C::StatementLoopUntil
                         | C::StatementLoopRepeatWhile
                         | C::StatementLoopRepeatUntil
-                ) && let ValueView::RakuAst(held) = child.view()
+                ) && let ItemView::RakuAst(held) = child.view()
                     && held.class == C::Block
                 {
                     let mut marked = RakuAstNode::clone(held);
-                    marked.origin.2 = Some(Value::str("immediate".to_string()));
-                    *child = Value::rakuast(Box::new(marked));
+                    marked.origin.2 = Some(Item::str("immediate".to_string()));
+                    *child = Item::rakuast(Box::new(marked));
                 }
             }
             RakuAstFieldValue::List(items) => {
@@ -372,7 +372,7 @@ fn walk(node: &mut RakuAstNode, scopes: &mut Scopes) {
     if node.class == C::VarAttribute
         && let Some(name) = leaf(node, "name")
         && let Some(decl) = scopes.find(&format!("attr:{name}"))
-        && let ValueView::RakuAst(decl) = decl.view()
+        && let ItemView::RakuAst(decl) = decl.view()
     {
         node.origin.2 = Some(return_type(decl));
     }
@@ -396,7 +396,7 @@ fn attach_scope_candidates(scopes: &mut Scopes) {
         let Some(stub) = scope.get_mut(&key) else {
             continue;
         };
-        let ValueView::RakuAst(node) = stub.view() else {
+        let ItemView::RakuAst(node) = stub.view() else {
             continue;
         };
         if let Some(derived) = dispatcher::attach_candidates(node, &found) {
@@ -409,8 +409,8 @@ fn attach_scope_candidates(scopes: &mut Scopes) {
             continue;
         }
         let mut with_candidates = RakuAstNode::clone(node);
-        with_candidates.origin.2 = Some(Value::array(found));
-        *stub = Value::rakuast(Box::new(with_candidates));
+        with_candidates.origin.2 = Some(Item::array(found));
+        *stub = Item::rakuast(Box::new(with_candidates));
     }
 }
 
@@ -456,8 +456,8 @@ fn hoist(node: &RakuAstNode, scopes: &mut Scopes) {
 }
 
 // Cost: O(size of the subtree, not counting nested scopes).
-fn hoist_child(child: &Value, scopes: &mut Scopes) {
-    let ValueView::RakuAst(held) = child.view() else {
+fn hoist_child(child: &Item, scopes: &mut Scopes) {
+    let ItemView::RakuAst(held) = child.view() else {
         return;
     };
     // A `has` attribute is visible to `$!name` in its class's methods.
@@ -478,7 +478,7 @@ fn hoist_child(child: &Value, scopes: &mut Scopes) {
     {
         scopes.declare(
             format!("&{name}"),
-            Value::rakuast(Box::new(RakuAstNode::clone(held))),
+            Item::rakuast(Box::new(RakuAstNode::clone(held))),
         );
     }
     // A `use` binds what it imports in the pad of the scope it is in:
@@ -519,7 +519,7 @@ fn hoist_child(child: &Value, scopes: &mut Scopes) {
                 .scope_candidates
                 .entry(key.clone())
                 .or_default()
-                .push(Value::rakuast(Box::new(candidate)));
+                .push(Item::rakuast(Box::new(candidate)));
         }
         if outer {
             // The scope's candidates join the outer family: rakudo's derived
@@ -535,9 +535,9 @@ fn hoist_child(child: &Value, scopes: &mut Scopes) {
             if implies_proto
                 && let Some(field) = stub.fields.iter_mut().find(|f| f.name == Some("multiness"))
             {
-                field.value = RakuAstFieldValue::Node(Value::str("proto".to_string()));
+                field.value = RakuAstFieldValue::Node(Item::str("proto".to_string()));
             }
-            scopes.declare(key, Value::rakuast(Box::new(stub)));
+            scopes.declare(key, Item::rakuast(Box::new(stub)));
         }
     } else if matches!(
         held.class,
@@ -576,7 +576,7 @@ fn refine_with_anonymous_subset(node: &mut RakuAstNode, scopes: &mut Scopes) {
         let base = node.fields.remove(at);
         subset_fields.push(RakuAstField {
             name: Some("traits"),
-            value: RakuAstFieldValue::List(vec![Value::rakuast(Box::new(RakuAstNode {
+            value: RakuAstFieldValue::List(vec![Item::rakuast(Box::new(RakuAstNode {
                 origin: Default::default(),
                 class: C::TraitOf,
                 fields: vec![RakuAstField {
@@ -592,7 +592,7 @@ fn refine_with_anonymous_subset(node: &mut RakuAstNode, scopes: &mut Scopes) {
         class: C::TypeSubset,
         fields: subset_fields,
     };
-    subset.origin.2 = Some(Value::str(format!(
+    subset.origin.2 = Some(Item::str(format!(
         "__mutsu_anon_subset_ast_{}",
         scopes.anonymous_subsets
     )));
@@ -606,7 +606,7 @@ fn refine_with_anonymous_subset(node: &mut RakuAstNode, scopes: &mut Scopes) {
         insert_at,
         RakuAstField {
             name: Some("type"),
-            value: RakuAstFieldValue::Node(Value::rakuast(Box::new(subset))),
+            value: RakuAstFieldValue::Node(Item::rakuast(Box::new(subset))),
         },
     );
 }
@@ -619,7 +619,7 @@ fn short_circuits(node: &RakuAstNode) -> bool {
         let RakuAstFieldValue::Node(infix) = &f.value else {
             return false;
         };
-        let ValueView::RakuAst(infix) = infix.view() else {
+        let ItemView::RakuAst(infix) = infix.view() else {
             return false;
         };
         infix.class == C::Infix
@@ -661,7 +661,7 @@ fn annotate_parameters(node: &mut RakuAstNode, owner: &str) {
         let RakuAstFieldValue::Node(signature) = &mut field.value else {
             continue;
         };
-        let ValueView::RakuAst(held) = signature.view() else {
+        let ItemView::RakuAst(held) = signature.view() else {
             continue;
         };
         if held.class != C::Signature {
@@ -673,18 +673,18 @@ fn annotate_parameters(node: &mut RakuAstNode, owner: &str) {
                 continue;
             };
             for (index, item) in items.iter_mut().enumerate() {
-                let ValueView::RakuAst(param) = item.view() else {
+                let ItemView::RakuAst(param) = item.view() else {
                     continue;
                 };
                 if param.class != C::Parameter {
                     continue;
                 }
                 let mut marked = RakuAstNode::clone(param);
-                marked.origin.2 = Some(Value::str(format!("{owner}\u{1}{index}")));
-                *item = Value::rakuast(Box::new(marked));
+                marked.origin.2 = Some(Item::str(format!("{owner}\u{1}{index}")));
+                *item = Item::rakuast(Box::new(marked));
             }
         }
-        *signature = Value::rakuast(Box::new(sig));
+        *signature = Item::rakuast(Box::new(sig));
     }
 }
 
@@ -710,7 +710,7 @@ pub(super) fn package_name(node: &RakuAstNode) -> Option<String> {
     let RakuAstFieldValue::Node(name) = &field.value else {
         return None;
     };
-    let ValueView::RakuAst(name) = name.view() else {
+    let ItemView::RakuAst(name) = name.view() else {
         return None;
     };
     match super::name_parts::name_shape(name) {
@@ -719,18 +719,18 @@ pub(super) fn package_name(node: &RakuAstNode) -> Option<String> {
     }
 }
 
-/// Walk a child node `Value` in place, then register it when it declares a
+/// Walk a child node `Item` in place, then register it when it declares a
 /// variable (so the declarations after it see it, its own initializer does not).
 // Cost: O(size of the subtree * d).
-fn visit_child(child: &mut Value, scopes: &mut Scopes) {
-    let ValueView::RakuAst(held) = child.view() else {
+fn visit_child(child: &mut Item, scopes: &mut Scopes) {
+    let ItemView::RakuAst(held) = child.view() else {
         return;
     };
     let mut node = RakuAstNode::clone(held);
     walk(&mut node, scopes);
     let class = node.class;
     let name = declared_variable(&node);
-    *child = Value::rakuast(Box::new(node));
+    *child = Item::rakuast(Box::new(node));
     if let Some(name) = name
         && matches!(class, C::VarDeclarationSimple | C::ParameterTargetVar)
     {
@@ -745,7 +745,7 @@ fn type_name_of(node: &RakuAstNode) -> Option<String> {
     let RakuAstFieldValue::Node(ty) = &field.value else {
         return None;
     };
-    let ValueView::RakuAst(ty) = ty.view() else {
+    let ItemView::RakuAst(ty) = ty.view() else {
         return None;
     };
     type_node_name(ty)
@@ -765,7 +765,7 @@ pub(super) fn type_node_name(node: &RakuAstNode) -> Option<String> {
         let RakuAstFieldValue::Node(base) = &base.value else {
             return None;
         };
-        let ValueView::RakuAst(base) = base.view() else {
+        let ItemView::RakuAst(base) = base.view() else {
             return None;
         };
         return type_node_name(base);
@@ -777,7 +777,7 @@ pub(super) fn type_node_name(node: &RakuAstNode) -> Option<String> {
     let RakuAstFieldValue::Node(name) = &field.value else {
         return None;
     };
-    let ValueView::RakuAst(name) = name.view() else {
+    let ItemView::RakuAst(name) = name.view() else {
         return None;
     };
     match super::name_parts::name_shape(name) {
@@ -800,14 +800,14 @@ fn type_node_full_name(node: &RakuAstNode) -> Option<String> {
         match &field.value {
             RakuAstFieldValue::List(items) => {
                 for item in items {
-                    let ValueView::RakuAst(arg) = item.view() else {
+                    let ItemView::RakuAst(arg) = item.view() else {
                         return None;
                     };
                     names.push(type_node_full_name(arg)?);
                 }
             }
             RakuAstFieldValue::Node(item) => {
-                let ValueView::RakuAst(arg) = item.view() else {
+                let ItemView::RakuAst(arg) = item.view() else {
                     return None;
                 };
                 names.push(type_node_full_name(arg)?);
@@ -823,7 +823,7 @@ fn type_node_full_name(node: &RakuAstNode) -> Option<String> {
 fn held_node<'a>(node: &'a RakuAstNode, field: &str) -> Option<&'a RakuAstNode> {
     match &node.fields.iter().find(|f| f.name == Some(field))?.value {
         RakuAstFieldValue::Node(v) => match v.view() {
-            ValueView::RakuAst(n) => Some(n),
+            ItemView::RakuAst(n) => Some(n),
             _ => None,
         },
         _ => None,
@@ -832,7 +832,7 @@ fn held_node<'a>(node: &'a RakuAstNode, field: &str) -> Option<&'a RakuAstNode> 
 
 /// The `type` field of a declaration node, if it has one.
 // Cost: O(f), f = fields of the node.
-fn type_field(node: &RakuAstNode) -> Option<Value> {
+fn type_field(node: &RakuAstNode) -> Option<Item> {
     match &node.fields.iter().find(|f| f.name == Some("type"))?.value {
         RakuAstFieldValue::Node(ty) => Some(ty.clone()),
         _ => None,
@@ -844,8 +844,8 @@ fn type_field(node: &RakuAstNode) -> Option<Value> {
 /// `compile-time-value` reads the declared type off it. It is built once, so it
 /// keeps its identity.
 // Cost: O(1).
-pub(super) fn embed_declaration(target: &mut Value, type_node: Option<&Value>) {
-    let ValueView::RakuAst(held) = target.view() else {
+pub(super) fn embed_declaration(target: &mut Item, type_node: Option<&Item>) {
+    let ItemView::RakuAst(held) = target.view() else {
         return;
     };
     let mut node = RakuAstNode::clone(held);
@@ -863,17 +863,17 @@ pub(super) fn embed_declaration(target: &mut Value, type_node: Option<&Value>) {
     };
     let mut fields = vec![super::view::leaf_field(
         Some("sigil"),
-        Value::str(sigil.to_string()),
+        Item::str(sigil.to_string()),
     )];
     if let Some(twigil) = twigil {
         fields.push(super::view::leaf_field(
             Some("twigil"),
-            Value::str(twigil.to_string()),
+            Item::str(twigil.to_string()),
         ));
     }
     fields.push(super::view::leaf_field(
         Some("desigilname"),
-        Value::rakuast(Box::new(super::name_parts::name_from_parts(vec![
+        Item::rakuast(Box::new(super::name_parts::name_from_parts(vec![
             super::name_parts::simple_part(rest),
         ]))),
     ));
@@ -881,7 +881,7 @@ pub(super) fn embed_declaration(target: &mut Value, type_node: Option<&Value>) {
     // declaration read. An untyped parameter's implicit `Type::Setting` (`Any`)
     // is the parameter's alone: its declaration has no type, as in rakudo.
     let explicit = type_node
-        .filter(|ty| !matches!(ty.view(), ValueView::RakuAst(ty) if ty.class == C::TypeSetting));
+        .filter(|ty| !matches!(ty.view(), ItemView::RakuAst(ty) if ty.class == C::TypeSetting));
     if let Some(ty) = explicit {
         fields.insert(0, super::view::leaf_field(Some("type"), ty.clone()));
     }
@@ -892,13 +892,13 @@ pub(super) fn embed_declaration(target: &mut Value, type_node: Option<&Value>) {
     };
     // The declaration sits where its target does.
     declaration.origin.0 = node.origin.0.clone();
-    node.origin.2 = Some(Value::rakuast(Box::new(declaration)));
-    *target = Value::rakuast(Box::new(node));
+    node.origin.2 = Some(Item::rakuast(Box::new(declaration)));
+    *target = Item::rakuast(Box::new(node));
 }
 
 /// The `VarDeclaration::Simple` of a `ParameterTarget::Var` ([`embed_declaration`]).
 // Cost: O(1).
-pub(super) fn target_declaration(node: &RakuAstNode) -> Option<Value> {
+pub(super) fn target_declaration(node: &RakuAstNode) -> Option<Item> {
     (node.class == C::ParameterTargetVar)
         .then(|| node.origin.2.clone())
         .flatten()
@@ -908,7 +908,7 @@ pub(super) fn target_declaration(node: &RakuAstNode) -> Option<Value> {
 /// (`Any` for an untyped scalar, `Array`, `Hash`, `Callable`, `Array[Int]`, the
 /// declared type of a typed scalar).
 // Cost: O(f), f = fields of the node.
-pub(super) fn declared_type(node: &RakuAstNode) -> Value {
+pub(super) fn declared_type(node: &RakuAstNode) -> Item {
     let sigil_name = match node.class {
         C::ParameterTargetVar => leaf(node, "name"),
         _ => leaf(node, "sigil"),
@@ -916,7 +916,7 @@ pub(super) fn declared_type(node: &RakuAstNode) -> Value {
     let sigil = sigil_name.as_deref().and_then(|s| s.chars().next());
     let explicit = match node.class {
         C::ParameterTargetVar => target_declaration(node).and_then(|d| match d.view() {
-            ValueView::RakuAst(d) => type_name_of(d),
+            ItemView::RakuAst(d) => type_name_of(d),
             _ => None,
         }),
         _ => type_name_of(node),
@@ -931,7 +931,7 @@ pub(super) fn declared_type(node: &RakuAstNode) -> Value {
         (_, Some(t)) => t,
         _ => "Any".to_string(),
     };
-    Value::package(crate::symbol::Symbol::intern(&name))
+    Item::package(crate::symbol::Symbol::intern(&name))
 }
 
 /// `VarDeclaration::Simple.return-type`: the type of the declared container as
@@ -939,7 +939,7 @@ pub(super) fn declared_type(node: &RakuAstNode) -> Value {
 /// `Positional`/`Associative` (parameterized by a declared element type) and
 /// `Callable` for the sigiled forms.
 // Cost: O(f), f = fields of the node.
-pub(super) fn return_type(node: &RakuAstNode) -> Value {
+pub(super) fn return_type(node: &RakuAstNode) -> Item {
     let sigil = leaf(node, "sigil").and_then(|s| s.chars().next());
     let element = declared_type_with_smiley(node);
     let name = match (sigil, element) {
@@ -953,7 +953,7 @@ pub(super) fn return_type(node: &RakuAstNode) -> Value {
         (_, Some(t)) => t,
         _ => "Mu".to_string(),
     };
-    Value::package(crate::symbol::Symbol::intern(&name))
+    Item::package(crate::symbol::Symbol::intern(&name))
 }
 
 /// The key type a hash declaration's shape names: `Int` for `my Int %h{Int}`.
@@ -962,7 +962,7 @@ fn shape_key_name(node: &RakuAstNode) -> Option<String> {
     let shape = held_node(node, "shape")?;
     let statement = shape.fields.iter().find_map(|f| match &f.value {
         RakuAstFieldValue::Node(v) => match v.view() {
-            ValueView::RakuAst(n) => Some(n),
+            ItemView::RakuAst(n) => Some(n),
             _ => None,
         },
         _ => None,
@@ -991,7 +991,7 @@ fn declared_type_with_smiley(node: &RakuAstNode) -> Option<String> {
     let RakuAstFieldValue::Node(ty) = &field.value else {
         return None;
     };
-    let ValueView::RakuAst(ty) = ty.view() else {
+    let ItemView::RakuAst(ty) = ty.view() else {
         return None;
     };
     let base = type_node_full_name(ty)?;
@@ -1014,7 +1014,7 @@ fn leaf(node: &RakuAstNode, name: &str) -> Option<String> {
     leaf_str(node, name)
         .ok()
         .or_else(|| match positional_leaf(node).ok()?.view() {
-            ValueView::Str(s) => Some(s.to_string()),
+            ItemView::Str(s) => Some(s.to_string()),
             _ => None,
         })
 }
@@ -1022,7 +1022,7 @@ fn leaf(node: &RakuAstNode, name: &str) -> Option<String> {
 /// `VarDeclaration::Simple.container-type`: the container class of the
 /// sigil (`Array` for `@`, `Hash` for `%`, `Scalar` otherwise).
 // Cost: O(f), f = fields of the node.
-pub(super) fn container_type(node: &RakuAstNode) -> Value {
+pub(super) fn container_type(node: &RakuAstNode) -> Item {
     let element = declared_type_with_smiley(node);
     let name = match (leaf(node, "sigil").as_deref(), element) {
         (Some("@"), Some(t)) => format!("Array[{t}]"),
@@ -1033,7 +1033,7 @@ pub(super) fn container_type(node: &RakuAstNode) -> Value {
         },
         _ => "Scalar".to_string(),
     };
-    Value::package(crate::symbol::Symbol::intern(&name))
+    Item::package(crate::symbol::Symbol::intern(&name))
 }
 
 /// The variable (`$x`, `@a`, `&f`) a declaration node declares.
@@ -1047,7 +1047,7 @@ fn declared_variable(node: &RakuAstNode) -> Option<String> {
             let RakuAstFieldValue::Node(name) = &field.value else {
                 return None;
             };
-            let ValueView::RakuAst(name) = name.view() else {
+            let ItemView::RakuAst(name) = name.view() else {
                 return None;
             };
             match super::name_parts::name_shape(name) {
@@ -1063,7 +1063,7 @@ fn declared_variable(node: &RakuAstNode) -> Option<String> {
 
 /// The resolution of the lookup `node`, when it has one.
 // Cost: O(d) for a variable, O(1) otherwise.
-fn resolve(node: &RakuAstNode, scopes: &Scopes) -> Option<Value> {
+fn resolve(node: &RakuAstNode, scopes: &Scopes) -> Option<Item> {
     match node.class {
         C::VarLexical => {
             let name = leaf(node, "name")?;
@@ -1185,12 +1185,12 @@ fn resolve(node: &RakuAstNode, scopes: &Scopes) -> Option<Value> {
             // A multi-part name (`RakuAST::Lookup`, `X::AdHoc`) is found through its
             // package, not as one lexical of the setting: a resolved constant.
             if crate::qualified::is_qualified_str(&name) {
-                return Some(Value::rakuast(Box::new(RakuAstNode {
+                return Some(Item::rakuast(Box::new(RakuAstNode {
                     origin: Default::default(),
                     class: C::DeclarationResolvedConstant,
                     fields: vec![RakuAstField {
                         name: Some("compile-time-value"),
-                        value: RakuAstFieldValue::Node(Value::package(
+                        value: RakuAstFieldValue::Node(Item::package(
                             crate::symbol::Symbol::intern(&name),
                         )),
                     }],
@@ -1205,7 +1205,7 @@ fn resolve(node: &RakuAstNode, scopes: &Scopes) -> Option<Value> {
 /// A core routine's `Declaration::External::Setting`, named by its lexical name
 /// without the sigil (`infix:<+>`, `say`).
 // Cost: O(1).
-fn external_setting(name: &str) -> Option<Value> {
+fn external_setting(name: &str) -> Option<Item> {
     // rakudo spells an operator whose name holds an angle bracket with
     // French quotes: `&infix:«<=»`, but `&infix:<+>`.
     let name = match name.split_once(":<") {
@@ -1224,13 +1224,13 @@ fn external_setting(name: &str) -> Option<Value> {
 /// An external declaration of the given class; its `compile-time-value` is
 /// read lazily from the interpreter.
 // Cost: O(1).
-pub(super) fn external(class: &str, lexical_name: &str) -> Option<Value> {
+pub(super) fn external(class: &str, lexical_name: &str) -> Option<Item> {
     let mut attrs = std::collections::HashMap::new();
     attrs.insert(
         "lexical-name".to_string(),
-        Value::str(lexical_name.to_string()),
+        Item::str(lexical_name.to_string()),
     );
-    Some(Value::make_instance(
+    Some(Item::make_instance(
         crate::symbol::Symbol::intern(class),
         attrs,
     ))
@@ -1279,7 +1279,7 @@ fn move_role_header_into_body(role: &mut RakuAstNode) {
     let RakuAstFieldValue::Node(body) = &body_field.value else {
         return;
     };
-    let ValueView::RakuAst(held) = body.view() else {
+    let ItemView::RakuAst(held) = body.view() else {
         return;
     };
     if held.class != C::RoleBody {
@@ -1295,7 +1295,7 @@ fn move_role_header_into_body(role: &mut RakuAstNode) {
     }
     // A role without parameters still has an (empty) signature.
     let value = signature.unwrap_or_else(|| {
-        RakuAstFieldValue::Node(Value::rakuast(Box::new(RakuAstNode {
+        RakuAstFieldValue::Node(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: C::Signature,
             fields: vec![RakuAstField {
@@ -1311,7 +1311,7 @@ fn move_role_header_into_body(role: &mut RakuAstNode) {
     body_node = super::role_implicit::add(body_node);
     header.append(&mut body_node.fields);
     body_node.fields = header;
-    body_field.value = RakuAstFieldValue::Node(Value::rakuast(Box::new(body_node)));
+    body_field.value = RakuAstFieldValue::Node(Item::rakuast(Box::new(body_node)));
 }
 
 /// The variable (`$x`, `@a`) a declaration node declares.
@@ -1350,13 +1350,13 @@ pub(super) fn unresolved_call_names(node: &RakuAstNode, out: &mut Vec<String>) {
         out.push(name);
     }
     for field in &node.fields {
-        let children: &[Value] = match &field.value {
+        let children: &[Item] = match &field.value {
             RakuAstFieldValue::Node(value) => std::slice::from_ref(value),
             RakuAstFieldValue::List(values) => values,
             RakuAstFieldValue::Adverb(_) => continue,
         };
         for child in children {
-            if let ValueView::RakuAst(held) = child.view() {
+            if let ItemView::RakuAst(held) = child.view() {
                 unresolved_call_names(held, out);
             }
         }
@@ -1366,7 +1366,7 @@ pub(super) fn unresolved_call_names(node: &RakuAstNode, out: &mut Vec<String>) {
 /// The `Declaration::Import` of a call whose name the unit imported after its
 /// tree was built ([`crate::unit_source_text::publish_late_imports`]).
 // Cost: O(1).
-pub(super) fn late_resolution(node: &RakuAstNode) -> Option<Value> {
+pub(super) fn late_resolution(node: &RakuAstNode) -> Option<Item> {
     let name = deferrable_call(node)?;
     crate::unit_source_text::is_late_import(&name)
         .then(|| external("RakuAST::Declaration::Import", &format!("&{name}")))

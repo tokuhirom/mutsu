@@ -13,7 +13,7 @@ use super::{RakuAstClass, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{AssignOp, Expr, Stmt};
 use crate::scope::NameScope;
-use crate::value::ValueView;
+use crate::rakuast::ItemView;
 
 /// Whether `node` is a compound assignment whose left side is a variable
 /// declaration.
@@ -34,7 +34,7 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, Parse
     let decl = lower_stmt(names, named_child(node, "left")?)?;
     let infix = named_child_or_positional(named_child(node, "infix")?)?;
     let op = match super::lower::positional_leaf(infix)?.view() {
-        ValueView::Str(op) => op.to_string(),
+        ItemView::Str(op) => op.to_string(),
         _ => return Err(unsupported(node)),
     };
     let source = lower_expr(names, named_child(node, "right")?)?;

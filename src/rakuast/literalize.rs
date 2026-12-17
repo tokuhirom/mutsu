@@ -9,8 +9,8 @@
 
 use super::lower::rakuast_node_of;
 use super::{RakuAstClass as C, RakuAstFieldValue, RakuAstNode};
-use crate::value::Value;
-use crate::value::ValueView;
+use crate::rakuast::Item;
+use crate::rakuast::ItemView;
 
 /// The deepest nesting [`is_constant`] follows before it answers no.
 const MAX_DEPTH: usize = 512;
@@ -83,7 +83,7 @@ fn node_has_only_expression(node: &RakuAstNode) -> bool {
 /// list of fat arrows (`{a => 1, b => [2]}`), so each value can be literalized
 /// as a node (not as an already evaluated value). `None` for any other body.
 // Cost: O(n), n = entries.
-pub(crate) fn hash_composer_entries(node: &RakuAstNode) -> Option<Vec<(String, Value)>> {
+pub(crate) fn hash_composer_entries(node: &RakuAstNode) -> Option<Vec<(String, Item)>> {
     if node.class != C::CircumfixHashComposer
         || node.fields.iter().any(|f| f.name == Some("object-hash"))
     {
@@ -123,19 +123,19 @@ pub(crate) fn hash_composer_entries(node: &RakuAstNode) -> Option<Vec<(String, V
 /// How a constant node is a list of values to literalize one by one.
 pub(crate) enum ListShape {
     /// A comma list, or an empty `[]`: the operands (none for `[]`).
-    Items(Vec<Value>),
+    Items(Vec<Item>),
     /// `[ EXPR ]`: the literal of the one expression inside.
-    Single(Value),
+    Single(Item),
     /// Anything else.
     Other,
 }
 
 // Cost: O(f), f = fields of the node.
-fn node_children(node: &RakuAstNode) -> Vec<Value> {
+fn node_children(node: &RakuAstNode) -> Vec<Item> {
     node.fields
         .iter()
         .flat_map(|f| match &f.value {
-            RakuAstFieldValue::Node(v) if matches!(v.view(), ValueView::RakuAst(_)) => {
+            RakuAstFieldValue::Node(v) if matches!(v.view(), ItemView::RakuAst(_)) => {
                 vec![v.clone()]
             }
             RakuAstFieldValue::List(items) => items.clone(),
@@ -144,9 +144,9 @@ fn node_children(node: &RakuAstNode) -> Vec<Value> {
         .collect()
 }
 
-fn class_of(value: &Value) -> Option<C> {
+fn class_of(value: &Item) -> Option<C> {
     match value.view() {
-        ValueView::RakuAst(n) => Some(n.class),
+        ItemView::RakuAst(n) => Some(n.class),
         _ => None,
     }
 }
@@ -156,14 +156,14 @@ fn class_of(value: &Value) -> Option<C> {
 /// `,` and a `Parentheses` around one are their operands.
 // Cost: O(f), f = fields on the way down to the expression.
 pub(crate) fn list_shape(node: &RakuAstNode) -> ListShape {
-    let statements_of = |value: &Value| -> Vec<Value> {
+    let statements_of = |value: &Item| -> Vec<Item> {
         match value.view() {
-            ValueView::RakuAst(semi) if semi.class == C::SemiList => node_children(semi),
+            ItemView::RakuAst(semi) if semi.class == C::SemiList => node_children(semi),
             _ => Vec::new(),
         }
     };
-    let expression_of = |statement: &Value| -> Option<Value> {
-        let ValueView::RakuAst(st) = statement.view() else {
+    let expression_of = |statement: &Item| -> Option<Item> {
+        let ItemView::RakuAst(st) = statement.view() else {
             return None;
         };
         (st.class == C::StatementExpression)
@@ -195,7 +195,7 @@ pub(crate) fn list_shape(node: &RakuAstNode) -> ListShape {
             let is_comma = node.fields.iter().any(|f| {
                 f.name == Some("infix")
                     && matches!(&f.value, RakuAstFieldValue::Node(v)
-                        if matches!(v.view(), ValueView::RakuAst(i)
+                        if matches!(v.view(), ItemView::RakuAst(i)
                             if i.fields.iter().any(|g| matches!(&g.value,
                                 RakuAstFieldValue::Node(s) if s.as_str() == Some(",")))))
             });
@@ -290,7 +290,7 @@ fn infix_is_core(node: &RakuAstNode, field: &str, class: C, stateful: &[&str]) -
     }
     match op.fields.first().map(|f| &f.value) {
         Some(RakuAstFieldValue::Node(v)) => match v.view() {
-            ValueView::Str(s) => !stateful.contains(&s.as_str()),
+            ItemView::Str(s) => !stateful.contains(&s),
             _ => false,
         },
         _ => false,
@@ -345,7 +345,7 @@ fn name_text(node: &RakuAstNode) -> Option<String> {
     for field in &name.fields {
         match &field.value {
             RakuAstFieldValue::Node(v) => match v.view() {
-                ValueView::Str(s) => parts.push(s.to_string()),
+                ItemView::Str(s) => parts.push(s.to_string()),
                 _ => parts.push(super::name_parts::part_identifier(v)?),
             },
             RakuAstFieldValue::List(values) => {

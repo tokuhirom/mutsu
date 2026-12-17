@@ -26,7 +26,7 @@ use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::subscript_adverb;
 use crate::scope::NameScope;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 mod hyperslice;
 
@@ -44,7 +44,7 @@ pub(super) fn view_hyper_slice(
         class: RakuAstClass::ColonPairTrue,
         fields: vec![leaf_field(
             None,
-            Value::str(hyperslice::name(*adverb).to_string()),
+            Item::str(hyperslice::name(*adverb).to_string()),
         )],
     };
     Some(subscript_dims_node(
@@ -53,7 +53,7 @@ pub(super) fn view_hyper_slice(
         &[Expr::HyperWhatever],
         false,
         None,
-        vec![Value::rakuast(Box::new(pair))],
+        vec![Item::rakuast(Box::new(pair))],
     ))
 }
 
@@ -67,7 +67,7 @@ pub(super) fn postcircumfix_node(
 ) -> Result<RakuAstNode, ParseFailure> {
     let colonpairs = pairs
         .iter()
-        .map(|pair| view_expr(names, pair).map(|node| Value::rakuast(Box::new(node))))
+        .map(|pair| view_expr(names, pair).map(|node| Item::rakuast(Box::new(node))))
         .collect::<Result<Vec<_>, _>>()?;
     match subscript {
         Expr::Index {
@@ -179,7 +179,7 @@ pub(super) fn lower(
     let adverbs = colonpairs
         .iter()
         .map(|pair| {
-            let ValueView::RakuAst(node) = pair.view() else {
+            let ItemView::RakuAst(node) = pair.view() else {
                 return Err(unsupported(postfix));
             };
             if !matches!(
@@ -321,7 +321,7 @@ fn apply_adverbs(subscript: Expr, adverbs: &[(String, Expr)]) -> Option<Expr> {
 /// assignee => …)` and its `HashIndex` / `LiteralHashIndex` siblings; `None`
 /// for any other constructor.
 // Cost: O(a), a = colonpairs.
-pub(super) fn construct(class_name: &str, args: &[Value]) -> Option<Result<Value, ParseFailure>> {
+pub(super) fn construct(class_name: &str, args: &[Item]) -> Option<Result<Item, ParseFailure>> {
     let class = match class_name {
         "RakuAST::Postcircumfix::ArrayIndex" => RakuAstClass::PostcircumfixArrayIndex,
         "RakuAST::Postcircumfix::HashIndex" => RakuAstClass::PostcircumfixHashIndex,
@@ -340,12 +340,12 @@ pub(super) fn construct(class_name: &str, args: &[Value]) -> Option<Result<Value
         if let Some(colonpairs) = super::named_arg(args, "colonpairs") {
             let colonpairs = colonpairs
                 .as_list_items()
-                .map(<[Value]>::to_vec)
+                .map(std::borrow::Cow::into_owned)
                 .ok_or_else(|| {
                     ParseFailure::new(format!("{constructor} expects `colonpairs` to be a list"))
                 })?;
             for pair in &colonpairs {
-                let is_colonpair = matches!(pair.view(), ValueView::RakuAst(node) if matches!(
+                let is_colonpair = matches!(pair.view(), ItemView::RakuAst(node) if matches!(
                     node.class,
                     RakuAstClass::ColonPairTrue
                         | RakuAstClass::ColonPairFalse
@@ -372,7 +372,7 @@ pub(super) fn construct(class_name: &str, args: &[Value]) -> Option<Result<Value
                 value: RakuAstFieldValue::Node(assignee),
             });
         }
-        Ok(Value::rakuast(Box::new(RakuAstNode {
+        Ok(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class,
             fields,
@@ -390,7 +390,7 @@ pub(super) fn leads_with_exists(postfix: &RakuAstNode) -> bool {
     let Some(first) = colonpairs.first() else {
         return false;
     };
-    let ValueView::RakuAst(node) = first.view() else {
+    let ItemView::RakuAst(node) = first.view() else {
         return false;
     };
     matches!(
@@ -398,6 +398,6 @@ pub(super) fn leads_with_exists(postfix: &RakuAstNode) -> bool {
         RakuAstClass::ColonPairTrue | RakuAstClass::ColonPairFalse
     ) && matches!(
         node.fields.first().map(|f| &f.value),
-        Some(RakuAstFieldValue::Node(key)) if matches!(key.view(), ValueView::Str(k) if k.as_str() == "exists")
+        Some(RakuAstFieldValue::Node(key)) if matches!(key.view(), ItemView::Str(k) if k == "exists")
     )
 }

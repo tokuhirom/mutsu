@@ -8,7 +8,7 @@ use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, ParamDef};
 use crate::scope::NameScope;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// Build Rakudo's `array-shape` predicate block from the parser's dimensions.
 // Cost: O(d), d = number of dimensions and their expression trees.
@@ -24,7 +24,7 @@ pub(super) fn view_node(
     } else {
         let mut operands = Vec::with_capacity(dimensions.len());
         for dim in dimensions {
-            operands.push(Value::rakuast(Box::new(view_expr(names, dim)?)));
+            operands.push(Item::rakuast(Box::new(view_expr(names, dim)?)));
         }
         RakuAstNode {
             origin: Default::default(),
@@ -43,7 +43,7 @@ pub(super) fn view_node(
         RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::VarLexical,
-            fields: vec![leaf_field(Some("name"), Value::str("$_".to_string()))],
+            fields: vec![leaf_field(Some("name"), Item::str("$_".to_string()))],
         },
         "shape",
         None,
@@ -135,10 +135,10 @@ pub(super) fn lower(names: &NameScope, block: &RakuAstNode) -> Result<Vec<Expr>,
     let dimensions = named(list, "operand")?;
     if dimensions.class == RakuAstClass::ApplyListInfix {
         let infix = named(dimensions, "infix")?;
-        let ValueView::Str(op) = positional(infix)?.view() else {
+        let ItemView::Str(op) = positional(infix)?.view() else {
             return Err(unsupported("array-shape comma"));
         };
-        if op.as_str() != "," {
+        if op != "," {
             return Err(unsupported("array-shape comma"));
         }
         let field = dimensions
@@ -177,15 +177,15 @@ fn nested_value<'a>(
             "array-shape {context} is not a node field"
         )));
     };
-    let ValueView::RakuAst(node) = value.view() else {
+    let ItemView::RakuAst(node) = value.view() else {
         return Err(unsupported(&format!(
             "array-shape {context} value is not RakuAST"
         )));
     };
     Ok(node)
 }
-fn nested_value_field(value: &Value) -> Result<&RakuAstNode, ParseFailure> {
-    let ValueView::RakuAst(node) = value.view() else {
+fn nested_value_field(value: &Item) -> Result<&RakuAstNode, ParseFailure> {
+    let ItemView::RakuAst(node) = value.view() else {
         return Err(unsupported("array-shape operand"));
     };
     Ok(node)
@@ -210,7 +210,7 @@ fn name(node: &RakuAstNode) -> Result<String, ParseFailure> {
     if let Some(field) = node.fields.first()
         && field.name.is_none()
         && let RakuAstFieldValue::Node(value) = &field.value
-        && let ValueView::Str(value) = value.view()
+        && let ItemView::Str(value) = value.view()
     {
         return Ok(value.to_string());
     }
@@ -225,7 +225,7 @@ fn name(node: &RakuAstNode) -> Result<String, ParseFailure> {
     let part = parts
         .first()
         .ok_or_else(|| unsupported("array-shape method name"))?;
-    let ValueView::RakuAst(part) = part.view() else {
+    let ItemView::RakuAst(part) = part.view() else {
         return Err(unsupported("array-shape method name"));
     };
     let part_name = if part.class == RakuAstClass::NamePartSimple {
@@ -234,12 +234,12 @@ fn name(node: &RakuAstNode) -> Result<String, ParseFailure> {
         return Err(unsupported("array-shape method name"));
     };
     let value = positional(part_name)?;
-    let ValueView::Str(value) = value.view() else {
+    let ItemView::Str(value) = value.view() else {
         return Err(unsupported("array-shape method name"));
     };
     Ok(value.to_string())
 }
-fn positional(node: &RakuAstNode) -> Result<&Value, ParseFailure> {
+fn positional(node: &RakuAstNode) -> Result<&Item, ParseFailure> {
     node.fields
         .first()
         .map(|f| match &f.value {
@@ -258,7 +258,7 @@ fn string_field(node: &RakuAstNode, field: &str) -> Result<String, ParseFailure>
     let RakuAstFieldValue::Node(value) = &value.value else {
         return Err(unsupported("array-shape name"));
     };
-    let ValueView::Str(s) = value.view() else {
+    let ItemView::Str(s) = value.view() else {
         return Err(unsupported("array-shape name"));
     };
     Ok(s.to_string())

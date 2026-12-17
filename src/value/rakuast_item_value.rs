@@ -51,6 +51,22 @@ impl Item {
     }
 }
 
+static ITEM_HOST: crate::rakuast::item::ItemHost = crate::rakuast::item::ItemHost {
+    to_string: |item| item.to_value().to_string_value(),
+    list_items: |host| host.value().as_list_items().map(Item::from_values),
+    deref: |host| Item::from_value(&host.value().deref_container()),
+    deitemize: |host| Item::from_value(&host.value().clone().deitemize_element()),
+    eqv: |a, b| a.to_value().eqv(&b.to_value()),
+    type_name: |item| crate::value::type_name::value_type_name(&item.to_value()),
+    to_literal: |item| Literal::hosted(item.to_value()),
+};
+
+/// Install the runtime's answers about the objects a RakuAST tree holds.
+// Cost: O(1).
+pub(crate) fn install_item_host() {
+    crate::rakuast::item::install_item_host(&ITEM_HOST);
+}
+
 impl From<&Value> for Item {
     #[inline]
     fn from(value: &Value) -> Self {

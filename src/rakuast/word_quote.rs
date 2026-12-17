@@ -18,7 +18,7 @@ use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, Stmt};
 use crate::parser::QuoteWordsPart;
 use crate::scope::NameScope;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// The node for the interpolating `quotewords` quote written as `text`.
 // Cost: O(n), n = length of `text`.
@@ -52,21 +52,21 @@ fn view_nested(
         match part {
             QuoteWordsPart::Text(Expr::StringInterpolation(items)) => {
                 for item in items {
-                    segments.push(Value::rakuast(Box::new(interp_segment(names, item)?)));
+                    segments.push(Item::rakuast(Box::new(interp_segment(names, item)?)));
                 }
             }
             QuoteWordsPart::Text(expr) => {
-                segments.push(Value::rakuast(Box::new(interp_segment(names, expr)?)));
+                segments.push(Item::rakuast(Box::new(interp_segment(names, expr)?)));
             }
             QuoteWordsPart::Atom(expr) => {
-                segments.push(Value::rakuast(Box::new(RakuAstNode {
+                segments.push(Item::rakuast(Box::new(RakuAstNode {
                     origin: Default::default(),
                     class: RakuAstClass::QuoteWordsAtom,
                     fields: vec![node_field(None, view_expr(names, expr)?)],
                 })));
             }
             QuoteWordsPart::Nested(inner) => {
-                segments.push(Value::rakuast(Box::new(view_nested(
+                segments.push(Item::rakuast(Box::new(view_nested(
                     names,
                     val,
                     inner,
@@ -77,9 +77,9 @@ fn view_nested(
             }
         }
     }
-    let mut processors = vec![Value::str("quotewords".to_string())];
+    let mut processors = vec![Item::str("quotewords".to_string())];
     if val {
-        processors.push(Value::str("val".to_string()));
+        processors.push(Item::str("val".to_string()));
     }
     Ok(RakuAstNode {
         origin: Default::default(),
@@ -100,7 +100,7 @@ fn view_nested(
 /// The interpolating `words` string a `WordsAtom` spells: `Some(val)` for a
 /// `words` quote whose segments are not one literal run.
 // Cost: O(p), p = processors of the node.
-pub(super) fn interpolating_plain_words(node: &RakuAstNode, segments: &[Value]) -> Option<bool> {
+pub(super) fn interpolating_plain_words(node: &RakuAstNode, segments: &[Item]) -> Option<bool> {
     let processors = list_field(node, "processors").ok()?;
     let names: Vec<_> = processors.iter().filter_map(|p| p.as_str()).collect();
     let val = match names.as_slice() {
@@ -109,7 +109,7 @@ pub(super) fn interpolating_plain_words(node: &RakuAstNode, segments: &[Value]) 
         _ => return None,
     };
     let one_literal = matches!(segments, [s]
-        if matches!(s.view(), ValueView::RakuAst(seg) if seg.class == RakuAstClass::StrLiteral));
+        if matches!(s.view(), ItemView::RakuAst(seg) if seg.class == RakuAstClass::StrLiteral));
     (!one_literal).then_some(val)
 }
 
@@ -148,13 +148,13 @@ fn lower_parts(
         current.clear();
     };
     for segment in list_field(node, "segments")? {
-        let ValueView::RakuAst(seg) = segment.view() else {
+        let ItemView::RakuAst(seg) = segment.view() else {
             return Err(unsupported(node));
         };
         match seg.class {
             RakuAstClass::StrLiteral => {
                 let leaf = positional_leaf(seg)?;
-                let ValueView::Str(text) = leaf.view() else {
+                let ItemView::Str(text) = leaf.view() else {
                     return Err(unsupported(seg));
                 };
                 let mut rest: &str = &text;

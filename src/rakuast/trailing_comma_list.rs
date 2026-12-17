@@ -9,7 +9,7 @@
 
 use super::view::{node_field, plain_infix};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
-use crate::value::Value;
+use crate::rakuast::Item;
 
 /// Wrap `contents`, a lone entry of a composer whose text between the
 /// brackets is `inner`, in the comma list a trailing comma makes of it.
@@ -31,7 +31,7 @@ pub(super) fn wrap(contents: &mut RakuAstNode, inner: &str) -> bool {
         node_field(Some("infix"), plain_infix(",")),
         RakuAstField {
             name: Some("operands"),
-            value: RakuAstFieldValue::List(vec![Value::rakuast(Box::new(entry))]),
+            value: RakuAstFieldValue::List(vec![Item::rakuast(Box::new(entry))]),
         },
     ];
     true

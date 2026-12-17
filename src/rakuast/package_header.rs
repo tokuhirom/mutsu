@@ -17,7 +17,7 @@ use crate::ast::Expr;
 use crate::ast::package_header::Header;
 use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 pub(super) fn words_value(text: &str) -> RakuAstNode {
     RakuAstNode {
@@ -27,16 +27,16 @@ pub(super) fn words_value(text: &str) -> RakuAstNode {
             RakuAstField {
                 name: Some("processors"),
                 value: RakuAstFieldValue::List(vec![
-                    Value::str_from("words"),
-                    Value::str_from("val"),
+                    Item::str_from("words"),
+                    Item::str_from("val"),
                 ]),
             },
             RakuAstField {
                 name: Some("segments"),
-                value: RakuAstFieldValue::List(vec![Value::rakuast(Box::new(RakuAstNode {
+                value: RakuAstFieldValue::List(vec![Item::rakuast(Box::new(RakuAstNode {
                     origin: Default::default(),
                     class: RakuAstClass::StrLiteral,
-                    fields: vec![leaf_field(None, Value::str(text.to_string()))],
+                    fields: vec![leaf_field(None, Item::str(text.to_string()))],
                 }))]),
             },
         ],
@@ -60,7 +60,7 @@ pub(super) fn apply(
         let RakuAstFieldValue::Node(name) = &field.value else {
             return Err(unsupported("declaration name"));
         };
-        let ValueView::RakuAst(name) = name.view() else {
+        let ItemView::RakuAst(name) = name.view() else {
             return Err(unsupported("declaration name"));
         };
         if name.fields.iter().any(|f| f.name == Some("colonpairs")) {
@@ -77,10 +77,10 @@ pub(super) fn apply(
                 }
                 value => node_field(Some("value"), super::view::view_expr(names, value)?),
             };
-            pairs.push(Value::rakuast(Box::new(RakuAstNode {
+            pairs.push(Item::rakuast(Box::new(RakuAstNode {
                 origin: Default::default(),
                 class: RakuAstClass::ColonPairValue,
-                fields: vec![leaf_field(Some("key"), Value::str(key.clone())), value],
+                fields: vec![leaf_field(Some("key"), Item::str(key.clone())), value],
             })));
         }
         name.fields.push(RakuAstField {
@@ -92,7 +92,7 @@ pub(super) fn apply(
     if let Some(tags) = &header.export_tags
         && !super::package_traits::has_export(&node)
     {
-        let export = Value::rakuast(Box::new(trait_is("export", export_argument(tags))));
+        let export = Item::rakuast(Box::new(trait_is("export", export_argument(tags))));
         match node.fields.iter_mut().find(|f| f.name == Some("traits")) {
             Some(field) => {
                 let RakuAstFieldValue::List(list) = &mut field.value else {
@@ -132,7 +132,7 @@ pub(super) fn strip(
     // The adverbs of the name.
     if let Some(field) = stripped.fields.iter_mut().find(|f| f.name == Some("name"))
         && let RakuAstFieldValue::Node(name) = &field.value
-        && let ValueView::RakuAst(name) = name.view()
+        && let ItemView::RakuAst(name) = name.view()
         && name.class == RakuAstClass::Name
         && name.fields.iter().any(|f| f.name == Some("colonpairs"))
     {
@@ -140,7 +140,7 @@ pub(super) fn strip(
         // spelled back into the flat name by `name_shape`, not a header adverb.
         let mut kept_pairs = Vec::new();
         for pair_value in list_field(name, "colonpairs")? {
-            let ValueView::RakuAst(pair) = pair_value.view() else {
+            let ItemView::RakuAst(pair) = pair_value.view() else {
                 return Err(super::lower::unsupported(node));
             };
             if pair.class != RakuAstClass::ColonPairValue {
@@ -176,7 +176,7 @@ pub(super) fn strip(
     {
         let mut kept = Vec::new();
         for item in list.iter() {
-            let ValueView::RakuAst(item_node) = item.view() else {
+            let ItemView::RakuAst(item_node) = item.view() else {
                 kept.push(item.clone());
                 continue;
             };
@@ -255,7 +255,7 @@ pub(super) fn lower_with_header(
 /// The `is export` trait node of an enum or subset that is exported, from its
 /// recorded tags (bare `is export` is the `DEFAULT` tag).
 // Cost: O(t), t = tags.
-pub(super) fn export_trait_value(is_export: bool, export_tags: &[String]) -> Option<Value> {
+pub(super) fn export_trait_value(is_export: bool, export_tags: &[String]) -> Option<Item> {
     if !is_export {
         return None;
     }
@@ -264,7 +264,7 @@ pub(super) fn export_trait_value(is_export: bool, export_tags: &[String]) -> Opt
     } else {
         export_tags.to_vec()
     };
-    Some(Value::rakuast(Box::new(trait_is(
+    Some(Item::rakuast(Box::new(trait_is(
         "export",
         export_argument(&tags),
     ))))
@@ -273,7 +273,7 @@ pub(super) fn export_trait_value(is_export: bool, export_tags: &[String]) -> Opt
 /// The `scope => "my"` leading field of a lexical enum or subset.
 // Cost: O(1).
 pub(super) fn my_scope_field(is_my: bool) -> Option<RakuAstField> {
-    is_my.then(|| leaf_field(Some("scope"), Value::str_from("my")))
+    is_my.then(|| leaf_field(Some("scope"), Item::str_from("my")))
 }
 
 /// The scope and export a lowered enum or subset node says, with the node as

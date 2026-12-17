@@ -6,6 +6,7 @@ use super::{RakuAstClass, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
+use crate::rakuast::Item;
 
 /// Yield comma-separated arguments without splitting inside brackets or quotes.
 struct ArgSources<'a> {
@@ -167,7 +168,7 @@ pub(super) fn parameterized_type_node_at(
             {
                 super::view::view_literal(names, &value)?
             } else if let Some(value) = super::type_build::string_literal_value(source) {
-                super::view::quoted_string(crate::value::Value::str(value))
+                super::view::quoted_string(Item::str(value))
             } else if source.starts_with(':') {
                 colonpair_argument(names, source)?
             } else {

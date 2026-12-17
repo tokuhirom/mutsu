@@ -20,7 +20,7 @@ use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, Stmt};
 use crate::scope::NameScope;
 use crate::symbol::Symbol;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// The core pragmas that rakudo represents as `RakuAST::Pragma`.
 pub(super) fn is_pragma_name(name: &str) -> bool {
@@ -50,7 +50,7 @@ pub(super) fn view_language_version(version: &str) -> RakuAstNode {
     RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::StatementLanguageVersion,
-        fields: vec![leaf_field(None, Value::version_from_str(version))],
+        fields: vec![leaf_field(None, Item::version_from_str(version))],
     }
 }
 
@@ -130,7 +130,7 @@ pub(super) fn view_use(
             value: RakuAstFieldValue::List(
                 if_imports
                     .iter()
-                    .map(|name| Value::str(name.clone()))
+                    .map(|name| Item::str(name.clone()))
                     .collect(),
             ),
         });
@@ -143,7 +143,7 @@ pub(super) fn view_use(
             value: RakuAstFieldValue::List(
                 imports
                     .iter()
-                    .map(|name| Value::str(name.clone()))
+                    .map(|name| Item::str(name.clone()))
                     .collect(),
             ),
         });
@@ -219,14 +219,14 @@ pub(super) fn view_inline_proto(
     let RakuAstFieldValue::Node(value) = &mut argument.value else {
         return Err(super::view::unsupported("inline proto argument"));
     };
-    let ValueView::RakuAst(arg_node) = value.view() else {
+    let ItemView::RakuAst(arg_node) = value.view() else {
         return Err(super::view::unsupported("inline proto argument"));
     };
     let mut arg_node = arg_node.clone();
     if !replace_code_var(&mut arg_node, &name.resolve(), proto_node) {
         return Err(super::view::unsupported("inline proto code argument"));
     }
-    *value = Value::rakuast(Box::new(arg_node));
+    *value = Item::rakuast(Box::new(arg_node));
     Ok(node)
 }
 
@@ -235,7 +235,7 @@ fn replace_code_var(arg: &mut RakuAstNode, name: &str, proto: RakuAstNode) -> bo
     let matches_var = |node: &RakuAstNode| {
         node.class == RakuAstClass::VarLexical
             && positional_leaf(node).ok().is_some_and(
-                |value| matches!(value.view(), ValueView::Str(text) if text.as_str() == expected),
+                |value| matches!(value.view(), ItemView::Str(text) if text == expected),
             )
     };
     if matches_var(arg) {
@@ -249,10 +249,10 @@ fn replace_code_var(arg: &mut RakuAstNode, name: &str, proto: RakuAstNode) -> bo
         }) = arg.fields.iter_mut().find(|f| f.name == Some("operands"))
     {
         for operand in operands {
-            if let ValueView::RakuAst(candidate) = operand.view()
+            if let ItemView::RakuAst(candidate) = operand.view()
                 && matches_var(candidate)
             {
-                *operand = Value::rakuast(Box::new(proto));
+                *operand = Item::rakuast(Box::new(proto));
                 return true;
             }
         }
@@ -283,7 +283,7 @@ pub(super) fn recorded_imports(node: &RakuAstNode) -> Vec<String> {
             RakuAstFieldValue::List(items) => items
                 .iter()
                 .filter_map(|value| match value.view() {
-                    ValueView::Str(name) => Some(name.to_string()),
+                    ItemView::Str(name) => Some(name.to_string()),
                     _ => None,
                 })
                 .collect(),
@@ -312,7 +312,7 @@ fn lower_source_if(
         Some(_) => list_field(node, "source-if-imports")?
             .iter()
             .map(|value| match value.view() {
-                ValueView::Str(name) => Ok(name.to_string()),
+                ItemView::Str(name) => Ok(name.to_string()),
                 _ => Err(super::lower::unsupported(node)),
             })
             .collect::<Result<Vec<_>, _>>()?,
@@ -330,7 +330,7 @@ pub(super) fn view_need(module: &str) -> RakuAstNode {
         class: RakuAstClass::StatementNeed,
         fields: vec![RakuAstField {
             name: Some("module-names"),
-            value: RakuAstFieldValue::List(vec![Value::rakuast(Box::new(name_from_identifier(
+            value: RakuAstFieldValue::List(vec![Item::rakuast(Box::new(name_from_identifier(
                 module,
             )))]),
         }],
@@ -428,7 +428,7 @@ pub(super) fn view_import(module: &str, tags: &[String]) -> RakuAstNode {
 /// `no PRAGMA` -> `Pragma(off => True, name => PRAGMA)`.
 pub(super) fn view_no(module: &str) -> RakuAstNode {
     let mut node = pragma_node(module);
-    node.fields.insert(0, leaf_field(Some("off"), Value::TRUE));
+    node.fields.insert(0, leaf_field(Some("off"), Item::TRUE));
     node
 }
 
@@ -436,7 +436,7 @@ fn pragma_node(name: &str) -> RakuAstNode {
     RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::Pragma,
-        fields: vec![leaf_field(Some("name"), Value::str(name.to_string()))],
+        fields: vec![leaf_field(Some("name"), Item::str(name.to_string()))],
     }
 }
 
@@ -448,11 +448,11 @@ fn name_with_from(module: &str, language: &str) -> RakuAstNode {
     let mut name = name_from_identifier(module);
     name.fields.push(RakuAstField {
         name: Some("colonpairs"),
-        value: RakuAstFieldValue::List(vec![Value::rakuast(Box::new(RakuAstNode {
+        value: RakuAstFieldValue::List(vec![Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::ColonPairValue,
             fields: vec![
-                leaf_field(Some("key"), Value::str("from".to_string())),
+                leaf_field(Some("key"), Item::str("from".to_string())),
                 node_field(Some("value"), super::view::word_quote(language)),
             ],
         }))]),
@@ -471,13 +471,13 @@ fn from_language(name: &RakuAstNode) -> Option<String> {
     let [pair] = pairs.as_slice() else {
         return None;
     };
-    let ValueView::RakuAst(pair) = pair.view() else {
+    let ItemView::RakuAst(pair) = pair.view() else {
         return None;
     };
     if pair.class != RakuAstClass::ColonPairValue || leaf_str(pair, "key").ok()? != "from" {
         return None;
     }
-    let ValueView::RakuAst(value) = pair
+    let ItemView::RakuAst(value) = pair
         .fields
         .iter()
         .find(|f| f.name == Some("value"))
@@ -524,7 +524,7 @@ fn tag_argument(tags: &[String]) -> Option<RakuAstNode> {
                     name: Some("operands"),
                     value: RakuAstFieldValue::List(
                         tags.iter()
-                            .map(|tag| Value::rakuast(Box::new(colonpair_true(tag))))
+                            .map(|tag| Item::rakuast(Box::new(colonpair_true(tag))))
                             .collect(),
                     ),
                 },
@@ -537,7 +537,7 @@ fn colonpair_true(tag: &str) -> RakuAstNode {
     RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::ColonPairTrue,
-        fields: vec![leaf_field(None, Value::str(tag.to_string()))],
+        fields: vec![leaf_field(None, Item::str(tag.to_string()))],
     }
 }
 
@@ -664,13 +664,13 @@ fn take_inline_proto(
     let RakuAstFieldValue::Node(value) = &mut field.value else {
         return Err(super::lower::unsupported(node));
     };
-    let ValueView::RakuAst(argument) = value.view() else {
+    let ItemView::RakuAst(argument) = value.view() else {
         return Err(super::lower::unsupported(node));
     };
     let mut argument = argument.clone();
     let proto = take_proto_operand(names, &mut argument)?;
     if proto.is_some() {
-        *value = Value::rakuast(Box::new(argument));
+        *value = Item::rakuast(Box::new(argument));
     }
     Ok(proto)
 }
@@ -699,14 +699,14 @@ fn take_proto_operand(
             .find(|f| f.name == Some("operands"))
     {
         for operand in operands {
-            if let ValueView::RakuAst(candidate) = operand.view()
+            if let ItemView::RakuAst(candidate) = operand.view()
                 && is_proto(candidate)
             {
                 let proto = super::proto::lower(names, candidate)?;
                 let Stmt::ProtoDecl { name, .. } = &proto else {
                     unreachable!("proto lowerer")
                 };
-                *operand = Value::rakuast(Box::new(super::view::var_lexical("&", &name.resolve())));
+                *operand = Item::rakuast(Box::new(super::view::var_lexical("&", &name.resolve())));
                 return Ok(Some(proto));
             }
         }
@@ -721,7 +721,7 @@ pub(super) fn lower_need(node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     let [only] = names else {
         return Err(super::lower::unsupported(node));
     };
-    let ValueView::RakuAst(name) = only.view() else {
+    let ItemView::RakuAst(name) = only.view() else {
         return Err(super::lower::unsupported(node));
     };
     match name_parts::name_shape(name) {
@@ -746,7 +746,7 @@ pub(super) fn lower_import(names: &NameScope, node: &RakuAstNode) -> Result<Stmt
 /// `RakuAST::Statement::LanguageVersion` -> the parser's `use v6` form.
 pub(super) fn lower_language_version(node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     let version = positional_leaf(node)?;
-    if !matches!(version.view(), ValueView::Version { .. }) {
+    if !matches!(version.view(), ItemView::Version { .. }) {
         return Err(super::lower::unsupported(node));
     }
     Ok(Stmt::LanguageVersion {
@@ -774,7 +774,7 @@ fn lower_argument(
         let tags = operands
             .iter()
             .map(|operand| match operand.view() {
-                ValueView::RakuAst(operand) => colonpair_true_key(operand),
+                ItemView::RakuAst(operand) => colonpair_true_key(operand),
                 _ => None,
             })
             .collect::<Option<Vec<_>>>();
@@ -800,7 +800,7 @@ fn colonpair_true_key(node: &RakuAstNode) -> Option<String> {
         return None;
     }
     match positional_leaf(node).ok()?.view() {
-        ValueView::Str(key) => Some(key.to_string()),
+        ItemView::Str(key) => Some(key.to_string()),
         _ => None,
     }
 }

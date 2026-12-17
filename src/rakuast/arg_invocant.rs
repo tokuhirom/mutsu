@@ -15,7 +15,7 @@
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode, node_accessor, origin};
 use crate::ast::parse_failure::ParseFailure;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// The hidden field holding an `ArgList`'s invocant.
 const INVOCANT: &str = "invocant";
@@ -28,7 +28,7 @@ pub(super) fn is_hidden_invocant(node: &RakuAstNode, field: &RakuAstField) -> bo
 
 /// `invocant`: the stored invocant, else the `Expression` type object.
 // Cost: O(f), f = fields of the node.
-pub(crate) fn invocant(node: &RakuAstNode) -> Value {
+pub(crate) fn invocant(node: &RakuAstNode) -> Item {
     node.fields
         .iter()
         .find(|f| is_hidden_invocant(node, f))
@@ -36,7 +36,7 @@ pub(crate) fn invocant(node: &RakuAstNode) -> Value {
             RakuAstFieldValue::Node(value) => Some(value.clone()),
             _ => None,
         })
-        .unwrap_or_else(|| Value::package(crate::symbol::Symbol::intern("RakuAST::Expression")))
+        .unwrap_or_else(|| Item::package(crate::symbol::Symbol::intern("RakuAST::Expression")))
 }
 
 /// Whether `field` is one of the list's arguments (the hidden invocant is
@@ -45,20 +45,20 @@ fn positional(field: &RakuAstField) -> bool {
     field.name.is_none() && !origin::is_origin(field)
 }
 
-fn node_field(value: Value) -> RakuAstField {
+fn node_field(value: Item) -> RakuAstField {
     RakuAstField {
         name: None,
         value: RakuAstFieldValue::Node(value),
     }
 }
 
-fn mu() -> Value {
-    Value::package(crate::symbol::Symbol::intern("Mu"))
+fn mu() -> Item {
+    Item::package(crate::symbol::Symbol::intern("Mu"))
 }
 
 /// `ArgList.from-invocant-list($colon-apply)`.
 // Cost: O(o), o = operands of the colon list.
-pub(crate) fn from_invocant_list(args: &[Value]) -> Result<Value, ParseFailure> {
+pub(crate) fn from_invocant_list(args: &[Item]) -> Result<Item, ParseFailure> {
     let [apply] = args else {
         return Err(ParseFailure::new(format!(
             "Too few positionals passed; expected 2 arguments but got {}",
@@ -66,16 +66,16 @@ pub(crate) fn from_invocant_list(args: &[Value]) -> Result<Value, ParseFailure> 
         )));
     };
     let operands = match apply.view() {
-        ValueView::RakuAst(node) if node.class == RakuAstClass::ApplyListInfix => {
+        ItemView::RakuAst(node) if node.class == RakuAstClass::ApplyListInfix => {
             node_accessor(node, "operands")
-                .and_then(|v| v.as_list_items().map(<[Value]>::to_vec))
+                .and_then(|v| v.as_list_items().map(std::borrow::Cow::into_owned))
                 .unwrap_or_default()
         }
         _ => {
             return Err(ParseFailure::new(format!(
                 "X::TypeCheck::Binding::Parameter: Type check failed in binding to parameter \
                  '$colon-apply'; expected RakuAST::ApplyListInfix but got {}",
-                crate::value::type_name::value_type_name(apply)
+                apply.type_name()
             )));
         }
     };
@@ -90,7 +90,7 @@ pub(crate) fn from_invocant_list(args: &[Value]) -> Result<Value, ParseFailure> 
         value: RakuAstFieldValue::Node(invocant),
     }];
     fields.extend(operands.map(node_field));
-    Ok(Value::rakuast(Box::new(RakuAstNode {
+    Ok(Item::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::ArgList,
         fields,
@@ -99,17 +99,17 @@ pub(crate) fn from_invocant_list(args: &[Value]) -> Result<Value, ParseFailure> 
 
 /// `replace-args(@args)`: the arguments become the elements of `list`.
 // Cost: O(f + n), f = fields of the node, n = elements of the list.
-pub(crate) fn replace_args(node: &mut RakuAstNode, list: &Value) -> Result<(), ParseFailure> {
+pub(crate) fn replace_args(node: &mut RakuAstNode, list: &Item) -> Result<(), ParseFailure> {
     if node.class != RakuAstClass::ArgList {
         return Err(ParseFailure::new(
             "replace-args is only available on RakuAST::ArgList",
         ));
     }
-    let Some(items) = list.as_list_items().map(<[Value]>::to_vec) else {
+    let Some(items) = list.as_list_items().map(std::borrow::Cow::into_owned) else {
         return Err(ParseFailure::new(format!(
             "X::TypeCheck::Binding::Parameter: Type check failed in binding to parameter \
              '@args'; expected List but got {}",
-            crate::value::type_name::value_type_name(list)
+            list.type_name()
         )));
     };
     let keep: Vec<RakuAstField> = std::mem::take(&mut node.fields)
@@ -125,25 +125,25 @@ pub(crate) fn replace_args(node: &mut RakuAstNode, list: &Value) -> Result<(), P
 // Cost: O(f + p), f = fields of the node, p = the position written.
 pub(crate) fn set_arg_at_pos(
     node: &mut RakuAstNode,
-    pos: &Value,
-    arg: &Value,
+    pos: &Item,
+    arg: &Item,
 ) -> Result<(), ParseFailure> {
     if node.class != RakuAstClass::ArgList {
         return Err(ParseFailure::new(
             "set-arg-at-pos is only available on RakuAST::ArgList",
         ));
     }
-    let ValueView::Int(pos) = pos.view() else {
+    let ItemView::Int(pos) = pos.view() else {
         return Err(ParseFailure::new(format!(
             "This type cannot unbox to a native integer: P6opaque, {}",
             crate::value::type_name::unbox_debug_name(pos)
         )));
     };
-    if !matches!(arg.view(), ValueView::RakuAst(_)) {
+    if !matches!(arg.view(), ItemView::RakuAst(_)) {
         return Err(ParseFailure::new(format!(
             "X::TypeCheck::Binding::Parameter: Type check failed in binding to parameter \
              '$arg'; expected RakuAST::Expression but got {}",
-            crate::value::type_name::value_type_name(arg)
+            arg.type_name()
         )));
     }
     let slots: Vec<usize> = (0..node.fields.len())

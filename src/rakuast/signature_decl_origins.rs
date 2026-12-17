@@ -12,7 +12,7 @@
 use super::infix_origins::{byte_range, child, child_at, leaf_text};
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::SrcSpan;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// One parameter as the converted signature spells it.
 pub(super) struct Written {
@@ -113,7 +113,7 @@ pub(super) fn parameters(signature: &RakuAstNode) -> Option<Vec<Written>> {
     nodes
         .iter()
         .map(|value| {
-            let ValueView::RakuAst(param) = value.view() else {
+            let ItemView::RakuAst(param) = value.view() else {
                 return None;
             };
             if param.class != RakuAstClass::Parameter {
@@ -245,7 +245,7 @@ fn is_traits(param: &RakuAstNode) -> Option<Vec<String>> {
     nodes
         .iter()
         .map(|value| match value.view() {
-            ValueView::RakuAst(node)
+            ItemView::RakuAst(node)
                 if node.class == RakuAstClass::TraitIs
                     && child(node, "argument").is_none()
                     && child(node, "type").is_none() =>
@@ -461,7 +461,7 @@ pub(super) fn place(signature: &mut RakuAstNode, spans: &[Spans]) {
         return;
     };
     for (value, span) in nodes.iter_mut().zip(spans) {
-        let ValueView::RakuAst(node) = value.view() else {
+        let ItemView::RakuAst(node) = value.view() else {
             continue;
         };
         let mut node = RakuAstNode::clone(node);
@@ -473,6 +473,6 @@ pub(super) fn place(signature: &mut RakuAstNode, spans: &[Spans]) {
                 place(signature, spans);
             });
         }
-        *value = Value::rakuast(Box::new(node));
+        *value = Item::rakuast(Box::new(node));
     }
 }

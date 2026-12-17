@@ -4,7 +4,7 @@ use super::{RakuAstClass, RakuAstNode, name_parts};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::Value;
+use crate::rakuast::Item;
 
 /// Source provenance applies to this identifier only. Arguments still pass
 /// through ordinary conversion, including its generated-construct guards.
@@ -63,7 +63,7 @@ pub(super) fn written_variable(sigil: &str, name: &str) -> RakuAstNode {
         return RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::VarAttribute,
-            fields: vec![leaf_field(None, Value::str(format!("{sigil}{name}")))],
+            fields: vec![leaf_field(None, Item::str(format!("{sigil}{name}")))],
         };
     }
     if name.len() > 1 && name.starts_with('.') {
@@ -72,7 +72,7 @@ pub(super) fn written_variable(sigil: &str, name: &str) -> RakuAstNode {
             class: RakuAstClass::VarAttributePublic,
             fields: vec![leaf_field(
                 Some("name"),
-                Value::str(format!("{sigil}{name}")),
+                Item::str(format!("{sigil}{name}")),
             )],
         };
     }
@@ -80,7 +80,7 @@ pub(super) fn written_variable(sigil: &str, name: &str) -> RakuAstNode {
         return RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::VarDynamic,
-            fields: vec![leaf_field(None, Value::str(format!("{sigil}{name}")))],
+            fields: vec![leaf_field(None, Item::str(format!("{sigil}{name}")))],
         };
     }
     // `$~MAIN` / `@~MAIN`: a slang variable, whose `name` is what follows the
@@ -91,7 +91,7 @@ pub(super) fn written_variable(sigil: &str, name: &str) -> RakuAstNode {
         return RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::VarSlang,
-            fields: vec![leaf_field(Some("name"), Value::str(slang.to_string()))],
+            fields: vec![leaf_field(Some("name"), Item::str(slang.to_string()))],
         };
     }
     // `$=pod` / `$=finish`: a Pod variable, whose `name` is what follows `$=`.
@@ -102,7 +102,7 @@ pub(super) fn written_variable(sigil: &str, name: &str) -> RakuAstNode {
         return RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::VarDoc,
-            fields: vec![leaf_field(None, Value::str(pod.to_string()))],
+            fields: vec![leaf_field(None, Item::str(pod.to_string()))],
         };
     }
     if name_parts::is_qualified_identifier(name) {
@@ -111,13 +111,13 @@ pub(super) fn written_variable(sigil: &str, name: &str) -> RakuAstNode {
             class: RakuAstClass::VarPackage,
             fields: vec![
                 node_field(Some("name"), name_parts::qualified_name(name)),
-                leaf_field(Some("sigil"), Value::str(sigil.to_string())),
+                leaf_field(Some("sigil"), Item::str(sigil.to_string())),
             ],
         };
     }
     RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::VarLexical,
-        fields: vec![leaf_field(None, Value::str(format!("{sigil}{name}")))],
+        fields: vec![leaf_field(None, Item::str(format!("{sigil}{name}")))],
     }
 }

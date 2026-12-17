@@ -5,6 +5,7 @@ use super::{RakuAstClass, RakuAstNode};
 use crate::ast::ParamDef;
 use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
+use crate::rakuast::Item;
 
 // Cost: O(1), bounded class names.
 pub(super) fn constructor_schema(name: &str) -> Option<(RakuAstClass, &'static [&'static str])> {
@@ -36,10 +37,10 @@ pub(super) fn constructor_schema(name: &str) -> Option<(RakuAstClass, &'static [
 // Cost: O(a + l), a = arguments, l = labels and continuation clauses.
 pub(super) fn construct(
     name: &str,
-    args: &[crate::value::Value],
-) -> Option<Result<crate::value::Value, ParseFailure>> {
+    args: &[Item],
+) -> Option<Result<Item, ParseFailure>> {
     use super::{RakuAstField, RakuAstFieldValue};
-    use crate::value::Value;
+    use crate::rakuast::Item;
     let (class, schema) = constructor_schema(name)?;
     Some((|| {
         let mut fields = Vec::new();
@@ -90,7 +91,7 @@ pub(super) fn construct(
                 });
             }
         }
-        Ok(Value::rakuast(Box::new(RakuAstNode {
+        Ok(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class,
             fields,

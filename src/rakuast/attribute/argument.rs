@@ -6,7 +6,7 @@ use super::super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, spelled::Spelling};
 use crate::scope::NameScope;
-use crate::value::ValueView;
+use crate::rakuast::ItemView;
 
 pub(super) fn trait_argument(
     names: &NameScope,
@@ -62,7 +62,7 @@ pub(in crate::rakuast) fn lower_paren_argument(
     let RakuAstFieldValue::Node(statement) = &statement.value else {
         return Err(refuse());
     };
-    let ValueView::RakuAst(statement) = statement.view() else {
+    let ItemView::RakuAst(statement) = statement.view() else {
         return Err(refuse());
     };
     if statement.class != RakuAstClass::StatementExpression || statement.fields.len() != 1 {

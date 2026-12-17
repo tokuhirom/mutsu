@@ -23,7 +23,7 @@ use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// The `Name(Part::EmptyEdge, Part::Expression(EXPR))` of a dynamic lookup.
 pub(super) fn indirect_name(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFailure> {
@@ -34,7 +34,7 @@ pub(super) fn indirect_name(names: &NameScope, expr: &Expr) -> Result<RakuAstNod
     };
     Ok(name_parts::name_from_parts(vec![
         name_parts::leading_empty(),
-        Value::rakuast(Box::new(part)),
+        Item::rakuast(Box::new(part)),
     ]))
 }
 
@@ -50,7 +50,7 @@ pub(super) fn view_node(
         class: RakuAstClass::VarPackage,
         fields: vec![
             node_field(Some("name"), indirect_name(names, expr)?),
-            leaf_field(Some("sigil"), Value::str(sigil.to_string())),
+            leaf_field(Some("sigil"), Item::str(sigil.to_string())),
         ],
     })
 }
@@ -82,7 +82,7 @@ pub(super) fn view_indirect_tail(
     }
     let mut parts = vec![
         name_parts::leading_empty(),
-        Value::rakuast(Box::new(RakuAstNode {
+        Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::NamePartExpression,
             fields: vec![node_field(None, view_expr(names, base)?)],
@@ -94,7 +94,7 @@ pub(super) fn view_indirect_tail(
         class: RakuAstClass::VarPackage,
         fields: vec![
             node_field(Some("name"), name_parts::name_from_parts(parts)),
-            leaf_field(Some("sigil"), Value::str(sigil.to_string())),
+            leaf_field(Some("sigil"), Item::str(sigil.to_string())),
         ],
     })
 }
@@ -113,7 +113,7 @@ pub(super) fn view_indirect_code(
     } else {
         name_parts::leading_empty()
     });
-    parts.push(Value::rakuast(Box::new(RakuAstNode {
+    parts.push(Item::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::NamePartExpression,
         fields: vec![node_field(None, view_expr(names, package)?)],
@@ -124,7 +124,7 @@ pub(super) fn view_indirect_code(
         class: RakuAstClass::VarPackage,
         fields: vec![
             node_field(Some("name"), name_parts::name_from_parts(parts)),
-            leaf_field(Some("sigil"), Value::str("&".to_string())),
+            leaf_field(Some("sigil"), Item::str("&".to_string())),
         ],
     })
 }
@@ -148,8 +148,8 @@ pub(super) fn lower_indirect_code(
         return None;
     };
     let caller = match first.view() {
-        ValueView::RakuAst(part) if matches!(part.class, RakuAstClass::NamePartEmptyEdge) => false,
-        ValueView::RakuAst(part)
+        ItemView::RakuAst(part) if matches!(part.class, RakuAstClass::NamePartEmptyEdge) => false,
+        ItemView::RakuAst(part)
             if part.class == RakuAstClass::NamePartSimple
                 && name_parts::part_identifier(first).as_deref() == Some("CALLER") =>
         {
@@ -157,7 +157,7 @@ pub(super) fn lower_indirect_code(
         }
         _ => return None,
     };
-    let ValueView::RakuAst(middle) = middle.view() else {
+    let ItemView::RakuAst(middle) = middle.view() else {
         return None;
     };
     if middle.class != RakuAstClass::NamePartExpression {
@@ -166,7 +166,7 @@ pub(super) fn lower_indirect_code(
     let RakuAstFieldValue::Node(package) = &middle.fields.first()?.value else {
         return None;
     };
-    let ValueView::RakuAst(package) = package.view() else {
+    let ItemView::RakuAst(package) = package.view() else {
         return None;
     };
     let name = name_parts::part_identifier(last)?;
@@ -300,10 +300,10 @@ fn view_package_indirect(
     package: &str,
     key: &Expr,
 ) -> Result<RakuAstNode, ParseFailure> {
-    let mut parts: Vec<Value> = name_parts::identifier_segments(package)
+    let mut parts: Vec<Item> = name_parts::identifier_segments(package)
         .map(name_parts::simple_part)
         .collect();
-    parts.push(Value::rakuast(Box::new(RakuAstNode {
+    parts.push(Item::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::NamePartExpression,
         fields: vec![node_field(None, view_expr(names, key)?)],
@@ -435,7 +435,7 @@ pub(super) fn view_spelled(
 fn view_indirect_parts(names: &NameScope, parts: &[Expr]) -> Result<RakuAstNode, ParseFailure> {
     let mut name = vec![name_parts::leading_empty()];
     for part in parts {
-        name.push(Value::rakuast(Box::new(RakuAstNode {
+        name.push(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::NamePartExpression,
             fields: vec![node_field(None, view_expr(names, part)?)],
@@ -471,10 +471,10 @@ pub(super) fn lower_indirect_parts(
     let exprs = rest
         .iter()
         .map(|part| match part.view() {
-            ValueView::RakuAst(part) if part.class == RakuAstClass::NamePartExpression => {
+            ItemView::RakuAst(part) if part.class == RakuAstClass::NamePartExpression => {
                 match &part.fields.first()?.value {
                     super::RakuAstFieldValue::Node(expr) => match expr.view() {
-                        ValueView::RakuAst(expr) => Some(expr),
+                        ItemView::RakuAst(expr) => Some(expr),
                         _ => None,
                     },
                     _ => None,

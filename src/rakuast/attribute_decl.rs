@@ -12,7 +12,7 @@ use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode, attribut
 use crate::ast::Stmt;
 use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 pub(super) fn view_node(
     names: &NameScope,
@@ -242,7 +242,7 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, Parse
         },
     };
     let desigil = match positional_leaf(named_child(node, "desigilname")?)?.view() {
-        ValueView::Str(s) => s.to_string(),
+        ItemView::Str(s) => s.to_string(),
         _ => return Err(unsupported(node)),
     };
     let type_name = match node.fields.iter().find(|f| f.name == Some("type")) {
@@ -323,18 +323,18 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, Parse
 /// placed); any other default it holds as a thunk of its own, so that one is
 /// converted apart.
 // Cost: O(1).
-pub(super) fn initializer_value(same: bool, field: Option<&RakuAstField>) -> Option<Value> {
+pub(super) fn initializer_value(same: bool, field: Option<&RakuAstField>) -> Option<Item> {
     let field = field.filter(|f| same && f.name == Some("initializer"))?;
     let RakuAstFieldValue::Node(initializer) = &field.value else {
         return None;
     };
-    let ValueView::RakuAst(initializer) = initializer.view() else {
+    let ItemView::RakuAst(initializer) = initializer.view() else {
         return None;
     };
     let RakuAstFieldValue::Node(value) = &initializer.fields.first()?.value else {
         return None;
     };
-    let ValueView::RakuAst(node) = value.view() else {
+    let ItemView::RakuAst(node) = value.view() else {
         return None;
     };
     let literal = literal_default(node);
@@ -362,7 +362,7 @@ pub(super) fn literal_default(node: &RakuAstNode) -> bool {
         | RakuAstClass::ColonPairValue => true,
         RakuAstClass::QuotedString => node.fields.iter().all(|f| match &f.value {
             RakuAstFieldValue::List(items) if f.name == Some("segments") => items.iter().all(|item| {
-                matches!(item.view(), ValueView::RakuAst(seg) if seg.class == RakuAstClass::StrLiteral)
+                matches!(item.view(), ItemView::RakuAst(seg) if seg.class == RakuAstClass::StrLiteral)
             }),
             _ => true,
         }),
@@ -375,7 +375,7 @@ pub(super) fn literal_default(node: &RakuAstNode) -> bool {
 /// itself and any other through its `Method::Initializer` thunk.
 // Cost: O(1).
 pub(super) fn will_build_field(
-    value: Value,
+    value: Item,
     init: Option<super::view::Initializer<'_>>,
 ) -> RakuAstField {
     let call = matches!(init, Some(super::view::Initializer::CallAssignMarker(_)));
@@ -391,7 +391,7 @@ pub(super) fn will_build_field(
     };
     RakuAstField {
         name: Some("traits"),
-        value: RakuAstFieldValue::List(vec![Value::rakuast(Box::new(trait_node))]),
+        value: RakuAstFieldValue::List(vec![Item::rakuast(Box::new(trait_node))]),
     }
 }
 

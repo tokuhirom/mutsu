@@ -13,8 +13,9 @@ use super::{
     is_unvisited_field, resolve,
 };
 use crate::decl_doc::{DocComment, DocDeclKind};
-use crate::value::ValueView;
+use crate::rakuast::ItemView;
 use std::collections::HashMap;
+use crate::rakuast::Item;
 
 #[derive(Default)]
 struct Collector {
@@ -30,7 +31,7 @@ struct Collector {
 fn str_field(node: &RakuAstNode, name: &str) -> Option<String> {
     node.fields.iter().find_map(|f| match (&f.name, &f.value) {
         (Some(n), RakuAstFieldValue::Node(v)) if *n == name => match v.view() {
-            ValueView::Str(s) => Some(s.to_string()),
+            ItemView::Str(s) => Some(s.to_string()),
             _ => None,
         },
         _ => None,
@@ -233,13 +234,13 @@ impl Collector {
         if is_unvisited_field(node, field) || declarator_docs::is_field(field) {
             return;
         }
-        let values: Vec<&crate::value::Value> = match &field.value {
+        let values: Vec<&Item> = match &field.value {
             RakuAstFieldValue::Node(v) => vec![v],
             RakuAstFieldValue::List(items) => items.iter().collect(),
             RakuAstFieldValue::Adverb(_) => Vec::new(),
         };
         for value in values {
-            if let ValueView::RakuAst(child) = value.view() {
+            if let ItemView::RakuAst(child) = value.view() {
                 self.visit(child);
             }
         }
@@ -260,7 +261,7 @@ fn attribute_name(node: &RakuAstNode) -> Option<String> {
     let RakuAstFieldValue::Node(name) = &field.value else {
         return None;
     };
-    let ValueView::RakuAst(name) = name.view() else {
+    let ItemView::RakuAst(name) = name.view() else {
         return None;
     };
     match super::name_parts::name_shape(name) {
@@ -291,7 +292,7 @@ pub(crate) fn collect(root: &RakuAstNode) -> Vec<DocComment> {
             collector.visit_field(root, field);
             continue;
         };
-        let ValueView::RakuAst(child) = value.view() else {
+        let ItemView::RakuAst(child) = value.view() else {
             continue;
         };
         if child.class == C::DocBlock {

@@ -13,12 +13,12 @@ use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::parsed::TypeDeclSpans;
 use crate::scope::NameScope;
-use crate::value::Value;
+use crate::rakuast::Item;
 
 /// A trait node over a type named `name` (`Trait::Does(R)`, `Trait::Of(Int)`).
 // Cost: O(|name|).
-fn type_trait(names: &NameScope, class: RakuAstClass, name: &str) -> Result<Value, ParseFailure> {
-    Ok(Value::rakuast(Box::new(RakuAstNode {
+fn type_trait(names: &NameScope, class: RakuAstClass, name: &str) -> Result<Item, ParseFailure> {
+    Ok(Item::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class,
         fields: vec![node_field(
@@ -33,9 +33,9 @@ fn type_trait(names: &NameScope, class: RakuAstClass, name: &str) -> Result<Valu
 pub(super) fn enum_traits(
     names: &NameScope,
     roles: &[String],
-    export: Option<Value>,
+    export: Option<Item>,
     spans: Option<&TypeDeclSpans>,
-) -> Result<Vec<Value>, ParseFailure> {
+) -> Result<Vec<Item>, ParseFailure> {
     let does = roles
         .iter()
         .map(|role| type_trait(names, RakuAstClass::TraitDoes, role))
@@ -55,11 +55,11 @@ pub(super) fn enum_traits(
 // Cost: O(t log t), t = traits.
 pub(super) fn subset_traits(
     names: &NameScope,
-    export: Option<Value>,
+    export: Option<Item>,
     custom_traits: &[(String, Option<Expr>)],
     of: Option<&str>,
     spans: Option<&TypeDeclSpans>,
-) -> Result<Vec<Value>, ParseFailure> {
+) -> Result<Vec<Item>, ParseFailure> {
     let others = super::decl_traits::view_node(names, custom_traits)?;
     let written = |at: u8, span: crate::ast::SrcSpan, default: u8| {
         if span.is_some() { at } else { default }
@@ -70,7 +70,7 @@ pub(super) fn subset_traits(
             written(s.order.of, s.of.whole, u8::MAX),
         )
     });
-    let mut placed: Vec<(u8, Value)> = export.into_iter().map(|e| (export_at, e)).collect();
+    let mut placed: Vec<(u8, Item)> = export.into_iter().map(|e| (export_at, e)).collect();
     if let Some(base) = of {
         placed.push((of_at, type_trait(names, RakuAstClass::TraitOf, base)?));
     }
@@ -80,7 +80,7 @@ pub(super) fn subset_traits(
 /// `others` (in their own order) with each `(place, trait)` of `placed` put at
 /// its written place. A place past the end appends.
 // Cost: O(t log t), t = traits.
-pub(super) fn interleave(others: Vec<Value>, mut placed: Vec<(u8, Value)>) -> Vec<Value> {
+pub(super) fn interleave(others: Vec<Item>, mut placed: Vec<(u8, Item)>) -> Vec<Item> {
     placed.sort_by_key(|(at, _)| *at);
     let mut placed = placed.into_iter().peekable();
     let mut others = others.into_iter();
@@ -102,16 +102,16 @@ pub(super) fn interleave(others: Vec<Value>, mut placed: Vec<(u8, Value)>) -> Ve
 #[cfg(test)]
 mod tests {
     use super::interleave;
-    use crate::value::Value;
+    use crate::rakuast::Item;
 
-    fn names(values: &[Value]) -> Vec<String> {
+    fn names(values: &[Item]) -> Vec<String> {
         values.iter().map(|v| v.to_string_value()).collect()
     }
 
     #[test]
     fn places_the_fixed_traits_among_the_others() {
-        let others = vec![Value::str_from("a"), Value::str_from("b")];
-        let placed = vec![(2, Value::str_from("of")), (0, Value::str_from("export"))];
+        let others = vec![Item::str_from("a"), Item::str_from("b")];
+        let placed = vec![(2, Item::str_from("of")), (0, Item::str_from("export"))];
         assert_eq!(
             names(&interleave(others, placed)),
             ["export", "a", "of", "b"]
@@ -120,9 +120,9 @@ mod tests {
 
     #[test]
     fn a_place_past_the_end_appends() {
-        let placed = vec![(5, Value::str_from("of"))];
+        let placed = vec![(5, Item::str_from("of"))];
         assert_eq!(
-            names(&interleave(vec![Value::str_from("a")], placed)),
+            names(&interleave(vec![Item::str_from("a")], placed)),
             ["a", "of"]
         );
     }

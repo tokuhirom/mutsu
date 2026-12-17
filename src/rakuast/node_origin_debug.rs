@@ -24,16 +24,16 @@ impl std::fmt::Debug for NodeOrigin {
 #[cfg(test)]
 mod tests {
     use super::NodeOrigin;
-    use crate::value::Value;
+    use crate::rakuast::Item;
 
     #[test]
     fn debug_does_not_render_the_linked_values() {
         let origin = NodeOrigin(
-            Some(Value::str("ORIGIN-VALUE".to_string())),
+            Some(Item::str("ORIGIN-VALUE".to_string())),
             Default::default(),
-            Some(Value::str("RESOLUTION-VALUE".to_string())),
+            Some(Item::str("RESOLUTION-VALUE".to_string())),
             None,
-            Some(Value::str("META-VALUE".to_string())),
+            Some(Item::str("META-VALUE".to_string())),
             false,
             false,
         );

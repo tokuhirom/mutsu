@@ -6,7 +6,7 @@ use super::infix_origins::{byte_range, leaf_text};
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::SrcSpan;
 use crate::scope::NameScope;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// What a quoted regex's text says before its body.
 pub(super) struct Opener {
@@ -76,7 +76,7 @@ pub(super) fn place_adverbs(node: &mut RakuAstNode, written: &[(usize, usize)]) 
         return;
     }
     for (item, &(a, b)) in items.iter_mut().zip(written) {
-        let ValueView::RakuAst(pair) = item.view() else {
+        let ItemView::RakuAst(pair) = item.view() else {
             return;
         };
         let spelled = matches!(
@@ -104,7 +104,7 @@ pub(super) fn place_adverbs(node: &mut RakuAstNode, written: &[(usize, usize)]) 
         let mut pair = RakuAstNode::clone(pair);
         if numbered {
             super::origin::set_span(&mut pair, SrcSpan::new(from + a, from + b));
-            *item = Value::rakuast(Box::new(pair));
+            *item = Item::rakuast(Box::new(pair));
             continue;
         }
         super::origin::set_span(&mut pair, SrcSpan::new(from + a, from + b));
@@ -124,6 +124,6 @@ pub(super) fn place_adverbs(node: &mut RakuAstNode, written: &[(usize, usize)]) 
             });
         }
         super::operator_origins::derive(&mut pair);
-        *item = Value::rakuast(Box::new(pair));
+        *item = Item::rakuast(Box::new(pair));
     }
 }

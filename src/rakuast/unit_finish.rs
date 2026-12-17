@@ -7,7 +7,7 @@
 //! it when establishing the unit's `$=finish`.
 
 use super::{RakuAstField, RakuAstFieldValue, RakuAstNode};
-use crate::value::Value;
+use crate::rakuast::Item;
 
 const FIELD: &str = "finish-content";
 
@@ -23,19 +23,19 @@ pub(super) fn record(fields: &mut Vec<RakuAstField>, source: &str) {
     if let (_, Some(content)) = crate::parser::split_finish_section(source) {
         fields.push(RakuAstField {
             name: Some(FIELD),
-            value: RakuAstFieldValue::Node(Value::str(content)),
+            value: RakuAstFieldValue::Node(Item::str(content)),
         });
     }
 }
 
 /// `finish-content`.
 // Cost: O(f), f = fields of the node.
-pub(crate) fn read(node: &RakuAstNode) -> Value {
+pub(crate) fn read(node: &RakuAstNode) -> Item {
     node.fields
         .iter()
         .find_map(|f| match (&f.name, &f.value) {
             (Some(FIELD), RakuAstFieldValue::Node(v)) => Some(v.clone()),
             _ => None,
         })
-        .unwrap_or_else(|| Value::package(crate::symbol::Symbol::intern("Mu")))
+        .unwrap_or_else(|| Item::package(crate::symbol::Symbol::intern("Mu")))
 }

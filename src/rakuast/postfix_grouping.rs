@@ -5,7 +5,7 @@ use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 const SOURCE_GROUPING: &str = "source-grouped-operand";
 const MAX_GROUPING: usize = 128;
@@ -36,7 +36,7 @@ pub(super) fn view_node(
     if depth != 0 {
         fields.push(RakuAstField {
             name: Some(SOURCE_GROUPING),
-            value: RakuAstFieldValue::Node(Value::int(depth as i64)),
+            value: RakuAstFieldValue::Node(Item::int(depth as i64)),
         });
     }
     Ok(RakuAstNode {
@@ -58,7 +58,7 @@ pub(super) fn restore(
         let RakuAstFieldValue::Node(value) = &field.value else {
             return Err(super::lower::unsupported(node));
         };
-        let ValueView::Int(depth) = value.view() else {
+        let ItemView::Int(depth) = value.view() else {
             return Err(super::lower::unsupported(node));
         };
         if !(1..=MAX_GROUPING as i64).contains(&depth) {

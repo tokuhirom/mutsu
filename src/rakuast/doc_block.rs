@@ -9,16 +9,16 @@
 //! abbreviated block or an extended (`for`) one.
 
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// The `config` pairs a constructor's `config` argument (a `Map`/`Hash`)
 /// stands for, in key order.
 // Cost: O(k log k), k = keys.
-pub(super) fn config_pairs(config: &Value) -> Option<Vec<Value>> {
-    let ValueView::Hash(hash) = config.view() else {
+pub(super) fn config_pairs(config: &Item) -> Option<Vec<Item>> {
+    let ItemView::Hash(hash) = config.view() else {
         return None;
     };
-    let mut pairs: Vec<(String, Value)> = hash
+    let mut pairs: Vec<(String, Item)> = hash
         .map
         .iter()
         .map(|(key, value)| (key.to_string(), value.clone()))
@@ -27,7 +27,7 @@ pub(super) fn config_pairs(config: &Value) -> Option<Vec<Value>> {
     Some(
         pairs
             .into_iter()
-            .map(|(key, value)| Value::pair(key, value))
+            .map(|(key, value)| Item::pair(key, value))
             .collect(),
     )
 }
@@ -35,20 +35,20 @@ pub(super) fn config_pairs(config: &Value) -> Option<Vec<Value>> {
 /// What `node`, a `Doc::Block`, answers for `method` when it is not a field
 /// read as stored.
 // Cost: O(k), k = config pairs.
-pub(super) fn accessor(node: &RakuAstNode, method: &str) -> Option<Value> {
+pub(super) fn accessor(node: &RakuAstNode, method: &str) -> Option<Item> {
     if node.class != RakuAstClass::DocBlock {
         return None;
     }
     let field = |name: &str| node.fields.iter().find(|f| f.name == Some(name));
     match method {
-        "level" => Some(Value::str(match field("level") {
+        "level" => Some(Item::str(match field("level") {
             Some(f) => match &f.value {
                 RakuAstFieldValue::Node(v) => v.to_string_value(),
                 _ => String::new(),
             },
             None => String::new(),
         })),
-        "delimited" => Some(Value::truth(
+        "delimited" => Some(Item::truth(
             !["directive", "abbreviated", "for"]
                 .iter()
                 .any(|flag| field(flag).is_some()),
@@ -57,14 +57,14 @@ pub(super) fn accessor(node: &RakuAstNode, method: &str) -> Option<Value> {
             let mut map = crate::value::ValueMap::default();
             if let Some(RakuAstFieldValue::List(pairs)) = field("config").map(|f| &f.value) {
                 for pair in pairs {
-                    if let ValueView::Pair(key, value) = pair.view() {
+                    if let ItemView::Pair(key, value) = pair.view() {
                         map.insert(key.clone(), value.clone());
                     }
                 }
             }
             let mut data = crate::value::HashData::new(map);
             data.declared_type = Some("Map".into());
-            Some(Value::hash_bare_values(data))
+            Some(Item::hash_bare_values(data))
         }
         _ => None,
     }

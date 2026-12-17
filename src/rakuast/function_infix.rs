@@ -11,7 +11,7 @@ use super::{RakuAstClass, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::ValueView;
+use crate::rakuast::ItemView;
 
 /// The `ApplyInfix(left, FunctionInfix(term), right)` the call `expr` was
 /// written as.
@@ -54,7 +54,7 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Option<Result<Expr
     }
     Some((|| {
         let function = positional_leaf(infix)?;
-        let ValueView::RakuAst(function) = function.view() else {
+        let ItemView::RakuAst(function) = function.view() else {
             return Err(super::lower::unsupported(node));
         };
         Ok(Expr::CallOn {

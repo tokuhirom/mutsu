@@ -1,6 +1,6 @@
 //! The native node stored by a user subclass of a RakuAST class.
 
-use super::{RakuAstFieldValue, RakuAstNode, render};
+use super::{Item, RakuAstFieldValue, RakuAstNode, render};
 use crate::ast::parse_failure::ParseFailure;
 use crate::value::{Value, ValueView};
 
@@ -48,12 +48,12 @@ pub(super) fn normalize_for_lower(
     for (index, field) in node.fields.iter().enumerate() {
         let replacement = match &field.value {
             RakuAstFieldValue::Node(value) => {
-                normalize_child_value(value, depth + 1)?.map(RakuAstFieldValue::Node)
+                normalize_child_item(value, depth + 1)?.map(RakuAstFieldValue::Node)
             }
             RakuAstFieldValue::List(items) => {
                 let mut changed = None;
                 for (item_index, item) in items.iter().enumerate() {
-                    if let Some(value) = normalize_child_value(item, depth + 1)? {
+                    if let Some(value) = normalize_child_item(item, depth + 1)? {
                         let output = changed.get_or_insert_with(|| items.clone());
                         output[item_index] = value;
                     }
@@ -68,6 +68,20 @@ pub(super) fn normalize_for_lower(
         }
     }
     Ok(normalized)
+}
+
+/// A field item normalized as [`normalize_child_value`] normalizes a value.
+// Cost: O(n), n = nodes of the item's tree.
+fn normalize_child_item(item: &Item, depth: usize) -> Result<Option<Item>, ParseFailure> {
+    match item {
+        Item::Node(node) => {
+            Ok(normalize_for_lower(node, depth + 1)?.map(|node| Item::rakuast(Box::new(node))))
+        }
+        Item::Lit(lit) if let Some(host) = lit.host() => {
+            Ok(normalize_child_value(host.value(), depth)?.map(|v| Item::from_value(&v)))
+        }
+        _ => Ok(None),
+    }
 }
 
 fn normalize_child_value(value: &Value, depth: usize) -> Result<Option<Value>, ParseFailure> {

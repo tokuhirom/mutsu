@@ -11,7 +11,8 @@ use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, ParamDef, Stmt};
 use crate::ast_visit::Visit;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{RuntimeError};
+use crate::rakuast::{Item, ItemView};
 
 const ARRAY: u8 = 1;
 const HASH: u8 = 2;
@@ -229,9 +230,9 @@ fn declarations(node: &RakuAstNode, depth: usize) -> Result<u8, ParseFailure> {
 }
 
 // Cost: O(n), n = nodes in the child subtree before placeholder-scope boundaries.
-fn child_declarations(value: &Value, depth: usize) -> Result<u8, ParseFailure> {
+fn child_declarations(value: &Item, depth: usize) -> Result<u8, ParseFailure> {
     match value.view() {
-        ValueView::RakuAst(node) => declarations(node, depth),
+        ItemView::RakuAst(node) => declarations(node, depth),
         _ => Ok(0),
     }
 }

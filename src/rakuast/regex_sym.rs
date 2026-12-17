@@ -15,7 +15,7 @@ use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, IndexSpelling};
 use crate::regex_tree::SubruleArgs;
-use crate::value::Value;
+use crate::rakuast::Item;
 
 /// The `colonpairs` field of the assertion name for arguments that are exactly
 /// one `sym<text>` adverb, or `None` for any other arguments.
@@ -26,13 +26,13 @@ pub(super) fn name_colonpairs(args: &SubruleArgs) -> Option<RakuAstField> {
         origin: Default::default(),
         class: RakuAstClass::ColonPairValue,
         fields: vec![
-            leaf_field(Some("key"), Value::str("sym".to_string())),
+            leaf_field(Some("key"), Item::str("sym".to_string())),
             node_field(Some("value"), word_quote(&text)),
         ],
     };
     Some(RakuAstField {
         name: Some("colonpairs"),
-        value: RakuAstFieldValue::List(vec![Value::rakuast(Box::new(pair))]),
+        value: RakuAstFieldValue::List(vec![Item::rakuast(Box::new(pair))]),
     })
 }
 
@@ -98,13 +98,13 @@ pub(super) fn split_true_colonpairs(name: &str) -> Option<(&str, Vec<&str>)> {
 /// The `colonpairs` field for the `ColonPair::True` keys of
 /// [`split_true_colonpairs`].
 // Cost: O(k), k = keys.
-pub(super) fn true_colonpairs(keys: &[&str]) -> Vec<Value> {
+pub(super) fn true_colonpairs(keys: &[&str]) -> Vec<Item> {
     keys.iter()
         .map(|key| {
-            Value::rakuast(Box::new(RakuAstNode {
+            Item::rakuast(Box::new(RakuAstNode {
                 origin: Default::default(),
                 class: RakuAstClass::ColonPairTrue,
-                fields: vec![leaf_field(None, Value::str((*key).to_string()))],
+                fields: vec![leaf_field(None, Item::str((*key).to_string()))],
             }))
         })
         .collect()

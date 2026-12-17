@@ -14,13 +14,13 @@ use crate::ast::parse_failure::ParseFailure;
 use crate::ast::parsed::AtomicVar;
 use crate::ast::{Expr, temporize};
 use crate::scope::NameScope;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 fn prefix_op(operator: &str) -> RakuAstNode {
     RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::Prefix,
-        fields: vec![leaf_field(None, Value::str(operator.to_string()))],
+        fields: vec![leaf_field(None, Item::str(operator.to_string()))],
     }
 }
 
@@ -30,7 +30,7 @@ fn postfix_op(operator: &str) -> RakuAstNode {
         class: RakuAstClass::Postfix,
         fields: vec![leaf_field(
             Some("operator"),
-            Value::str(operator.to_string()),
+            Item::str(operator.to_string()),
         )],
     }
 }
@@ -137,7 +137,7 @@ fn atomic_operator(node: &RakuAstNode) -> Option<String> {
     let value = match node.class {
         RakuAstClass::Postfix => leaf_str(node, "operator").ok()?,
         RakuAstClass::Prefix | RakuAstClass::Infix => match positional_leaf(node).ok()?.view() {
-            ValueView::Str(s) => s.to_string(),
+            ItemView::Str(s) => s.to_string(),
             _ => return None,
         },
         _ => return None,

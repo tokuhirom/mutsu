@@ -7,6 +7,7 @@ use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
 use crate::symbol::Symbol;
+use crate::rakuast::Item;
 
 // Cost: O(n), n = index expression size.
 pub(super) fn view_node(
@@ -25,7 +26,7 @@ pub(super) fn view_node(
             class: RakuAstClass::Postfix,
             fields: vec![super::view::leaf_field(
                 Some("operator"),
-                crate::value::Value::str(op.to_string()),
+                Item::str(op.to_string()),
             )],
         }));
     }

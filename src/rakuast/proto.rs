@@ -18,7 +18,8 @@ use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, ParamDef, Stmt};
 use crate::scope::NameScope;
 use crate::symbol::Symbol;
-use crate::value::Value;
+use crate::rakuast::Item;
+use crate::rakuast::ItemView;
 
 /// The fields of a `Stmt::ProtoDecl` the RakuAST node is built from.
 pub(super) struct ProtoDecl<'a> {
@@ -83,7 +84,7 @@ pub(super) fn view_node(
             .iter_mut()
             .find(|f| f.name == Some("body"))
             .ok_or_else(|| unsupported("proto without a body"))?;
-        field.value = super::RakuAstFieldValue::Node(Value::rakuast(Box::new(RakuAstNode {
+        field.value = super::RakuAstFieldValue::Node(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::OnlyStar,
             fields: Vec::new(),
@@ -100,10 +101,10 @@ pub(super) fn view_node(
     // `OnlyStar` in the block's place).
     super::routine_origins::apply(&mut node, proto.spans, proto.param_defs);
     node.fields
-        .insert(0, leaf_field(Some("multiness"), Value::str_from("proto")));
+        .insert(0, leaf_field(Some("multiness"), Item::str_from("proto")));
     if proto.is_our {
         node.fields
-            .insert(0, leaf_field(Some("scope"), Value::str_from("our")));
+            .insert(0, leaf_field(Some("scope"), Item::str_from("our")));
     }
     Ok(node)
 }
@@ -114,7 +115,7 @@ pub(super) fn is_proto(node: &RakuAstNode) -> bool {
     node.fields.iter().any(|f| {
         f.name == Some("multiness")
             && matches!(&f.value, super::RakuAstFieldValue::Node(v)
-                if matches!(v.view(), crate::value::ValueView::Str(s) if s.as_str() == "proto"))
+                if matches!(v.view(), ItemView::Str(s) if s == "proto"))
     })
 }
 

@@ -7,7 +7,7 @@ use crate::ast::parse_failure::ParseFailure;
 use crate::ast::parsed::ParsedStmt;
 use crate::ast::{Expr, Stmt};
 use crate::scope::NameScope;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// A declaration with a source-level `.=` initializer.
 pub(super) fn view_node(
@@ -80,7 +80,7 @@ fn with_innermost_operand(
         let RakuAstFieldValue::Node(value) = &field.value else {
             return Err(unsupported_chain());
         };
-        let ValueView::RakuAst(child) = value.view() else {
+        let ItemView::RakuAst(child) = value.view() else {
             return Err(unsupported_chain());
         };
         let replaced = if child.class == RakuAstClass::ApplyPostfix {
@@ -161,7 +161,7 @@ pub(super) fn call_method(
     }
     if let Some(m) = modifier {
         // `.?` / `.+` / `.*` become a `dispatch` string.
-        fields.push(leaf_field(Some("dispatch"), Value::str(format!(".{m}"))));
+        fields.push(leaf_field(Some("dispatch"), Item::str(format!(".{m}"))));
     }
     Ok(RakuAstNode {
         origin: Default::default(),

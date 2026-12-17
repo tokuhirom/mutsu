@@ -29,7 +29,8 @@ use crate::ast::{AssignOp, Expr, ForMode, LitView, ParamDef, ParamTarget, Stmt};
 use crate::op_names::token_kind_to_op_name;
 use crate::regex_tree::RegexTree;
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{RuntimeError};
+use crate::rakuast::{Item, ItemView};
 
 pub(super) fn unsupported(what: &str) -> ParseFailure {
     ParseFailure::new(format!(
@@ -40,11 +41,11 @@ pub(super) fn unsupported(what: &str) -> ParseFailure {
 pub(super) fn node_field(name: Option<&'static str>, node: RakuAstNode) -> RakuAstField {
     RakuAstField {
         name,
-        value: RakuAstFieldValue::Node(Value::rakuast(Box::new(node))),
+        value: RakuAstFieldValue::Node(Item::rakuast(Box::new(node))),
     }
 }
 
-pub(super) fn leaf_field(name: Option<&'static str>, value: Value) -> RakuAstField {
+pub(super) fn leaf_field(name: Option<&'static str>, value: Item) -> RakuAstField {
     RakuAstField {
         name,
         value: RakuAstFieldValue::Node(value),
@@ -521,7 +522,7 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
             };
             // Field order matches raku: labels, mode, source, body.
             let mut fields = label_fields(label);
-            fields.push(leaf_field(Some("mode"), Value::str(mode_name.to_string())));
+            fields.push(leaf_field(Some("mode"), Item::str(mode_name.to_string())));
             fields.push(node_field(Some("source"), view_expr(names, iterable)?));
             fields.push(node_field(Some("body"), body_node));
             let for_node = RakuAstNode {
@@ -638,7 +639,7 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
             };
             if let Some(scope) = written_scope {
                 node.fields
-                    .insert(0, leaf_field(Some("scope"), Value::str_from(scope)));
+                    .insert(0, leaf_field(Some("scope"), Item::str_from(scope)));
             }
             super::routine_origins::traits(&mut node, spans.as_deref());
             Ok(Some(statement_expression(node)))
@@ -738,7 +739,7 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
             };
             if let Some(scope) = scope {
                 node.fields
-                    .insert(0, leaf_field(Some("scope"), Value::str_from(scope)));
+                    .insert(0, leaf_field(Some("scope"), Item::str_from(scope)));
             }
             super::routine_origins::traits(&mut node, spans.as_deref());
             Ok(Some(statement_expression(node)))
@@ -811,7 +812,7 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
                         names,
                         &also_parent(parent, parent_args),
                     )?;
-                    also_statements.push(super::role::also_is_statement(Value::rakuast(Box::new(
+                    also_statements.push(super::role::also_is_statement(Item::rakuast(Box::new(
                         node,
                     ))));
                 }
@@ -897,7 +898,7 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
             // Field order matches raku: scope, parsed-declarator, name, repr,
             // traits, body.
             if let Some(r) = repr {
-                fields.push(leaf_field(Some("repr"), Value::str(r.clone())));
+                fields.push(leaf_field(Some("repr"), Item::str(r.clone())));
             }
             // `also is P;` in the body is a `Statement::Also`, not a trait.
             let mut header_parents = parents.clone();
@@ -908,7 +909,7 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
                 }
                 let node =
                     super::routine_source::trait_node(names, &also_parent(parent, parent_args))?;
-                also_statements.push(super::role::also_is_statement(Value::rakuast(Box::new(
+                also_statements.push(super::role::also_is_statement(Item::rakuast(Box::new(
                     node,
                 ))));
             }
@@ -979,13 +980,13 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
             is_role,
         } => {
             let mut fields = vec![
-                leaf_field(Some("scope"), Value::str_from("augment")),
+                leaf_field(Some("scope"), Item::str_from("augment")),
                 node_field(Some("name"), name_from_identifier(&name.resolve())),
             ];
             if !does_roles.is_empty() {
                 let mut traits = Vec::new();
                 for role in does_roles {
-                    traits.push(Value::rakuast(Box::new(RakuAstNode {
+                    traits.push(Item::rakuast(Box::new(RakuAstNode {
                         origin: Default::default(),
                         class: RakuAstClass::TraitDoes,
                         fields: vec![node_field(None, build_type_node(names, &role.resolve())?)],
@@ -1090,7 +1091,7 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
                 }
             };
             let mut fields: Vec<RakuAstField> = package_scope(*is_my, *is_unit)
-                .map(|scope| leaf_field(Some("scope"), Value::str_from(scope)))
+                .map(|scope| leaf_field(Some("scope"), Item::str_from(scope)))
                 .into_iter()
                 .collect();
             fields.push(node_field(
@@ -1398,7 +1399,7 @@ pub(super) fn plain_infix(op: &str) -> RakuAstNode {
     RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::Infix,
-        fields: vec![leaf_field(None, Value::str(op.to_string()))],
+        fields: vec![leaf_field(None, Item::str(op.to_string()))],
     }
 }
 
@@ -1544,7 +1545,7 @@ pub(super) fn dotty_assignment_with_left(
         if modifier.is_none() {
             method
                 .fields
-                .push(leaf_field(Some("dispatch"), Value::str(".=".to_string())));
+                .push(leaf_field(Some("dispatch"), Item::str(".=".to_string())));
         }
         let right = RakuAstNode {
             origin: Default::default(),
@@ -1582,7 +1583,7 @@ pub(super) fn topic_dotty_assignment(
     let mut method = method_call_postfix(names, name, args, modifier, quoted)?;
     method
         .fields
-        .push(leaf_field(Some("dispatch"), Value::str(".=".to_string())));
+        .push(leaf_field(Some("dispatch"), Item::str(".=".to_string())));
     Ok(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::TermTopicCall,
@@ -1800,7 +1801,7 @@ pub(super) fn does_declaration(
     let Some(mut declaration) = expression_of(&statement) else {
         return Ok(None);
     };
-    let does = Value::rakuast(Box::new(RakuAstNode {
+    let does = Item::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::TraitDoes,
         fields: vec![node_field(None, view_expr(names, role)?)],
@@ -1917,7 +1918,7 @@ pub(super) fn var_declaration(
     // traits appear only on attributes).
     let mut fields = Vec::new();
     if let Some(s) = scope {
-        fields.push(leaf_field(Some("scope"), Value::str(s.to_string())));
+        fields.push(leaf_field(Some("scope"), Item::str(s.to_string())));
     }
     if let Some(t) = type_name.filter(|_| !is_anonymous) {
         fields.push(node_field(
@@ -1925,7 +1926,7 @@ pub(super) fn var_declaration(
             super::type_build::declaration_type_node(names, t)?,
         ));
     }
-    fields.push(leaf_field(Some("sigil"), Value::str(sigil.to_string())));
+    fields.push(leaf_field(Some("sigil"), Item::str(sigil.to_string())));
     if let Some(t) = type_name.filter(|_| is_anonymous) {
         fields.push(node_field(
             Some("type"),
@@ -1933,7 +1934,7 @@ pub(super) fn var_declaration(
         ));
     }
     if let Some(tw) = twigil {
-        fields.push(leaf_field(Some("twigil"), Value::str(tw.to_string())));
+        fields.push(leaf_field(Some("twigil"), Item::str(tw.to_string())));
     }
     if !is_anonymous {
         fields.push(node_field(
@@ -1994,7 +1995,7 @@ pub(super) fn var_declaration(
             None => {
                 let mut copy = view_expr(names, wb)?;
                 super::origin::clear_tree(&mut copy);
-                Value::rakuast(Box::new(copy))
+                Item::rakuast(Box::new(copy))
             }
         };
         let will_build = super::attribute_decl::will_build_field(value, init);
@@ -2036,7 +2037,7 @@ pub(super) fn name_from_identifier(s: &str) -> RakuAstNode {
     RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::Name,
-        fields: vec![leaf_field(None, Value::str(s.to_string()))],
+        fields: vec![leaf_field(None, Item::str(s.to_string()))],
     }
 }
 
@@ -2052,7 +2053,7 @@ pub(super) fn term_declaration(
     let mut fields = Vec::new();
     if decl.is_our || decl.is_state {
         let scope = if decl.is_our { "our" } else { "state" };
-        fields.push(leaf_field(Some("scope"), Value::str_from(scope)));
+        fields.push(leaf_field(Some("scope"), Item::str_from(scope)));
     }
     if let Some(type_name) = decl.type_constraint {
         fields.push(node_field(Some("type"), build_type_node(names, type_name)?));
@@ -2157,12 +2158,12 @@ pub(super) fn package_header_fields(
     if colons {
         // `my class :: { }` keeps its written `my`.
         let scope = if scope == Some("my") { "my" } else { "anon" };
-        let mut fields = vec![leaf_field(Some("scope"), Value::str_from(scope))];
+        let mut fields = vec![leaf_field(Some("scope"), Item::str_from(scope))];
         fields.extend(name_parts::stash_name("").map(|n| node_field(Some("name"), n)));
         return fields;
     }
     let mut fields: Vec<RakuAstField> = scope
-        .map(|scope| leaf_field(Some("scope"), Value::str_from(scope)))
+        .map(|scope| leaf_field(Some("scope"), Item::str_from(scope)))
         .into_iter()
         .collect();
     let name = name.resolve();
@@ -2190,7 +2191,7 @@ pub(super) fn expression_of(statement: &RakuAstNode) -> Option<RakuAstNode> {
         .find(|f| f.name == Some("expression"))
         .and_then(|f| match &f.value {
             RakuAstFieldValue::Node(value) => match value.view() {
-                ValueView::RakuAst(node) => Some(node.clone()),
+                ItemView::RakuAst(node) => Some(node.clone()),
                 _ => None,
             },
             _ => None,
@@ -2205,7 +2206,7 @@ pub(super) fn subscript_node(
     index: &Expr,
     is_positional: bool,
     assignee: Option<&Expr>,
-    colonpairs: Vec<Value>,
+    colonpairs: Vec<Item>,
 ) -> Result<RakuAstNode, ParseFailure> {
     subscript_dims_node(
         names,
@@ -2243,7 +2244,7 @@ pub(super) fn subscript_dims_node(
     dims: &[Expr],
     is_positional: bool,
     assignee: Option<&Expr>,
-    colonpairs: Vec<Value>,
+    colonpairs: Vec<Item>,
 ) -> Result<RakuAstNode, ParseFailure> {
     // `Array[Int]` / `Hash[Str, Int]`: a subscript on a type name is a type
     // application, not a subscript (measured on 2026.09).
@@ -2683,7 +2684,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
                 return Ok(coercion);
             }
             if let Some(op) = nqp_op(name.as_str()) {
-                let mut fields = vec![leaf_field(None, Value::str(op.to_string()))];
+                let mut fields = vec![leaf_field(None, Item::str(op.to_string()))];
                 for arg in args.iter().filter(|a| !is_injected_named_arg(a)) {
                     fields.push(node_field(None, view_expr(names, arg)?));
                 }
@@ -2753,7 +2754,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
             };
             let name = name_parts::name_from_parts(vec![
                 name_parts::leading_empty(),
-                Value::rakuast(Box::new(part)),
+                Item::rakuast(Box::new(part)),
             ]);
             Ok(RakuAstNode {
                 origin: Default::default(),
@@ -2774,7 +2775,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
                 class: RakuAstClass::NamePartExpression,
                 fields: vec![node_field(None, view_expr(names, head)?)],
             };
-            let mut parts = vec![name_parts::leading_empty(), Value::rakuast(Box::new(part))];
+            let mut parts = vec![name_parts::leading_empty(), Item::rakuast(Box::new(part))];
             parts.extend(name_parts::tail_parts(tail));
             if *trailing {
                 parts.push(name_parts::trailing_empty());
@@ -3028,7 +3029,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
                 .find(|f| f.name == Some("expression"))
                 .and_then(|f| match &f.value {
                     RakuAstFieldValue::Node(value) => match value.view() {
-                        ValueView::RakuAst(node) => Some(node.clone()),
+                        ItemView::RakuAst(node) => Some(node.clone()),
                         _ => None,
                     },
                     _ => None,
@@ -3086,7 +3087,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
                     .find(|f| f.name == Some("expression"))
                     .and_then(|f| match &f.value {
                         RakuAstFieldValue::Node(value) => match value.view() {
-                            ValueView::RakuAst(node) => Some(node.clone()),
+                            ItemView::RakuAst(node) => Some(node.clone()),
                             _ => None,
                         },
                         _ => None,
@@ -3371,7 +3372,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
                 origin: Default::default(),
                 class: RakuAstClass::FatArrow,
                 fields: vec![
-                    leaf_field(Some("key"), Value::str(key.to_string())),
+                    leaf_field(Some("key"), Item::str(key.to_string())),
                     node_field(Some("value"), view_expr(names, right)?),
                 ],
             })
@@ -3388,7 +3389,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
             let mut nodes = Vec::with_capacity(operands.len());
             for (index, e) in operands.into_iter().enumerate() {
                 let viewed = super::thunk::lazy_operand(view_expr(names, e)?, index, op);
-                nodes.push(Value::rakuast(Box::new(viewed)));
+                nodes.push(Item::rakuast(Box::new(viewed)));
             }
             Ok(RakuAstNode {
                 origin: Default::default(),
@@ -3449,7 +3450,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
             if *dwim_left {
                 hyper_fields.push(RakuAstField {
                     name: Some("dwim-left"),
-                    value: RakuAstFieldValue::Node(Value::truth(true)),
+                    value: RakuAstFieldValue::Node(Item::truth(true)),
                 });
             }
             hyper_fields.push(node_field(
@@ -3466,7 +3467,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
             if *dwim_right {
                 hyper_fields.push(RakuAstField {
                     name: Some("dwim-right"),
-                    value: RakuAstFieldValue::Node(Value::truth(true)),
+                    value: RakuAstFieldValue::Node(Item::truth(true)),
                 });
             }
             Ok(RakuAstNode {
@@ -3498,12 +3499,12 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
                         (true, crate::token_kind::TokenKind::Question) => RakuAstNode {
                             origin: Default::default(),
                             class: RakuAstClass::Prefix,
-                            fields: vec![leaf_field(None, Value::str("so".to_string()))],
+                            fields: vec![leaf_field(None, Item::str("so".to_string()))],
                         },
                         (true, crate::token_kind::TokenKind::Bang) => RakuAstNode {
                             origin: Default::default(),
                             class: RakuAstClass::Prefix,
-                            fields: vec![leaf_field(None, Value::str("not".to_string()))],
+                            fields: vec![leaf_field(None, Item::str("not".to_string()))],
                         },
                         // `||` only ever prefixes a subscript dimension
                         // (`splat_dimensions`).
@@ -3933,7 +3934,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
         Expr::StringInterpolation(parts) => {
             let mut segments = Vec::with_capacity(parts.len());
             for p in parts {
-                segments.push(Value::rakuast(Box::new(interp_segment(names, p)?)));
+                segments.push(Item::rakuast(Box::new(interp_segment(names, p)?)));
             }
             Ok(RakuAstNode {
                 origin: Default::default(),
@@ -4045,14 +4046,14 @@ pub(super) fn signature_block_node(
 pub(super) fn true_field(name: &'static str) -> RakuAstField {
     RakuAstField {
         name: Some(name),
-        value: RakuAstFieldValue::Node(Value::truth(true)),
+        value: RakuAstFieldValue::Node(Item::truth(true)),
     }
 }
 
 fn quoted_regex_node(names: &NameScope, tree: &RegexTree) -> Result<RakuAstNode, ParseFailure> {
     let mut fields = Vec::new();
     if tree.match_immediately {
-        fields.push(leaf_field(Some("match-immediately"), Value::truth(true)));
+        fields.push(leaf_field(Some("match-immediately"), Item::truth(true)));
     }
     fields.push(node_field(Some("body"), regex_node(names, &tree.body)?));
     if !tree.adverbs.is_empty() {
@@ -4066,7 +4067,7 @@ fn quoted_regex_node(names: &NameScope, tree: &RegexTree) -> Result<RakuAstNode,
             value: RakuAstFieldValue::List(
                 adverbs
                     .into_iter()
-                    .map(|node| Value::rakuast(Box::new(node)))
+                    .map(|node| Item::rakuast(Box::new(node)))
                     .collect(),
             ),
         });
@@ -4088,11 +4089,11 @@ pub(super) fn label_fields(label: &Option<String>) -> Vec<RakuAstField> {
             let label_node = RakuAstNode {
                 origin: Default::default(),
                 class: RakuAstClass::Label,
-                fields: vec![leaf_field(None, Value::str(name.clone()))],
+                fields: vec![leaf_field(None, Item::str(name.clone()))],
             };
             vec![RakuAstField {
                 name: Some("labels"),
-                value: RakuAstFieldValue::List(vec![Value::rakuast(Box::new(label_node))]),
+                value: RakuAstFieldValue::List(vec![Item::rakuast(Box::new(label_node))]),
             }]
         }
     }
@@ -4111,7 +4112,7 @@ pub(super) fn loop_setup_node(names: &NameScope, stmt: &Stmt) -> Result<RakuAstN
         value: RakuAstFieldValue::Node(v),
         ..
     }) = node.fields.into_iter().next()
-        && let ValueView::RakuAst(inner) = v.view()
+        && let ItemView::RakuAst(inner) = v.view()
     {
         return Ok(inner.clone());
     }
@@ -4167,7 +4168,7 @@ fn mark_default_rw(block: &mut RakuAstNode) -> Result<(), ParseFailure> {
     let RakuAstFieldValue::Node(signature) = &field.value else {
         return Err(unsupported("pointy block signature"));
     };
-    let ValueView::RakuAst(signature) = signature.view() else {
+    let ItemView::RakuAst(signature) = signature.view() else {
         return Err(unsupported("pointy block signature"));
     };
     let mut signature = signature.clone();
@@ -4178,7 +4179,7 @@ fn mark_default_rw(block: &mut RakuAstNode) -> Result<(), ParseFailure> {
         && let RakuAstFieldValue::List(items) = &mut parameters.value
     {
         for item in items.iter_mut() {
-            let ValueView::RakuAst(parameter) = item.view() else {
+            let ItemView::RakuAst(parameter) = item.view() else {
                 return Err(unsupported("pointy block parameter"));
             };
             let mut parameter = parameter.clone();
@@ -4189,8 +4190,8 @@ fn mark_default_rw(block: &mut RakuAstNode) -> Result<(), ParseFailure> {
                 .unwrap_or(parameter.fields.len());
             parameter
                 .fields
-                .insert(at, leaf_field(Some("default-rw"), Value::truth(true)));
-            *item = Value::rakuast(Box::new(parameter));
+                .insert(at, leaf_field(Some("default-rw"), Item::truth(true)));
+            *item = Item::rakuast(Box::new(parameter));
         }
     }
     *field = node_field(Some("signature"), signature);
@@ -4314,7 +4315,7 @@ fn declared_invocant_parameter(
         node_field(Some("type"), type_node),
         RakuAstField {
             name: Some("invocant"),
-            value: RakuAstFieldValue::Node(Value::truth(true)),
+            value: RakuAstFieldValue::Node(Item::truth(true)),
         },
     ];
     if let Some((name, sigilless)) = alias {
@@ -4335,7 +4336,7 @@ fn declared_invocant_parameter(
             RakuAstNode {
                 origin: Default::default(),
                 class: RakuAstClass::ParameterTargetVar,
-                fields: vec![leaf_field(Some("name"), Value::str(spelled))],
+                fields: vec![leaf_field(Some("name"), Item::str(spelled))],
             }
         };
         fields.push(node_field(Some("target"), target));
@@ -4345,7 +4346,7 @@ fn declared_invocant_parameter(
     } else {
         fields.push(RakuAstField {
             name: Some("optional"),
-            value: RakuAstFieldValue::Node(Value::truth(false)),
+            value: RakuAstFieldValue::Node(Item::truth(false)),
         });
     }
     Ok(RakuAstNode {
@@ -4359,10 +4360,10 @@ fn declared_invocant_parameter(
 /// signature when the routine had none.
 // Cost: O(f), f = fields of `node`.
 fn add_leading_parameter(node: &mut RakuAstNode, parameter: RakuAstNode) {
-    let parameter = Value::rakuast(Box::new(parameter));
+    let parameter = Item::rakuast(Box::new(parameter));
     if let Some(field) = node.fields.iter_mut().find(|f| f.name == Some("signature"))
         && let RakuAstFieldValue::Node(signature) = &field.value
-        && let ValueView::RakuAst(signature) = signature.view()
+        && let ItemView::RakuAst(signature) = signature.view()
     {
         let mut signature = signature.clone();
         if let Some(parameters) = signature
@@ -4412,7 +4413,7 @@ fn pointy_block_from_lambda(
         class: RakuAstClass::Signature,
         fields: vec![RakuAstField {
             name: Some("parameters"),
-            value: RakuAstFieldValue::List(vec![Value::rakuast(Box::new(parameter))]),
+            value: RakuAstFieldValue::List(vec![Item::rakuast(Box::new(parameter))]),
         }],
     };
     Ok(RakuAstNode {
@@ -4489,7 +4490,7 @@ fn header_trait_values(
     names: &NameScope,
     body: &[Stmt],
     fields: &HeaderFields<'_>,
-) -> Result<Vec<Value>, ParseFailure> {
+) -> Result<Vec<Item>, ParseFailure> {
     let written = crate::ast::routine_trait::get(body);
     if written.is_none()
         && (fields.is_hidden
@@ -4507,7 +4508,7 @@ fn header_trait_values(
     // `also is rw;` in the body sets the flag without a header spelling; it
     // renders as the trailing `is rw` trait, which lowers back to the flag.
     if fields.is_rw && !written.is_some_and(|w| has_is(w, "rw")) {
-        traits.push(Value::rakuast(Box::new(routine_traits::trait_is(
+        traits.push(Item::rakuast(Box::new(routine_traits::trait_is(
             "rw", None,
         ))));
     }
@@ -4559,9 +4560,9 @@ pub(super) fn signature(
         let mut node = parameter(names, pd, type_setting)?;
         if !pd.multi_invocant {
             node.fields
-                .push(leaf_field(Some("multi-invocant"), Value::truth(false)));
+                .push(leaf_field(Some("multi-invocant"), Item::truth(false)));
         }
-        params.push(Value::rakuast(Box::new(node)));
+        params.push(Item::rakuast(Box::new(node)));
     }
     let mut fields = vec![RakuAstField {
         name: Some("parameters"),
@@ -4648,13 +4649,13 @@ fn parameter(
         if pd.is_invocant {
             // Rakudo omits the invocant flag of a bare capture from .raku.
             // Retain it as metadata so lowering does not add an argument.
-            fields.push(leaf_field(Some("capture-invocant"), Value::truth(true)));
+            fields.push(leaf_field(Some("capture-invocant"), Item::truth(true)));
         }
         match &pd.default {
             Some(default) => fields.push(node_field(Some("default"), view_expr(names, default)?)),
             None => fields.push(RakuAstField {
                 name: Some("optional"),
-                value: RakuAstFieldValue::Node(Value::truth(false)),
+                value: RakuAstFieldValue::Node(Item::truth(false)),
             }),
         }
         return Ok(RakuAstNode {
@@ -4800,7 +4801,7 @@ fn parameter(
                 } else {
                     "invocant"
                 }),
-                value: RakuAstFieldValue::Node(Value::truth(true)),
+                value: RakuAstFieldValue::Node(Item::truth(true)),
             },
         );
     }
@@ -4810,7 +4811,7 @@ fn parameter(
         let mut found = false;
         for field in &mut node.fields {
             if field.name == Some("optional") {
-                field.value = RakuAstFieldValue::Node(Value::truth(true));
+                field.value = RakuAstFieldValue::Node(Item::truth(true));
                 found = true;
             }
         }
@@ -4819,7 +4820,7 @@ fn parameter(
                 at,
                 RakuAstField {
                     name: Some("optional"),
-                    value: RakuAstFieldValue::Node(Value::truth(true)),
+                    value: RakuAstFieldValue::Node(Item::truth(true)),
                 },
             );
         }
@@ -4880,7 +4881,7 @@ pub(super) fn parameter_traits(
                     parameter_trait_argument(names, argument)?,
                 ));
             }
-            Ok(Value::rakuast(Box::new(RakuAstNode {
+            Ok(Item::rakuast(Box::new(RakuAstNode {
                 origin: Default::default(),
                 class: RakuAstClass::TraitIs,
                 fields,
@@ -4967,7 +4968,7 @@ pub(super) fn type_capture_node(
 pub(super) fn type_captures_field(type_capture: RakuAstNode) -> RakuAstField {
     RakuAstField {
         name: Some("type-captures"),
-        value: RakuAstFieldValue::List(vec![Value::rakuast(Box::new(type_capture))]),
+        value: RakuAstFieldValue::List(vec![Item::rakuast(Box::new(type_capture))]),
     }
 }
 
@@ -4985,7 +4986,7 @@ fn slurpy_parameter(
         class: RakuAstClass::ParameterTargetVar,
         fields: vec![leaf_field(
             Some("name"),
-            Value::str(format!("{sigil}{desigil}")),
+            Item::str(format!("{sigil}{desigil}")),
         )],
     };
     // The marker is the `RakuAST::Parameter::Slurpy::*` TYPE OBJECT, as it is in
@@ -5065,7 +5066,7 @@ pub(super) fn type_setting_any() -> RakuAstNode {
     let name = RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::Name,
-        fields: vec![leaf_field(None, Value::str("Any".to_string()))],
+        fields: vec![leaf_field(None, Item::str("Any".to_string()))],
     };
     RakuAstNode {
         origin: Default::default(),
@@ -5092,7 +5093,7 @@ fn simple_parameter(
         class: RakuAstClass::ParameterTargetVar,
         fields: vec![leaf_field(
             Some("name"),
-            Value::str(format!("{sigil}{desigil}")),
+            Item::str(format!("{sigil}{desigil}")),
         )],
     };
     let mut fields = Vec::new();
@@ -5111,7 +5112,7 @@ fn simple_parameter(
         Some(d) => fields.push(node_field(Some("default"), view_expr(names, d)?)),
         None => fields.push(RakuAstField {
             name: Some("optional"),
-            value: RakuAstFieldValue::Node(Value::truth(false)),
+            value: RakuAstFieldValue::Node(Item::truth(false)),
         }),
     }
     // `$x where EXPR` — the same `where` field `RakuAST::Parameter.new(:where)`
@@ -5147,7 +5148,7 @@ pub(super) fn method_call_postfix(
     // modifier: raku gives it its own `Call::MetaMethod` class whose `name` is a
     // plain string. Only `.?` / `.+` / `.*` are dispatch modifiers.
     if modifier == Some('^') {
-        let mut fields = vec![leaf_field(Some("name"), Value::str(name.to_string()))];
+        let mut fields = vec![leaf_field(Some("name"), Item::str(name.to_string()))];
         if !args.is_empty() {
             fields.push(node_field(Some("args"), arg_list(names, args)?));
         }
@@ -5171,7 +5172,7 @@ fn call_quoted_method(
 ) -> Result<RakuAstNode, ParseFailure> {
     call_quoted_method_expr(
         names,
-        quoted_string(Value::str(name.to_string())),
+        quoted_string(Item::str(name.to_string())),
         args,
         modifier,
     )
@@ -5198,7 +5199,7 @@ pub(super) fn call_quoted_method_expr(
         } else {
             format!(".{m}")
         };
-        fields.push(leaf_field(Some("dispatch"), Value::str(dispatch)));
+        fields.push(leaf_field(Some("dispatch"), Item::str(dispatch)));
     }
     Ok(RakuAstNode {
         origin: Default::default(),
@@ -5235,9 +5236,9 @@ pub(super) fn anonymous_declaration(
 ) -> RakuAstNode {
     let mut fields = Vec::new();
     if let Some(scope) = scope {
-        fields.push(leaf_field(Some("scope"), Value::str_from(scope)));
+        fields.push(leaf_field(Some("scope"), Item::str_from(scope)));
     }
-    fields.push(leaf_field(Some("sigil"), Value::str(sigil.to_string())));
+    fields.push(leaf_field(Some("sigil"), Item::str(sigil.to_string())));
     if let Some(initializer) = initializer {
         fields.push(node_field(Some("initializer"), initializer));
     }
@@ -5270,7 +5271,7 @@ pub(super) fn operator_node(class: RakuAstClass, op: &crate::token_kind::TokenKi
     RakuAstNode {
         origin: Default::default(),
         class,
-        fields: vec![leaf_field(None, Value::str(token_kind_to_op_name(op)))],
+        fields: vec![leaf_field(None, Item::str(token_kind_to_op_name(op)))],
     }
 }
 
@@ -5365,7 +5366,7 @@ fn left_exclusive_sequence_node(
     operands.reverse();
     let mut nodes = Vec::with_capacity(operands.len());
     for operand in operands {
-        nodes.push(Value::rakuast(Box::new(view_expr(names, operand)?)));
+        nodes.push(Item::rakuast(Box::new(view_expr(names, operand)?)));
     }
     Ok(RakuAstNode {
         origin: Default::default(),
@@ -5416,7 +5417,7 @@ pub(super) fn postfix_node(op: &crate::token_kind::TokenKind) -> RakuAstNode {
         class: RakuAstClass::Postfix,
         fields: vec![leaf_field(
             Some("operator"),
-            Value::str(token_kind_to_op_name(op)),
+            Item::str(token_kind_to_op_name(op)),
         )],
     }
 }
@@ -5452,7 +5453,7 @@ fn term_name_node(name: &str) -> RakuAstNode {
     }
 }
 
-pub(super) fn view_literal(names: &NameScope, v: &Value) -> Result<RakuAstNode, ParseFailure> {
+pub(super) fn view_literal(names: &NameScope, v: &Item) -> Result<RakuAstNode, ParseFailure> {
     // `Nil` is a type object written as a bareword, not a literal value: raku
     // renders it `Type::Simple.new(Name.from-identifier("Nil"))`, exactly like
     // `Int`. mutsu's parser resolves the bareword to the value eagerly, so the
@@ -5462,44 +5463,44 @@ pub(super) fn view_literal(names: &NameScope, v: &Value) -> Result<RakuAstNode, 
         return Ok(simple_type_node("Nil"));
     }
     match v.view() {
-        ValueView::Int(_) | ValueView::BigInt(_) => Ok(RakuAstNode {
+        crate::value::ValueView::Int(_) | crate::value::ValueView::BigInt(_) => Ok(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::IntLiteral,
             fields: vec![leaf_field(None, v.clone())],
         }),
-        ValueView::Rat(..) | ValueView::FatRat(..) | ValueView::BigRat(..) => Ok(RakuAstNode {
+        crate::value::ValueView::Rat(..) | crate::value::ValueView::FatRat(..) | crate::value::ValueView::BigRat(..) => Ok(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::RatLiteral,
             fields: vec![leaf_field(None, v.clone())],
         }),
-        ValueView::Num(_) => Ok(RakuAstNode {
+        crate::value::ValueView::Num(_) => Ok(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::NumLiteral,
             fields: vec![leaf_field(None, v.clone())],
         }),
-        ValueView::Str(_) => Ok(quoted_string(v.clone())),
+        crate::value::ValueView::Str(_) => Ok(quoted_string(v.clone())),
         // A type the parser resolved to its type object (`Any`) is the same
         // `Type::Simple` an unresolved bareword type (`Int`) renders as.
-        ValueView::Package(name) => super::type_call::package_literal(names, &name.resolve()),
+        crate::value::ValueView::Package(name) => super::type_call::package_literal(names, &name.resolve()),
         // The parser folds the term `Empty` to the empty Slip it denotes;
         // raku keeps the name.
-        ValueView::Slip(items) if items.is_empty() => Ok(RakuAstNode {
+        crate::value::ValueView::Slip(items) if items.is_empty() => Ok(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::TermName,
             fields: vec![node_field(None, name_from_identifier("Empty"))],
         }),
         // `True`/`False` are enum values: `Term::Enum.from-identifier('True')`.
-        ValueView::Bool(b) => Ok(RakuAstNode {
+        crate::value::ValueView::Bool(b) => Ok(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::TermEnum,
             fields: vec![leaf_field(
                 None,
-                Value::str(if b { "True" } else { "False" }.to_string()),
+                Item::str(if b { "True" } else { "False" }.to_string()),
             )],
         }),
         // `2i` / `3.5i`: the parser folds the imaginary literal to the
         // Complex value; rakudo keeps the number under a `Postfix("i")`.
-        ValueView::Complex(re, im)
+        crate::value::ValueView::Complex(re, im)
             if re == 0.0
                 && !re.is_sign_negative()
                 && im.is_finite()
@@ -5509,44 +5510,44 @@ pub(super) fn view_literal(names: &NameScope, v: &Value) -> Result<RakuAstNode, 
             super::imaginary_literal::from_value(im)
         }
         // `<1+2i>`: a complex number written whole.
-        ValueView::Complex(..) => Ok(RakuAstNode {
+        crate::value::ValueView::Complex(..) => Ok(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::ComplexLiteral,
             fields: vec![leaf_field(None, v.clone())],
         }),
         // `q:nfc'…'` and its siblings: see `nf_quote`.
-        ValueView::Uni(uni) => super::nf_quote::view_node(uni),
+        crate::value::ValueView::Uni(uni) => super::nf_quote::view_node(uni),
         // `v6.d`, `v1.2.3+`.
-        ValueView::Version { .. } => Ok(RakuAstNode {
+        crate::value::ValueView::Version { .. } => Ok(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::VersionLiteral,
             fields: vec![leaf_field(None, v.clone())],
         }),
-        ValueView::Mixin(..) => match allomorph_word(v) {
+        crate::value::ValueView::Mixin(..) => match allomorph_word(v) {
             Some(word) => Ok(word_quote(word)),
             None => Err(unsupported("mixin literal")),
         },
         // `:(Int $x)`: the parser folds a signature literal to a `Signature`
         // value, which keeps the declared parameters it was built from;
         // rakudo wraps them in a `FakeSignature`.
-        ValueView::Instance { class_name, .. } if class_name == crate::sym!("Signature") => {
+        crate::value::ValueView::Instance { class_name, .. } if class_name == crate::sym!("Signature") => {
             signature_literal(names, v)
         }
         // The parser defers a Perl 5 construct's `X::Obsolete` into the unit as
         // `die(<instance>)`; rakudo throws it while compiling, so it is the
         // unit's compile error, not a conversion gap.
-        ValueView::Instance { class_name, .. } if class_name == crate::sym!("X::Obsolete") => {
+        crate::value::ValueView::Instance { class_name, .. } if class_name == crate::sym!("X::Obsolete") => {
             Err(RuntimeError::from_exception_value(v.clone()).into())
         }
         // `regex { }` / `token { }` / `rule { }` as a term: the parser keeps
         // the declarator's tree on the value.
-        ValueView::Regex(_) => match v.regex_source_tree() {
+        crate::value::ValueView::Regex(_) => match v.regex_source_tree() {
             Some(tree) if tree.declaration_kind.is_some() => anon_regex_declaration(names, v, tree),
             _ if super::begin_left::is_left_regex(v) => super::object_literal::view_node(v),
             _ => Err(unsupported("literal Regex without a declarator tree")),
         },
         // `∅`
-        ValueView::Set(set, false) if set.iter().next().is_none() => Ok(RakuAstNode {
+        crate::value::ValueView::Set(set, false) if set.iter().next().is_none() => Ok(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::TermEmptySet,
             fields: Vec::new(),
@@ -5560,7 +5561,7 @@ pub(super) fn view_literal(names: &NameScope, v: &Value) -> Result<RakuAstNode, 
 // Cost: O(n), n = size of the regex tree and signature.
 fn anon_regex_declaration(
     names: &NameScope,
-    v: &Value,
+    v: &Item,
     tree: &RegexTree,
 ) -> Result<RakuAstNode, ParseFailure> {
     use crate::regex_tree::RegexDeclKind;
@@ -5590,7 +5591,7 @@ fn anon_regex_declaration(
 /// `:(...)` literal. A signature without its declared parameters (the permissive
 /// fallback parse) stays the boundary.
 // Cost: O(n), n = size of the parameter list.
-fn signature_literal(names: &NameScope, v: &Value) -> Result<RakuAstNode, ParseFailure> {
+fn signature_literal(names: &NameScope, v: &Item) -> Result<RakuAstNode, ParseFailure> {
     let info = crate::value::signature::extract_sig_info(v)
         .ok_or_else(|| unsupported("signature literal"))?;
     let Some(defs) = info.param_defs.as_deref() else {
@@ -5612,8 +5613,8 @@ fn signature_literal(names: &NameScope, v: &Value) -> Result<RakuAstNode, ParseF
 /// quote-word escape, and not the bracket content of a numeric literal term
 /// (`<1/2>` is a `Rat`, not a `RatStr`).
 // Cost: O(k), k = length of the word.
-fn allomorph_word(v: &Value) -> Option<&str> {
-    let ValueView::Mixin(inner, overrides) = v.view() else {
+fn allomorph_word(v: &Item) -> Option<&str> {
+    let ItemView::Mixin(inner, overrides) = v.view() else {
         return None;
     };
     let overrides = overrides.overrides();
@@ -5623,13 +5624,13 @@ fn allomorph_word(v: &Value) -> Option<&str> {
     let word = overrides.get("Str")?.as_str()?;
     let numeric = matches!(
         inner.view(),
-        ValueView::Int(_)
-            | ValueView::BigInt(_)
-            | ValueView::Rat(..)
-            | ValueView::FatRat(..)
-            | ValueView::BigRat(..)
-            | ValueView::Num(_)
-            | ValueView::Complex(..)
+        ItemView::Int(_)
+            | ItemView::BigInt(_)
+            | ItemView::Rat(..)
+            | ItemView::FatRat(..)
+            | ItemView::BigRat(..)
+            | ItemView::Num(_)
+            | ItemView::Complex(..)
     );
     let plain = !word.is_empty()
         && !word
@@ -5646,11 +5647,11 @@ pub(super) fn word_quote(word: &str) -> RakuAstNode {
 /// A word quote over `word` with the `words` / `quotewords` processor, then
 /// `val` when the words are allomorphs.
 pub(super) fn word_quote_with(quotewords: bool, val: bool, word: &str) -> RakuAstNode {
-    let mut processors = vec![Value::str(
+    let mut processors = vec![Item::str(
         if quotewords { "quotewords" } else { "words" }.to_string(),
     )];
     if val {
-        processors.push(Value::str("val".to_string()));
+        processors.push(Item::str("val".to_string()));
     }
     RakuAstNode {
         origin: Default::default(),
@@ -5691,12 +5692,12 @@ fn heredoc_node(
     super::string_origins::heredoc(names, &mut node, written, stop);
     node.class = RakuAstClass::Heredoc;
     node.fields
-        .push(leaf_field(Some("stop"), Value::str(stop.to_string())));
+        .push(leaf_field(Some("stop"), Item::str(stop.to_string())));
     Ok(node)
 }
 
 /// A string literal renders as `QuotedString.new(segments => (StrLiteral,))`.
-pub(super) fn quoted_string(str_value: Value) -> RakuAstNode {
+pub(super) fn quoted_string(str_value: Item) -> RakuAstNode {
     let seg = RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::StrLiteral,
@@ -5707,7 +5708,7 @@ pub(super) fn quoted_string(str_value: Value) -> RakuAstNode {
         class: RakuAstClass::QuotedString,
         fields: vec![RakuAstField {
             name: Some("segments"),
-            value: RakuAstFieldValue::List(vec![Value::rakuast(Box::new(seg))]),
+            value: RakuAstFieldValue::List(vec![Item::rakuast(Box::new(seg))]),
         }],
     }
 }
@@ -5801,7 +5802,7 @@ pub(super) fn control_call(
     let name_node = RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::Name,
-        fields: vec![leaf_field(None, Value::str(name.to_string()))],
+        fields: vec![leaf_field(None, Item::str(name.to_string()))],
     };
     let mut fields = vec![node_field(Some("name"), name_node)];
     if !args.is_empty() {
@@ -5859,13 +5860,13 @@ pub(super) fn comma_declarations_node(
             .find(|field| field.name == Some("expression"))
             .and_then(|field| match &field.value {
                 RakuAstFieldValue::Node(value) => match value.view() {
-                    ValueView::RakuAst(node) => Some(node.clone()),
+                    ItemView::RakuAst(node) => Some(node.clone()),
                     _ => None,
                 },
                 _ => None,
             })
             .ok_or_else(|| unsupported("declaration expression in comma list"))?;
-        operands.push(Value::rakuast(Box::new(expression)));
+        operands.push(Item::rakuast(Box::new(expression)));
     }
     Ok(RakuAstNode {
         origin: Default::default(),
@@ -5886,7 +5887,7 @@ pub(super) fn comma_list_node(
 ) -> Result<RakuAstNode, ParseFailure> {
     let mut operands = Vec::with_capacity(items.len());
     for it in items {
-        operands.push(Value::rakuast(Box::new(view_expr(names, it)?)));
+        operands.push(Item::rakuast(Box::new(view_expr(names, it)?)));
     }
     let mut node = RakuAstNode {
         origin: Default::default(),
@@ -6027,7 +6028,7 @@ fn colonpair_number_expr(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, 
         origin: Default::default(),
         class: RakuAstClass::ColonPairNumber,
         fields: vec![
-            leaf_field(Some("key"), Value::str(key.to_string())),
+            leaf_field(Some("key"), Item::str(key.to_string())),
             node_field(Some("value"), view_literal(names, &(value.to_value()))?),
         ],
     })
@@ -6056,7 +6057,7 @@ fn colonpair_true_expr(expr: &Expr) -> Result<RakuAstNode, ParseFailure> {
     Ok(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::ColonPairTrue,
-        fields: vec![leaf_field(None, Value::str(key.to_string()))],
+        fields: vec![leaf_field(None, Item::str(key.to_string()))],
     })
 }
 
@@ -6086,7 +6087,7 @@ fn colonpair_false_expr(expr: &Expr) -> Result<RakuAstNode, ParseFailure> {
     Ok(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::ColonPairFalse,
-        fields: vec![leaf_field(None, Value::str(key.to_string()))],
+        fields: vec![leaf_field(None, Item::str(key.to_string()))],
     })
 }
 
@@ -6118,7 +6119,7 @@ fn colonpair_variable_expr(names: &NameScope, expr: &Expr) -> Result<RakuAstNode
         origin: Default::default(),
         class: RakuAstClass::ColonPairVariable,
         fields: vec![
-            leaf_field(Some("key"), Value::str(key.to_string())),
+            leaf_field(Some("key"), Item::str(key.to_string())),
             node_field(Some("value"), value),
         ],
     })
@@ -6175,7 +6176,7 @@ fn colonpair_value_node(
             origin: Default::default(),
             class: RakuAstClass::ColonPairValue,
             fields: vec![
-                leaf_field(Some("key"), Value::str(key.to_string())),
+                leaf_field(Some("key"), Item::str(key.to_string())),
                 node_field(Some("value"), value),
             ],
         });
@@ -6201,7 +6202,7 @@ fn colonpair_value_node(
         origin: Default::default(),
         class: RakuAstClass::ColonPairValue,
         fields: vec![
-            leaf_field(Some("key"), Value::str(key.to_string())),
+            leaf_field(Some("key"), Item::str(key.to_string())),
             node_field(Some("value"), parenthesized),
         ],
     })
@@ -6218,9 +6219,9 @@ pub(crate) fn call_args_as_exprs(args: &[crate::ast::CallArg]) -> Result<Vec<Exp
         .map(|arg| match arg {
             CallArg::Positional(expr) => Ok(expr.clone()),
             CallArg::Named { name, value, form } => Ok(Expr::Binary {
-                left: Box::new(Expr::Literal(Value::str(name.clone()).into())),
+                left: Box::new(Expr::Literal(Item::str(name.clone()).into())),
                 op: crate::token_kind::TokenKind::FatArrow,
-                right: Box::new(value.clone().unwrap_or(Expr::Literal(Value::TRUE.into()))),
+                right: Box::new(value.clone().unwrap_or(Expr::Literal(Item::TRUE.into()))),
                 form: *form,
             }),
             // `foo |@a`: the slip is the tight prefix `|` over the term.

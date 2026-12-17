@@ -35,7 +35,7 @@ use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// The hidden field holding an `ApplyListInfix`'s adverbs.
 pub(super) const ADVERBS: &str = "adverbs";
@@ -50,7 +50,7 @@ pub(super) fn is_hidden_adverbs(node: &RakuAstNode, field: &RakuAstField) -> boo
 /// `colonpairs`) or an `ApplyListInfix` (its hidden adverbs), or a colonpair
 /// to a `Name`.
 // Cost: O(1) amortized.
-pub(crate) fn add_colonpair(node: &mut RakuAstNode, pair: Value) -> Result<(), ParseFailure> {
+pub(crate) fn add_colonpair(node: &mut RakuAstNode, pair: Item) -> Result<(), ParseFailure> {
     let field = match node.class {
         RakuAstClass::ApplyInfix => "colonpairs",
         RakuAstClass::ApplyListInfix => ADVERBS,
@@ -138,7 +138,7 @@ pub(super) fn view_node(
         RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::FlipFlop,
-            fields: vec![leaf_field(None, Value::str(name.to_string()))],
+            fields: vec![leaf_field(None, Item::str(name.to_string()))],
         }
     } else {
         plain_infix(name)
@@ -152,7 +152,7 @@ pub(super) fn view_node(
         if !adverbs.is_empty() {
             let mut colonpairs = Vec::with_capacity(adverbs.len());
             for adverb in adverbs {
-                colonpairs.push(Value::rakuast(Box::new(view_expr(names, adverb)?)));
+                colonpairs.push(Item::rakuast(Box::new(view_expr(names, adverb)?)));
             }
             fields.push(RakuAstField {
                 name: Some("colonpairs"),
@@ -188,7 +188,7 @@ pub(super) fn view_node(
     operands.extend(spine);
     let mut nodes = Vec::with_capacity(operands.len());
     for operand in operands {
-        nodes.push(Value::rakuast(Box::new(view_expr(names, operand)?)));
+        nodes.push(Item::rakuast(Box::new(view_expr(names, operand)?)));
     }
     let mut node = RakuAstNode {
         origin: Default::default(),
@@ -204,7 +204,7 @@ pub(super) fn view_node(
     for adverb in adverbs {
         add_colonpair(
             &mut node,
-            Value::rakuast(Box::new(view_expr(names, adverb)?)),
+            Item::rakuast(Box::new(view_expr(names, adverb)?)),
         )?;
     }
     Ok(node)
@@ -217,7 +217,7 @@ fn infix_name(infix: &RakuAstNode) -> Option<String> {
     }
     let leaf = positional_leaf(infix).ok()?;
     match leaf.view() {
-        ValueView::Str(s) => Some(s.to_string()),
+        ItemView::Str(s) => Some(s.to_string()),
         _ => None,
     }
 }

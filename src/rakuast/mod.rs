@@ -361,10 +361,10 @@ pub struct RakuAstNode {
 /// same tree.
 #[derive(Clone, Default)]
 pub struct NodeOrigin(
-    pub Option<Value>,
+    pub Option<Item>,
     pub empty_fields::EmptyOrigins,
     /// What `RakuAST::Lookup.resolution` answers (see [`resolve`]).
-    pub Option<Value>,
+    pub Option<Item>,
     /// The package a `Method`'s implicit invocant parameter is typed by
     /// (`implicit_signature`); `None` outside a package. On a `Prefix` node,
     /// the mark that its operator is a user routine (`user_prefix`); on a
@@ -373,7 +373,7 @@ pub struct NodeOrigin(
     /// The routine `meta-object` built for a routine node not declared yet
     /// (a slang action at parse time), so every call answers the same object,
     /// as rakudo memoizes it on the node (#17415).
-    pub Option<Value>,
+    pub Option<Item>,
     /// Sink and block-statement context assigned to parsed nodes.
     pub bool,
     pub bool,
@@ -1763,10 +1763,10 @@ pub(crate) fn lower_parsed_stmt(
 
 /// The `Name` node of the identifier `identifier`, written where `origin` says.
 // Cost: O(k), k = length of the identifier.
-pub(crate) fn name_node_at(identifier: &str, origin: &NodeOrigin) -> Value {
+pub(crate) fn name_node_at(identifier: &str, origin: &NodeOrigin) -> Item {
     let mut name = view::name_from_identifier(identifier);
     name.origin = origin.clone();
-    Value::rakuast(Box::new(name))
+    Item::rakuast(Box::new(name))
 }
 
 /// The name a `RakuAST::Sub` node declares (`foo` of `sub foo { }`), if it has one.
@@ -1794,14 +1794,14 @@ pub(crate) fn declared_multi_candidate(node: &RakuAstNode) -> Option<usize> {
 /// `$*CU`) carries, for a CHECK-time dispatcher (#17826); `None` for any other
 /// node.
 // Cost: O(c), c = the candidates copied.
-pub(crate) fn dispatcher_stub_candidates(node: &RakuAstNode) -> Option<Vec<Value>> {
+pub(crate) fn dispatcher_stub_candidates(node: &RakuAstNode) -> Option<Vec<Item>> {
     if node.class != RakuAstClass::Sub
         || !lower::leaf_str(node, "multiness").is_ok_and(|m| m == "proto")
     {
         return None;
     }
     match node.origin.2.as_ref()?.view() {
-        crate::value::ValueView::Array(items, _) => Some(items.as_slice().to_vec()),
+        ItemView::Array(items, _) => Some(items.as_slice().to_vec()),
         _ => None,
     }
 }
@@ -1811,7 +1811,7 @@ pub(crate) fn dispatcher_stub_candidates(node: &RakuAstNode) -> Option<Vec<Value
 /// an outer routine name, #17826) carries, for its CHECK-time value; `None` for
 /// any other node.
 // Cost: O(c), c = the candidates copied.
-pub(crate) fn derived_family_parts(node: &RakuAstNode) -> Option<(Value, Vec<Value>)> {
+pub(crate) fn derived_family_parts(node: &RakuAstNode) -> Option<(Item, Vec<Item>)> {
     resolve::derived_family_parts(node)
 }
 
@@ -1824,20 +1824,20 @@ pub(crate) fn declared_method(node: &RakuAstNode) -> Option<(String, String)> {
 /// `item(NODE)` as a statement: a block in call-argument position is its
 /// closure, where a bare block statement would run.
 // Cost: O(1).
-pub(crate) fn as_item_call_statement(node: &Value) -> Value {
+pub(crate) fn as_item_call_statement(node: &Item) -> Item {
     let call = RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::CallName,
         fields: vec![
             RakuAstField {
                 name: Some("name"),
-                value: RakuAstFieldValue::Node(Value::rakuast(Box::new(
+                value: RakuAstFieldValue::Node(Item::rakuast(Box::new(
                     name_parts::name_from_parts(vec![name_parts::simple_part("item")]),
                 ))),
             },
             RakuAstField {
                 name: Some("args"),
-                value: RakuAstFieldValue::Node(Value::rakuast(Box::new(RakuAstNode {
+                value: RakuAstFieldValue::Node(Item::rakuast(Box::new(RakuAstNode {
                     origin: Default::default(),
                     class: RakuAstClass::ArgList,
                     fields: vec![RakuAstField {
@@ -1848,12 +1848,12 @@ pub(crate) fn as_item_call_statement(node: &Value) -> Value {
             },
         ],
     };
-    Value::rakuast(Box::new(RakuAstNode {
+    Item::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::StatementExpression,
         fields: vec![RakuAstField {
             name: Some("expression"),
-            value: RakuAstFieldValue::Node(Value::rakuast(Box::new(call))),
+            value: RakuAstFieldValue::Node(Item::rakuast(Box::new(call))),
         }],
     }))
 }
@@ -1862,8 +1862,8 @@ pub(crate) fn as_item_call_statement(node: &Value) -> Value {
 /// its scope: the lexicals it uses but does not declare are declared first
 /// (`do { my $x; item(NODE) }`), as they are by the time the unit runs.
 // Cost: O(size of the block).
-pub(crate) fn as_closure_statement(node: &Value, exists: &dyn Fn(&str) -> bool) -> Value {
-    let ValueView::RakuAst(held) = node.view() else {
+pub(crate) fn as_closure_statement(node: &Item, exists: &dyn Fn(&str) -> bool) -> Item {
+    let ItemView::RakuAst(held) = node.view() else {
         return as_item_call_statement(node);
     };
     let mut used = Vec::new();
@@ -1891,17 +1891,17 @@ pub(crate) fn as_closure_statement(node: &Value, exists: &dyn Fn(&str) -> bool) 
             fields: vec![
                 RakuAstField {
                     name: Some("sigil"),
-                    value: RakuAstFieldValue::Node(Value::str(sigil.to_string())),
+                    value: RakuAstFieldValue::Node(Item::str(sigil.to_string())),
                 },
                 RakuAstField {
                     name: Some("desigilname"),
-                    value: RakuAstFieldValue::Node(Value::rakuast(Box::new(
+                    value: RakuAstFieldValue::Node(Item::rakuast(Box::new(
                         name_parts::name_from_parts(vec![name_parts::simple_part(ident)]),
                     ))),
                 },
             ],
         };
-        statements.push(as_statement(&Value::rakuast(Box::new(decl))));
+        statements.push(as_statement(&Item::rakuast(Box::new(decl))));
     }
     if statements.is_empty() {
         return as_item_call_statement(node);
@@ -1923,7 +1923,7 @@ pub(crate) fn as_closure_statement(node: &Value, exists: &dyn Fn(&str) -> bool) 
         class: RakuAstClass::Blockoid,
         fields: vec![RakuAstField {
             name: None,
-            value: RakuAstFieldValue::Node(Value::rakuast(Box::new(list))),
+            value: RakuAstFieldValue::Node(Item::rakuast(Box::new(list))),
         }],
     };
     let block = RakuAstNode {
@@ -1931,10 +1931,10 @@ pub(crate) fn as_closure_statement(node: &Value, exists: &dyn Fn(&str) -> bool) 
         class: RakuAstClass::Block,
         fields: vec![RakuAstField {
             name: Some("body"),
-            value: RakuAstFieldValue::Node(Value::rakuast(Box::new(blockoid))),
+            value: RakuAstFieldValue::Node(Item::rakuast(Box::new(blockoid))),
         }],
     };
-    as_statement(&Value::rakuast(Box::new(block)))
+    as_statement(&Item::rakuast(Box::new(block)))
 }
 
 /// The lexical variables `node` uses (in first-use order) and those it declares.
@@ -1967,13 +1967,13 @@ pub(crate) fn collect_lexicals(
     for field in &node.fields {
         match &field.value {
             RakuAstFieldValue::Node(v) => {
-                if let ValueView::RakuAst(n) = v.view() {
+                if let ItemView::RakuAst(n) = v.view() {
                     collect_lexicals(n, used, declared);
                 }
             }
             RakuAstFieldValue::List(items) => {
                 for item in items {
-                    if let ValueView::RakuAst(n) = item.view() {
+                    if let ItemView::RakuAst(n) = item.view() {
                         collect_lexicals(n, used, declared);
                     }
                 }
@@ -1985,8 +1985,8 @@ pub(crate) fn collect_lexicals(
 
 /// `node` as a statement of its own.
 // Cost: O(1).
-pub(crate) fn as_statement(node: &Value) -> Value {
-    Value::rakuast(Box::new(RakuAstNode {
+pub(crate) fn as_statement(node: &Item) -> Item {
+    Item::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::StatementExpression,
         fields: vec![RakuAstField {
@@ -2006,7 +2006,7 @@ thread_local! {
 /// [`resolve`]) not declared yet; `None` for a named subset or one already
 /// declared.
 // Cost: O(f), f = fields of the node.
-pub(crate) fn anonymous_subset_declaration(node: &RakuAstNode) -> Option<(Value, String)> {
+pub(crate) fn anonymous_subset_declaration(node: &RakuAstNode) -> Option<(Item, String)> {
     let name = node.origin.2.as_ref()?.to_string_value();
     if node.class != RakuAstClass::TypeSubset
         || !REGISTERED_SUBSETS.with(|set| set.borrow_mut().insert(name.clone()))
@@ -2018,7 +2018,7 @@ pub(crate) fn anonymous_subset_declaration(node: &RakuAstNode) -> Option<(Value,
         0,
         RakuAstField {
             name: Some("name"),
-            value: RakuAstFieldValue::Node(Value::rakuast(Box::new(name_parts::name_from_parts(
+            value: RakuAstFieldValue::Node(Item::rakuast(Box::new(name_parts::name_from_parts(
                 vec![name_parts::simple_part(&name)],
             )))),
         },
@@ -2029,10 +2029,10 @@ pub(crate) fn anonymous_subset_declaration(node: &RakuAstNode) -> Option<(Value,
         class: RakuAstClass::StatementExpression,
         fields: vec![RakuAstField {
             name: Some("expression"),
-            value: RakuAstFieldValue::Node(Value::rakuast(Box::new(named))),
+            value: RakuAstFieldValue::Node(Item::rakuast(Box::new(named))),
         }],
     };
-    Some((Value::rakuast(Box::new(statement)), name))
+    Some((Item::rakuast(Box::new(statement)), name))
 }
 
 /// The identifier a package-like declaration (`class Bar`, `subset Pos`) is named by.
@@ -2050,7 +2050,7 @@ pub(crate) fn declared_parameter_owner(node: &RakuAstNode) -> Option<Vec<String>
 /// The `VarDeclaration::Simple` annotated onto a `ParameterTarget::Var` of the
 /// unit tree `$*CU` answers (see [`resolve`]).
 // Cost: O(1).
-pub(crate) fn annotated_target_declaration(node: &RakuAstNode) -> Option<Value> {
+pub(crate) fn annotated_target_declaration(node: &RakuAstNode) -> Option<Item> {
     resolve::target_declaration(node)
 }
 
@@ -2059,11 +2059,11 @@ pub(crate) fn annotated_target_declaration(node: &RakuAstNode) -> Option<Value> 
 /// `visit-children` hands out as rakudo does: `VarDeclaration::Simple` named
 /// `$a`, #18333).
 // Cost: O(f + n), f = fields of the target, n = length of its name.
-pub(crate) fn named_target_declaration(node: &RakuAstNode) -> Option<Value> {
-    let mut target = Value::rakuast(Box::new(node.clone()));
+pub(crate) fn named_target_declaration(node: &RakuAstNode) -> Option<Item> {
+    let mut target = Item::rakuast(Box::new(node.clone()));
     resolve::embed_declaration(&mut target, None);
     match target.view() {
-        ValueView::RakuAst(embedded) => resolve::target_declaration(embedded),
+        ItemView::RakuAst(embedded) => resolve::target_declaration(embedded),
         _ => None,
     }
 }
@@ -2088,12 +2088,12 @@ pub fn no_unit_check(_: &[crate::ast::Stmt]) -> Result<(), ParseFailure> {
 }
 
 /// Entry point for `Str.AST`: parse the source, run `unit_check` on the parsed
-/// statements, convert, wrap in `Value::RakuAst`.
+/// statements, convert, wrap in `Item::RakuAst`.
 pub fn str_dot_ast_checked(
     names: &NameScope,
     source: &str,
     unit_check: UnitCheck<'_>,
-) -> Result<Value, ParseFailure> {
+) -> Result<Item, ParseFailure> {
     // A unit numbered like an `EVAL`'s (`.fileline` is `EVAL_0:1`).
     let unit_name = crate::unit_source_file::next_eval_unit_name();
     parse_unit_ast(names, source, unit_check, Some(&unit_name))
@@ -2107,7 +2107,7 @@ fn parse_unit_ast(
     source: &str,
     unit_check: UnitCheck<'_>,
     file: Option<&str>,
-) -> Result<Value, ParseFailure> {
+) -> Result<Item, ParseFailure> {
     let _origins_wanted = crate::parser::term_origins::Wanted::enter();
     // A string's unit is its own file: `$?FILE` reads `EVAL_N`, a
     // `Var::Compiler::File` (#18689).
@@ -2140,7 +2140,7 @@ fn statement_list_of_stmts(
     unit_docs: Vec<crate::decl_doc::DocComment>,
     unit_check: UnitCheck<'_>,
     file: Option<&str>,
-) -> Result<Value, ParseFailure> {
+) -> Result<Item, ParseFailure> {
     // Rakudo's `.AST` raises the compile errors running the code does
     // (ADR-15760 Amendment 1, slice 1c): a type or term used before its
     // declaration.
@@ -2157,7 +2157,7 @@ fn statement_list_of_stmts(
     unit_finish::record(&mut node.fields, source);
     named_docs::attach(&mut node, unit_docs);
     sink_propagation::annotate(&mut node)?;
-    Ok(Value::rakuast(Box::new(node)))
+    Ok(Item::rakuast(Box::new(node)))
 }
 
 /// `$*CU` from the unit's original parser result, before frontend lowering.
@@ -2168,7 +2168,7 @@ pub(crate) fn compile_time_compunit_of_stmts(
     docs: Vec<crate::decl_doc::DocComment>,
     imported: &dyn Fn(&str) -> bool,
     imported_type: &dyn Fn(&str) -> bool,
-) -> Result<Value, ParseFailure> {
+) -> Result<Item, ParseFailure> {
     let list = statement_list_of_stmts(
         &NameScope::default(),
         source,
@@ -2190,49 +2190,49 @@ pub fn compile_time_compunit(
     source: &str,
     imported: &dyn Fn(&str) -> bool,
     imported_type: &dyn Fn(&str) -> bool,
-) -> Result<Value, ParseFailure> {
+) -> Result<Item, ParseFailure> {
     let statement_list = parse_unit_ast(names, source, &no_unit_check, None)?;
     let cu = wrap_compunit(statement_list, source);
-    let ValueView::RakuAst(node) = cu.view() else {
+    let ItemView::RakuAst(node) = cu.view() else {
         return Ok(cu);
     };
     let mut node = RakuAstNode::clone(node);
     resolve::annotate(&mut node, imported, imported_type);
-    Ok(Value::rakuast(Box::new(node)))
+    Ok(Item::rakuast(Box::new(node)))
 }
 
 /// Resolve the `<name>` assertions of a tree `Str.AST` built to the regex
 /// declarations in scope, as rakudo's `.AST` hands out a resolved tree
 /// (Red's regex compiler inlines a `my regex` it finds this way, #17501).
 // Cost: O(n * d), n = nodes of the tree, d = scope depth.
-pub(crate) fn annotate_str_ast(tree: Value) -> Value {
-    let ValueView::RakuAst(node) = tree.view() else {
+pub(crate) fn annotate_str_ast(tree: Item) -> Item {
+    let ItemView::RakuAst(node) = tree.view() else {
         return tree;
     };
     let mut node = RakuAstNode::clone(node);
     resolve::annotate_assertions(&mut node);
-    Value::rakuast(Box::new(node))
+    Item::rakuast(Box::new(node))
 }
 
 /// Resolve the lookups of the node a slang production's core rule built
 /// (#16888): what the parser knows the surrounding code declares (`shadowed`,
 /// an operator by its `infix:<op>` name) is not the setting's.
 // Cost: O(n), n = nodes of the tree.
-pub(crate) fn annotate_slang_production(node: &mut Value, shadowed: &dyn Fn(&str) -> bool) {
-    let ValueView::RakuAst(held) = node.view() else {
+pub(crate) fn annotate_slang_production(node: &mut Item, shadowed: &dyn Fn(&str) -> bool) {
+    let ItemView::RakuAst(held) = node.view() else {
         return;
     };
     let mut owned = RakuAstNode::clone(held);
     resolve::annotate_production(&mut owned, shadowed);
-    *node = Value::rakuast(Box::new(owned));
+    *node = Item::rakuast(Box::new(owned));
 }
 
 /// The names of the calls of the unit tree `cu` that carry no resolution yet
 /// could still resolve to a routine the unit imports later.
 // Cost: O(n), n = nodes of the tree.
-pub(crate) fn unresolved_call_names(cu: &Value) -> Vec<String> {
+pub(crate) fn unresolved_call_names(cu: &Item) -> Vec<String> {
     let mut names = Vec::new();
-    if let ValueView::RakuAst(node) = cu.view() {
+    if let ItemView::RakuAst(node) = cu.view() {
         resolve::unresolved_call_names(node, &mut names);
     }
     names.sort();
@@ -2246,7 +2246,7 @@ pub(crate) fn unresolved_call_names(cu: &Value) -> Vec<String> {
 /// source get different names); mutsu derives one from the source and a
 /// process-wide counter, which keeps that distinctness.
 // Cost: O(1).
-pub fn str_dot_ast_compunit(statement_list: Value, source: &str) -> Value {
+pub fn str_dot_ast_compunit(statement_list: Item, source: &str) -> Item {
     wrap_compunit(statement_list, source)
 }
 
@@ -2256,11 +2256,11 @@ pub fn str_dot_ast_compunit(statement_list: Value, source: &str) -> Value {
 /// their resolution, as for [`compile_time_compunit`].
 // Cost: O(n * d), n = nodes of the tree, d = scope depth.
 pub fn compunit_of_tree(
-    tree: &Value,
+    tree: &Item,
     imported: &dyn Fn(&str) -> bool,
     imported_type: &dyn Fn(&str) -> bool,
-) -> Value {
-    let ValueView::RakuAst(node) = tree.view() else {
+) -> Item {
+    let ItemView::RakuAst(node) = tree.view() else {
         return tree.clone();
     };
     let cu = if matches!(node.class, RakuAstClass::CompUnit) {
@@ -2270,18 +2270,18 @@ pub fn compunit_of_tree(
     } else {
         return tree.clone();
     };
-    let ValueView::RakuAst(node) = cu.view() else {
+    let ItemView::RakuAst(node) = cu.view() else {
         return cu;
     };
     let mut node = RakuAstNode::clone(node);
     resolve::annotate(&mut node, imported, imported_type);
-    Value::rakuast(Box::new(node))
+    Item::rakuast(Box::new(node))
 }
 
 /// `statement_list` wrapped in a `RakuAST::CompUnit` with rakudo's fresh
 /// 40-hex-digit name (derived from `source` and a process-wide counter).
 // Cost: O(1).
-fn wrap_compunit(statement_list: Value, source: &str) -> Value {
+fn wrap_compunit(statement_list: Item, source: &str) -> Item {
     use std::hash::{Hash, Hasher};
     use std::sync::atomic::{AtomicU64, Ordering};
     static COMPUNIT_SERIAL: AtomicU64 = AtomicU64::new(0);
@@ -2300,11 +2300,11 @@ fn wrap_compunit(statement_list: Value, source: &str) -> Value {
         },
         RakuAstField {
             name: Some("comp-unit-name"),
-            value: RakuAstFieldValue::Node(Value::str(name)),
+            value: RakuAstFieldValue::Node(Item::str(name)),
         },
     ];
     unit_finish::record(&mut fields, source);
-    Value::rakuast(Box::new(RakuAstNode {
+    Item::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::CompUnit,
         fields,
@@ -2331,7 +2331,7 @@ pub fn str_dot_ast_with_slang(
     source: &str,
     slang: Option<&str>,
     unit_check: UnitCheck<'_>,
-) -> Result<Value, ParseFailure> {
+) -> Result<Item, ParseFailure> {
     let Some(slang) = slang.filter(|s| !s.is_empty()) else {
         return str_dot_ast_checked(names, source, unit_check);
     };
@@ -2391,7 +2391,7 @@ pub fn node_gist(node: &RakuAstNode) -> String {
     render::render_node(node, 0)
 }
 
-/// Construction (Phase 4): build a `Value::RakuAst` from a `RakuAST::*.new(...)`
+/// Construction (Phase 4): build a `Item::RakuAst` from a `RakuAST::*.new(...)`
 /// / `.from-identifier(...)` call. Returns `Ok(None)` when the class/method is
 /// not a supported constructor yet (so normal dispatch handles it). Covers the
 /// single-positional-argument constructors such as literals, names, and
@@ -2401,17 +2401,17 @@ pub fn construct(
     names: &NameScope,
     class_name: &str,
     method: &str,
-    args: &[Value],
-) -> Result<Option<Value>, ParseFailure> {
+    args: &[Item],
+) -> Result<Option<Item>, ParseFailure> {
     let read_named = crate::value::call_args::read_named_args(args);
     let args = read_named.as_ref();
     // An array element or a bound variable arrives as its `ContainerRef` cell
     // (`Name.from-identifier(@parts.head)`); a node stores the value inside.
     if args
         .iter()
-        .any(|arg| matches!(arg.view(), ValueView::ContainerRef(_)))
+        .any(|arg| matches!(arg.view(), ItemView::ContainerRef(_)))
     {
-        let read: Vec<Value> = args.iter().map(Value::deref_container).collect();
+        let read: Vec<Item> = args.iter().map(Item::deref_container).collect();
         return construct_values(names, class_name, method, &read);
     }
     construct_values(names, class_name, method, args)
@@ -2421,8 +2421,8 @@ fn construct_values(
     names: &NameScope,
     class_name: &str,
     method: &str,
-    args: &[Value],
-) -> Result<Option<Value>, ParseFailure> {
+    args: &[Item],
+) -> Result<Option<Item>, ParseFailure> {
     // `RakuAST::Literal.from-value($v)` builds the literal node for the value's
     // own type (`5` -> IntLiteral, `"s"` -> StrLiteral, ...), as the
     // constructor of that class would.
@@ -2431,13 +2431,13 @@ fn construct_values(
         && let [value] = args
     {
         let literal = match value.view() {
-            ValueView::Int(_) | ValueView::BigInt(_) => Some("RakuAST::IntLiteral"),
-            ValueView::Str(_) => Some("RakuAST::StrLiteral"),
-            ValueView::Num(_) => Some("RakuAST::NumLiteral"),
-            ValueView::Rat(..) => Some("RakuAST::RatLiteral"),
+            ItemView::Int(_) | ItemView::BigInt(_) => Some("RakuAST::IntLiteral"),
+            ItemView::Str(_) => Some("RakuAST::StrLiteral"),
+            ItemView::Num(_) => Some("RakuAST::NumLiteral"),
+            ItemView::Rat(..) => Some("RakuAST::RatLiteral"),
             // `42+i` / `v6.e` (#18979).
-            ValueView::Complex(..) => Some("RakuAST::ComplexLiteral"),
-            ValueView::Version { .. } => Some("RakuAST::VersionLiteral"),
+            ItemView::Complex(..) => Some("RakuAST::ComplexLiteral"),
+            ItemView::Version { .. } => Some("RakuAST::VersionLiteral"),
             _ => None,
         };
         if let Some(literal) = literal {
@@ -2445,7 +2445,7 @@ fn construct_values(
         }
         // Any other value (an object, a type object, `Nil`) is a plain
         // `RakuAST::Literal` holding it; evaluating the node answers the value.
-        return Ok(Some(Value::rakuast(Box::new(RakuAstNode {
+        return Ok(Some(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::Literal,
             fields: vec![RakuAstField {
@@ -2478,7 +2478,7 @@ fn construct_values(
         let Some(name) = construct_values(names, "RakuAST::Name", method, args)? else {
             return Ok(None);
         };
-        return Ok(Some(Value::rakuast(Box::new(RakuAstNode {
+        return Ok(Some(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class,
             fields: vec![RakuAstField {
@@ -2508,8 +2508,8 @@ fn construct_class(
     names: &NameScope,
     class_name: &str,
     method: &str,
-    args: &[Value],
-) -> Result<Option<Value>, ParseFailure> {
+    args: &[Item],
+) -> Result<Option<Item>, ParseFailure> {
     if method == "new"
         && let Some(result) = routine_ctor::construct(class_name, args)
     {
@@ -2545,7 +2545,7 @@ fn construct_class(
         let segments = named_arg(args, "segments")
             .ok_or_else(|| ParseFailure::new("RakuAST::QuotedString.new requires `segments`"))?
             .as_list_items()
-            .map(<[Value]>::to_vec)
+            .map(std::borrow::Cow::into_owned)
             .ok_or_else(|| {
                 ParseFailure::new("RakuAST::QuotedString.new expects `segments` to be a list")
             })?;
@@ -2554,7 +2554,7 @@ fn construct_class(
         }
         let processors = named_arg(args, "processors")
             .map(|value| {
-                value.as_list_items().map(<[Value]>::to_vec).ok_or_else(|| {
+                value.as_list_items().map(std::borrow::Cow::into_owned).ok_or_else(|| {
                     ParseFailure::new("RakuAST::QuotedString.new expects `processors` to be a list")
                 })
             })
@@ -2562,7 +2562,7 @@ fn construct_class(
         if let Some(processors) = &processors
             && processors
                 .iter()
-                .any(|processor| !matches!(processor.view(), ValueView::Str(_)))
+                .any(|processor| !matches!(processor.view(), ItemView::Str(_)))
         {
             return Err(ParseFailure::new(
                 "RakuAST::QuotedString.new expects `processors` to contain strings",
@@ -2581,7 +2581,7 @@ fn construct_class(
         });
         if heredoc {
             let stop = named_arg(args, "stop")
-                .filter(|stop| matches!(stop.view(), ValueView::Str(_)))
+                .filter(|stop| matches!(stop.view(), ItemView::Str(_)))
                 .ok_or_else(|| {
                     ParseFailure::new("RakuAST::Heredoc.new requires a string `stop`")
                 })?;
@@ -2590,7 +2590,7 @@ fn construct_class(
                 value: RakuAstFieldValue::Node(stop),
             });
         }
-        return Ok(Some(Value::rakuast(Box::new(RakuAstNode {
+        return Ok(Some(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: if heredoc {
                 RakuAstClass::Heredoc
@@ -2653,7 +2653,7 @@ fn construct_class(
             name: Some("term"),
             value: RakuAstFieldValue::Node(term),
         });
-        return Ok(Some(Value::rakuast(Box::new(RakuAstNode {
+        return Ok(Some(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::TypeEnum,
             fields,
@@ -2681,7 +2681,7 @@ fn construct_class(
         // @args` passes it through untouched when there are no arguments
         // (CSS::Specification::Compiler's `call`).
         if let Some(arg_list) = named_arg(args, "args").filter(
-            |v| !matches!(v.view(), ValueView::Package(n) if n == crate::sym!("RakuAST::ArgList")),
+            |v| !matches!(v.view(), ItemView::Package(n) if n == crate::sym!("RakuAST::ArgList")),
         ) {
             require_rakuast_class(&arg_list, RakuAstClass::ArgList, &constructor)?;
             // An empty `ArgList` is the default; rakudo's `.raku` leaves it out.
@@ -2702,7 +2702,7 @@ fn construct_class(
                 value: RakuAstFieldValue::Node(dispatch),
             });
         }
-        return Ok(Some(Value::rakuast(Box::new(RakuAstNode {
+        return Ok(Some(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class,
             fields,
@@ -2716,12 +2716,12 @@ fn construct_class(
         // `:colonpairs(...)`: an operator name (`infix:<+>`), whose name parts
         // are followed by the colonpairs (#18441).
         let colonpairs = named_arg(args, "colonpairs").map(|pairs| match pairs.view() {
-            ValueView::Array(items, _) => items.iter().cloned().collect::<Vec<_>>(),
+            ItemView::Array(items, _) => items.iter().cloned().collect::<Vec<_>>(),
             _ => vec![pairs.clone()],
         });
         let parts = args
             .iter()
-            .filter(|a| !matches!(a.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
+            .filter(|a| !matches!(a.view(), ItemView::Pair(..)))
             .map(|part| {
                 if is_name_part(part) {
                     Ok(part.clone())
@@ -2733,11 +2733,11 @@ fn construct_class(
             })
             .collect::<Result<Vec<_>, ParseFailure>>()?;
         if let Some(colonpairs) = colonpairs {
-            return Ok(Some(Value::rakuast(Box::new(
+            return Ok(Some(Item::rakuast(Box::new(
                 name_parts::name_with_colonpairs(parts, colonpairs),
             ))));
         }
-        return Ok(Some(Value::rakuast(Box::new(RakuAstNode {
+        return Ok(Some(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::Name,
             fields: vec![RakuAstField {
@@ -2755,22 +2755,22 @@ fn construct_class(
         let parts = args
             .iter()
             .map(|arg| {
-                let ValueView::Str(name) = arg.view() else {
+                let ItemView::Str(name) = arg.view() else {
                     return Err(ParseFailure::new(
                         "RakuAST::Name.from-identifier-parts expects string arguments",
                     ));
                 };
-                Ok(Value::rakuast(Box::new(RakuAstNode {
+                Ok(Item::rakuast(Box::new(RakuAstNode {
                     origin: Default::default(),
                     class: RakuAstClass::NamePartSimple,
                     fields: vec![RakuAstField {
                         name: None,
-                        value: RakuAstFieldValue::Node(Value::str(name.to_string())),
+                        value: RakuAstFieldValue::Node(Item::str(name.to_string())),
                     }],
                 })))
             })
             .collect::<Result<Vec<_>, ParseFailure>>()?;
-        return Ok(Some(Value::rakuast(Box::new(RakuAstNode {
+        return Ok(Some(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::Name,
             fields: vec![RakuAstField {
@@ -2783,7 +2783,7 @@ fn construct_class(
         for arg in args {
             require_any_rakuast(arg, "RakuAST::StatementList.new", "statements")?;
         }
-        return Ok(Some(Value::rakuast(Box::new(RakuAstNode {
+        return Ok(Some(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::StatementList,
             fields: args
@@ -2806,7 +2806,7 @@ fn construct_class(
         } else {
             RakuAstClass::ColonPairs
         };
-        return Ok(Some(Value::rakuast(Box::new(RakuAstNode {
+        return Ok(Some(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class,
             fields: args
@@ -2841,7 +2841,7 @@ fn construct_class(
         for arg in args {
             require_any_rakuast(arg, "RakuAST::SemiList.new", "arguments")?;
         }
-        return Ok(Some(Value::rakuast(Box::new(RakuAstNode {
+        return Ok(Some(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::SemiList,
             fields: args
@@ -2869,7 +2869,7 @@ fn construct_class(
             RakuAstClass::StatementList,
             "RakuAST::Blockoid.new",
         )?;
-        return Ok(Some(Value::rakuast(Box::new(RakuAstNode {
+        return Ok(Some(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::Blockoid,
             fields: vec![RakuAstField {
@@ -2921,7 +2921,7 @@ fn construct_class(
                 value: RakuAstFieldValue::Node(returns),
             });
         }
-        return Ok(Some(Value::rakuast(Box::new(RakuAstNode {
+        return Ok(Some(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::Signature,
             fields,
@@ -2934,7 +2934,7 @@ fn construct_class(
         let target = named_arg(args, "target");
         // A sigilless parameter (`|c`, `\x`) targets a `ParameterTarget::Term`.
         if let Some(target) = &target
-            && !matches!(target.view(), ValueView::RakuAst(node)
+            && !matches!(target.view(), ItemView::RakuAst(node)
                 if node.class == RakuAstClass::ParameterTargetTerm)
         {
             require_rakuast_class(
@@ -2954,13 +2954,13 @@ fn construct_class(
         if let Some(names) = named_arg(args, "names") {
             let names = names
                 .as_list_items()
-                .map(<[Value]>::to_vec)
+                .map(std::borrow::Cow::into_owned)
                 .ok_or_else(|| {
                     ParseFailure::new("RakuAST::Parameter.new expects `names` to be a list")
                 })?;
             if names
                 .iter()
-                .any(|name| !matches!(name.view(), ValueView::Str(_)))
+                .any(|name| !matches!(name.view(), ItemView::Str(_)))
             {
                 return Err(ParseFailure::new(
                     "RakuAST::Parameter.new expects `names` to contain strings",
@@ -2974,7 +2974,7 @@ fn construct_class(
         if let Some(type_captures) = named_arg(args, "type-captures") {
             let type_captures = type_captures
                 .as_list_items()
-                .map(<[Value]>::to_vec)
+                .map(std::borrow::Cow::into_owned)
                 .ok_or_else(|| {
                     ParseFailure::new("RakuAST::Parameter.new expects `type-captures` to be a list")
                 })?;
@@ -2991,7 +2991,7 @@ fn construct_class(
             });
         }
         if let Some(invocant) = named_arg(args, "invocant") {
-            if !matches!(invocant.view(), ValueView::Bool(_)) {
+            if !matches!(invocant.view(), ItemView::Bool(_)) {
                 return Err(ParseFailure::new(
                     "RakuAST::Parameter.new expects `invocant` to be Bool",
                 ));
@@ -3004,7 +3004,7 @@ fn construct_class(
             }
         }
         if let Some(default_rw) = named_arg(args, "default-rw") {
-            if !matches!(default_rw.view(), ValueView::Bool(_)) {
+            if !matches!(default_rw.view(), ItemView::Bool(_)) {
                 return Err(ParseFailure::new(
                     "RakuAST::Parameter.new expects `default-rw` to be Bool",
                 ));
@@ -3021,7 +3021,7 @@ fn construct_class(
             });
         }
         if let Some(optional) = named_arg(args, "optional") {
-            if !matches!(optional.view(), ValueView::Bool(_)) {
+            if !matches!(optional.view(), ItemView::Bool(_)) {
                 return Err(ParseFailure::new(
                     "RakuAST::Parameter.new expects `optional` to be Bool",
                 ));
@@ -3089,7 +3089,7 @@ fn construct_class(
                 )?),
             });
         }
-        return Ok(Some(Value::rakuast(Box::new(RakuAstNode {
+        return Ok(Some(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::Parameter,
             fields,
@@ -3133,7 +3133,7 @@ fn construct_class(
         for argument in args {
             require_regex_node(argument, class_name)?;
         }
-        return Ok(Some(Value::rakuast(Box::new(RakuAstNode {
+        return Ok(Some(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class,
             fields: args
@@ -3153,13 +3153,13 @@ fn construct_class(
         let var = named_arg(args, "var")
             .ok_or_else(|| ParseFailure::new("RakuAST::Regex::Interpolation.new requires `var`"))?;
         require_any_rakuast(&var, "RakuAST::Regex::Interpolation.new", "var")?;
-        let sequential = named_arg(args, "sequential").unwrap_or_else(|| Value::truth(false));
-        if !matches!(sequential.view(), ValueView::Bool(_)) {
+        let sequential = named_arg(args, "sequential").unwrap_or_else(|| Item::truth(false));
+        if !matches!(sequential.view(), ItemView::Bool(_)) {
             return Err(ParseFailure::new(
                 "RakuAST::Regex::Interpolation.new expects `sequential` to be Bool",
             ));
         }
-        return Ok(Some(Value::rakuast(Box::new(RakuAstNode {
+        return Ok(Some(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::RegexInterpolation,
             fields: vec![
@@ -3177,7 +3177,7 @@ fn construct_class(
     if class_name == "RakuAST::Regex::NamedCapture" && method == "new" {
         let name = named_arg(args, "name")
             .ok_or_else(|| ParseFailure::new("RakuAST::Regex::NamedCapture.new requires `name`"))?;
-        if !matches!(name.view(), ValueView::Str(_)) {
+        if !matches!(name.view(), ItemView::Str(_)) {
             return Err(ParseFailure::new(
                 "RakuAST::Regex::NamedCapture.new expects `name` to be Str",
             ));
@@ -3186,20 +3186,20 @@ fn construct_class(
             ParseFailure::new("RakuAST::Regex::NamedCapture.new requires `regex`")
         })?;
         require_regex_node(&regex, class_name)?;
-        let array = named_arg(args, "array").unwrap_or_else(|| Value::truth(false));
-        if !matches!(array.view(), ValueView::Bool(_)) {
+        let array = named_arg(args, "array").unwrap_or_else(|| Item::truth(false));
+        if !matches!(array.view(), ItemView::Bool(_)) {
             return Err(ParseFailure::new(
                 "RakuAST::Regex::NamedCapture.new expects `array` to be Bool",
             ));
         }
-        let hash = named_arg(args, "hash").unwrap_or_else(|| Value::truth(false));
-        if !matches!(hash.view(), ValueView::Bool(_)) {
+        let hash = named_arg(args, "hash").unwrap_or_else(|| Item::truth(false));
+        if !matches!(hash.view(), ItemView::Bool(_)) {
             return Err(ParseFailure::new(
                 "RakuAST::Regex::NamedCapture.new expects `hash` to be Bool",
             ));
         }
-        if matches!(array.view(), ValueView::Bool(true))
-            && matches!(hash.view(), ValueView::Bool(true))
+        if matches!(array.view(), ItemView::Bool(true))
+            && matches!(hash.view(), ItemView::Bool(true))
         {
             return Err(ParseFailure::new(
                 "RakuAST::Regex::NamedCapture.new cannot combine `array` and `hash`",
@@ -3209,13 +3209,13 @@ fn construct_class(
             name: Some("name"),
             value: RakuAstFieldValue::Node(name),
         }];
-        if matches!(array.view(), ValueView::Bool(true)) {
+        if matches!(array.view(), ItemView::Bool(true)) {
             fields.push(RakuAstField {
                 name: Some("array"),
                 value: RakuAstFieldValue::Node(array),
             });
         }
-        if matches!(hash.view(), ValueView::Bool(true)) {
+        if matches!(hash.view(), ItemView::Bool(true)) {
             fields.push(RakuAstField {
                 name: Some("hash"),
                 value: RakuAstFieldValue::Node(hash),
@@ -3225,7 +3225,7 @@ fn construct_class(
             name: Some("regex"),
             value: RakuAstFieldValue::Node(regex),
         });
-        return Ok(Some(Value::rakuast(Box::new(RakuAstNode {
+        return Ok(Some(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::RegexNamedCapture,
             fields,
@@ -3240,8 +3240,8 @@ fn construct_class(
             RakuAstClass::Name,
             "RakuAST::Regex::Assertion::Named.new",
         )?;
-        let capturing = named_arg(args, "capturing").unwrap_or_else(|| Value::truth(false));
-        if !matches!(capturing.view(), ValueView::Bool(_)) {
+        let capturing = named_arg(args, "capturing").unwrap_or_else(|| Item::truth(false));
+        if !matches!(capturing.view(), ItemView::Bool(_)) {
             return Err(ParseFailure::new(
                 "RakuAST::Regex::Assertion::Named.new expects `capturing` to be Bool",
             ));
@@ -3250,13 +3250,13 @@ fn construct_class(
             name: Some("name"),
             value: RakuAstFieldValue::Node(name),
         }];
-        if matches!(capturing.view(), ValueView::Bool(true)) {
+        if matches!(capturing.view(), ItemView::Bool(true)) {
             fields.push(RakuAstField {
                 name: Some("capturing"),
                 value: RakuAstFieldValue::Node(capturing),
             });
         }
-        return Ok(Some(Value::rakuast(Box::new(RakuAstNode {
+        return Ok(Some(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::RegexAssertionNamed,
             fields,
@@ -3279,8 +3279,8 @@ fn construct_class(
             RakuAstClass::ArgList,
             "RakuAST::Regex::Assertion::Named::Args.new",
         )?;
-        let capturing = named_arg(args, "capturing").unwrap_or_else(|| Value::truth(false));
-        if !matches!(capturing.view(), ValueView::Bool(_)) {
+        let capturing = named_arg(args, "capturing").unwrap_or_else(|| Item::truth(false));
+        if !matches!(capturing.view(), ItemView::Bool(_)) {
             return Err(ParseFailure::new(
                 "RakuAST::Regex::Assertion::Named::Args.new expects `capturing` to be Bool",
             ));
@@ -3289,7 +3289,7 @@ fn construct_class(
             name: Some("name"),
             value: RakuAstFieldValue::Node(name),
         }];
-        if let ValueView::RakuAst(args_ast) = args_node.view()
+        if let ItemView::RakuAst(args_ast) = args_node.view()
             && !args_ast.fields.is_empty()
         {
             fields.push(RakuAstField {
@@ -3297,13 +3297,13 @@ fn construct_class(
                 value: RakuAstFieldValue::Node(args_node),
             });
         }
-        if matches!(capturing.view(), ValueView::Bool(true)) {
+        if matches!(capturing.view(), ItemView::Bool(true)) {
             fields.push(RakuAstField {
                 name: Some("capturing"),
                 value: RakuAstFieldValue::Node(capturing),
             });
         }
-        return Ok(Some(Value::rakuast(Box::new(RakuAstNode {
+        return Ok(Some(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::RegexAssertionNamedArgs,
             fields,
@@ -3312,7 +3312,7 @@ fn construct_class(
     if class_name == "RakuAST::ColonPair::Variable" && method == "new" {
         let key = named_arg(args, "key")
             .ok_or_else(|| ParseFailure::new("RakuAST::ColonPair::Variable.new requires `key`"))?;
-        let ValueView::Str(key) = key.view() else {
+        let ItemView::Str(key) = key.view() else {
             return Err(ParseFailure::new(
                 "RakuAST::ColonPair::Variable.new expects `key` to be a Str",
             ));
@@ -3321,13 +3321,13 @@ fn construct_class(
             ParseFailure::new("RakuAST::ColonPair::Variable.new requires `value`")
         })?;
         require_simple_variable(&value, "RakuAST::ColonPair::Variable.new")?;
-        return Ok(Some(Value::rakuast(Box::new(RakuAstNode {
+        return Ok(Some(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::ColonPairVariable,
             fields: vec![
                 RakuAstField {
                     name: Some("key"),
-                    value: RakuAstFieldValue::Node(Value::str(key.to_string())),
+                    value: RakuAstFieldValue::Node(Item::str(key.to_string())),
                 },
                 RakuAstField {
                     name: Some("value"),
@@ -3339,7 +3339,7 @@ fn construct_class(
     if class_name == "RakuAST::ColonPair::Value" && method == "new" {
         let key = named_arg(args, "key")
             .ok_or_else(|| ParseFailure::new("RakuAST::ColonPair::Value.new requires `key`"))?;
-        let ValueView::Str(key) = key.view() else {
+        let ItemView::Str(key) = key.view() else {
             return Err(ParseFailure::new(
                 "RakuAST::ColonPair::Value.new expects `key` to be a Str",
             ));
@@ -3347,13 +3347,13 @@ fn construct_class(
         let value = named_arg(args, "value")
             .ok_or_else(|| ParseFailure::new("RakuAST::ColonPair::Value.new requires `value`"))?;
         require_any_rakuast(&value, "RakuAST::ColonPair::Value.new", "value")?;
-        return Ok(Some(Value::rakuast(Box::new(RakuAstNode {
+        return Ok(Some(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::ColonPairValue,
             fields: vec![
                 RakuAstField {
                     name: Some("key"),
-                    value: RakuAstFieldValue::Node(Value::str(key.to_string())),
+                    value: RakuAstFieldValue::Node(Item::str(key.to_string())),
                 },
                 RakuAstField {
                     name: Some("value"),
@@ -3366,7 +3366,7 @@ fn construct_class(
         let name = named_arg(args, "name").ok_or_else(|| {
             ParseFailure::new("RakuAST::Regex::Assertion::Alias.new requires `name`")
         })?;
-        if !matches!(name.view(), ValueView::Str(_)) {
+        if !matches!(name.view(), ItemView::Str(_)) {
             return Err(ParseFailure::new(
                 "RakuAST::Regex::Assertion::Alias.new expects `name` to be Str",
             ));
@@ -3374,7 +3374,7 @@ fn construct_class(
         let assertion = named_arg(args, "assertion").ok_or_else(|| {
             ParseFailure::new("RakuAST::Regex::Assertion::Alias.new requires `assertion`")
         })?;
-        return Ok(Some(Value::rakuast(Box::new(RakuAstNode {
+        return Ok(Some(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::RegexAssertionAlias,
             fields: vec![
@@ -3402,13 +3402,13 @@ fn construct_class(
             ParseFailure::new("RakuAST::Regex::Assertion::Named::RegexArg.new requires `regex-arg`")
         })?;
         require_regex_node(&regex_arg, "RakuAST::Regex::Assertion::Named::RegexArg.new")?;
-        let capturing = named_arg(args, "capturing").unwrap_or_else(|| Value::truth(true));
-        if !matches!(capturing.view(), ValueView::Bool(_)) {
+        let capturing = named_arg(args, "capturing").unwrap_or_else(|| Item::truth(true));
+        if !matches!(capturing.view(), ItemView::Bool(_)) {
             return Err(ParseFailure::new(
                 "RakuAST::Regex::Assertion::Named::RegexArg.new expects `capturing` to be Bool",
             ));
         }
-        return Ok(Some(Value::rakuast(Box::new(RakuAstNode {
+        return Ok(Some(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::RegexAssertionNamedRegexArg,
             fields: vec![
@@ -3433,21 +3433,21 @@ fn construct_class(
         })?;
         if !matches!(
             assertion.view(),
-            ValueView::RakuAst(node)
+            ItemView::RakuAst(node)
                 if node.class.printed_name().starts_with("RakuAST::Regex::")
         ) {
             return Err(ParseFailure::new(
                 "RakuAST::Regex::Assertion::Lookahead.new expects a supported assertion node",
             ));
         }
-        let negated = named_arg(args, "negated").unwrap_or_else(|| Value::truth(false));
-        if !matches!(negated.view(), ValueView::Bool(_)) {
+        let negated = named_arg(args, "negated").unwrap_or_else(|| Item::truth(false));
+        if !matches!(negated.view(), ItemView::Bool(_)) {
             return Err(ParseFailure::new(
                 "RakuAST::Regex::Assertion::Lookahead.new expects `negated` to be Bool",
             ));
         }
         let mut fields = Vec::new();
-        if matches!(negated.view(), ValueView::Bool(true)) {
+        if matches!(negated.view(), ItemView::Bool(true)) {
             fields.push(RakuAstField {
                 name: Some("negated"),
                 value: RakuAstFieldValue::Node(negated),
@@ -3457,7 +3457,7 @@ fn construct_class(
             name: Some("assertion"),
             value: RakuAstFieldValue::Node(assertion),
         });
-        return Ok(Some(Value::rakuast(Box::new(RakuAstNode {
+        return Ok(Some(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::RegexAssertionLookahead,
             fields,
@@ -3468,13 +3468,13 @@ fn construct_class(
             ParseFailure::new("RakuAST::Regex::Assertion::InterpolatedVar.new requires `var`")
         })?;
         require_simple_variable(&var, "RakuAST::Regex::Assertion::InterpolatedVar.new")?;
-        let sequential = named_arg(args, "sequential").unwrap_or_else(|| Value::truth(false));
-        if !matches!(sequential.view(), ValueView::Bool(_)) {
+        let sequential = named_arg(args, "sequential").unwrap_or_else(|| Item::truth(false));
+        if !matches!(sequential.view(), ItemView::Bool(_)) {
             return Err(ParseFailure::new(
                 "RakuAST::Regex::Assertion::InterpolatedVar.new expects `sequential` to be Bool",
             ));
         }
-        return Ok(Some(Value::rakuast(Box::new(RakuAstNode {
+        return Ok(Some(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::RegexAssertionInterpolatedVar,
             fields: vec![
@@ -3509,7 +3509,7 @@ fn construct_class(
         // Rakudo omits an empty ArgList from the rendered node even when the
         // caller supplied `args => ArgList.new`.
         if let Some(args_node) = args_node
-            && let ValueView::RakuAst(node) = args_node.view()
+            && let ItemView::RakuAst(node) = args_node.view()
             && !node.fields.is_empty()
         {
             fields.push(RakuAstField {
@@ -3517,7 +3517,7 @@ fn construct_class(
                 value: RakuAstFieldValue::Node(args_node),
             });
         }
-        return Ok(Some(Value::rakuast(Box::new(RakuAstNode {
+        return Ok(Some(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::RegexAssertionCallable,
             fields,
@@ -3532,14 +3532,14 @@ fn construct_class(
             RakuAstClass::Block,
             "RakuAST::Regex::Assertion::PredicateBlock.new",
         )?;
-        let negated = named_arg(args, "negated").unwrap_or_else(|| Value::truth(false));
-        if !matches!(negated.view(), ValueView::Bool(_)) {
+        let negated = named_arg(args, "negated").unwrap_or_else(|| Item::truth(false));
+        if !matches!(negated.view(), ItemView::Bool(_)) {
             return Err(ParseFailure::new(
                 "RakuAST::Regex::Assertion::PredicateBlock.new expects negated to be Bool",
             ));
         }
         let mut fields = Vec::new();
-        if matches!(negated.view(), ValueView::Bool(true)) {
+        if matches!(negated.view(), ItemView::Bool(true)) {
             fields.push(RakuAstField {
                 name: Some("negated"),
                 value: RakuAstFieldValue::Node(negated),
@@ -3549,7 +3549,7 @@ fn construct_class(
             name: Some("block"),
             value: RakuAstFieldValue::Node(block),
         });
-        return Ok(Some(Value::rakuast(Box::new(RakuAstNode {
+        return Ok(Some(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::RegexAssertionPredicateBlock,
             fields,
@@ -3564,13 +3564,13 @@ fn construct_class(
             RakuAstClass::Block,
             "RakuAST::Regex::Assertion::InterpolatedBlock.new",
         )?;
-        let sequential = named_arg(args, "sequential").unwrap_or_else(|| Value::truth(false));
-        if !matches!(sequential.view(), ValueView::Bool(_)) {
+        let sequential = named_arg(args, "sequential").unwrap_or_else(|| Item::truth(false));
+        if !matches!(sequential.view(), ItemView::Bool(_)) {
             return Err(ParseFailure::new(
                 "RakuAST::Regex::Assertion::InterpolatedBlock.new expects sequential to be Bool",
             ));
         }
-        return Ok(Some(Value::rakuast(Box::new(RakuAstNode {
+        return Ok(Some(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::RegexAssertionInterpolatedBlock,
             fields: vec![
@@ -3591,7 +3591,7 @@ fn construct_class(
         require_regex_node(&body, class_name)?;
         let match_immediately = named_arg(args, "match-immediately");
         if let Some(value) = &match_immediately
-            && !matches!(value.view(), ValueView::Bool(_))
+            && !matches!(value.view(), ItemView::Bool(_))
         {
             return Err(ParseFailure::new(
                 "RakuAST::QuotedRegex.new expects `match-immediately` to be Bool",
@@ -3599,7 +3599,7 @@ fn construct_class(
         }
         let adverbs = named_arg(args, "adverbs")
             .map(|value| {
-                value.as_list_items().map(<[Value]>::to_vec).ok_or_else(|| {
+                value.as_list_items().map(std::borrow::Cow::into_owned).ok_or_else(|| {
                     ParseFailure::new("RakuAST::QuotedRegex.new expects `adverbs` to be a list")
                 })
             })
@@ -3629,7 +3629,7 @@ fn construct_class(
                 value: RakuAstFieldValue::List(adverbs),
             });
         }
-        return Ok(Some(Value::rakuast(Box::new(RakuAstNode {
+        return Ok(Some(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::QuotedRegex,
             fields,
@@ -3683,16 +3683,16 @@ fn construct_class(
         {
             fields.push(RakuAstField {
                 name: Some("modifier"),
-                value: RakuAstFieldValue::Node(Value::str(modifier.to_string_value())),
+                value: RakuAstFieldValue::Node(Item::str(modifier.to_string_value())),
             });
         }
         if named_arg(args, "negated").is_some_and(|v| v.truthy()) {
             fields.push(RakuAstField {
                 name: Some("negated"),
-                value: RakuAstFieldValue::Node(Value::truth(true)),
+                value: RakuAstFieldValue::Node(Item::truth(true)),
             });
         }
-        return Ok(Some(Value::rakuast(Box::new(RakuAstNode {
+        return Ok(Some(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class,
             fields,
@@ -3719,7 +3719,7 @@ fn construct_class(
     if class_name == "RakuAST::Term::Enum" && method == "new" {
         let identifier = match args {
             [name] => match name.view() {
-                ValueView::RakuAst(node) if node.class == RakuAstClass::Name => {
+                ItemView::RakuAst(node) if node.class == RakuAstClass::Name => {
                     match node.fields.as_slice() {
                         [
                             RakuAstField {
@@ -3739,7 +3739,7 @@ fn construct_class(
                 "RakuAST::Term::Enum.new expects one simple RakuAST::Name",
             ));
         };
-        return Ok(Some(Value::rakuast(Box::new(RakuAstNode {
+        return Ok(Some(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::TermEnum,
             fields: vec![RakuAstField {
@@ -3754,7 +3754,7 @@ fn construct_class(
                 "{class_name}.{method} expects no arguments"
             )));
         }
-        return Ok(Some(Value::rakuast(Box::new(RakuAstNode {
+        return Ok(Some(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class,
             fields: Vec::new(),
@@ -3768,7 +3768,7 @@ fn construct_class(
     {
         let identifier = args
             .iter()
-            .find(|a| !matches!(a.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
+            .find(|a| !matches!(a.view(), ItemView::Pair(..)))
             .filter(|a| a.as_str().is_some())
             .ok_or_else(|| {
                 ParseFailure::new("RakuAST::Name.from-identifier expects an identifier")
@@ -3791,7 +3791,7 @@ fn construct_class(
                 ),
             });
         }
-        return Ok(Some(Value::rakuast(Box::new(RakuAstNode {
+        return Ok(Some(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::Name,
             fields,
@@ -3805,7 +3805,7 @@ fn construct_class(
                 "{class_name}.{method} expects a single argument"
             )));
         }
-        return Ok(Some(Value::rakuast(Box::new(RakuAstNode {
+        return Ok(Some(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class,
             fields: vec![RakuAstField {
@@ -3819,7 +3819,7 @@ fn construct_class(
     if class_name == "RakuAST::Circumfix::HashComposer" && method == "new" {
         let positional: Vec<_> = args
             .iter()
-            .filter(|arg| !matches!(arg.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
+            .filter(|arg| !matches!(arg.view(), ItemView::Pair(..)))
             .collect();
         if positional.len() > 1 {
             return Err(ParseFailure::new(
@@ -3839,7 +3839,7 @@ fn construct_class(
             });
         }
         if let Some(object_hash) = named_arg(args, "object-hash") {
-            let ValueView::Bool(enabled) = object_hash.view() else {
+            let ItemView::Bool(enabled) = object_hash.view() else {
                 return Err(ParseFailure::new(
                     "RakuAST::Circumfix::HashComposer.new expects `object-hash` to be Bool",
                 ));
@@ -3847,11 +3847,11 @@ fn construct_class(
             if enabled {
                 fields.push(RakuAstField {
                     name: Some("object-hash"),
-                    value: RakuAstFieldValue::Node(Value::truth(true)),
+                    value: RakuAstFieldValue::Node(Item::truth(true)),
                 });
             }
         }
-        return Ok(Some(Value::rakuast(Box::new(RakuAstNode {
+        return Ok(Some(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::CircumfixHashComposer,
             fields,
@@ -3884,7 +3884,7 @@ fn construct_class(
                 });
             }
         }
-        return Ok(Some(Value::rakuast(Box::new(RakuAstNode {
+        return Ok(Some(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class,
             fields,
@@ -3982,7 +3982,7 @@ fn construct_class(
                 });
             }
         }
-        return Ok(Some(Value::rakuast(Box::new(RakuAstNode {
+        return Ok(Some(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class,
             fields,
@@ -3991,13 +3991,13 @@ fn construct_class(
     Ok(None)
 }
 
-fn empty_blockoid() -> Value {
-    let statements = Value::rakuast(Box::new(RakuAstNode {
+fn empty_blockoid() -> Item {
+    let statements = Item::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::StatementList,
         fields: Vec::new(),
     }));
-    Value::rakuast(Box::new(RakuAstNode {
+    Item::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::Blockoid,
         fields: vec![RakuAstField {
@@ -4007,8 +4007,8 @@ fn empty_blockoid() -> Value {
     }))
 }
 
-fn empty_block() -> Value {
-    Value::rakuast(Box::new(RakuAstNode {
+fn empty_block() -> Item {
+    Item::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::Block,
         fields: vec![RakuAstField {
@@ -4019,12 +4019,12 @@ fn empty_block() -> Value {
 }
 
 fn require_rakuast_class(
-    value: &Value,
+    value: &Item,
     expected: RakuAstClass,
     constructor: &str,
 ) -> Result<(), ParseFailure> {
     match value.view() {
-        ValueView::RakuAst(node) if node.class == expected => Ok(()),
+        ItemView::RakuAst(node) if node.class == expected => Ok(()),
         _ => Err(ParseFailure::new(format!(
             "{constructor} expects a {} node",
             expected.printed_name()
@@ -4033,9 +4033,9 @@ fn require_rakuast_class(
 }
 
 /// A `Var::Lexical` or `Var::Dynamic` node, as a variable-holding slot expects.
-fn require_simple_variable(value: &Value, constructor: &str) -> Result<(), ParseFailure> {
+fn require_simple_variable(value: &Item, constructor: &str) -> Result<(), ParseFailure> {
     match value.view() {
-        ValueView::RakuAst(node) if node.class.is_simple_variable() => Ok(()),
+        ItemView::RakuAst(node) if node.class.is_simple_variable() => Ok(()),
         _ => Err(ParseFailure::new(format!(
             "{constructor} expects a RakuAST::Var::Lexical or RakuAST::Var::Dynamic node"
         ))),
@@ -4043,11 +4043,11 @@ fn require_simple_variable(value: &Value, constructor: &str) -> Result<(), Parse
 }
 
 fn require_any_rakuast(
-    value: &Value,
+    value: &Item,
     constructor: &str,
     argument: &str,
 ) -> Result<(), ParseFailure> {
-    if matches!(value.view(), ValueView::RakuAst(_)) {
+    if matches!(value.view(), ItemView::RakuAst(_)) {
         Ok(())
     } else {
         Err(ParseFailure::new(format!(
@@ -4061,10 +4061,10 @@ fn require_any_rakuast(
 /// as its container.
 // Cost: O(n), n = list items.
 fn rakuast_node_list(
-    value: &Value,
+    value: &Item,
     constructor: &str,
     argument: &str,
-) -> Result<Vec<Value>, ParseFailure> {
+) -> Result<Vec<Item>, ParseFailure> {
     let items = value.as_list_items().ok_or_else(|| {
         ParseFailure::new(format!("{constructor} expects `{argument}` to be a list"))
     })?;
@@ -4080,9 +4080,9 @@ fn rakuast_node_list(
     Ok(nodes)
 }
 
-fn require_regex_node(value: &Value, constructor: &str) -> Result<(), ParseFailure> {
+fn require_regex_node(value: &Item, constructor: &str) -> Result<(), ParseFailure> {
     match value.view() {
-        ValueView::RakuAst(node)
+        ItemView::RakuAst(node)
             if matches!(
                 node.class,
                 RakuAstClass::RegexSequence
@@ -4140,9 +4140,9 @@ fn require_regex_node(value: &Value, constructor: &str) -> Result<(), ParseFailu
     }
 }
 
-fn require_rakuast_type(value: &Value, constructor: &str) -> Result<(), ParseFailure> {
+fn require_rakuast_type(value: &Item, constructor: &str) -> Result<(), ParseFailure> {
     match value.view() {
-        ValueView::RakuAst(node)
+        ItemView::RakuAst(node)
             if matches!(
                 node.class,
                 RakuAstClass::TypeSimple
@@ -4180,16 +4180,16 @@ fn require_rakuast_type(value: &Value, constructor: &str) -> Result<(), ParseFai
 /// type object, and that is what `t/rakuast/rakuast-construct-rich-parameters.t`
 /// passes, but a node of the same class is an unambiguous way to name the same
 /// marker and there is nothing to gain from rejecting it.
-pub(crate) fn slurpy_marker_value(class: RakuAstClass) -> Value {
-    Value::package(crate::symbol::Symbol::intern(class.printed_name()))
+pub(crate) fn slurpy_marker_value(class: RakuAstClass) -> Item {
+    Item::package(crate::symbol::Symbol::intern(class.printed_name()))
 }
 
 /// The slurpy class a field's value names, whichever of the two spellings it
 /// uses. `None` for anything that is not a slurpy marker.
-pub(crate) fn slurpy_marker_class(value: &Value) -> Option<RakuAstClass> {
+pub(crate) fn slurpy_marker_class(value: &Item) -> Option<RakuAstClass> {
     match value.view() {
-        ValueView::RakuAst(node) if node.class.renders_bare() => Some(node.class),
-        ValueView::Package(name) => match name.resolve().as_str() {
+        ItemView::RakuAst(node) if node.class.renders_bare() => Some(node.class),
+        ItemView::Package(name) => match name.resolve().as_str() {
             "RakuAST::Parameter::Slurpy::Flattened" => Some(RakuAstClass::ParameterSlurpyFlattened),
             "RakuAST::Parameter::Slurpy::Unflattened" => {
                 Some(RakuAstClass::ParameterSlurpyUnflattened)
@@ -4204,7 +4204,7 @@ pub(crate) fn slurpy_marker_class(value: &Value) -> Option<RakuAstClass> {
     }
 }
 
-fn normalize_slurpy_marker(value: Value) -> Result<Value, ParseFailure> {
+fn normalize_slurpy_marker(value: Item) -> Result<Item, ParseFailure> {
     slurpy_marker_class(&value)
         .map(slurpy_marker_value)
         .ok_or_else(|| ParseFailure::new("RakuAST::Parameter.new expects a RakuAST slurpy marker"))
@@ -4317,16 +4317,15 @@ fn multi_field_schema(
 /// A repeated name keeps the last one, as a Raku call does (`.new(:a(1), :a(2))`
 /// binds `2`; the idiom `.new(|%defaults, |%overrides)` relies on it).
 // Cost: O(a), a = arguments.
-pub(super) fn named_arg(args: &[Value], name: &str) -> Option<Value> {
+pub(super) fn named_arg(args: &[Item], name: &str) -> Option<Item> {
     args.iter().rev().find_map(|a| match a.view() {
-        ValueView::Pair(k, v) => (k.as_str() == name).then(|| v.clone()),
-        ValueView::ValuePair(k, v) => (k.to_string_value() == name).then(|| v.clone()),
+        ItemView::Pair(k, v) => (k.as_str() == name).then(|| v.clone()),
         _ => None,
     })
 }
 
 /// A named-field / positional accessor on a RakuAST node (Phase 3). Returns the
-/// field value as a mutsu `Value`, or `None` if `method` is not an accessor for
+/// field value as a mutsu `Item`, or `None` if `method` is not an accessor for
 /// this node (so ordinary methods like `.gist` fall through). `.statements`
 /// returns the positional children of a `StatementList`/`SemiList` as a `List`.
 // Cost: O(f), f = fields of the node.
@@ -4362,7 +4361,7 @@ pub(crate) fn origin_line_of(node: &RakuAstNode) -> Option<i64> {
 
 /// The `RakuAST::Origin` `node` carries, if it has one.
 // Cost: O(1).
-pub(crate) fn origin_value_of(node: &RakuAstNode) -> Option<Value> {
+pub(crate) fn origin_value_of(node: &RakuAstNode) -> Option<Item> {
     origin::origin_of(node)
 }
 
@@ -4421,7 +4420,7 @@ pub fn local_attribute_names(class_name: &str) -> Option<Vec<&'static str>> {
 /// attribute `$!name` stores, an empty list for an absent `colonpairs`, and
 /// otherwise whatever the accessor of that name answers.
 // Cost: O(f), f = fields of the node.
-pub(crate) fn attribute_value(node: &RakuAstNode, attribute: &str) -> Value {
+pub(crate) fn attribute_value(node: &RakuAstNode, attribute: &str) -> Item {
     let bare = attribute
         .trim_start_matches(['$', '@', '%', '&'])
         .trim_start_matches(['!', '.']);
@@ -4429,9 +4428,9 @@ pub(crate) fn attribute_value(node: &RakuAstNode, attribute: &str) -> Value {
         return field_to_value(&field.value);
     }
     if bare == "colonpairs" {
-        return Value::array(Vec::new());
+        return Item::array(Vec::new());
     }
-    node_accessor(node, bare).unwrap_or(Value::NIL)
+    node_accessor(node, bare).unwrap_or(Item::NIL)
 }
 
 fn class_from_name(class_name: &str) -> Option<RakuAstClass> {
@@ -4627,12 +4626,12 @@ fn accessor_names(class: RakuAstClass) -> Vec<&'static str> {
         .collect()
 }
 
-fn field_to_value(fv: &RakuAstFieldValue) -> Value {
+fn field_to_value(fv: &RakuAstFieldValue) -> Item {
     match fv {
         RakuAstFieldValue::Node(v) => v.clone(),
-        RakuAstFieldValue::List(items) => Value::array(items.clone()),
+        RakuAstFieldValue::List(items) => Item::array(items.clone()),
         // Colonpair adverbs (`:item`) are a rendering detail; expose as True.
-        RakuAstFieldValue::Adverb(_) => Value::truth(true),
+        RakuAstFieldValue::Adverb(_) => Item::truth(true),
     }
 }
 
@@ -4668,7 +4667,7 @@ pub(crate) fn named_term_node(name: &str) -> RakuAstNode {
         fields: if rand {
             Vec::new()
         } else {
-            vec![view::leaf_field(None, Value::str(name.to_string()))]
+            vec![view::leaf_field(None, Item::str(name.to_string()))]
         },
     }
 }

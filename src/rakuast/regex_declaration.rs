@@ -5,7 +5,7 @@ use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, ParamDef, Stmt};
 use crate::regex_tree::RegexTree;
 use crate::scope::NameScope;
-use crate::value::Value;
+use crate::rakuast::Item;
 
 /// `[my|our] token NAME(SIG) { … }`: scope precedes the method-style signature
 /// and body; the default `has` scope is omitted.
@@ -17,7 +17,7 @@ pub(super) fn view_node(
     tree: &RegexTree,
     placement: (Option<&str>, Option<&str>),
     param_defs: &[ParamDef],
-    export_trait: Option<Value>,
+    export_trait: Option<Item>,
 ) -> Result<RakuAstNode, ParseFailure> {
     let _underscore_scope = super::underscore_bindings::Scope::parameters(param_defs);
     with_body(
@@ -40,15 +40,15 @@ pub(super) fn with_body(
     placement: (Option<&str>, Option<&str>),
     param_defs: &[ParamDef],
     body: RakuAstNode,
-    traits: Vec<Value>,
+    traits: Vec<Item>,
 ) -> Result<RakuAstNode, ParseFailure> {
     let (scope, multiness) = placement;
     let mut fields = Vec::with_capacity(6);
     if let Some(scope) = scope {
-        fields.push(leaf_field(Some("scope"), Value::str_from(scope)));
+        fields.push(leaf_field(Some("scope"), Item::str_from(scope)));
     }
     if let Some(multiness) = multiness {
-        fields.push(leaf_field(Some("multiness"), Value::str_from(multiness)));
+        fields.push(leaf_field(Some("multiness"), Item::str_from(multiness)));
     }
     if let Some(name) = name {
         fields.push(node_field(Some("name"), name_from_identifier(name)));
@@ -85,10 +85,10 @@ pub(super) fn retain_source(node: &mut RakuAstNode, body: &[Stmt]) {
 }
 
 // Cost: O(s), s = declaration source length.
-pub(super) fn retain_value_source(node: &mut RakuAstNode, value: &Value) {
+pub(super) fn retain_value_source(node: &mut RakuAstNode, value: &Item) {
     if let Some(source) = value.regex_declared_source() {
         node.fields
-            .push(leaf_field(Some(SOURCE), Value::str(source.to_string())));
+            .push(leaf_field(Some(SOURCE), Item::str(source.to_string())));
     }
 }
 

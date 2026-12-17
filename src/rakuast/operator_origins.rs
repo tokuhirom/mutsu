@@ -8,7 +8,7 @@
 use super::infix_origins::{byte_range, child, child_at, leaf_text, with_child, with_child_at};
 use super::{RakuAstClass, RakuAstNode};
 use crate::ast::SrcSpan;
-use crate::value::ValueView;
+use crate::rakuast::ItemView;
 
 /// Place the operator / parts of `node` (an `ApplyPrefix`, `ApplyPostfix`,
 /// `Ternary`, `Contextualizer::*` or `ColonPair::Value`).
@@ -354,7 +354,7 @@ fn colonpair_value(node: &mut RakuAstNode) {
     };
     let Some(key) = node.fields.iter().find_map(|f| match &f.value {
         super::RakuAstFieldValue::Node(v) if f.name == Some("key") => match v.view() {
-            ValueView::Str(s) => Some(s.to_string()),
+            ItemView::Str(s) => Some(s.to_string()),
             _ => None,
         },
         _ => None,
@@ -462,7 +462,7 @@ fn fat_arrow(node: &mut RakuAstNode) {
     }
     let Some(key) = node.fields.iter().find_map(|f| match &f.value {
         super::RakuAstFieldValue::Node(v) if f.name == Some("key") => match v.view() {
-            ValueView::Str(s) => Some(s.to_string()),
+            ItemView::Str(s) => Some(s.to_string()),
             _ => None,
         },
         _ => None,

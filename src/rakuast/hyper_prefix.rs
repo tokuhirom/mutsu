@@ -13,7 +13,7 @@ use crate::ast::parse_failure::ParseFailure;
 use crate::ast::parsed::{HyperPrefix, ParsedExpr};
 use crate::scope::NameScope;
 use crate::symbol::Symbol;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// The routine the lowered hyper prefix calls.
 const HYPER_PREFIX: &str = "__mutsu_hyper_prefix";
@@ -60,7 +60,7 @@ pub(super) fn node(
     let prefix = RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::Prefix,
-        fields: vec![leaf_field(None, Value::str(symbol.to_string()))],
+        fields: vec![leaf_field(None, Item::str(symbol.to_string()))],
     };
     Ok(RakuAstNode {
         origin: Default::default(),
@@ -131,7 +131,7 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Option<Result<Expr
     Some((|| {
         let op = named_child_or_positional(prefix)?;
         let symbol = match positional_leaf(op)?.view() {
-            ValueView::Str(s) if op.class == RakuAstClass::Prefix => s.to_string(),
+            ItemView::Str(s) if op.class == RakuAstClass::Prefix => s.to_string(),
             _ => return Err(super::lower::unsupported(prefix)),
         };
         // Only the prefixes the parser itself hypers have a runtime form.

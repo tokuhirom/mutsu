@@ -18,7 +18,7 @@ use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, Stmt};
 use crate::scope::NameScope;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// `prefix` (already converted, holding the block of its one statement) with
 /// the statement in place of the block.
@@ -51,7 +51,7 @@ pub(super) fn bare_statement_node(
 fn child(value: &RakuAstFieldValue) -> Option<&RakuAstNode> {
     match value {
         RakuAstFieldValue::Node(value) => match value.view() {
-            ValueView::RakuAst(node) => Some(node),
+            ItemView::RakuAst(node) => Some(node),
             _ => None,
         },
         _ => None,
@@ -63,7 +63,7 @@ fn named<'a>(node: &'a RakuAstNode, name: Option<&str>) -> Option<&'a RakuAstFie
 }
 
 /// The one statement of `Block(body => Blockoid(StatementList(STATEMENT)))`.
-fn sole_statement(block: &RakuAstFieldValue) -> Option<Value> {
+fn sole_statement(block: &RakuAstFieldValue) -> Option<Item> {
     let block = child(block).filter(|b| b.class == RakuAstClass::Block)?;
     let blockoid = child(&named(block, Some("body"))?.value)?;
     let list = child(&named(blockoid, None)?.value)?;
@@ -97,7 +97,7 @@ pub(super) fn lower_body(
 // Cost: O(1), the nodes are moved, not copied.
 pub(super) fn unblock_phaser(statement: &mut RakuAstNode) {
     if let Some(RakuAstFieldValue::Node(value)) = statement.fields.first_mut().map(|f| &mut f.value)
-        && let ValueView::RakuAst(prefix) = value.view()
+        && let ItemView::RakuAst(prefix) = value.view()
     {
         let mut prefix = prefix.clone();
         if let Some(field) = prefix.fields.first_mut()
@@ -105,6 +105,6 @@ pub(super) fn unblock_phaser(statement: &mut RakuAstNode) {
         {
             field.value = RakuAstFieldValue::Node(inner);
         }
-        *value = Value::rakuast(Box::new(prefix));
+        *value = Item::rakuast(Box::new(prefix));
     }
 }

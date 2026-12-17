@@ -6,7 +6,7 @@
 
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::SrcSpan;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// The length of the plain quoted string `text` starts with, quotes included.
 // Cost: O(n), n = length of the string.
@@ -24,37 +24,37 @@ pub(super) fn place_string(node: &mut RakuAstNode, from: usize, len: usize) -> b
     if node.class == RakuAstClass::QuotedString {
         super::origin::set_span(node, SrcSpan::new(from, from + len));
         for field in node.fields.iter_mut() {
-            let held: Vec<&mut Value> = match &mut field.value {
+            let held: Vec<&mut Item> = match &mut field.value {
                 RakuAstFieldValue::Node(v) => vec![v],
                 RakuAstFieldValue::List(items) => items.iter_mut().collect(),
                 RakuAstFieldValue::Adverb(_) => continue,
             };
             for v in held {
-                let ValueView::RakuAst(inner) = v.view() else {
+                let ItemView::RakuAst(inner) = v.view() else {
                     continue;
                 };
                 if inner.class == RakuAstClass::StrLiteral {
                     let mut inner = RakuAstNode::clone(inner);
                     super::origin::set_span(&mut inner, SrcSpan::new(from + 1, from + len - 1));
-                    *v = Value::rakuast(Box::new(inner));
+                    *v = Item::rakuast(Box::new(inner));
                 }
             }
         }
         return true;
     }
     for field in node.fields.iter_mut() {
-        let held: Vec<&mut Value> = match &mut field.value {
+        let held: Vec<&mut Item> = match &mut field.value {
             RakuAstFieldValue::Node(v) => vec![v],
             RakuAstFieldValue::List(items) => items.iter_mut().collect(),
             RakuAstFieldValue::Adverb(_) => continue,
         };
         for v in held {
-            let ValueView::RakuAst(inner) = v.view() else {
+            let ItemView::RakuAst(inner) = v.view() else {
                 continue;
             };
             let mut inner = RakuAstNode::clone(inner);
             if place_string(&mut inner, from, len) {
-                *v = Value::rakuast(Box::new(inner));
+                *v = Item::rakuast(Box::new(inner));
                 return true;
             }
         }

@@ -6,7 +6,7 @@ use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode, name_par
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, Stmt};
 use crate::scope::NameScope;
-use crate::value::Value;
+use crate::rakuast::Item;
 
 pub(super) const MAX_TYPE_DEPTH: usize = 128;
 
@@ -58,7 +58,7 @@ pub(super) fn return_constraint_node(
         return super::view::view_literal(names, &value);
     }
     if let Some(text) = string_literal_value(t) {
-        return Ok(super::view::quoted_string(Value::str(text)));
+        return Ok(super::view::quoted_string(Item::str(text)));
     }
     build_type_node(names, t)
 }
@@ -137,7 +137,7 @@ pub(super) fn build_type_node_at(
                 ),
                 RakuAstField {
                     name: Some("definite"),
-                    value: RakuAstFieldValue::Node(Value::truth(t.ends_with(":D"))),
+                    value: RakuAstFieldValue::Node(Item::truth(t.ends_with(":D"))),
                 },
             ],
         });

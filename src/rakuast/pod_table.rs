@@ -429,7 +429,7 @@ fn merge_row(first: &mut Row, row: Row) {
 // Cost: O(size of the row).
 pub(super) fn row_node(row: &Row) -> super::RakuAstNode {
     use super::{RakuAstClass, RakuAstField, RakuAstFieldValue};
-    use crate::value::Value;
+    use crate::rakuast::Item;
     let field = |name: &'static str, value: RakuAstFieldValue| RakuAstField {
         name: Some(name),
         value,
@@ -438,19 +438,19 @@ pub(super) fn row_node(row: &Row) -> super::RakuAstNode {
     if let Some(dividers) = &row.dividers {
         fields.push(field(
             "column-dividers",
-            RakuAstFieldValue::Node(Value::str(dividers.clone())),
+            RakuAstFieldValue::Node(Item::str(dividers.clone())),
         ));
     }
     fields.push(field(
         "column-offsets",
-        RakuAstFieldValue::List(row.offsets.iter().map(|&o| Value::int(o)).collect()),
+        RakuAstFieldValue::List(row.offsets.iter().map(|&o| Item::int(o)).collect()),
     ));
     let cells = row
         .cells
         .iter()
         .map(|cell| match cell {
-            Cell::Text(text) => Value::str(text.clone()),
-            Cell::Markup(_, paragraph) => Value::rakuast(Box::new(paragraph.clone())),
+            Cell::Text(text) => Item::str(text.clone()),
+            Cell::Markup(_, paragraph) => Item::rakuast(Box::new(paragraph.clone())),
         })
         .collect();
     fields.push(field("cells", RakuAstFieldValue::List(cells)));

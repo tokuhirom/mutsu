@@ -23,7 +23,8 @@ use super::view::quoted_string;
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
-use crate::value::{UniData, Value, ValueView};
+use crate::value::{UniData};
+use crate::rakuast::{Item, ItemView};
 
 /// The processor naming the normalization `form` (`NFC` → `nfc`).
 // Cost: O(1).
@@ -46,12 +47,12 @@ pub(super) fn view_node(uni: &UniData) -> Result<RakuAstNode, ParseFailure> {
             uni.form
         )));
     };
-    let mut quoted = quoted_string(Value::str(uni.text()));
+    let mut quoted = quoted_string(Item::str(uni.text()));
     quoted.fields.insert(
         0,
         RakuAstField {
             name: Some("processors"),
-            value: RakuAstFieldValue::List(vec![Value::str_from(processor)]),
+            value: RakuAstFieldValue::List(vec![Item::str_from(processor)]),
         },
     );
     Ok(quoted)
@@ -79,14 +80,14 @@ pub(super) fn lower(node: &RakuAstNode) -> Option<Result<Expr, ParseFailure>> {
         let [segment] = segments else {
             return Err(super::lower::unsupported(node));
         };
-        let ValueView::RakuAst(segment) = segment.view() else {
+        let ItemView::RakuAst(segment) = segment.view() else {
             return Err(super::lower::unsupported(node));
         };
         if segment.class != RakuAstClass::StrLiteral {
             return Err(super::lower::unsupported(node));
         }
         let text = positional_leaf(segment)?;
-        let ValueView::Str(text) = text.view() else {
+        let ItemView::Str(text) = text.view() else {
             return Err(super::lower::unsupported(node));
         };
         crate::parser::normalized_quote(adverb, &text.to_string())

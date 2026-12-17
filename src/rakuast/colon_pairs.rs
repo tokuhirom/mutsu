@@ -11,6 +11,7 @@ use super::{RakuAstClass, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
+use crate::rakuast::Item;
 
 /// The node of a term the parser runs as another shape but spelled one of
 /// the written forms `.DEPARSE` keeps (#14845): a sigiled named capture, a
@@ -88,7 +89,7 @@ pub(super) fn sections_pair(
         origin: Default::default(),
         class: RakuAstClass::ColonPairValue,
         fields: vec![
-            super::view::leaf_field(Some("key"), crate::value::Value::str(key.to_string())),
+            super::view::leaf_field(Some("key"), Item::str(key.to_string())),
             node_field(Some("value"), parentheses),
         ],
     }))

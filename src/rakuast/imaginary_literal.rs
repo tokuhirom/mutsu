@@ -6,7 +6,7 @@
 use super::view::{leaf_field, node_field, unsupported};
 use super::{RakuAstClass, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
-use crate::value::Value;
+use crate::rakuast::Item;
 
 /// `ApplyPostfix(<number>, Postfix("i"))` for an imaginary literal whose
 /// number was written as `text`: an `IntLiteral`, a `RatLiteral` (`0.0`) or,
@@ -17,7 +17,7 @@ pub(super) fn spelled(text: &str) -> Result<RakuAstNode, ParseFailure> {
         let n: f64 = text
             .parse()
             .map_err(|_| unsupported("imaginary literal with an unreadable number"))?;
-        (RakuAstClass::NumLiteral, Value::num(n))
+        (RakuAstClass::NumLiteral, Item::num(n))
     } else if text.contains('.') {
         let rat = crate::parser::decimal_literal_value(text)
             .map(crate::ast::Literal::into_value)
@@ -27,7 +27,7 @@ pub(super) fn spelled(text: &str) -> Result<RakuAstNode, ParseFailure> {
         let n: i64 = text
             .parse()
             .map_err(|_| unsupported("imaginary literal with an unreadable number"))?;
-        (RakuAstClass::IntLiteral, Value::int(n))
+        (RakuAstClass::IntLiteral, Item::int(n))
     };
     Ok(apply_imaginary(RakuAstNode {
         origin: Default::default(),
@@ -52,7 +52,7 @@ pub(super) fn from_value(im: f64) -> Result<RakuAstNode, ParseFailure> {
         RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::IntLiteral,
-            fields: vec![leaf_field(None, Value::int(im as i64))],
+            fields: vec![leaf_field(None, Item::int(im as i64))],
         }
     } else {
         let spelling = format!("{im}");
@@ -81,7 +81,7 @@ fn apply_imaginary(number: RakuAstNode) -> RakuAstNode {
                 RakuAstNode {
                     origin: Default::default(),
                     class: RakuAstClass::Postfix,
-                    fields: vec![leaf_field(Some("operator"), Value::str_from("i"))],
+                    fields: vec![leaf_field(Some("operator"), Item::str_from("i"))],
                 },
             ),
         ],

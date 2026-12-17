@@ -25,7 +25,7 @@ use crate::ast::spelled::Spelling;
 use crate::ast::{Expr, HashSpelling};
 use crate::scope::NameScope;
 use crate::token_kind::TokenKind;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// The node for a hash literal with literal keys.
 // Cost: O(p), p = pairs of the literal (plus converting their values).
@@ -73,7 +73,7 @@ fn contents_node(
             fatarrows.push(RakuAstNode {
                 origin: Default::default(),
                 class: RakuAstClass::ColonPairTrue,
-                fields: vec![leaf_field(None, Value::str(key.clone()))],
+                fields: vec![leaf_field(None, Item::str(key.clone()))],
             });
             continue;
         };
@@ -114,7 +114,7 @@ fn contents_node(
             origin: Default::default(),
             class: RakuAstClass::FatArrow,
             fields: vec![
-                leaf_field(Some("key"), Value::str(key.clone())),
+                leaf_field(Some("key"), Item::str(key.clone())),
                 node_field(Some("value"), view_expr(names, value)?),
             ],
         };
@@ -126,7 +126,7 @@ fn contents_node(
     }
     let operands = fatarrows
         .into_iter()
-        .map(|n| Value::rakuast(Box::new(n)))
+        .map(|n| Item::rakuast(Box::new(n)))
         .collect();
     let mut list = RakuAstNode {
         origin: Default::default(),
@@ -163,7 +163,7 @@ pub(super) fn object_hash_node(
     } else if !args.is_empty() {
         fields.push(node_field(None, super::view::comma_list_node(names, args)?));
     }
-    fields.push(leaf_field(Some("object-hash"), Value::truth(true)));
+    fields.push(leaf_field(Some("object-hash"), Item::truth(true)));
     Ok(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::CircumfixHashComposer,
@@ -181,7 +181,7 @@ pub(super) fn lower_composer(names: &NameScope, node: &RakuAstNode) -> Result<Ex
             Some(field) => {
                 let expression = match &field.value {
                     RakuAstFieldValue::Node(value) => match value.view() {
-                        ValueView::RakuAst(child) => lower_expr(names, child)?,
+                        ItemView::RakuAst(child) => lower_expr(names, child)?,
                         _ => return Err(unsupported(node)),
                     },
                     _ => return Err(unsupported(node)),
@@ -227,7 +227,7 @@ pub(super) fn lower_composer(names: &NameScope, node: &RakuAstNode) -> Result<Ex
 // Cost: O(1), one field lookup and node-kind check.
 fn node_expression_is_comma_list(field: &RakuAstField) -> bool {
     matches!(&field.value, RakuAstFieldValue::Node(value)
-        if matches!(value.view(), ValueView::RakuAst(child)
+        if matches!(value.view(), ItemView::RakuAst(child)
             if child.class == RakuAstClass::ApplyListInfix))
 }
 
