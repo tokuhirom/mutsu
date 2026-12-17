@@ -213,7 +213,7 @@ impl Interpreter {
                     )),
                 }
             } else {
-                self.exec_one_backedge_polled(cc, &mut ip, compiled_fns, polls)
+                self.exec_one_ladder_polled(cc, &mut ip, compiled_fns, polls, entry_given_depth)
             };
             if let Err(e) = step {
                 raised = Some(if e.is_fail() && e.fail_target_callable_id().is_none() {

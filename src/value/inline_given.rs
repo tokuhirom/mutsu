@@ -11,4 +11,6 @@ pub(crate) struct InlineGivenScope {
     pub(crate) saved_container_source: Option<String>,
     pub(crate) saved_when: bool,
     pub(crate) mirror: Option<Option<Value>>,
+    /// The ip of a catching ladder's `GivenEnter` (ADR-22515 D4).
+    pub(crate) ladder_ip: Option<u32>,
 }

@@ -8,24 +8,27 @@
 //! `GivenLeave` turns it into the `given`'s value. No succeed signal, no
 //! nested range per clause, no `$_` in the env.
 //!
-//! This first stage (R1) takes only ladders that cannot meet a `succeed` or
-//! `proceed` from anywhere but their own source, which this scan refuses:
+//! A ladder flattens when:
 //!
 //! - every `when` and the `default` sit at the body's top level, the last
 //!   statement is a `default`, and no `when` is a statement modifier;
-//! - every matcher is a literal (`when 0`, `when "x"`): its smartmatch runs no
-//!   user code;
-//! - every clause body passes ADR-19613's slot-closed scan and the alias scan
-//!   of `for_topic_alias`, which calls no user code, and has no phaser, no
-//!   `CATCH`/`CONTROL` and no placeholder;
+//! - every matcher is a literal or passes ADR-19613's slot-closed scan;
+//! - every clause body passes the slot-closed scan (which refuses `succeed`,
+//!   `proceed` and a nested `when`) and has no phaser, no `CATCH`/`CONTROL`
+//!   and no placeholder;
 //! - the other top-level statements pass the slot-closed scan.
 //!
-//! A ladder whose clauses call user code keeps the compound `Given` until
-//! ADR-22515 D4 (catching a callee's `succeed`/`proceed` at the range boundary)
-//! lands. `MUTSU_GIVEN_FLATTEN=off` keeps every ladder on `Given`.
+//! A ladder whose matchers are all literals and whose clause bodies call no
+//! user code (the alias scan of `for_topic_alias`) cannot meet a `succeed` or
+//! `proceed` from a callee: its `GivenEnter` carries nothing, and it may run
+//! natively (D3). Any other ladder's `GivenEnter` carries a [`LadderCatch`]:
+//! the interpreter loop running it resumes a callee's `succeed` at the
+//! `GivenLeave` and a callee's `proceed` at the next clause's test
+//! (`Interpreter::ladder_catch`, D4). Such a ladder stays interpreted.
+//! `MUTSU_GIVEN_FLATTEN=off` keeps every ladder on `Given`.
 
 use crate::ast::Stmt;
-use crate::opcode::{OpCode, WhenMatcherKind};
+use crate::opcode::{LadderCatch, LadderClause, OpCode, WhenMatcherKind};
 
 /// Whether ladders may be flattened (`MUTSU_GIVEN_FLATTEN=off` says no). Part
 /// of the compile cache key (`compile_inputs::environment_fingerprint`).
@@ -35,21 +38,26 @@ fn flatten_enabled() -> bool {
 }
 
 impl super::Compiler {
-    /// Whether `body`, a `given` body, is a ladder R1 flattens (see the module
-    /// doc).
+    /// How `body`, a `given` body, flattens (see the module doc): `None`
+    /// keeps the compound `Given`; `Some(false)` is a ladder no user code can
+    /// leave by `succeed`/`proceed` (R1); `Some(true)` one whose clause bodies
+    /// or matchers may call user code, so its `GivenEnter` carries a
+    /// [`LadderCatch`] (D4).
     // Cost: O(n), n = AST nodes of the body.
-    pub(super) fn given_ladder_shape(body: &[Stmt], topic_readonly: bool) -> bool {
+    pub(super) fn given_ladder_shape(body: &[Stmt], topic_readonly: bool) -> Option<bool> {
         if !flatten_enabled() || !matches!(body.last(), Some(Stmt::Default(_))) {
-            return false;
+            return None;
         }
-        let clause_ok = |cb: &[Stmt]| {
+        let slot_closed = |cb: &[Stmt]| {
             super::given_topic_slot::topic_slot_closed(cb, topic_readonly)
-                && super::for_topic_alias::topic_alias_unobservable(cb)
                 && !Self::has_inline_scope_phasers(cb)
                 && !Self::has_catch_or_control(cb)
                 && Self::inlined_body_caret_placeholders(cb).is_empty()
         };
+        // Whether a clause body or matcher runs no user code at all.
+        let call_free = |cb: &[Stmt]| super::for_topic_alias::topic_alias_unobservable(cb);
         let mut whens = 0usize;
+        let mut catching = false;
         for (i, s) in body.iter().enumerate() {
             let ok = match s {
                 Stmt::When {
@@ -58,25 +66,44 @@ impl super::Compiler {
                     is_statement_modifier: false,
                 } => {
                     whens += 1;
-                    Self::when_matcher_kind(cond) == WhenMatcherKind::Literal && clause_ok(cb)
+                    let literal = Self::when_matcher_kind(cond) == WhenMatcherKind::Literal;
+                    catching |= !literal || !call_free(cb);
+                    slot_closed(cb)
+                        && (literal
+                            || super::given_topic_slot::topic_slot_closed(
+                                &[Stmt::Expr(cond.clone())],
+                                topic_readonly,
+                            ))
                 }
-                Stmt::Default(cb) => i + 1 == body.len() && clause_ok(cb),
+                Stmt::Default(cb) => {
+                    catching |= !call_free(cb);
+                    i + 1 == body.len() && slot_closed(cb)
+                }
                 other => super::given_topic_slot::topic_slot_closed(
                     std::slice::from_ref(other),
                     topic_readonly,
                 ),
             };
             if !ok {
-                return false;
+                return None;
             }
         }
-        whens > 0
+        (whens > 0).then_some(catching)
     }
 
     /// Compile a ladder [`Self::given_ladder_shape`] accepted, between its
-    /// `GivenEnter` and `GivenLeave`, with the topic in `slot`.
-    pub(super) fn compile_given_ladder(&mut self, body: &[Stmt], slot: u32) {
+    /// `GivenEnter` at `enter_idx` and `GivenLeave`, with the topic in `slot`.
+    /// A `catching` ladder gets its [`LadderCatch`] table (ADR-22515 D4).
+    pub(super) fn compile_given_ladder(
+        &mut self,
+        body: &[Stmt],
+        slot: u32,
+        enter_idx: usize,
+        catching: bool,
+    ) {
         let mut ends = Vec::new();
+        // Each clause body's range and the jump to patch to the next test.
+        let mut clauses: Vec<(u32, u32, Option<usize>)> = Vec::new();
         for s in body {
             match s {
                 Stmt::When { cond, body: cb, .. } => {
@@ -86,16 +113,42 @@ impl super::Compiler {
                         matcher_kind: Self::when_matcher_kind(cond),
                     });
                     let next = self.code.emit(OpCode::JumpIfFalse(0));
+                    let body_start = self.code.current_pos() as u32;
                     self.compile_ladder_clause_body(cb);
+                    clauses.push((body_start, self.code.current_pos() as u32, Some(next)));
                     ends.push(self.code.emit(OpCode::Jump(0)));
                     self.code.patch_jump(next);
                 }
-                Stmt::Default(cb) => self.compile_ladder_clause_body(cb),
+                Stmt::Default(cb) => {
+                    let body_start = self.code.current_pos() as u32;
+                    self.compile_ladder_clause_body(cb);
+                    clauses.push((body_start, self.code.current_pos() as u32, None));
+                }
                 other => self.compile_stmt(other),
             }
         }
         for end in ends {
             self.code.patch_jump(end);
+        }
+        if !catching {
+            return;
+        }
+        // `GivenLeave` comes right after the ladder; a `proceed` past the
+        // last clause resumes there with no clause value, as `Given` ends.
+        let end = self.code.current_pos() as u32;
+        let clauses = clauses
+            .into_iter()
+            .map(|(body_start, body_end, next)| LadderClause {
+                body_start,
+                body_end,
+                next: next.map_or(end, |j| match self.code.ops[j] {
+                    OpCode::JumpIfFalse(t) => t as u32,
+                    _ => end,
+                }),
+            })
+            .collect();
+        if let OpCode::GivenEnter { catch, .. } = &mut self.code.ops[enter_idx] {
+            *catch = Some(Box::new(LadderCatch { end, clauses }));
         }
     }
 
