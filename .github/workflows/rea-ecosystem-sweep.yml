@@ -203,3 +203,33 @@ jobs:
           done
           echo "::error::could not push to rea-data"
           exit 1
+
+  # One open `eco-sweep` issue per in-scope REA-only distribution that is not
+  # green (scripts/ecosystem-sweep-issues.py; the fez sweep does the same).
+  # Reads the records just published to `rea-data`.
+  file-issues:
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Fetch the REA ledger
+        run: |
+          set -euo pipefail
+          git fetch -q --depth 1 origin +refs/heads/rea-data:refs/remotes/origin/rea-data
+          git worktree add -q --detach /tmp/rea-ledger origin/rea-data
+      - name: File, update and close the issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ecosystem-sweep-issues.py --self-test
+          python3 scripts/ecosystem-sweep-issues.py --kind rea --records /tmp/rea-ledger/rea/dists \
+            --run-url "$RUN_URL" | tee -a "$GITHUB_STEP_SUMMARY"

@@ -2640,14 +2640,14 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, RuntimeEr
         }
         Expr::RegexLiteral { value, tree } => {
             let mut node = quoted_regex_node(names, tree)?;
-            if matches!(value.view(), ValueView::RegexWithAdverbs(_)) {
+            if !value.is_plain() {
                 node.class = RakuAstClass::QuotedRegexRx;
             }
             Ok(node)
         }
         Expr::MatchRegexTree { tree, .. } => quoted_regex_node(names, tree),
         Expr::MatchRegexDynamicAdverbs { value, .. } => value
-            .regex_source_tree()
+            .source_tree()
             .ok_or_else(|| unsupported("dynamic match regex without a source tree"))
             .and_then(|node| quoted_regex_node(names, node)),
         Expr::Call { name, args, .. } | Expr::UserRoutineCall { name, args, .. } => {

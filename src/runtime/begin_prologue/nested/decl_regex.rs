@@ -15,6 +15,7 @@
 //! holds. Any other declaration keeps its `BEGIN`s where they are.
 
 use super::Walker;
+use crate::ast::regex_lit::RegexLit;
 use crate::ast::{Expr, PhaserKind, Stmt};
 use crate::ast_visit::{Visit, VisitMut, walk_expr, walk_stmt};
 use crate::regex_tree::{RegexNode, RegexTree};
@@ -212,12 +213,8 @@ impl Walker<'_> {
     /// interpolation compile the code blocks from the text, which would
     /// otherwise run a lifted `BEGIN` again on every match.
     // Cost: O(n), n = size of the literal's tree and pattern text.
-    pub(super) fn lift_literal_begins(&mut self, value: &mut Value, tree: &mut RegexTree) {
-        let pattern = match value.view() {
-            ValueView::Regex(pattern) => pattern.to_string(),
-            ValueView::RegexWithAdverbs(adverbs) => adverbs.pattern.to_string(),
-            _ => String::new(),
-        };
+    pub(super) fn lift_literal_begins(&mut self, value: &mut RegexLit, tree: &mut RegexTree) {
+        let pattern = value.pattern().to_string();
         let before = liftable_blocks(tree, &pattern);
         self.visit_regex_node_mut(&mut tree.body);
         let Some(before) = before else {
@@ -227,26 +224,24 @@ impl Walker<'_> {
             return;
         };
         CodeRewriter::new(&edits).visit_regex_node_mut(&mut tree.body);
-        *value = match value.view() {
-            ValueView::RegexWithAdverbs(adverbs) => {
+        *value = match value.adverbs() {
+            Some(adverbs) => {
                 let mut adverbs = adverbs.clone();
                 // `.gist`/`.raku` still show the pattern as written.
                 if adverbs.display_pattern.is_none() {
                     adverbs.display_pattern = Some(std::sync::Arc::from(pattern.as_str()));
                 }
-                adverbs.pattern = std::sync::Arc::new(new_pattern);
-                adverbs.source_tree = Some(std::sync::Arc::new(tree.clone()));
-                Value::regex_with_adverbs(adverbs)
+                RegexLit::adverbed(new_pattern, adverbs).with_source_tree(tree.clone())
             }
-            _ => {
+            None => {
                 // `.gist`/`.raku` show the declared source, which is the
                 // pattern as written.
                 let declared = value
-                    .regex_declared_source()
+                    .declared_source()
                     .map_or_else(|| format!("/{pattern}/"), str::to_string);
-                Value::regex(new_pattern)
-                    .with_regex_source_tree(tree.clone())
-                    .with_regex_declared_source(&declared)
+                RegexLit::plain(new_pattern)
+                    .with_source_tree(tree.clone())
+                    .with_declared_source(&declared)
             }
         };
     }

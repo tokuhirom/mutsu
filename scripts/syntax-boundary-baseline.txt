@@ -9,7 +9,6 @@ src/ast.rs                                       7
 src/ast/anon_state.rs                            2
 src/ast/fingerprint_tests.rs                     1
 src/ast/parsed.rs                                2
-src/ast/regex_placeholders.rs                    1
 src/ast/signature_bind.rs                        3
 src/ast_visit/mod.rs                             1
 src/builtin_enum_consts.rs                       1
@@ -19,15 +18,9 @@ src/param_destructure.rs                         1
 src/parser/decl_doc.rs                           1
 src/parser/expr/tests_postfix.rs                 1
 src/parser/mod.rs                                6
-src/parser/primary/ident/anon_regex.rs           1
 src/parser/primary/misc/anon_decl.rs             1
 src/parser/primary/misc/colonpair.rs             3
-src/parser/primary/regex/adverbs.rs              2
-src/parser/primary/regex/lit.rs                  1
-src/parser/primary/regex/subst_source.rs         1
 src/parser/primary/string/interp_var.rs          1
-src/parser/stmt/class/grammar_module.rs          1
-src/parser/stmt/decl/handles.rs                  1
 src/parser/stmt/simple.rs                        1
 src/parser/stmt/simple/lib_paths.rs              1
 src/parser/stmt/simple/module_exports.rs         3

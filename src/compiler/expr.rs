@@ -161,7 +161,7 @@ impl Compiler {
                 // bookkeeping. Reattach it here as well so a serialized AST
                 // whose Value payload predates provenance still reaches the
                 // value-aware execution entry point.
-                let value = value.with_regex_source_tree(tree.clone());
+                let value = value.to_value_with_tree(tree);
                 // `rx/.../` constructs a Regex value. Preserve the topic
                 // capture for an rx literal written directly in a closure;
                 // the parser's `:=` form lowers to Expr::Literal instead and
@@ -198,10 +198,10 @@ impl Compiler {
             }
             // m/regex/ -- compile as $_ ~~ /regex/, matching against $_
             Expr::MatchRegex(v) => {
-                self.compile_match_regex_topic(v, false);
+                self.compile_match_regex_topic(&v.to_value(), false);
             }
             Expr::MatchRegexTree { value, tree } => {
-                let value = value.with_regex_source_tree(tree.clone());
+                let value = value.to_value_with_tree(tree);
                 self.compile_match_regex_topic(&value, false);
             }
             Expr::MatchRegexDynamicAdverbs { .. } => {
@@ -378,7 +378,7 @@ impl Compiler {
                 // to the VM, which prefers an `EXPORT`-installed binding of this
                 // name and otherwise pushes the folded constant.
                 let name_idx = self.code.add_constant(Value::str(name.resolve()));
-                let fallback_idx = self.code.add_constant(value.clone());
+                let fallback_idx = self.code.add_constant(value.to_value());
                 self.code.emit(OpCode::GetShadowableTerm {
                     name_idx,
                     fallback_idx,

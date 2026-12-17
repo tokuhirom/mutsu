@@ -91,7 +91,12 @@ pub(crate) enum Plan {
     /// with this checksum.
     Record { source_path: PathBuf, checksum: u64 },
     /// Replay these recorded bodies.
-    Replay { sites: HashMap<u64, SiteRecord> },
+    Replay {
+        sites: HashMap<u64, SiteRecord>,
+        /// The declaration sites whose `is native` the recording run listed
+        /// (see [`trait_deferral_listed`]).
+        deferred_sites: std::collections::HashSet<u64>,
+    },
 }
 
 impl Plan {
@@ -127,6 +132,7 @@ impl Plan {
         }
         Some(Plan::Replay {
             sites: log.sites.into_iter().map(|s| (s.site_id, s)).collect(),
+            deferred_sites: log.deferred_traits.iter().map(|t| t.decl_site).collect(),
         })
     }
 
@@ -147,6 +153,10 @@ struct Frame {
     plan: Plan,
     recorded: Vec<SiteRecord>,
     deferred_traits: Vec<DeferredTrait>,
+    /// The registration fingerprint of the declaration whose `is native` the
+    /// pinned candidate just applied, until the registration op names the
+    /// declaration's site ([`note_native_trait_applied`]).
+    native_applied: Option<u64>,
     /// A `BEGIN` of the mainline had already run in this process (during the
     /// module's compile) when the mainline reached it, so this run could not
     /// record it. A log missing it would make later loads neither replay nor
@@ -176,6 +186,7 @@ pub(crate) fn begin_mainline(code: &CompiledCode, plan: Option<Plan>) -> Mainlin
             plan,
             recorded: Vec::new(),
             deferred_traits: Vec::new(),
+            native_applied: None,
             missed: false,
         });
     });
@@ -261,7 +272,7 @@ pub(crate) fn site_action(code: &CompiledCode, site_id: u64) -> SiteAction {
         let frame = frames.last_mut().filter(|f| f.code == code_key(code))?;
         match &mut frame.plan {
             Plan::Record { .. } => Some(None),
-            Plan::Replay { sites } => sites.remove(&site_id).map(Some),
+            Plan::Replay { sites, .. } => sites.remove(&site_id).map(Some),
         }
     });
     match record {
@@ -298,7 +309,7 @@ pub(crate) fn note_site_missed(site_id: u64) {
 }
 
 /// Whether the innermost mainline run is a recording one (a trait applied
-/// now may be listed with [`record_deferred_trait`]).
+/// now may be listed with [`note_native_trait_applied`]).
 // Cost: O(1).
 pub(crate) fn recording() -> bool {
     FRAMES.with(|frames| {
@@ -309,14 +320,51 @@ pub(crate) fn recording() -> bool {
     })
 }
 
-/// List `trait_` as deferrable in the innermost recording mainline's log.
+/// Whether the innermost replaying mainline's log lists the declaration at
+/// `decl_site` as one whose `is native` a warm load may apply at its first
+/// use (ADR-18012 S2b).
 // Cost: O(1).
-pub(crate) fn record_deferred_trait(trait_: DeferredTrait) {
+pub(crate) fn trait_deferral_listed(decl_site: u64) -> bool {
+    FRAMES.with(|frames| {
+        frames.borrow().last().is_some_and(|f| match &f.plan {
+            Plan::Replay { deferred_sites, .. } => deferred_sites.contains(&decl_site),
+            Plan::Record { .. } => false,
+        })
+    })
+}
+
+/// The pinned NativeCall candidate applied the only user trait of the
+/// declaration registered under `reg_fp` (its registration fingerprint),
+/// without an error. [`take_native_trait_note`] lists it once the registration
+/// op, which knows the declaration's site, returns.
+// Cost: O(1).
+pub(crate) fn note_native_trait_applied(reg_fp: u64) {
     FRAMES.with(|frames| {
         if let Some(frame) = frames.borrow_mut().last_mut()
             && matches!(frame.plan, Plan::Record { .. })
         {
-            frame.deferred_traits.push(trait_);
+            frame.native_applied = Some(reg_fp);
+        }
+    });
+}
+
+/// The registration op of the declaration at `decl_site`, registered under
+/// `reg_fp`, returned: list it as deferrable when its `is native` was noted.
+// Cost: O(1).
+pub(crate) fn take_native_trait_note(decl_site: u64, reg_fp: Option<u64>) {
+    FRAMES.with(|frames| {
+        let mut frames = frames.borrow_mut();
+        let Some(frame) = frames.last_mut() else {
+            return;
+        };
+        let Some(noted) = frame.native_applied.take() else {
+            return;
+        };
+        if Some(noted) == reg_fp && matches!(frame.plan, Plan::Record { .. }) {
+            frame.deferred_traits.push(DeferredTrait {
+                decl_site,
+                trait_index: 0,
+            });
         }
     });
 }

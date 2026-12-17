@@ -76,6 +76,13 @@ pub(crate) fn strip_execution_spellings(stmts: &mut Vec<Stmt>) {
                 *value = value.with_regex_source_tree(tree);
             }
         }
+        fn regex_lit(&mut self, lit: &mut crate::ast::regex_lit::RegexLit) {
+            if let Some(tree) = lit.source_tree() {
+                let mut tree = tree.clone();
+                crate::ast_visit::walk_regex_tree_mut(self, &mut tree);
+                *lit = lit.with_source_tree(tree);
+            }
+        }
     }
     impl VisitMut for Strip {
         fn visit_stmts_mut(&mut self, body: &mut Vec<Stmt>) {
@@ -92,14 +99,20 @@ pub(crate) fn strip_execution_spellings(stmts: &mut Vec<Stmt>) {
             }
             match expr {
                 Expr::Literal(literal) => {
-                    let mut value = literal.to_value();
-                    self.regex_value(&mut value);
-                    *literal = crate::ast::Literal::from(value);
+                    if let Some(lit) = literal.as_regex() {
+                        let mut lit = lit.clone();
+                        self.regex_lit(&mut lit);
+                        *literal = crate::ast::Literal::regex_lit(lit);
+                    } else if literal.host().is_some() {
+                        let mut value = literal.to_value();
+                        self.regex_value(&mut value);
+                        *literal = crate::ast::Literal::from(value);
+                    }
                 }
                 Expr::MatchRegex(value)
                 | Expr::RegexLiteral { value, .. }
                 | Expr::MatchRegexTree { value, .. }
-                | Expr::MatchRegexDynamicAdverbs { value, .. } => self.regex_value(value),
+                | Expr::MatchRegexDynamicAdverbs { value, .. } => self.regex_lit(value),
                 _ => {}
             }
             crate::ast_visit::walk_expr_mut(self, expr);

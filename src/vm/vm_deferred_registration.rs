@@ -24,13 +24,21 @@ impl Interpreter {
             return false;
         };
         let package = self.current_package_sym();
+        // The hoist pass's copy carries no traits; it defers with the
+        // in-sequence declaration the log lists (the same site).
+        let native_trait = if plan.pass.hoisted && plan.custom_traits.is_empty() {
+            plan.fingerprint
+                .is_some_and(crate::runtime::begin_replay::trait_deferral_listed)
+        } else {
+            !plan.custom_traits.is_empty() && Self::native_trait_defers(plan)
+        };
         if package == crate::symbol::wk::global_package()
             || plan.name_chunk.is_some()
             || plan.frame_lexical.is_some()
             || plan.block_operator_set.is_some()
             || plan.supersede
             || plan.scope == crate::ast::SubScope::Our
-            || !plan.custom_traits.is_empty()
+            || (!plan.custom_traits.is_empty() && !native_trait)
             || plan.pass.declarator != crate::ast::RoutineDeclarator::Sub
             || plan.pass.nested_scope
             || plan.pass.lexical_hoist
@@ -60,8 +68,10 @@ impl Interpreter {
             // A parameter type the declaring scope aliases (`constant T =
             // ...`, an imported type term) is resolved against that scope,
             // which a replay no longer has: only a signature whose spellings
-            // name no alias defers, and its replay skips the alias pass.
-            || ((plan.return_type.is_some()
+            // name no alias defers, and its replay skips the alias pass. A
+            // deferred `is native` declaration instead carries its alias pass
+            // run here (`resolved_signatures`).
+            || (!native_trait && (plan.return_type.is_some()
                 || plan.param_defs.iter().any(|p| p.type_constraint.is_some()))
                 && (!self
                     .frame_signature_type_aliases(
@@ -130,6 +140,14 @@ impl Interpreter {
         let unit = self.current_unit;
         let loading_module = self.module.module_load_stack.last().cloned();
         let source_file = self.env().get("?FILE").cloned();
+        let resolved_signatures = if native_trait && !plan.pass.hoisted {
+            vec![(
+                idx,
+                self.resolve_signature_aliases(code, &plan.param_defs, plan.return_type.as_deref()),
+            )]
+        } else {
+            Vec::new()
+        };
         let mut routines = self.routines_mut();
         let table = crate::runtime::cow_table_mut(&mut routines.functions);
         // A key the live table already has (a redeclaration, a re-load) keeps
@@ -150,6 +168,7 @@ impl Interpreter {
             suppress_exports,
             multi: plan.multi,
             alias_keys,
+            resolved_signatures,
         });
         drop(routines);
         // What `import_module` and the export-stash reads validate against is
@@ -169,6 +188,44 @@ impl Interpreter {
             self.invalidate_fn_resolution_for_keys([key]);
         }
         true
+    }
+
+    /// Whether a declaration's only trait is an `is native` that the module's
+    /// BEGIN log lists as confined to the declaration (ADR-18012 S2b), with an
+    /// argument that only reads a value: the registration, trait included,
+    /// then waits for the first lookup of the name, like a trait-less one.
+    // Cost: O(1) plus O(a), a = ops of the trait argument's chunk.
+    fn native_trait_defers(plan: &crate::opcode::CompiledSubDeclPlan) -> bool {
+        let [(trait_name, arg)] = &plan.custom_traits[..] else {
+            return false;
+        };
+        trait_name == "native"
+            && plan
+                .fingerprint
+                .is_some_and(crate::runtime::begin_replay::trait_deferral_listed)
+            && arg.as_ref().is_none_or(Self::trait_arg_only_reads)
+    }
+
+    /// Whether evaluating a trait argument only reads a value (a literal, a
+    /// `&name`): running it later observes and changes nothing more.
+    // Cost: O(a), a = ops of the argument's chunk.
+    fn trait_arg_only_reads(arg: &crate::opcode::DeclTraitArg) -> bool {
+        match arg {
+            crate::opcode::DeclTraitArg::Literal(_) => true,
+            crate::opcode::DeclTraitArg::Ast(expr) => {
+                matches!(&**expr, crate::ast::Expr::Literal(_))
+            }
+            // `LexImportCall` only prefixes a call, and this chunk has none.
+            crate::opcode::DeclTraitArg::Compiled(chunk) => chunk.code.ops.iter().all(|op| {
+                matches!(
+                    op,
+                    OpCode::GetCodeVar(_)
+                        | OpCode::LoadConst(_)
+                        | OpCode::SetTopic
+                        | OpCode::LexImportCall { .. }
+                )
+            }),
+        }
     }
 
     /// Register every routine deferred under `base`.
@@ -303,7 +360,17 @@ impl Interpreter {
             if in_sequence && hoisted(*idx) {
                 continue;
             }
-            let result = self.exec_register_sub_op(&entry.code, *idx, &entry.fns);
+            let resolved = entry
+                .resolved_signatures
+                .iter()
+                .find(|(i, _)| i == idx)
+                .map(|(_, r)| r.clone());
+            let result = crate::runtime::function_table_pending::with_replay_signature(
+                *idx,
+                &entry.code,
+                resolved,
+                || self.exec_register_sub_op(&entry.code, *idx, &entry.fns),
+            );
             debug_assert!(
                 result.is_ok(),
                 "a deferred registration of `{}` failed: {:?}",

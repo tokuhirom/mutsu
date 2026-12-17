@@ -4,8 +4,8 @@
 `struct Interpreter` only if it is named in a `*.txt` file here.
 
 Each file's stem is a `SUBSYSTEMS` key in `scripts/interp-field-matrix.py`.
-When an extraction replaces existing fields with a holder field, add the
-holder to the owning subsystem's file. Names of removed fields may stay so
-parallel extractions do not need to remove lines. The `handoff` file records
-existing side channels until ADR-10779 D3 replaces them with parameters.
-Lines starting with `#` are comments.
+Every subsystem except `frame` is one holder field (ADR-10779 D1); `frame`
+is the execution core and keeps its fields direct. When a field is removed,
+names of removed fields may stay for a while so parallel PRs do not need to
+edit the same line, but a stale name re-allows that field: delete it in a
+later cleanup. Lines starting with `#` are comments.

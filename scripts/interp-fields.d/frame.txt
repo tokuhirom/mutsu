@@ -1,10 +1,9 @@
-# Existing Interpreter fields classified as frame by ADR-10779 D2.
+# ADR-10779 D1: the execution core. These stay direct fields of Interpreter.
 args_scratch_pool
 block_scope_depth
 block_stack
 call_frames
 call_ic
-caller_env_stack
 callframe_stack
 closures_created
 cur_source_line
