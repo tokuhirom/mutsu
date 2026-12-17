@@ -19,15 +19,12 @@ pub(super) use super::regex_view::regex_node;
 pub(super) use super::routine_source::routine_node;
 use super::source_identifier::{named_routine_call, written_identifier, written_variable};
 use super::{
-    RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode, bareword, decl_traits,
-    hash_literal, name_parts, routine_traits, subscript_adverb,
+    Item, ItemView, RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode, bareword,
+    decl_traits, hash_literal, name_parts, routine_traits, subscript_adverb,
 };
-use crate::ast::parse_failure::ParseFailure;
-use crate::ast::parsed::ParsedStmt;
-use crate::ast::spelled::Spelling;
 use crate::ast::{AssignOp, Expr, ForMode, LitView, ParamDef, ParamTarget, Stmt};
+use crate::ast::{parse_failure::ParseFailure, parsed::ParsedStmt, spelled::Spelling};
 use crate::op_names::token_kind_to_op_name;
-use crate::rakuast::{Item, ItemView};
 use crate::regex_tree::RegexTree;
 use crate::scope::NameScope;
 use crate::value::{RuntimeError, Value, ValueView};
