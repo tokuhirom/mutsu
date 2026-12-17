@@ -1,6 +1,6 @@
 # ADR-22566: The evaluator is split again: `mutsu-prims` below the runtime, `mutsu-vm` above it
 
-- **Status**: Proposed (2026-12-18)
+- **Status**: Accepted (maintainer, via project chat, 2026-12-18 07:47 JST; proposed 2026-12-18)
 - **Date**: 2026-12-18
 - **Deciders**: tokuhirom, Claude
 - **Issue**: [#22566](https://github.com/tokuhirom/mutsu/issues/22566)
