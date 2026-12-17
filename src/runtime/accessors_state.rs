@@ -290,13 +290,6 @@ impl Interpreter {
         crate::value::RoutineCell::any_wrapped() && self.wrap_cell_of(data).has_wrappers()
     }
 
-    /// Check whether we're already inside a wrap dispatch for a given sub.
-    pub(crate) fn is_wrap_dispatching(&self, sub_id: u64) -> bool {
-        self.dispatch
-            .wrap_dispatch_stack
-            .iter()
-            .any(|f| f.sub_id == sub_id)
-    }
 
     /// The wrapped routine a call spelled `name` runs, if it is wrapped
     /// (ADR-20889 W1): the chain lives on the routine the call reaches, so
@@ -361,26 +354,9 @@ impl Interpreter {
         // puts on the routine when it registers (ADR-20879 R1): a body that
         // would skip the registration (a TRIR chunk inlining the routine)
         // steps aside too.
-        crate::value::RoutineCell::any_wrapped() || self.any_scope_routine_prototype()
+        crate::value::RoutineCell::any_wrapped() || self.dispatch.any_scope_routine_prototype()
     }
 
-    /// Whether a parse-time `BEGIN` left a wrap on some scope routine's
-    /// static prototype (ADR-20879 R1).
-    ///
-    /// The routine-entry TRIR doors ask this instead of
-    /// [`Self::any_routine_wrapped`]: the routine they enter was resolved by
-    /// a path that already sent a wrapped callee to its chain (the name-keyed
-    /// caches never hold one, and a wrap retires them), and each call the
-    /// chunk makes checks its own callee by name. What that cannot see is a
-    /// scope routine the chunk registers without going through the
-    /// registration that adopts its prototype, so a pending prototype still
-    /// keeps every chunk out. A wrap anywhere else in the program (NativeCall's
-    /// `$!do` rebind is one) no longer does (#21074's Geographic-names).
-    // Cost: O(1) (a read lock and an emptiness test).
-    #[inline]
-    pub(crate) fn any_scope_routine_prototype(&self) -> bool {
-        !self.dispatch.wraps.read().site_prototypes.is_empty()
-    }
 
     /// The wrap dispatch frame key of `value`, a wrapped routine (0 for
     /// anything else): [`Self::wrap_frame_id`].
@@ -1451,7 +1427,7 @@ impl Interpreter {
         // metamodel entry below (see `opcode::samewith_context_possible`): the
         // only reader left wants the routine name for an error message.
         if !crate::opcode::samewith_context_possible() {
-            self.push_samewith_context_named(name, None, None);
+            self.dispatch.push_samewith_context_named(name, None, None);
             return None;
         }
         // A role mixed into a class's native HOW (`$class.HOW does
@@ -1463,7 +1439,7 @@ impl Interpreter {
                 && Self::how_target_from_value(inv).is_some()
         });
         let shared: std::sync::Arc<[Value]> = std::sync::Arc::from(args);
-        self.push_samewith_context_named(name.clone(), invocant, Some(shared.clone()));
+        self.dispatch.push_samewith_context_named(name.clone(), invocant, Some(shared.clone()));
         if native_how_mixin || self.is_metamodel_how_class_sym(receiver_sym) {
             self.dispatch.metamodel_dispatch_stack.push((
                 self.dispatch.samewith_context_stack.len(),
@@ -1475,15 +1451,6 @@ impl Interpreter {
         Some(shared)
     }
 
-    /// ADR-0019 E9b-0: mint the next push-order token for a wrap/method/multi
-    /// dispatch frame. `dispatch_next_candidate`/`builtin_lastcall`/
-    /// `builtin_nextcallee` compare tokens across all three deferral stacks and
-    /// select the highest (innermost) live frame instead of a fixed
-    /// wrap-then-method-then-multi search order.
-    pub(crate) fn next_dispatch_token(&mut self) -> u64 {
-        self.dispatch.dispatch_token_counter += 1;
-        self.dispatch.dispatch_token_counter
-    }
 
     /// ADR-0019 E9a/E9b-2: candidates from the deferral expansion whose
     /// signature matches this call's args. The actual invocant is supplied so
@@ -1646,7 +1613,7 @@ impl Interpreter {
         let (mro_tail, lazy_tail) = (unwrapped.remaining, unwrapped.lazy_tail);
         let rw_params =
             super::builtins_dispatch_next::rw_scalar_positional_params(&method_def.param_defs);
-        let dispatch_token = self.next_dispatch_token();
+        let dispatch_token = self.dispatch.next_dispatch_token();
         // Save the pending call-site arg sources BEFORE the outermost
         // wrapper's own binding consumes them: the `Wrapper`/wraps_spliced
         // `Candidate` advance legs in `dispatch_next_candidate` restore this
@@ -1711,7 +1678,7 @@ impl Interpreter {
             remaining.push(super::DeferralEntry::Wrapper(chain[i].1.clone()));
         }
         remaining.push(terminal);
-        let dispatch_token = self.next_dispatch_token();
+        let dispatch_token = self.dispatch.next_dispatch_token();
         self.dispatch
             .method_dispatch_stack
             .push(super::MethodDispatchFrame {
@@ -1741,13 +1708,10 @@ impl Interpreter {
             frame.sub_id != 0,
             "ADR-0019 E9b-2: WrapDispatchFrame is sub-only; sub_id == 0 was the retired method-wrap sentinel"
         );
-        frame.dispatch_token = self.next_dispatch_token();
+        frame.dispatch_token = self.dispatch.next_dispatch_token();
         self.dispatch.wrap_dispatch_stack.push(frame);
     }
 
-    pub(crate) fn pop_wrap_dispatch_frame(&mut self) {
-        self.dispatch.wrap_dispatch_stack.pop();
-    }
 
     /// Get method-level wrap chain for a specific candidate.
     pub(crate) fn get_method_wrap_chain(
@@ -1804,7 +1768,7 @@ impl Interpreter {
         {
             self.dispatch.metamodel_dispatch_stack.pop();
         }
-        self.pop_samewith_context();
+        self.dispatch.pop_samewith_context();
     }
 
     /// Push a multi dispatch frame for callsame/nextsame/callwith/nextwith support.
@@ -1867,7 +1831,7 @@ impl Interpreter {
         // resolution below: with one candidate there is nothing to filter out
         // and no rw value to chain forward.
         if all_candidates.len() == 1 {
-            let dispatch_token = self.next_dispatch_token();
+            let dispatch_token = self.dispatch.next_dispatch_token();
             self.dispatch.multi_dispatch_stack.push((
                 name.to_string(),
                 super::MultiRemaining::empty(),
@@ -1913,7 +1877,7 @@ impl Interpreter {
         let rw_params = current_def
             .map(|def| super::builtins_dispatch_next::rw_scalar_positional_params(&def.param_defs))
             .unwrap_or_default();
-        let dispatch_token = self.next_dispatch_token();
+        let dispatch_token = self.dispatch.next_dispatch_token();
         // Push unconditionally, even when the winner filter left `remaining`
         // empty (every candidate shares the winner's body fingerprint): being a
         // multi is what makes this a dispatcher, not having somewhere to defer
@@ -1928,10 +1892,6 @@ impl Interpreter {
         true
     }
 
-    /// Pop a multi dispatch frame (must only be called if push returned true).
-    pub(crate) fn pop_multi_dispatch(&mut self) {
-        self.dispatch.multi_dispatch_stack.pop();
-    }
 
     /// Push a samewith context (ADR-0019 E9c-1: the single push/pop helper
     /// pair every call site funnels through, so `samewith_context_stack`'s
@@ -1947,53 +1907,15 @@ impl Interpreter {
         invocant: Option<Value>,
         args: Option<Vec<Value>>,
     ) {
-        self.push_samewith_context_named(
+        self.dispatch.push_samewith_context_named(
             std::borrow::Cow::Owned(name.to_string()),
             invocant,
             args.map(std::sync::Arc::from),
         );
     }
 
-    /// [`Self::push_samewith_context`] with the name already owned or
-    /// borrowed from an interned symbol, so a caller holding a `Symbol` pays
-    /// no allocation for it.
-    // Cost: O(1).
-    pub(crate) fn push_samewith_context_named(
-        &mut self,
-        name: std::borrow::Cow<'static, str>,
-        invocant: Option<Value>,
-        args: Option<std::sync::Arc<[Value]>>,
-    ) {
-        self.dispatch
-            .samewith_context_stack
-            .push(super::SamewithContext {
-                name,
-                invocant,
-                proto_method_owner: None,
-                callable: None,
-                args,
-            });
-    }
 
-    /// Push a samewith context for an anonymous routine invoked through its
-    /// callable value. Such a routine has no name in the function registry,
-    /// so the redispatch must retain the callable itself.
-    pub(crate) fn push_samewith_callable_context(&mut self, callable: Value) {
-        self.dispatch
-            .samewith_context_stack
-            .push(super::SamewithContext {
-                name: std::borrow::Cow::Borrowed(""),
-                invocant: None,
-                proto_method_owner: None,
-                callable: Some(callable),
-                args: None,
-            });
-    }
 
-    /// Pop a samewith context.
-    pub(crate) fn pop_samewith_context(&mut self) {
-        self.dispatch.samewith_context_stack.pop();
-    }
 
     pub(crate) fn class_composed_roles(&self, class_name: &str) -> Option<Vec<String>> {
         self.registry()
@@ -2203,6 +2125,91 @@ impl crate::runtime::lexical_state::LexicalState {
         self.state_vars
             .get(&key)
             .is_some_and(|stored| stored.same_binding(value))
+    }
+}
+
+impl crate::runtime::dispatch_state::DispatchState {
+    /// Check whether we're already inside a wrap dispatch for a given sub.
+    pub(crate) fn is_wrap_dispatching(&self, sub_id: u64) -> bool {
+        self.wrap_dispatch_stack
+            .iter()
+            .any(|f| f.sub_id == sub_id)
+    }
+
+    /// Whether a parse-time `BEGIN` left a wrap on some scope routine's
+    /// static prototype (ADR-20879 R1).
+    ///
+    /// The routine-entry TRIR doors ask this instead of
+    /// [`Interpreter::any_routine_wrapped`]: the routine they enter was resolved by
+    /// a path that already sent a wrapped callee to its chain (the name-keyed
+    /// caches never hold one, and a wrap retires them), and each call the
+    /// chunk makes checks its own callee by name. What that cannot see is a
+    /// scope routine the chunk registers without going through the
+    /// registration that adopts its prototype, so a pending prototype still
+    /// keeps every chunk out. A wrap anywhere else in the program (NativeCall's
+    /// `$!do` rebind is one) no longer does (#21074's Geographic-names).
+    // Cost: O(1) (a read lock and an emptiness test).
+    #[inline]
+    pub(crate) fn any_scope_routine_prototype(&self) -> bool {
+        !self.wraps.read().site_prototypes.is_empty()
+    }
+
+    /// ADR-0019 E9b-0: mint the next push-order token for a wrap/method/multi
+    /// dispatch frame. `dispatch_next_candidate`/`builtin_lastcall`/
+    /// `builtin_nextcallee` compare tokens across all three deferral stacks and
+    /// select the highest (innermost) live frame instead of a fixed
+    /// wrap-then-method-then-multi search order.
+    pub(crate) fn next_dispatch_token(&mut self) -> u64 {
+        self.dispatch_token_counter += 1;
+        self.dispatch_token_counter
+    }
+
+    pub(crate) fn pop_wrap_dispatch_frame(&mut self) {
+        self.wrap_dispatch_stack.pop();
+    }
+
+    /// Pop a multi dispatch frame (must only be called if push returned true).
+    pub(crate) fn pop_multi_dispatch(&mut self) {
+        self.multi_dispatch_stack.pop();
+    }
+
+    /// [`Interpreter::push_samewith_context`] with the name already owned or
+    /// borrowed from an interned symbol, so a caller holding a `Symbol` pays
+    /// no allocation for it.
+    // Cost: O(1).
+    pub(crate) fn push_samewith_context_named(
+        &mut self,
+        name: std::borrow::Cow<'static, str>,
+        invocant: Option<Value>,
+        args: Option<std::sync::Arc<[Value]>>,
+    ) {
+        self.samewith_context_stack
+            .push(super::SamewithContext {
+                name,
+                invocant,
+                proto_method_owner: None,
+                callable: None,
+                args,
+            });
+    }
+
+    /// Push a samewith context for an anonymous routine invoked through its
+    /// callable value. Such a routine has no name in the function registry,
+    /// so the redispatch must retain the callable itself.
+    pub(crate) fn push_samewith_callable_context(&mut self, callable: Value) {
+        self.samewith_context_stack
+            .push(super::SamewithContext {
+                name: std::borrow::Cow::Borrowed(""),
+                invocant: None,
+                proto_method_owner: None,
+                callable: Some(callable),
+                args: None,
+            });
+    }
+
+    /// Pop a samewith context.
+    pub(crate) fn pop_samewith_context(&mut self) {
+        self.samewith_context_stack.pop();
     }
 }
 

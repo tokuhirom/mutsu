@@ -153,16 +153,6 @@ impl Interpreter {
         names
     }
 
-    pub(crate) fn collect_operator_assoc_map(&self) -> HashMap<String, String> {
-        let mut assoc = HashMap::new();
-        for (key, value) in self.dispatch.operator_assoc.iter() {
-            let name = crate::qualified::last_segment(crate::qualified::known_symbol(key)).as_str();
-            if name.starts_with("infix:<") {
-                assoc.insert(name.to_string(), value.clone());
-            }
-        }
-        assoc
-    }
 
     /// Collect the type names (classes, roles, enums, subsets) the calling unit
     /// has declared, so an EVAL'd snippet parses them as declared types. mutsu
@@ -312,4 +302,17 @@ impl Interpreter {
         names
     }
 
+}
+
+impl crate::runtime::dispatch_state::DispatchState {
+    pub(crate) fn collect_operator_assoc_map(&self) -> HashMap<String, String> {
+        let mut assoc = HashMap::new();
+        for (key, value) in self.operator_assoc.iter() {
+            let name = crate::qualified::last_segment(crate::qualified::known_symbol(key)).as_str();
+            if name.starts_with("infix:<") {
+                assoc.insert(name.to_string(), value.clone());
+            }
+        }
+        assoc
+    }
 }

@@ -390,7 +390,7 @@ impl Interpreter {
         if constraint_verified_id.is_some() || nominal_verified_id.is_some() {
             self.reify_map_grep_seq_args(&args)?;
         }
-        let dispatch_token = self.next_dispatch_token();
+        let dispatch_token = self.dispatch.next_dispatch_token();
         self.dispatch.multi_dispatch_stack.push((
             family.to_string(),
             remaining,
@@ -398,7 +398,7 @@ impl Interpreter {
             rw_params,
             dispatch_token,
         ));
-        self.push_samewith_callable_context(dispatcher.clone());
+        self.dispatch.push_samewith_callable_context(dispatcher.clone());
         self.dispatch.constraint_verified_candidate = constraint_verified_id;
         self.dispatch.nominal_verified_candidate = nominal_verified_id;
         // A module routine's own `my` statics are its whole scope for those
@@ -430,7 +430,7 @@ impl Interpreter {
         // it reach an unrelated later bind.
         self.dispatch.constraint_verified_candidate = None;
         self.dispatch.nominal_verified_candidate = None;
-        self.pop_samewith_context();
+        self.dispatch.pop_samewith_context();
         self.dispatch.multi_dispatch_stack.pop();
         result
     }

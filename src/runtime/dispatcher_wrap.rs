@@ -340,7 +340,7 @@ impl Interpreter {
         remaining.push(DeferralEntry::Redispatch {
             name: method_name.to_string(),
         });
-        let dispatch_token = self.next_dispatch_token();
+        let dispatch_token = self.dispatch.next_dispatch_token();
         self.dispatch
             .method_dispatch_stack
             .push(MethodDispatchFrame {

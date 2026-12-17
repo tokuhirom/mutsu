@@ -490,7 +490,7 @@ impl Interpreter {
         // candidates under an outer family has a family of its own, as
         // rakudo's derived proto is (ADR-20889 W1, #20983).
         let family_cell =
-            crate::runtime::wrap_tables::family_anchor(&candidates).map(|cand| self.family_cell_of(cand));
+            crate::runtime::wrap_tables::family_anchor(&candidates).map(|cand| self.dispatch.family_cell_of(cand));
         let mut base_env = self.env.clone();
         // The caller's callable kind belongs to its frame, not to the routine
         // being resolved. Stamp each candidate from its own declarator below.

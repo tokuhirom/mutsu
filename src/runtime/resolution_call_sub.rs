@@ -410,7 +410,7 @@ impl Interpreter {
         // an `is rw` winner then saw a variable argument as a bare value
         // (Red's CHECK-built templates calling an imported `infix:<lt>`), so
         // they are handed to the winner again.
-        let arg_sources = self.take_pending_call_arg_sources_shared();
+        let arg_sources = self.dispatch.take_pending_call_arg_sources_shared();
         self.set_pending_call_arg_sources_shared(arg_sources.clone());
         if let Some((candidate, remaining, key_decided)) = self.pick_captured_multi_candidate(
             family_name.unwrap_or(""),
@@ -996,7 +996,7 @@ impl Interpreter {
                 };
                 self.push_wrap_dispatch_frame(frame);
                 let result = self.call_method_wrapper(outermost, sanitized_args);
-                self.pop_wrap_dispatch_frame();
+                self.dispatch.pop_wrap_dispatch_frame();
                 return result;
             }
             let (sanitized_args, callsite_line) = self.sanitize_call_args(&args);
@@ -1167,7 +1167,7 @@ impl Interpreter {
                         func_for_family,
                     );
                     let result = self.call_sub_value(proto, call_args);
-                    self.pop_proto_dispatch_frame();
+                    self.dispatch.pop_proto_dispatch_frame();
                     return result;
                 }
                 if !candidates.is_empty() {

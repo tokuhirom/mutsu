@@ -193,49 +193,7 @@ impl Interpreter {
         }
     }
 
-    /// The container to bind parameter zero to, for a binder that has reached
-    /// the invocant parameter of `method_name`.
-    ///
-    /// `pd` is re-checked here rather than trusted from the arming side because
-    /// multi-dispatch may land on a different candidate than the one the gate
-    /// resolved: the parameter actually being bound is the authority on whether
-    /// it is raw.
-    pub(crate) fn take_raw_invocant_arrival(
-        &mut self,
-        method_name: &str,
-        pd: Option<&crate::ast::ParamDef>,
-    ) -> Option<Value> {
-        let pending = self.dispatch.raw_invocant_arrival.as_ref()?;
-        if pending.method != method_name {
-            return None;
-        }
-        if !pending.raw_parameter
-            || !pd.is_some_and(crate::runtime::raw_invocant::param_is_raw_invocant)
-        {
-            return None;
-        }
-        self.dispatch.raw_invocant_arrival.take().map(|p| p.cell)
-    }
-
-    /// Consume the caller's aggregate container for a synthesized implicit
-    /// `self`. Explicit invocant parameters never use this channel.
-    pub(crate) fn take_implicit_self_invocant_arrival(
-        &mut self,
-        method_name: &str,
-        pd: Option<&crate::ast::ParamDef>,
-    ) -> Option<Value> {
-        let pending = self.dispatch.raw_invocant_arrival.as_ref()?;
-        if !pending.implicit_self || pending.method != method_name {
-            return None;
-        }
-        let implicit = pd.is_some_and(|pd| pd.name == "self");
-        if !implicit {
-            return None;
-        }
-        self.dispatch.raw_invocant_arrival.take().map(|p| p.cell)
-    }
-
-    /// [`Self::take_implicit_self_invocant_arrival`] for a caller holding the
+    /// [`crate::runtime::dispatch_state::DispatchState::take_implicit_self_invocant_arrival`] for a caller holding the
     /// method's symbol: the name is resolved only when an arrival is pending,
     /// so the common no-arrival call does no symbol-to-string work.
     // Cost: O(1), plus one name compare when an arrival is pending.
@@ -246,7 +204,8 @@ impl Interpreter {
         pd: Option<&crate::ast::ParamDef>,
     ) -> Option<Value> {
         self.dispatch.raw_invocant_arrival.as_ref()?;
-        self.take_implicit_self_invocant_arrival(method_sym.as_str(), pd)
+        self.dispatch
+            .take_implicit_self_invocant_arrival(method_sym.as_str(), pd)
     }
 }
 
@@ -323,5 +282,49 @@ impl Interpreter {
             args,
             &chain,
         ))
+    }
+}
+
+impl crate::runtime::dispatch_state::DispatchState {
+    /// The container to bind parameter zero to, for a binder that has reached
+    /// the invocant parameter of `method_name`.
+    ///
+    /// `pd` is re-checked here rather than trusted from the arming side because
+    /// multi-dispatch may land on a different candidate than the one the gate
+    /// resolved: the parameter actually being bound is the authority on whether
+    /// it is raw.
+    pub(crate) fn take_raw_invocant_arrival(
+        &mut self,
+        method_name: &str,
+        pd: Option<&crate::ast::ParamDef>,
+    ) -> Option<Value> {
+        let pending = self.raw_invocant_arrival.as_ref()?;
+        if pending.method != method_name {
+            return None;
+        }
+        if !pending.raw_parameter
+            || !pd.is_some_and(crate::runtime::raw_invocant::param_is_raw_invocant)
+        {
+            return None;
+        }
+        self.raw_invocant_arrival.take().map(|p| p.cell)
+    }
+
+    /// Consume the caller's aggregate container for a synthesized implicit
+    /// `self`. Explicit invocant parameters never use this channel.
+    pub(crate) fn take_implicit_self_invocant_arrival(
+        &mut self,
+        method_name: &str,
+        pd: Option<&crate::ast::ParamDef>,
+    ) -> Option<Value> {
+        let pending = self.raw_invocant_arrival.as_ref()?;
+        if !pending.implicit_self || pending.method != method_name {
+            return None;
+        }
+        let implicit = pd.is_some_and(|pd| pd.name == "self");
+        if !implicit {
+            return None;
+        }
+        self.raw_invocant_arrival.take().map(|p| p.cell)
     }
 }

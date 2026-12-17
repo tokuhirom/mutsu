@@ -137,7 +137,7 @@ impl Interpreter {
         }
 
         // Extract variable names from arg_sources for :into writeback
-        let arg_sources = self.take_pending_call_arg_sources();
+        let arg_sources = self.dispatch.take_pending_call_arg_sources();
         let mut mapper: Option<Value> = None;
         let mut as_mapper: Option<Value> = None;
         let mut into_target_raw: Option<Value> = None;

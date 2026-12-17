@@ -468,7 +468,7 @@ impl Interpreter {
             // wrapper's `callsame`/native delegate reach that table without
             // recursing.
             if let Some(sub_val) = self.wrapped_sub_for_call(name)
-                && !self.is_wrap_dispatching(Self::wrapped_sub_value_id(&sub_val))
+                && !self.dispatch.is_wrap_dispatching(Self::wrapped_sub_value_id(&sub_val))
             {
                 return self.call_sub_value(sub_val, args.to_vec());
             }
@@ -613,7 +613,7 @@ impl Interpreter {
         }
         // Check wrap chain for named function calls
         if let Some(sub_val) = self.wrapped_sub_for_call(name)
-            && !self.is_wrap_dispatching(Self::wrapped_sub_value_id(&sub_val))
+            && !self.dispatch.is_wrap_dispatching(Self::wrapped_sub_value_id(&sub_val))
         {
             return self.call_sub_value(sub_val, args.to_vec());
         }
@@ -653,7 +653,7 @@ impl Interpreter {
                 let remaining = super::MultiRemaining::from_vec(all_candidates, Some(def_fp));
                 let rw_params =
                     super::builtins_dispatch_next::rw_scalar_positional_params(&def.param_defs);
-                let dispatch_token = self.next_dispatch_token();
+                let dispatch_token = self.dispatch.next_dispatch_token();
                 self.dispatch.multi_dispatch_stack.push((
                     name.to_string(),
                     remaining,
@@ -678,7 +678,7 @@ impl Interpreter {
                     .any(|pd| self.param_runs_constraint_predicate(pd));
             let result =
                 self.call_routine_def_at(&def, args.to_vec(), &site.trusting_constraints(trusted));
-            self.pop_samewith_context();
+            self.dispatch.pop_samewith_context();
             if pushed_dispatch {
                 self.dispatch.multi_dispatch_stack.pop();
             }

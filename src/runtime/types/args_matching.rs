@@ -73,58 +73,6 @@ impl Interpreter {
         if e.control.is_none() { Err(e) } else { Ok(false) }
     }
 
-    /// Verify that every `is rw` positional parameter in a subsignature is
-    /// matched by a writable variable argument.  `args` is the full positional
-    /// argument list of the enclosing call and `start` is the index of the
-    /// first argument consumed by the capture carrying this subsignature.
-    /// Positional (non-Pair) args are mapped to positional subsignature params
-    /// in order; an `is rw` param requires a VarRef or a known argument source.
-    fn sub_signature_rw_args_writable(
-        &self,
-        sub_params: &[ParamDef],
-        args: &[Value],
-        start: usize,
-    ) -> bool {
-        let mut arg_idx = start;
-        for pd in sub_params {
-            if pd.named || pd.slurpy {
-                continue;
-            }
-            // Advance to the next positional (non-Pair) argument.
-            while arg_idx < args.len()
-                && matches!(
-                    unwrap_varref_value(args[arg_idx].clone()).view(),
-                    ValueView::Pair(..) | ValueView::ValuePair(..)
-                )
-            {
-                arg_idx += 1;
-            }
-            if arg_idx >= args.len() {
-                break;
-            }
-            if pd.traits.iter().any(|t| t == "rw") {
-                let raw_arg = args.get(arg_idx);
-                let is_varref = raw_arg
-                    .map(|a| varref_from_value(a).is_some())
-                    .unwrap_or(false);
-                let has_arg_source = self
-                    .dispatch.call_arg_sources
-                    .as_ref()
-                    .and_then(|sources| sources.get(arg_idx))
-                    .and_then(|name| name.as_ref())
-                    .is_some();
-                // A `Proxy` (an `is rw` method's result) is itself a writable lvalue.
-                let is_proxy = raw_arg
-                    .map(|a| unwrap_varref_value(a.clone()).is_proxy_value())
-                    .unwrap_or(false);
-                if !is_varref && !has_arg_source && !is_proxy {
-                    return false;
-                }
-            }
-            arg_idx += 1;
-        }
-        true
-    }
 
     fn coercion_dispatch_value(&mut self, constraint: &str, arg: &Value) -> Option<Value> {
         let (target, source) = parse_coercion_type(constraint)?;
@@ -1041,7 +989,7 @@ impl Interpreter {
                     // consumes the capture's positional args in order, starting at
                     // this param's own positional slot).
                     let raw_start = positional_indices.get(p).copied().unwrap_or(args.len());
-                    if !self.sub_signature_rw_args_writable(sub_params, args, raw_start) {
+                    if !self.dispatch.sub_signature_rw_args_writable(sub_params, args, raw_start) {
                         return Ok(false);
                     }
                 }
@@ -1915,4 +1863,58 @@ fn sub_signature_binds_nothing(sub_params: &[ParamDef]) -> bool {
     sub_params
         .iter()
         .all(|p| p.slurpy || p.default.is_some() || p.optional_marker || (p.named && !p.required))
+}
+
+impl crate::runtime::dispatch_state::DispatchState {
+    /// Verify that every `is rw` positional parameter in a subsignature is
+    /// matched by a writable variable argument.  `args` is the full positional
+    /// argument list of the enclosing call and `start` is the index of the
+    /// first argument consumed by the capture carrying this subsignature.
+    /// Positional (non-Pair) args are mapped to positional subsignature params
+    /// in order; an `is rw` param requires a VarRef or a known argument source.
+    fn sub_signature_rw_args_writable(
+        &self,
+        sub_params: &[ParamDef],
+        args: &[Value],
+        start: usize,
+    ) -> bool {
+        let mut arg_idx = start;
+        for pd in sub_params {
+            if pd.named || pd.slurpy {
+                continue;
+            }
+            // Advance to the next positional (non-Pair) argument.
+            while arg_idx < args.len()
+                && matches!(
+                    unwrap_varref_value(args[arg_idx].clone()).view(),
+                    ValueView::Pair(..) | ValueView::ValuePair(..)
+                )
+            {
+                arg_idx += 1;
+            }
+            if arg_idx >= args.len() {
+                break;
+            }
+            if pd.traits.iter().any(|t| t == "rw") {
+                let raw_arg = args.get(arg_idx);
+                let is_varref = raw_arg
+                    .map(|a| varref_from_value(a).is_some())
+                    .unwrap_or(false);
+                let has_arg_source = self.call_arg_sources
+                    .as_ref()
+                    .and_then(|sources| sources.get(arg_idx))
+                    .and_then(|name| name.as_ref())
+                    .is_some();
+                // A `Proxy` (an `is rw` method's result) is itself a writable lvalue.
+                let is_proxy = raw_arg
+                    .map(|a| unwrap_varref_value(a.clone()).is_proxy_value())
+                    .unwrap_or(false);
+                if !is_varref && !has_arg_source && !is_proxy {
+                    return false;
+                }
+            }
+            arg_idx += 1;
+        }
+        true
+    }
 }

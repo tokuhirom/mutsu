@@ -330,7 +330,7 @@ impl Interpreter {
         } else {
             self.eval_block_value(&def.body)
         };
-        self.pop_proto_dispatch_frame();
+        self.dispatch.pop_proto_dispatch_frame();
         self.routine_stack.pop();
         let mut restored_env = saved_env;
         let mut rw_bindings = rw_bindings;
@@ -372,7 +372,7 @@ impl Interpreter {
                 .iter()
                 .any(|pd| pd.traits.iter().any(|t| t == "rw" || t == "raw"))
         {
-            let call_arg_sources = self.take_pending_call_arg_sources();
+            let call_arg_sources = self.dispatch.take_pending_call_arg_sources();
             self.push_proto_dispatch_frame(
                 method_name.to_string(),
                 args,
@@ -393,7 +393,7 @@ impl Interpreter {
                 return Err(RuntimeError::new("proto dispatch frame was not pushed"));
             };
             let result = self.in_method_call(|interp| interp.dispatch_proto_frame(frame));
-            self.pop_proto_dispatch_frame();
+            self.dispatch.pop_proto_dispatch_frame();
             return result;
         }
         let mut method_def = MethodDef {
@@ -490,7 +490,7 @@ impl Interpreter {
             Some(invocant),
         );
         self.pop_method_samewith_context();
-        self.pop_proto_dispatch_frame();
+        self.dispatch.pop_proto_dispatch_frame();
         result.map(|(v, _)| v)
     }
 

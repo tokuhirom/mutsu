@@ -203,6 +203,7 @@ impl Interpreter {
         // Borrowed from a handle on the table (one refcount bump), not
         // copied out per call.
         let sources = self
+            .dispatch
             .pending_call_arg_sources_handle()
             .filter(|sources| sources.len() == arg_count);
         let source: Option<Option<&str>> = sources
@@ -557,7 +558,7 @@ impl Interpreter {
         match bind {
             Some(MethodContainerBind::RelayHeld(slot)) => self.locals[slot as usize].clone(),
             Some(MethodContainerBind::RelayCaptured) => {
-                let sources = self.pending_call_arg_sources_handle();
+                let sources = self.dispatch.pending_call_arg_sources_handle();
                 let source = sources
                     .as_deref()
                     .and_then(|sources| sources.get(idx))
@@ -573,7 +574,7 @@ impl Interpreter {
                     .unwrap_or(arg)
             }
             Some(MethodContainerBind::Promote(slot)) => {
-                let sources = self.pending_call_arg_sources_handle();
+                let sources = self.dispatch.pending_call_arg_sources_handle();
                 let name = sources
                     .as_deref()
                     .and_then(|sources| sources.get(idx))

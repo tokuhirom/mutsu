@@ -476,7 +476,7 @@ impl Interpreter {
         if pushed_dispatch {
             let rw_params =
                 super::builtins_dispatch_next::rw_scalar_positional_params(&method_def.param_defs);
-            let dispatch_token = self.next_dispatch_token();
+            let dispatch_token = self.dispatch.next_dispatch_token();
             pushed_token = dispatch_token;
             self.dispatch
                 .method_dispatch_stack
@@ -518,7 +518,7 @@ impl Interpreter {
         );
         self.pop_method_samewith_context();
         if pushed_dispatch {
-            self.pop_method_dispatch_frame_with_token(pushed_token);
+            self.dispatch.pop_method_dispatch_frame_with_token(pushed_token);
         }
         result
     }

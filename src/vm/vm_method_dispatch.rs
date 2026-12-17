@@ -451,9 +451,10 @@ impl Interpreter {
                 // variable. `base` itself stays the plain value — it is what
                 // `self`, the attribute seeding and the dispatch frame use.
                 let arrival = self
+                    .dispatch
                     .take_raw_invocant_arrival(method_name, method_def.param_defs.get(idx))
                     .or_else(|| {
-                        self.take_implicit_self_invocant_arrival(
+                        self.dispatch.take_implicit_self_invocant_arrival(
                             method_name,
                             method_def.param_defs.get(idx),
                         )
@@ -1882,8 +1883,12 @@ impl Interpreter {
                 // `\S:` spelling lands here while `$s is raw:` lands there, so
                 // both have to learn the container.
                 let arrival = self
+                    .dispatch
                     .take_raw_invocant_arrival(method_name, pd)
-                    .or_else(|| self.take_implicit_self_invocant_arrival(method_name, pd));
+                    .or_else(|| {
+                        self.dispatch
+                            .take_implicit_self_invocant_arrival(method_name, pd)
+                    });
                 let bound_to_container = arrival.is_some() || base.is_container_ref();
                 let invocant_value = arrival.unwrap_or_else(|| base.clone());
                 param_values.push((binding_name, binding_sym, invocant_value));

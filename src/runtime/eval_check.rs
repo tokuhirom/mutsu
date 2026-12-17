@@ -533,7 +533,7 @@ impl Interpreter {
         let saved_in_eval = self.env.get("__mutsu_in_eval").cloned();
         self.env.insert("__mutsu_in_eval".to_string(), Value::TRUE);
         let op_names = self.collect_operator_sub_names();
-        let op_assoc = self.collect_operator_assoc_map();
+        let op_assoc = self.dispatch.collect_operator_assoc_map();
         let result = self.parse_and_check_only_with_operators(trimmed, &op_names, &op_assoc);
         if let Some(saved) = saved_in_eval {
             self.env.insert("__mutsu_in_eval".to_string(), saved);
