@@ -236,3 +236,73 @@ use anyway, so it moves with the same invalidation.
 |---|---|---|
 | S1 | D1, the kill switch, the parity test | per-call Ir on the `EuclideanDistance` repro before/after; t/nativecall and the bundled NativeCall suites (OpenSSL, DBIish) green |
 | S2 | D2 with the `Types.rakumod` pin and its parity test | per-read Ir on a `$c[$i]` loop; Trie-creation-native callgrind before/after |
+| S3 | Amendment 1: D5 (typed `CArray` element store) and D6 (`CArray[T].new()`) | per-store and per-`new` Ir; Trie-creation-native and Find-clusters before/after |
+
+## Amendment 1 (2026-12-18): element stores and the no-argument `new`
+
+- **Status**: Proposed
+- **Why**: S1 and S2 measured on the two NativeCall scripts of #21074: Trie-creation-native
+  −17%, Find-clusters −10% (same binary, `MUTSU_NATIVECALL_INTRINSICS=0` vs on). §3 expected more
+  from D2 on Trie-creation-native, but that script's 34.8% in the imported `[ ]` is element
+  *stores* (`$result[$i] = $token.Str` into a `CArray[Str]`), not reads. What one word costs
+  there now (callgrind, profiling build, an 8-token word):
+
+  | step of `native-trie-insert` | Ir |
+  |---|---|
+  | `CArray[Str].new` | ~61k |
+  | 9 element stores (`ASSIGN-POS` through the index-assign op) | ~19k each, ~170k in all |
+  | the `.kv` loop, `.Str`, `elems` | ~145k |
+  | `c-insert` (D1) and its `Real()` coercions | ~143k |
+  | **total** | **~519k** |
+
+  Find-clusters' `euclidean-distance` builds two `CArray[num64]` per call (`.new`, then three
+  stores each). A store of a typed `CArray` element runs the pinned role's `ASSIGN-POS`, a
+  one-line `nqp::bindpos_*` body, but pays ~13k of the generic index-assign layers around it
+  (`exec_index_assign_expr_named_op_inner`, the straight-line method lookup and frame). A
+  `CArray[T].new()` with no argument is `nqp::create(self)`, but pays ~50k of generic method
+  dispatch on a mixin type object (built-in shadow checks, the multi's candidate ranking, the
+  mixin method walk).
+
+### D5. The typed `CArray` element store intrinsic
+
+`$c[$i] = $v`, when the VM's index-assign op resolves `ASSIGN-POS` on the receiver, is answered
+directly when **all** of these hold:
+
+1. The index is an `Int` that fits a native `int`.
+2. The receiver is a concrete instance whose class declares `ASSIGN-POS` itself, every candidate
+   from one typed role of the pinned `NativeCall/Types.rakumod` (the D2 check, applied to
+   `ASSIGN-POS`).
+3. The value has the type the role's direct candidate takes: an `Int` (machine word) for
+   `IntTypedCArray`/`UIntTypedCArray`, a `Num` for `NumTypedCArray`, any value for
+   `TypedCArray` (whose every `ASSIGN-POS` is `nqp::bindpos(self, $pos, nqp::decont(value))`).
+   Any other value (a `Str` into an int array, which upstream coerces with `.Int`; a type
+   object, which no candidate takes) goes to the general path, so coercions and errors stay
+   upstream's.
+
+The intrinsic runs the same Rust function as the candidate's `nqp::bindpos_i`/`_u`/`_n`/`bindpos`
+op, with the same operands, and answers what the assignment answers today.
+
+### D6. `CArray[T].new()` with no arguments
+
+A method call `.new` with no arguments on a type object that is a typed `CArray` parameterization
+(its class's `new` candidates are the pinned `Types.rakumod` `CArray` class's own three, and the
+class adds none) answers `nqp::create(self)`, which is what the `new(::?CLASS:)` candidate does.
+A call with arguments, a user subclass (another class, whose `new` may be its own), and an
+`.^add_method('new', ...)` take the general path. The check sits on the method-call op's
+type-object path, ahead of method resolution; it reads only the receiver's class and the
+registry's `new` row, so it does not touch the call-plan machinery of other method calls.
+
+### Guards, pins and parity
+
+D5 and D6 use D2's pins (NativeCall for nothing here; `Types.rakumod` for both), are evaluated at
+each call, are turned off by `MUTSU_NATIVECALL_INTRINSICS=0`, and keep the vendored files
+verbatim. Each slice adds a `t/nativecall/` test that compares results with raku and with the
+switch off: int/uint/num/Str stores, a store past the end (the array grows), a `Str` into an int
+array (`.Int` coercion), a type object stored into a `CArray[Str]` (a NULL), a subclass with its
+own `ASSIGN-POS` or `new`, `CArray[T].new(1, 2, 3)`, and `.new` on a subclass.
+
+### Expected gain
+
+Per store ~19k to ~6k, per `new()` ~61k to ~10k. Trie-creation-native's `native-trie-insert`
+for an 8-token word: ~519k to ~350k (about −30% of the script's hot loop); Find-clusters'
+`euclidean-distance`: two `new` and six stores, ~180k of its ~330k. About 150 lines of Rust.
