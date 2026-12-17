@@ -1102,6 +1102,14 @@ def declared_deletion(root: str, path: str, messages: list[str]) -> bool:
             and any(line.strip() == f"Deletes: {path}" for line in messages))
 
 
+def declared_restore(path: str, messages: list[str]) -> bool:
+    """Whether the branch returns `path` to an older main state on purpose: one
+    of its commit messages carries a `Restores: <path>` trailer. Undoing a line
+    a recent main commit added (an import that a move made unused) is otherwise
+    indistinguishable from the stale-tree shape."""
+    return any(line.strip() == f"Restores: {path}" for line in messages)
+
+
 def stale_tree_self_test() -> bool:
     """main gains `other` after the branch point; a branch whose own tree is
     then committed on top of that main must have `other` flagged, its own
@@ -1137,7 +1145,9 @@ def stale_tree_self_test() -> bool:
         git("commit", "-q", "-m", "squash onto the newer main")
         paths = git_lines(repo, "diff", "--name-only", newer_main) or []
         stale = [path for path, _ in stale_files(repo, newer_main, paths)]
-        return clean == [] and stale == ["other"] and "own" in paths and declared
+        restored = (declared_restore("other", ["Restores: other"])
+                    and not declared_restore("other", ["Restores: own"]))
+        return clean == [] and stale == ["other"] and "own" in paths and declared and restored
 
 
 def cmd_branch_check(root: str, _args) -> int:
@@ -1164,7 +1174,8 @@ def cmd_branch_check(root: str, _args) -> int:
         print("branch-check: the branch carries a `git revert`; older states are expected")
         return 0
     stale = [(path, commit) for path, commit in stale_files(root, base, paths)
-             if not declared_deletion(root, path, messages)]
+             if not declared_deletion(root, path, messages)
+             and not declared_restore(path, messages)]
     for path, commit in stale:
         print(f"branch-check: {path} is back at its state in older main commit {commit[:12]}: "
               f"this branch would revert main's later changes to it")

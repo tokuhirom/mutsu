@@ -2,6 +2,7 @@ pub mod arg_descriptor;
 mod attribute_decl;
 mod borrow_call_sites;
 pub mod fast_param_check;
+pub mod named_fast;
 mod owed_arg_sites;
 mod param_type_cache;
 pub use borrow_call_sites::{BorrowCallShape, MAX_BORROWED_OPERANDS};
@@ -908,6 +909,10 @@ pub struct RuntimeHasDeclSpec {
 /// caller in another package is resolved when the op runs
 /// (`crate::runtime::Interpreter::client_frame_depth`).
 pub const CLIENT_CALLER_DEPTH: u32 = u32::MAX;
+
+/// Where the literal half of a call site's `literal_native_args` mask
+/// starts: bit `i` marks a native argument, bit `16 + i` a literal one.
+pub const LITERAL_MASK_SHIFT: u32 = 16;
 pub const NOT_A_LOCAL: u32 = u32::MAX;
 
 /// Slot marker in [`OpCode::LoadRegexClosure`]'s capture list: a kebab-case
@@ -1182,6 +1187,26 @@ impl StaticArgTypes {
     // Cost: O(1).
     pub fn var_types_idx(self) -> Option<u32> {
         self.types().checked_sub(2)
+    }
+
+    /// The declared type of each positional argument (`None` for one that is
+    /// not a typed variable), read from `code`'s constant pool; empty when no
+    /// argument is a typed variable.
+    // Cost: O(n), n = arguments.
+    pub fn var_type_names(self, code: &CompiledCode) -> Vec<Option<String>> {
+        let Some(i) = self.var_types_idx() else {
+            return Vec::new();
+        };
+        match code.constants[i as usize].view() {
+            crate::value::ValueView::Array(items, ..) => items
+                .iter()
+                .map(|v| match v.view() {
+                    crate::value::ValueView::Str(s) => Some(s.to_string()),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        }
     }
 
     /// The same facts, with the site's result marked as read only for its

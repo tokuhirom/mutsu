@@ -195,13 +195,7 @@ pub(crate) fn attribute_default_never_assign_error(
     RuntimeError::typed("X::TypeCheck::Attribute::Default", attrs)
 }
 
-/// Format the variable name for error messages, adding `$` sigil for
-/// scalar variables that don't already have a sigil prefix.
-/// Prefix of the compiler temp an lvalue subscript chain rooted at a method call
-/// is bound to (`compile_expr_index_assign`). The rest of the name is the
-/// accessor spelling plus a `#<n>` uniquifier, so an element type check raised
-/// against the temp can still report `@!a` instead of an internal name.
-pub(crate) const LVALUE_ROOT_TEMP_PREFIX: &str = "__mutsu_lvroot_";
+pub(crate) use crate::compile_shared::LVALUE_ROOT_TEMP_PREFIX;
 
 pub(crate) fn format_var_name_for_error(name: &str) -> String {
     // An lvalue chain rooted at a method call runs against a compiler temp
