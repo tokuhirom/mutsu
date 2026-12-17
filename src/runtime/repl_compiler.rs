@@ -341,7 +341,9 @@ impl Interpreter {
         // outer context, inside nothing the calling program declared.
         let parent = outer_ctx.as_ref().and_then(|ctx| ctx.unit);
         // A grammar set with `parsegrammar` from an earlier unit's `$?LANG`
-        // makes the unit start in that unit's slangs.
+        // makes the unit start in that unit's slangs; its `$?LANG` is an
+        // object the host factory makes.
+        crate::value::install_host_factory();
         crate::parser::set_slang_preseed(slangs);
         let result = self.builtin_eval_repl_unit(code, parent);
         crate::parser::set_slang_preseed(Vec::new());

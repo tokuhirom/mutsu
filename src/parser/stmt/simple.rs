@@ -201,8 +201,7 @@ pub(in crate::parser) use slang_hooks::{
     term_hook, trait_mod_hook,
 };
 pub(crate) use slang_lang::{
-    COMP_LANG_CLASS, LANG_ACTIVATIONS_ATTR, SlangUseSpec, decode_slang_activations,
-    set_slang_preseed,
+    COMP_LANG_CLASS, LANG_ACTIVATIONS_ATTR, SlangUseSpec, set_slang_preseed,
 };
 pub(in crate::parser) use slang_lang::{apply_slang_preseed, comp_lang_value};
 pub(in crate::parser) use slang_modes::{restore_slang_modes, slang_modes_snapshot};

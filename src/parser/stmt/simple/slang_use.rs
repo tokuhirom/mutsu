@@ -298,7 +298,7 @@ fn literal_use_args(arg: &Expr) -> Option<Vec<SlangUseArg>> {
     items
         .iter()
         .map(|item| match item.peel_parens() {
-            Expr::Literal(v) => SlangUseArg::from_literal(&v.to_value()),
+            Expr::Literal(v) => SlangUseArg::from_literal(v),
             // A routine of the unit being parsed (`use overload::constant &integer`):
             // the slang host rebuilds it from the declaration's text (#17055).
             Expr::CodeVar(name) => unit_sub_source(name).map(|source| SlangUseArg::Routine {

@@ -25,6 +25,9 @@ pub(crate) struct ScalarCell<'a> {
 pub(crate) struct HostFactory {
     /// A Scalar container.
     pub(crate) scalar_cell: fn(&ScalarCell<'_>) -> HostValue,
+    /// The language object `$?LANG` is where these slang activations are in
+    /// force (`parser::stmt::simple::slang_lang`).
+    pub(crate) comp_lang: fn(&[crate::slang_link::SlangUseSpec]) -> HostValue,
 }
 
 static HOST_FACTORY: OnceLock<&'static HostFactory> = OnceLock::new();
@@ -40,6 +43,13 @@ pub(crate) fn install_host_factory(factory: &'static HostFactory) {
 pub(crate) fn scalar_cell(cell: &ScalarCell<'_>) -> Option<Literal> {
     let factory = HOST_FACTORY.get()?;
     Some(Literal::from_host((factory.scalar_cell)(cell)))
+}
+
+/// The language object for `activations`, or `None` with no host.
+// Cost: O(1) besides the host's work.
+pub(crate) fn comp_lang(activations: &[crate::slang_link::SlangUseSpec]) -> Option<HostValue> {
+    let factory = HOST_FACTORY.get()?;
+    Some((factory.comp_lang)(activations))
 }
 
 /// A typed scalar's container in its static state: holding the type object

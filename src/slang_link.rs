@@ -3,7 +3,7 @@
 //! productions through nested calls on the parse's thread (ADR-17558 §2.8).
 //! A leaf module -- the parser names it, the runtime's `slang_host` answers.
 
-use crate::value::{Value, ValueView};
+use crate::value::Value;
 
 /// Where the statement an action override is offered sits: its end (a
 /// character offset of the hook's source; `start` is the hook's own) and the
@@ -340,6 +340,17 @@ impl SlangDeclarator {
     }
 }
 
+/// The class of the language object `$?LANG` / `$*LANG` is.
+pub(crate) const COMP_LANG_CLASS: &str = "Raku::Slang::CompLang";
+/// The attribute of a language object (and of the grammar handles it gives
+/// out) that lists the slang activations in force where `$?LANG` was written,
+/// in `value::encode_slang_activations`'s flat form.
+pub(crate) const LANG_ACTIVATIONS_ATTR: &str = "activations";
+
+/// One slang activation: the `use`d module and the `use` statement's literal
+/// arguments (`None` when it had none).
+pub(crate) type SlangUseSpec = (String, Option<Vec<SlangUseArg>>);
+
 /// A literal `use` argument (`use L10N::BG 'no-slangification'`) carried to the
 /// activation thread. Plain data rather than a `Value`: the value is built on
 /// the activation thread, whose interpreter owns it.
@@ -359,14 +370,16 @@ pub(crate) enum SlangUseArg {
 }
 
 impl SlangUseArg {
-    /// The argument for a literal `value`, or `None` when it is not a plain
+    /// The argument for a source literal, or `None` when it is not a plain
     /// string, number or boolean.
-    pub(crate) fn from_literal(value: &Value) -> Option<Self> {
-        Some(match value.view() {
-            ValueView::Str(s) => SlangUseArg::Str(s.to_string()),
-            ValueView::Int(n) => SlangUseArg::Int(n),
-            ValueView::Num(f) => SlangUseArg::Num(f),
-            ValueView::Bool(b) => SlangUseArg::Bool(b),
+    // Cost: O(n), n = length of a string literal.
+    pub(crate) fn from_literal(literal: &crate::ast::Literal) -> Option<Self> {
+        use crate::ast::LitView;
+        Some(match literal.view() {
+            LitView::Str(s) => SlangUseArg::Str(s.to_string()),
+            LitView::Int(n) => SlangUseArg::Int(n),
+            LitView::Num(f) => SlangUseArg::Num(f),
+            LitView::Bool(b) => SlangUseArg::Bool(b),
             _ => return None,
         })
     }
