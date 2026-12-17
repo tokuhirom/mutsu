@@ -77,6 +77,16 @@ pub(crate) struct RoutineTables {
     /// key of it was last found in (`reinstate_module_functions`, #9170).
     pub(crate) module_functions_present:
         Option<(std::sync::Arc<std::collections::HashSet<Symbol>>, u64)>,
+    /// While this context replays deferred registrations it has taken out of
+    /// `functions` (ADR-21203), the tables as they stood before the take.
+    ///
+    /// The take and the replays are separate writes, so between them the
+    /// tables hold neither the pending entries nor their registrations. Another
+    /// thread reading this context's tables then (a closure created here and
+    /// run on a worker, `routine_context`; a fork) takes this coherent earlier
+    /// state instead, and materializes the entries on its own copy (#22503).
+    /// Set by the outermost materialization only, cleared when it ends.
+    pub(crate) materializing_from: Option<Arc<RoutineTables>>,
     /// `our`-scoped subs that persist across block boundaries. Held behind `Arc`
     /// (like `functions`) so block-scope restore and whole-registry clones
     /// (`spawn_clone`, EVAL copy) share the def rather than deep-cloning it;
@@ -398,6 +408,18 @@ impl RoutinesReadGuard<'_> {
     pub(crate) fn clone_arc(&self) -> Arc<RoutineTables> {
         Arc::clone(&self.inner)
     }
+
+    /// The tables another thread should take from this context: the guarded
+    /// ones, or, while a materialization is between its take and the end of
+    /// its replays, the coherent state from before it
+    /// ([`RoutineTables::materializing_from`]).
+    // Cost: O(1).
+    pub(crate) fn published_arc(&self) -> Arc<RoutineTables> {
+        match &self.inner.materializing_from {
+            Some(before) => Arc::clone(before),
+            None => Arc::clone(&self.inner),
+        }
+    }
 }
 
 impl std::ops::Deref for RoutinesReadGuard<'_> {
@@ -442,6 +464,13 @@ impl std::ops::DerefMut for RoutinesWriteGuard<'_> {
 }
 
 impl RoutinesWriteGuard<'_> {
+    /// The tables `Arc` this guard currently holds (before any copy-on-write
+    /// its next mutable access makes).
+    // Cost: O(1).
+    pub(crate) fn current_arc(&self) -> Arc<RoutineTables> {
+        Arc::clone(&self.inner)
+    }
+
     /// `&mut RoutineTables` by name, for a call chain that reads better than
     /// `&mut *guard`.
     // Cost: O(1) (copy-on-write share aside).

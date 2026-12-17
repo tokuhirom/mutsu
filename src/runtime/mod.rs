@@ -2465,6 +2465,26 @@ static EVAL_UNIT_PARENTS: std::sync::LazyLock<
 /// The unit key for the main script. A routine body carries `source_file =
 /// None` when it was AOT-compiled and `Some(program_path)` when it was
 /// compiled on the fly from the same script, so both normalise to this.
+/// Set by the first fork of an interpreter for another thread
+/// ([`Interpreter::spawn_clone`]): until then no other thread can read this
+/// process's routine tables (see `Interpreter::take_for_materialization`).
+static ANY_THREAD_SPAWNED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Whether an interpreter has been forked for another thread.
+// Cost: O(1), one relaxed load.
+#[inline]
+pub(crate) fn any_thread_spawned() -> bool {
+    ANY_THREAD_SPAWNED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Record that an interpreter is being forked for another thread.
+// Cost: O(1).
+#[inline]
+pub(crate) fn note_thread_spawned() {
+    ANY_THREAD_SPAWNED.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 pub(crate) fn main_unit() -> Symbol {
     static MAIN: std::sync::LazyLock<Symbol> =
         std::sync::LazyLock::new(|| Symbol::intern("<main>"));
