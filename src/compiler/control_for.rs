@@ -374,6 +374,32 @@ impl Compiler {
             {
                 self.demote_trailing_values_call_to_read();
             }
+            // `for %h.values -> $v { ... }` with a plain readonly `$v` binds
+            // each value, not the element's container: rakudo's readonly
+            // parameter takes the decontainerized value, so `$c := $v` keeps
+            // the value after a later `%h<k> = ...`. The element cells are
+            // then never needed, as long as the body cannot store into the
+            // source while the loop runs: a value read ahead from the snapshot
+            // would miss that store, where rakudo reads each container as it
+            // binds it. The allow-list of `param_alias_unobservable` calls no
+            // user code, so naming the source is the only way to reach it.
+            if !topic_loop
+                && !has_rw
+                && !has_raw
+                && params.is_empty()
+                && let Some(p) = param.as_deref()
+                && p.chars()
+                    .next()
+                    .is_some_and(|c| c.is_alphabetic() || c == '_')
+                && param_def.as_ref().is_none_or(|d| !d.sigilless)
+                && Self::for_iterable_is_values_alias(iterable)
+                && let Some(source) = Self::for_iterable_source_name(iterable)
+                && source.starts_with('%')
+                && super::for_topic_alias::param_alias_unobservable(body, p)
+                && !super::for_topic_alias::body_names_hash(body, &source[1..])
+            {
+                self.demote_trailing_values_call_to_read();
+            }
         }
         self.suppress_list_var_alias = saved_suppress;
         if let Some(source_name) = Self::for_iterable_source_name(iterable) {
