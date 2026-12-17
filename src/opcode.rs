@@ -9628,6 +9628,53 @@ impl CompiledCode {
         }
     }
 
+    /// The scalar source variables op `op_idx` binds an element to by name:
+    /// the names in the source list an `IndexBindValue` takes from the
+    /// `LoadConst` before it, and the argument sources of a `BIND-POS` /
+    /// `BIND-KEY` call. Aggregates and element sources (`\0idx\0`) are left
+    /// out: the bind resolves those through other paths.
+    // Cost: O(s), s = the op's sources.
+    fn element_bind_source_names(&self, op_idx: usize, op: &OpCode) -> Vec<String> {
+        let sources_idx = match op {
+            OpCode::IndexBindValue => match op_idx.checked_sub(1).map(|i| &self.ops[i]) {
+                Some(OpCode::LoadConst(idx)) => Some(*idx),
+                _ => None,
+            },
+            OpCode::CallMethod {
+                name_idx,
+                arg_sources_idx: Some(sources),
+                ..
+            }
+            | OpCode::CallMethodMut {
+                name_idx,
+                arg_sources_idx: Some(sources),
+                ..
+            } if matches!(
+                self.constants.get(*name_idx as usize).map(Value::view),
+                Some(ValueView::Str(method)) if method.starts_with("BIND-")
+            ) =>
+            {
+                Some(*sources)
+            }
+            _ => None,
+        };
+        let Some(ValueView::Array(items, ..)) = sources_idx
+            .and_then(|idx| self.constants.get(idx as usize))
+            .map(Value::view)
+        else {
+            return Vec::new();
+        };
+        items
+            .iter()
+            .filter_map(|item| match item.view() {
+                ValueView::Str(name) => Some(name.to_string()),
+                ValueView::Pair(name, _) => Some(name.clone()),
+                _ => None,
+            })
+            .filter(|name| !name.contains('\0') && !name.starts_with(['@', '%', '&']))
+            .collect()
+    }
+
     /// Mark the slots the ops in `start..end` declare: a `my`/`our`
     /// declaration's own slot, and every slot carrying a name a
     /// `SetVarDynamic` there declares.
@@ -11591,6 +11638,18 @@ impl CompiledCode {
                 && let Some(&slot) = locals_map.get(name.as_str())
             {
                 self.needs_env_sync[slot] = true;
+            }
+            // The source variables of an element `:=` (`@d[0] := $n`,
+            // `%d.BIND-KEY(k, $n)`): the store shares the source's container
+            // by looking its name up in the env (`bind_key_source_cell`, the
+            // `promote_bind_source_cell` sites), and promotes a fresh cell when
+            // the env holds none. A source whose slot alone holds its cell
+            // (`my $n := @a[$i]` seated env-free) was promoted away from that
+            // cell, detaching `$n` from `@a[$i]` (#22443).
+            for name in self.element_bind_source_names(op_idx, op) {
+                if let Some(&slot) = locals_map.get(name.as_str()) {
+                    self.needs_env_sync[slot] = true;
+                }
             }
             // An op that resolves a `@`/`%` container by name to store into it
             // or call a method on it (`@x.push`, `%h{$k} = v`, `@a[$i]++`)
