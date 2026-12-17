@@ -1,0 +1,133 @@
+{
+  "axis": "pure",
+  "dataset": "rea-only-v1",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [
+      "AWS::Session",
+      "Base64",
+      "CBOR::Simple",
+      "Config::INI",
+      "Cro::Core",
+      "Cro::HTTP",
+      "Cro::TLS",
+      "Crypt::Random",
+      "DateTime::Parse",
+      "Digest",
+      "Digest::HMAC",
+      "Digest::SHA256::Native",
+      "Encode",
+      "File::Directory::Tree",
+      "File::Find",
+      "File::Temp",
+      "File::Which",
+      "HTTP::HPACK",
+      "HTTP::Status",
+      "HTTP::UserAgent",
+      "IO::Capture::Simple",
+      "IO::Path::ChildSecure",
+      "IO::Socket::Async::SSL",
+      "JSON::Class",
+      "JSON::Fast",
+      "JSON::JWT",
+      "JSON::Marshal",
+      "JSON::Name",
+      "JSON::OptIn",
+      "JSON::Unmarshal",
+      "LibraryMake",
+      "License::SPDX",
+      "Log::Timeline",
+      "META6",
+      "MIME::Base64",
+      "OO::Monitors",
+      "OpenSSL",
+      "Shell::Command",
+      "String::CRC32",
+      "Test::META",
+      "Test::Util::ServerPort",
+      "TinyFloats",
+      "URI",
+      "WebService::AWS::Auth::V4",
+      "if"
+    ],
+    "unresolved": []
+  },
+  "dist": "Amazon::DynamoDB",
+  "files": [
+    {
+      "cmp": "no_baseline",
+      "path": "t/Actions-Object-PutGetDelete.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 44.09,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/Actions-Table-CreateDelete.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 43.81,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/aws-examples-offline.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 41.33,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    }
+  ],
+  "load": {
+    "Amazon::DynamoDB": "raku_also_fails",
+    "Amazon::DynamoDB::UA": "ok",
+    "Amazon::DynamoDB::UA::AutoUA": "ok",
+    "Amazon::DynamoDB::UA::Cro": "raku_also_fails",
+    "Amazon::DynamoDB::UA::HTTP::UserAgent": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-16",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "ad744a30",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "rea",
+    "url": "https://raw.githubusercontent.com/raku/REA/main/archive/A/Amazon%3A%3ADynamoDB/Amazon%3A%3ADynamoDB%3Aver%3C0.4.0%3E%3Aauth%3Ccpan%3AHANENKAMP%3E.tar.gz"
+  },
+  "status": "no_baseline",
+  "totals": {
+    "baseline_assertions": 0,
+    "baseline_files": 0,
+    "mutsu_assertions": 0,
+    "parity_files": 0,
+    "regressed_files": 0
+  },
+  "version": "0.4.0"
+}

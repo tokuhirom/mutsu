@@ -1,0 +1,65 @@
+{
+  "axis": "guts",
+  "dataset": "rea-only-v1",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [],
+    "unresolved": []
+  },
+  "dist": "Image::RGBA",
+  "files": [
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 2,
+        "plan": 2,
+        "secs": 0.12,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/01-sanity.t",
+      "raku": {
+        "nok": 0,
+        "ok": 2,
+        "plan": 2,
+        "secs": 0.75,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    }
+  ],
+  "load": {
+    "Image::RGBA": "ok",
+    "Image::RGBA::Fun": "ok",
+    "Image::RGBA::Text": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-16",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "ad744a30",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "rea",
+    "url": "https://raw.githubusercontent.com/raku/REA/main/archive/I/Image%3A%3ARGBA/Image%3A%3ARGBA%3Aver%3C0.2.1%3E%3Aauth%3Cgithub%3Acygx%3E.tar.gz"
+  },
+  "status": "green",
+  "totals": {
+    "baseline_assertions": 2,
+    "baseline_files": 1,
+    "mutsu_assertions": 2,
+    "parity_files": 1,
+    "regressed_files": 0
+  },
+  "version": "0.2.1"
+}

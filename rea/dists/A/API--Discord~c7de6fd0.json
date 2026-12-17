@@ -1,0 +1,173 @@
+{
+  "axis": "pure",
+  "dataset": "rea-only-v1",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [
+      "Base64",
+      "CBOR::Simple",
+      "Cro::Core",
+      "Cro::HTTP",
+      "Cro::TLS",
+      "Cro::WebSocket",
+      "Crypt::Random",
+      "Data::Dump",
+      "DateTime::Parse",
+      "Digest",
+      "Digest::HMAC",
+      "Digest::SHA1::Native",
+      "File::Find",
+      "File::Which",
+      "HTTP::HPACK",
+      "IO::Path::ChildSecure",
+      "IO::Socket::Async::SSL",
+      "InterceptAllMethods",
+      "JSON::Class",
+      "JSON::Fast",
+      "JSON::JWT",
+      "JSON::Marshal",
+      "JSON::Name",
+      "JSON::OptIn",
+      "JSON::Unmarshal",
+      "LibraryMake",
+      "License::SPDX",
+      "Log::Timeline",
+      "META6",
+      "MIME::Base64",
+      "OO::Monitors",
+      "Object::Delayed",
+      "Object::Trampoline",
+      "OpenSSL",
+      "Shell::Command",
+      "Subset::Helper",
+      "Test::META",
+      "Test::Output",
+      "TinyFloats",
+      "URI",
+      "URI::Encode",
+      "if"
+    ],
+    "unresolved": []
+  },
+  "dist": "API::Discord",
+  "files": [
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 0.25,
+        "skip": 1,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/00-meta.t",
+      "raku": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 1.07,
+        "skip": 1,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 3,
+        "plan": 3,
+        "secs": 0.2,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/endpoint.t",
+      "raku": {
+        "nok": 0,
+        "ok": 3,
+        "plan": 3,
+        "secs": 7.28,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 3.66,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/meta.t",
+      "raku": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 39.47,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    }
+  ],
+  "load": {
+    "API::Discord": "raku_also_fails",
+    "API::Discord::Channel": "ok",
+    "API::Discord::Channel::ButReal": "ok",
+    "API::Discord::Connection": "raku_also_fails",
+    "API::Discord::DataObject": "ok",
+    "API::Discord::Debug": "ok",
+    "API::Discord::Endpoints": "ok",
+    "API::Discord::Exceptions": "ok",
+    "API::Discord::Guild": "ok",
+    "API::Discord::Guild::ButReal": "ok",
+    "API::Discord::HTTPResource": "ok",
+    "API::Discord::JSONy": "ok",
+    "API::Discord::Message": "ok",
+    "API::Discord::Message::ButReal": "ok",
+    "API::Discord::Object": "ok",
+    "API::Discord::Permissions": "ok",
+    "API::Discord::RESTy": "ok",
+    "API::Discord::Types": "ok",
+    "API::Discord::User": "ok",
+    "API::Discord::User::ButReal": "ok",
+    "API::Discord::WebSocket": "raku_also_fails",
+    "API::Discord::WebSocket::Messages": "ok",
+    "X::API::Discord::Connection::Flatline": "ok",
+    "X::API::Discord::Endpoint::NotEnoughArguments": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-16",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "ad744a30",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "rea",
+    "url": "https://raw.githubusercontent.com/raku/REA/main/archive/A/API%3A%3ADiscord/API%3A%3ADiscord%3Aver%3C0.6%3E%3Aauth%3Cgithub%3Ashuppet%3E.tar.gz"
+  },
+  "status": "green",
+  "totals": {
+    "baseline_assertions": 5,
+    "baseline_files": 3,
+    "mutsu_assertions": 5,
+    "parity_files": 3,
+    "regressed_files": 0
+  },
+  "version": "0.6"
+}

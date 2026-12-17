@@ -1,0 +1,151 @@
+{
+  "axis": "pure",
+  "dataset": "rea-only-v1",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [
+      "Digest",
+      "Digest::HMAC",
+      "JSON::Fast",
+      "MIME::Base64"
+    ],
+    "unresolved": []
+  },
+  "dist": "JSON::WebToken",
+  "files": [
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 0.19,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/00_compile.t",
+      "raku": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 0.66,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/01_basic.t",
+      "raku": {
+        "first_failure": "Could not find t::Util in:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.47,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 0,
+        "plan": 0,
+        "secs": 0.04,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/02_rsa.t",
+      "raku": {
+        "nok": 0,
+        "ok": 0,
+        "plan": 0,
+        "secs": 0.49,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/03_add_signing_algorithm.t",
+      "raku": {
+        "first_failure": "Could not find t::Util in:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.62,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/04_secret_cb.t",
+      "raku": {
+        "first_failure": "{exp => 1797464921, foo => bar, iss => joe}",
+        "nok": 0,
+        "ok": 0,
+        "plan": 2,
+        "secs": 1.29,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/99_exception.t",
+      "raku": {
+        "first_failure": "Could not find Digest::SHA in:",
+        "nok": 0,
+        "ok": 8,
+        "plan": 15,
+        "secs": 2.07,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    }
+  ],
+  "load": {
+    "JSON::WebToken": "ok",
+    "JSON::WebToken::Constants": "ok",
+    "JSON::WebToken::Crypt": "ok",
+    "JSON::WebToken::Crypt::HMAC": "raku_also_fails",
+    "JSON::WebToken::Crypt::RSA": "ok",
+    "JSON::WebToken::Exception": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-16",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "ad744a30",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "rea",
+    "url": "https://raw.githubusercontent.com/raku/REA/main/archive/J/JSON%3A%3AWebToken/JSON%3A%3AWebToken%3Aver%3C0.0.1%3E%3Aauth%3Cgithub%3Ajamesalbert%3E.tar.gz"
+  },
+  "status": "green",
+  "totals": {
+    "baseline_assertions": 1,
+    "baseline_files": 2,
+    "mutsu_assertions": 1,
+    "parity_files": 2,
+    "regressed_files": 0
+  },
+  "version": "0.0.1"
+}

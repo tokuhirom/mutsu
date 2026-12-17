@@ -1,0 +1,73 @@
+{
+  "axis": "pure",
+  "dataset": "rea-only-v1",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [],
+    "unresolved": []
+  },
+  "dist": "Soundn::Tina",
+  "files": [
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 0,
+        "plan": 0,
+        "secs": 0.12,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/calc-some-sounds.t",
+      "raku": {
+        "nok": 0,
+        "ok": 0,
+        "plan": 0,
+        "secs": 0.73,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    }
+  ],
+  "load": {
+    "Soundn::Tina::DataChunk": "ok",
+    "Soundn::Tina::File32Parser": "ok",
+    "Soundn::Tina::FileXYParser": "ok",
+    "Soundn::Tina::Matrix32bit": "ok",
+    "Soundn::Tina::Parser": "ok",
+    "Soundn::Tina::PatternChannelLib": "ok",
+    "Soundn::Tina::PatternLib": "ok",
+    "Soundn::Tina::Vector32bit": "ok",
+    "Soundn::Tina::Vector8bit": "ok",
+    "Soundn::Tina::WAVParser": "ok",
+    "Soundn::Tina::WaveFile": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-17",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "ad744a30",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "rea",
+    "url": "https://raw.githubusercontent.com/raku/REA/main/archive/S/Soundn%3A%3ATina/Soundn%3A%3ATina%3Aver%3C0.1.6%3E%3Aauth%3Ccpan%3AKOBOLDWIZ%3E%3Aapi%3C1%3E.tar.gz"
+  },
+  "status": "green",
+  "totals": {
+    "baseline_assertions": 0,
+    "baseline_files": 1,
+    "mutsu_assertions": 0,
+    "parity_files": 1,
+    "regressed_files": 0
+  },
+  "version": "0.1.6"
+}

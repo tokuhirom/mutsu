@@ -1,0 +1,274 @@
+{
+  "axis": "native",
+  "dataset": "rea-only-v1",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [
+      "JSON::Class",
+      "JSON::Fast",
+      "JSON::Marshal",
+      "JSON::Name",
+      "JSON::OptIn",
+      "JSON::Unmarshal",
+      "LibUUID",
+      "License::SPDX",
+      "META6",
+      "NativeLibs",
+      "Test::META",
+      "Test::When",
+      "URI"
+    ],
+    "unresolved": []
+  },
+  "dist": "DB::Pg",
+  "files": [
+    {
+      "cmp": "no_baseline",
+      "path": "t/00-meta.t",
+      "raku": {
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.36,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/01-basic.t",
+      "raku": {
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.61,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/02-value.t",
+      "raku": {
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.58,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/03-value-array.t",
+      "raku": {
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.67,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/04-array.t",
+      "raku": {
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.74,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/05-copy.t",
+      "raku": {
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.54,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/06-transaction.t",
+      "raku": {
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.79,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/07-cursor.t",
+      "raku": {
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.61,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/08-listen.t",
+      "raku": {
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.52,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/09-native.t",
+      "raku": {
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.67,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/10-type-converter.t",
+      "raku": {
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.83,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/11-array-parser.t",
+      "raku": {
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.54,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/12-uuid.t",
+      "raku": {
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.67,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/13-datetime.t",
+      "raku": {
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.78,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/14-geometric.t",
+      "raku": {
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.52,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/15-exception.t",
+      "raku": {
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.49,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    }
+  ],
+  "load": {
+    "DB::Pg": "ok",
+    "DB::Pg::ArrayParser": "ok",
+    "DB::Pg::Converter": "ok",
+    "DB::Pg::Converter::DateTime": "ok",
+    "DB::Pg::Converter::Geometric": "ok",
+    "DB::Pg::Converter::JSON": "ok",
+    "DB::Pg::Converter::UUID": "ok",
+    "DB::Pg::Database": "ok",
+    "DB::Pg::GeometricTypes": "ok",
+    "DB::Pg::Native": "ok",
+    "DB::Pg::Results": "ok",
+    "DB::Pg::Statement": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-16",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "ad744a30",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "rea",
+    "url": "https://raw.githubusercontent.com/raku/REA/main/archive/D/DB%3A%3APg/DB%3A%3APg%3Aver%3C1.1%3E%3Aauth%3Ccpan%3ACTILMES%3E%3Aapi%3C1%3E.tar.gz"
+  },
+  "status": "no_baseline",
+  "totals": {
+    "baseline_assertions": 0,
+    "baseline_files": 0,
+    "mutsu_assertions": 0,
+    "parity_files": 0,
+    "regressed_files": 0
+  },
+  "version": "1.1"
+}

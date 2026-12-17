@@ -1,0 +1,65 @@
+{
+  "axis": "pure",
+  "dataset": "rea-only-v1",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [
+      "Intl::LanguageTaggish"
+    ],
+    "unresolved": []
+  },
+  "dist": "Intl::LanguageTag::Simple",
+  "files": [
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 0,
+        "plan": 0,
+        "secs": 0.1,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/00-sanity.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 0,
+        "plan": 0,
+        "secs": 0.64,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    }
+  ],
+  "load": {
+    "Intl::LanguageTag::Simple": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-16",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "ad744a30",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "rea",
+    "url": "https://raw.githubusercontent.com/raku/REA/main/archive/I/Intl%3A%3ALanguageTag%3A%3ASimple/Intl%3A%3ALanguageTag%3A%3ASimple%3Aver%3C0.1%3E%3Aauth%3Cgit%3Aalabamenhu%3E.tar.gz"
+  },
+  "status": "green",
+  "totals": {
+    "baseline_assertions": 0,
+    "baseline_files": 1,
+    "mutsu_assertions": 0,
+    "parity_files": 1,
+    "regressed_files": 0
+  },
+  "version": "0.1"
+}

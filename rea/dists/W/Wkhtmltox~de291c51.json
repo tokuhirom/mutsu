@@ -1,0 +1,72 @@
+{
+  "axis": "native",
+  "dataset": "rea-only-v1",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [],
+    "unresolved": []
+  },
+  "dist": "Wkhtmltox",
+  "files": [
+    {
+      "cmp": "no_baseline",
+      "path": "t/00-compile.t",
+      "raku": {
+        "first_failure": "Wkhtmltox::PDF module can be use-d ok",
+        "nok": 1,
+        "ok": 2,
+        "plan": 3,
+        "secs": 1.44,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "fail"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/01-version.t",
+      "raku": {
+        "first_failure": "Could not find NativeHelpers::Blob in:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.07,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    }
+  ],
+  "load": {
+    "Wkhtmltox": "ok",
+    "Wkhtmltox::Image": "ok",
+    "Wkhtmltox::Native": "ok",
+    "Wkhtmltox::PDF": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-17",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "ad744a30",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "rea",
+    "url": "https://raw.githubusercontent.com/raku/REA/main/archive/W/Wkhtmltox/Wkhtmltox%3Aver%3C0.0.1%3E%3Aauth%3Ccpan%3AAZAWAWI%3E.tar.gz"
+  },
+  "status": "no_baseline",
+  "totals": {
+    "baseline_assertions": 0,
+    "baseline_files": 0,
+    "mutsu_assertions": 0,
+    "parity_files": 0,
+    "regressed_files": 0
+  },
+  "version": "0.0.1"
+}

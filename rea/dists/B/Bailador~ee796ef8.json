@@ -1,0 +1,830 @@
+{
+  "axis": "pure",
+  "dataset": "rea-only-v1",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [
+      "Digest",
+      "Digest::HMAC",
+      "File::Directory::Tree",
+      "File::Find",
+      "File::Temp",
+      "HTTP::Easy",
+      "HTTP::HPACK",
+      "HTTP::MultiPartParser",
+      "HTTP::Request::Supply",
+      "HTTP::Server::Ogre",
+      "HTTP::Status",
+      "JSON::Class",
+      "JSON::Fast",
+      "JSON::Marshal",
+      "JSON::Name",
+      "JSON::OptIn",
+      "JSON::Unmarshal",
+      "License::SPDX",
+      "Log::Any",
+      "META6",
+      "MIME::Base64",
+      "PSGI",
+      "Path::Finder",
+      "TAP::Harness",
+      "Template::Mojo",
+      "Template::Mustache",
+      "Terminal::ANSIColor",
+      "Test::META",
+      "URI",
+      "URI::Encode",
+      "YAMLish"
+    ],
+    "unresolved": []
+  },
+  "dist": "Bailador",
+  "files": [
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 0.33,
+        "skip": 1,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/00-lint.t",
+      "raku": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 6.92,
+        "skip": 1,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/00-load.t",
+      "raku": {
+        "first_failure": "Bailador module can be use-d ok",
+        "nok": 1,
+        "ok": 0,
+        "plan": 1,
+        "secs": 9.43,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "fail"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 0.09,
+        "skip": 1,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/00-test-meta.t",
+      "raku": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 1.17,
+        "skip": 1,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 0.1,
+        "skip": 1,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/00-tidy.t",
+      "raku": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 1.34,
+        "skip": 1,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/01-OO-route-existence.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 8.0,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/01-route-existence.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 8.21,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/02-request.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 7.69,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/03-OO-response-content.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 7.07,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/03-response-content.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 8.18,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/04-OO-templates-mustache.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 7.12,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/04-OO-templates.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 7.17,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/04-templates-mustache.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 8.4,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/04-templates.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 8.74,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/05-post-content.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 8.71,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/06-OO-cookies.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 7.44,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/06-cookies.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 8.12,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/07-OO-errors.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 7.5,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/07-errors.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.77,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/08-OO-sessions.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 7.78,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/08-sessions.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 8.81,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/09-OO-nested-routes.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 8.0,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/09-prefix.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.57,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 2,
+        "plan": 2,
+        "secs": 0.05,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/10-request-multipart.t",
+      "raku": {
+        "nok": 0,
+        "ok": 2,
+        "plan": 2,
+        "secs": 1.34,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/11-error-templates.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.37,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/12-duplicate.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.16,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/13-configuration.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.73,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/14-auto-head-generation-in-core.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.48,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/15-file-serving.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.51,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/16-test-headers.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 7.92,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/17-test-content-type-handling-with-config.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 10.11,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/17-test-content-type-handling.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.14,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/18-serve-single-file.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.95,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/19-logging.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 3.79,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/30-examples-api.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 11.05,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/30-examples-app.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.45,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/30-examples-class-app.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 10.68,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/30-examples-controllers.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 10.1,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/30-examples-echo.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.98,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/30-examples-err.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.91,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/30-examples-gradual.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.47,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/30-examples-layout.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.46,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/30-examples-pastebin.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 11.17,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/30-examples-postapp.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 10.1,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/30-examples-prefix.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 10.55,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/30-examples-request.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.76,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/30-examples-reuse-inherit-app.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.87,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/30-examples-reuse-mixed-app.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.82,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/30-examples-reuse-shared-app.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.86,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/30-examples-templates.t",
+      "raku": {
+        "first_failure": "Defaults on compound attribute types not yet implemented. Sorry.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 10.38,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    }
+  ],
+  "load": {
+    "Bailador": "raku_also_fails",
+    "Bailador::App": "raku_also_fails",
+    "Bailador::CLI": "ok",
+    "Bailador::Command": "ok",
+    "Bailador::Command::easy": "ok",
+    "Bailador::Command::ogre": "ok",
+    "Bailador::Command::p6w": "ok",
+    "Bailador::Command::routes": "ok",
+    "Bailador::Command::tiny": "ok",
+    "Bailador::Command::watch": "ok",
+    "Bailador::Commands": "ok",
+    "Bailador::Configuration": "ok",
+    "Bailador::ContentTypes": "ok",
+    "Bailador::Context": "ok",
+    "Bailador::Exceptions": "ok",
+    "Bailador::Feature::AutoHead": "raku_also_fails",
+    "Bailador::Gradual": "raku_also_fails",
+    "Bailador::Log": "ok",
+    "Bailador::Log::Adapter": "ok",
+    "Bailador::Log::Formatter": "ok",
+    "Bailador::Plugins": "ok",
+    "Bailador::Request": "ok",
+    "Bailador::Request::Multipart": "ok",
+    "Bailador::Response": "ok",
+    "Bailador::Route": "ok",
+    "Bailador::Route::AutoHead": "ok",
+    "Bailador::Route::Controller": "ok",
+    "Bailador::Route::IoC": "ok",
+    "Bailador::Route::Prefix": "ok",
+    "Bailador::Route::Simple": "ok",
+    "Bailador::Route::StaticFile": "ok",
+    "Bailador::RouteHelper": "raku_also_fails",
+    "Bailador::Sessions": "raku_also_fails",
+    "Bailador::Sessions::Store": "ok",
+    "Bailador::Sessions::Store::Memory": "ok",
+    "Bailador::Template": "ok",
+    "Bailador::Template::Mojo": "ok",
+    "Bailador::Template::Mustache": "ok",
+    "Bailador::Test": "raku_also_fails",
+    "Bailador::Utils": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-16",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "ad744a30",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "rea",
+    "url": "https://raw.githubusercontent.com/raku/REA/main/archive/B/Bailador/Bailador%3Aver%3C0.0.19%3E%3Aauth%3Ccpan%3AUFOBAT%3E.tar.gz"
+  },
+  "status": "green",
+  "totals": {
+    "baseline_assertions": 5,
+    "baseline_files": 4,
+    "mutsu_assertions": 5,
+    "parity_files": 4,
+    "regressed_files": 0
+  },
+  "version": "0.0.19"
+}

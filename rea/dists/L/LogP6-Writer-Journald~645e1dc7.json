@@ -1,0 +1,90 @@
+{
+  "axis": "native",
+  "dataset": "rea-only-v1",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [
+      "JSON::Fast",
+      "LogP6",
+      "UUID"
+    ],
+    "unresolved": []
+  },
+  "dist": "LogP6-Writer-Journald",
+  "files": [
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 4,
+        "plan": 4,
+        "secs": 0.97,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/00-functionality.t",
+      "raku": {
+        "nok": 0,
+        "ok": 4,
+        "plan": 4,
+        "secs": 27.09,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 37,
+        "plan": 37,
+        "secs": 0.33,
+        "skip": 37,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/01-integration.t",
+      "raku": {
+        "nok": 0,
+        "ok": 37,
+        "plan": 37,
+        "secs": 0.93,
+        "skip": 37,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    }
+  ],
+  "load": {
+    "LogP6::Writer::Journald": "ok",
+    "LogP6::WriterConf::Journald": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-16",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "ad744a30",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "rea",
+    "url": "https://raw.githubusercontent.com/raku/REA/main/archive/L/LogP6-Writer-Journald/LogP6-Writer-Journald%3Aver%3C1.3.3%3E%3Aauth%3Ccpan%3AATROXAPER%3E.tar.gz"
+  },
+  "status": "green",
+  "totals": {
+    "baseline_assertions": 41,
+    "baseline_files": 2,
+    "mutsu_assertions": 41,
+    "parity_files": 2,
+    "regressed_files": 0
+  },
+  "version": "1.3.3"
+}

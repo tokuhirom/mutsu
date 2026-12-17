@@ -1,0 +1,76 @@
+{
+  "axis": "pure",
+  "dataset": "rea-only-v1",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [
+      "Compress::Zlib",
+      "Compress::Zlib::Raw",
+      "DateTime::TimeZone",
+      "Digest",
+      "File::Find"
+    ],
+    "unresolved": []
+  },
+  "dist": "Git::PurePerl",
+  "files": [
+    {
+      "cmp": "no_baseline",
+      "path": "t/01-basics.t",
+      "raku": {
+        "first_failure": "Could not find Digest::SHA in:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 4.51,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    }
+  ],
+  "load": {
+    "Git::PurePerl": "raku_also_fails",
+    "Git::PurePerl::Actor": "ok",
+    "Git::PurePerl::DirectoryEntry": "ok",
+    "Git::PurePerl::NewDirectoryEntry": "ok",
+    "Git::PurePerl::Object": "ok",
+    "Git::PurePerl::Object::Blob": "ok",
+    "Git::PurePerl::Object::Commit": "ok",
+    "Git::PurePerl::Object::Tag": "ok",
+    "Git::PurePerl::Object::Tree": "ok",
+    "Git::PurePerl::Pack": "ok",
+    "Git::PurePerl::Pack::WithIndex": "ok",
+    "Git::PurePerl::Pack::WithoutIndex": "raku_also_fails",
+    "Git::PurePerl::PackIndex": "ok",
+    "Git::PurePerl::PackIndex::Version1": "ok",
+    "Git::PurePerl::PackIndex::Version2": "ok",
+    "Git::PurePerl::Protocol": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-16",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "ad744a30",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "rea",
+    "url": "https://raw.githubusercontent.com/raku/REA/main/archive/G/Git%3A%3APurePerl/Git%3A%3APurePerl%3Aver%3C%2A%3E%3Aauth%3Cgithub%3Araydiak%3E.tar.gz"
+  },
+  "status": "no_baseline",
+  "totals": {
+    "baseline_assertions": 0,
+    "baseline_files": 0,
+    "mutsu_assertions": 0,
+    "parity_files": 0,
+    "regressed_files": 0
+  },
+  "version": "*"
+}

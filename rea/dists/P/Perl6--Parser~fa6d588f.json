@@ -1,0 +1,428 @@
+{
+  "axis": "guts",
+  "dataset": "rea-only-v1",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [],
+    "unresolved": []
+  },
+  "dist": "Perl6::Parser",
+  "files": [
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 2,
+        "plan": 2,
+        "secs": 0.3,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/00-classes.t",
+      "raku": {
+        "nok": 0,
+        "ok": 2,
+        "plan": 2,
+        "secs": 1.39,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/01-parse-text.t",
+      "raku": {
+        "first_failure": "No such method 'parsegrammar' for invocant of type 'VMNull'",
+        "nok": 0,
+        "ok": 0,
+        "plan": 3,
+        "secs": 0.97,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/02-build-tree.t",
+      "raku": {
+        "first_failure": "No such method 'parsegrammar' for invocant of type 'VMNull'",
+        "nok": 0,
+        "ok": 0,
+        "plan": 9,
+        "secs": 1.06,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/03-walk.t",
+      "raku": {
+        "first_failure": "No such method 'parsegrammar' for invocant of type 'VMNull'",
+        "nok": 0,
+        "ok": 7,
+        "plan": 10,
+        "secs": 2.12,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/04-parse.t",
+      "raku": {
+        "first_failure": "No such method 'parsegrammar' for invocant of type 'VMNull'",
+        "nok": 0,
+        "ok": 0,
+        "plan": 3,
+        "secs": 1.83,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/05-iterator.t",
+      "raku": {
+        "first_failure": "No such method 'parsegrammar' for invocant of type 'VMNull'",
+        "nok": 0,
+        "ok": 6,
+        "plan": 12,
+        "secs": 2.14,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/06-editing.t",
+      "raku": {
+        "first_failure": "No such method 'parsegrammar' for invocant of type 'VMNull'",
+        "nok": 0,
+        "ok": 0,
+        "plan": 6,
+        "secs": 2.39,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/07-phasers-check.t",
+      "raku": {
+        "first_failure": "No such method 'parsegrammar' for invocant of type 'VMNull'",
+        "nok": 0,
+        "ok": 0,
+        "plan": 10,
+        "secs": 0.97,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/10-multi-declarator.t",
+      "raku": {
+        "first_failure": "No such method 'parsegrammar' for invocant of type 'VMNull'",
+        "nok": 0,
+        "ok": 0,
+        "plan": 6,
+        "secs": 1.22,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/11-package-declarator.t",
+      "raku": {
+        "first_failure": "No such method 'parsegrammar' for invocant of type 'VMNull'",
+        "nok": 0,
+        "ok": 0,
+        "plan": 50,
+        "secs": 1.72,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/12-regex-declarator.t",
+      "raku": {
+        "first_failure": "No such method 'parsegrammar' for invocant of type 'VMNull'",
+        "nok": 0,
+        "ok": 0,
+        "plan": 8,
+        "secs": 1.22,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/13-scope-declarator.t",
+      "raku": {
+        "first_failure": "No such method 'parsegrammar' for invocant of type 'VMNull'",
+        "nok": 0,
+        "ok": 0,
+        "plan": 8,
+        "secs": 1.09,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/14-type-declarator.t",
+      "raku": {
+        "first_failure": "No such method 'parsegrammar' for invocant of type 'VMNull'",
+        "nok": 0,
+        "ok": 0,
+        "plan": 6,
+        "secs": 1.02,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/15-routine-declarator.t",
+      "raku": {
+        "first_failure": "No such method 'parsegrammar' for invocant of type 'VMNull'",
+        "nok": 0,
+        "ok": 0,
+        "plan": 7,
+        "secs": 1.3,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/16-quote.t",
+      "raku": {
+        "first_failure": "No such method 'parsegrammar' for invocant of type 'VMNull'",
+        "nok": 0,
+        "ok": 0,
+        "plan": 32,
+        "secs": 6.32,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/999-regression.t",
+      "raku": {
+        "first_failure": "No such method 'parsegrammar' for invocant of type 'VMNull'",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.59,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/comments.t",
+      "raku": {
+        "first_failure": "No such method 'parsegrammar' for invocant of type 'VMNull'",
+        "nok": 0,
+        "ok": 0,
+        "plan": 6,
+        "secs": 1.05,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/corpus/rosetta-1.t",
+      "raku": {
+        "first_failure": "No such method 'parsegrammar' for invocant of type 'VMNull'",
+        "nok": 0,
+        "ok": 0,
+        "plan": 14,
+        "secs": 1.36,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/corpus/rosetta-a.t",
+      "raku": {
+        "first_failure": "No such method 'parsegrammar' for invocant of type 'VMNull'",
+        "nok": 0,
+        "ok": 0,
+        "plan": 78,
+        "secs": 2.0,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/corpus/rosetta-b.t",
+      "raku": {
+        "first_failure": "No such method 'parsegrammar' for invocant of type 'VMNull'",
+        "nok": 0,
+        "ok": 0,
+        "plan": 38,
+        "secs": 1.73,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/declaration.t",
+      "raku": {
+        "first_failure": "No such method 'parsegrammar' for invocant of type 'VMNull'",
+        "nok": 0,
+        "ok": 0,
+        "plan": 4,
+        "secs": 1.04,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/operators.t",
+      "raku": {
+        "first_failure": "No such method 'parsegrammar' for invocant of type 'VMNull'",
+        "nok": 0,
+        "ok": 0,
+        "plan": 50,
+        "secs": 6.4,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/pair.t",
+      "raku": {
+        "first_failure": "No such method 'parsegrammar' for invocant of type 'VMNull'",
+        "nok": 0,
+        "ok": 0,
+        "plan": 26,
+        "secs": 1.34,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/pod.t",
+      "raku": {
+        "first_failure": "No such method 'parsegrammar' for invocant of type 'VMNull'",
+        "nok": 0,
+        "ok": 0,
+        "plan": 2,
+        "secs": 1.03,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/regex.t",
+      "raku": {
+        "first_failure": "No such method 'parsegrammar' for invocant of type 'VMNull'",
+        "nok": 0,
+        "ok": 0,
+        "plan": 8,
+        "secs": 1.1,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/single-term.t",
+      "raku": {
+        "first_failure": "No such method 'parsegrammar' for invocant of type 'VMNull'",
+        "nok": 0,
+        "ok": 0,
+        "plan": 46,
+        "secs": 3.64,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/subroutine.t",
+      "raku": {
+        "first_failure": "No such method 'parsegrammar' for invocant of type 'VMNull'",
+        "nok": 0,
+        "ok": 0,
+        "plan": 8,
+        "secs": 1.11,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    }
+  ],
+  "load": {
+    "Perl6::Parser": "ok",
+    "Perl6::Parser::Factory": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-17",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "ad744a30",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "rea",
+    "url": "https://raw.githubusercontent.com/raku/REA/main/archive/P/Perl6%3A%3AParser/Perl6%3A%3AParser%3Aver%3C0.3.0%3E%3Aauth%3Ccpan%3AJGOFF%3E.tar.gz"
+  },
+  "status": "green",
+  "totals": {
+    "baseline_assertions": 2,
+    "baseline_files": 1,
+    "mutsu_assertions": 2,
+    "parity_files": 1,
+    "regressed_files": 0
+  },
+  "version": "0.3.0"
+}

@@ -1,0 +1,191 @@
+{
+  "axis": "native",
+  "dataset": "rea-only-v1",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [],
+    "unresolved": []
+  },
+  "dist": "Math::Rmath",
+  "files": [
+    {
+      "cmp": "no_baseline",
+      "path": "t/01-api.rakutest",
+      "raku": {
+        "first_failure": "Math::Rmath native library not found (librmath-raku.so). Run raku tools/build.raku using GCC, CMake and Ninja. [at Math-Rmath-0.8/t/01-api.rakutest:3]",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.72,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/02-vectors.rakutest",
+      "raku": {
+        "first_failure": "Math::Rmath native library not found (librmath-raku.so). Run raku tools/build.raku using GCC, CMake and Ninja. [at Math-Rmath-0.8/t/02-vectors.rakutest:3]",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.81,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/03-rng.rakutest",
+      "raku": {
+        "first_failure": "Math::Rmath native library not found (librmath-raku.so). Run raku tools/build.raku using GCC, CMake and Ninja. [at Math-Rmath-0.8/t/03-rng.rakutest:3]",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.76,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/04-r-reference.rakutest",
+      "raku": {
+        "first_failure": "Math::Rmath native library not found (librmath-raku.so). Run raku tools/build.raku using GCC, CMake and Ninja. [at Math-Rmath-0.8/t/04-r-reference.rakutest:3]",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.52,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/05-edges.rakutest",
+      "raku": {
+        "first_failure": "Math::Rmath native library not found (librmath-raku.so). Run raku tools/build.raku using GCC, CMake and Ninja. [at Math-Rmath-0.8/t/05-edges.rakutest:4]",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.63,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 277,
+        "plan": 277,
+        "secs": 0.31,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/06-usage-docs.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 277,
+        "plan": 277,
+        "secs": 2.33,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/07-raku-features.rakutest",
+      "raku": {
+        "first_failure": "Math::Rmath native library not found (librmath-raku.so). Run raku tools/build.raku using GCC, CMake and Ninja. [at Math-Rmath-0.8/t/07-raku-features.rakutest:4]",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.58,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/08-public-api-examples.rakutest",
+      "raku": {
+        "first_failure": "Math::Rmath native library not found (librmath-raku.so). Run raku tools/build.raku using GCC, CMake and Ninja. [at Math-Rmath-0.8/t/08-public-api-examples.rakutest:4]",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.49,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/09-r-4.6.2-conformance.rakutest",
+      "raku": {
+        "first_failure": "Math::Rmath native library not found (librmath-raku.so). Run raku tools/build.raku using GCC, CMake and Ninja. [at Math-Rmath-0.8/t/09-r-4.6.2-conformance.rakutest:4]",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.89,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/10-adversarial-invariants.rakutest",
+      "raku": {
+        "first_failure": "Math::Rmath native library not found (librmath-raku.so). Run raku tools/build.raku using GCC, CMake and Ninja. [at Math-Rmath-0.8/t/10-adversarial-invariants.rakutest:5]",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.59,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    }
+  ],
+  "load": {
+    "Math::Rmath": "raku_also_fails",
+    "Math::Rmath::Native": "ok",
+    "Math::Rmath::Registry": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-16",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "ad744a30",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "rea",
+    "url": "https://raw.githubusercontent.com/raku/REA/main/archive/M/Math%3A%3ARmath/Math%3A%3ARmath%3Aver%3C0.8%3E%3Aauth%3Ccpan%3ASUMAN%3E.tar.gz"
+  },
+  "status": "green",
+  "totals": {
+    "baseline_assertions": 277,
+    "baseline_files": 1,
+    "mutsu_assertions": 277,
+    "parity_files": 1,
+    "regressed_files": 0
+  },
+  "version": "0.8"
+}

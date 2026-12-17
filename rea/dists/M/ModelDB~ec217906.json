@@ -1,0 +1,71 @@
+{
+  "axis": "guts",
+  "dataset": "rea-only-v1",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [
+      "DBIish",
+      "NativeHelpers::Blob",
+      "NativeLibs"
+    ],
+    "unresolved": []
+  },
+  "dist": "ModelDB",
+  "files": [
+    {
+      "cmp": "no_baseline",
+      "path": "t/basic.t",
+      "raku": {
+        "first_failure": "Failed to remove the file '/tmp/g5DieBTwuVxa2tMnTblm': Failed to delete file: read-only file system",
+        "nok": 0,
+        "ok": 4,
+        "plan": 4,
+        "secs": 5.21,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    }
+  ],
+  "load": {
+    "MetamodelX::DBModelHOW": "ok",
+    "ModelDB": "ok",
+    "ModelDB::Collection": "ok",
+    "ModelDB::Column": "ok",
+    "ModelDB::Connector": "ok",
+    "ModelDB::Model": "ok",
+    "ModelDB::ModelBuilder": "ok",
+    "ModelDB::Object": "ok",
+    "ModelDB::RelationshipSetup": "ok",
+    "ModelDB::Schema": "ok",
+    "ModelDB::SchemaBuilder": "ok",
+    "ModelDB::Table": "ok",
+    "ModelDB::TableBuilder": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-16",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "ad744a30",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "rea",
+    "url": "https://raw.githubusercontent.com/raku/REA/main/archive/M/ModelDB/ModelDB%3Aver%3C0.6.0%3E%3Aauth%3Ccpan%3AHANENKAMP%3E.tar.gz"
+  },
+  "status": "no_baseline",
+  "totals": {
+    "baseline_assertions": 0,
+    "baseline_files": 0,
+    "mutsu_assertions": 0,
+    "parity_files": 0,
+    "regressed_files": 0
+  },
+  "version": "0.6.0"
+}

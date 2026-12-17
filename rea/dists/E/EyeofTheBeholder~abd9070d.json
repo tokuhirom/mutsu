@@ -1,0 +1,84 @@
+{
+  "axis": "pure",
+  "dataset": "rea-only-v1",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [],
+    "unresolved": []
+  },
+  "dist": "EyeofTheBeholder",
+  "files": [
+    {
+      "cmp": "no_baseline",
+      "path": "t/00-load.t",
+      "raku": {
+        "first_failure": "EyeofTheBeholder::DnDImageWrapper module can be use-d ok",
+        "nok": 1,
+        "ok": 3,
+        "plan": 4,
+        "secs": 3.67,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "fail"
+      }
+    }
+  ],
+  "load": {
+    "EyeofTheBeholder::DnD": "ok",
+    "EyeofTheBeholder::DnDAC": "raku_also_fails",
+    "EyeofTheBeholder::DnDCha": "raku_also_fails",
+    "EyeofTheBeholder::DnDChar": "ok",
+    "EyeofTheBeholder::DnDCharRTSys": "raku_also_fails",
+    "EyeofTheBeholder::DnDCharSys": "raku_also_fails",
+    "EyeofTheBeholder::DnDCon": "raku_also_fails",
+    "EyeofTheBeholder::DnDDex": "raku_also_fails",
+    "EyeofTheBeholder::DnDDungeon": "ok",
+    "EyeofTheBeholder::DnDDungeonWallGraphic": "raku_also_fails",
+    "EyeofTheBeholder::DnDEntityGraphic": "ok",
+    "EyeofTheBeholder::DnDGraphic": "ok",
+    "EyeofTheBeholder::DnDHP": "raku_also_fails",
+    "EyeofTheBeholder::DnDImage": "ok",
+    "EyeofTheBeholder::DnDImageAdapter": "ok",
+    "EyeofTheBeholder::DnDImageButtonDWidget": "raku_also_fails",
+    "EyeofTheBeholder::DnDImageButtonDWidgetWHCalculator": "ok",
+    "EyeofTheBeholder::DnDImageWrapper": "raku_also_fails",
+    "EyeofTheBeholder::DnDImlib": "ok",
+    "EyeofTheBeholder::DnDInt": "raku_also_fails",
+    "EyeofTheBeholder::DnDLeftWallGraphic": "ok",
+    "EyeofTheBeholder::DnDRightWallGraphic": "ok",
+    "EyeofTheBeholder::DnDStamina": "raku_also_fails",
+    "EyeofTheBeholder::DnDStat": "raku_also_fails",
+    "EyeofTheBeholder::DnDStr": "raku_also_fails",
+    "EyeofTheBeholder::DnDUpWallGraphic": "ok",
+    "EyeofTheBeholder::DnDWidget": "ok",
+    "EyeofTheBeholder::DnDWidgetWHCalculator": "ok",
+    "EyeofTheBeholder::DnDWis": "raku_also_fails",
+    "EyeofTheBeholder::DnDXP": "raku_also_fails"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-16",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "ad744a30",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "rea",
+    "url": "https://raw.githubusercontent.com/raku/REA/main/archive/E/EyeofTheBeholder/EyeofTheBeholder%3Aver%3C0.1.8%3E%3Aauth%3Ccpan%3AKOBOLDWIZ%3E%3Aapi%3C1%3E.tar.gz"
+  },
+  "status": "no_baseline",
+  "totals": {
+    "baseline_assertions": 0,
+    "baseline_files": 0,
+    "mutsu_assertions": 0,
+    "parity_files": 0,
+    "regressed_files": 0
+  },
+  "version": "0.1.2"
+}

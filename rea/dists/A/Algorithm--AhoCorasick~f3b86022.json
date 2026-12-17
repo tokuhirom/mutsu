@@ -1,0 +1,64 @@
+{
+  "axis": "pure",
+  "dataset": "rea-only-v1",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [],
+    "unresolved": []
+  },
+  "dist": "Algorithm::AhoCorasick",
+  "files": [
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 11,
+        "plan": 11,
+        "secs": 0.19,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/01-basic.t",
+      "raku": {
+        "nok": 0,
+        "ok": 11,
+        "plan": 11,
+        "secs": 1.34,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    }
+  ],
+  "load": {
+    "Algorithm::AhoCorasick": "ok",
+    "Algorithm::AhoCorasick::Node": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-16",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "ad744a30",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "rea",
+    "url": "https://raw.githubusercontent.com/raku/REA/main/archive/A/Algorithm%3A%3AAhoCorasick/Algorithm%3A%3AAhoCorasick%3Aver%3C0.0.13%3E%3Aauth%3Ccpan%3ATITSUKI%3E.tar.gz"
+  },
+  "status": "green",
+  "totals": {
+    "baseline_assertions": 11,
+    "baseline_files": 1,
+    "mutsu_assertions": 11,
+    "parity_files": 1,
+    "regressed_files": 0
+  },
+  "version": "0.0.13"
+}

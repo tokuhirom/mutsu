@@ -1,0 +1,97 @@
+{
+  "axis": "pure",
+  "dataset": "rea-only-v1",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [],
+    "unresolved": []
+  },
+  "dist": "P6TK",
+  "files": [
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 0,
+        "plan": 0,
+        "secs": 0.17,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/00-sanity.t",
+      "raku": {
+        "nok": 0,
+        "ok": 0,
+        "plan": 0,
+        "secs": 0.66,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 0,
+        "plan": 0,
+        "secs": 0.06,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/basic.t",
+      "raku": {
+        "nok": 0,
+        "ok": 0,
+        "plan": 0,
+        "secs": 0.94,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    }
+  ],
+  "load": {
+    "Tcl": "ok",
+    "Tcl::Interp": "ok",
+    "Tcl::OptionParser": "ok",
+    "Tcl::Stream": "ok",
+    "Tk": "ok",
+    "Tk::Button": "ok",
+    "Tk::Entry": "ok",
+    "Tk::Frame": "ok",
+    "Tk::Label": "ok",
+    "Tk::Root": "ok",
+    "Tk::Widget": "ok",
+    "Tk::WidgetAttrs": "ok",
+    "Tk::Window": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-17",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "ad744a30",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "rea",
+    "url": "https://raw.githubusercontent.com/raku/REA/main/archive/P/P6TK/P6TK%3Aver%3C0.0.2%3E%3Aauth%3Cgithub%3AALANVF%3E.tar.gz"
+  },
+  "status": "green",
+  "totals": {
+    "baseline_assertions": 0,
+    "baseline_files": 2,
+    "mutsu_assertions": 0,
+    "parity_files": 2,
+    "regressed_files": 0
+  },
+  "version": "0.0.2"
+}

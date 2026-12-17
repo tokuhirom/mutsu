@@ -1,0 +1,114 @@
+{
+  "axis": "pure",
+  "dataset": "rea-only-v1",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [],
+    "unresolved": []
+  },
+  "dist": "ENIGMA::Machine",
+  "files": [
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 11,
+        "plan": 11,
+        "secs": 0.56,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/machine.t",
+      "raku": {
+        "nok": 0,
+        "ok": 11,
+        "plan": 11,
+        "secs": 1.44,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 131,
+        "plan": 131,
+        "secs": 0.16,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/plugboard.t",
+      "raku": {
+        "nok": 0,
+        "ok": 131,
+        "plan": 131,
+        "secs": 1.25,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 35868,
+        "plan": 35868,
+        "secs": 8.51,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/rotor.t",
+      "raku": {
+        "nok": 0,
+        "ok": 35868,
+        "plan": 35868,
+        "secs": 2.91,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    }
+  ],
+  "load": {
+    "ENIGMA::Machine": "ok",
+    "ENIGMA::Machine::Data": "ok",
+    "ENIGMA::Machine::Error": "ok",
+    "ENIGMA::Machine::Factory": "ok",
+    "ENIGMA::Machine::Keyfile": "ok",
+    "ENIGMA::Machine::PlugGrammar": "ok",
+    "ENIGMA::Machine::Plugboard": "ok",
+    "ENIGMA::Machine::Rotor": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-16",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "ad744a30",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "rea",
+    "url": "https://raw.githubusercontent.com/raku/REA/main/archive/E/ENIGMA%3A%3AMachine/ENIGMA%3A%3AMachine%3Aver%3C0.0.2%3E%3Aauth%3Ccpan%3AUZLUISF%3E.tar.gz"
+  },
+  "status": "green",
+  "totals": {
+    "baseline_assertions": 36010,
+    "baseline_files": 3,
+    "mutsu_assertions": 36010,
+    "parity_files": 3,
+    "regressed_files": 0
+  },
+  "version": "0.0.2"
+}

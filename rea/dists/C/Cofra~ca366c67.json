@@ -1,0 +1,184 @@
+{
+  "axis": "pure",
+  "dataset": "rea-only-v1",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [
+      "Apache::LogFormat",
+      "DateTime::Format",
+      "DateTime::Parse",
+      "Digest::MD5",
+      "Encode",
+      "File::Directory::Tree",
+      "File::Temp",
+      "HTTP::Easy",
+      "HTTP::Headers",
+      "HTTP::Status",
+      "HTTP::Supply",
+      "HTTP::UserAgent",
+      "Hash::MultiValue",
+      "IO::Capture::Simple",
+      "IO::Socket::Async::SSL",
+      "JSON::Class",
+      "JSON::Fast",
+      "JSON::Marshal",
+      "JSON::Name",
+      "JSON::OptIn",
+      "JSON::Unmarshal",
+      "License::SPDX",
+      "Linenoise",
+      "META6",
+      "MIME::Base64",
+      "OpenSSL",
+      "PSGI",
+      "Path::Router",
+      "Smack",
+      "Test::META",
+      "Test::Util::ServerPort",
+      "URI"
+    ],
+    "unresolved": []
+  },
+  "dist": "Cofra",
+  "files": [
+    {
+      "cmp": "no_baseline",
+      "path": "t/00-use.t",
+      "raku": {
+        "first_failure": "Cofra::Web::Main module can be use-d ok",
+        "nok": 2,
+        "ok": 31,
+        "plan": 33,
+        "secs": 18.91,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "fail"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 10,
+        "plan": 10,
+        "secs": 0.23,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/Cofra-Main.t",
+      "raku": {
+        "nok": 0,
+        "ok": 10,
+        "plan": 10,
+        "secs": 3.93,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/Cofra-Web-Main.t",
+      "raku": {
+        "first_failure": "Parameter + quantifier not applicable to sigil '%' [at Cofra-0.2.0/t/Cofra-Web-Main.t:19]",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 7.45,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 3.38,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/meta.t",
+      "raku": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 38.32,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    }
+  ],
+  "load": {
+    "Cofra": "ok",
+    "Cofra::AccessController": "ok",
+    "Cofra::App": "ok",
+    "Cofra::App::Godly": "ok",
+    "Cofra::AppObject": "ok",
+    "Cofra::Biz": "ok",
+    "Cofra::Context": "ok",
+    "Cofra::IOC": "ok",
+    "Cofra::Logger": "ok",
+    "Cofra::Logger::Screen": "ok",
+    "Cofra::Main": "ok",
+    "Cofra::Singleton": "ok",
+    "Cofra::Web": "ok",
+    "Cofra::Web::Controller": "ok",
+    "Cofra::Web::Controller::Error": "ok",
+    "Cofra::Web::Godly": "ok",
+    "Cofra::Web::Main": "ok",
+    "Cofra::Web::Match": "ok",
+    "Cofra::Web::Match::PathRouterRouteMatch": "ok",
+    "Cofra::Web::P6WAPI": "ok",
+    "Cofra::Web::Request": "ok",
+    "Cofra::Web::Request::Match": "ok",
+    "Cofra::Web::Request::P6WAPI": "ok",
+    "Cofra::Web::Response": "ok",
+    "Cofra::Web::Response::P6WAPI": "ok",
+    "Cofra::Web::Router": "ok",
+    "Cofra::Web::Router::PathRouter": "ok",
+    "Cofra::Web::View": "ok",
+    "Cofra::Web::View::Instance": "ok",
+    "Cofra::Web::View::JSON": "ok",
+    "Cofra::Web::View::JSON::Instance": "ok",
+    "Cofra::Web::View::JSONMarshal": "ok",
+    "Cofra::WebObject": "ok",
+    "X::Cofra::Error": "ok",
+    "X::Cofra::Web::Error": "ok",
+    "X::Cofra::Web::Error::BadRequest": "ok",
+    "X::Cofra::Web::Error::Forbidden": "ok",
+    "X::Cofra::Web::Error::NotFound": "ok",
+    "X::Cofra::Web::Error::Unauthorized": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-16",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "ad744a30",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "rea",
+    "url": "https://raw.githubusercontent.com/raku/REA/main/archive/C/Cofra/Cofra%3Aver%3C0.2.0%3E%3Aauth%3Ccpan%3AHANENKAMP%3E.tar.gz"
+  },
+  "status": "green",
+  "totals": {
+    "baseline_assertions": 11,
+    "baseline_files": 2,
+    "mutsu_assertions": 11,
+    "parity_files": 2,
+    "regressed_files": 0
+  },
+  "version": "0.2.0"
+}

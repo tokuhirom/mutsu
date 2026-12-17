@@ -1,0 +1,66 @@
+{
+  "axis": "native",
+  "dataset": "rea-only-v1",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [
+      "Archive::Libarchive::Raw",
+      "BitEnum",
+      "File::Directory::Tree",
+      "File::Temp",
+      "JSON::Class",
+      "JSON::Fast",
+      "JSON::Marshal",
+      "JSON::Name",
+      "JSON::OptIn",
+      "JSON::Unmarshal",
+      "License::SPDX",
+      "META6",
+      "NativeHelpers::Callback",
+      "Number::Bytes::Human",
+      "Test::META",
+      "Test::When",
+      "URI"
+    ],
+    "unresolved": []
+  },
+  "dist": "Libarchive",
+  "files": [],
+  "load": {
+    "Libarchive": "ok",
+    "Libarchive::Archive": "ok",
+    "Libarchive::Entry": "ok",
+    "Libarchive::Entry::Data": "ok",
+    "Libarchive::Entry::Read": "ok",
+    "Libarchive::Filter": "ok",
+    "Libarchive::Read": "ok",
+    "Libarchive::Simple": "ok",
+    "Libarchive::Write": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-16",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "ad744a30",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "rea",
+    "url": "https://raw.githubusercontent.com/raku/REA/main/archive/L/Libarchive/Libarchive%3Aver%3C0.1%3E%3Aauth%3Ccpan%3ACTILMES%3E.tar.gz"
+  },
+  "status": "no_baseline",
+  "totals": {
+    "baseline_assertions": 0,
+    "baseline_files": 0,
+    "mutsu_assertions": 0,
+    "parity_files": 0,
+    "regressed_files": 0
+  },
+  "version": "0.1"
+}

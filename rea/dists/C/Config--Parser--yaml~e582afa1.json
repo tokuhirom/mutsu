@@ -1,0 +1,87 @@
+{
+  "axis": "pure",
+  "dataset": "rea-only-v1",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [
+      "Config",
+      "Hash::Merge",
+      "IO::Glob",
+      "IO::Path::XDG",
+      "JSON::Class",
+      "JSON::Fast",
+      "JSON::Marshal",
+      "JSON::Name",
+      "JSON::OptIn",
+      "JSON::Unmarshal",
+      "License::SPDX",
+      "Log",
+      "META6",
+      "MIME::Base64",
+      "Test::META",
+      "URI",
+      "YAMLish"
+    ],
+    "unresolved": []
+  },
+  "dist": "Config::Parser::yaml",
+  "files": [
+    {
+      "cmp": "no_baseline",
+      "path": "t/01-read.t",
+      "raku": {
+        "first_failure": "Get simple key",
+        "nok": 2,
+        "ok": 3,
+        "plan": 5,
+        "secs": 14.94,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "fail"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/02-merge.t",
+      "raku": {
+        "first_failure": "Ensure configurations are merged",
+        "nok": 1,
+        "ok": 2,
+        "plan": 3,
+        "secs": 1.08,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "fail"
+      }
+    }
+  ],
+  "load": {
+    "Config::Parser::yaml": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-16",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "ad744a30",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "rea",
+    "url": "https://raw.githubusercontent.com/raku/REA/main/archive/C/Config%3A%3AParser%3A%3Ayaml/Config%3A%3AParser%3A%3Ayaml%3Aver%3C1.0.1%3E%3Aauth%3Ccpan%3ATYIL%3E.tar.gz"
+  },
+  "status": "no_baseline",
+  "totals": {
+    "baseline_assertions": 0,
+    "baseline_files": 0,
+    "mutsu_assertions": 0,
+    "parity_files": 0,
+    "regressed_files": 0
+  },
+  "version": "1.0.1"
+}

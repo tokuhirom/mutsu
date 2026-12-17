@@ -1,0 +1,281 @@
+{
+  "axis": "pure",
+  "dataset": "rea-only-v1",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [
+      "CommandLine::Usage",
+      "JSON::Fast",
+      "JSON::Tiny",
+      "MIME::Base64",
+      "Template::Mustache",
+      "Terminal::ANSIColor",
+      "Text::Wrap",
+      "YAMLish"
+    ],
+    "unresolved": []
+  },
+  "dist": "App::Platform",
+  "files": [
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 28,
+        "plan": 28,
+        "secs": 0.84,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/00-load.t",
+      "raku": {
+        "nok": 0,
+        "ok": 28,
+        "plan": 28,
+        "secs": 1.45,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/01-container.t",
+      "raku": {
+        "first_failure": "The spawned command 'docker' exited unsuccessfully (exit code: 1, signal: 0)",
+        "nok": 0,
+        "ok": 0,
+        "plan": 4,
+        "secs": 1.41,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 13,
+        "plan": 13,
+        "secs": 0.14,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/10-project.t",
+      "raku": {
+        "nok": 0,
+        "ok": 13,
+        "plan": 13,
+        "secs": 1.19,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 8,
+        "plan": 8,
+        "secs": 0.06,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/10-util-os.t",
+      "raku": {
+        "nok": 0,
+        "ok": 8,
+        "plan": 8,
+        "secs": 0.92,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/20-docker-container.t",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/test-20-docker-container' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": 4,
+        "secs": 1.22,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 5,
+        "plan": 5,
+        "secs": 0.11,
+        "skip": 5,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/author-02-project.t",
+      "raku": {
+        "nok": 0,
+        "ok": 5,
+        "plan": 5,
+        "secs": 2.72,
+        "skip": 5,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 10,
+        "plan": 10,
+        "secs": 0.06,
+        "skip": 10,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/author-03-environment.t",
+      "raku": {
+        "nok": 0,
+        "ok": 10,
+        "plan": 10,
+        "secs": 2.22,
+        "skip": 10,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 16,
+        "plan": 16,
+        "secs": 0.04,
+        "skip": 16,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/author-04-examples.t",
+      "raku": {
+        "nok": 0,
+        "ok": 16,
+        "plan": 16,
+        "secs": 1.96,
+        "skip": 16,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 6,
+        "plan": 6,
+        "secs": 0.15,
+        "skip": 6,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/author-99-setup.t",
+      "raku": {
+        "nok": 0,
+        "ok": 6,
+        "plan": 6,
+        "secs": 2.21,
+        "skip": 6,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 0.06,
+        "skip": 1,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/author-my-meta.t",
+      "raku": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 0.98,
+        "skip": 1,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    }
+  ],
+  "load": {
+    "App::Platform": "ok",
+    "App::Platform::CLI": "ok",
+    "App::Platform::CLI::Attach": "ok",
+    "App::Platform::CLI::Create": "ok",
+    "App::Platform::CLI::Destroy": "ok",
+    "App::Platform::CLI::Info": "ok",
+    "App::Platform::CLI::Remove": "ok",
+    "App::Platform::CLI::Rm": "ok",
+    "App::Platform::CLI::Run": "ok",
+    "App::Platform::CLI::SSH": "ok",
+    "App::Platform::CLI::SSL": "ok",
+    "App::Platform::CLI::Start": "ok",
+    "App::Platform::CLI::Stop": "ok",
+    "App::Platform::Command": "ok",
+    "App::Platform::Container": "ok",
+    "App::Platform::Docker::Command": "ok",
+    "App::Platform::Docker::Container": "ok",
+    "App::Platform::Docker::DNS": "ok",
+    "App::Platform::Docker::DNS::Linux": "ok",
+    "App::Platform::Docker::DNS::MacOS": "ok",
+    "App::Platform::Docker::DNS::Windows": "ok",
+    "App::Platform::Docker::Proxy": "ok",
+    "App::Platform::Environment": "ok",
+    "App::Platform::Git": "ok",
+    "App::Platform::Git::Command": "ok",
+    "App::Platform::Output": "ok",
+    "App::Platform::Project": "ok",
+    "App::Platform::Util::OS": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-16",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "ad744a30",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "rea",
+    "url": "https://raw.githubusercontent.com/raku/REA/main/archive/A/App%3A%3APlatform/App%3A%3APlatform%3Aver%3C0.4.3%3E%3Aauth%3Ccpan%3AKAJI%3E.tar.gz"
+  },
+  "status": "green",
+  "totals": {
+    "baseline_assertions": 87,
+    "baseline_files": 8,
+    "mutsu_assertions": 87,
+    "parity_files": 8,
+    "regressed_files": 0
+  },
+  "version": "0.4.2"
+}

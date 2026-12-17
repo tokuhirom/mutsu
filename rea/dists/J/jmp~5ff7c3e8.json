@@ -1,0 +1,115 @@
+{
+  "axis": "pure",
+  "dataset": "rea-only-v1",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [
+      "JSON::Class",
+      "JSON::Fast",
+      "JSON::Marshal",
+      "JSON::Name",
+      "JSON::OptIn",
+      "JSON::Tiny",
+      "JSON::Unmarshal",
+      "License::SPDX",
+      "META6",
+      "OO::Monitors",
+      "Terminal-API",
+      "Terminal::ANSIColor",
+      "Terminal::Print",
+      "Test::META",
+      "URI"
+    ],
+    "unresolved": []
+  },
+  "dist": "jmp",
+  "files": [
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 15,
+        "plan": 15,
+        "secs": 0.85,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/00-load.t",
+      "raku": {
+        "nok": 0,
+        "ok": 15,
+        "plan": 15,
+        "secs": 1.02,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 2.09,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/meta.t",
+      "raku": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 25.07,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    }
+  ],
+  "load": {
+    "JMP": "ok",
+    "JMP::CLI": "ok",
+    "JMP::Config": "ok",
+    "JMP::Editor": "ok",
+    "JMP::File::Hit": "ok",
+    "JMP::File::HitLater": "ok",
+    "JMP::Finder": "ok",
+    "JMP::Memory": "ok",
+    "JMP::Memory::Command": "ok",
+    "JMP::Memory::Hit": "ok",
+    "JMP::Template": "ok",
+    "JMP::UI": "ok",
+    "JMP::UI::Cursor": "ok",
+    "JMP::UI::Page": "ok",
+    "JMP::UI::Pager": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-17",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "ad744a30",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "rea",
+    "url": "https://raw.githubusercontent.com/raku/REA/main/archive/J/jmp/jmp%3Aver%3C10%3E%3Aauth%3Cgithub%3Anige123%3E.tar.gz"
+  },
+  "status": "green",
+  "totals": {
+    "baseline_assertions": 16,
+    "baseline_files": 2,
+    "mutsu_assertions": 16,
+    "parity_files": 2,
+    "regressed_files": 0
+  },
+  "version": "10"
+}

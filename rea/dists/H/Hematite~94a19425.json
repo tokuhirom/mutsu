@@ -1,0 +1,232 @@
+{
+  "axis": "pure",
+  "dataset": "rea-only-v1",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [
+      "Apache::LogFormat",
+      "Backtrace::AsHTML",
+      "Base64",
+      "Cookie::Baker",
+      "Crust",
+      "DateTime::Format",
+      "DateTime::Parse",
+      "Digest",
+      "Encode",
+      "File::Directory::Tree",
+      "File::Temp",
+      "Getopt::Tiny",
+      "HTTP::Easy",
+      "HTTP::MultiPartParser",
+      "HTTP::Parser",
+      "HTTP::Server::Tiny",
+      "HTTP::Status",
+      "HTTP::Tinyish",
+      "HTTP::UserAgent",
+      "Hash::MultiValue",
+      "IO::Blob",
+      "IO::Capture::Simple",
+      "JSON::Class",
+      "JSON::Fast",
+      "JSON::Marshal",
+      "JSON::Name",
+      "JSON::OptIn",
+      "JSON::Unmarshal",
+      "License::SPDX",
+      "Logger",
+      "META6",
+      "MIME::Base64",
+      "MIME::Types",
+      "PSGI",
+      "Template::Mustache",
+      "Test::META",
+      "Test::Util::ServerPort",
+      "URI",
+      "URI::Encode",
+      "WebSocket"
+    ],
+    "unresolved": []
+  },
+  "dist": "Hematite",
+  "files": [
+    {
+      "cmp": "no_baseline",
+      "path": "t/000-load.t",
+      "raku": {
+        "first_failure": "Hematite module can be use-d ok",
+        "nok": 1,
+        "ok": 0,
+        "plan": 1,
+        "secs": 5.31,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "fail"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/001-methods.t",
+      "raku": {
+        "first_failure": "================================================================================",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 39.94,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/002-render/000-html-template.t",
+      "raku": {
+        "first_failure": "Could not find Digest::SHA in:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 5.36,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/002-render/001-json.t",
+      "raku": {
+        "first_failure": "Could not find Digest::SHA in:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 5.73,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/003-captures.t",
+      "raku": {
+        "first_failure": "Could not find Digest::SHA in:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 5.5,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/004-serve-file.t",
+      "raku": {
+        "first_failure": "Could not find Digest::SHA in:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 5.75,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/005-middleware/000-static.t",
+      "raku": {
+        "first_failure": "Could not find Digest::SHA in:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 5.23,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 3.42,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/006-META-file.t",
+      "raku": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 16.9,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/007-websocket.t",
+      "raku": {
+        "first_failure": "================================================================================",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.01,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    }
+  ],
+  "load": {
+    "Hematite": "raku_also_fails",
+    "Hematite::Action": "raku_also_fails",
+    "Hematite::App": "raku_also_fails",
+    "Hematite::Context": "raku_also_fails",
+    "Hematite::Handler": "raku_also_fails",
+    "Hematite::Middleware": "raku_also_fails",
+    "Hematite::Middleware::Static": "raku_also_fails",
+    "Hematite::Request": "ok",
+    "Hematite::Response": "ok",
+    "Hematite::Route": "raku_also_fails",
+    "Hematite::Router": "raku_also_fails",
+    "Hematite::Templates": "ok",
+    "X::Hematite": "ok",
+    "X::Hematite::DetachException": "ok",
+    "X::Hematite::Exception": "ok",
+    "X::Hematite::HaltException": "ok",
+    "X::Hematite::TemplateNotFoundException": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-16",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "ad744a30",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "rea",
+    "url": "https://raw.githubusercontent.com/raku/REA/main/archive/H/Hematite/Hematite%3Aver%3C0.10.0%3E%3Aauth%3Cgithub%3Awhity%3E.tar.gz"
+  },
+  "status": "green",
+  "totals": {
+    "baseline_assertions": 1,
+    "baseline_files": 1,
+    "mutsu_assertions": 1,
+    "parity_files": 1,
+    "regressed_files": 0
+  },
+  "version": "0.10.0"
+}

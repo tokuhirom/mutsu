@@ -1,0 +1,661 @@
+{
+  "axis": "pure",
+  "dataset": "rea-only-v1",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [
+      "Apache::LogFormat",
+      "Backtrace::AsHTML",
+      "Base64",
+      "Cookie::Baker",
+      "DateTime::Format",
+      "DateTime::Parse",
+      "Encode",
+      "File::Directory::Tree",
+      "File::Temp",
+      "Getopt::Tiny",
+      "HTTP::Easy",
+      "HTTP::MultiPartParser",
+      "HTTP::Parser",
+      "HTTP::Server::Tiny",
+      "HTTP::Status",
+      "HTTP::Tinyish",
+      "HTTP::UserAgent",
+      "Hash::MultiValue",
+      "IO::Blob",
+      "IO::Capture::Simple",
+      "JSON::Class",
+      "JSON::Fast",
+      "JSON::Marshal",
+      "JSON::Name",
+      "JSON::OptIn",
+      "JSON::Unmarshal",
+      "License::SPDX",
+      "META6",
+      "MIME::Base64",
+      "PSGI",
+      "Test::META",
+      "Test::Util::ServerPort",
+      "URI",
+      "URI::Encode"
+    ],
+    "unresolved": []
+  },
+  "dist": "Crust",
+  "files": [
+    {
+      "cmp": "no_baseline",
+      "path": "t/Crust-App/directory.t",
+      "raku": {
+        "first_failure": "Unable to open temporary dir after 10 attempts within \"/tmp\"",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.76,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/Crust-App/file.t",
+      "raku": {
+        "first_failure": "Unable to open temporary dir after 10 attempts within \"/tmp\"",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.65,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/Crust-App/urlmap.t",
+      "raku": {
+        "first_failure": "getlex: outer index out of range",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.55,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 2,
+        "plan": 2,
+        "secs": 0.29,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/Crust-Builder/basic.t",
+      "raku": {
+        "nok": 0,
+        "ok": 2,
+        "plan": 2,
+        "secs": 2.73,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 0.24,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/Crust-Builder/middleware.t",
+      "raku": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 1.32,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/Crust-Builder/mount.t",
+      "raku": {
+        "first_failure": "getlex: outer index out of range",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.41,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/Crust-Handler/HTTP-Server-Tiny.t",
+      "raku": {
+        "first_failure": "http server is ready: http://127.0.0.1:15555/ (pid:2, keepalive: 1)",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 8.11,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 20,
+        "plan": 20,
+        "secs": 0.12,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/Crust-Middleware/accesslog.t",
+      "raku": {
+        "nok": 0,
+        "ok": 20,
+        "plan": 20,
+        "secs": 1.97,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/Crust-Middleware/auth_basic.t",
+      "raku": {
+        "first_failure": "getlex: outer index out of range",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.56,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 0.23,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/Crust-Middleware/conditional.t",
+      "raku": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 1.19,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 7,
+        "plan": 7,
+        "secs": 0.1,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/Crust-Middleware/content-length.t",
+      "raku": {
+        "nok": 0,
+        "ok": 7,
+        "plan": 7,
+        "secs": 1.5,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/Crust-Middleware/error-document.t",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/mseBcS6V33' with mode '0o700': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.36,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 2,
+        "plan": 2,
+        "secs": 0.12,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/Crust-Middleware/lint.t",
+      "raku": {
+        "nok": 0,
+        "ok": 2,
+        "plan": 2,
+        "secs": 1.96,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/Crust-Middleware/reverse-proxy.t",
+      "raku": {
+        "first_failure": "getlex: outer index out of range",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 2.11,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/Crust-Middleware/runtime.t",
+      "raku": {
+        "first_failure": "getlex: outer index out of range",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.3,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/Crust-Middleware/stack-trace.t",
+      "raku": {
+        "first_failure": "Errors with plain text trace",
+        "nok": 2,
+        "ok": 2,
+        "plan": 4,
+        "secs": 1.71,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "fail"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/Crust-Middleware/static.t",
+      "raku": {
+        "first_failure": "getlex: outer index out of range",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.56,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/Crust-Middleware/xframework.t",
+      "raku": {
+        "first_failure": "getlex: outer index out of range",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.51,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/Crust-Test/2args.t",
+      "raku": {
+        "first_failure": "getlex: outer index out of range",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.5,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/Crust-Test/hello.t",
+      "raku": {
+        "first_failure": "getlex: outer index out of range",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.52,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/HTTP-Message-P6W/content-length.t",
+      "raku": {
+        "first_failure": "getlex: outer index out of range",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.12,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/HTTP-Message-P6W/error.t",
+      "raku": {
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.15,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/HTTP-Message-P6W/host.t",
+      "raku": {
+        "first_failure": "getlex: outer index out of range",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.15,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/HTTP-Message-P6W/path-info.t",
+      "raku": {
+        "first_failure": "getlex: outer index out of range",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.32,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/HTTP-Message-P6W/res.t",
+      "raku": {
+        "first_failure": "getlex: outer index out of range",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.02,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/HTTP-Message-P6W/utf8-req.t",
+      "raku": {
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.01,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 7,
+        "plan": 7,
+        "secs": 0.07,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/crust/headers.t",
+      "raku": {
+        "nok": 0,
+        "ok": 7,
+        "plan": 7,
+        "secs": 1.03,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 4,
+        "plan": 4,
+        "secs": 0.04,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/crust/mime/add-type.t",
+      "raku": {
+        "nok": 0,
+        "ok": 4,
+        "plan": 4,
+        "secs": 0.89,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 5,
+        "plan": 5,
+        "secs": 0.06,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/crust/mime/basic.t",
+      "raku": {
+        "nok": 0,
+        "ok": 5,
+        "plan": 5,
+        "secs": 0.93,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 2,
+        "plan": 2,
+        "secs": 0.06,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/crust/mime/fallback.t",
+      "raku": {
+        "nok": 0,
+        "ok": 2,
+        "plan": 2,
+        "secs": 1.03,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/crust/request.t",
+      "raku": {
+        "first_failure": "No such method 'write' for invocant of type 'Any'",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.74,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 0.05,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/crust/response.t",
+      "raku": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 1.0,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 3,
+        "plan": 3,
+        "secs": 0.05,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/crust/utils.t",
+      "raku": {
+        "nok": 0,
+        "ok": 3,
+        "plan": 3,
+        "secs": 1.16,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    }
+  ],
+  "load": {
+    "Crust": "ok",
+    "Crust::App::Directory": "ok",
+    "Crust::App::File": "ok",
+    "Crust::App::URLMap": "ok",
+    "Crust::Builder": "ok",
+    "Crust::Handler::FastCGI": "raku_also_fails",
+    "Crust::Handler::HTTP::Easy": "ok",
+    "Crust::Handler::HTTP::Server::Tiny": "ok",
+    "Crust::Headers": "ok",
+    "Crust::MIME": "ok",
+    "Crust::Middleware": "ok",
+    "Crust::Middleware::AccessLog": "ok",
+    "Crust::Middleware::Auth::Basic": "ok",
+    "Crust::Middleware::Conditional": "ok",
+    "Crust::Middleware::ContentLength": "ok",
+    "Crust::Middleware::ErrorDocument": "ok",
+    "Crust::Middleware::Lint": "ok",
+    "Crust::Middleware::ReverseProxy": "ok",
+    "Crust::Middleware::Runtime": "ok",
+    "Crust::Middleware::StackTrace": "ok",
+    "Crust::Middleware::Static": "ok",
+    "Crust::Middleware::XFramework": "ok",
+    "Crust::Request": "ok",
+    "Crust::Request::Upload": "ok",
+    "Crust::Response": "ok",
+    "Crust::Runner": "ok",
+    "Crust::Test": "ok",
+    "Crust::Test::MockHTTP": "ok",
+    "Crust::Utils": "ok",
+    "HTTP::Message::P6W": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-16",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "ad744a30",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "rea",
+    "url": "https://raw.githubusercontent.com/raku/REA/main/archive/C/Crust/Crust%3Aver%3C0.0.1%3E%3Aauth%3Cgithub%3Atokuhirom%3E.tar.gz"
+  },
+  "status": "green",
+  "totals": {
+    "baseline_assertions": 55,
+    "baseline_files": 12,
+    "mutsu_assertions": 55,
+    "parity_files": 12,
+    "regressed_files": 0
+  },
+  "version": "0.0.1"
+}

@@ -1,0 +1,97 @@
+{
+  "axis": "pure",
+  "dataset": "rea-only-v1",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [
+      "DateTime::Parse",
+      "Encode",
+      "File::Directory::Tree",
+      "File::Temp",
+      "HTTP::Status",
+      "HTTP::UserAgent",
+      "IO::Capture::Simple",
+      "IO::Socket::SSL",
+      "JSON::Fast",
+      "JSON::Tiny",
+      "MIME::Base64",
+      "OpenSSL",
+      "Test::Util::ServerPort",
+      "URI"
+    ],
+    "unresolved": []
+  },
+  "dist": "TelegramBot",
+  "files": [
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 2,
+        "plan": 2,
+        "secs": 0.33,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/01-user.t",
+      "raku": {
+        "nok": 0,
+        "ok": 2,
+        "plan": 2,
+        "secs": 66.16,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    }
+  ],
+  "load": {
+    "Telegram::Bot::Audio": "ok",
+    "Telegram::Bot::Chat": "ok",
+    "Telegram::Bot::Contact": "ok",
+    "Telegram::Bot::Core": "ok",
+    "Telegram::Bot::Document": "ok",
+    "Telegram::Bot::File": "ok",
+    "Telegram::Bot::ForceReply": "ok",
+    "Telegram::Bot::GroupChat": "ok",
+    "Telegram::Bot::Location": "ok",
+    "Telegram::Bot::Message": "ok",
+    "Telegram::Bot::PhotoSize": "ok",
+    "Telegram::Bot::ReplyKeyboardHide": "ok",
+    "Telegram::Bot::ReplyKeyboardMarkup": "ok",
+    "Telegram::Bot::Sticker": "ok",
+    "Telegram::Bot::Update": "ok",
+    "Telegram::Bot::User": "ok",
+    "Telegram::Bot::UserProfilePhotos": "ok",
+    "Telegram::Bot::Video": "ok",
+    "Telegram::Bot::Voice": "ok",
+    "TelegramBot": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-17",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "ad744a30",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "rea",
+    "url": "https://raw.githubusercontent.com/raku/REA/main/archive/T/TelegramBot/TelegramBot%3Aver%3C0.2.0%3E%3Aauth%3Cgithub%3AGildedHonour%3E.tar.gz"
+  },
+  "status": "green",
+  "totals": {
+    "baseline_assertions": 2,
+    "baseline_files": 1,
+    "mutsu_assertions": 2,
+    "parity_files": 1,
+    "regressed_files": 0
+  },
+  "version": "0.2.0"
+}

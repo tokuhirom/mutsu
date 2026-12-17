@@ -1,0 +1,230 @@
+{
+  "axis": "pure",
+  "dataset": "rea-only-v1",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [
+      "DateTime::Parse",
+      "Encode",
+      "File::Directory::Tree",
+      "File::Temp",
+      "File::Which",
+      "File::Zip",
+      "HTTP::Status",
+      "HTTP::UserAgent",
+      "IO::Capture::Simple",
+      "JSON::Fast",
+      "JSON::Tiny",
+      "MIME::Base64",
+      "Test::Util::ServerPort",
+      "URI",
+      "URI::Encode"
+    ],
+    "unresolved": []
+  },
+  "dist": "Selenium::WebDriver",
+  "files": [
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 0.24,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/01-load.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 1.68,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 95,
+        "plan": 95,
+        "secs": 0.27,
+        "skip": 94,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/02-phantomjs.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 95,
+        "plan": 95,
+        "secs": 1.11,
+        "skip": 94,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 17,
+        "plan": 17,
+        "secs": 0.03,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/03-webelement.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 17,
+        "plan": 17,
+        "secs": 0.59,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 7,
+        "plan": 7,
+        "secs": 0.04,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/04-webwindow.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 7,
+        "plan": 7,
+        "secs": 0.63,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/05-firefox.rakutest",
+      "raku": {
+        "first_failure": "Unable to open temporary dir after 10 attempts within \"/tmp\"",
+        "nok": 0,
+        "ok": 1,
+        "plan": 91,
+        "secs": 1.23,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/06-chrome.rakutest",
+      "raku": {
+        "first_failure": "Cannot obtain a session after 10 attempts",
+        "nok": 0,
+        "ok": 1,
+        "plan": 95,
+        "secs": 11.89,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 95,
+        "plan": 95,
+        "secs": 0.19,
+        "skip": 94,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/07-blackberry.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 95,
+        "plan": 95,
+        "secs": 1.0,
+        "skip": 94,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 0.03,
+        "skip": 1,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/99-author-meta.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 0.66,
+        "skip": 1,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    }
+  ],
+  "load": {
+    "Selenium::WebDriver": "ok",
+    "Selenium::WebDriver::BlackBerry": "ok",
+    "Selenium::WebDriver::Chrome": "ok",
+    "Selenium::WebDriver::Edge": "raku_also_fails",
+    "Selenium::WebDriver::Firefox": "ok",
+    "Selenium::WebDriver::InternetExplorer": "raku_also_fails",
+    "Selenium::WebDriver::Keys": "ok",
+    "Selenium::WebDriver::Opera": "raku_also_fails",
+    "Selenium::WebDriver::PhantomJS": "ok",
+    "Selenium::WebDriver::Safari": "raku_also_fails",
+    "Selenium::WebDriver::WebElement": "ok",
+    "Selenium::WebDriver::WebWindow": "ok",
+    "Selenium::WebDriver::Wire": "ok",
+    "Selenium::WebDriver::X::Error": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-17",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "ad744a30",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "rea",
+    "url": "https://raw.githubusercontent.com/raku/REA/main/archive/S/Selenium%3A%3AWebDriver/Selenium%3A%3AWebDriver%3Aver%3C0.0.2%3E%3Aauth%3Cgithub%3Aazawawi%3E.tar.gz"
+  },
+  "status": "green",
+  "totals": {
+    "baseline_assertions": 216,
+    "baseline_files": 6,
+    "mutsu_assertions": 216,
+    "parity_files": 6,
+    "regressed_files": 0
+  },
+  "version": "0.0.2"
+}

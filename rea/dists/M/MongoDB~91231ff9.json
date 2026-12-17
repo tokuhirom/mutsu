@@ -1,0 +1,104 @@
+{
+  "axis": "native",
+  "dataset": "rea-only-v1",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [
+      "Auth::SCRAM",
+      "BSON",
+      "Base64",
+      "Config::DataLang::Refine",
+      "Config::TOML",
+      "Crane",
+      "Digest",
+      "Digest::HMAC",
+      "JSON::Class",
+      "JSON::Fast",
+      "JSON::Marshal",
+      "JSON::Name",
+      "JSON::OptIn",
+      "JSON::Unmarshal",
+      "License::SPDX",
+      "Log::Async",
+      "META6",
+      "Method::Also",
+      "Net::DNS",
+      "OO::Monitors",
+      "OpenSSL",
+      "PKCS5",
+      "Semaphore::ReadersWriters",
+      "Terminal::ANSI",
+      "Terminal::ANSIColor",
+      "Test::META",
+      "URI",
+      "UUID",
+      "Unicode::PRECIS"
+    ],
+    "unresolved": []
+  },
+  "dist": "MongoDB",
+  "files": [
+    {
+      "cmp": "no_baseline",
+      "path": "t/MongoDB-Load-Test.rakutest",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 6.0,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    }
+  ],
+  "load": {
+    "MongoDB": "ok",
+    "MongoDB::Authenticate::Credential": "ok",
+    "MongoDB::Authenticate::Scram": "raku_also_fails",
+    "MongoDB::Client": "raku_also_fails",
+    "MongoDB::Collection": "raku_also_fails",
+    "MongoDB::Cursor": "raku_also_fails",
+    "MongoDB::Database": "raku_also_fails",
+    "MongoDB::HL::Collection": "raku_also_fails",
+    "MongoDB::HL::Users": "raku_also_fails",
+    "MongoDB::Header": "raku_also_fails",
+    "MongoDB::Log": "ok",
+    "MongoDB::ObserverEmitter": "ok",
+    "MongoDB::Server::Monitor": "raku_also_fails",
+    "MongoDB::ServerPool": "raku_also_fails",
+    "MongoDB::ServerPool::Server": "raku_also_fails",
+    "MongoDB::SocketPool": "raku_also_fails",
+    "MongoDB::SocketPool::Socket": "raku_also_fails",
+    "MongoDB::Timer": "ok",
+    "MongoDB::Uri": "raku_also_fails",
+    "MongoDB::Wire": "raku_also_fails"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-17",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "ad744a30",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "rea",
+    "url": "https://raw.githubusercontent.com/raku/REA/main/archive/M/MongoDB/MongoDB%3Aver%3C0.45.3%3E%3Aauth%3Ccpan%3AMARTIMM%3E.tar.gz"
+  },
+  "status": "no_baseline",
+  "totals": {
+    "baseline_assertions": 0,
+    "baseline_files": 0,
+    "mutsu_assertions": 0,
+    "parity_files": 0,
+    "regressed_files": 0
+  },
+  "version": "0.45.3"
+}

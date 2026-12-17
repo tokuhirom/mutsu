@@ -1,0 +1,103 @@
+{
+  "axis": "pure",
+  "dataset": "rea-only-v1",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [
+      "Config",
+      "Config::Parser::toml",
+      "Config::TOML",
+      "Crane",
+      "Data::Dump",
+      "File::Directory::Tree",
+      "File::Temp",
+      "Grammar::TodoTxt",
+      "Hash::Merge",
+      "IO::Glob",
+      "IO::Path::XDG",
+      "JSON::Class",
+      "JSON::Fast",
+      "JSON::Marshal",
+      "JSON::Name",
+      "JSON::OptIn",
+      "JSON::Unmarshal",
+      "License::SPDX",
+      "Log",
+      "META6",
+      "Terminal::ANSIColor",
+      "Test::META",
+      "URI"
+    ],
+    "unresolved": []
+  },
+  "dist": "App::GTD",
+  "files": [
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 0.15,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/objectification.t",
+      "raku": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 1.16,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    }
+  ],
+  "load": {
+    "App::GTD": "ok",
+    "App::GTD::Bin::Add": "ok",
+    "App::GTD::Bin::Clean": "ok",
+    "App::GTD::Bin::Config": "ok",
+    "App::GTD::Bin::Done": "ok",
+    "App::GTD::Bin::Grep": "ok",
+    "App::GTD::Bin::ListInbox": "ok",
+    "App::GTD::Bin::ListNext": "ok",
+    "App::GTD::Bin::ListSomeday": "ok",
+    "App::GTD::Bin::ToNext": "ok",
+    "App::GTD::Bin::ToSomeday": "ok",
+    "App::GTD::Bin::Trash": "ok",
+    "App::GTD::Config": "ok",
+    "App::GTD::GrammarActions": "ok",
+    "App::GTD::Record": "ok",
+    "App::GTD::Types": "ok",
+    "gtd": "raku_also_fails"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-16",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "ad744a30",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "rea",
+    "url": "https://raw.githubusercontent.com/raku/REA/main/archive/A/App%3A%3AGTD/App%3A%3AGTD%3Aver%3C0.2.1%3E%3Aauth%3Ccpan%3ATYIL%3E.tar.gz"
+  },
+  "status": "green",
+  "totals": {
+    "baseline_assertions": 1,
+    "baseline_files": 1,
+    "mutsu_assertions": 1,
+    "parity_files": 1,
+    "regressed_files": 0
+  },
+  "version": "0.2.1"
+}

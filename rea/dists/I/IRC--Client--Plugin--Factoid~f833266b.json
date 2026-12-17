@@ -1,0 +1,62 @@
+{
+  "axis": "pure",
+  "dataset": "rea-only-v1",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [
+      "DBIish",
+      "IO::Socket::Async::SSL",
+      "IRC::Client",
+      "NativeHelpers::Blob",
+      "NativeLibs",
+      "OpenSSL"
+    ],
+    "unresolved": []
+  },
+  "dist": "IRC::Client::Plugin::Factoid",
+  "files": [
+    {
+      "cmp": "no_baseline",
+      "path": "t/00-use.t",
+      "raku": {
+        "first_failure": "IRC::Client module can be use-d ok",
+        "nok": 2,
+        "ok": 0,
+        "plan": 2,
+        "secs": 8.0,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "fail"
+      }
+    }
+  ],
+  "load": {
+    "IRC::Client::Plugin::Factoid": "raku_also_fails"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-16",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "ad744a30",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "rea",
+    "url": "https://raw.githubusercontent.com/raku/REA/main/archive/I/IRC%3A%3AClient%3A%3APlugin%3A%3AFactoid/IRC%3A%3AClient%3A%3APlugin%3A%3AFactoid%3Aver%3C1.001001%3E%3Aauth%3Cgithub%3Araku-community-modules%3E.tar.gz"
+  },
+  "status": "no_baseline",
+  "totals": {
+    "baseline_assertions": 0,
+    "baseline_files": 0,
+    "mutsu_assertions": 0,
+    "parity_files": 0,
+    "regressed_files": 0
+  },
+  "version": "1.001001"
+}

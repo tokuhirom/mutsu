@@ -1,0 +1,96 @@
+{
+  "axis": "pure",
+  "dataset": "rea-only-v1",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [
+      "SDL2::Raw"
+    ],
+    "unresolved": []
+  },
+  "dist": "Solstice",
+  "files": [
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 15,
+        "plan": 15,
+        "secs": 0.82,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/00-load.t",
+      "raku": {
+        "nok": 0,
+        "ok": 15,
+        "plan": 15,
+        "secs": 1.24,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    }
+  ],
+  "load": {
+    "Solstice::AdventureRoom": "ok",
+    "Solstice::Controller": "ok",
+    "Solstice::Diamond": "ok",
+    "Solstice::DownMove": "ok",
+    "Solstice::Entity": "ok",
+    "Solstice::FloorDiamond": "ok",
+    "Solstice::Goon1": "ok",
+    "Solstice::ImageLoopLibrary": "ok",
+    "Solstice::JumpingShadax": "ok",
+    "Solstice::LeftMove": "ok",
+    "Solstice::LoopObject": "ok",
+    "Solstice::MainLoop": "ok",
+    "Solstice::MainScreen": "ok",
+    "Solstice::Model": "ok",
+    "Solstice::Move": "ok",
+    "Solstice::OchreFloorDiamond": "ok",
+    "Solstice::OchreSlabDiamond": "ok",
+    "Solstice::RightMove": "ok",
+    "Solstice::Room": "ok",
+    "Solstice::Room1": "ok",
+    "Solstice::Room2": "ok",
+    "Solstice::SDL2MainLoop": "ok",
+    "Solstice::Shadax": "ok",
+    "Solstice::SlabDiamond": "ok",
+    "Solstice::Solstice": "raku_also_fails",
+    "Solstice::SolsticeModel": "ok",
+    "Solstice::SolsticeView": "ok",
+    "Solstice::Tilemap": "ok",
+    "Solstice::Tilemap1": "ok",
+    "Solstice::Tilemap2": "ok",
+    "Solstice::UpMove": "ok",
+    "Solstice::View": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-17",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "ad744a30",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "rea",
+    "url": "https://raw.githubusercontent.com/raku/REA/main/archive/S/Solstice/Solstice%3Aver%3C0.1.5%3E%3Aauth%3Ccpan%3AKOBOLDWIZ%3E%3Aapi%3C1%3E.tar.gz"
+  },
+  "status": "green",
+  "totals": {
+    "baseline_assertions": 15,
+    "baseline_files": 1,
+    "mutsu_assertions": 15,
+    "parity_files": 1,
+    "regressed_files": 0
+  },
+  "version": "0.1.5"
+}

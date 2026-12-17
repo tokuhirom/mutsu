@@ -1,0 +1,76 @@
+{
+  "axis": "pure",
+  "dataset": "rea-only-v1",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [
+      "Bailador",
+      "Digest",
+      "Digest::HMAC",
+      "File::Directory::Tree",
+      "File::Find",
+      "File::Temp",
+      "GraphQL",
+      "HTTP::Easy",
+      "HTTP::HPACK",
+      "HTTP::MultiPartParser",
+      "HTTP::Request::Supply",
+      "HTTP::Server::Ogre",
+      "HTTP::Status",
+      "JSON::Class",
+      "JSON::Fast",
+      "JSON::Marshal",
+      "JSON::Name",
+      "JSON::OptIn",
+      "JSON::Unmarshal",
+      "License::SPDX",
+      "Log::Any",
+      "META6",
+      "MIME::Base64",
+      "PSGI",
+      "Path::Finder",
+      "TAP::Harness",
+      "Template::Mojo",
+      "Template::Mustache",
+      "Terminal::ANSIColor",
+      "Test::META",
+      "Test::When",
+      "Text::Wrap",
+      "URI",
+      "URI::Encode",
+      "YAMLish"
+    ],
+    "unresolved": []
+  },
+  "dist": "GraphQL::Server",
+  "files": [],
+  "load": {
+    "GraphQL::Server": "raku_also_fails"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-16",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "ad744a30",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "rea",
+    "url": "https://raw.githubusercontent.com/raku/REA/main/archive/G/GraphQL%3A%3AServer/GraphQL%3A%3AServer%3Aver%3C0.1%3E%3Aauth%3Ccpan%3ACTILMES%3E.tar.gz"
+  },
+  "status": "no_baseline",
+  "totals": {
+    "baseline_assertions": 0,
+    "baseline_files": 0,
+    "mutsu_assertions": 0,
+    "parity_files": 0,
+    "regressed_files": 0
+  },
+  "version": "0.1"
+}

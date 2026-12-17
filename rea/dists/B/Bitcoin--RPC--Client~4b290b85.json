@@ -1,0 +1,76 @@
+{
+  "axis": "pure",
+  "dataset": "rea-only-v1",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [
+      "App::Prove6",
+      "Base64::Native",
+      "Data::Dump",
+      "DateTime::Parse",
+      "Encode",
+      "File::Directory::Tree",
+      "File::Temp",
+      "Getopt::Long",
+      "HTTP::Status",
+      "HTTP::UserAgent",
+      "IO::Capture::Simple",
+      "IO::Socket::SSL",
+      "JSON::Class",
+      "JSON::Fast",
+      "JSON::Marshal",
+      "JSON::Name",
+      "JSON::OptIn",
+      "JSON::Tiny",
+      "JSON::Unmarshal",
+      "LWP::Simple",
+      "License::SPDX",
+      "META6",
+      "MIME::Base64",
+      "OpenSSL",
+      "Path::Finder",
+      "Pod::Usage",
+      "Slippy::Semilist",
+      "TAP",
+      "Test::META",
+      "Test::Util::ServerPort",
+      "Test::When",
+      "URI",
+      "WWW",
+      "sigpipe"
+    ],
+    "unresolved": []
+  },
+  "dist": "Bitcoin::RPC::Client",
+  "files": [],
+  "load": {
+    "Bitcoin::Helpers::Config": "raku_also_fails",
+    "Bitcoin::RPC::Client": "raku_also_fails"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-16",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "ad744a30",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "rea",
+    "url": "https://raw.githubusercontent.com/raku/REA/main/archive/B/Bitcoin%3A%3ARPC%3A%3AClient/Bitcoin%3A%3ARPC%3A%3AClient%3Aver%3C0.0.2%3E%3Aauth%3Ccpan%3ABRAKMIC%3E.tar.gz"
+  },
+  "status": "no_baseline",
+  "totals": {
+    "baseline_assertions": 0,
+    "baseline_files": 0,
+    "mutsu_assertions": 0,
+    "parity_files": 0,
+    "regressed_files": 0
+  },
+  "version": "0.0.2"
+}

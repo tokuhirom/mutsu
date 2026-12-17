@@ -1,0 +1,83 @@
+{
+  "axis": "pure",
+  "dataset": "rea-only-v1",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [
+      "DateTime::Parse",
+      "Encode",
+      "File::Directory::Tree",
+      "File::Temp",
+      "HTTP::Status",
+      "HTTP::UserAgent",
+      "IO::Capture::Simple",
+      "JSON::Fast",
+      "MIME::Base64",
+      "Test::Util::ServerPort",
+      "URI"
+    ],
+    "unresolved": []
+  },
+  "dist": "WWW::SilverGoldBull",
+  "files": [
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 7,
+        "plan": 7,
+        "secs": 0.68,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/00-load.t",
+      "raku": {
+        "nok": 0,
+        "ok": 7,
+        "plan": 7,
+        "secs": 0.98,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    }
+  ],
+  "load": {
+    "WWW::SilverGoldBull": "ok",
+    "WWW::SilverGoldBull::Address": "ok",
+    "WWW::SilverGoldBull::CommonMethodsRole": "ok",
+    "WWW::SilverGoldBull::Item": "ok",
+    "WWW::SilverGoldBull::Order": "ok",
+    "WWW::SilverGoldBull::OrderQuoteRole": "ok",
+    "WWW::SilverGoldBull::Quote": "ok",
+    "WWW::SilverGoldBull::Response": "ok",
+    "WWW::SilverGoldBull::Types": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-17",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "ad744a30",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "rea",
+    "url": "https://raw.githubusercontent.com/raku/REA/main/archive/W/WWW%3A%3ASilverGoldBull/WWW%3A%3ASilverGoldBull%3Aver%3C0.0.1%3E%3Aauth%3Cgithub%3Adboys%3E.tar.gz"
+  },
+  "status": "green",
+  "totals": {
+    "baseline_assertions": 7,
+    "baseline_files": 1,
+    "mutsu_assertions": 7,
+    "parity_files": 1,
+    "regressed_files": 0
+  },
+  "version": "0.0.1"
+}

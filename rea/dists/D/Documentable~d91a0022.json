@@ -1,0 +1,516 @@
+{
+  "axis": "pure",
+  "dataset": "rea-only-v1",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [
+      "Digest",
+      "Doc::TypeGraph",
+      "File::Directory::Tree",
+      "File::Temp",
+      "JSON::Class",
+      "JSON::Fast",
+      "JSON::Marshal",
+      "JSON::Name",
+      "JSON::OptIn",
+      "JSON::Unmarshal",
+      "License::SPDX",
+      "META6",
+      "OO::Monitors",
+      "Pod::From::Cache",
+      "Pod::Load",
+      "Pod::To::HTML",
+      "Pod::Utilities",
+      "Temp::Path",
+      "Template::Mustache",
+      "Terminal::ANSIColor",
+      "Terminal::Spinners",
+      "Test::META",
+      "Test::Output",
+      "Testo",
+      "URI"
+    ],
+    "unresolved": []
+  },
+  "dist": "Documentable",
+  "files": [
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 3.53,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/000-meta-test.t",
+      "raku": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 26.34,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/001-load.t",
+      "raku": {
+        "first_failure": "Calling path-from-parts(Positional) will never work with declared signature (Bool :$root, *@parts)",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 2.56,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/100-utils.t",
+      "raku": {
+        "first_failure": "Calling path-from-parts(Positional) will never work with declared signature (Bool :$root, *@parts)",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 2.39,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/101-cli.t",
+      "raku": {
+        "first_failure": "Calling path-from-parts(Positional) will never work with declared signature (Bool :$root, *@parts)",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 6.05,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/101-start.t",
+      "raku": {
+        "first_failure": "Calling path-from-parts(Positional) will never work with declared signature (Bool :$root, *@parts)",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 4.3,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/102-stable-update.t",
+      "raku": {
+        "first_failure": "Calling path-from-parts(Positional) will never work with declared signature (Bool :$root, *@parts)",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 4.29,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/102-update-only-modified.t",
+      "raku": {
+        "first_failure": "Calling path-from-parts(Positional) will never work with declared signature (Bool :$root, *@parts)",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 4.01,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/102-update.t",
+      "raku": {
+        "first_failure": "Calling path-from-parts(Positional) will never work with declared signature (Bool :$root, *@parts)",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 4.56,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/102-update_1.t",
+      "raku": {
+        "first_failure": "Calling path-from-parts(Positional) will never work with declared signature (Bool :$root, *@parts)",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 4.36,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/103-highlight.t",
+      "raku": {
+        "first_failure": "Calling path-from-parts(Positional) will never work with declared signature (Bool :$root, *@parts)",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 4.14,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/104-update-issue-16-47.t",
+      "raku": {
+        "first_failure": "Calling path-from-parts(Positional) will never work with declared signature (Bool :$root, *@parts)",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 4.19,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "accepted",
+      "mutsu": {
+        "first_failure": "No such method 'new' for invocant of type 'Documentable'",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.05,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      },
+      "path": "t/200-documentable.t",
+      "raku": {
+        "nok": 0,
+        "ok": 5,
+        "plan": 5,
+        "secs": 1.39,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/201-documentable-file.t",
+      "raku": {
+        "first_failure": "Unable to open temporary dir after 10 attempts within \"/tmp\"",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 5.44,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/202-references.t",
+      "raku": {
+        "first_failure": "Unable to open temporary dir after 10 attempts within \"/tmp\"",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.72,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 33,
+        "plan": 33,
+        "secs": 0.11,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/204-grammar.t",
+      "raku": {
+        "nok": 0,
+        "ok": 33,
+        "plan": 33,
+        "secs": 1.26,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 4,
+        "plan": 4,
+        "secs": 0.07,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/205-url.t",
+      "raku": {
+        "nok": 0,
+        "ok": 4,
+        "plan": 4,
+        "secs": 0.88,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 0.16,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/206-documentable-header.t",
+      "raku": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 1.73,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/301-registry.t",
+      "raku": {
+        "first_failure": "Calling path-from-parts(Positional) will never work with declared signature (Bool :$root, *@parts)",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 3.24,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/302-process-pod-source.t",
+      "raku": {
+        "first_failure": "Unable to open temporary dir after 10 attempts within \"/tmp\"",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.36,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/303-process-pod-dir.t",
+      "raku": {
+        "first_failure": "Calling path-from-parts(Positional) will never work with declared signature (Bool :$root, *@parts)",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 3.41,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/304-compose-type.t",
+      "raku": {
+        "first_failure": "Calling path-from-parts(Positional) will never work with declared signature (Bool :$root, *@parts)",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 3.44,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/305-compose.t",
+      "raku": {
+        "first_failure": "Calling path-from-parts(Positional) will never work with declared signature (Bool :$root, *@parts)",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 3.41,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/305-search.t",
+      "raku": {
+        "first_failure": "Calling path-from-parts(Positional) will never work with declared signature (Bool :$root, *@parts)",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 3.15,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/306-index.t",
+      "raku": {
+        "first_failure": "Calling path-from-parts(Positional) will never work with declared signature (Bool :$root, *@parts)",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 3.06,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/400-template.t",
+      "raku": {
+        "first_failure": "Calling path-from-parts(Positional) will never work with declared signature (Bool :$root, *@parts)",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 2.7,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/401-indexes.t",
+      "raku": {
+        "first_failure": "Calling path-from-parts(Positional) will never work with declared signature (Bool :$root, *@parts)",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 3.42,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/402-factory.t",
+      "raku": {
+        "first_failure": "Calling path-from-parts(Positional) will never work with declared signature (Bool :$root, *@parts)",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 2.97,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/403-config.t",
+      "raku": {
+        "first_failure": "Calling path-from-parts(Positional) will never work with declared signature (Bool :$root, *@parts)",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 3.02,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    }
+  ],
+  "load": {
+    "Documentable": "ok",
+    "Documentable::CLI": "raku_also_fails",
+    "Documentable::Config": "ok",
+    "Documentable::DocPage::Factory": "raku_also_fails",
+    "Documentable::DocPage::Index": "ok",
+    "Documentable::DocPage::Primary": "ok",
+    "Documentable::DocPage::Secondary": "ok",
+    "Documentable::Heading::Actions": "ok",
+    "Documentable::Heading::Grammar": "ok",
+    "Documentable::Index": "ok",
+    "Documentable::Primary": "ok",
+    "Documentable::Registry": "ok",
+    "Documentable::Search": "ok",
+    "Documentable::Secondary": "ok",
+    "Documentable::To::HTML::Wrapper": "ok",
+    "Documentable::Utils::IO": "ok",
+    "Documentable::Utils::Text": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-16",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "ad744a30",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "rea",
+    "url": "https://raw.githubusercontent.com/raku/REA/main/archive/D/Documentable/Documentable%3Aver%3C2.0.1%3E%3Aauth%3Cgithub%3ARaku%3E%3Aapi%3C1%3E.tar.gz"
+  },
+  "status": "green",
+  "totals": {
+    "baseline_assertions": 39,
+    "baseline_files": 4,
+    "mutsu_assertions": 39,
+    "parity_files": 4,
+    "regressed_files": 0
+  },
+  "version": "2.0.1"
+}

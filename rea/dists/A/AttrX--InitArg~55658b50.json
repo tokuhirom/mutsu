@@ -1,0 +1,139 @@
+{
+  "axis": "pure",
+  "dataset": "rea-only-v1",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [],
+    "unresolved": []
+  },
+  "dist": "AttrX::InitArg",
+  "files": [
+    {
+      "cmp": "no_baseline",
+      "path": "t/class.t",
+      "raku": {
+        "first_failure": "The attribute '$!message' is required, but you did not provide a value for it.",
+        "nok": 0,
+        "ok": 1,
+        "plan": 16,
+        "secs": 1.06,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/example0.t",
+      "raku": {
+        "first_failure": "The attribute '$!message' is required, but you did not provide a value for it.",
+        "nok": 0,
+        "ok": 0,
+        "plan": 4,
+        "secs": 0.96,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/example1.t",
+      "raku": {
+        "first_failure": "not ok 1 -",
+        "nok": 1,
+        "ok": 0,
+        "plan": 1,
+        "secs": 0.73,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "fail"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/example2.t",
+      "raku": {
+        "first_failure": "not ok 1 -",
+        "nok": 2,
+        "ok": 0,
+        "plan": 2,
+        "secs": 0.64,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "fail"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/example3.t",
+      "raku": {
+        "first_failure": "not ok 1 -",
+        "nok": 1,
+        "ok": 0,
+        "plan": 1,
+        "secs": 0.78,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "fail"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/multiple-class.t",
+      "raku": {
+        "first_failure": "parent",
+        "nok": 8,
+        "ok": 0,
+        "plan": 8,
+        "secs": 1.1,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "fail"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/role.t",
+      "raku": {
+        "first_failure": "The attribute '$!message' is required, but you did not provide a value for it.",
+        "nok": 0,
+        "ok": 1,
+        "plan": 5,
+        "secs": 1.14,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    }
+  ],
+  "load": {
+    "AttrX::InitArg": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-16",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "ad744a30",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "rea",
+    "url": "https://raw.githubusercontent.com/raku/REA/main/archive/A/AttrX%3A%3AInitArg/AttrX%3A%3AInitArg%3Aver%3C0.1.1%3E%3Aauth%3Cgithub%3ALLFourn%3E.tar.gz"
+  },
+  "status": "no_baseline",
+  "totals": {
+    "baseline_assertions": 0,
+    "baseline_files": 0,
+    "mutsu_assertions": 0,
+    "parity_files": 0,
+    "regressed_files": 0
+  },
+  "version": "0.1.1"
+}

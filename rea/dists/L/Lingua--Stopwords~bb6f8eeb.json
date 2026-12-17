@@ -1,0 +1,112 @@
+{
+  "axis": "pure",
+  "dataset": "rea-only-v1",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [
+      "JSON::Class",
+      "JSON::Fast",
+      "JSON::Marshal",
+      "JSON::Name",
+      "JSON::OptIn",
+      "JSON::Unmarshal",
+      "License::SPDX",
+      "META6",
+      "Test::META",
+      "Testo",
+      "URI"
+    ],
+    "unresolved": []
+  },
+  "dist": "Lingua::Stopwords",
+  "files": [
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 2,
+        "plan": 2,
+        "secs": 0.1,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/01-basic.t",
+      "raku": {
+        "nok": 0,
+        "ok": 2,
+        "plan": 2,
+        "secs": 2.98,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 0.21,
+        "skip": 1,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/030-my-meta.t",
+      "raku": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 0.89,
+        "skip": 1,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    }
+  ],
+  "load": {
+    "Lingua::Stopwords": "ok",
+    "Lingua::Stopwords::CA": "ok",
+    "Lingua::Stopwords::DE": "ok",
+    "Lingua::Stopwords::EN": "ok",
+    "Lingua::Stopwords::ES": "ok",
+    "Lingua::Stopwords::FI": "ok",
+    "Lingua::Stopwords::FR": "ok",
+    "Lingua::Stopwords::GL": "ok",
+    "Lingua::Stopwords::HE": "ok",
+    "Lingua::Stopwords::HU": "ok",
+    "Lingua::Stopwords::IT": "ok",
+    "Lingua::Stopwords::NL": "ok",
+    "Lingua::Stopwords::NO": "ok",
+    "Lingua::Stopwords::PT": "ok",
+    "Lingua::Stopwords::RU": "ok",
+    "Lingua::Stopwords::SV": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-16",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "ad744a30",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "rea",
+    "url": "https://raw.githubusercontent.com/raku/REA/main/archive/L/Lingua%3A%3AStopwords/Lingua%3A%3AStopwords%3Aver%3C0.0.3%3E%3Aauth%3Ccpan%3ACHSANCH%3E.tar.gz"
+  },
+  "status": "green",
+  "totals": {
+    "baseline_assertions": 3,
+    "baseline_files": 2,
+    "mutsu_assertions": 3,
+    "parity_files": 2,
+    "regressed_files": 0
+  },
+  "version": "0.0.3"
+}

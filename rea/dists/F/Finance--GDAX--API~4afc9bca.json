@@ -1,0 +1,329 @@
+{
+  "axis": "pure",
+  "dataset": "rea-only-v1",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [
+      "Digest",
+      "Digest::HMAC",
+      "File::Directory::Tree",
+      "File::Temp",
+      "JSON::Fast",
+      "LibCurl",
+      "MIME::Base64",
+      "NativeLibs",
+      "Test::When"
+    ],
+    "unresolved": []
+  },
+  "dist": "Finance::GDAX::API",
+  "files": [
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 17,
+        "plan": 17,
+        "secs": 0.16,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/010-url.t",
+      "raku": {
+        "nok": 0,
+        "ok": 17,
+        "plan": 17,
+        "secs": 0.96,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/020-api.t",
+      "raku": {
+        "first_failure": "Could not find Digest::SHA in:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 2.55,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/025-quote.t",
+      "raku": {
+        "first_failure": "Could not find Digest::SHA in:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.99,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/030-account.t",
+      "raku": {
+        "first_failure": "Could not find Digest::SHA in:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 2.28,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/040-order.t",
+      "raku": {
+        "first_failure": "Could not find Digest::SHA in:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.84,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/050-fill.t",
+      "raku": {
+        "first_failure": "Could not find Digest::SHA in:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 2.29,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/060-funding.t",
+      "raku": {
+        "first_failure": "Could not find Digest::SHA in:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.76,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/070-margintransfer.t",
+      "raku": {
+        "first_failure": "Could not find Digest::SHA in:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 2.03,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/080-position.t",
+      "raku": {
+        "first_failure": "Could not find Digest::SHA in:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.94,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/090-deposit.t",
+      "raku": {
+        "first_failure": "Could not find Digest::SHA in:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 2.27,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/100-withdrawl.t",
+      "raku": {
+        "first_failure": "Could not find Digest::SHA in:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 2.07,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/110-paymentmethods.t",
+      "raku": {
+        "first_failure": "Could not find Digest::SHA in:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 2.04,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/120-coinbaseaccounts.t",
+      "raku": {
+        "first_failure": "Could not find Digest::SHA in:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 2.13,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/130-report.t",
+      "raku": {
+        "first_failure": "Could not find Digest::SHA in:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 2.16,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/140-useraccount.t",
+      "raku": {
+        "first_failure": "Could not find Digest::SHA in:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 2.1,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/150-product.t",
+      "raku": {
+        "first_failure": "Could not find Digest::SHA in:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 2.01,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/160-currency.t",
+      "raku": {
+        "first_failure": "Could not find Digest::SHA in:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 2.41,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/170-time.t",
+      "raku": {
+        "first_failure": "Could not find Digest::SHA in:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.92,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    }
+  ],
+  "load": {
+    "Finance::GDAX::API": "raku_also_fails",
+    "Finance::GDAX::API::Account": "raku_also_fails",
+    "Finance::GDAX::API::CoinbaseAccount": "raku_also_fails",
+    "Finance::GDAX::API::Currency": "raku_also_fails",
+    "Finance::GDAX::API::Deposit": "raku_also_fails",
+    "Finance::GDAX::API::Fill": "raku_also_fails",
+    "Finance::GDAX::API::Funding": "raku_also_fails",
+    "Finance::GDAX::API::MarginTransfer": "raku_also_fails",
+    "Finance::GDAX::API::Order": "raku_also_fails",
+    "Finance::GDAX::API::PaymentMethod": "raku_also_fails",
+    "Finance::GDAX::API::Position": "raku_also_fails",
+    "Finance::GDAX::API::Product": "raku_also_fails",
+    "Finance::GDAX::API::Quote": "raku_also_fails",
+    "Finance::GDAX::API::Report": "raku_also_fails",
+    "Finance::GDAX::API::Time": "raku_also_fails",
+    "Finance::GDAX::API::TypeConstraints": "ok",
+    "Finance::GDAX::API::URL": "ok",
+    "Finance::GDAX::API::UserAccount": "raku_also_fails",
+    "Finance::GDAX::API::Withdrawl": "raku_also_fails"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-16",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "ad744a30",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "rea",
+    "url": "https://raw.githubusercontent.com/raku/REA/main/archive/F/Finance%3A%3AGDAX%3A%3AAPI/Finance%3A%3AGDAX%3A%3AAPI%3Aver%3C0.0.5%3E%3Aauth%3Cgithub%3Aadaptiveoptics%3E.tar.gz"
+  },
+  "status": "green",
+  "totals": {
+    "baseline_assertions": 17,
+    "baseline_files": 1,
+    "mutsu_assertions": 17,
+    "parity_files": 1,
+    "regressed_files": 0
+  },
+  "version": "0.0.5"
+}
