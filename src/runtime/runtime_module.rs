@@ -605,6 +605,20 @@ impl Interpreter {
                 crate::runtime::cow_table_mut(&mut self.module.chain_declared_packages)
                     .extend(pkgs);
             }
+            // Its types are part of what the loading module's load makes
+            // visible, as they were when its first load registered them.
+            if !self.module.module_load_stack.is_empty()
+                && let Some(types) = self
+                    .module
+                    .world
+                    .module_registered_types
+                    .read()
+                    .get(module)
+                    .filter(|types| !types.is_empty())
+                    .cloned()
+            {
+                crate::runtime::cow_table_mut(&mut self.module.chain_reused_types).extend(types);
+            }
             // When a module that declares a class/role matching its own name
             // is directly `use`d at the top level, un-hide it and its related
             // classes from the package stash. This handles the case where the
@@ -680,6 +694,7 @@ impl Interpreter {
             Default::default()
         };
         self.module.module_load_stack.push(module.to_string());
+        let outer_reused_types = std::mem::take(&mut self.module.chain_reused_types);
         // Copies of the type tables (reference-count bumps) to diff against
         // after the load; copying their names cost ~1,000 `String`s per `use`.
         let class_snapshot = self.registry().classes.clone();
@@ -756,6 +771,13 @@ impl Interpreter {
         };
 
         self.module.module_load_stack.pop();
+        // The types its load reached through already-loaded modules, merged
+        // back so that the module loading it reached them too.
+        let reused_types = std::mem::replace(&mut self.module.chain_reused_types, outer_reused_types);
+        if !reused_types.is_empty() {
+            crate::runtime::cow_table_mut(&mut self.module.chain_reused_types)
+                .extend(reused_types.iter().cloned());
+        }
         if result.is_ok() {
             let module_short = if let Some((_, short)) =
                 crate::qualified::split_qualified(crate::qualified::known_symbol(module))
@@ -910,6 +932,7 @@ impl Interpreter {
                             .filter(|n| !subset_snapshot.contains_key(n.as_str())),
                     )
                     .cloned()
+                    .chain(reused_types.iter().cloned())
                     .collect()
             };
             crate::runtime::cow_table_mut(

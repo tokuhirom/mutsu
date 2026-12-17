@@ -482,6 +482,12 @@ pub(crate) struct ModuleState {
     /// loading chain. Saved/restored around each top-level `use_module_with_tags`
     /// call so it only contains packages from the current loading chain.
     pub(crate) chain_declared_packages: std::sync::Arc<HashSet<String>>,
+    /// The types (`module_registered_types`) of the already-loaded modules
+    /// the module loading now re-`use`d, transitively: they are part of what
+    /// its load makes visible, as a fresh load of them would have been
+    /// (#22498). Taken at the start of each load and merged back into the
+    /// loader's after it.
+    pub(crate) chain_reused_types: std::sync::Arc<HashSet<String>>,
     /// What a loaded module's mainline declares directly at its top level,
     /// kept off the env the module body ran in (ADR-0084 §2 groups 1 and 2),
     /// and the depths the executing mainline started at. See
@@ -940,6 +946,7 @@ impl ModuleState {
             module_export_defs: HashMap::new(),
             module_own_families: HashMap::new(),
             chain_declared_packages: Default::default(),
+            chain_reused_types: Default::default(),
             module_toplevel: Default::default(),
             module_load_stack: Vec::new(),
             current_distribution: None,
@@ -1042,6 +1049,7 @@ impl ModuleState {
             module_export_defs: HashMap::new(),
             module_own_families: HashMap::new(),
             chain_declared_packages: self.chain_declared_packages.clone(),
+            chain_reused_types: self.chain_reused_types.clone(),
             module_toplevel: self.module_toplevel.for_thread(),
             module_load_stack: Vec::new(),
             current_distribution: self.current_distribution.clone(),
