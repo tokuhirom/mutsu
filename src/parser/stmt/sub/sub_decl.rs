@@ -1,6 +1,5 @@
 use super::immediate_call::continues_expression;
 use super::*;
-use crate::value::LiteralValueExt;
 
 /// `::(EXPR)` glued (no whitespace between `::` and `(`) — the indirect
 /// declarator name form (`sub ::(name) (...) {...}`, `method ::(name) {...}`).

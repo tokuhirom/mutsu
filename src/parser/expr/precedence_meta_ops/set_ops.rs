@@ -4,7 +4,6 @@ use crate::parser::helpers::{is_ident_char, ws};
 use crate::parser::parse_result::PError;
 use crate::parser::parse_result::PResult;
 use crate::token_kind::{NOT_THREADED, TokenKind};
-use crate::value::LiteralValueExt;
 
 use super::hyper_concat::concat_expr;
 use super::meta_bracket::block_newline_terminates;

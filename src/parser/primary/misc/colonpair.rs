@@ -8,7 +8,6 @@ use crate::parser::primary::var::parse_ident_with_hyphens;
 use crate::parser::stmt::keyword;
 use crate::symbol::Symbol;
 use crate::value::HostValueExt;
-use crate::value::LiteralValueExt;
 use crate::value::Value;
 use crate::value::signature::{make_signature_value, param_defs_to_sig_info};
 use std::collections::HashMap;

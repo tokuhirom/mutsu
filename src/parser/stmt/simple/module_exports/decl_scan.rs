@@ -26,7 +26,6 @@
 use super::{InlineModuleExport, compose_type_name, is_export_stash_package, sub_export_entry};
 use crate::ast::{Expr, Stmt};
 use crate::ast_visit::{Visit, walk_expr, walk_stmt, walk_stmts};
-use crate::value::LiteralValueExt;
 use std::collections::HashMap;
 
 mod declare_keywords;

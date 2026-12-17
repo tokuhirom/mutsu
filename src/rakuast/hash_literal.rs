@@ -26,7 +26,6 @@ use crate::ast::{Expr, HashSpelling};
 use crate::rakuast::{Item, ItemView};
 use crate::scope::NameScope;
 use crate::token_kind::TokenKind;
-use crate::value::LiteralValueExt;
 
 /// The node for a hash literal with literal keys.
 // Cost: O(p), p = pairs of the literal (plus converting their values).

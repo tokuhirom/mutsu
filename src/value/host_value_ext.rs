@@ -151,6 +151,7 @@ static CODEC: HostValueCodec = HostValueCodec { encode, decode };
 pub(crate) fn install_codec() {
     install_host_value_codec(&CODEC);
     super::rakuast_item_value::install_item_host();
+    super::literal_value::install_literal_host();
 }
 
 /// A Scalar container as `cell` describes it.

@@ -19,7 +19,6 @@ use super::sink_describe::{
 use crate::ast::parsed::{ModifierKind, ParsedStmt};
 use crate::ast::{DoBlockOrigin, Expr, SrcSpan, Stmt};
 use crate::ast_visit::{Visit, walk_expr, walk_stmt as walk_ast_stmt};
-use crate::value::LiteralValueExt;
 
 /// A source `do` block evaluates every statement but its last in sink context,
 /// regardless of whether the block's result is used. Scan all expression

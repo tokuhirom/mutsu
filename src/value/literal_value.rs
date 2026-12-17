@@ -18,12 +18,6 @@ pub(crate) trait LiteralValueExt: Sized {
     /// is (an `Expr::Host` where the tree places it).
     fn hosted(value: Value) -> Self;
     fn to_value(&self) -> Value;
-    /// The literal's truthiness (`so`).
-    fn truthy(&self) -> bool;
-    /// The literal's type name (`Int`, `Str`, `Rat`, ...).
-    fn type_name(&self) -> String;
-    /// The literal's string form (`Str` coercion).
-    fn to_string_value(&self) -> String;
     /// Consumes the literal, returning its runtime value.
     fn into_value(self) -> Value;
 }
@@ -69,34 +63,6 @@ impl LiteralValueExt for Literal {
         }
     }
 
-    /// The literal's truthiness (`so`).
-    #[inline]
-    fn truthy(&self) -> bool {
-        match &self.0 {
-            Repr::Nil => false,
-            Repr::Bool(b) => *b,
-            Repr::Int(n) => *n != 0,
-            Repr::Host(value) => value.value().truthy(),
-            _ => self.to_value().truthy(),
-        }
-    }
-
-    /// The literal's type name (`Int`, `Str`, `Rat`, ...).
-    #[inline]
-    fn type_name(&self) -> String {
-        crate::value::what_type_name(&self.to_value())
-    }
-
-    /// The literal's string form (`Str` coercion).
-    #[inline]
-    fn to_string_value(&self) -> String {
-        match &self.0 {
-            Repr::Str(s) => s.to_string(),
-            Repr::Int(n) => n.to_string(),
-            _ => self.to_value().to_string_value(),
-        }
-    }
-
     /// Consumes the literal, returning its runtime value.
     #[inline]
     fn into_value(self) -> Value {
@@ -105,6 +71,19 @@ impl LiteralValueExt for Literal {
             _ => self.to_value(),
         }
     }
+}
+
+/// The runtime's answers about a literal (`Str`, `so`, `.^name`).
+static LITERAL_HOST: crate::ast::literal::LiteralHost = crate::ast::literal::LiteralHost {
+    to_string: |lit| lit.to_value().to_string_value(),
+    truthy: |lit| lit.to_value().truthy(),
+    type_name: |lit| crate::value::what_type_name(&lit.to_value()),
+};
+
+/// Install the runtime's answers about literals.
+// Cost: O(1).
+pub(crate) fn install_literal_host() {
+    crate::ast::literal::install_literal_host(&LITERAL_HOST);
 }
 
 impl From<Value> for Literal {

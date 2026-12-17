@@ -16,7 +16,6 @@ use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
 use crate::rakuast::ItemView;
 use crate::scope::NameScope;
-use crate::value::LiteralValueExt;
 
 /// Return-value literals retain their expression form instead of becoming names.
 // Cost: O(n), n = constraint spelling length.

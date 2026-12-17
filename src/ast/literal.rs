@@ -101,6 +101,74 @@ pub(crate) fn normalize_rat(num: i64, den: i64) -> (i64, i64) {
     if d < 0 { (-n, -d) } else { (n, d) }
 }
 
+/// The host's answers about a literal whose `Str`, truthiness or type the
+/// syntax side cannot work out alone (a `Num`, a `Rat`, a host object).
+pub(crate) struct LiteralHost {
+    /// The literal's `Str`.
+    pub(crate) to_string: fn(&Literal) -> String,
+    /// The literal's truthiness (`so`).
+    pub(crate) truthy: fn(&Literal) -> bool,
+    /// The literal's type name (`Int`, `Str`, `Rat`, ...).
+    pub(crate) type_name: fn(&Literal) -> String,
+}
+
+static LITERAL_HOST: std::sync::OnceLock<&'static LiteralHost> = std::sync::OnceLock::new();
+
+/// Install the host's answers. The first install wins.
+// Cost: O(1).
+pub(crate) fn install_literal_host(host: &'static LiteralHost) {
+    let _ = LITERAL_HOST.set(host);
+}
+
+impl Literal {
+    /// The literal's string form (`Str` coercion).
+    // Cost: O(n), n = length of the text; the host's work for other kinds.
+    pub fn to_string_value(&self) -> String {
+        match &self.0 {
+            Repr::Str(s) => s.to_string(),
+            Repr::Int(n) => n.to_string(),
+            Repr::Bool(b) => if *b { "True" } else { "False" }.to_string(),
+            Repr::Host(host) if let Some(s) = host.object().as_str() => s.to_string(),
+            _ => match LITERAL_HOST.get() {
+                Some(host) => (host.to_string)(self),
+                None => format!("{self:?}"),
+            },
+        }
+    }
+
+    /// The literal's truthiness (`so`).
+    // Cost: O(1) for the common kinds; the host's work otherwise.
+    pub fn truthy(&self) -> bool {
+        match &self.0 {
+            Repr::Nil => false,
+            Repr::Bool(b) => *b,
+            Repr::Int(n) => *n != 0,
+            Repr::Host(host) => host.object().truthy(),
+            _ => match LITERAL_HOST.get() {
+                Some(host) => (host.truthy)(self),
+                None => true,
+            },
+        }
+    }
+
+    /// The literal's type name (`Int`, `Str`, `Rat`, ...).
+    // Cost: the host's answer.
+    pub fn type_name(&self) -> String {
+        match LITERAL_HOST.get() {
+            Some(host) => (host.type_name)(self),
+            None => match &self.0 {
+                Repr::Int(_) | Repr::BigInt(_) => "Int",
+                Repr::Str(_) => "Str",
+                Repr::Num(_) => "Num",
+                Repr::Bool(_) => "Bool",
+                Repr::Rat(..) | Repr::BigRat(..) => "Rat",
+                _ => "Any",
+            }
+            .to_string(),
+        }
+    }
+}
+
 impl Literal {
     /// `Nil`.
     pub(crate) const NIL: Literal = Literal(Repr::Nil);

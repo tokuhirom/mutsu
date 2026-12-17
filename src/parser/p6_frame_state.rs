@@ -35,7 +35,6 @@
 use crate::ast::{Expr, Stmt};
 use crate::ast_visit::{VisitMut, walk_expr_mut, walk_stmt_mut, walk_stmts_mut};
 use crate::symbol::Symbol;
-use crate::value::LiteralValueExt;
 
 const STATEINIT_OP: &str = "nqp::p6stateinit";
 const TAKEFIRSTFLAG_OP: &str = "nqp::p6takefirstflag";

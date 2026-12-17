@@ -13,7 +13,6 @@ use crate::ast::{BinaryForm, Expr};
 use crate::rakuast::Item;
 use crate::scope::NameScope;
 use crate::token_kind::TokenKind;
-use crate::value::LiteralValueExt;
 
 /// An ordinary binary `left OP right` as its `ApplyInfix`: `but` and `does`
 /// are `Mixin` infixes in raku, and their `:value` adverb is the infix's

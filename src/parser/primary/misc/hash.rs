@@ -4,7 +4,6 @@ use crate::parser::expr::expression;
 use crate::parser::helpers::split_angle_words;
 use crate::parser::parse_result::{PError, PResult, parse_char};
 use crate::parser::primary::string::{double_quoted_string, single_quoted_string};
-use crate::value::LiteralValueExt;
 
 /// Parse hash literal body: key => val, :name(val), ... }
 pub(crate) fn parse_hash_literal_body(input: &str) -> PResult<'_, Expr> {

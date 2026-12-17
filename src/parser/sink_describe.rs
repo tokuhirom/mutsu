@@ -4,7 +4,6 @@
 
 use crate::ast::Expr;
 use crate::token_kind::TokenKind;
-use crate::value::LiteralValueExt;
 
 pub(super) fn describe_literal(v: &crate::ast::Literal) -> Option<String> {
     use crate::ast::LitView;

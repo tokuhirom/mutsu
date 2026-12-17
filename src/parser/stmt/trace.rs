@@ -51,7 +51,6 @@
 
 mod semilist;
 
-use crate::value::LiteralValueExt;
 pub(in crate::parser) use semilist::semilist_open;
 use semilist::text_before;
 

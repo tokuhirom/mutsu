@@ -1,6 +1,6 @@
 //! `RakuAST::Name`'s questions about its parts (`is-identifier`,
 //! `is-multi-part`, `first-part`, ...). The answers are computed by
-//! [`crate::rakuast_model::name_queries`]; this file only registers the rows.
+//! [`crate::rakuast::name_queries`]; this file only registers the rows.
 
 use super::super::{Handler, MethodRow, RowFlags};
 use super::rakuast_visit::native_node;
@@ -14,7 +14,7 @@ macro_rules! name_queries {
             // Cost: O(p), p = parts of the name.
             fn $handler(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
                 let answer = native_node(target).and_then(|base| match base.view() {
-                    ValueView::RakuAst(node) => crate::rakuast_model::name_queries::call(node, $method),
+                    ValueView::RakuAst(node) => crate::rakuast::name_queries::call(node, $method),
                     _ => None,
                 });
                 Ok((answer.unwrap_or(crate::rakuast::Item::from(Value::NIL))).to_value())
@@ -60,7 +60,7 @@ fn qualified_with(target: &Value, args: &[Value]) -> Option<Result<Value, Runtim
         return None;
     };
     Some(
-        crate::rakuast_model::name_queries::qualified_with(
+        crate::rakuast::name_queries::qualified_with(
             node,
             &crate::rakuast::Item::from_value(&args[0]),
         )
@@ -80,7 +80,7 @@ macro_rules! key_queries {
                     return None;
                 };
                 let key = args.first()?.to_string_value();
-                crate::rakuast_model::name_queries::call_with_key(node, $method, &key).map(|i| Ok(i.to_value()))
+                crate::rakuast::name_queries::call_with_key(node, $method, &key).map(|i| Ok(i.to_value()))
             }
         )*
 
@@ -119,7 +119,7 @@ macro_rules! part_queries {
             fn $handler(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
                 let answer = native_node(target).and_then(|base| match base.view() {
                     ValueView::RakuAst(node) => {
-                        crate::rakuast_model::name_queries::part_call(node, $method)
+                        crate::rakuast::name_queries::part_call(node, $method)
                     }
                     _ => None,
                 });

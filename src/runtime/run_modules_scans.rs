@@ -2,7 +2,6 @@
 //! it exports, and whether any of its subs declares `state` (ADR-0137 typed
 //! visitor).
 
-use crate::value::LiteralValueExt;
 use super::*;
 
 impl Interpreter {
