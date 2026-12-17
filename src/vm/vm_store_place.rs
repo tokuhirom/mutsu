@@ -511,7 +511,7 @@ impl Interpreter {
     }
 
     /// [`Self::try_carray_store_intrinsic`] for a store whose target is a
-    /// plain `$name` local: the stack is `[value, index]`. `None` (stack
+    /// plain `$name` local (named without its sigil): the stack is `[value, index]`. `None` (stack
     /// untouched) for any other target, or a bind (its value is a marker pair).
     // Cost: O(1) to decline; else the intrinsic's role check and op.
     fn try_carray_store_lane(
@@ -525,8 +525,12 @@ impl Interpreter {
         if n < 2 || slot >= self.locals.len() {
             return None;
         }
-        let name = Self::const_str(code, name_idx).as_bytes();
-        if name.first() != Some(&b'$') || !name.get(1).is_some_and(|c| c.is_ascii_alphabetic()) {
+        // A scalar variable's name is stored without its `$`.
+        if !Self::const_str(code, name_idx)
+            .as_bytes()
+            .first()
+            .is_some_and(|c| c.is_ascii_alphabetic() || *c == b'_')
+        {
             return None;
         }
         let target = self.locals[slot].deref_container();
