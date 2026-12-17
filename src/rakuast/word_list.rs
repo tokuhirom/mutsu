@@ -88,10 +88,12 @@ fn lower_glued_atom(string: Expr, allomorphic: bool) -> Expr {
                 if let Expr::Literal(lit) = &part
                     && let Some(text) = lit.as_str()
                 {
-                    Expr::Literal(crate::ast::Literal::from(Item::scalar(Item::pair(
-                        QW_LITERAL.to_string(),
-                        Item::str(text.to_string()),
-                    ))))
+                    Expr::Literal(crate::ast::Literal::hosted(crate::value::Value::scalar(
+                        crate::value::Value::pair(
+                            QW_LITERAL.to_string(),
+                            crate::value::Value::str(text.to_string()),
+                        ),
+                    )))
                 } else {
                     part
                 }

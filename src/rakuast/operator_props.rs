@@ -96,7 +96,12 @@ impl Props {
         ] {
             attrs.insert(name.to_string(), Item::int(i64::from(on)));
         }
-        Item::make_instance(crate::symbol::Symbol::intern("OperatorProperties"), attrs)
+        let attrs: std::collections::HashMap<String, crate::value::Value> =
+            attrs.into_iter().map(|(k, v)| (k, v.to_value())).collect();
+        Item::from(crate::value::Value::make_instance(
+            crate::symbol::Symbol::intern("OperatorProperties"),
+            attrs,
+        ))
     }
 }
 

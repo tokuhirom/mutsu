@@ -34,7 +34,7 @@ pub(super) fn enter(name: Option<&str>) -> Result<Scope, ParseFailure> {
         labels
             .try_reserve(1)
             .map_err(|_| ParseFailure::new("RakuAST label scope is too large"))?;
-        labels.push((Symbol::intern(name), value));
+        labels.push((Symbol::intern(name), Item::from(value)));
         Ok(Scope(true))
     })
 }

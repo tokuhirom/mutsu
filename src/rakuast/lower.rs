@@ -1510,10 +1510,10 @@ fn lower_phaser(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFail
     };
     Ok(match ran {
         Some(left) => {
-            let value = super::origin::begin_ran_value(node).map(crate::ast::Literal::hosted);
+            let value = super::origin::begin_ran_value(node).map(crate::ast::Literal::from);
             let left: Vec<(String, crate::ast::Literal)> = left
                 .into_iter()
-                .map(|(name, value)| (name, crate::ast::Literal::hosted(value)))
+                .map(|(name, value)| (name, crate::ast::Literal::from(value)))
                 .collect();
             Stmt::ran_begin_replay(&phaser, &left, value.as_ref())
         }
@@ -3772,7 +3772,7 @@ pub(super) fn term_identifier_expr(names: &NameScope, name: &str) -> Expr {
         // `Empty` is the empty Slip literal the parser folds it to (a
         // `BareWord("Empty")` as a `use` argument would be read as a tag).
         "Empty" if !super::shadowed_terms::is_shadowed(names, name) => {
-            let value = Item::slip_arc(std::sync::Arc::new(Vec::new()));
+            let value = crate::ast::Literal::empty_slip();
             if crate::parser::term_keywords_shadowable() {
                 Expr::ShadowableTermKeyword {
                     name: crate::symbol::Symbol::intern(name),
@@ -5074,7 +5074,7 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
                     }
                 })
                 .ok_or_else(|| unsupported(node))?;
-            if crate::value::label::label_name(&value).is_none() {
+            if crate::value::label::label_name(&value.to_value()).is_none() {
                 return Err(unsupported(node));
             }
             Ok(Expr::Literal(crate::ast::Literal::from(value)))
@@ -5903,7 +5903,7 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
                 RakuAstClass::Postfix
                     if leaf_str(postfix, "operator").is_ok_and(|op| op == "i")
                         && let Expr::Literal(number) = &operand
-                        && let Some(im) = imaginary_part(&(number.to_value())) =>
+                        && let Some(im) = imaginary_part(number) =>
                 {
                     Ok(Expr::Literal(crate::ast::Literal::complex(0.0, im)))
                 }
@@ -6318,9 +6318,19 @@ pub(super) fn named_child<'a>(
 /// wraps is what lowers.
 // Cost: O(d), d = depth of nested mixins (normally 0 or 1).
 pub(super) fn rakuast_node_of(v: &Item) -> Option<&RakuAstNode> {
+    match v {
+        Item::Node(node) => Some(node),
+        Item::Lit(lit) => value_node_of(lit.host()?.value()),
+        _ => None,
+    }
+}
+
+/// [`rakuast_node_of`] for a host value.
+// Cost: O(d), d = depth of nested mixins.
+fn value_node_of(v: &crate::value::Value) -> Option<&RakuAstNode> {
     match v.view() {
-        ItemView::RakuAst(node) => Some(node),
-        ItemView::Mixin(inner, _) => rakuast_node_of(inner),
+        crate::value::ValueView::RakuAst(node) => Some(node),
+        crate::value::ValueView::Mixin(inner, _) => value_node_of(inner),
         _ => None,
     }
 }
@@ -6351,10 +6361,12 @@ pub(super) fn list_field<'a>(
 /// The imaginary part an `Int` / `Rat` / `Num` literal denotes under the `i`
 /// postfix, as the parser computes it (an `f64`).
 // Cost: O(1).
-fn imaginary_part(number: &Item) -> Option<f64> {
+fn imaginary_part(number: &crate::ast::Literal) -> Option<f64> {
+    use crate::ast::LitView;
     match number.view() {
-        ItemView::Int(n) => Some(n as f64),
-        ItemView::Rat(..) | ItemView::BigRat(..) | ItemView::Num(_) => Some(number.to_f64()),
+        LitView::Int(n) => Some(n as f64),
+        LitView::Num(f) => Some(f),
+        LitView::Rat(..) | LitView::BigRat => Some(number.to_value().to_f64()),
         _ => None,
     }
 }

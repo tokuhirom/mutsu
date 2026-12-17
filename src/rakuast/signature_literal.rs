@@ -89,7 +89,7 @@ pub(super) fn view_node(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, P
     let (Expr::Literal(value) | Expr::LiteralSrc(value, _)) = expr else {
         return Err(unsupported("nonconstant signature literal postconstraint"));
     };
-    let type_name = super::literal_parameter::value_type(&(value.to_value()))
+    let type_name = super::literal_parameter::value_type(&Item::from(value.clone()))
         .ok_or_else(|| unsupported("signature literal postconstraint value"))?;
     Ok(node(
         C::Parameter,
@@ -104,7 +104,7 @@ pub(super) fn view_node(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, P
             ),
             leaf_field(Some("optional"), Item::truth(false)),
             node_field(Some("where"), constraint()),
-            leaf_field(Some("value"), value.clone().into_value()),
+            leaf_field(Some("value"), Item::from(value.clone())),
         ],
     ))
 }

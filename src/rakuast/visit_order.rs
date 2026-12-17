@@ -88,7 +88,7 @@ pub(crate) fn where_declaration(node: &RakuAstNode) -> Option<Vec<Item>> {
     }
     let field = |name: &str| {
         node.fields.iter().find_map(|f| match &f.value {
-            RakuAstFieldValue::Node(v) if f.name == Some(name) && super::is_node_value(v) => {
+            RakuAstFieldValue::Node(v) if f.name == Some(name) && super::subclass::is_node_item(v) => {
                 Some(v.clone())
             }
             _ => None,
@@ -108,9 +108,9 @@ pub(crate) fn where_declaration(node: &RakuAstNode) -> Option<Vec<Item>> {
             continue;
         }
         match &f.value {
-            RakuAstFieldValue::Node(v) if super::is_node_value(v) => out.push(v.clone()),
+            RakuAstFieldValue::Node(v) if super::subclass::is_node_item(v) => out.push(v.clone()),
             RakuAstFieldValue::List(items) => {
-                out.extend(items.iter().filter(|v| super::is_node_value(v)).cloned())
+                out.extend(items.iter().filter(|v| super::subclass::is_node_item(v)).cloned())
             }
             _ => {}
         }

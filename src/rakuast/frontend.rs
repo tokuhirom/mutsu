@@ -67,7 +67,7 @@ pub(crate) fn strip_execution_spellings(stmts: &mut Vec<Stmt>) {
 
     struct Strip;
     impl Strip {
-        fn regex_value(&mut self, value: &mut Item) {
+        fn regex_value(&mut self, value: &mut crate::value::Value) {
             if let Some(tree) = value.regex_source_tree() {
                 // Regex values carry a second, shared copy of their source
                 // tree. Finalization can read that copy before the reachable

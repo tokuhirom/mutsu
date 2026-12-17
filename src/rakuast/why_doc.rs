@@ -166,7 +166,7 @@ pub(super) fn attach(built: Item, doc: Item) -> Item {
 /// The lines of a documentation argument: a list of strings, or one string.
 // Cost: O(l), l = lines.
 fn lines_arg(value: &Item) -> Vec<String> {
-    let value = value.with_deref(|v| v.descalarize().clone());
+    let value = value.deref_container();
     match value.as_list_items() {
         Some(items) => items.iter().map(|v| v.to_string_value()).collect(),
         None if value.is_nil() => Vec::new(),

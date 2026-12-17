@@ -47,8 +47,8 @@ pub(super) fn construct(
             traits
                 .try_reserve(items.len())
                 .map_err(|_| ParseFailure::new("RakuAST: package trait list is too large"))?;
-            for item in items {
-                let item = item.with_deref(|value| value.descalarize().clone());
+            for item in items.iter() {
+                let item = item.deref_container();
                 super::require_any_rakuast(&item, name, "traits")?;
                 traits.push(item);
             }

@@ -80,13 +80,13 @@ const SOURCE: &str = "declaration-source";
 // Cost: O(s), s = declaration source length.
 pub(super) fn retain_source(node: &mut RakuAstNode, body: &[Stmt]) {
     if let [Stmt::Expr(Expr::Literal(value))] = body {
-        retain_value_source(node, &(value.to_value()));
+        retain_value_source(node, &Item::from(value.clone()));
     }
 }
 
 // Cost: O(s), s = declaration source length.
 pub(super) fn retain_value_source(node: &mut RakuAstNode, value: &Item) {
-    if let Some(source) = value.regex_declared_source() {
+    if let Some(source) = value.as_lit().and_then(crate::ast::Literal::regex_declared_source) {
         node.fields
             .push(leaf_field(Some(SOURCE), Item::str(source.to_string())));
     }

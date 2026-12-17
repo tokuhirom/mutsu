@@ -28,7 +28,7 @@ pub(super) fn view_power(names: &NameScope, power: &Expr) -> Result<RakuAstNode,
             class: RakuAstClass::MetaPostfixHyper,
             fields: vec![super::view::node_field(
                 None,
-                power_node(&(exponent.to_value())),
+                power_node(&Item::from(exponent.clone())),
             )],
         };
         return super::postfix_grouping::view_node(names, left, hyper);
@@ -45,7 +45,7 @@ pub(super) fn view_power(names: &NameScope, power: &Expr) -> Result<RakuAstNode,
     let Expr::Literal(exponent) = &**right else {
         return super::view::view_expr(names, power);
     };
-    super::postfix_grouping::view_node(names, left, power_node(&(exponent.to_value())))
+    super::postfix_grouping::view_node(names, left, power_node(&Item::from(exponent.clone())))
 }
 
 /// `Postfix::Power(exponent)`.

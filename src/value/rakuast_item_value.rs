@@ -54,11 +54,17 @@ impl Item {
 static ITEM_HOST: crate::rakuast::item::ItemHost = crate::rakuast::item::ItemHost {
     to_string: |item| item.to_value().to_string_value(),
     list_items: |host| host.value().as_list_items().map(Item::from_values),
-    deref: |host| Item::from_value(&host.value().deref_container()),
+    deref: |host| Item::from_value(&host.value().with_deref(|v| v.descalarize().clone())),
     deitemize: |host| Item::from_value(&host.value().clone().deitemize_element()),
     eqv: |a, b| a.to_value().eqv(&b.to_value()),
     type_name: |item| crate::value::type_name::value_type_name(&item.to_value()),
     to_literal: |item| Literal::hosted(item.to_value()),
+    from_host: |host| match host.value().view() {
+        ValueView::RakuAst(_) | ValueView::Pair(..) | ValueView::ValuePair(..) => {
+            Item::from_value(host.value())
+        }
+        _ => Item::Lit(Literal::from_host(host.clone())),
+    },
 };
 
 /// Install the runtime's answers about the objects a RakuAST tree holds.

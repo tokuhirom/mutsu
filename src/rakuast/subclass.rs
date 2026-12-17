@@ -19,6 +19,16 @@ pub(super) fn gist_at(class_name: &str, node: &RakuAstNode, indent: usize) -> St
     }
 }
 
+/// [`is_node_value`] for a field item.
+// Cost: O(1).
+pub(crate) fn is_node_item(item: &Item) -> bool {
+    match item {
+        Item::Node(_) => true,
+        Item::Lit(lit) => lit.host().is_some_and(|host| is_node_value(host.value())),
+        _ => false,
+    }
+}
+
 pub(crate) fn is_node_value(value: &Value) -> bool {
     let mut current = value;
     loop {

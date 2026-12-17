@@ -15,13 +15,14 @@ use crate::rakuast::{Item, ItemView};
 /// stands for, in key order.
 // Cost: O(k log k), k = keys.
 pub(super) fn config_pairs(config: &Item) -> Option<Vec<Item>> {
-    let ItemView::Hash(hash) = config.view() else {
+    let config = config.to_value();
+    let crate::value::ValueView::Hash(hash) = config.view() else {
         return None;
     };
     let mut pairs: Vec<(String, Item)> = hash
         .map
         .iter()
-        .map(|(key, value)| (key.to_string(), value.clone()))
+        .map(|(key, value)| (key.to_string(), Item::from_value(value)))
         .collect();
     pairs.sort_by(|a, b| a.0.cmp(&b.0));
     Some(
@@ -58,13 +59,13 @@ pub(super) fn accessor(node: &RakuAstNode, method: &str) -> Option<Item> {
             if let Some(RakuAstFieldValue::List(pairs)) = field("config").map(|f| &f.value) {
                 for pair in pairs {
                     if let ItemView::Pair(key, value) = pair.view() {
-                        map.insert(key.clone(), value.clone());
+                        map.insert(key.to_string_value(), value.to_value());
                     }
                 }
             }
             let mut data = crate::value::HashData::new(map);
             data.declared_type = Some("Map".into());
-            Some(Item::hash_bare_values(data))
+            Some(Item::from(crate::value::Value::hash_bare_values(data)))
         }
         _ => None,
     }

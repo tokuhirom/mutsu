@@ -1800,10 +1800,7 @@ pub(crate) fn dispatcher_stub_candidates(node: &RakuAstNode) -> Option<Vec<Item>
     {
         return None;
     }
-    match node.origin.2.as_ref()?.view() {
-        ItemView::Array(items, _) => Some(items.as_slice().to_vec()),
-        _ => None,
-    }
+    node.origin.2.as_ref()?.as_list_items().map(std::borrow::Cow::into_owned)
 }
 
 /// The outer resolution and the scope's `multi` candidates a derived family
@@ -2401,20 +2398,28 @@ pub fn construct(
     names: &NameScope,
     class_name: &str,
     method: &str,
-    args: &[Item],
+    args: &[Value],
 ) -> Result<Option<Item>, ParseFailure> {
     let read_named = crate::value::call_args::read_named_args(args);
     let args = read_named.as_ref();
     // An array element or a bound variable arrives as its `ContainerRef` cell
     // (`Name.from-identifier(@parts.head)`); a node stores the value inside.
-    if args
+    let read: Vec<Value>;
+    let args = if args
         .iter()
-        .any(|arg| matches!(arg.view(), ItemView::ContainerRef(_)))
+        .any(|arg| matches!(arg.view(), ValueView::ContainerRef(_)))
     {
-        let read: Vec<Item> = args.iter().map(Item::deref_container).collect();
-        return construct_values(names, class_name, method, &read);
+        read = args.iter().map(Value::deref_container).collect();
+        &read[..]
+    } else {
+        args
+    };
+    if class_name == "RakuAST::Pragma"
+        && let Some(answer) = pragma_statics::call(method, args)
+    {
+        return Ok(Some(Item::from(answer)));
     }
-    construct_values(names, class_name, method, args)
+    construct_values(names, class_name, method, &Item::from_values(args))
 }
 
 fn construct_values(
@@ -2486,11 +2491,6 @@ fn construct_values(
                 value: RakuAstFieldValue::Node(name),
             }],
         }))));
-    }
-    if class_name == "RakuAST::Pragma"
-        && let Some(answer) = pragma_statics::call(method, args)
-    {
-        return Ok(Some(answer));
     }
     if method != "new" {
         return construct_class(names, class_name, method, args);
@@ -2715,9 +2715,9 @@ fn construct_class(
     if class_name == "RakuAST::Name" && method == "new" {
         // `:colonpairs(...)`: an operator name (`infix:<+>`), whose name parts
         // are followed by the colonpairs (#18441).
-        let colonpairs = named_arg(args, "colonpairs").map(|pairs| match pairs.view() {
-            ItemView::Array(items, _) => items.iter().cloned().collect::<Vec<_>>(),
-            _ => vec![pairs.clone()],
+        let colonpairs = named_arg(args, "colonpairs").map(|pairs| match pairs.as_list_items() {
+            Some(items) => items.into_owned(),
+            None => vec![pairs.clone()],
         });
         let parts = args
             .iter()
@@ -2890,7 +2890,7 @@ fn construct_class(
                     .map(|items| {
                         items
                             .iter()
-                            .map(|item| item.with_deref(|value| value.descalarize().clone()))
+                            .map(Item::deref_container)
                             .collect::<Vec<_>>()
                     })
                     .ok_or_else(|| {
@@ -3786,7 +3786,7 @@ fn construct_class(
                 value: RakuAstFieldValue::List(
                     items
                         .iter()
-                        .map(|item| item.with_deref(|v| v.descalarize().clone()))
+                        .map(Item::deref_container)
                         .collect(),
                 ),
             });
@@ -3917,8 +3917,8 @@ fn construct_class(
             labels.try_reserve(items.len()).map_err(|_| {
                 ParseFailure::new("RakuAST::Statement::Expression.new label list is too large")
             })?;
-            for item in items {
-                let item = item.with_deref(|value| value.descalarize().clone());
+            for item in items.iter() {
+                let item = item.deref_container();
                 require_rakuast_class(&item, RakuAstClass::Label, class_name)?;
                 labels.push(item);
             }
@@ -3954,8 +3954,8 @@ fn construct_class(
                 operands.try_reserve(items.len()).map_err(|_| {
                     ParseFailure::new("RakuAST::ApplyListInfix.new operand list is too large")
                 })?;
-                for item in items {
-                    let item = item.with_deref(|value| value.descalarize().clone());
+                for item in items.iter() {
+                    let item = item.deref_container();
                     require_any_rakuast(&item, class_name, fname)?;
                     operands.push(item);
                 }
@@ -4072,8 +4072,8 @@ fn rakuast_node_list(
     nodes
         .try_reserve(items.len())
         .map_err(|_| ParseFailure::new(format!("{constructor} `{argument}` list is too large")))?;
-    for item in items {
-        let node = item.with_deref(|v| v.descalarize().clone());
+    for item in items.iter() {
+        let node = item.deref_container();
         require_any_rakuast(&node, constructor, argument)?;
         nodes.push(node);
     }
@@ -4319,7 +4319,7 @@ fn multi_field_schema(
 // Cost: O(a), a = arguments.
 pub(super) fn named_arg(args: &[Item], name: &str) -> Option<Item> {
     args.iter().rev().find_map(|a| match a.view() {
-        ItemView::Pair(k, v) => (k.as_str() == name).then(|| v.clone()),
+        ItemView::Pair(k, v) => (k.as_str() == Some(name)).then(|| v.clone()),
         _ => None,
     })
 }

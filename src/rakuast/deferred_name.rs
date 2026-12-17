@@ -30,7 +30,7 @@ pub(super) fn view_node(
                     Item::str(name.resolve()),
                 ));
                 node.fields
-                    .push(leaf_field(Some("shadowable-term-fallback"), value.clone()));
+                    .push(leaf_field(Some("shadowable-term-fallback"), Item::from_value(&value)));
                 node
             }))
         }

@@ -76,8 +76,8 @@ pub(super) fn construct(
                 let mut list = Vec::new();
                 list.try_reserve(items.len())
                     .map_err(|_| ParseFailure::new("RakuAST: control field list is too large"))?;
-                for item in items {
-                    let item = item.with_deref(|value| value.descalarize().clone());
+                for item in items.iter() {
+                    let item = item.deref_container();
                     if field == "labels" {
                         super::require_rakuast_class(&item, RakuAstClass::Label, name)?;
                     } else {

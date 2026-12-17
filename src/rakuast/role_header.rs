@@ -21,7 +21,7 @@ pub(super) fn construct(
     let mut traits = Vec::new();
     for arg in args {
         match arg.view() {
-            ItemView::Pair(key, value) if key.as_str() == "traits" => {
+            ItemView::Pair(key, value) if key.as_str() == Some("traits") => {
                 traits = match value.view() {
                     ItemView::RakuAst(_) => vec![value.clone()],
                     _ => match value.as_list_items() {

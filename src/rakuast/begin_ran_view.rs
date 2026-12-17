@@ -25,12 +25,12 @@ pub(super) fn view(
         Some((left, value)) => node.map(|node| {
             let left: Vec<(String, Item)> = left
                 .iter()
-                .map(|(name, value)| (name.clone(), value.to_value()))
+                .map(|(name, value)| (name.clone(), Item::from(value.clone())))
                 .collect();
             mark(
                 node,
                 &left,
-                value.map(crate::ast::Literal::to_value).as_ref(),
+                value.cloned().map(Item::from).as_ref(),
             )
         }),
         None => node,

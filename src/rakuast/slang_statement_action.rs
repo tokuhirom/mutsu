@@ -91,10 +91,11 @@ pub(crate) fn offer(stmt: &Stmt, span: SrcSpan) -> Result<Offered, ParseFailure>
     };
     let outer = MERGES.with(|m| m.replace(Some(Vec::new())));
     let attached =
-        crate::parser::run_slang_action_at("statement", core.clone(), &source, start, action_span);
+        crate::parser::run_slang_action_at("statement", core.to_value(), &source, start, action_span);
     let merges = MERGES.with(|m| m.replace(outer)).unwrap_or_default();
     let attached =
         attached.map_err(|e| ParseFailure::new(format!("slang action statement: {e}")))?;
+    let attached = Item::from(attached);
     // The override may change the core node in place (BDD::Behave pushes an
     // argument onto the call it reads), so it is compared with a node built
     // afresh from the statement, not with the one it was handed.

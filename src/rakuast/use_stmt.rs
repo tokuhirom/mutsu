@@ -50,7 +50,7 @@ pub(super) fn view_language_version(version: &str) -> RakuAstNode {
     RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::StatementLanguageVersion,
-        fields: vec![leaf_field(None, Item::version_from_str(version))],
+        fields: vec![leaf_field(None, Item::from(crate::ast::Literal::version(version)))],
     }
 }
 

@@ -112,8 +112,8 @@ pub(crate) fn bind_attribute(node: &mut RakuAstNode, attr: &str, value: Item) ->
 /// A bound value as a field: a list field holds the elements of a list value.
 // Cost: O(e), e = elements of a list value.
 fn field_value(value: Item, as_list: bool) -> RakuAstFieldValue {
-    if as_list && let ItemView::Array(items, _) = value.view() {
-        return RakuAstFieldValue::List(items.as_slice().to_vec());
+    if as_list && let Some(items) = value.as_list_items() {
+        return RakuAstFieldValue::List(items.into_owned());
     }
     RakuAstFieldValue::Node(value)
 }

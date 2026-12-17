@@ -234,7 +234,7 @@ pub(super) fn construct(
     let mut fields = Vec::new();
     for arg in args {
         let (key, value) = match arg.view() {
-            ItemView::Pair(k, v) => (k.as_str().to_string(), v.clone()),
+            ItemView::Pair(k, v) => (k.to_string_value(), v.clone()),
             _ => {
                 return Some(Err(ParseFailure::new(format!(
                     "{class_name}.new takes only named arguments"

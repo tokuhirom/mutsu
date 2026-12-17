@@ -154,7 +154,7 @@ pub(crate) fn markup_set_delimiter(
     if !matches!(text.view(), ItemView::Str(_)) {
         return Err(ParseFailure::new(format!(
             "This type cannot unbox to a native string: P6opaque, {}",
-            crate::value::type_name::unbox_debug_name(text)
+            crate::value::type_name::unbox_debug_name(&text.to_value())
         )));
     }
     let value = RakuAstFieldValue::Node(text.clone());
@@ -198,6 +198,6 @@ pub(crate) fn check_meta(node: &RakuAstNode) -> Item {
     let letter = str_field(node, "letter").unwrap_or_default();
     match letter.chars().next() {
         Some(c) if letter.len() == 1 && META_CHECKED.contains(c) => Item::NIL,
-        _ => Item::slip(Vec::new()),
+        _ => Item::from(crate::ast::Literal::empty_slip()),
     }
 }

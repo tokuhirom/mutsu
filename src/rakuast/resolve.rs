@@ -1230,10 +1230,12 @@ pub(super) fn external(class: &str, lexical_name: &str) -> Option<Item> {
         "lexical-name".to_string(),
         Item::str(lexical_name.to_string()),
     );
-    Some(Item::make_instance(
+    let attrs: std::collections::HashMap<String, crate::value::Value> =
+        attrs.into_iter().map(|(k, v)| (k, v.to_value())).collect();
+    Some(Item::from(crate::value::Value::make_instance(
         crate::symbol::Symbol::intern(class),
         attrs,
-    ))
+    )))
 }
 
 /// Which candidate of its name's dispatcher a `multi sub` node declares.

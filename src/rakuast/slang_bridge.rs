@@ -319,7 +319,7 @@ fn lower_statement_in(names: &NameScope, node: &Item) -> Result<Stmt, ParseFailu
     Ok(Stmt::Ast(Box::new(
         crate::ast::parsed::ParsedStmt::Lowered {
             stmt: Box::new(lowered),
-            node: Item::rakuast(Box::new(kept)),
+            node: crate::ast::Literal::from(Item::rakuast(Box::new(kept))),
         },
     )))
 }
@@ -399,7 +399,7 @@ pub(crate) fn lower_expression(node: &Item) -> Result<Expr, ParseFailure> {
     Ok(Expr::Ast(Box::new(
         crate::ast::parsed::ParsedExpr::Lowered {
             expr: Box::new(lowered),
-            node: node.clone(),
+            node: crate::ast::Literal::from(node.clone()),
         },
     )))
 }
@@ -531,9 +531,9 @@ fn apply_statement_action(rule: &str, stmt: &Stmt) -> Result<Stmt, ParseFailure>
             "slang action {rule}: the statement has no node"
         )));
     };
-    let attached = crate::parser::run_slang_action(rule, core.clone(), "")
+    let attached = crate::parser::run_slang_action(rule, core.to_value(), "")
         .map_err(|e| ParseFailure::new(format!("slang action {rule}: {e}")))?;
-    lower_statement(&attached)
+    lower_statement(&Item::from(attached))
 }
 
 /// The slang's `numish` override over the numeric literal `expr`, read by the
@@ -549,9 +549,9 @@ fn apply_action(rule: &str, expr: &Expr, source: &str) -> Result<Expr, ParseFail
     let names = NameScope::default();
     let node = super::view::view_expr(&names, expr)?;
     let core = Item::rakuast(Box::new(node));
-    let attached = crate::parser::run_slang_action(rule, core, source)
+    let attached = crate::parser::run_slang_action(rule, core.to_value(), source)
         .map_err(|e| ParseFailure::new(format!("slang action {rule}: {e}")))?;
-    lower_expression(&attached)
+    lower_expression(&Item::from(attached))
 }
 
 #[cfg(test)]

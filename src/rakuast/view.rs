@@ -2472,7 +2472,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
                     class: RakuAstClass::TermName,
                     fields: vec![
                         node_field(None, name_from_identifier(name)),
-                        leaf_field(Some("label-value"), value.clone()),
+                        leaf_field(Some("label-value"), Item::from(value.clone())),
                     ],
                 })
             }
@@ -3958,7 +3958,7 @@ pub(super) fn interp_segment(names: &NameScope, expr: &Expr) -> Result<RakuAstNo
             Ok(RakuAstNode {
                 origin: Default::default(),
                 class: RakuAstClass::StrLiteral,
-                fields: vec![leaf_field(None, v.clone().into_value())],
+                fields: vec![leaf_field(None, Item::from(v.clone()))],
             })
         }
         // An interpolated code block (`"a{ $x }b"`) is a segment like any other,
@@ -4625,7 +4625,7 @@ fn parameter(
         return Ok(node);
     }
     if let Some(value) = &pd.literal_value {
-        return super::literal_parameter::view_node(names, pd, &value.to_value());
+        return super::literal_parameter::view_node(names, pd, &Item::from(value.clone()));
     }
     if let Some(node) = super::literal_parameter::special_num_view(names, pd) {
         return node;
@@ -5453,7 +5453,7 @@ fn term_name_node(name: &str) -> RakuAstNode {
     }
 }
 
-pub(super) fn view_literal(names: &NameScope, v: &Item) -> Result<RakuAstNode, ParseFailure> {
+pub(super) fn view_literal(names: &NameScope, v: &crate::value::Value) -> Result<RakuAstNode, ParseFailure> {
     // `Nil` is a type object written as a bareword, not a literal value: raku
     // renders it `Type::Simple.new(Name.from-identifier("Nil"))`, exactly like
     // `Int`. mutsu's parser resolves the bareword to the value eagerly, so the
@@ -5466,19 +5466,19 @@ pub(super) fn view_literal(names: &NameScope, v: &Item) -> Result<RakuAstNode, P
         crate::value::ValueView::Int(_) | crate::value::ValueView::BigInt(_) => Ok(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::IntLiteral,
-            fields: vec![leaf_field(None, v.clone())],
+            fields: vec![leaf_field(None, Item::from_value(v))],
         }),
         crate::value::ValueView::Rat(..) | crate::value::ValueView::FatRat(..) | crate::value::ValueView::BigRat(..) => Ok(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::RatLiteral,
-            fields: vec![leaf_field(None, v.clone())],
+            fields: vec![leaf_field(None, Item::from_value(v))],
         }),
         crate::value::ValueView::Num(_) => Ok(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::NumLiteral,
-            fields: vec![leaf_field(None, v.clone())],
+            fields: vec![leaf_field(None, Item::from_value(v))],
         }),
-        crate::value::ValueView::Str(_) => Ok(quoted_string(v.clone())),
+        crate::value::ValueView::Str(_) => Ok(quoted_string(Item::from_value(v))),
         // A type the parser resolved to its type object (`Any`) is the same
         // `Type::Simple` an unresolved bareword type (`Int`) renders as.
         crate::value::ValueView::Package(name) => super::type_call::package_literal(names, &name.resolve()),
@@ -5513,7 +5513,7 @@ pub(super) fn view_literal(names: &NameScope, v: &Item) -> Result<RakuAstNode, P
         crate::value::ValueView::Complex(..) => Ok(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::ComplexLiteral,
-            fields: vec![leaf_field(None, v.clone())],
+            fields: vec![leaf_field(None, Item::from_value(v))],
         }),
         // `q:nfc'…'` and its siblings: see `nf_quote`.
         crate::value::ValueView::Uni(uni) => super::nf_quote::view_node(uni),
@@ -5521,7 +5521,7 @@ pub(super) fn view_literal(names: &NameScope, v: &Item) -> Result<RakuAstNode, P
         crate::value::ValueView::Version { .. } => Ok(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::VersionLiteral,
-            fields: vec![leaf_field(None, v.clone())],
+            fields: vec![leaf_field(None, Item::from_value(v))],
         }),
         crate::value::ValueView::Mixin(..) => match allomorph_word(v) {
             Some(word) => Ok(word_quote(word)),
@@ -5561,7 +5561,7 @@ pub(super) fn view_literal(names: &NameScope, v: &Item) -> Result<RakuAstNode, P
 // Cost: O(n), n = size of the regex tree and signature.
 fn anon_regex_declaration(
     names: &NameScope,
-    v: &Item,
+    v: &crate::value::Value,
     tree: &RegexTree,
 ) -> Result<RakuAstNode, ParseFailure> {
     use crate::regex_tree::RegexDeclKind;
@@ -5583,7 +5583,7 @@ fn anon_regex_declaration(
         regex_node(names, &tree.body)?,
         Vec::new(),
     )?;
-    super::regex_declaration::retain_value_source(&mut declaration, v);
+    super::regex_declaration::retain_value_source(&mut declaration, &Item::from_value(v));
     Ok(declaration)
 }
 
@@ -5591,7 +5591,7 @@ fn anon_regex_declaration(
 /// `:(...)` literal. A signature without its declared parameters (the permissive
 /// fallback parse) stays the boundary.
 // Cost: O(n), n = size of the parameter list.
-fn signature_literal(names: &NameScope, v: &Item) -> Result<RakuAstNode, ParseFailure> {
+fn signature_literal(names: &NameScope, v: &crate::value::Value) -> Result<RakuAstNode, ParseFailure> {
     let info = crate::value::signature::extract_sig_info(v)
         .ok_or_else(|| unsupported("signature literal"))?;
     let Some(defs) = info.param_defs.as_deref() else {
@@ -5613,8 +5613,8 @@ fn signature_literal(names: &NameScope, v: &Item) -> Result<RakuAstNode, ParseFa
 /// quote-word escape, and not the bracket content of a numeric literal term
 /// (`<1/2>` is a `Rat`, not a `RatStr`).
 // Cost: O(k), k = length of the word.
-fn allomorph_word(v: &Item) -> Option<&str> {
-    let ItemView::Mixin(inner, overrides) = v.view() else {
+fn allomorph_word(v: &crate::value::Value) -> Option<&str> {
+    let crate::value::ValueView::Mixin(inner, overrides) = v.view() else {
         return None;
     };
     let overrides = overrides.overrides();
@@ -5624,13 +5624,13 @@ fn allomorph_word(v: &Item) -> Option<&str> {
     let word = overrides.get("Str")?.as_str()?;
     let numeric = matches!(
         inner.view(),
-        ItemView::Int(_)
-            | ItemView::BigInt(_)
-            | ItemView::Rat(..)
-            | ItemView::FatRat(..)
-            | ItemView::BigRat(..)
-            | ItemView::Num(_)
-            | ItemView::Complex(..)
+        crate::value::ValueView::Int(_)
+            | crate::value::ValueView::BigInt(_)
+            | crate::value::ValueView::Rat(..)
+            | crate::value::ValueView::FatRat(..)
+            | crate::value::ValueView::BigRat(..)
+            | crate::value::ValueView::Num(_)
+            | crate::value::ValueView::Complex(..)
     );
     let plain = !word.is_empty()
         && !word

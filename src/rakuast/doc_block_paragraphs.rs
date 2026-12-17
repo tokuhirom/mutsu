@@ -91,7 +91,7 @@ fn items(value: &Item) -> Vec<Item> {
         |items| {
             items
                 .iter()
-                .map(|i| i.with_deref(|v| v.descalarize().clone()))
+                .map(|i| i.deref_container())
                 .collect()
         },
     )

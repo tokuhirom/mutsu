@@ -377,7 +377,7 @@ fn field_align_width(node: &RakuAstNode) -> usize {
 fn is_inline_field(f: &RakuAstField) -> bool {
     match &f.value {
         RakuAstFieldValue::List(_) => false,
-        RakuAstFieldValue::Node(v) => !super::is_node_value(v),
+        RakuAstFieldValue::Node(v) => !super::subclass::is_node_item(v),
         RakuAstFieldValue::Adverb(_) => true,
     }
 }
@@ -475,6 +475,19 @@ fn render_paren_list(items: &[Item], indent: usize) -> String {
 }
 
 fn render_node_value(value: &Item, indent: usize) -> Option<String> {
+    match value {
+        Item::Node(node) => Some(render_node(node, indent)),
+        // A `config` entry of a `Doc::Block`.
+        Item::Pair(pair) => {
+            let rendered = render_node_value(&pair.1, indent)?;
+            Some(format!(":{}({rendered})", pair.0.to_string_value()))
+        }
+        Item::Lit(lit) => render_host_node(lit.host()?.value(), indent),
+        Item::List(_) => None,
+    }
+}
+
+fn render_host_node(value: &crate::value::Value, indent: usize) -> Option<String> {
     let mut current = value;
     loop {
         match current.view() {
@@ -495,7 +508,7 @@ fn render_node_value(value: &Item, indent: usize) -> Option<String> {
             crate::value::ValueView::Mixin(inner, _) => current = inner,
             // A `config` entry of a `Doc::Block`.
             crate::value::ValueView::Pair(key, value) => {
-                let rendered = render_node_value(value, indent)?;
+                let rendered = render_node_value(&Item::from_value(value), indent)?;
                 return Some(format!(":{key}({rendered})"));
             }
             _ => return None,
@@ -523,7 +536,7 @@ fn render_leaf(v: &Item) -> String {
         // A pair leaf (the `meta` of a `Doc::Markup` entity code) renders as its
         // `.raku`: `:gt(">")` for an identifier key, `"0x41" => "A"` otherwise.
         ItemView::Pair(key, value) => {
-            let key = key.to_string();
+            let key = key.to_string_value();
             let mut chars = key.chars();
             let identifier = chars.next().is_some_and(|c| c.is_alphabetic() || c == '_')
                 && chars.all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '\''));
@@ -535,8 +548,8 @@ fn render_leaf(v: &Item) -> String {
         }
         // A rational leaf renders as its `.raku`, exactly (`RatLiteral.new(1.0)`,
         // every decimal digit), not as its `.Str` (`1`, rounded).
-        ItemView::Rat(..) | ItemView::FatRat(..) | ItemView::BigRat(..) => {
-            crate::value::raku_repr::raku_value(v)
+        ItemView::Rat(..) | ItemView::BigRat(..) => {
+            crate::value::raku_repr::raku_value(&v.to_value())
         }
         _ => v.to_string_value(),
     }

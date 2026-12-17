@@ -18,7 +18,7 @@ pub(super) fn value_type(value: &Item) -> Option<&'static str> {
     match value.view() {
         ItemView::Int(_) | ItemView::BigInt(_) => Some("Int"),
         ItemView::Num(_) => Some("Num"),
-        ItemView::Rat(..) | ItemView::FatRat(..) | ItemView::BigRat(..) => Some("Rat"),
+        ItemView::Rat(..) | ItemView::BigRat(..) => Some("Rat"),
         ItemView::Complex(..) => Some("Complex"),
         ItemView::Str(_) => Some("Str"),
         _ => None,

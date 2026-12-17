@@ -32,7 +32,10 @@ pub(crate) fn insert_statement(
         })?;
     let is_node = match statement.view() {
         ItemView::RakuAst(_) => true,
-        ItemView::Mixin(inner, _) => matches!(inner.view(), ItemView::RakuAst(_)),
+        ItemView::Host(_) => matches!(
+            statement.to_value().view(),
+            crate::value::ValueView::Mixin(inner, _) if matches!(inner.view(), crate::value::ValueView::RakuAst(_))
+        ),
         _ => false,
     };
     if !is_node {

@@ -9,10 +9,8 @@ use crate::rakuast::Item;
 /// `Literal.return-type`: the type object of the node's value.
 // Cost: O(1).
 pub(crate) fn literal_return_type(node: &RakuAstNode) -> Item {
-    let name = node_accessor(node, "value").map_or("Mu", |value| {
-        value.type_name()
-    });
-    Item::package(crate::symbol::Symbol::intern(name))
+    let name = node_accessor(node, "value").map_or_else(|| "Mu".to_string(), |value| value.type_name());
+    Item::package(crate::symbol::Symbol::intern(&name))
 }
 
 /// `QuotedString.return-type` / `QuoteWordsAtom.return-type`: `Str`.

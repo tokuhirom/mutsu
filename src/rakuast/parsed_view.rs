@@ -26,7 +26,7 @@ pub(super) fn parsed_node(
 ) -> Result<RakuAstNode, ParseFailure> {
     Ok(match node {
         // The node the slang's action attached stands for the statement.
-        ParsedStmt::Lowered { node, .. } => match node.view() {
+        ParsedStmt::Lowered { node, .. } => match Item::from(node.clone()).view() {
             ItemView::RakuAst(node) => node.clone(),
             _ => {
                 return Err(ParseFailure::new(
@@ -205,7 +205,7 @@ pub(super) fn parsed_expr_node(
 ) -> Result<RakuAstNode, ParseFailure> {
     match node {
         // The node the slang's action attached stands for the expression.
-        ParsedExpr::Lowered { node, .. } => match node.view() {
+        ParsedExpr::Lowered { node, .. } => match Item::from(node.clone()).view() {
             ItemView::RakuAst(node) => Ok(node.clone()),
             _ => Err(ParseFailure::new(
                 "RakuAST: a slang production's expression lost its node",

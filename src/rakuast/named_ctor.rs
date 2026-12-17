@@ -544,12 +544,10 @@ fn build(
             Flag if value.truthy() => RakuAstFieldValue::Node(Item::truth(true)),
             Flag => continue,
             List | Items => {
-                let one;
                 let items = match value.as_list_items() {
                     Some(items) => items,
                     None if matches!(kind, Items) => {
-                        one = [value.clone()];
-                        &one[..]
+                        std::borrow::Cow::Owned(vec![value.clone()])
                     }
                     None => {
                         return Err(ParseFailure::new(format!(
@@ -563,7 +561,7 @@ fn build(
                 RakuAstFieldValue::List(
                     items
                         .iter()
-                        .map(|item| item.with_deref(|v| v.descalarize().clone()))
+                        .map(Item::deref_container)
                         .collect(),
                 )
             }

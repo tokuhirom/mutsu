@@ -25,7 +25,7 @@ pub(crate) enum ParsedStmt {
         stmt: Box<Stmt>,
         /// The `RakuAST::Statement` node the action attached, for the
         /// conversions that read the parse back as RakuAST.
-        node: crate::value::Value,
+        node: crate::ast::Literal,
     },
     /// The traits written on a routine or package, in source order; opens
     /// its body. Compiler-inert: the execution fields the parser folds them
@@ -276,7 +276,7 @@ pub(crate) enum ParsedExpr {
     /// lowered from the node its action attached; see [`ParsedStmt::Lowered`].
     Lowered {
         expr: Box<Expr>,
-        node: crate::value::Value,
+        node: crate::ast::Literal,
     },
     /// `TARGET = SOURCE` (`ApplyInfix` over `Assignment`).
     Assign(Assign),

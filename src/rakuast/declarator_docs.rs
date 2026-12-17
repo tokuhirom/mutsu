@@ -45,7 +45,7 @@ pub(super) fn attach(node: &mut RakuAstNode, doc: Option<&DeclDoc>) {
     }) {
         node.fields.push(RakuAstField {
             name: Some(ORIGIN),
-            value: RakuAstFieldValue::Node(origin),
+            value: RakuAstFieldValue::Node(Item::from(origin)),
         });
     }
     for (name, text, lines) in [

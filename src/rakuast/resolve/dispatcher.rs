@@ -117,9 +117,7 @@ pub(crate) fn family_parts(node: &RakuAstNode) -> Option<(Item, Vec<Item>)> {
     {
         return None;
     }
-    let ItemView::Array(items, _) = node.origin.2.as_ref()?.view() else {
-        return None;
-    };
-    let (outer, candidates) = items.as_slice().split_first()?;
+    let items = node.origin.2.as_ref()?.as_list_items()?;
+    let (outer, candidates) = items.split_first()?;
     Some((outer.clone(), candidates.to_vec()))
 }

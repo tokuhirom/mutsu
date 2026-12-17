@@ -217,7 +217,7 @@ fn is_quantifier(value: &Item) -> bool {
 fn named(args: &[Item]) -> Result<Vec<(String, Item)>, ParseFailure> {
     args.iter()
         .map(|arg| match arg.view() {
-            ItemView::Pair(k, v) => Ok((k.as_str().to_string(), v.clone())),
+            ItemView::Pair(k, v) => Ok((k.to_string_value(), v.clone())),
             _ => Err(ParseFailure::new(
                 "RakuAST::Regex quantifier constructors take only named arguments",
             )),

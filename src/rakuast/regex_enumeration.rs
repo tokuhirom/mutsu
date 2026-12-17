@@ -256,7 +256,7 @@ fn pairs(args: &[Item]) -> (Vec<(String, Item)>, Vec<Item>) {
     let mut positional = Vec::new();
     for arg in args {
         match arg.view() {
-            ItemView::Pair(k, v) => named.push((k.as_str().to_string(), v.clone())),
+            ItemView::Pair(k, v) => named.push((k.to_string_value(), v.clone())),
             _ => positional.push(arg.clone()),
         }
     }

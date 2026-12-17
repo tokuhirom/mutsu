@@ -118,7 +118,7 @@ pub(super) fn set_span(node: &mut RakuAstNode, field: &'static str, span: SrcSpa
     };
     let empty = &mut node.origin.1.0;
     let mut kept = empty.take().map(Vec::from).unwrap_or_default();
-    kept.push((field, origin));
+    kept.push((field, Item::from(origin)));
     *empty = Some(kept.into_boxed_slice());
 }
 

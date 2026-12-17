@@ -53,7 +53,7 @@ pub(crate) fn origin_pod_source(node: &RakuAstNode) -> Option<String> {
         let RakuAstFieldValue::Node(value) = &field.value else {
             continue;
         };
-        if let crate::value::ValueView::RakuAst(child) = value.view()
+        if let ItemView::RakuAst(child) = value.view()
             && child.class == RakuAstClass::DocBlock
         {
             super::origin::origin_of(child)?;
@@ -63,7 +63,7 @@ pub(crate) fn origin_pod_source(node: &RakuAstNode) -> Option<String> {
     if blocks == 0 {
         return None;
     }
-    let origin = super::origin::origin_of(node)?;
+    let origin = super::origin::origin_of(node)?.to_value();
     let crate::value::ValueView::Instance { attributes, .. } = origin.view() else {
         return None;
     };
@@ -82,7 +82,7 @@ pub(crate) fn origin_pod_source(node: &RakuAstNode) -> Option<String> {
 /// character offset its origin records; `None` when it has no origin.
 // Cost: O(n), n = size of `text`.
 pub(super) fn byte_offset_of_origin(node: &RakuAstNode, text: &str) -> Option<usize> {
-    let origin = super::origin::origin_of(node)?;
+    let origin = super::origin::origin_of(node)?.to_value();
     let crate::value::ValueView::Instance { attributes, .. } = origin.view() else {
         return None;
     };

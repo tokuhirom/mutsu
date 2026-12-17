@@ -135,7 +135,10 @@ impl Item {
     // Cost: O(1).
     #[inline]
     pub fn host(value: HostValue) -> Self {
-        Item::Lit(Literal::from_host(value))
+        match ITEM_HOST.get() {
+            Some(host) => (host.from_host)(&value),
+            None => Item::Lit(Literal::from_host(value)),
+        }
     }
 
     /// The item's kind, borrowed.
@@ -277,6 +280,9 @@ pub(crate) struct ItemHost {
     pub(crate) eqv: fn(&Item, &Item) -> bool,
     /// The item's type name, as an error message shows it.
     pub(crate) type_name: fn(&Item) -> String,
+    /// The item a host object is: a node, pair or list host value becomes
+    /// that item, any other stays a host literal.
+    pub(crate) from_host: fn(&HostValue) -> Item,
     /// A node, pair or list item as a host literal.
     pub(crate) to_literal: fn(&Item) -> Literal,
 }
@@ -391,9 +397,14 @@ impl From<&Item> for Literal {
 }
 
 impl From<Literal> for Item {
+    /// The item a literal is. A host literal holding a node, a pair or a
+    /// list becomes that item, so a tree holds one form of each.
     #[inline]
     fn from(lit: Literal) -> Self {
-        Item::Lit(lit)
+        match lit.0 {
+            Repr::Host(host) => Item::host(host),
+            _ => Item::Lit(lit),
+        }
     }
 }
 

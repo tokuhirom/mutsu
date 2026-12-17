@@ -41,10 +41,10 @@ pub(crate) fn allowed_markup(node: &RakuAstNode) -> Item {
 // Cost: O(f + p), f = fields of the node, p = paragraphs.
 pub(crate) fn visual_table(node: &RakuAstNode) -> Item {
     if node.class != RakuAstClass::DocBlock || type_of(node) != "table" {
-        return Item::junction(
+        return Item::from(crate::value::Value::junction(
             JunctionKind::Any,
-            vec![Item::truth(false), Item::truth(false)],
-        );
+            vec![crate::value::Value::truth(false), crate::value::Value::truth(false)],
+        ));
     }
     let rows = node
         .fields

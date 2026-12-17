@@ -164,5 +164,5 @@ pub(crate) fn resolve_node_in(
         .collect::<Vec<HashMap<String, Item>>>();
     let mut annotated = RakuAstNode::clone(held);
     annotate_in(&mut annotated, outer, imported, imported_type);
-    node.replace_rakuast_node(annotated);
+    node.to_value().replace_rakuast_node(annotated);
 }
