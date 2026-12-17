@@ -976,6 +976,14 @@ impl Interpreter {
             {
                 let (sanitized_args, callsite_line) = self.sanitize_call_args(&args);
                 self.test_pending_callsite_line = callsite_line;
+                // A native routine whose chain is only the pinned NativeCall's
+                // `$!do` replacement closure: the VM does that closure's work
+                // (ADR-22471 D1).
+                if let [(crate::runtime::code_do_attr::DO_BODY_HANDLE, body)] = chain.as_slice()
+                    && let Some(result) = self.try_native_call_intrinsic(body, &sanitized_args)
+                {
+                    return result;
+                }
                 // Build remaining list: inner wrappers then original sub
                 // chain is ordered inner-to-outer (last = outermost), so:
                 // outermost is last, we call it; remaining = [inner..., original]
