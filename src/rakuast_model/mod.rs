@@ -48,3 +48,6 @@ pub(crate) mod sink_call;
 pub(crate) mod statement_insert;
 pub(crate) mod type_queries;
 pub(crate) mod var_queries;
+
+#[cfg(test)]
+mod frontend_tests;

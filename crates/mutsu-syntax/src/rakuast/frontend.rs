@@ -208,25 +208,3 @@ pub fn str_ast_scope(terms: Vec<String>, trait_types: Vec<String>) -> crate::sco
 pub fn lower_scope(operators: &[String]) -> crate::scope::NameScope {
     crate::scope::NameScope::default().with_caller_operators(operators)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn unmodelled_literal_refuses_instead_of_falling_back() {
-        let names = &crate::scope::NameScope::default();
-        let stmts = vec![Stmt::Expr(crate::ast::Expr::Literal(
-            crate::ast::Literal::regex("a".to_owned()),
-        ))];
-        let error = finish_unit_in(names, stmts)
-            .expect_err("a regex value without source tree must refuse");
-        let reported = refusal(error);
-        assert!(reported.message.contains("MUTSU_RAKUAST"));
-        assert!(
-            reported
-                .message
-                .contains("literal Regex without a declarator tree")
-        );
-    }
-}

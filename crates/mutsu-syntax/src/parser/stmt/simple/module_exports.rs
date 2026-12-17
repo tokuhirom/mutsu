@@ -1507,7 +1507,7 @@ mod test_exports_tests {
     fn test_exports_match_the_vendored_module() {
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/modules/Rakudo-Core/lib/Test.rakumod"
+            "/../../modules/Rakudo-Core/lib/Test.rakumod"
         );
         let src = std::fs::read_to_string(path).expect("the vendored Test.rakumod is readable");
         let mut scanned: Vec<String> = super::extract_exported_names(&src)

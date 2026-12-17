@@ -22,7 +22,7 @@ fn module_sources() -> Vec<(std::path::PathBuf, String)> {
             }
         }
     }
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
     let mut out = Vec::new();
     for dir in ["modules", "vendor", "roast/packages", "t"] {
         walk(&root.join(dir), &mut out);
