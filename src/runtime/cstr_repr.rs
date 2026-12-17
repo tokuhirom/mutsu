@@ -114,6 +114,34 @@ impl Interpreter {
         Ok(object)
     }
 
+}
+
+/// The C string behind a CStr-REPR object, or behind a `Str` that did
+/// `ExplicitlyManagedString` (its `cstr` attribute holds one): what a `char*`
+/// parameter is handed instead of a temporary copy of the string.
+#[cfg(feature = "libffi")]
+// Cost: O(r), r = roles mixed into the value.
+pub(crate) fn cstr_repr_address(v: &Value) -> Option<usize> {
+    match v.view() {
+        ValueView::Instance { attributes, .. } => {
+            match attributes.as_map().get(CSTR_ADDRESS)?.view() {
+                ValueView::Int(a) if a > 0 => Some(a as usize),
+                _ => None,
+            }
+        }
+        ValueView::Mixin(inner, mixins) => mixins
+            .role_attribute_by_name(MANAGED_STRING_ATTR)
+            .and_then(|cstr| cstr_repr_address(&cstr))
+            .or_else(|| cstr_repr_address(inner)),
+        ValueView::Scalar(inner) => cstr_repr_address(inner),
+        ValueView::ContainerRef(cell) => cell.lock().ok().and_then(|g| cstr_repr_address(&g)),
+        ValueView::VarRef { value, .. } => cstr_repr_address(value),
+        _ => None,
+    }
+}
+
+
+impl crate::runtime::type_state::TypeState {
     /// What `nqp::unbox_s` answers for `obj` when it is a CStr-REPR object: the
     /// string its buffer holds, or the null string (`Nil`) for a NULL one.
     /// `None` when `obj` is not such an object.
@@ -139,30 +167,6 @@ impl Interpreter {
         // NUL-terminated allocation that is never freed or moved.
         let text = unsafe { std::ffi::CStr::from_ptr(addr as *const std::ffi::c_char) };
         Some(Value::str(text.to_string_lossy().into_owned()))
-    }
-}
-
-/// The C string behind a CStr-REPR object, or behind a `Str` that did
-/// `ExplicitlyManagedString` (its `cstr` attribute holds one): what a `char*`
-/// parameter is handed instead of a temporary copy of the string.
-#[cfg(feature = "libffi")]
-// Cost: O(r), r = roles mixed into the value.
-pub(crate) fn cstr_repr_address(v: &Value) -> Option<usize> {
-    match v.view() {
-        ValueView::Instance { attributes, .. } => {
-            match attributes.as_map().get(CSTR_ADDRESS)?.view() {
-                ValueView::Int(a) if a > 0 => Some(a as usize),
-                _ => None,
-            }
-        }
-        ValueView::Mixin(inner, mixins) => mixins
-            .role_attribute_by_name(MANAGED_STRING_ATTR)
-            .and_then(|cstr| cstr_repr_address(&cstr))
-            .or_else(|| cstr_repr_address(inner)),
-        ValueView::Scalar(inner) => cstr_repr_address(inner),
-        ValueView::ContainerRef(cell) => cell.lock().ok().and_then(|g| cstr_repr_address(&g)),
-        ValueView::VarRef { value, .. } => cstr_repr_address(value),
-        _ => None,
     }
 }
 

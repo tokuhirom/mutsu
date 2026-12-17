@@ -33,7 +33,7 @@ pub(super) unsafe extern "C" fn concat_step(
                 let r = vm.exec_string_concat_at(chunk, op_idx as usize, n);
                 vm.current_code = chunk as *const CompiledCode as usize;
                 match r {
-                    Ok(()) if vm.is_halted() => JIT_STATUS_HALT,
+                    Ok(()) if vm.control.is_halted() => JIT_STATUS_HALT,
                     Ok(()) => JIT_STATUS_OK,
                     Err(e) => super::vm_jit_helpers::park_err(vm, e),
                 }

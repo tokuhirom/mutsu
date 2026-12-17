@@ -197,42 +197,7 @@ impl Interpreter {
         }
     }
 
-    /// Does one of the roles composed onto this `Mixin` declare `method_name`?
-    /// A cheap registry lookup with no dispatch, for sites that must *decide*
-    /// whether to run a composed method (sink context) rather than just try it.
-    pub(crate) fn mixin_composes_method(&self, value: &Value, method_name: &str) -> bool {
-        let ValueView::Mixin(_, mixins) = value.view() else {
-            return false;
-        };
-        mixins
-            .keys()
-            .filter_map(|k| k.strip_prefix("__mutsu_role__"))
-            .any(|role_name| self.role_has_method(role_name, method_name))
-    }
 
-    /// The lazy (or deferred) `Seq` under a role mixin (`$lazy-seq does R`, `$lazy-seq but R`)
-    /// when `method` reads its elements and no composed role declares it: the
-    /// call runs on the lazy list itself, whose lanes force it on demand. The
-    /// element-reading builtins otherwise saw the mixin wrapper, whose list
-    /// view is the lazy list's still-empty cache (`.elems` 0, `.list` `()`).
-    // Cost: O(1) plus the role-method probe, r = composed roles.
-    pub(crate) fn mixin_lazy_inner(&self, target: &Value, method: &str) -> Option<Value> {
-        // Tag-probed: `view()` of a lazy Match receiver would materialize it.
-        if !target.is_mixin_value() {
-            return None;
-        }
-        let ValueView::Mixin(inner, _) = target.view() else {
-            return None;
-        };
-        if !matches!(inner.view(), ValueView::LazyList(_) | ValueView::Seq(_))
-            || !(crate::builtins::method_table::seq_consumes(method)
-                || matches!(method, "elems" | "list" | "Seq" | "end" | "Numeric" | "Int"))
-            || self.mixin_composes_method(target, method)
-        {
-            return None;
-        }
-        Some(inner.as_ref().clone())
-    }
 
     /// Commit the merged attribute snapshot returned by a role method to the
     /// two stores it may contain. The method frame deliberately presents one
@@ -334,7 +299,7 @@ impl Interpreter {
         if let Some(key) = &front_key
             && self.dispatch.raw_invocant_arrival.is_none()
             && let Some(entry) = self.caches.mixin_straight_front.get(key)
-            && entry.generation == self.registry_write_generation()
+            && entry.generation == self.types.registry_write_generation()
         {
             let def = Arc::clone(&entry.def);
             if let Some(result) = self.run_straight_line_method(&def, target, &args) {
@@ -369,7 +334,7 @@ impl Interpreter {
                     .keys()
                     .filter_map(|k| k.strip_prefix("__mutsu_role__"))
                     .any(|role_name| {
-                        self.registry()
+                        self.types.registry()
                             .roles
                             .get(role_name)
                             .is_some_and(|role| role.methods.contains_key(method))
@@ -379,7 +344,7 @@ impl Interpreter {
                         .keys()
                         .filter_map(|k| k.strip_prefix("__mutsu_role__"))
                         .any(|role_name| {
-                            self.registry().roles.get(role_name).is_some_and(|role| {
+                            self.types.registry().roles.get(role_name).is_some_and(|role| {
                                 role.attributes
                                     .iter()
                                     .any(|a| a.name == method && a.is_public)
@@ -395,7 +360,7 @@ impl Interpreter {
                         .keys()
                         .filter_map(|key| key.strip_prefix("__mutsu_role__"))
                         .filter_map(|role_name| {
-                            self.registry()
+                            self.types.registry()
                                 .roles
                                 .get(role_name)
                                 .cloned()
@@ -424,7 +389,7 @@ impl Interpreter {
                     if method == key.resolve() {
                         return Some(Ok(Value::TRUE));
                     }
-                    if let Some(variants) = self.registry().enum_types.get(&enum_type.resolve())
+                    if let Some(variants) = self.types.registry().enum_types.get(&enum_type.resolve())
                         && variants.iter().any(|(variant, _)| variant == method)
                     {
                         return Some(Ok(Value::FALSE));
@@ -482,7 +447,7 @@ impl Interpreter {
             // value's own method must answer (`$attr does R` where
             // `R` stubs `method package`).
             let Some((role_id, role_attrs, bodies, sole_non_multi)) = self
-                .with_mixin_role_def(mixins, role_name, |role| {
+                .types.with_mixin_role_def(mixins, role_name, |role| {
                     role.methods.get(lookup_name).map(|overloads| {
                         let live: Vec<&MethodDef> = overloads
                             .iter()
@@ -531,7 +496,7 @@ impl Interpreter {
             let callable_role_params: rustc_hash::FxHashSet<String> = if !any_callable_value {
                 Default::default()
             } else {
-                self.registry()
+                self.types.registry()
                 .role_candidates
                 .get(role_name)
                 .and_then(|candidates| {
@@ -626,7 +591,7 @@ impl Interpreter {
             let mut memo_key = fast_key;
             if memoized.is_none() {
                 overloads_miss = self
-                    .with_mixin_role_def(mixins, role_name, |role| {
+                    .types.with_mixin_role_def(mixins, role_name, |role| {
                         role.methods.get(lookup_name).cloned().unwrap_or_default()
                     })
                     .unwrap_or_default();
@@ -732,7 +697,7 @@ impl Interpreter {
             // A trait on the role's method wrapped it (`method m() is
             // probe(...)` whose handler calls `.wrap`): a punned role's call
             // enters that chain, as a class composing the role does (#19944).
-            if self.has_any_wrap_chains()
+            if self.types.has_any_wrap_chains()
                 && let Some(result) = self.check_method_wrap_chain(
                     role_name,
                     Symbol::intern(role_name),
@@ -773,7 +738,7 @@ impl Interpreter {
                         memo.clear();
                     }
                     let entry = MixinFrontEntry {
-                        generation: self.registry_write_generation(),
+                        generation: self.types.registry_write_generation(),
                         def: Arc::new(def.clone()),
                         _node: mixins.clone(),
                     };
@@ -966,7 +931,7 @@ impl Interpreter {
             if pushed_base_dispatch {
                 let rw_params =
                     super::builtins_dispatch_next::rw_scalar_positional_params(&def.param_defs);
-                self.push_samewith_context(lookup_name, Some(target.clone()), None);
+                self.dispatch.push_samewith_context(lookup_name, Some(target.clone()), None);
                 let dispatch_token = self.dispatch.next_dispatch_token();
                 self.dispatch
                     .method_dispatch_stack
@@ -1025,7 +990,7 @@ impl Interpreter {
             // owner-selected store. Role attributes go to the Mixin-owned
             // cell; class attributes go to the wrapped instance cell. This
             // updates every binding in scope that holds the same store.
-            if self.is_role(role_name) {
+            if self.types.is_role(role_name) {
                 self.commit_mixin_role_method_attrs(
                     mixins,
                     role_name,
@@ -1049,7 +1014,7 @@ impl Interpreter {
             let type_name = crate::value::what_type_name(target);
             let mut sigs = Vec::new();
             for role_name in &role_names {
-                let role_sigs = self.with_mixin_role_def(mixins, role_name, |role| {
+                let role_sigs = self.types.with_mixin_role_def(mixins, role_name, |role| {
                     role.methods
                         .get(lookup_name)
                         .map(|overloads| {
@@ -1239,7 +1204,7 @@ impl Interpreter {
         };
         let key = self.mixin_front_key(target, inner, mixins, method, args)?;
         let entry = self.caches.mixin_straight_front.get(&key)?;
-        if entry.generation != self.registry_write_generation() {
+        if entry.generation != self.types.registry_write_generation() {
             return None;
         }
         let def = Arc::clone(&entry.def);
@@ -1326,7 +1291,7 @@ impl Interpreter {
                                 let base = crate::type_smiley::strip_type_smiley(tc);
                                 crate::runtime::utils::is_known_type_constraint(base)
                                     && !role_params.iter().any(|(name, _)| name == base)
-                                    && !self.constraint_is_subset(base)
+                                    && !self.types.constraint_is_subset(base)
                             }
                         }
                 })
@@ -1347,5 +1312,44 @@ impl Interpreter {
             defined: !matches!(inner.view(), ValueView::Package(_)) && crate::runtime::value_is_definite(target),
             arg_keys,
         })
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Does one of the roles composed onto this `Mixin` declare `method_name`?
+    /// A cheap registry lookup with no dispatch, for sites that must *decide*
+    /// whether to run a composed method (sink context) rather than just try it.
+    pub(crate) fn mixin_composes_method(&self, value: &Value, method_name: &str) -> bool {
+        let ValueView::Mixin(_, mixins) = value.view() else {
+            return false;
+        };
+        mixins
+            .keys()
+            .filter_map(|k| k.strip_prefix("__mutsu_role__"))
+            .any(|role_name| self.role_has_method(role_name, method_name))
+    }
+
+    /// The lazy (or deferred) `Seq` under a role mixin (`$lazy-seq does R`, `$lazy-seq but R`)
+    /// when `method` reads its elements and no composed role declares it: the
+    /// call runs on the lazy list itself, whose lanes force it on demand. The
+    /// element-reading builtins otherwise saw the mixin wrapper, whose list
+    /// view is the lazy list's still-empty cache (`.elems` 0, `.list` `()`).
+    // Cost: O(1) plus the role-method probe, r = composed roles.
+    pub(crate) fn mixin_lazy_inner(&self, target: &Value, method: &str) -> Option<Value> {
+        // Tag-probed: `view()` of a lazy Match receiver would materialize it.
+        if !target.is_mixin_value() {
+            return None;
+        }
+        let ValueView::Mixin(inner, _) = target.view() else {
+            return None;
+        };
+        if !matches!(inner.view(), ValueView::LazyList(_) | ValueView::Seq(_))
+            || !(crate::builtins::method_table::seq_consumes(method)
+                || matches!(method, "elems" | "list" | "Seq" | "end" | "Numeric" | "Int"))
+            || self.mixin_composes_method(target, method)
+        {
+            return None;
+        }
+        Some(inner.as_ref().clone())
     }
 }

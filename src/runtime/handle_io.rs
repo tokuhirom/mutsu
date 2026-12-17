@@ -72,7 +72,7 @@ impl Interpreter {
         // `&mut IoHandleState`, never `self`) cannot re-enter another handle
         // op. Only this handle waits for it; the debug reentry guard catches
         // any same-thread re-acquire.
-        self.io_handles()
+        self.io.io_handles()
             .with_mut(id, f)
             .unwrap_or_else(|| Err(RuntimeError::new("Invalid IO::Handle")))
     }
@@ -89,7 +89,7 @@ impl Interpreter {
         let Some(id) = Self::handle_id_from_value(handle_value) else {
             return Ok(None);
         };
-        self.io_handles().with_mut(id, f).transpose()
+        self.io.io_handles().with_mut(id, f).transpose()
     }
 
     pub(super) fn write_to_handle_value(
@@ -138,7 +138,7 @@ impl Interpreter {
         // the handle state (a fresh confined borrow).
         match target {
             IoHandleTarget::Stdout => {
-                self.emit_output(&payload);
+                self.io.emit_output(&payload);
                 Ok(())
             }
             IoHandleTarget::Stderr => {
@@ -200,7 +200,7 @@ impl Interpreter {
                     let _ = std::io::stdout().flush();
                 } else {
                     let content = String::from_utf8_lossy(bytes).to_string();
-                    self.emit_output(&content);
+                    self.io.emit_output(&content);
                 }
                 Ok(())
             }
@@ -246,7 +246,7 @@ impl Interpreter {
     // Cost: O(1).
     pub(crate) fn is_seq_private_handle(&self, handle_value: &Value) -> bool {
         Self::handle_id_from_value(handle_value).is_some_and(|id| {
-            self.io_handles()
+            self.io.io_handles()
                 .with(id, |state| state.seq_reader.is_some())
                 .unwrap_or(false)
         })

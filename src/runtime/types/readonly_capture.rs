@@ -121,7 +121,7 @@ fn written_free_vars(code: &CompiledCode) -> impl Iterator<Item = Symbol> + '_ {
         .filter(|sym| is_reconcilable(*sym))
 }
 
-impl Interpreter {
+impl crate::runtime::lexical_state::LexicalState {
     /// Record, for a code object being created from `code` right now, which of
     /// the variables it writes are readonly in the creating frame. `None` when
     /// the code writes no free variable, so there is nothing to reconcile later.
@@ -174,7 +174,6 @@ impl Interpreter {
             return Arc::clone(&NO_READONLY_AT_DECLARATION);
         }
         let record: Vec<(Symbol, ReadonlyKind)> = self
-            .lexicals
             .readonly_vars
             .borrow()
             .iter()

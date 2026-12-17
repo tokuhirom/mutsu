@@ -537,11 +537,11 @@ impl Interpreter {
                 {
                     val = Value::bound_element(val);
                 }
-                if self.carray_bind_before_start(&target, iarg(args, 1)) {
+                if self.types.carray_bind_before_start(&target, iarg(args, 1)) {
                     return Some(Ok(val));
                 }
                 if let Some(attrs) = crate::runtime::carray_ref::ref_attrs(&target) {
-                    return Some(self.carray_ref_bind(&attrs, iarg(args, 1), val));
+                    return Some(self.types.carray_ref_bind(&attrs, iarg(args, 1), val));
                 }
                 crate::runtime::nqp_backing::bind_elem(op, &target, iarg(args, 1), val, Value::NIL)
             }

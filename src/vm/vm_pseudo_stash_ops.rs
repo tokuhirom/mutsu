@@ -58,7 +58,7 @@ impl Interpreter {
             let mut entries: ValueMap = ValueMap::default();
             for (key, val) in self.env().iter() {
                 let key_str = key.resolve();
-                if self.should_hide_from_my_global_stash(&key_str) {
+                if self.module.should_hide_from_my_global_stash(&key_str) {
                     continue;
                 }
                 let display_key = Self::add_sigil_prefix(&key_str);
@@ -114,7 +114,7 @@ impl Interpreter {
         }
         for (key, val) in self.env().iter() {
             let key_str = key.resolve();
-            if self.should_hide_from_my_global_stash(&key_str)
+            if self.module.should_hide_from_my_global_stash(&key_str)
                 || self.module_name_hidden_here(&key_str)
             {
                 continue;
@@ -123,7 +123,8 @@ impl Interpreter {
             entries.entry(display_key).or_insert_with(|| val.clone());
         }
         self.add_visible_routines_to_pseudo_stash(&mut entries);
-        self.add_merged_module_packages(self.modules_merged_in_view(), &mut entries);
+        self.module
+            .add_merged_module_packages(self.modules_merged_in_view(), &mut entries);
         if name == "::" {
             self.add_all_imports_to_pseudo_stash(&mut entries);
             // The root stash answers each pseudo-package by name
@@ -160,7 +161,7 @@ impl Interpreter {
                 let tail = module_view.as_ref().unwrap_or_else(|| env.chain_tail());
                 for (key, val) in tail.iter() {
                     let key_str = key.resolve();
-                    if self.should_hide_from_my_global_stash(&key_str) {
+                    if self.module.should_hide_from_my_global_stash(&key_str) {
                         continue;
                     }
                     entries
@@ -409,7 +410,7 @@ impl Interpreter {
                     && let ValueView::Str(key_str) = key.deref_container().view()
                     && !key_str.is_empty()
                     && !key_str.starts_with(['$', '@', '%', '&'])
-                    && self.is_known_package(&key_str)
+                    && self.types.is_known_package(&key_str)
                     && let Some(top) = self.stack.pop()
                 {
                     let mut entries: ValueMap = ValueMap::default();
@@ -476,7 +477,7 @@ impl Interpreter {
             let mut entries: ValueMap = ValueMap::default();
             for (key, val) in self.env().iter() {
                 let key_str = key.resolve();
-                if self.should_hide_from_my_global_stash(&key_str) {
+                if self.module.should_hide_from_my_global_stash(&key_str) {
                     continue;
                 }
                 let display_key = Self::add_sigil_prefix(&key_str);
@@ -499,7 +500,7 @@ impl Interpreter {
         }
         for (key, val) in self.env().iter() {
             let key_str = key.resolve();
-            if self.should_hide_from_my_global_stash(&key_str)
+            if self.module.should_hide_from_my_global_stash(&key_str)
                 || self.module_name_hidden_here(&key_str)
             {
                 continue;
@@ -508,7 +509,8 @@ impl Interpreter {
             entries.entry(display_key).or_insert_with(|| val.clone());
         }
         self.add_visible_routines_to_pseudo_stash(&mut entries);
-        self.add_merged_module_packages(self.modules_merged_in_view(), &mut entries);
+        self.module
+            .add_merged_module_packages(self.modules_merged_in_view(), &mut entries);
         self.pseudo_stash_hash(entries)
     }
 

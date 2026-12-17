@@ -11,7 +11,6 @@
 //! that leaves a proto-variant suffix files the key under the text before it,
 //! which is exactly the set the per-prefix scan selected.
 
-use super::*;
 use crate::symbol::Symbol;
 use std::sync::Arc;
 
@@ -53,7 +52,9 @@ pub(crate) fn is_proto_variant_suffix(rest: &str) -> bool {
         || after.starts_with(|c: char| c.is_alphabetic() || c == '_')
 }
 
-impl Interpreter {
+
+
+impl crate::runtime::type_state::TypeState {
     /// Every `token_defs` key that spells a `:sym<…>` proto variant of
     /// `prefix`, sorted by declaration order (Rakudo's LTM tie-break) and
     /// falling back to alphabetical order for keys that share a declaration

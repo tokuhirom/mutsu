@@ -35,7 +35,7 @@ impl Interpreter {
         self_val: &Value,
     ) -> Option<Value> {
         let (layout_id, slot) = code.attr_sites.cached(code.attr_site_words(), idx)?;
-        if self.method_class_top_is_role() {
+        if self.types.method_class_top_is_role() {
             return None;
         }
         let attributes = Self::self_instance_attrs(self_val)?;
@@ -60,14 +60,14 @@ impl Interpreter {
         let Some((layout_id, slot)) = code.attr_sites.cached(code.attr_site_words(), idx) else {
             return Err(val);
         };
-        if self.method_class_top_is_role() {
+        if self.types.method_class_top_is_role() {
             return Err(val);
         }
         let Some(attributes) = Self::self_instance_attrs(self_val) else {
             return Err(val);
         };
         let key = attributes.store_slot_through(layout_id, slot, val)?;
-        self.record_build_attr_write(&attributes, key);
+        self.types.record_build_attr_write(&attributes, key);
         Ok(())
     }
 

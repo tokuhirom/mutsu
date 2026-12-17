@@ -51,17 +51,6 @@ pub(super) struct DeferredParentCx<'a> {
 }
 
 impl Interpreter {
-    /// Is `base` a name a class may legally inherit from or compose?
-    ///
-    /// The same five-way existence test `validate_class_parents` applies, kept
-    /// in one place so the deferred pass cannot drift from the header pass.
-    fn parent_name_exists(&self, base: &str) -> bool {
-        self.registry().classes.contains_key(base)
-            || BUILTIN_PARENT_TYPES.contains(&base)
-            || crate::runtime::types::is_builtin_role_name(base)
-            || self.registry().roles.contains_key(base)
-            || self.registry().enum_types.contains_key(base)
-    }
 
     /// Resolve one deferred `also is` name now that the body has run, or `None`
     /// if it still names nothing.
@@ -105,7 +94,7 @@ impl Interpreter {
                 .map(|(b, _)| b)
                 .unwrap_or(resolved.as_str());
             let base = crate::qualified::type_capture_name(base).unwrap_or(base);
-            if self.parent_name_exists(base) {
+            if self.types.parent_name_exists(base) {
                 return Some(resolved);
             }
         }
@@ -142,7 +131,7 @@ impl Interpreter {
                     out.unclaimed.push(parent.clone());
                     continue;
                 }
-                return Err(self.unknown_parent_error(&user_facing, parent));
+                return Err(self.types.unknown_parent_error(&user_facing, parent));
             };
             let base = resolved
                 .split_once('[')
@@ -164,7 +153,7 @@ impl Interpreter {
             // pun missing from the MRO made the C3 merge of its subclasses
             // inconsistent).
             let is_role =
-                !self.registry().classes.contains_key(base) && self.is_role_type_name(base);
+                !self.types.registry().classes.contains_key(base) && self.types.is_role_type_name(base);
             if is_role {
                 late_roles.push(resolved.clone());
             }
@@ -228,22 +217,36 @@ impl Interpreter {
             compose_cx.out
         };
         if !outcome.class_role_param_bindings.is_empty() {
-            self.registry_mut()
+            self.types.registry_mut()
                 .class_role_param_bindings
                 .entry(name.to_string())
                 .or_default()
                 .extend(outcome.class_role_param_bindings);
         }
-        self.install_role_puns(&outcome.punned_roles, &outcome.hidden_punned_role_bases);
+        self.types.install_role_puns(&outcome.punned_roles, &outcome.hidden_punned_role_bases);
         cx.composed_roles_list.extend(outcome.composed_roles_list);
         cx.direct_composed_roles
             .extend(outcome.direct_composed_roles);
-        self.record_class_composed_roles(
+        self.types.record_class_composed_roles(
             name,
             class_def,
             cx.composed_roles_list,
             cx.direct_composed_roles,
         );
         Ok(())
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Is `base` a name a class may legally inherit from or compose?
+    ///
+    /// The same five-way existence test `validate_class_parents` applies, kept
+    /// in one place so the deferred pass cannot drift from the header pass.
+    fn parent_name_exists(&self, base: &str) -> bool {
+        self.registry().classes.contains_key(base)
+            || BUILTIN_PARENT_TYPES.contains(&base)
+            || crate::runtime::types::is_builtin_role_name(base)
+            || self.registry().roles.contains_key(base)
+            || self.registry().enum_types.contains_key(base)
     }
 }

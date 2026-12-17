@@ -228,37 +228,6 @@ impl Interpreter {
         Ok((current, next))
     }
 
-    /// The process-global *published* value of `name`, if there is one — the
-    /// value [`sync_shared_vars_to_env`](Interpreter::sync_shared_vars_to_env)
-    /// would itself hand a thread reconciling this name.
-    ///
-    /// ADR-0062: this, not the calling frame's `env`, is what a **newly created**
-    /// generation of the legacy atomic lane anchors to. `env` is a private
-    /// snapshot taken when the thread was cloned; the store's entry is the last
-    /// value any thread explicitly published. Seeding a process-wide atomic from
-    /// a private snapshot is what let a stale-spawned thread publish an
-    /// arbitrarily old value as authoritative.
-    ///
-    /// The gate is the one `set_shared_var_sym` and the blanket reconcile
-    /// already use to decide whether the store speaks for a name: **dirty** —
-    /// `spawn_clone`'s spawn-time seeding deliberately does *not* mark a
-    /// key dirty, so an entry that is merely seeded carries no more
-    /// information than the thread's own `env` and must not displace it. Only
-    /// an explicit `set_shared_var` write marks the name dirty, and that is
-    /// precisely "some thread published a value here".
-    ///
-    /// Read with no `shared_vars` lock held: `SharedStore::get` walks the
-    /// lineage chain and would re-enter the root lock the caller is about to
-    /// take.
-    fn published_atomic_seed(&self, name: &str) -> Option<Value> {
-        if !self.threads.shared_vars_active {
-            return None;
-        }
-        if !self.is_shared_var_dirty(name) {
-            return None;
-        }
-        self.threads.shared_vars.get(name)
-    }
 
     /// Resolve (creating if needed) the `__mutsu_atomic_value::N` slot that backs
     /// the legacy name-keyed atomic lane for `name`.
@@ -295,7 +264,7 @@ impl Interpreter {
         }
         // Creating a new generation of the lane: take the anchor value before
         // locking (see `published_atomic_seed`).
-        let seed = self.published_atomic_seed(name);
+        let seed = self.threads.published_atomic_seed(name);
         let value_key = {
             let mut shared = atomic_root.own_map().write().unwrap();
             if let Some(existing) = shared.get(&name_key).and_then(|v| v.as_str()) {
@@ -605,5 +574,39 @@ impl Interpreter {
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
         self.builtin_atomic_update_unit(args, -1, false)
+    }
+}
+
+impl crate::runtime::thread_sharing::ThreadSharing {
+    /// The process-global *published* value of `name`, if there is one — the
+    /// value [`sync_shared_vars_to_env`](Interpreter::sync_shared_vars_to_env)
+    /// would itself hand a thread reconciling this name.
+    ///
+    /// ADR-0062: this, not the calling frame's `env`, is what a **newly created**
+    /// generation of the legacy atomic lane anchors to. `env` is a private
+    /// snapshot taken when the thread was cloned; the store's entry is the last
+    /// value any thread explicitly published. Seeding a process-wide atomic from
+    /// a private snapshot is what let a stale-spawned thread publish an
+    /// arbitrarily old value as authoritative.
+    ///
+    /// The gate is the one `set_shared_var_sym` and the blanket reconcile
+    /// already use to decide whether the store speaks for a name: **dirty** —
+    /// `spawn_clone`'s spawn-time seeding deliberately does *not* mark a
+    /// key dirty, so an entry that is merely seeded carries no more
+    /// information than the thread's own `env` and must not displace it. Only
+    /// an explicit `set_shared_var` write marks the name dirty, and that is
+    /// precisely "some thread published a value here".
+    ///
+    /// Read with no `shared_vars` lock held: `SharedStore::get` walks the
+    /// lineage chain and would re-enter the root lock the caller is about to
+    /// take.
+    fn published_atomic_seed(&self, name: &str) -> Option<Value> {
+        if !self.shared_vars_active {
+            return None;
+        }
+        if !self.is_shared_var_dirty(name) {
+            return None;
+        }
+        self.shared_vars.get(name)
     }
 }

@@ -57,14 +57,17 @@ impl Interpreter {
         let receiver = match target.view() {
             ValueView::Instance { class_name, .. } => {
                 class_name == attribute
-                    || (self.class_mro(class_name.as_str()).contains(&attribute)
+                    || (self
+                        .types
+                        .class_mro(class_name.as_str())
+                        .contains(&attribute)
                         && !self.has_user_method_of(class_name, method_sym))
             }
             ValueView::Mixin(inner, mixins) => {
                 matches!(inner.view(), ValueView::Instance { class_name, .. } if class_name == attribute)
                     && !Self::mixin_role_applications(mixins)
                         .iter()
-                        .any(|(role, _)| self.role_or_parent_has_method(role, method))
+                        .any(|(role, _)| self.types.role_or_parent_has_method(role, method))
             }
             _ => false,
         };

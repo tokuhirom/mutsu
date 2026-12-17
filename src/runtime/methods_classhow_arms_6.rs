@@ -76,18 +76,18 @@ impl Interpreter {
                     None
                 };
             if let Some(result) = check_transitive(
-                &self.registry().class_composed_roles,
-                &self.registry().role_parents,
+                &self.types.registry().class_composed_roles,
+                &self.types.registry().role_parents,
                 &class_name,
             ) {
                 return Ok(result);
             }
             if !local_only {
-                let mro = self.class_mro(&class_name);
+                let mro = self.types.class_mro(&class_name);
                 for cn in mro[1..].iter().map(|s| s.as_str()) {
                     if let Some(result) = check_transitive(
-                        &self.registry().class_composed_roles,
-                        &self.registry().role_parents,
+                        &self.types.registry().class_composed_roles,
+                        &self.types.registry().role_parents,
                         cn,
                     ) {
                         return Ok(result);
@@ -211,7 +211,7 @@ impl Interpreter {
                 .map(|k| k.to_string())
                 .collect();
             // Submethods are in the submethod table, not the method table.
-            let registry = self.registry();
+            let registry = self.types.registry();
             for name in registry.owner_method_names(&type_name) {
                 let name = name.resolve();
                 if !names.contains(&name.to_string())
@@ -300,7 +300,7 @@ impl Interpreter {
             // shadow-checked across the full local `t/` suite).
             let type_name = self.mop_receiver_owner(&args[0]);
             let mut table = ValueMap::default();
-            let registry = self.registry();
+            let registry = self.types.registry();
             for name in registry.owner_method_names(&type_name) {
                 let name = name.resolve();
                 if registry
@@ -316,7 +316,7 @@ impl Interpreter {
     // Cost: O(m), m = the members (methods, attributes, parents) of the type the call reads.
     pub(crate) fn mop_nativesize(&mut self, args: Vec<Value>) -> Result<Value, RuntimeError> {
             let type_name = self.mop_receiver_owner(&args[0]);
-            if let Some(decl) = self.native_decl(&type_name) {
+            if let Some(decl) = self.types.native_decl(&type_name) {
                 return Ok(decl.nativesize.map_or(Value::NIL, Value::int));
             }
             // The core native types, measured against rakudo: `int`, `uint`,
@@ -341,7 +341,7 @@ impl Interpreter {
     // Cost: O(m), m = the members (methods, attributes, parents) of the type the call reads.
     pub(crate) fn mop_unsigned(&mut self, args: Vec<Value>) -> Result<Value, RuntimeError> {
             let type_name = self.mop_receiver_owner(&args[0]);
-            if let Some(decl) = self.native_decl(&type_name) {
+            if let Some(decl) = self.types.native_decl(&type_name) {
                 return Ok(Value::int(i64::from(decl.unsigned)));
             }
             if matches!(type_name.as_str(), "num" | "num32" | "num64" | "str" | "atomicint") {

@@ -35,7 +35,7 @@ impl Interpreter {
         if !matches!(container.view(), ValueView::Array(..) | ValueView::Hash(..)) {
             return None;
         }
-        let info = self.container_type_metadata(&container)?;
+        let info = self.types.container_type_metadata(&container)?;
         if matches!(info.value_type.as_str(), "" | "Any" | "Mu") {
             return None;
         }

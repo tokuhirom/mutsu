@@ -82,7 +82,7 @@ impl Interpreter {
         if !(unspoiled || crate::vm::vm_jit::local_read_unspoiled_by_any_name())
             || !code.local_read_plain_aggregate(idx)
             || crate::runtime::shared_store::atomic_lane_entries_exist()
-            || self.is_thread_clone()
+            || self.io.is_thread_clone()
             || !(unspoiled
                 || code
                     .locals
@@ -109,7 +109,7 @@ impl Interpreter {
             ValueView::Hash(node) => node.composition.is_composed(),
             _ => return None,
         };
-        if composed || target.hash_is_itemized() || self.wrap_chains_may_reach(target) {
+        if composed || target.hash_is_itemized() || self.types.wrap_chains_may_reach(target) {
             return None;
         }
         let receiver = Receiver::of(target)?;
@@ -119,7 +119,7 @@ impl Interpreter {
         let payload = code.method_sites.cached(
             code.constants.len(),
             *name_idx as usize,
-            self.registry_write_generation(),
+            self.types.registry_write_generation(),
         )?;
         if !super::vm_method_site_lane::payload_matches(payload, receiver, 0) {
             return None;

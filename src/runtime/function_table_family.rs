@@ -11,7 +11,6 @@
 
 use super::function_table::FunctionTable;
 use crate::ast::FunctionDef;
-use crate::runtime::Interpreter;
 use crate::symbol::Symbol;
 use std::sync::Arc;
 
@@ -41,7 +40,9 @@ impl FunctionTable {
     }
 }
 
-impl Interpreter {
+
+
+impl crate::runtime::type_state::TypeState {
     /// Push every candidate of `family` (its keys `family_keys`, as listed by
     /// [`FunctionTable::family_keys`]) onto `out`, re-keyed under `target`:
     /// `family/2:Int` becomes `target/2:Int`.

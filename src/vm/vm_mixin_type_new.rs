@@ -78,7 +78,7 @@ impl Interpreter {
         mixins: &crate::gc::Gc<crate::value::MixinOverrides>,
     ) -> (bool, Option<Symbol>) {
         let key = (base, crate::gc::Gc::as_ptr(mixins) as *const () as usize);
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         if let Some((_, seen, applies, class)) = self.caches.mixin_default_new_memo.get(&key)
             && *seen == generation
         {
@@ -86,22 +86,24 @@ impl Interpreter {
         }
         // A base another thread punned (published, not yet adopted here) is
         // composed by the cascade's adoption step first; no verdict is kept.
-        if !self.registry().classes.contains_key(base.as_str()) {
+        if !self.types.registry().classes.contains_key(base.as_str()) {
             return (false, None);
         }
-        let applies = !(self.mro_declares_user_new(base) || self.mro_declares_user_bless(base))
+        let applies = !(self.types.mro_declares_user_new(base)
+            || self.types.mro_declares_user_bless(base))
             && !Self::mixin_role_applications(mixins)
                 .iter()
                 .any(|(role, _)| {
-                    self.role_or_parent_has_method(role, "new")
-                        || self.role_or_parent_has_method(role, "bless")
+                    self.types.role_or_parent_has_method(role, "new")
+                        || self.types.role_or_parent_has_method(role, "bless")
                 });
         // The class `dispatch_new` builds through: only when it takes the
         // composed-class route (not the positional-constructor base, whose
         // class it reaches differently, nor the construct-then-compose path).
         let class = if applies
-            && !crate::runtime::default_new_accepts_positionals(&self.class_mro(base.as_str()))
-        {
+            && !crate::runtime::default_new_accepts_positionals(
+                &self.types.class_mro(base.as_str()),
+            ) {
             match self.mixin_type_object_class(&Value::package(base), mixins) {
                 Ok(Some(class)) => Some(Symbol::intern(&class)),
                 _ => None,
@@ -110,13 +112,15 @@ impl Interpreter {
             None
         };
         // Read after composing the class: composing it moved the generation.
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         self.caches
             .mixin_default_new_memo
             .insert(key, (target.clone(), generation, applies, class));
         (applies, class)
     }
+}
 
+impl crate::runtime::type_state::TypeState {
     /// Whether any class of `class`'s MRO declares a user `bless`.
     // Cost: O(m), m = MRO length.
     fn mro_declares_user_bless(&mut self, class: Symbol) -> bool {

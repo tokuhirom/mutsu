@@ -268,12 +268,12 @@ pub(crate) fn set_loop_topic_readonly(vm: &mut Interpreter, immutable_topic: boo
                 .get_sym(crate::symbol::wk::topic())
                 .is_some_and(|v| v.is_container_ref()));
     if immutable_topic {
-        vm.mark_readonly_sym_with(
+        vm.lexicals.mark_readonly_sym_with(
             crate::symbol::wk::topic(),
             crate::ast::ReadonlyKind::Immutable,
         );
     } else {
-        vm.unmark_readonly_topic();
+        vm.lexicals.unmark_readonly_topic();
     }
 }
 
@@ -611,78 +611,6 @@ impl Interpreter {
         )
     }
 
-    pub(crate) fn compile_gather_body_cached(
-        &mut self,
-        analysis_cc: &Option<std::sync::Arc<crate::opcode::CompiledCode>>,
-        body: &[crate::ast::Stmt],
-    ) -> super::resolution_caches::GatherCompiled {
-        let key = analysis_cc.as_ref().map(|cc| MapGrepCacheKey {
-            origin: cc.clone(),
-            lexically_in_routine: false,
-        });
-        if let Some(key) = &key
-            && let Some(hit) = self.caches.gather_compile_cache.get(key)
-        {
-            return hit.clone();
-        }
-        // A trailing map/grep expression is a lazy producer. In a gather body
-        // its returned Seq is otherwise left on the VM stack without being
-        // forced, so callbacks containing `take` never contribute to the
-        // gather. Sink only this shape: adding a synthetic tail to every
-        // gather changes coroutine resumption for control-flow-heavy bodies
-        // such as nested recursive loops.
-        let needs_lazy_tail = body.last().is_some_and(Self::stmt_yields_lazy_map_grep);
-        let mut gather_body = body.to_vec();
-        if needs_lazy_tail {
-            gather_body.push(crate::ast::Stmt::Expr(crate::ast::Expr::Literal(
-                crate::ast::Literal::NIL,
-            )));
-        }
-        let mut compiler = crate::compiler::Compiler::new();
-        compiler.unit_tail_discards = true;
-        // Same as the map/grep recompile: keep the enclosing `&`-lexicals
-        // visible to closures nested in the gather body (#12384).
-        if let Some(origin) = analysis_cc.as_deref() {
-            compiler.seed_fatalize_calls(origin.fatalize_calls);
-            compiler.seed_outer_code_var_names(origin.outer_code_var_names.iter().cloned());
-            compiler.seed_enclosing_terms_from(origin);
-            compiler.seed_lexical_import_chain_from(origin);
-            // A `return` in the body targets the routine the gather was
-            // written in, so the recompile keeps the definition site's
-            // classification (ADR-0050) instead of compiling it as a
-            // routine-less unit, where `return` dies "outside of any
-            // Routine" (#13003).
-            compiler.lexically_in_routine = origin.lexically_in_routine;
-        }
-        let scoped_body: Vec<crate::ast::Stmt>;
-        let compile_target: &[crate::ast::Stmt] =
-            if crate::compiler::Compiler::stmts_declare_routines(&gather_body) {
-                scoped_body = vec![crate::ast::Stmt::Block(gather_body)];
-                &scoped_body
-            } else {
-                &gather_body
-            };
-        let (mut code, fns) = compiler.compile(compile_target);
-        // The analysis closure knows which captures the creating frame vouches
-        // for; the closures of the body that actually runs must see them too.
-        if let Some(origin) = analysis_cc.as_deref() {
-            code.inherit_authoritative_free_vars(&origin.authoritative_free_vars);
-            // Kept on the chunk so a tree-walk recompile of the same body
-            // (`compile_block_raw_under`) can hand them on as well.
-            code.authoritative_free_vars = origin.authoritative_free_vars.clone();
-        }
-        let compiled = (
-            std::sync::Arc::new(code),
-            std::sync::Arc::new(fns),
-            std::sync::Arc::new(body.to_vec()),
-        );
-        if let Some(key) = key {
-            self.caches
-                .gather_compile_cache
-                .insert(key, compiled.clone());
-        }
-        compiled
-    }
 
     pub(crate) fn eval_map_over_items(
         &mut self,
@@ -1127,7 +1055,7 @@ impl Interpreter {
                     // parameter marks nothing, so it opens no scope (#19323).
                     let _readonly_guard = (!lean_readonly).then(|| {
                         let guard = crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(vm);
-                        vm.mark_placeholder_params_readonly(&data.params);
+                        vm.lexicals.mark_placeholder_params_readonly(&data.params);
                         set_loop_topic_readonly(vm, immutable_topic, topic_per_element);
                         guard
                     });
@@ -1469,7 +1397,7 @@ impl Interpreter {
                     // permanently (see the sibling comment in the grep loop).
                     let _readonly_guard =
                         crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(vm);
-                    vm.mark_placeholder_params_readonly(&data.params);
+                    vm.lexicals.mark_placeholder_params_readonly(&data.params);
                     set_loop_topic_readonly(vm, immutable_topic, topic_per_element);
                     match vm.run_loop_body(code, compiled_fns, declares_routines) {
                         Ok(()) => {
@@ -1672,4 +1600,79 @@ pub(crate) fn find_first_match_generic(
         }
     }
     Ok(None)
+}
+
+impl crate::runtime::resolution_caches::ResolutionCaches {
+    pub(crate) fn compile_gather_body_cached(
+        &mut self,
+        analysis_cc: &Option<std::sync::Arc<crate::opcode::CompiledCode>>,
+        body: &[crate::ast::Stmt],
+    ) -> super::resolution_caches::GatherCompiled {
+        let key = analysis_cc.as_ref().map(|cc| MapGrepCacheKey {
+            origin: cc.clone(),
+            lexically_in_routine: false,
+        });
+        if let Some(key) = &key
+            && let Some(hit) = self.gather_compile_cache.get(key)
+        {
+            return hit.clone();
+        }
+        // A trailing map/grep expression is a lazy producer. In a gather body
+        // its returned Seq is otherwise left on the VM stack without being
+        // forced, so callbacks containing `take` never contribute to the
+        // gather. Sink only this shape: adding a synthetic tail to every
+        // gather changes coroutine resumption for control-flow-heavy bodies
+        // such as nested recursive loops.
+        let needs_lazy_tail = body.last().is_some_and(crate::runtime::Interpreter::stmt_yields_lazy_map_grep);
+        let mut gather_body = body.to_vec();
+        if needs_lazy_tail {
+            gather_body.push(crate::ast::Stmt::Expr(crate::ast::Expr::Literal(
+                crate::ast::Literal::NIL,
+            )));
+        }
+        let mut compiler = crate::compiler::Compiler::new();
+        compiler.unit_tail_discards = true;
+        // Same as the map/grep recompile: keep the enclosing `&`-lexicals
+        // visible to closures nested in the gather body (#12384).
+        if let Some(origin) = analysis_cc.as_deref() {
+            compiler.seed_fatalize_calls(origin.fatalize_calls);
+            compiler.seed_outer_code_var_names(origin.outer_code_var_names.iter().cloned());
+            compiler.seed_enclosing_terms_from(origin);
+            compiler.seed_lexical_import_chain_from(origin);
+            // A `return` in the body targets the routine the gather was
+            // written in, so the recompile keeps the definition site's
+            // classification (ADR-0050) instead of compiling it as a
+            // routine-less unit, where `return` dies "outside of any
+            // Routine" (#13003).
+            compiler.lexically_in_routine = origin.lexically_in_routine;
+        }
+        let scoped_body: Vec<crate::ast::Stmt>;
+        let compile_target: &[crate::ast::Stmt] =
+            if crate::compiler::Compiler::stmts_declare_routines(&gather_body) {
+                scoped_body = vec![crate::ast::Stmt::Block(gather_body)];
+                &scoped_body
+            } else {
+                &gather_body
+            };
+        let (mut code, fns) = compiler.compile(compile_target);
+        // The analysis closure knows which captures the creating frame vouches
+        // for; the closures of the body that actually runs must see them too.
+        if let Some(origin) = analysis_cc.as_deref() {
+            code.inherit_authoritative_free_vars(&origin.authoritative_free_vars);
+            // Kept on the chunk so a tree-walk recompile of the same body
+            // (`compile_block_raw_under`) can hand them on as well.
+            code.authoritative_free_vars = origin.authoritative_free_vars.clone();
+        }
+        let compiled = (
+            std::sync::Arc::new(code),
+            std::sync::Arc::new(fns),
+            std::sync::Arc::new(body.to_vec()),
+        );
+        if let Some(key) = key {
+            self
+                .gather_compile_cache
+                .insert(key, compiled.clone());
+        }
+        compiled
+    }
 }

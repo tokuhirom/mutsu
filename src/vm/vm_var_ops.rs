@@ -443,7 +443,7 @@ impl Interpreter {
         if target.is_immutable_map() {
             return Value::NIL;
         }
-        if let Some(info) = self.container_type_metadata(target) {
+        if let Some(info) = self.types.container_type_metadata(target) {
             // Native typed arrays default their elements to the native type's
             // zero value rather than the (uninstantiable) type object:
             // int -> 0, num -> 0e0, str -> "".

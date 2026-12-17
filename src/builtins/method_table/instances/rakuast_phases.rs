@@ -33,7 +33,7 @@ fn impl_phase(
         .unwrap_or_default();
     let imported = |routine: &str| interp.unit_routine_imported(routine);
     let imported_type = |name: &str| {
-        interp.has_class(name)
+        interp.types.has_class(name)
             || interp.slang_minted_type(name)
             || interp.main_unit_imports_type(name)
     };

@@ -90,7 +90,7 @@ impl Interpreter {
         let decl = self.store_decl(code, target_slot, false);
         if cell.is_readonly()
             || self.var_default(var_name).is_some()
-            || self.is_readonly_sym(var_sym)
+            || self.lexicals.is_readonly_sym(var_sym)
             || self.decl_type_constraint(decl, var_name).is_some()
             || self.decl_hash_key_constraint(decl, var_name).is_some()
         {
@@ -99,7 +99,7 @@ impl Interpreter {
         let key = self.stack[stack_len - 1].to_string_value();
         let committed = {
             let mut held = cell.lock().ok()?;
-            if self.has_container_type_metadata(&held) {
+            if self.types.has_container_type_metadata(&held) {
                 return None;
             }
             let ValueView::Hash(hash) = held.view() else {

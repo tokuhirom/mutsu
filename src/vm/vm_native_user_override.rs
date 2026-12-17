@@ -16,7 +16,7 @@ impl Interpreter {
         let type_name = crate::runtime::utils::value_type_name(target);
         self.refresh_method_caches_for_generation();
         let key = (type_name.as_ptr() as usize, method_sym);
-        if self.native_base_bypass_hit(target, method_sym) {
+        if self.dispatch.native_base_bypass_hit(target, method_sym) {
             return false;
         }
         // The receiver's class when it is an instance. A lazy Match is one of
@@ -43,12 +43,12 @@ impl Interpreter {
         // its `callsame` re-dispatches to the native method. An instance's
         // type name here is `Any`, so the chain is looked up by its class; the
         // answer is not cached, but it costs one bool while nothing is wrapped.
-        if self.registry().has_any_method_wrap_chains()
+        if self.types.registry().has_any_method_wrap_chains()
             && let Some(class_name) = inst_class
             // A built-in instance whose class inherits the method (`NFD.list`
             // is `Uni.list`) is wrapped through the class the wrap landed on.
             && self
-                .registry()
+                .types.registry()
                 .builtin_method_wrap_chain_along_mro(class_name, method_sym.as_str())
                 .is_some()
         {

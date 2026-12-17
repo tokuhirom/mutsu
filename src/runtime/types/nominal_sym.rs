@@ -26,7 +26,7 @@ impl Interpreter {
             let reanchored = !crate::qualified::is_qualified(sym)
                 && !self.has_type_direct(constraint)
                 && !Self::is_builtin_type(constraint);
-            if !rebound && !reanchored && !self.is_subset_type_name(constraint) {
+            if !rebound && !reanchored && !self.types.is_subset_type_name(constraint) {
                 return sym;
             }
         }

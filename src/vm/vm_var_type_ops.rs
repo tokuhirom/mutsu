@@ -170,7 +170,7 @@ impl Interpreter {
         // hoist: the state belongs to whatever container is bound right now,
         // which is the enclosing scope's, not this declaration's.
         if !hoisted && name.starts_with('@') && constraint == "atomicint" {
-            self.clear_atomic_array_state(name);
+            self.threads.clear_atomic_array_state(name);
         }
         if baked_decl_slot.is_some() {
             // The latch the typed-store gates ask stays set for the name, as
@@ -421,7 +421,7 @@ impl Interpreter {
         {
             return false;
         }
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         let sites = code.constants.len();
         let idx = tc_idx as usize;
         if code.type_decl_sites.cached(sites, idx, generation) {
@@ -432,7 +432,7 @@ impl Interpreter {
                 .bytes()
                 .any(|b| matches!(b, b':' | b'(' | b'[' | b'{' | b' '))
             && self.unshadowed_builtin_type_name(constraint);
-        if plain && self.registry_write_generation() == generation {
+        if plain && self.types.registry_write_generation() == generation {
             code.type_decl_sites.remember(sites, idx, generation);
         }
         plain

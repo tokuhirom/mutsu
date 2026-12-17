@@ -395,7 +395,7 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         // An `is repr<Uninstantiable>` type has no instances.
         if let ValueView::Package(name) = target.view()
-            && let Some(err) = self.uninstantiable_error(name.as_str())
+            && let Some(err) = self.types.uninstantiable_error(name.as_str())
         {
             return Err(err);
         }
@@ -407,14 +407,14 @@ impl Interpreter {
         // the role itself does (`R ~~ Key` for `role R does Key[...]`).
         if let ValueView::Package(name) = target.view() {
             let cn = name.resolve();
-            let is_pun = self.registry().roles.contains_key(cn.as_str())
+            let is_pun = self.types.registry().roles.contains_key(cn.as_str())
                 && self
-                    .registry()
+                    .types.registry()
                     .class_composed_roles
                     .get(cn.as_str())
                     .is_some_and(|composed| composed.contains(&cn));
             if is_pun {
-                instance = self.mark_punned_role_instance(name, instance, ValueMap::default());
+                instance = self.types.mark_punned_role_instance(name, instance, ValueMap::default());
             }
         }
         // `bless` allocates through the REPR, as `nqp::create` does: an
@@ -500,8 +500,8 @@ impl Interpreter {
         // the role's name but none of its methods (`.start` missing).
         {
             let cn = class_name.resolve();
-            if !self.registry().classes.contains_key(cn.as_str())
-                && self.registry().roles.contains_key(cn.as_str())
+            if !self.types.registry().classes.contains_key(cn.as_str())
+                && self.types.registry().roles.contains_key(cn.as_str())
             {
                 // A plain role blesses its one persistent pun class (#20789).
                 if let Some(pun) = self.ensure_plain_role_pun_class(&cn)? {
@@ -520,7 +520,7 @@ impl Interpreter {
                 self.ensure_role_punned_to_class(&cn)?;
                 let constructed = self.dispatch_bless_unallocated(target, args, user_hook);
                 self.withdraw_role_pun(&cn);
-                return Ok(self.mark_punned_role_instance(
+                return Ok(self.types.mark_punned_role_instance(
                     class_name,
                     constructed?,
                     crate::value::ValueMap::default(),
@@ -557,7 +557,7 @@ impl Interpreter {
         // (where a typed `has Int @.address` would reject it before BUILD runs).
         let build_owned_attrs = if plan.has_build {
             let mro_names: Vec<String> = self
-                .class_mro(cn_resolved)
+                .types.class_mro(cn_resolved)
                 .iter()
                 .map(|s| s.as_str().to_string())
                 .collect();
@@ -624,7 +624,7 @@ impl Interpreter {
             // #18463).
             let build_override = plan
                 .has_build_overrides
-                .then(|| self.attribute_build_override(cn_resolved, attr_name))
+                .then(|| self.types.attribute_build_override(cn_resolved, attr_name))
                 .flatten();
             let built_by_override = build_override.is_some();
             let is_deferred = plan.has_build && (default.is_some() || built_by_override);
@@ -638,7 +638,7 @@ impl Interpreter {
                 }
                 let early = early.clone();
                 let attr_type = self
-                    .class_attribute_default(cn_resolved, attr_name)
+                    .types.class_attribute_default(cn_resolved, attr_name)
                     .unwrap_or_else(|| match plan.attr_seeds[i] {
                         super::AttrSeed::TypeObject(sym) => Value::package(sym),
                         _ => Value::package(crate::symbol::wk::any()),
@@ -939,7 +939,7 @@ impl Interpreter {
         // named-args `bless` keeps the empty storage seeded by `dispatch_new`.
         // The MRO is read once for the container-subclass checks and the
         // native payload seeding below.
-        let class_mro = self.class_mro(cn_resolved);
+        let class_mro = self.types.class_mro(cn_resolved);
         if class_mro
             .iter()
             .any(|n| *n == crate::sym!("Array") || *n == crate::sym!("List"))
@@ -967,7 +967,7 @@ impl Interpreter {
                 })
                 .collect();
             if !elems.is_empty() || !attributes.contains_key(crate::symbol::wk::array_storage()) {
-                let storage = self.positional_base_storage(cn_resolved, elems);
+                let storage = self.types.positional_base_storage(cn_resolved, elems);
                 attributes.insert("__mutsu_array_storage", storage);
             }
         }
@@ -1240,7 +1240,7 @@ impl Interpreter {
         };
         // The user-`bless`-override probe is cached in the per-class plan (an
         // MRO + registry scan otherwise paid on every construction).
-        self.registry().classes.contains_key(class_name.as_str())
+        self.types.registry().classes.contains_key(class_name.as_str())
             && !self.native_ctor_plan(class_name).has_custom_bless
     }
 
@@ -1325,39 +1325,6 @@ impl Interpreter {
         )
     }
 
-    /// Dispatch Enum .new — should throw X::Constructor::BadType.
-    /// Returns Some(err) if target is an enum, None otherwise.
-    pub(super) fn dispatch_enum_new_check(
-        &mut self,
-        target: &Value,
-        args: &[Value],
-    ) -> Option<Result<Value, RuntimeError>> {
-        let _ = args;
-        let enum_name = match target.view() {
-            ValueView::Package(name) if name == crate::sym!("Bool") => Some("Bool".to_string()),
-            ValueView::Bool(_) => Some("Bool".to_string()),
-            ValueView::Package(name)
-                if self.registry().enum_types.contains_key(&name.resolve()) =>
-            {
-                Some(name.resolve())
-            }
-            ValueView::Enum { enum_type, .. } => Some(enum_type.resolve()),
-            _ => None,
-        };
-        if let Some(ename) = enum_name {
-            let msg = format!(
-                "Enum '{}' is insufficiently type-like to be instantiated.  Did you mean 'class'?",
-                ename
-            );
-            let mut attrs = HashMap::new();
-            attrs.insert("message".to_string(), Value::str(msg.clone()));
-            let ex = Value::make_instance(Symbol::intern("X::Constructor::BadType"), attrs);
-            let mut err = RuntimeError::new(msg);
-            err.exception = Some(Box::new(ex));
-            return Some(Err(err));
-        }
-        None
-    }
 
     /// Dispatch the CREATE method for CustomType and Package targets.
     /// `Mu.CREATE`, the row's answer (ADR-11276 §9.223): a bare allocation
@@ -1369,7 +1336,7 @@ impl Interpreter {
     // default slots, built once per class).
     pub(crate) fn mu_create(&mut self, target: &Value) -> Option<Result<Value, RuntimeError>> {
         if let ValueView::Package(name) = target.view()
-            && let Some(err) = self.uninstantiable_error(name.as_str())
+            && let Some(err) = self.types.uninstantiable_error(name.as_str())
         {
             return Some(Err(err));
         }
@@ -1414,10 +1381,10 @@ impl Interpreter {
         class_name: &str,
         layout: &std::sync::Arc<crate::value::ClassLayout>,
     ) -> AttrMap {
-        if !self.registry().classes.contains_key(class_name) {
+        if !self.types.registry().classes.contains_key(class_name) {
             return AttrMap::new();
         }
-        let class_attrs = self.collect_class_attributes(class_name);
+        let class_attrs = self.types.collect_class_attributes(class_name);
         let mut attributes = AttrMap::with_layout(layout.clone());
         for attr in class_attrs {
             let attr_name = attr.name;
@@ -1499,7 +1466,7 @@ impl Interpreter {
             return None;
         };
         if !self
-            .class_mro(&class_name.resolve())
+            .types.class_mro(&class_name.resolve())
             .iter()
             .any(|name| *name == crate::sym!("DateTime"))
         {
@@ -1555,5 +1522,41 @@ impl Interpreter {
             return Some(self.call_method_with_values(target.clone(), "new", new_args));
         }
         Some(Ok(dt))
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Dispatch Enum .new — should throw X::Constructor::BadType.
+    /// Returns Some(err) if target is an enum, None otherwise.
+    pub(super) fn dispatch_enum_new_check(
+        &mut self,
+        target: &Value,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        let _ = args;
+        let enum_name = match target.view() {
+            ValueView::Package(name) if name == crate::sym!("Bool") => Some("Bool".to_string()),
+            ValueView::Bool(_) => Some("Bool".to_string()),
+            ValueView::Package(name)
+                if self.registry().enum_types.contains_key(&name.resolve()) =>
+            {
+                Some(name.resolve())
+            }
+            ValueView::Enum { enum_type, .. } => Some(enum_type.resolve()),
+            _ => None,
+        };
+        if let Some(ename) = enum_name {
+            let msg = format!(
+                "Enum '{}' is insufficiently type-like to be instantiated.  Did you mean 'class'?",
+                ename
+            );
+            let mut attrs = HashMap::new();
+            attrs.insert("message".to_string(), Value::str(msg.clone()));
+            let ex = Value::make_instance(Symbol::intern("X::Constructor::BadType"), attrs);
+            let mut err = RuntimeError::new(msg);
+            err.exception = Some(Box::new(ex));
+            return Some(Err(err));
+        }
+        None
     }
 }

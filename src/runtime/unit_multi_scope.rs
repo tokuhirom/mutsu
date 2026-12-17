@@ -90,7 +90,7 @@ impl Interpreter {
         let decl_unit = self.io.unit_of_source(Some(source_path));
         let mut own = OwnFamilies::default();
         {
-            let registry = self.routines();
+            let registry = self.types.routines();
             // The hook of a module with a `sub EXPORT` reads its own imports
             // too, and the next importer's scope holds none of them.
             if !self.export_routine_candidates().is_empty() {
@@ -157,25 +157,25 @@ impl Interpreter {
             return added;
         };
         for (key, def) in own.functions {
-            if !self.routines().functions.contains_key(&key) {
+            if !self.types.routines().functions.contains_key(&key) {
                 self.types.routines_mut().functions_mut().insert(key, def);
                 added.functions.push(key);
             }
         }
         for (key, def) in own.imported {
-            if !self.routines().functions.contains_key(&key) {
+            if !self.types.routines().functions.contains_key(&key) {
                 self.types.routines_mut().functions_mut().insert(key, def);
                 added.functions.push(key);
             }
         }
         for (key, def) in own.protos {
-            if !self.routines().proto_functions.contains_key(&key) {
+            if !self.types.routines().proto_functions.contains_key(&key) {
                 self.types.routines_mut().proto_functions_mut().insert(key, def);
                 added.protos.push(key);
             }
         }
         for key in own.proto_subs {
-            if !self.routines().proto_subs_contains(&key) {
+            if !self.types.routines().proto_subs_contains(&key) {
                 self.types.routines_mut().proto_subs_insert(key.clone());
                 added.proto_subs.push(key);
             }
@@ -259,7 +259,7 @@ impl Interpreter {
     fn scope_multi_families_of_unit(&mut self, decl_unit: Symbol, wanted: impl Fn(&str) -> bool) {
         let mut names: HashSet<Symbol> = HashSet::new();
         {
-            let registry = self.routines();
+            let registry = self.types.routines();
             let routines = registry
                 .functions
                 .iter_materialized()
@@ -299,7 +299,7 @@ impl Interpreter {
         let main = crate::runtime::main_unit();
         let mut contested_main: HashSet<Symbol> = HashSet::new();
         if decl_unit != main {
-            let registry = self.routines();
+            let registry = self.types.routines();
             for (key, def) in registry.functions.iter_materialized() {
                 let ks = key.as_str();
                 let base_sym = function_key_base_sym(*key);
@@ -369,7 +369,7 @@ impl Interpreter {
         let Some(families) = self.module.operator_import_units.get(&name_sym) else {
             return Vec::new();
         };
-        self.routines()
+        self.types.routines()
             .functions
             .iter_materialized()
             .filter(|(key, def)| {
@@ -400,7 +400,7 @@ impl Interpreter {
         name: &str,
     ) -> bool {
         let name_sym = Symbol::intern(name);
-        let registry = self.routines();
+        let registry = self.types.routines();
         let visible = |key: &Symbol, def: &Arc<FunctionDef>| {
             packages
                 .iter()
@@ -436,7 +436,7 @@ impl Interpreter {
         let sym = Symbol::intern(name);
         let generation = (
             self.caches.fn_resolve_gen,
-            self.routines().proto_generation(),
+            self.types.routines().proto_generation(),
         );
         if self.caches.scoped_visible_memo_gen != generation {
             self.caches.scoped_visible_memo.clear();
@@ -465,7 +465,7 @@ impl Interpreter {
     // Cost: O(p * e), p = search packages, e = EVAL nesting depth.
     pub(crate) fn scoped_proto_visible(&self, packages: &[Symbol], name: &str) -> bool {
         let name_sym = Symbol::intern(name);
-        let registry = self.routines();
+        let registry = self.types.routines();
         packages.iter().any(|pkg| {
             dispatch_key::qualified_lookup(pkg.as_str(), name)
                 .and_then(|key| registry.proto_functions.get(&key))

@@ -93,6 +93,10 @@ impl Interpreter {
             || crate::builtins::method_table::any_enum_views::declares(method.as_str())
     }
 
+
+}
+
+impl crate::runtime::type_state::TypeState {
     /// The `enums` of an enumeration, in declaration order: of an enum's type
     /// object or one of its values, `Bool` included. `None` for anything else.
     // Cost: O(v), v = values of the enumeration (one registry probe and a copy).

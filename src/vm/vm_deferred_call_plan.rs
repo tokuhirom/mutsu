@@ -75,7 +75,7 @@ impl Interpreter {
             std::sync::Arc::as_ptr(def) as usize,
             arg_keys,
         );
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         if self.caches.deferred_call_plans_generation != generation {
             self.caches.deferred_call_plans_generation = generation;
             self.caches.deferred_call_plans.clear();

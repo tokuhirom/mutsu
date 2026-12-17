@@ -49,7 +49,7 @@ impl Interpreter {
             return None;
         }
         let class = Symbol::intern(target.match_dispatch_class());
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         let key = (class, method);
         if let Some(&(memo_gen, ok)) = self.caches.cursor_match_site_lane.get(&key)
             && memo_gen == generation

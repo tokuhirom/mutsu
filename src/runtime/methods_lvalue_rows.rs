@@ -65,11 +65,11 @@ impl Interpreter {
                     .collect(),
                 _ => vec![call.value.to_string_value().into_bytes()],
             };
-            self.io_handles()
+            self.io.io_handles()
                 .with_mut(id, |state| state.line_separators = new_seps);
             return Some(Ok(call.value.clone()));
         }
-        self.lvalue_user_handle_attr(call, "nl-in")
+        self.types.lvalue_user_handle_attr(call, "nl-in")
     }
 
     /// `nl-out = $str` on an open `IO::Handle`: the handle's line ending; on a
@@ -90,48 +90,20 @@ impl Interpreter {
         {
             let id = handle_id as usize;
             let new_nl_out = call.value.to_string_value();
-            self.io_handles()
+            self.io.io_handles()
                 .with_mut(id, |state| state.nl_out = new_nl_out);
             return Some(Ok(call.value.clone()));
         }
-        self.lvalue_user_handle_attr(call, "nl-out")
+        self.types.lvalue_user_handle_attr(call, "nl-out")
     }
 
     /// `encoding = $enc` on a user subclass of `IO::Handle` with no OS handle:
     /// the instance attribute the user I/O path reads.
     // Cost: O(1).
     pub(crate) fn lvalue_handle_encoding(&mut self, call: &LvalueCall<'_>) -> Answer {
-        self.lvalue_user_handle_attr(call, "encoding")
+        self.types.lvalue_user_handle_attr(call, "encoding")
     }
 
-    /// `nl-in`/`nl-out`/`encoding` of a USER SUBCLASS of `IO::Handle` that
-    /// overrides `READ`/`WRITE`/`EOF` and has no OS handle: store the value in
-    /// the instance attribute through the shared cell, so the user I/O path
-    /// (`.lines`/`.get`, the output path) sees it. See
-    /// `try_user_io_handle_method`.
-    // Cost: O(d) for the MRO check, d = MRO depth.
-    fn lvalue_user_handle_attr(&mut self, call: &LvalueCall<'_>, method: &str) -> Answer {
-        let ValueView::Instance {
-            class_name,
-            attributes,
-            ..
-        } = call.target.view()
-        else {
-            return None;
-        };
-        let cn = class_name.resolve();
-        if attributes.as_map().get("handle").is_some()
-            || cn == "IO::Handle"
-            || !self
-                .class_mro(&cn)
-                .iter()
-                .any(|c| *c == crate::sym!("IO::Handle"))
-        {
-            return None;
-        }
-        attributes.insert(method.to_string(), call.value.clone());
-        Some(Ok(call.value.clone()))
-    }
 
     /// `chomp = $bool` on an open `IO::Handle`: the handle's line chomping,
     /// mirrored into the instance attribute so `.open` inherits it. On a
@@ -154,7 +126,7 @@ impl Interpreter {
         {
             let hid = handle_id as usize;
             let new_chomp = call.value.truthy();
-            self.io_handles()
+            self.io.io_handles()
                 .with_mut(hid, |state| state.line_chomp = new_chomp);
             let mut new_attrs = attributes.to_map();
             new_attrs.insert("chomp".to_string(), Value::truth(new_chomp));
@@ -170,9 +142,9 @@ impl Interpreter {
         let cn = class_name.resolve();
         if !call.args.is_empty()
             || class_name == crate::sym!("IO::Handle")
-            || self.class_has_user_method(&cn, "chomp")
+            || self.types.class_has_user_method(&cn, "chomp")
             || !self
-                .class_mro(&cn)
+                .types.class_mro(&cn)
                 .iter()
                 .any(|c| *c == crate::sym!("IO::Handle"))
         {
@@ -329,5 +301,36 @@ impl Interpreter {
             call.args.to_vec(),
             call.value.clone(),
         ))
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// `nl-in`/`nl-out`/`encoding` of a USER SUBCLASS of `IO::Handle` that
+    /// overrides `READ`/`WRITE`/`EOF` and has no OS handle: store the value in
+    /// the instance attribute through the shared cell, so the user I/O path
+    /// (`.lines`/`.get`, the output path) sees it. See
+    /// `try_user_io_handle_method`.
+    // Cost: O(d) for the MRO check, d = MRO depth.
+    fn lvalue_user_handle_attr(&mut self, call: &LvalueCall<'_>, method: &str) -> Answer {
+        let ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } = call.target.view()
+        else {
+            return None;
+        };
+        let cn = class_name.resolve();
+        if attributes.as_map().get("handle").is_some()
+            || cn == "IO::Handle"
+            || !self
+                .class_mro(&cn)
+                .iter()
+                .any(|c| *c == crate::sym!("IO::Handle"))
+        {
+            return None;
+        }
+        attributes.insert(method.to_string(), call.value.clone());
+        Some(Ok(call.value.clone()))
     }
 }

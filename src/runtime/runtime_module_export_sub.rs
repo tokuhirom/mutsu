@@ -232,7 +232,7 @@ impl Interpreter {
         // to be visible while it runs -- `prelude_visible_here` otherwise hides
         // it as soon as the importer's frames are what the unit walk reaches.
         let saved_unit = self.current_unit;
-        self.current_unit = self.unit_of_declaring_file(def.source_file.as_deref());
+        self.current_unit = self.io.unit_of_declaring_file(def.source_file.as_deref());
         let hook_args = export_args.clone();
         self.push_hook_importer_env(caller_env);
         let result = self.call_export_hook_def(&def, export_args, &empty_fns);
@@ -364,7 +364,7 @@ impl Interpreter {
                 self.bind_compile_time_resolver();
                 // Same compunit anchoring as the first-load path above.
                 let saved_unit = self.current_unit;
-                self.current_unit = self.unit_of_declaring_file(d.source_file.as_deref());
+                self.current_unit = self.io.unit_of_declaring_file(d.source_file.as_deref());
                 // The module's own multi/proto families may have been dropped
                 // with an earlier importing block's scope; EXPORT reads them
                 // through `UNIT::` (#11246).

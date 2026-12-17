@@ -285,6 +285,7 @@ impl Interpreter {
             return false;
         }
         !self
+            .types
             .class_mro(&class_name)
             .iter()
             .any(|c| *c == crate::sym!("IO::Handle") || *c == crate::sym!("IO::Path"))
@@ -323,7 +324,7 @@ impl Interpreter {
             return false;
         };
         AUDITED_BASES.contains(&recipe.base.as_str())
-            && self.registry().classes.contains_key(class_name)
+            && self.types.registry().classes.contains_key(class_name)
             && self.cstruct_class_name(class_name).is_none()
     }
 }

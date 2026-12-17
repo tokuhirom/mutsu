@@ -174,7 +174,7 @@ mod tests {
     fn a_name_is_possible_only_once_it_is_registered() {
         let mut interp = Interpreter::new();
         interp.mark_atomic_var_seen("atomic-names-test-marked");
-        assert!(interp.atomic_var_seen());
+        assert!(interp.lexicals.atomic_var_seen());
         assert!(Interpreter::atomic_var_seen_anywhere());
         assert!(Interpreter::atomic_name_possible(
             "atomic-names-test-marked"

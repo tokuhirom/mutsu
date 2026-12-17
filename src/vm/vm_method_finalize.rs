@@ -138,7 +138,7 @@ impl Interpreter {
                 if cc.return_spec_capture_free
                     && let Some(entry) = cc
                         .return_spec_cache
-                        .get_resolved(self.registry_write_generation(), spec) =>
+                        .get_resolved(self.types.registry_write_generation(), spec) =>
             {
                 self.finalize_return_with_known_spec(
                     outcome,
@@ -240,7 +240,7 @@ impl Interpreter {
         (def_package, def_package_sym): (&str, Symbol),
         spec: &str,
     ) -> RoutineReturnSpec {
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         if let Some(entry) = cache.get(generation, def_package_sym, spec) {
             // A resolution rule the cache does not know about shows up here
             // in a debug build instead of silently diverging.
@@ -260,7 +260,7 @@ impl Interpreter {
         let definite = self.is_definite_return_spec(&resolved);
         // Resolution or the key's admission may have written the registry:
         // the entry is only good for the generation it was computed in.
-        if self.registry_write_generation() == generation {
+        if self.types.registry_write_generation() == generation {
             cache.set(crate::opcode::ReturnSpecEntry {
                 generation,
                 def_package: def_package_sym,

@@ -114,26 +114,6 @@ impl Interpreter {
         }
     }
 
-    /// Splice the `Match` chain onto a grammar cursor's owner chain when the
-    /// grammar's own registration does not already reach it.
-    ///
-    /// A cursor IS a `Match` (raku: `Grammar` IS a `Match` subclass), and a
-    /// grammar declared as a statement gets there through its `Grammar` parent
-    /// and the builtin type catalog. An ANONYMOUS grammar (`my grammar { … }`)
-    /// does not: it is registered as a bare package with no parents at all, so
-    /// its chain stops at itself and the cursor would relate to no type
-    /// whatsoever. Rather than leave that hole, assert the invariant here — the
-    /// one place a cursor's dispatch chain is computed.
-    fn ensure_match_in_chain(&mut self, chain: Chain) -> Chain {
-        if chain.iter().any(|t| t.as_str() == "Match") {
-            return chain;
-        }
-        let tail = self.class_chain("Match");
-        let mut chain = chain.into_owned();
-        chain.retain(|t| !tail.contains(t));
-        chain.extend_from_slice(&tail);
-        Cow::Owned(chain)
-    }
 
     /// The full ordered owner chain (self first, `Mu` last except `Junction`, which
     /// raku itself skips `Any` for — see the catalog's `Junction` row) for `value`'s
@@ -148,8 +128,8 @@ impl Interpreter {
             // A grammar cursor answers the grammar's own chain, which reaches
             // `Match` through the `Grammar` builtin-catalog row.
             let owner = value.match_dispatch_class();
-            let chain = self.class_chain(owner);
-            return self.ensure_match_in_chain(chain);
+            let chain = self.types.class_chain(owner);
+            return self.types.ensure_match_in_chain(chain);
         }
         match value.view() {
             // Transient wrappers: classify the held value.
@@ -179,18 +159,18 @@ impl Interpreter {
             // same class — only `definedness` differs, computed separately in
             // `receiver_dispatch_class`.
             ValueView::Instance { class_name, .. } => {
-                let chain = self.class_chain(class_name.as_str());
+                let chain = self.types.class_chain(class_name.as_str());
                 // A grammar cursor reduced to an eager `Instance` (the
                 // post-parse `.ast`/`actions` rebuild) still has to relate to
                 // `Match`. See `ensure_match_in_chain`.
                 if value.is_match_instance() {
-                    self.ensure_match_in_chain(chain)
+                    self.types.ensure_match_in_chain(chain)
                 } else {
                     chain
                 }
             }
-            ValueView::Package(name) => self.class_chain(name.as_str()),
-            ValueView::ParametricRole { base_name, .. } => self.class_chain(base_name.as_str()),
+            ValueView::Package(name) => self.types.class_chain(name.as_str()),
+            ValueView::ParametricRole { base_name, .. } => self.types.class_chain(base_name.as_str()),
 
             // A `Promise` carries its own (possibly subclassed, e.g. `class
             // Meows is Promise {}`) class name (see `promise_class_name` in
@@ -204,7 +184,7 @@ impl Interpreter {
             // `Test.rakumod`'s `isa-ok` calls for a non-`Str` expected type)
             // was False even though `.isa(Meows)` (a separate, Promise-aware
             // code path in `Value::isa_check`) was already True.
-            ValueView::Promise(p) => self.class_chain(&p.class_name().resolve()),
+            ValueView::Promise(p) => self.types.class_chain(&p.class_name().resolve()),
 
             // Enum (V3): raku puts the enum type itself ahead of its base type,
             // unlike `value_type_name`'s "Int" answer for every enum value. The
@@ -283,66 +263,7 @@ impl Interpreter {
         ])
     }
 
-    /// The dispatch chain for an Instance/Package/ParametricRole named `name`: a
-    /// builtin-catalog chain if `name` (or its Buf/Blob-normalized form) is a catalog
-    /// type, otherwise the registry's class MRO with a catalog tail spliced on where
-    /// a builtin ancestor (e.g. a user class `is Array`) does not already carry one.
-    fn class_chain(&mut self, name: &str) -> Chain {
-        if let Some(mro) = builtin_type_mro_ids(name) {
-            return Cow::Borrowed(mro);
-        }
-        let normalized = crate::runtime::utils::normalize_buf_type_name(name);
-        if normalized != name
-            && let Some(mro) = builtin_type_mro_ids(&normalized)
-        {
-            return Cow::Borrowed(mro);
-        }
-        Cow::Owned(self.class_chain_with_catalog_tail(name))
-    }
 
-    /// The registry MRO for `class_name`, with a builtin catalog's tail spliced in the
-    /// moment a builtin ancestor appears that the registry MRO does not already
-    /// continue past — e.g. `class Foo is Array {}` registers as `[Foo, Array]` (the
-    /// registry has no model of Array's own List/Cool/Any/Mu ancestry for a class it
-    /// never registered), so the catalog's `Array` row supplies the rest:
-    /// `[Foo, Array, List, Cool, Any, Mu]`.
-    fn class_chain_with_catalog_tail(&mut self, class_name: &str) -> Vec<TypeId> {
-        let reg_mro = self.class_mro(class_name);
-        let mut chain: Vec<TypeId> = Vec::with_capacity(reg_mro.len());
-        for (i, sym) in reg_mro.iter().enumerate() {
-            chain.push(TypeId::from_symbol(*sym));
-            if let Some(info) = builtin_type_info(sym.as_str()) {
-                let continues = info
-                    .mro
-                    .get(1)
-                    .is_some_and(|next| reg_mro.get(i + 1).is_some_and(|s| s.as_str() == *next));
-                if continues {
-                    // `reg_mro` already carries the catalog's own continuation
-                    // (ADR-0019 E2b twelfth slice: `class_mro`'s parametrized-name
-                    // fallback for `Array[Int]`/`array[int32]`/`CArray[uint8]`
-                    // splices the full catalog tail itself) -- push the rest of
-                    // `reg_mro` verbatim instead of stopping here, or the chain
-                    // would silently drop everything past this builtin ancestor.
-                    chain.extend(reg_mro[i + 1..].iter().map(|s| TypeId::from_symbol(*s)));
-                } else {
-                    // Same row, pre-interned: `builtin_type_mro_ids` and
-                    // `builtin_type_info` are two views of one table entry, so
-                    // the row's presence above guarantees this lookup hits.
-                    let row_ids = builtin_type_mro_ids(sym.as_str()).unwrap_or_default();
-                    for &tid in row_ids.iter().skip(1) {
-                        if !chain.contains(&tid) {
-                            chain.push(tid);
-                        }
-                    }
-                }
-                break;
-            }
-        }
-        if chain.is_empty() {
-            chain.push(TypeId::intern(class_name));
-        }
-        chain
-    }
 
     /// The chain for a `Mixin(inner, mixins)` value: either the allomorph shortcut
     /// (V4, mirroring `value_type_name`'s Mixin arm exactly) or the general role-mixin
@@ -474,7 +395,7 @@ impl Interpreter {
             // The type object of `Class.^mixin(R)`: its metaobject is the
             // mixin class `Class+{R}`, whose members the `^` methods read.
             ValueView::Mixin(..) => self
-                .mixin_class_of_type_object(value)
+                .types.mixin_class_of_type_object(value)
                 .unwrap_or_else(|| self.dispatch_owner_name(value).to_string()),
             _ => self.dispatch_owner_name(value).to_string(),
         }
@@ -562,6 +483,91 @@ fn chain_owner_probe(chain: &[TypeId], mut probe: impl FnMut(&'static str) -> bo
         let folded = crate::builtins::builtin_type_methods::canonical_builtin_owner(owner);
         !folded.is_empty() && folded != owner && probe(folded)
     })
+}
+
+
+impl crate::runtime::type_state::TypeState {
+    /// Splice the `Match` chain onto a grammar cursor's owner chain when the
+    /// grammar's own registration does not already reach it.
+    ///
+    /// A cursor IS a `Match` (raku: `Grammar` IS a `Match` subclass), and a
+    /// grammar declared as a statement gets there through its `Grammar` parent
+    /// and the builtin type catalog. An ANONYMOUS grammar (`my grammar { … }`)
+    /// does not: it is registered as a bare package with no parents at all, so
+    /// its chain stops at itself and the cursor would relate to no type
+    /// whatsoever. Rather than leave that hole, assert the invariant here — the
+    /// one place a cursor's dispatch chain is computed.
+    fn ensure_match_in_chain(&mut self, chain: Chain) -> Chain {
+        if chain.iter().any(|t| t.as_str() == "Match") {
+            return chain;
+        }
+        let tail = self.class_chain("Match");
+        let mut chain = chain.into_owned();
+        chain.retain(|t| !tail.contains(t));
+        chain.extend_from_slice(&tail);
+        Cow::Owned(chain)
+    }
+
+    /// The dispatch chain for an Instance/Package/ParametricRole named `name`: a
+    /// builtin-catalog chain if `name` (or its Buf/Blob-normalized form) is a catalog
+    /// type, otherwise the registry's class MRO with a catalog tail spliced on where
+    /// a builtin ancestor (e.g. a user class `is Array`) does not already carry one.
+    fn class_chain(&mut self, name: &str) -> Chain {
+        if let Some(mro) = builtin_type_mro_ids(name) {
+            return Cow::Borrowed(mro);
+        }
+        let normalized = crate::runtime::utils::normalize_buf_type_name(name);
+        if normalized != name
+            && let Some(mro) = builtin_type_mro_ids(&normalized)
+        {
+            return Cow::Borrowed(mro);
+        }
+        Cow::Owned(self.class_chain_with_catalog_tail(name))
+    }
+
+    /// The registry MRO for `class_name`, with a builtin catalog's tail spliced in the
+    /// moment a builtin ancestor appears that the registry MRO does not already
+    /// continue past — e.g. `class Foo is Array {}` registers as `[Foo, Array]` (the
+    /// registry has no model of Array's own List/Cool/Any/Mu ancestry for a class it
+    /// never registered), so the catalog's `Array` row supplies the rest:
+    /// `[Foo, Array, List, Cool, Any, Mu]`.
+    fn class_chain_with_catalog_tail(&mut self, class_name: &str) -> Vec<TypeId> {
+        let reg_mro = self.class_mro(class_name);
+        let mut chain: Vec<TypeId> = Vec::with_capacity(reg_mro.len());
+        for (i, sym) in reg_mro.iter().enumerate() {
+            chain.push(TypeId::from_symbol(*sym));
+            if let Some(info) = builtin_type_info(sym.as_str()) {
+                let continues = info
+                    .mro
+                    .get(1)
+                    .is_some_and(|next| reg_mro.get(i + 1).is_some_and(|s| s.as_str() == *next));
+                if continues {
+                    // `reg_mro` already carries the catalog's own continuation
+                    // (ADR-0019 E2b twelfth slice: `class_mro`'s parametrized-name
+                    // fallback for `Array[Int]`/`array[int32]`/`CArray[uint8]`
+                    // splices the full catalog tail itself) -- push the rest of
+                    // `reg_mro` verbatim instead of stopping here, or the chain
+                    // would silently drop everything past this builtin ancestor.
+                    chain.extend(reg_mro[i + 1..].iter().map(|s| TypeId::from_symbol(*s)));
+                } else {
+                    // Same row, pre-interned: `builtin_type_mro_ids` and
+                    // `builtin_type_info` are two views of one table entry, so
+                    // the row's presence above guarantees this lookup hits.
+                    let row_ids = builtin_type_mro_ids(sym.as_str()).unwrap_or_default();
+                    for &tid in row_ids.iter().skip(1) {
+                        if !chain.contains(&tid) {
+                            chain.push(tid);
+                        }
+                    }
+                }
+                break;
+            }
+        }
+        if chain.is_empty() {
+            chain.push(TypeId::intern(class_name));
+        }
+        chain
+    }
 }
 
 #[cfg(test)]

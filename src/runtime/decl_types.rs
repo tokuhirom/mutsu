@@ -676,7 +676,7 @@ pub(crate) struct SquishIteratorMeta {
 impl crate::value::signature::SubsetBases for crate::runtime::Interpreter {
     // Cost: O(1) expected, one registry hash probe.
     fn subset_base(&self, name: &str) -> Option<String> {
-        self.registry().subsets.get(name).map(|s| s.base.clone())
+        self.types.registry().subsets.get(name).map(|s| s.base.clone())
     }
 
     // Cost: O(1) expected, one cache hash probe.

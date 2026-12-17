@@ -53,10 +53,10 @@ impl Interpreter {
         };
         let (enum_name, key) = (enum_name.as_str(), key.as_str());
         self.resolve_bareword_type_name(enum_name)
-            .filter(|r| self.registry().enum_types.contains_key(r))
-            .or_else(|| self.enum_registry_name(enum_name))
+            .filter(|r| self.types.registry().enum_types.contains_key(r))
+            .or_else(|| self.types.enum_registry_name(enum_name))
             .and_then(|resolved| {
-                self.registry()
+                self.types.registry()
                     .enum_types
                     .get(&resolved)
                     .map(|variants| variants.iter().any(|(k, _)| k == key))
@@ -129,8 +129,8 @@ impl Interpreter {
                     let (enum_name, value) = (enum_name.as_str(), value.as_str());
                     // The enum may be registered under its package-qualified
                     // name (declared inside `unit module M`).
-                    self.enum_registry_name(enum_name).is_some_and(|resolved| {
-                        self.registry()
+                    self.types.enum_registry_name(enum_name).is_some_and(|resolved| {
+                        self.types.registry()
                             .enum_types
                             .get(&resolved)
                             .is_some_and(|variants| variants.iter().any(|(k, _)| k == value))
@@ -162,7 +162,7 @@ impl Interpreter {
         // registry does.
         if s.chars().next().is_some_and(|c| c.is_ascii_uppercase())
             && !crate::qualified::is_qualified_str(s)
-            && self.sole_enum_with_variant(s).is_some()
+            && self.types.sole_enum_with_variant(s).is_some()
         {
             return true;
         }
@@ -425,36 +425,7 @@ impl Interpreter {
         err
     }
 
-    /// The one declared enum that has a variant named `key`, as `(enum name,
-    /// index)`. `None` when no enum or more than one has it: the bare spelling
-    /// of a module's enum value (`--> Comma`) is only unambiguous then.
-    // Cost: O(e * v), e = declared enums, v = variants per enum.
-    fn sole_enum_with_variant(&self, key: &str) -> Option<(String, usize)> {
-        let mut found: Option<(String, usize)> = None;
-        for (name, variants) in &self.registry().enum_types {
-            if let Some(index) = variants.iter().position(|(k, _)| k == key) {
-                if found.is_some() {
-                    return None;
-                }
-                found = Some((name.clone(), index));
-            }
-        }
-        found
-    }
 
-    /// The registered name of the enum written `name`: that exact key, else the
-    /// one declared enum whose package-qualified name ends in `::name`.
-    // Cost: O(e), e = declared enums.
-    fn enum_registry_name(&self, name: &str) -> Option<String> {
-        let enums = &self.registry().enum_types;
-        if enums.contains_key(name) {
-            return Some(name.to_string());
-        }
-        let suffix = format!("::{name}");
-        let mut hits = enums.keys().filter(|k| k.ends_with(&suffix));
-        let first = hits.next()?;
-        hits.next().is_none().then(|| first.clone())
-    }
 
     pub(crate) fn evaluate_definite_return_value(&mut self, spec: &str) -> Result<Value, RuntimeError> {
         if let Some(name) = Self::return_spec_scalar_name(spec) {
@@ -505,9 +476,9 @@ impl Interpreter {
         // build the value from the registry's variant list.
         if !crate::qualified::is_qualified_str(s)
             && s.chars().next().is_some_and(|c| c.is_ascii_uppercase())
-            && let Some((resolved, index)) = self.sole_enum_with_variant(s)
+            && let Some((resolved, index)) = self.types.sole_enum_with_variant(s)
             && let Some((_, val)) = self
-                .registry()
+                .types.registry()
                 .enum_types
                 .get(&resolved)
                 .and_then(|variants| variants.get(index))
@@ -523,10 +494,10 @@ impl Interpreter {
             && let (enum_name, key) = (enum_name.as_str(), key.as_str())
             && let Some(resolved) = self
                 .resolve_bareword_type_name(enum_name)
-                .filter(|r| self.registry().enum_types.contains_key(r))
-                .or_else(|| self.enum_registry_name(enum_name))
+                .filter(|r| self.types.registry().enum_types.contains_key(r))
+                .or_else(|| self.types.enum_registry_name(enum_name))
             && let Some((index, (_, val))) = self
-                .registry()
+                .types.registry()
                 .enum_types
                 .get(&resolved)
                 .and_then(|variants| variants.iter().enumerate().find(|(_, (k, _))| k == key))
@@ -694,7 +665,7 @@ impl Interpreter {
         // the checks below ran on each of those calls to reach this (#17331).
         // A `subset Mu` cannot be declared (the name exists), but the registry
         // is asked rather than assumed.
-        if spec == "Mu" && !self.is_subset_type_name("Mu") {
+        if spec == "Mu" && !self.types.is_subset_type_name("Mu") {
             return Ok(value);
         }
         let resolved_spec = if memo.is_some() {
@@ -724,7 +695,7 @@ impl Interpreter {
         }
 
         // Check if this is a subset type
-        let subset = self.registry().subsets.get(spec).cloned();
+        let subset = self.types.registry().subsets.get(spec).cloned();
         if let Some(subset) = subset {
             // For subsets with coercion base types, coerce first then check predicate
             if subset.base.contains('(') && subset.base.ends_with(')') {
@@ -767,7 +738,7 @@ impl Interpreter {
         {
             let inner = &spec[open + 1..spec.len() - 1];
             let (inner_base, _) = super::types::strip_type_smiley(inner);
-            let ok = match self.container_type_metadata(&checked) {
+            let ok = match self.types.container_type_metadata(&checked) {
                 Some(meta) if !meta.value_type.is_empty() => {
                     let (mvt_base, _) = super::types::strip_type_smiley(&meta.value_type);
                     Self::type_matches(inner_base, mvt_base)
@@ -896,7 +867,7 @@ impl Interpreter {
         }
 
         // For subset targets, check the where constraint
-        let subset = self.registry().subsets.get(base_target).cloned();
+        let subset = self.types.registry().subsets.get(base_target).cloned();
         if let Some(subset) = subset
             && let Some(ref pred) = subset.predicate
         {
@@ -917,7 +888,7 @@ impl Interpreter {
         value: Value,
     ) -> Result<Value, RuntimeError> {
         // If target is a subset, coerce to the subset's base type
-        let subset = self.registry().subsets.get(target).cloned();
+        let subset = self.types.registry().subsets.get(target).cloned();
         if let Some(subset) = subset {
             let (base, _) = super::types::strip_type_smiley(&subset.base);
             return self.try_coerce_value_for_constraint(&format!("{}()", base), value);
@@ -937,5 +908,38 @@ impl Interpreter {
             Ok(result) => result.truthy(),
             Err(_) => false,
         }
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// The one declared enum that has a variant named `key`, as `(enum name,
+    /// index)`. `None` when no enum or more than one has it: the bare spelling
+    /// of a module's enum value (`--> Comma`) is only unambiguous then.
+    // Cost: O(e * v), e = declared enums, v = variants per enum.
+    fn sole_enum_with_variant(&self, key: &str) -> Option<(String, usize)> {
+        let mut found: Option<(String, usize)> = None;
+        for (name, variants) in &self.registry().enum_types {
+            if let Some(index) = variants.iter().position(|(k, _)| k == key) {
+                if found.is_some() {
+                    return None;
+                }
+                found = Some((name.clone(), index));
+            }
+        }
+        found
+    }
+
+    /// The registered name of the enum written `name`: that exact key, else the
+    /// one declared enum whose package-qualified name ends in `::name`.
+    // Cost: O(e), e = declared enums.
+    fn enum_registry_name(&self, name: &str) -> Option<String> {
+        let enums = &self.registry().enum_types;
+        if enums.contains_key(name) {
+            return Some(name.to_string());
+        }
+        let suffix = format!("::{name}");
+        let mut hits = enums.keys().filter(|k| k.ends_with(&suffix));
+        let first = hits.next()?;
+        hits.next().is_none().then(|| first.clone())
     }
 }

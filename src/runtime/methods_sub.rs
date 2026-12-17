@@ -145,7 +145,7 @@ impl Interpreter {
                 class_name,
                 attributes,
                 ..
-            } if self.is_method_object_class(&class_name.resolve()) => {
+            } if self.types.is_method_object_class(&class_name.resolve()) => {
                 let info = attributes
                     .as_map()
                     .get("signature")

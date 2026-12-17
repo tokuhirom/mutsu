@@ -423,7 +423,7 @@ impl Interpreter {
                 return false;
             }
             let class = class.resolve();
-            return self.class_mro(&class).iter().any(|c| c.as_str() == base_type)
+            return self.types.class_mro(&class).iter().any(|c| c.as_str() == base_type)
                 || self.class_does_role(&class, base_type);
         }
         // Every enum type object and every enum value does the
@@ -435,10 +435,10 @@ impl Interpreter {
         // `$instance ~~ Enumeration` wrong for one that had.
         let is_enum = match left.view() {
             ValueView::Enum { .. } => true,
-            ValueView::Package(n) => self.registry().enum_types.contains_key(&*n.resolve()),
+            ValueView::Package(n) => self.types.registry().enum_types.contains_key(&*n.resolve()),
             _ => false,
         };
-        if (base_type == "Enumeration" || self.enum_does_marker_role(left, base_type)) && is_enum {
+        if (base_type == "Enumeration" || self.types.enum_does_marker_role(left, base_type)) && is_enum {
             // An enum value is defined (:D); a bare enum type object is
             // undefined (:U).
             return match smiley {
@@ -459,7 +459,7 @@ impl Interpreter {
         // attribute is the enum's type object, not one of its values
         // (`roast/S12-enums/misc.t`'s `throws-like ..., type =>
         // Direction` under `MUTSU_REAL_TEST=1`).
-        if self.registry().enum_types.contains_key(base_type) {
+        if self.types.registry().enum_types.contains_key(base_type) {
             let enum_match = matches!(
                 left.view(),
                 ValueView::Enum { enum_type, .. } if enum_type.as_str() == base_type
@@ -497,7 +497,7 @@ impl Interpreter {
         if matches!(left.view(), ValueView::Hash(_))
             && let Some((hash_base, _)) = Self::parse_generic_constraint(&type_name_resolved)
             && (hash_base == "Hash" || hash_base == "Associative")
-            && !self.has_container_type_metadata(left)
+            && !self.types.has_container_type_metadata(left)
         {
             return false;
         }
@@ -563,11 +563,11 @@ impl Interpreter {
                 ValueView::Nil => true,
                 ValueView::Instance { class_name, .. } => {
                     crate::value::failure_class::is_failure_class(class_name)
-                        || self.class_mro(class_name.as_str()).iter().any(|c| *c == crate::sym!("Nil"))
+                        || self.types.class_mro(class_name.as_str()).iter().any(|c| *c == crate::sym!("Nil"))
                 }
                 ValueView::Package(name) => {
                     name == crate::sym!("Nil")
-                        || self.class_mro(name.as_str()).iter().any(|c| *c == crate::sym!("Nil"))
+                        || self.types.class_mro(name.as_str()).iter().any(|c| *c == crate::sym!("Nil"))
                 }
                 _ => false,
             },
@@ -593,7 +593,7 @@ impl Interpreter {
             (_, ValueView::Instance { class_name, .. } | ValueView::Package(class_name))
                 if !matches!(left.view(), ValueView::Junction { .. })
                     && !(matches!(right.view(), ValueView::Package(_))
-                        && self.registry().roles.contains_key(class_name.as_str()))
+                        && self.types.registry().roles.contains_key(class_name.as_str()))
                     && self.has_user_method_of(class_name, crate::symbol::wk::accepts_method())
                     && match self.user_accepts_applies(&class_name.resolve(), right, left) {
                         Ok(applies) => applies,
@@ -1461,7 +1461,7 @@ impl Interpreter {
                     self.role_parent_args_for(&lhs_base.resolve(), lhs_args, &rhs_base.resolve())
                 {
                     parent_args
-                } else if self.role_is_subtype(&lhs_base.resolve(), &rhs_base.resolve()) {
+                } else if self.types.role_is_subtype(&lhs_base.resolve(), &rhs_base.resolve()) {
                     lhs_args.to_vec()
                 } else {
                     return false;
@@ -1492,7 +1492,7 @@ impl Interpreter {
                 // is True. This arm short-circuits the generic Package handling
                 // that answers those for a plain role, so assert it here.
                 if crate::runtime::types::ROLE_PRETENDS_TO_BE.contains(&rhs_resolved.as_str())
-                    && self.is_role_type_name(&lhs_base_resolved)
+                    && self.types.is_role_type_name(&lhs_base_resolved)
                 {
                     return true;
                 }
@@ -1500,7 +1500,7 @@ impl Interpreter {
                     || self
                         .role_parent_args_for(&lhs_base_resolved, lhs_args, &rhs_resolved)
                         .is_some()
-                    || self.role_is_subtype(&lhs_base_resolved, &rhs_resolved)
+                    || self.types.role_is_subtype(&lhs_base_resolved, &rhs_resolved)
                 {
                     return true;
                 }
@@ -1509,7 +1509,7 @@ impl Interpreter {
                 // Clone the parametric candidate's parents out under a single guard,
                 // then drop it before the loop re-enters (class_mro is &mut self).
                 let candidate_parents = {
-                    let registry = self.registry();
+                    let registry = self.types.registry();
                     registry
                         .role_candidates
                         .get(&lhs_base_resolved)
@@ -1529,7 +1529,7 @@ impl Interpreter {
                             return true;
                         }
                         // Walk parent's MRO for transitive matching
-                        let parent_mro = self.class_mro(&parent);
+                        let parent_mro = self.types.class_mro(&parent);
                         if parent_mro
                             .iter()
                             .any(|p| Self::type_matches(&rhs_resolved, p.as_str()))
@@ -1537,7 +1537,7 @@ impl Interpreter {
                             return true;
                         }
                         // Check composed roles of parent class
-                        if let Some(composed) = self.registry().class_composed_roles.get(&parent) {
+                        if let Some(composed) = self.types.registry().class_composed_roles.get(&parent) {
                             for cr in composed {
                                 let cr_base =
                                     cr.split_once('[').map(|(b, _)| b).unwrap_or(cr.as_str());
@@ -1623,7 +1623,7 @@ impl Interpreter {
                     if matches!(left_value.view(), ValueView::Hash(_))
                         && (rhs_base_resolved == "Hash" || rhs_base_resolved == "Associative")
                     {
-                        if let Some(info) = self.container_type_metadata(left_value) {
+                        if let Some(info) = self.types.container_type_metadata(left_value) {
                             let vt = &info.value_type;
                             if let Some(ref kt) = info.key_type {
                                 if vt != "Any" || kt != "Str" {
@@ -1642,7 +1642,7 @@ impl Interpreter {
                     } else if matches!(left_value.view(), ValueView::Array(..))
                         && (rhs_base_resolved == "Array" || rhs_base_resolved == "Positional")
                     {
-                        if let Some(info) = self.container_type_metadata(left_value) {
+                        if let Some(info) = self.types.container_type_metadata(left_value) {
                             let vt = &info.value_type;
                             if vt != "Any" && vt != "Mu" {
                                 return Some(crate::value::ArrayData::new(vec![Value::package(
@@ -1698,7 +1698,7 @@ impl Interpreter {
             (ValueView::Instance { class_name, .. }, ValueView::Mixin(..))
                 if class_name.as_str().contains("+{")
                     && self
-                        .mixin_class_of_type_object(right)
+                        .types.mixin_class_of_type_object(right)
                         .is_some_and(|class| class == class_name.as_str()) =>
             {
                 true
@@ -1771,7 +1771,7 @@ impl Interpreter {
             }
             // Backward-compatibility: enum type objects may still arrive as Str values.
             (_, ValueView::Str(type_name))
-                if self.registry().enum_types.contains_key(type_name.as_str()) =>
+                if self.types.registry().enum_types.contains_key(type_name.as_str()) =>
             {
                 matches!(
                     left.view(),

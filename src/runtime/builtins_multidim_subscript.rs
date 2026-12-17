@@ -226,7 +226,7 @@ impl Interpreter {
                     if def.param_defs.first().is_some_and(|p| {
                         p.type_constraint.as_deref().is_some_and(|t| {
                             let t = t.trim_end_matches([':', 'D', 'U', '?']);
-                            !t.is_empty() && self.has_class(t) && !Self::is_builtin_type(t)
+                            !t.is_empty() && self.types.has_class(t) && !Self::is_builtin_type(t)
                         })
                     }) =>
                 {
@@ -318,7 +318,7 @@ impl Interpreter {
                     || (self.type_matches_value("Positional", t)
                         && self.has_user_method_including_role(&class_name, "keys"))
             }
-            ValueView::Mixin(..) => self.mixin_composes_method(t, "AT-POS"),
+            ValueView::Mixin(..) => self.types.mixin_composes_method(t, "AT-POS"),
             _ => false,
         }
     }
@@ -487,7 +487,7 @@ impl Interpreter {
             if self.has_user_method(&class_name.resolve(), "AT-KEY"))
             // `my %m is Foo`: the role is mixed into a Hash, giving a Mixin.
             || (matches!(target.view(), ValueView::Mixin(..))
-                && self.mixin_composes_method(&target, "AT-KEY"))
+                && self.types.mixin_composes_method(&target, "AT-KEY"))
         {
             Some(target.clone())
         } else {
@@ -727,7 +727,7 @@ impl Interpreter {
                     .and_then(|name| self.var_default(name).cloned())
             });
             let type_constraint_default = self
-                .container_type_metadata(&target)
+                .types.container_type_metadata(&target)
                 .map(|info| info.value_type)
                 .filter(|t| !t.is_empty())
                 .or_else(|| {
@@ -884,7 +884,7 @@ impl Interpreter {
                 let missing_default = self
                     .container_default(&target)
                     .or_else(|| {
-                        self.container_type_metadata(&target)
+                        self.types.container_type_metadata(&target)
                             .map(|info| Value::package(Symbol::intern(&info.value_type)))
                     })
                     .or_else(|| {

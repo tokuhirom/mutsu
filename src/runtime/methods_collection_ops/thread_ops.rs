@@ -113,7 +113,7 @@ impl Interpreter {
         // Immediate stdout so the thread's output lands in real chronological
         // order relative to the main thread's direct writes.
         let mut thread_interp = self.fork_for_callback();
-        thread_interp.set_immediate_stdout(true);
+        thread_interp.io.set_immediate_stdout(true);
         let mutsu_tid = thread_id as i64;
         // Use the large user-code stack (matches `start {}` / Promise / Supply
         // worker threads): `Thread.start` runs arbitrary user code, and the
@@ -243,7 +243,7 @@ impl Interpreter {
         // thread spawned inside a subtest, which cannot use immediate stdout —
         // see `dispatch_thread_start`) so it lands in real chronological order
         // now, rather than at some later, possibly out-of-order sync point.
-        self.drain_shared_thread_output();
+        self.io.drain_shared_thread_output();
         Ok(Value::TRUE)
     }
 }

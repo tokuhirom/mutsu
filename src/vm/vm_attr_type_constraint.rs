@@ -80,7 +80,7 @@ impl Interpreter {
         attr_name: &str,
         attr_sym: Symbol,
     ) -> Option<String> {
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         let key = (class, attr_sym);
         {
             let mut cache = self.types.attr_type_constraint_cache.borrow_mut();
@@ -100,7 +100,7 @@ impl Interpreter {
         // The walk reads the registry only, but guard against a write made
         // during it all the same: remember the answer only for the generation
         // it was computed under.
-        if self.registry_write_generation() == generation {
+        if self.types.registry_write_generation() == generation {
             self.types
                 .attr_type_constraint_cache
                 .borrow_mut()
@@ -125,9 +125,10 @@ impl Interpreter {
         // One MRO for the whole lookup: an `Arc` of the registry's cached C3
         // order, where this used to copy it into `String`s up to three times
         // per attribute store (ADR-0121 D1).
-        let mro = self.mro_syms_readonly(class_name);
+        let mro = self.types.mro_syms_readonly(class_name);
         let has_sigil_collision = mro.iter().any(|cls| {
-            self.registry()
+            self.types
+                .registry()
                 .classes
                 .get(cls.as_str())
                 .is_some_and(|class_def| {
@@ -139,7 +140,8 @@ impl Interpreter {
         });
         let tc = if has_sigil_collision {
             mro.iter().find_map(|cls| {
-                self.registry()
+                self.types
+                    .registry()
                     .classes
                     .get(cls.as_str())
                     .and_then(|class_def| {
@@ -156,11 +158,11 @@ impl Interpreter {
         // A nested class type (`class URI { class Authority {}; has Authority
         // $.authority }`) is declared by its short name but registered fully
         // qualified — resolve it so the reset type object dispatches methods.
-        if !self.registry().classes.contains_key(&tc) {
+        if !self.types.registry().classes.contains_key(&tc) {
             let tc_sym = Symbol::intern(&tc);
             for cls in mro.iter() {
                 let qualified = crate::qualified::qualified(*cls, tc_sym).as_str();
-                if self.registry().classes.contains_key(qualified) {
+                if self.types.registry().classes.contains_key(qualified) {
                     return Some(self.with_attr_smiley(&mro, bare, qualified));
                 }
             }
@@ -173,7 +175,8 @@ impl Interpreter {
     // Cost: O(d), d = ancestors in `mro`.
     fn with_attr_smiley(&self, mro: &[Symbol], bare: &str, tc: &str) -> String {
         let smiley = mro.iter().find_map(|cls| {
-            self.registry()
+            self.types
+                .registry()
                 .classes
                 .get(cls.as_str())
                 .and_then(|cd| cd.attribute_smileys.get(bare))

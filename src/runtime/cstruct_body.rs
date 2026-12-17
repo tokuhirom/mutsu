@@ -223,7 +223,7 @@ impl Interpreter {
     /// has no layout NativeCall can compute (or no fields).
     // Cost: O(1) on a memo hit; a miss costs `cstruct_layout`, O(a) in the class's attributes.
     fn cstruct_body_layout(&mut self, class: Symbol) -> Option<BodyLayout> {
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         self.caches.cstruct_memo.sync(generation);
         if let Some(layout) = self.caches.cstruct_memo.layouts.get(&class) {
             return layout.clone();
@@ -231,7 +231,7 @@ impl Interpreter {
         let layout = self.cstruct_layout(class.as_str()).and_then(BodyLayout::new);
         // Computing the layout may cache into the registry; an answer computed
         // across such a write is not recorded.
-        if layout.is_some() && self.registry_write_generation() == generation {
+        if layout.is_some() && self.types.registry_write_generation() == generation {
             self.caches
                 .cstruct_memo
                 .layouts
@@ -250,7 +250,7 @@ impl Interpreter {
     // z = bytes of the struct (zeroed).
     pub(crate) fn install_cstruct_storage(&mut self, instance: &Value) {
         {
-            let reg = self.registry();
+            let reg = self.types.registry();
             if reg.cstruct_classes.is_empty() && reg.cunion_classes.is_empty() {
                 return;
             }
@@ -264,7 +264,7 @@ impl Interpreter {
             return;
         };
         let declared = {
-            let reg = self.registry();
+            let reg = self.types.registry();
             reg.cstruct_classes.contains(class_name.as_str())
                 || reg.cunion_classes.contains(class_name.as_str())
         };

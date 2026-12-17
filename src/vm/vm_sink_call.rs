@@ -39,7 +39,7 @@ impl Interpreter {
                 self.has_user_method(class_name.as_str(), "sink")
                     || self.user_find_method_declares(&value)
             }
-            _ => value.is_mixin_value() && self.mixin_composes_method(&value, "sink"),
+            _ => value.is_mixin_value() && self.types.mixin_composes_method(&value, "sink"),
         };
         if !has_user_sink {
             return false;
@@ -59,8 +59,9 @@ impl Interpreter {
         if let Some(crate::opcode::OpCode::LexImportCall { chain_idx }) =
             ip.checked_sub(2).and_then(|at| code.ops.get(at))
             && let Some(chain) = code.lexical_import_chains.get(*chain_idx as usize)
-            && let Some(binding) =
-                self.lexical_import_binding(chain, crate::symbol::Symbol::intern(&name))
+            && let Some(binding) = self
+                .module
+                .lexical_import_binding(chain, crate::symbol::Symbol::intern(&name))
         {
             return match binding {
                 crate::runtime::lexical_imports::LexicalImport::Code(callable) => {

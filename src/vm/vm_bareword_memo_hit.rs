@@ -11,7 +11,7 @@ impl Interpreter {
     /// `vm_jit_bareword_step` shim. It cannot fail.
     // Cost: O(1), as the memo hit of `exec_get_bare_word_op`.
     pub(super) fn push_bare_word_memo_hit(&mut self, code: &CompiledCode, name_idx: u32) -> bool {
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         let sites = code.constants.len();
         let Some((value, context)) =
             code.bareword_sites

@@ -74,7 +74,7 @@ impl Interpreter {
                 (p.where_constraint.is_some() && !p.is_variadic())
                     || tc
                         .map(Self::constraint_base_name)
-                        .is_some_and(|base| self.constraint_is_subset(base))
+                        .is_some_and(|base| self.types.constraint_is_subset(base))
             })
             .count();
         let typed_param_count = params
@@ -257,7 +257,7 @@ impl Interpreter {
                         .type_constraint
                         .as_deref()
                         .map(Self::constraint_base_name)
-                        .is_some_and(|base| self.constraint_is_subset(base));
+                        .is_some_and(|base| self.types.constraint_is_subset(base));
             }
             slot += 1;
             // A positional slurpy that receives no argument is not compared
@@ -441,8 +441,8 @@ impl Interpreter {
         // rank against the same type, or `Positional` out-narrows `VL` for a
         // `VL` argument.
         if by_owner == base
-            && self.registry().has_lexical_type_key_for(base)
-            && let Some(key) = self.unique_lexical_type_key(base)
+            && self.types.registry().has_lexical_type_key_for(base)
+            && let Some(key) = self.types.unique_lexical_type_key(base)
         {
             return key;
         }
@@ -465,7 +465,7 @@ impl Interpreter {
             return self.type_hierarchy_distance(base, &Value::package(Symbol::intern(&return_type)));
         }
         if pd.name.starts_with('@') || pd.name.starts_with('%') {
-            if let Some(info) = self.container_type_metadata(arg)
+            if let Some(info) = self.types.container_type_metadata(arg)
                 && !info.value_type.is_empty()
             {
                 return self

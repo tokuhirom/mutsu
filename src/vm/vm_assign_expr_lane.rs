@@ -20,7 +20,7 @@ impl Interpreter {
         let Some(name_sym) = code.locals_sym.get(idx).copied() else {
             return false;
         };
-        if self.readonly_kind_sym(name_sym).is_some() {
+        if self.lexicals.readonly_kind_sym(name_sym).is_some() {
             return false;
         }
         if !self.exec_set_local_scalar_fast(code, idx as u32) {

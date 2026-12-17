@@ -53,7 +53,7 @@ impl Interpreter {
             return;
         }
         let added: Vec<String> = self
-            .registry()
+            .types.registry()
             .classes
             .keys()
             .filter(|name| !classes_before.contains_key(name))

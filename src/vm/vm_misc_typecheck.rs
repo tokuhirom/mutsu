@@ -65,7 +65,7 @@ impl Interpreter {
             // draws the same line): the walk below would only prove it by a
             // chain of by-name env misses, ~35k instructions per declaration.
             let declared_type = {
-                let registry = self.registry();
+                let registry = self.types.registry();
                 registry.classes.contains_key(base) || registry.roles.contains_key(base)
             };
             // A lexical type the running scope binds names its own
@@ -323,7 +323,7 @@ impl Interpreter {
                 declared_constraint,
                 "List" | "Array" | "Positional" | "Seq" | "Cool" | "Any" | "Mu" | "Iterable"
             ) || {
-                let ultimate_base = self.resolve_subset_base_type(declared_constraint);
+                let ultimate_base = self.types.resolve_subset_base_type(declared_constraint);
                 matches!(
                     ultimate_base.as_str(),
                     "List"
@@ -431,7 +431,7 @@ impl Interpreter {
         // Native integer type check: validate value is an integer in range.
         // Native types cannot hold Nil/type objects — reject them.
         // A user subset spelled like a native type shadows it (#12359).
-        let shadowed_by_subset = self.constraint_is_user_subset(base_constraint);
+        let shadowed_by_subset = self.types.constraint_is_user_subset(base_constraint);
         // A definite native type (`my int:D $n = 3`) takes no value at all:
         // what is assigned is a boxed `Int`/`Num`/`Str`, which is not the
         // `int:D` of the declaration (rakudo's RakuAST frontend, the oracle,
@@ -651,7 +651,7 @@ impl Interpreter {
                 // In Raku this is a compile-time failure grouped into an
                 // X::Comp::Group whose `.sorrows` holds the underlying
                 // X::Undeclared (with type "Did you mean" suggestions).
-                let suggestions = self.suggest_type_names(constraint);
+                let suggestions = self.types.suggest_type_names(constraint);
                 let mut undecl_msg = format!("Type '{}' is not declared.", constraint);
                 if suggestions.len() == 1 {
                     undecl_msg.push_str(&format!(" Did you mean '{}'?", suggestions[0]));
@@ -797,7 +797,7 @@ impl Interpreter {
             | ("num" | "num64", ValueView::Num(_)) => None,
             _ => return false,
         };
-        if !(self.registry().subsets.is_empty()
+        if !(self.types.registry().subsets.is_empty()
             && self.type_decl_constraint_is_plain_builtin(code, tc_idx, constraint))
         {
             return false;

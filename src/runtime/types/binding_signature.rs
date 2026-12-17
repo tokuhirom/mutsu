@@ -240,7 +240,7 @@ impl Interpreter {
                 let ph_keys = self.bind_where_placeholders(body, &bound_val);
                 let r = self.eval_param_where_value(pd, true).map(|v| v.truthy());
                 for k in ph_keys {
-                    self.unmark_readonly(&k);
+                    self.lexicals.unmark_readonly(&k);
                     self.env.remove(&k);
                 }
                 r
@@ -291,7 +291,7 @@ impl Interpreter {
                 let ph_keys = self.bind_where_placeholders(body, value);
                 let r = self.eval_param_where_value(pd, true).map(|v| v.truthy());
                 for k in ph_keys {
-                    self.unmark_readonly(&k);
+                    self.lexicals.unmark_readonly(&k);
                     self.env.remove(&k);
                 }
                 r
@@ -390,7 +390,7 @@ impl Interpreter {
                     .eval_param_where_value(pd, record_free_var_writes)
                     .map(|v| v.truthy());
                 for k in ph_keys {
-                    self.unmark_readonly(&k);
+                    self.lexicals.unmark_readonly(&k);
                     self.env.remove(&k);
                 }
                 r
@@ -448,7 +448,7 @@ impl Interpreter {
             self.env.insert(key.clone(), candidate.clone());
             // A `where`-block parameter is read-only, so `where { $^x = ... }`
             // must die rather than silently accept the value.
-            self.mark_readonly(&key);
+            self.lexicals.mark_readonly(&key);
             keys.push(key);
         }
         keys
@@ -525,7 +525,7 @@ impl Interpreter {
         let has_own_iterator = match value.view() {
             ValueView::Seq(..) | ValueView::HyperSeq(..) | ValueView::RaceSeq(..) => true,
             ValueView::Instance { class_name, .. } => {
-                self.class_has_user_method(&class_name.resolve(), "iterator")
+                self.types.class_has_user_method(&class_name.resolve(), "iterator")
             }
             _ => false,
         };
@@ -848,7 +848,7 @@ impl Interpreter {
                     );
                     return Err(err.with_parameter_object(pd, Some(&*self)));
                 }
-            } else if !(predicate_verified && self.constraint_is_user_subset(&resolved_constraint))
+            } else if !(predicate_verified && self.types.constraint_is_user_subset(&resolved_constraint))
                 && !nominal_verified
                 // A subset's `where` that throws raises its exception. The
                 // check reads the constraint name through the frame's static
@@ -906,7 +906,7 @@ impl Interpreter {
                 let refinee = if base == "UInt" {
                     Some("Int".to_string())
                 } else {
-                    self.registry()
+                    self.types.registry()
                         .subsets
                         .get(base)
                         .map(|def| def.base.clone())
@@ -1036,7 +1036,7 @@ impl Interpreter {
         } else {
             self.bind_function_args_values(param_defs, params, args)
         };
-        self.set_pending_call_arg_sources(saved_sources);
+        self.dispatch.set_pending_call_arg_sources(saved_sources);
         bound
     }
 
@@ -2176,7 +2176,7 @@ impl Interpreter {
                         && !handoff_cells.is_empty()
                         && args.len() == call_args.len()
                     {
-                        self.hand_capture_containers(token, call_args, handoff_cells);
+                        self.dispatch.hand_capture_containers(token, call_args, handoff_cells);
                     }
                     // Also collect Pair args that were skipped before positional_idx
                     // (e.g., named args that appeared between positional args)
@@ -2220,7 +2220,7 @@ impl Interpreter {
                                 let ph_keys = self.bind_where_placeholders(body, &capture_value);
                                 let r = self.eval_param_where_value(pd, false).map(|v| v.truthy());
                                 for k in ph_keys {
-                                    self.unmark_readonly(&k);
+                                    self.lexicals.unmark_readonly(&k);
                                     self.env.remove(&k);
                                 }
                                 r
@@ -2706,7 +2706,7 @@ impl Interpreter {
                                 let ph_keys = self.bind_where_placeholders(body, &slurpy_value);
                                 let r = self.eval_param_where_value(pd, false).map(|v| v.truthy());
                                 for k in ph_keys {
-                                    self.unmark_readonly(&k);
+                                    self.lexicals.unmark_readonly(&k);
                                     self.env.remove(&k);
                                 }
                                 r
@@ -4018,7 +4018,7 @@ impl Interpreter {
                             if source_name.starts_with('@') || source_name.starts_with('%') {
                                 let val = unwrap_varref_value(raw_arg.clone());
                                 return self
-                                    .container_type_metadata(&val)
+                                    .types.container_type_metadata(&val)
                                     .filter(|info| !info.value_type.is_empty())
                                     .map(|info| match info.key_type {
                                         Some(kt) => format!("{}{{{}}}", info.value_type, kt),
@@ -4963,9 +4963,9 @@ impl Interpreter {
                 if raw_nonlvalue_params.contains(&pd.name)
                     || raw_aggregate_params.contains(&pd.name)
                 {
-                    self.mark_readonly_sym_with(pd_name_sym, ReadonlyKind::Immutable);
+                    self.lexicals.mark_readonly_sym_with(pd_name_sym, ReadonlyKind::Immutable);
                 } else if !has_mutable_trait {
-                    self.mark_readonly_sym_with(
+                    self.lexicals.mark_readonly_sym_with(
                         pd_name_sym,
                         Self::readonly_kind_for_bind(
                             self.resolve_param_bind(Self::scalar_param_bind(pd), pd),
@@ -4978,7 +4978,7 @@ impl Interpreter {
                     // would otherwise leak in and make this writable param appear
                     // readonly. Drop the mark; the surrounding call path restores
                     // the caller's readonly state via `restore_readonly_vars`.
-                    self.unmark_readonly_sym(pd_name_sym);
+                    self.lexicals.unmark_readonly_sym(pd_name_sym);
                 }
             } else if !self.lexicals.readonly_vars.borrow().is_empty() {
                 // The same leak for a fresh, writable `@`/`%` param: an outer
@@ -4986,7 +4986,7 @@ impl Interpreter {
                 // module or role body) made `sub EXPORT(*@names) { @names ||=
                 // ... }` silently unassignable. Journaled, so the frame's exit
                 // restores the outer mark.
-                self.unmark_readonly(&pd.name);
+                self.lexicals.unmark_readonly(&pd.name);
             }
         }
         // Rakudo's container-descriptor `.name` for `@`/`%` parameters

@@ -51,7 +51,7 @@ impl Interpreter {
         if let Some(def) = self.container_default(container) {
             return Ok(def);
         }
-        if let Some(info) = self.container_type_metadata(container) {
+        if let Some(info) = self.types.container_type_metadata(container) {
             if let Some(native) = NativeNilStore::for_type(&info.value_type) {
                 return Err(native);
             }

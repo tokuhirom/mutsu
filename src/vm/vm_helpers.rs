@@ -17,7 +17,7 @@ impl Interpreter {
         // `CompiledFunction::source_file_sym` interns the declaring path ONCE
         // per routine. Going through the `&str` form re-hashed the whole path
         // (often 60+ bytes) on every named call (#7736).
-        let unit = self.unit_of_source_sym(cf.source_file_sym());
+        let unit = self.io.unit_of_source_sym(cf.source_file_sym());
         std::mem::replace(&mut self.current_unit, unit)
     }
 

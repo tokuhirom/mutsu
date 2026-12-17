@@ -118,8 +118,8 @@ impl Interpreter {
         let inlines = self.loop_obj_inlines(code, sites, carried, &virts)?;
         let calls = self.loop_obj_calls(code, sites, &virts, spec_epoch)?;
         let guard = ObjGuard {
-            method_generation: self.registry().method_generation,
-            write_generation: self.registry_write_generation(),
+            method_generation: self.types.registry().method_generation,
+            write_generation: self.types.registry_write_generation(),
             spec_epoch,
         };
         let objs = ObjPrograms {
@@ -147,7 +147,7 @@ impl Interpreter {
         // number of instances built must not be observable.
         if self.caches.ctor_lane.is_empty()
             || self.accessor_ref().get()
-            || self.registry_has_destroy_methods()
+            || self.types.registry_has_destroy_methods()
         {
             return None;
         }
@@ -160,7 +160,7 @@ impl Interpreter {
             super::vm_method_site_ic::site_key(code, call_ip),
             class_sym,
             &spec.keys,
-            self.registry_write_generation(),
+            self.types.registry_write_generation(),
             spec_epoch,
         )?;
         let attrs = memo.direct.clone().filter(|_| memo.lazy_ok)?;

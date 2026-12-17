@@ -100,7 +100,7 @@ impl Interpreter {
             self.routine_stack()
                 .last()
                 .and_then(|frame| frame.lexical_package),
-            self.routines().proto_generation(),
+            self.types.routines().proto_generation(),
             executing_units,
         ))
     }
@@ -142,7 +142,7 @@ impl Interpreter {
             .flatten()
             .filter(|package| !crate::qualified::is_global_package(*package))
             .find_map(|package| {
-                self.routines()
+                self.types.routines()
                     .functions
                     .get(&crate::qualified::qualified(package, name_sym))
                     .filter(|def| self.io.unit_of_source(def.source_file.as_deref()) == private_unit)

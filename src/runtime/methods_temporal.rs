@@ -24,10 +24,10 @@ impl super::Interpreter {
             "DateTime" => return Some(&["DateTime"]),
             _ => {}
         }
-        if !self.registry().classes.contains_key(class_name.as_str()) {
+        if !self.types.registry().classes.contains_key(class_name.as_str()) {
             return None;
         }
-        let mro = self.class_mro(class_name.as_str());
+        let mro = self.types.class_mro(class_name.as_str());
         if mro.contains(&Symbol::intern("DateTime")) {
             Some(&["DateTime"])
         } else if mro.contains(&Symbol::intern("Date")) {

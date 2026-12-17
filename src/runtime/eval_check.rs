@@ -360,7 +360,7 @@ impl Interpreter {
         // rakudo reports the argument as an undeclared routine (#20060).
         if let Some((name, line)) = self.first_undeclared_type_arg_in(stmts, &types.types) {
             return Err(Self::undeclared_routines_report(vec![
-                self.undeclared_term_entry(&name, line),
+                self.types.undeclared_term_entry(&name, line),
             ]));
         }
         Ok(())
@@ -468,7 +468,7 @@ impl Interpreter {
         op_assoc: &HashMap<String, String>,
     ) -> Result<Value, RuntimeError> {
         let user_sub_names = self.collect_eval_user_sub_names();
-        let user_type_names = self.collect_eval_user_type_names();
+        let user_type_names = self.types.collect_eval_user_type_names();
         let user_value_term_names = self.collect_eval_user_value_term_names();
         let caller_names = (self.eval_caller_type_names(), self.eval_caller_enum_value_names());
         match crate::parser::parse_program_with_operators_and_user_subs(

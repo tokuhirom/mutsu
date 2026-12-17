@@ -553,7 +553,7 @@ impl Interpreter {
             // A class that declares its own `cos` (a grammar's actions class
             // with `method cos($/)`, PDF::Grammar) is not asking for the
             // numeric coercion: leave it to ordinary method dispatch.
-            if self.has_visible_user_method(class_name.as_str(), method) {
+            if self.types.has_visible_user_method(class_name.as_str(), method) {
                 return None;
             }
             // An `Int` subclass's `.Numeric` is the instance itself, so it
@@ -595,18 +595,6 @@ impl Interpreter {
 }
 
 impl Interpreter {
-    /// True when the instance's class (or an ancestor) declares its own
-    /// `print`, or is a built-in class with one (`IO::Socket::INET`, whose
-    /// `$sock.say(...)` is `Mu.say` writing through the socket's `print`).
-    // Cost: O(m + k), m = classes in the MRO, k = `print` rows.
-    fn instance_has_own_print(&mut self, target: &Value) -> bool {
-        let ValueView::Instance { class_name, .. } = target.view() else {
-            return false;
-        };
-        let cls = class_name.resolve();
-        self.class_has_user_method(&cls, "print")
-            || crate::builtins::method_table::owner_has_row(&cls, "print")
-    }
 
     /// `Mu.say(\x)` / `Mu.say(|)` (and `put`): the fallback for a class that
     /// acts as `$*OUT`/`$*ERR` by declaring its own `print` but no `say`/`put`
@@ -624,7 +612,7 @@ impl Interpreter {
     ) -> Option<Result<Value, RuntimeError>> {
         if args.is_empty()
             || !matches!(target.view(), ValueView::Instance { .. })
-            || !self.instance_has_own_print(target)
+            || !self.types.instance_has_own_print(target)
         {
             return None;
         }
@@ -645,5 +633,20 @@ impl Interpreter {
             text.push_str(&nl.to_string_value());
             self.call_method_with_values(target.clone(), "print", vec![Value::str(text)])
         })())
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// True when the instance's class (or an ancestor) declares its own
+    /// `print`, or is a built-in class with one (`IO::Socket::INET`, whose
+    /// `$sock.say(...)` is `Mu.say` writing through the socket's `print`).
+    // Cost: O(m + k), m = classes in the MRO, k = `print` rows.
+    fn instance_has_own_print(&mut self, target: &Value) -> bool {
+        let ValueView::Instance { class_name, .. } = target.view() else {
+            return false;
+        };
+        let cls = class_name.resolve();
+        self.class_has_user_method(&cls, "print")
+            || crate::builtins::method_table::owner_has_row(&cls, "print")
     }
 }

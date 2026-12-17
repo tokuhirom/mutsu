@@ -32,9 +32,11 @@ impl Interpreter {
             .filter(|v| !v.is_nil())
             .map(Value::deref_container)
             .or_else(|| self.resolve_for_source_array(code, name))
-            .is_some_and(|v| self.is_value_sequence(&v))
+            .is_some_and(|v| self.types.is_value_sequence(&v))
     }
+}
 
+impl crate::runtime::type_state::TypeState {
     /// The shape test behind [`Interpreter::for_source_is_value_sequence`].
     // Cost: O(m), m = classes in the receiver's MRO (O(1) for native values).
     fn is_value_sequence(&self, v: &Value) -> bool {

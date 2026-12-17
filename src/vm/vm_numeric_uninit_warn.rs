@@ -87,7 +87,7 @@ impl Interpreter {
         let name = code.numeric_operand_names_at(ip)[side]?;
         let bare = name.as_str();
         let bare = bare.strip_prefix('$').unwrap_or(bare);
-        if self.readonly_kind(bare).is_some() {
+        if self.lexicals.readonly_kind(bare).is_some() {
             return None;
         }
         Some(name)

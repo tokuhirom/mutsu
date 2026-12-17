@@ -339,7 +339,7 @@ impl Interpreter {
         ip: &mut usize,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
-        let mark = self.let_saves_len();
+        let mark = self.control.let_saves_len();
         let body_start = *ip + 1;
         let end = body_end as usize;
         match self.run_range(code, body_start, end, compiled_fns) {

@@ -60,7 +60,7 @@ impl Interpreter {
     ) -> Option<(String, Vec<(u64, Value)>)> {
         // No method of this name was ever wrapped: nothing to find, and no
         // class name to render for the probe.
-        if !self.registry().method_name_ever_wrapped(method_sym.as_str()) {
+        if !self.types.registry().method_name_ever_wrapped(method_sym.as_str()) {
             return None;
         }
         let class_name: String = match target.view() {
@@ -76,7 +76,7 @@ impl Interpreter {
         // Asked before the chain probe: a wrapped user method's own chain is
         // also what that probe finds first, and cloning it only to drop it
         // cost every call of a wrapped method two chain walks (#12875).
-        let user_class = self.has_class(&class_name)
+        let user_class = self.types.has_class(&class_name)
             && crate::builtin_types::catalog::builtin_type_info(&class_name).is_none();
         if (user_class
             && self
@@ -118,7 +118,7 @@ impl Interpreter {
         class_name: &str,
         method: &str,
     ) -> Option<Vec<(u64, Value)>> {
-        if !self.has_any_wrap_chains() {
+        if !self.types.has_any_wrap_chains() {
             return None;
         }
         if let Some((name, frames, routines)) = &self.dispatch.dispatcher_wrap_bypass
@@ -128,63 +128,22 @@ impl Interpreter {
         {
             return None;
         }
-        let registry = self.registry();
+        let registry = self.types.registry();
         if !registry.method_name_ever_wrapped(method)
-            || self.no_wrap_owner_reaches_builtin(class_name)
+            || self.types.no_wrap_owner_reaches_builtin(class_name)
         {
             return None;
         }
         registry
             .builtin_method_wrap_chain_along_mro(class_name, method)
             .or_else(|| {
-                self.builtin_method_ancestors(class_name)
+                self.types.builtin_method_ancestors(class_name)
                     .iter()
                     .find_map(|owner| registry.method_wrap_chain(owner, method, 0))
             })
     }
 
-    /// Whether some method `.wrap` chain in the program could run for a call
-    /// on `receiver`. The method-table lanes decline then, since a wrapped
-    /// method must run its wrapper and not the row. A built-in receiver is
-    /// out of reach of every chain whose owner is a user class
-    /// ([`Self::no_wrap_owner_reaches_builtin`]); otherwise this is
-    /// `has_any_wrap_chains()`. Before this, a program that wrapped any user
-    /// method (every Method::Protected `is protected`) took every built-in
-    /// method call off the lanes (#12875).
-    // Cost: O(1) while nothing is wrapped; otherwise O(w), w = classes that
-    // ever owned a wrap chain.
-    pub(crate) fn wrap_chains_may_reach(&self, receiver: &Value) -> bool {
-        if !self.has_any_wrap_chains() {
-            return false;
-        }
-        let class_name: &str = match receiver.view() {
-            ValueView::Instance { class_name, .. } => class_name.as_str(),
-            ValueView::Package(name) => name.as_str(),
-            ValueView::Mixin(..) | ValueView::VarRef { .. } | ValueView::ContainerRef(_) => {
-                return true;
-            }
-            _ => crate::runtime::utils::value_type_name(receiver),
-        };
-        !self.no_wrap_owner_reaches_builtin(class_name)
-    }
 
-    /// Whether no class that owns a wrap chain can be `class_name` or one of
-    /// its ancestors: `class_name` is a built-in (catalog) type the program
-    /// did not redeclare, and every owner is a class the program declared
-    /// under a name the catalog does not use. A built-in type never inherits
-    /// from a user class, so the MRO probes would all miss (#12875).
-    // Cost: O(w), w = classes that ever owned a wrap chain.
-    fn no_wrap_owner_reaches_builtin(&self, class_name: &str) -> bool {
-        use crate::builtin_types::catalog::builtin_type_info;
-        let user_declared = &self.types.user_declared_classes;
-        builtin_type_info(class_name).is_some()
-            && !user_declared.contains(class_name)
-            && self
-                .registry()
-                .method_wrap_owners
-                .iter()
-                .all(|owner| user_declared.contains(owner) && builtin_type_info(owner).is_none())
-    }
 
     /// Call `chain`'s outermost wrapper with `[invocant, ...args]`, the rest of
     /// the chain and the native method queued behind it.
@@ -223,14 +182,59 @@ impl Interpreter {
             .map(|(_, wrapper)| wrapper.clone())
             .unwrap_or(Value::NIL);
         self.push_method_samewith_context(class_name, method, args, Some(invocant.clone()));
-        self.push_dispatcher_wrap_frame(class_name, method, args, invocant.clone(), chain);
+        self.dispatch.push_dispatcher_wrap_frame(class_name, method, args, invocant.clone(), chain);
         let mut call_args = Vec::with_capacity(args.len() + 1);
         call_args.push(invocant.clone());
         call_args.extend(args.iter().cloned());
-        self.shift_arg_sources_for_wrap_invocant();
+        self.dispatch.shift_arg_sources_for_wrap_invocant();
         let result = self.call_sub_value(outermost, call_args);
-        self.pop_method_samewith_context();
+        self.dispatch.pop_method_samewith_context();
         self.dispatch.method_dispatch_stack.pop();
         result
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Whether some method `.wrap` chain in the program could run for a call
+    /// on `receiver`. The method-table lanes decline then, since a wrapped
+    /// method must run its wrapper and not the row. A built-in receiver is
+    /// out of reach of every chain whose owner is a user class
+    /// ([`Self::no_wrap_owner_reaches_builtin`]); otherwise this is
+    /// `has_any_wrap_chains()`. Before this, a program that wrapped any user
+    /// method (every Method::Protected `is protected`) took every built-in
+    /// method call off the lanes (#12875).
+    // Cost: O(1) while nothing is wrapped; otherwise O(w), w = classes that
+    // ever owned a wrap chain.
+    pub(crate) fn wrap_chains_may_reach(&self, receiver: &Value) -> bool {
+        if !self.has_any_wrap_chains() {
+            return false;
+        }
+        let class_name: &str = match receiver.view() {
+            ValueView::Instance { class_name, .. } => class_name.as_str(),
+            ValueView::Package(name) => name.as_str(),
+            ValueView::Mixin(..) | ValueView::VarRef { .. } | ValueView::ContainerRef(_) => {
+                return true;
+            }
+            _ => crate::runtime::utils::value_type_name(receiver),
+        };
+        !self.no_wrap_owner_reaches_builtin(class_name)
+    }
+
+    /// Whether no class that owns a wrap chain can be `class_name` or one of
+    /// its ancestors: `class_name` is a built-in (catalog) type the program
+    /// did not redeclare, and every owner is a class the program declared
+    /// under a name the catalog does not use. A built-in type never inherits
+    /// from a user class, so the MRO probes would all miss (#12875).
+    // Cost: O(w), w = classes that ever owned a wrap chain.
+    fn no_wrap_owner_reaches_builtin(&self, class_name: &str) -> bool {
+        use crate::builtin_types::catalog::builtin_type_info;
+        let user_declared = &self.user_declared_classes;
+        builtin_type_info(class_name).is_some()
+            && !user_declared.contains(class_name)
+            && self
+                .registry()
+                .method_wrap_owners
+                .iter()
+                .all(|owner| user_declared.contains(owner) && builtin_type_info(owner).is_none())
     }
 }

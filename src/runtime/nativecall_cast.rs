@@ -90,7 +90,7 @@ impl Interpreter {
         // *parameter* forms above, which is what it was introduced for.
         let (tag, is_struct) = match self.cstruct_class_name(target) {
             Some(registered) => (registered, true),
-            None if self.registry().classes.contains_key(target) => (target.to_string(), false),
+            None if self.types.registry().classes.contains_key(target) => (target.to_string(), false),
             None => (short.to_string(), false),
         };
         let handle = crate::runtime::nativecall::make_native_handle(&tag, addr);

@@ -111,7 +111,7 @@ impl Interpreter {
         // A native attribute holds no type object: `$o.x = Any` (or `Nil`)
         // into a `has int32 $.x is rw` dies with the unbox refusal, as the
         // same store to a `my int32` variable or to `$!x` does.
-        if let Some(err) = self.native_store_unbox_refusal(&type_constraint, &value) {
+        if let Some(err) = self.types.native_store_unbox_refusal(&type_constraint, &value) {
             return Err(err);
         }
         // The declared `:D` / `:U` smiley is part of the constraint a store
@@ -331,7 +331,7 @@ impl Interpreter {
                 _ => None,
             };
         }
-        self.collect_class_attributes(&class_name)
+        self.types.collect_class_attributes(&class_name)
             .iter()
             .any(|attr| attr.name == method && attr.sigil == '$')
             .then(|| method.to_string())

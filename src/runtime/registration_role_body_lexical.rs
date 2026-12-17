@@ -15,7 +15,7 @@ impl Interpreter {
         role_id: u64,
     ) -> Result<(), RuntimeError> {
         let methods = self
-            .registry()
+            .types.registry()
             .role_candidates
             .get(owner)
             .and_then(|candidates| {
@@ -41,7 +41,7 @@ impl Interpreter {
                 }
             }
         }
-        let mut registry = self.registry_mut();
+        let mut registry = self.types.registry_mut();
         if let Some(role) = registry.roles.get_mut(owner)
             && role.role_id == role_id
         {
@@ -398,7 +398,7 @@ impl Interpreter {
             .filter_map(|k| self.env.get(&k).cloned().map(|v| (k, v)))
             .collect();
         if !bindings.is_empty() {
-            self.registry_mut()
+            self.types.registry_mut()
                 .role_evaluated_constants
                 .entry((role.to_string(), name.to_string()))
                 .or_insert(bindings);
@@ -459,7 +459,7 @@ impl Interpreter {
     // Cost: O(1) amortized (one map lookup and two env inserts).
     pub(crate) fn reuse_role_evaluated_constant(&mut self, role: &str, name: &str) -> bool {
         let Some(bindings) = self
-            .registry()
+            .types.registry()
             .role_evaluated_constants
             .get(&(role.to_string(), name.to_string()))
             .cloned()

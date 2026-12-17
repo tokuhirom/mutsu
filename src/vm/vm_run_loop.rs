@@ -75,21 +75,25 @@ impl Interpreter {
         if !ATTR_WHERE_CONSTRAINT_SEEN.load(std::sync::atomic::Ordering::Relaxed) {
             return None;
         }
-        self.mro_syms_readonly(class_name).iter().find_map(|cls| {
-            self.registry()
-                .classes
-                .get(cls.as_str())
-                .and_then(|class_def| {
-                    class_def
-                        .attributes
-                        .iter()
-                        .find(|attr| attr.name == bare && attr.sigil == sigil)
-                        .and_then(|attr| {
-                            let pred = attr.where_constraint.clone()?;
-                            Some((pred, self.module.attribute_decl_scope(attr, cls.as_str())))
-                        })
-                })
-        })
+        self.types
+            .mro_syms_readonly(class_name)
+            .iter()
+            .find_map(|cls| {
+                self.types
+                    .registry()
+                    .classes
+                    .get(cls.as_str())
+                    .and_then(|class_def| {
+                        class_def
+                            .attributes
+                            .iter()
+                            .find(|attr| attr.name == bare && attr.sigil == sigil)
+                            .and_then(|attr| {
+                                let pred = attr.where_constraint.clone()?;
+                                Some((pred, self.module.attribute_decl_scope(attr, cls.as_str())))
+                            })
+                    })
+            })
     }
 
     /// Check a scalar attribute's own `where` constraint (if it declared one)
@@ -251,7 +255,7 @@ impl Interpreter {
         let entry_call_frame_depth = self.call_frames.len();
         let entry_stack_depth = self.stack.len();
         let entry_caller_env_depth = self.caller_frame_depth();
-        let entry_let_saves_mark = self.let_saves_len();
+        let entry_let_saves_mark = self.control.let_saves_len();
         let entry_test_assertion_depth = self.io.test_assertion_line_stack_depth();
         let entry_given_depth = self.topic_state.inline_given_scopes.len();
         // Every frame run restores its caller's chunk address, whatever path it
@@ -295,7 +299,7 @@ impl Interpreter {
         let entry_call_frame_depth = self.call_frames.len();
         let entry_stack_depth = self.stack.len();
         let entry_caller_env_depth = self.caller_frame_depth();
-        let entry_let_saves_mark = self.let_saves_len();
+        let entry_let_saves_mark = self.control.let_saves_len();
         let entry_test_assertion_depth = self.io.test_assertion_line_stack_depth();
         let entry_given_depth = self.topic_state.inline_given_scopes.len();
         let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| body(self)));
@@ -491,7 +495,7 @@ impl Interpreter {
                 return Err(e);
             }
             poll_due = ip <= op_ip;
-            if self.is_halted() {
+            if self.control.is_halted() {
                 break;
             }
         }
@@ -876,7 +880,7 @@ impl Interpreter {
                 return Err(e);
             }
             poll_due = ip <= op_ip;
-            if self.is_halted() {
+            if self.control.is_halted() {
                 break;
             }
         }
@@ -946,7 +950,7 @@ impl Interpreter {
         let Some(local) = self.locals.get(slot) else {
             return;
         };
-        let scoped = self.scoped_state_key(key);
+        let scoped = self.lexicals.scoped_state_key(key);
         // The store already holds this very cell (every store after
         // `StateVarInit` boxed the variable): the write went through it, so
         // there is nothing to re-key. Re-inserting it cost a clone, a release
@@ -968,15 +972,6 @@ impl Interpreter {
         loan_env!(self, set_state_var(scoped, val));
     }
 
-    /// Resolve a state variable key, applying the current closure scope if
-    /// set. A Copy tuple, not a `format!`ed `String` — `publish_state_local`
-    /// runs on every `SetLocal`/`SetLocalDecl` write to a `state` local
-    /// (including the JIT shims, see `vm_jit_helpers::{set_local,
-    /// set_local_decl}`), so this must be free.
-    pub(crate) fn scoped_state_key(&self, key: Symbol) -> crate::state_scope::StateKey {
-        (key, self.lexicals.state_scope_id.get())
-    }
-
     // Both loaders/syncers resolve the key through `scoped_state_key`, matching
     // `StateVarInit`/`StateVarInitGuard`/`reset_state_locals_in_range` — the
     // store must be read and written under ONE key shape or a scope-id'd init
@@ -984,7 +979,7 @@ impl Interpreter {
     // which is every path that existed before the inline-map scoping).
     fn load_state_locals(&mut self, code: &CompiledCode) {
         for (slot, key) in &code.state_locals {
-            let scoped_key = self.scoped_state_key(*key);
+            let scoped_key = self.lexicals.scoped_state_key(*key);
             if let Some(val) = self.lexicals.get_state_var(scoped_key) {
                 self.locals[*slot] = val.clone();
             }
@@ -1007,7 +1002,7 @@ impl Interpreter {
             } else {
                 self.locals[*slot].clone()
             };
-            let scoped_key = self.scoped_state_key(*key);
+            let scoped_key = self.lexicals.scoped_state_key(*key);
             self.sync_state_var(scoped_key, val);
         }
     }
@@ -1038,7 +1033,7 @@ impl Interpreter {
             // slot at the pre-replacement value — so that case still reads env
             // first.
             let slot_authoritative = !code.needs_env_sync.get(*slot).copied().unwrap_or(false);
-            let scoped_key = self.scoped_state_key(*key);
+            let scoped_key = self.lexicals.scoped_state_key(*key);
             // The steady state of a loop body's `state` cell: the authoritative
             // store already IS the state store's binding, so there is nothing
             // to persist and no value to clone (#7573).
@@ -1085,7 +1080,7 @@ impl Interpreter {
         end: usize,
     ) {
         code.for_each_state_local_in_range(start, end, |i| {
-            let scoped_key = self.scoped_state_key(code.state_locals[i].1);
+            let scoped_key = self.lexicals.scoped_state_key(code.state_locals[i].1);
             self.remove_state_var(scoped_key);
         });
     }
@@ -1114,7 +1109,7 @@ impl Interpreter {
         let entry_call_frame_depth = self.call_frames.len();
         let entry_stack_depth = self.stack.len();
         let entry_caller_env_depth = self.caller_frame_depth();
-        let entry_let_saves_mark = self.let_saves_len();
+        let entry_let_saves_mark = self.control.let_saves_len();
         let entry_test_assertion_depth = self.io.test_assertion_line_stack_depth();
         let entry_given_depth = self.topic_state.inline_given_scopes.len();
         let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -1383,7 +1378,7 @@ impl Interpreter {
                 return Err(e);
             }
             poll_due = ip <= op_ip;
-            if self.is_halted() {
+            if self.control.is_halted() {
                 break;
             }
         }
@@ -1826,5 +1821,16 @@ impl Interpreter {
             return Ok(deitemized);
         }
         self.try_compiled_method_or_interpret(val, "list", vec![])
+    }
+}
+
+impl crate::runtime::lexical_state::LexicalState {
+    /// Resolve a state variable key, applying the current closure scope if
+    /// set. A Copy tuple, not a `format!`ed `String` — `publish_state_local`
+    /// runs on every `SetLocal`/`SetLocalDecl` write to a `state` local
+    /// (including the JIT shims, see `vm_jit_helpers::{set_local,
+    /// set_local_decl}`), so this must be free.
+    pub(crate) fn scoped_state_key(&self, key: Symbol) -> crate::state_scope::StateKey {
+        (key, self.state_scope_id.get())
     }
 }

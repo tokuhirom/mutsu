@@ -550,7 +550,8 @@ impl Interpreter {
             && (!outer_is_unit
                 || (self.env().is_empty_unit_frame()
                     && cf.code.unit_hidden_lexicals.is_none()
-                    && self.env().outer_is_foreign_unit() == self.code_is_foreign_unit(&cf.code)))
+                    && self.env().outer_is_foreign_unit()
+                        == self.module.code_is_foreign_unit(&cf.code)))
             && (!owns_state || self.env().owns_routine_state())
         {
             None
@@ -584,7 +585,7 @@ impl Interpreter {
         // variables in the caller.
         let seed_through_link = !params_fill_frame && outer_is_unit && caller_env.is_some();
         if seed_through_link {
-            if self.code_is_foreign_unit(&cf.code) {
+            if self.module.code_is_foreign_unit(&cf.code) {
                 self.env_mut().mark_outer_is_foreign_unit();
             } else {
                 self.env_mut().mark_outer_is_unit();
@@ -641,7 +642,7 @@ impl Interpreter {
         // replay on every call from inside a caller's `for`) is skipped there
         // (#12526).
         if cf.code.is_routine && (cf.code.reads_topic || cf.code.mirrors_all_params()) {
-            self.unmark_readonly_topic();
+            self.lexicals.unmark_readonly_topic();
         }
         // Bind params to slots. Also write the param into the overlay when a
         // name-based reader needs it (reflective access anywhere / GetGlobal /
@@ -1078,11 +1079,14 @@ impl Interpreter {
                 || is_copy_param
                 || (cf.aggregate_positional_params != 0 && param_name.starts_with(['@', '%']));
             match cf.param_name_syms.get(param_idx) {
-                Some(sym) if writable => self.unmark_readonly_sym(*sym),
+                Some(sym) if writable => self.lexicals.unmark_readonly_sym(*sym),
                 Some(sym) => self
+                    .lexicals
                     .mark_readonly_sym_with(*sym, self.compiled_param_readonly_kind(cf, param_idx)),
-                None if writable => self.unmark_readonly(&cf.param_defs[param_idx].name),
-                None => self.mark_readonly_with(
+                None if writable => self
+                    .lexicals
+                    .unmark_readonly(&cf.param_defs[param_idx].name),
+                None => self.lexicals.mark_readonly_with(
                     &cf.param_defs[param_idx].name,
                     self.compiled_param_readonly_kind(cf, param_idx),
                 ),
@@ -1114,7 +1118,7 @@ impl Interpreter {
         }
 
         let saved_stack_depth = self.stack.len();
-        let let_mark = self.let_saves_len();
+        let let_mark = self.control.let_saves_len();
         // This path skips push_caller_env, so roll back the line the callee
         // body's ops advanced to manually (env-based ?LINE got this for free
         // from the overlay drop).
@@ -1318,13 +1322,13 @@ impl Interpreter {
                         break;
                     }
                 }
-                if self.is_halted() {
+                if self.control.is_halted() {
                     break;
                 }
             }
             self.current_code = frame_caller_code;
             if task_frame {
-                self.leave_task_frame(&result);
+                self.async_state.leave_task_frame(&result);
             }
             (result, explicit_return, fail_bypass, explicit_origin)
         }));

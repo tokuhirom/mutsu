@@ -1479,7 +1479,7 @@ impl Interpreter {
         let Some(handle_id) = Self::handle_id_from_value(value) else {
             return Ok(None);
         };
-        let Some(handle) = self.io_handles().get(handle_id) else {
+        let Some(handle) = self.io.io_handles().get(handle_id) else {
             return Err(RuntimeError::new("Invalid IO::Handle"));
         };
         let mut state = io_handles::write(&handle);
@@ -1502,7 +1502,7 @@ impl Interpreter {
         let Some(handle_id) = Self::handle_id_from_value(value) else {
             return Ok(None);
         };
-        let Some(handle) = self.io_handles().get(handle_id) else {
+        let Some(handle) = self.io.io_handles().get(handle_id) else {
             return Err(RuntimeError::new("Invalid IO::Handle"));
         };
         let mut state = io_handles::write(&handle);

@@ -503,7 +503,7 @@ fn dyn_call(
     if candidates.is_empty() {
         if raw_empty
             && interp
-                .registry()
+                .types.registry()
                 .user_method_overloads(pkg.as_str(), &spec.lookup_name)
                 .is_some()
         {

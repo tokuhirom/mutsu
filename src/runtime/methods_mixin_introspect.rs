@@ -76,7 +76,7 @@ impl Interpreter {
             // The candidate this mixin was built from, not the name's
             // registry entry: a role group (`role R[\u] {...}` beside a
             // bare `role R {...}`) keeps the last-declared body there.
-            if let Some(role) = self.role_def_for_mixin_role(mixins, &role_name)
+            if let Some(role) = self.types.role_def_for_mixin_role(mixins, &role_name)
                 && let Some(defs) = role.methods.get(&method_name)
             {
                 for def in defs {
@@ -164,6 +164,9 @@ impl Interpreter {
         Some(Value::truth(does))
     }
 
+}
+
+impl crate::runtime::type_state::TypeState {
     /// `Mu.isa($type)` of a mixin: never a bare role mixed in, otherwise the
     /// inner value's class chain. `None` when `target` is not a mixin.
     // Cost: O(d), d = depth of the inner value's class chain.

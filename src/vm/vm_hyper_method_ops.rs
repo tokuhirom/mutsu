@@ -1559,23 +1559,6 @@ impl Interpreter {
         }
     }
 
-    /// Whether a dynamic hyper call's name operand is a Callable (`>>.&f`,
-    /// `>>.$code`, a `CALL-ME` instance) rather than a method name, and the
-    /// callable's name when it is (empty for an anonymous one).
-    fn hyper_dynamic_callable_name(&mut self, name_val: &Value) -> Option<String> {
-        method_value_callable_name(name_val).or_else(|| {
-            // An instance that provides CALL-ME is callable even though it has
-            // no Sub/Routine name to extract. Keep it on the callable hyper
-            // path instead of stringifying the instance into a method name.
-            let ValueView::Instance { class_name, .. } = name_val.view() else {
-                return None;
-            };
-            let class_name = class_name.resolve();
-            self.class_has_method(&class_name, "CALL-ME")
-                .then(String::new)
-        })
-    }
-
     // Cost: O(n), n = elements of a deferred Seq source (reified once).
     /// Mark a Seq hyper target as consumed (single-use semantics), reifying a
     /// deferred source first if needed, so the static `hyper_source_items`
@@ -1615,7 +1598,7 @@ impl Interpreter {
             ));
         };
         let name_val = self.stack[name_pos].clone();
-        if let Some(callable_name) = self.hyper_dynamic_callable_name(&name_val) {
+        if let Some(callable_name) = self.types.hyper_dynamic_callable_name(&name_val) {
             return self.exec_hyper_callable_call(
                 code,
                 callable_name,
@@ -1811,5 +1794,24 @@ impl Interpreter {
             result_kind,
         ));
         Ok(())
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Whether a dynamic hyper call's name operand is a Callable (`>>.&f`,
+    /// `>>.$code`, a `CALL-ME` instance) rather than a method name, and the
+    /// callable's name when it is (empty for an anonymous one).
+    fn hyper_dynamic_callable_name(&mut self, name_val: &Value) -> Option<String> {
+        method_value_callable_name(name_val).or_else(|| {
+            // An instance that provides CALL-ME is callable even though it has
+            // no Sub/Routine name to extract. Keep it on the callable hyper
+            // path instead of stringifying the instance into a method name.
+            let ValueView::Instance { class_name, .. } = name_val.view() else {
+                return None;
+            };
+            let class_name = class_name.resolve();
+            self.class_has_method(&class_name, "CALL-ME")
+                .then(String::new)
+        })
     }
 }

@@ -68,7 +68,9 @@ impl Interpreter {
         {
             return;
         }
-        if !self.method_site_ic_gates_clear() || self.registry().method_sym_ever_wrapped(method) {
+        if !self.method_site_ic_gates_clear()
+            || self.types.registry().method_sym_ever_wrapped(method)
+        {
             self.caches.method_site_ic_site = None;
             return;
         }
@@ -111,17 +113,18 @@ impl Interpreter {
         self.sync_source_line(code, ip);
         if arity == 0 {
             self.dispatch.call_arg_source_slots.clear();
-            self.set_pending_call_arg_sources(None);
+            self.dispatch.set_pending_call_arg_sources(None);
         } else {
-            self.set_pending_call_arg_sources_shared(decoded.map(|(names, _)| names));
+            self.dispatch
+                .set_pending_call_arg_sources_shared(decoded.map(|(names, _)| names));
         }
         let Some(result) = self.try_proxy_subclass_var_method(&target, method, &args) else {
-            self.set_pending_call_arg_sources(None);
+            self.dispatch.set_pending_call_arg_sources(None);
             self.stack.push(target);
             self.stack.extend(args);
             return None;
         };
-        self.set_pending_call_arg_sources(None);
+        self.dispatch.set_pending_call_arg_sources(None);
         match result {
             Ok(value) => {
                 self.stack.push(value);

@@ -234,7 +234,7 @@ impl Interpreter {
         {
             return false;
         }
-        if !self.atomic_var_seen() && !self.topic_state.any_loop_param_active() {
+        if !self.lexicals.atomic_var_seen() && !self.topic_state.any_loop_param_active() {
             return true;
         }
         self.lex_free_guards_hold(Self::const_str(code, name_idx), kind)
@@ -346,7 +346,7 @@ impl Interpreter {
         ip: usize,
         direct: &Value,
     ) -> Result<(), RuntimeError> {
-        if self.is_thread_clone()
+        if self.io.is_thread_clone()
             || crate::value::container_lock::multi_mutator_threads_live()
             || self.threads.shared_vars_active
         {

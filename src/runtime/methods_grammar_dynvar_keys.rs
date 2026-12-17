@@ -24,7 +24,7 @@ impl Interpreter {
     ) -> HashMap<String, Vec<String>> {
         let mut packages = vec![package.to_string()];
         packages.extend(
-            self.mro_readonly(package)
+            self.types.mro_readonly(package)
                 .into_iter()
                 .filter(|p| p != package),
         );
@@ -34,7 +34,7 @@ impl Interpreter {
         // (and drop) an owned `String` for every key in the registry on every
         // `.parse` call.
         let defs: Vec<(String, std::sync::Arc<FunctionDef>)> = self
-            .routines()
+            .types.routines()
             .token_defs
             .iter()
             .filter(|(k, _)| {

@@ -117,7 +117,7 @@ impl Interpreter {
             ));
         }
         if let Some(class_name) = new_on_package
-            && let Some(err) = self.uninstantiable_error(class_name.as_str())
+            && let Some(err) = self.types.uninstantiable_error(class_name.as_str())
         {
             return Err(err);
         }
@@ -155,7 +155,7 @@ impl Interpreter {
                     args,
                 );
             }
-            if !self.registry().classes.contains_key(pkg) && self.is_role(pkg) {
+            if !self.types.registry().classes.contains_key(pkg) && self.types.is_role(pkg) {
                 // A parametric role whose type parameters all have defaults
                 // puns to that default parameterization, as `.new` already
                 // does (`dispatch_new`): `role E[::R = Any] { method r(R $v)
@@ -179,7 +179,9 @@ impl Interpreter {
                 // path; registering a pun here changes later role composition.
                 if !matches!(method, "new" | "CALL-ME")
                     && !crate::runtime::role_type_object_keeps_mu_method(method)
-                    && self.role_or_parent_has_method(&self.role_group_name(pkg), method)
+                    && self
+                        .types
+                        .role_or_parent_has_method(&self.types.role_group_name(pkg), method)
                 {
                     self.ensure_role_punned_to_class(pkg)?;
                     let result = self.try_compiled_method_mut_or_interpret_sym(
@@ -539,9 +541,9 @@ impl Interpreter {
                         false,
                     );
                     if pushed_dispatch {
-                        self.pop_method_dispatch();
+                        self.dispatch.pop_method_dispatch();
                     }
-                    self.pop_method_samewith_context();
+                    self.dispatch.pop_method_samewith_context();
                     let (result, reconciled) = match method_result {
                         Ok(r) => r,
                         Err(e) => return Some(Err(e)),

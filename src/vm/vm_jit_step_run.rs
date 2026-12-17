@@ -93,7 +93,7 @@ pub(super) unsafe extern "C" fn step_run(
             match r {
                 Ok(()) => {
                     debug_assert_eq!(ip, op_idx + 1, "non-straight-line opcode in a batched run");
-                    if interp.is_halted() {
+                    if interp.control.is_halted() {
                         return JIT_STATUS_HALT;
                     }
                 }

@@ -363,7 +363,7 @@ impl Interpreter {
         // self-describing — see `native_typed_store_is_identity`'s identical
         // guard.
         if let Some(idx) = slot
-            && self.registry().subsets.is_empty()
+            && self.types.registry().subsets.is_empty()
         {
             match code.declared_constraint(idx as usize) {
                 DeclaredConstraint::NativeInt => {

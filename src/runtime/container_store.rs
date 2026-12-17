@@ -96,7 +96,7 @@ impl Interpreter {
         };
         let mut storage = inner.as_ref().clone();
         if matches!(storage.view(), ValueView::Hash(..))
-            && self.mixin_composes_method(&target, "STORE_AT_KEY")
+            && self.types.mixin_composes_method(&target, "STORE_AT_KEY")
         {
             let values = args
                 .iter()

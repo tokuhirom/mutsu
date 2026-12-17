@@ -254,7 +254,7 @@ impl Interpreter {
             if host.is_empty() {
                 host = "127.0.0.1".to_string();
             }
-            self.dispatch_socket_connect(&[Value::str(host), Value::int(port as i64)])
+            self.io.dispatch_socket_connect(&[Value::str(host), Value::int(port as i64)])
         }
     }
 
@@ -506,6 +506,9 @@ impl Interpreter {
         }
     }
 
+}
+
+impl crate::runtime::type_state::TypeState {
     /// Returns Some(class_name) if target is Promise or a Promise subclass package.
     pub(in crate::runtime) fn promise_class_name(&mut self, target: &Value) -> Option<String> {
         match target.view() {

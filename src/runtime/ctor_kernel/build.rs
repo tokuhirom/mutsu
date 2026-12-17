@@ -27,7 +27,7 @@ impl Interpreter {
         let mut steps = Vec::with_capacity(keys.len());
         // Definedness smileys (`Str:D $.x`): checked per call for a provided
         // value, and once here for an unprovided attribute's seed.
-        let smileys = self.plan_smiley_rules(cn, plan);
+        let smileys = self.types.plan_smiley_rules(cn, plan);
         let definite_of = |attr: &crate::runtime::ClassAttributeDef| {
             smileys
                 .smileys

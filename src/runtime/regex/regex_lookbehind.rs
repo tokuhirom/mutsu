@@ -112,7 +112,7 @@ impl Interpreter {
             || !spec.arg_exprs.is_empty()
             || spec.lookup_name == "::"
             || Self::may_name_lexical_regex(spec)
-            || !self.registry().grammar_custom_how.is_empty()
+            || !self.types.registry().grammar_custom_how.is_empty()
             || self.token_method_has_wrap_chain(pkg.as_str(), &spec.lookup_name)
         {
             return None;

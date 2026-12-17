@@ -50,7 +50,7 @@ pub(super) unsafe extern "C" fn block_local_scope_step(
         let r = vm.exec_block_local_scope_op(chunk, body_end, succeed_boundary, &mut ip, fns);
         vm.current_code = chunk as *const CompiledCode as usize;
         match r {
-            Ok(()) if vm.is_halted() => JIT_STATUS_HALT,
+            Ok(()) if vm.control.is_halted() => JIT_STATUS_HALT,
             Ok(()) if ip == body_end as usize => JIT_STATUS_SKIP,
             // The arm always ends at `body_end`; anything else would make
             // the generated code continue at the wrong op.

@@ -1542,14 +1542,14 @@ impl Interpreter {
                         } else {
                             // The body must run under its *defining* package, not
                             // the callsite's (see `otf_call_cache`'s doc comment).
-                            self.push_samewith_context(name_str, None, None);
+                            self.dispatch.push_samewith_context(name_str, None, None);
                             let pushed_dispatch = loan_env!(
                                 self,
                                 push_multi_dispatch_frame_sym(name_str, name_sym, &args, site)
                             );
                             // The named-share writeback reads the arg sources:
                             // the call site hands them to the bind.
-                            self.discard_pending_call_arg_sources();
+                            self.dispatch.discard_pending_call_arg_sources();
                             let r = self.call_compiled_function_named(
                                 &cf,
                                 std::mem::take(&mut args),
@@ -1558,7 +1558,7 @@ impl Interpreter {
                                 name_sym,
                                 &site.with_arg_sources(decoded_sources.map(std::sync::Arc::new)),
                             );
-                            self.set_pending_call_arg_sources(None);
+                            self.dispatch.set_pending_call_arg_sources(None);
                             self.dispatch.pop_samewith_context();
                             if pushed_dispatch {
                                 self.dispatch.pop_multi_dispatch();
@@ -1698,7 +1698,7 @@ impl Interpreter {
         // An unshadowed one-argument `make` goes straight to the builtin
         // (`try_make_builtin_call`), after the same argument normalization.
         if name_sym == crate::symbol::wk::make() {
-            let generation = self.registry_write_generation();
+            let generation = self.types.registry_write_generation();
             if let Some(result) = self.try_make_builtin_call(code, name_sym, &args) {
                 let value = result?;
                 // The site remembers the lane (`ROUTE_MAKE`), so its next
@@ -1706,7 +1706,7 @@ impl Interpreter {
                 if !skip_name_caches
                     && !call_has_slip
                     && !call_has_named
-                    && self.registry_write_generation() == generation
+                    && self.types.registry_write_generation() == generation
                 {
                     code.native_call_sites.remember(
                         code.constants.len(),
@@ -1755,7 +1755,7 @@ impl Interpreter {
             let has_call_me = if let ValueView::Mixin(_, mixins) = callable.view() {
                 mixins.keys().any(|key| {
                     key.strip_prefix("__mutsu_role__")
-                        .is_some_and(|rn| self.role_has_method(rn, "CALL-ME"))
+                        .is_some_and(|rn| self.types.role_has_method(rn, "CALL-ME"))
                 })
             } else {
                 false
@@ -1941,7 +1941,7 @@ impl Interpreter {
             && !package_index_lvalue)
             .then(|| {
                 self.caches.native_arm_answered = None;
-                self.registry_write_generation()
+                self.types.registry_write_generation()
             });
         let dispatched = self.dispatch_func_call_inner(
             code,
@@ -2104,7 +2104,7 @@ impl Interpreter {
             bare: bare_args,
             source: Self::topic_alias_source(&args, arg_sources.as_ref()),
         };
-        self.set_pending_call_arg_sources(arg_sources);
+        self.dispatch.set_pending_call_arg_sources(arg_sources);
         let rw_callable = self.in_lvalue_assignment
             && matches!(
                 target.view(),
@@ -2114,7 +2114,7 @@ impl Interpreter {
         self.rw_return_context |= rw_callable;
         let result = self.vm_call_on_value_at(target, args, Some(compiled_fns), site);
         self.rw_return_context = saved_rw_context;
-        self.set_pending_call_arg_sources(None);
+        self.dispatch.set_pending_call_arg_sources(None);
         let result = result?;
         let result = loan_env!(self, maybe_fetch_rw_proxy(result, sub_is_rw))?;
         self.apply_pending_rw_writeback(code);
@@ -2269,9 +2269,10 @@ impl Interpreter {
         // same-named private attribute (`$!index` of an unrelated class whose
         // method is up the call chain), so ask `self` first.
         if let CodeVarBinding::Routine(def) = &binding {
-            self.set_pending_call_arg_sources_shared(arg_sources);
+            self.dispatch
+                .set_pending_call_arg_sources_shared(arg_sources);
             let result = self.call_lexical_import_routine(def, args, compiled_fns);
-            self.set_pending_call_arg_sources(None);
+            self.dispatch.set_pending_call_arg_sources(None);
             // A routine that returns a container (`is rw`) hands its Proxy on
             // un-fetched, as a by-name call does.
             let fetch = !Self::routine_is_rw_capable(def);
@@ -2365,7 +2366,8 @@ impl Interpreter {
                 bare: bare_args,
                 source: Self::topic_alias_source(&args, arg_sources.as_deref()),
             };
-            self.set_pending_call_arg_sources_shared(arg_sources);
+            self.dispatch
+                .set_pending_call_arg_sources_shared(arg_sources);
             let rw_callable = matches!(
                 target.view(),
                 ValueView::Sub(data)
@@ -2397,7 +2399,7 @@ impl Interpreter {
                 None => self.vm_call_on_value_at(target, args, Some(compiled_fns), site),
             };
             self.rw_return_context = saved_rw_context;
-            self.set_pending_call_arg_sources(None);
+            self.dispatch.set_pending_call_arg_sources(None);
             let result = result?;
             // The final fetch below must not undo this one: a routine that
             // returns a container keeps it.
@@ -2410,7 +2412,7 @@ impl Interpreter {
         {
             let cf_auto_fetch = cf.fetches_returned_proxy();
             let pkg_sym = self.current_package_sym();
-            self.discard_pending_call_arg_sources();
+            self.dispatch.discard_pending_call_arg_sources();
             let result = self.call_compiled_function_named(
                 cf,
                 args,
@@ -2419,7 +2421,7 @@ impl Interpreter {
                 name_sym,
                 &CallSite::none().with_arg_sources(arg_sources),
             );
-            self.set_pending_call_arg_sources(None);
+            self.dispatch.set_pending_call_arg_sources(None);
             let result = result?;
             fetch_tail = cf_auto_fetch;
             loan_env!(self, maybe_fetch_rw_proxy(result, cf_auto_fetch))?
@@ -2428,9 +2430,10 @@ impl Interpreter {
             if name == "start" {
                 self.sync_env_from_locals_needed(code);
             }
-            self.set_pending_call_arg_sources_shared(arg_sources);
+            self.dispatch
+                .set_pending_call_arg_sources_shared(arg_sources);
             let result = self.call_function_compiled_first(&name, args, compiled_fns);
-            self.set_pending_call_arg_sources(None);
+            self.dispatch.set_pending_call_arg_sources(None);
             result?
         };
         let result = loan_env!(self, maybe_fetch_rw_proxy(result, fetch_tail))?;
@@ -2469,7 +2472,7 @@ impl Interpreter {
         let composed_def =
             if call_me_override.is_none() && crate::value::RoutineCell::any_composed() {
                 if crate::qualified::is_qualified(name_sym) {
-                    self.routines().function_def(name_sym)
+                    self.types.routines().function_def(name_sym)
                 } else if !self.has_multi_candidates_cached_sym(name_sym) {
                     self.resolve_function(name)
                 } else {
@@ -2550,7 +2553,8 @@ impl Interpreter {
             let result = result?;
             loan_env!(self, maybe_fetch_rw_proxy(result, true))
         } else {
-            self.set_pending_call_arg_sources_shared(arg_sources.clone());
+            self.dispatch
+                .set_pending_call_arg_sources_shared(arg_sources.clone());
             // The multi winner this resolves on the way, so the multi branch
             // below does not resolve the identical call a second time (#7573).
             let mut multi_def_memo: Option<Arc<crate::ast::FunctionDef>> = None;
@@ -2588,7 +2592,7 @@ impl Interpreter {
                     &arg_sources.as_deref().cloned(),
                     Some(compiled_fns),
                 );
-                self.set_pending_call_arg_sources(None);
+                self.dispatch.set_pending_call_arg_sources(None);
                 return result;
             }
             let compiled = if !self.has_proto_cached_sym(name, name_sym) && !lexical_rw_callable {
@@ -2603,7 +2607,7 @@ impl Interpreter {
             } else {
                 None
             };
-            self.set_pending_call_arg_sources(None);
+            self.dispatch.set_pending_call_arg_sources(None);
             if let Some(cf) = compiled {
                 // Whether the positional-light path serves this call. Decided
                 // before the TRIR attempt below: a TRIR routine that completes
@@ -2786,7 +2790,7 @@ impl Interpreter {
                             site,
                         )
                     );
-                    self.push_samewith_context(name, None, None);
+                    self.dispatch.push_samewith_context(name, None, None);
                     let result = self.call_compiled_function_positional_light(
                         cf,
                         &args,
@@ -2830,7 +2834,7 @@ impl Interpreter {
                         site,
                     );
                 }
-                self.discard_pending_call_arg_sources();
+                self.dispatch.discard_pending_call_arg_sources();
                 // Hand over the winner this call already resolved (via
                 // `find_compiled_function_memo` above) instead of letting the
                 // frame resolve the identical call a second time. For a
@@ -2852,7 +2856,7 @@ impl Interpreter {
                         site,
                     )
                 );
-                self.push_samewith_context(name, None, None);
+                self.dispatch.push_samewith_context(name, None, None);
                 // Use the function's defining package so that lookups inside the
                 // function body resolve against the correct namespace.
                 let pkg_sym = if let Some(cached_pkg) = self.cached_fn_package(name, args.len()) {
@@ -2915,7 +2919,7 @@ impl Interpreter {
                 let trusted = multi_def_memo.as_deref().is_some_and(|def| {
                     def.param_defs
                         .iter()
-                        .any(|pd| self.param_runs_constraint_predicate(pd))
+                        .any(|pd| self.types.param_runs_constraint_predicate(pd))
                 }) && self.has_multi_candidates_cached_sym(name_sym);
                 let site = CallSite {
                     arg_sources: Some(arg_sources),
@@ -2930,7 +2934,7 @@ impl Interpreter {
                     name_sym,
                     &site,
                 );
-                self.set_pending_call_arg_sources(None);
+                self.dispatch.set_pending_call_arg_sources(None);
                 self.dispatch.pop_samewith_context();
                 if pushed_dispatch {
                     self.dispatch.pop_multi_dispatch();
@@ -2993,7 +2997,8 @@ impl Interpreter {
                     }
                     // The binder names a raw / `is rw` parameter's caller
                     // variable from these, as on the single-sub arm below.
-                    self.set_pending_call_arg_sources_shared(arg_sources.clone());
+                    self.dispatch
+                        .set_pending_call_arg_sources_shared(arg_sources.clone());
                     let result = self.compile_and_call_function_def_named(
                         &def,
                         args,
@@ -3002,7 +3007,7 @@ impl Interpreter {
                         name_sym,
                         site,
                     );
-                    self.set_pending_call_arg_sources(None);
+                    self.dispatch.set_pending_call_arg_sources(None);
                     let result = result?;
                     loan_env!(self, maybe_fetch_rw_proxy(result, fetches_proxy))
                 } else if let Some(e) = proto_failed {
@@ -3071,7 +3076,8 @@ impl Interpreter {
                         && Self::def_is_otf_compilable_multi_candidate(&def)
                     {
                         let fetches_proxy = Self::def_fetches_returned_proxy(&def);
-                        self.set_pending_call_arg_sources_shared(arg_sources.clone());
+                        self.dispatch
+                            .set_pending_call_arg_sources_shared(arg_sources.clone());
                         let result = self.compile_and_call_function_def_named(
                             &def,
                             args,
@@ -3080,19 +3086,20 @@ impl Interpreter {
                             name_sym,
                             site,
                         );
-                        self.set_pending_call_arg_sources(None);
+                        self.dispatch.set_pending_call_arg_sources(None);
                         let result = result?;
                         loan_env!(self, maybe_fetch_rw_proxy(result, fetches_proxy))
                     } else {
                         crate::vm::vm_stats::record_function_fallback(name);
-                        self.set_pending_call_arg_sources_shared(arg_sources);
+                        self.dispatch
+                            .set_pending_call_arg_sources_shared(arg_sources);
                         let result = self.vm_call_function_fallback_with(
                             name,
                             &args,
                             multi_def_failed.take(),
                             site,
                         );
-                        self.set_pending_call_arg_sources(None);
+                        self.dispatch.set_pending_call_arg_sources(None);
                         let result = result?;
                         loan_env!(self, maybe_fetch_rw_proxy(result, true))
                     }
@@ -3155,7 +3162,8 @@ impl Interpreter {
                             let fetches_proxy = Self::def_fetches_returned_proxy(&def);
                             // The binder names an `is rw` parameter's caller
                             // variable from these (mutsu#10520).
-                            self.set_pending_call_arg_sources_shared(arg_sources.clone());
+                            self.dispatch
+                                .set_pending_call_arg_sources_shared(arg_sources.clone());
                             let result = self.compile_and_call_function_def_named(
                                 &def,
                                 args,
@@ -3164,20 +3172,21 @@ impl Interpreter {
                                 name_sym,
                                 site,
                             );
-                            self.set_pending_call_arg_sources(None);
+                            self.dispatch.set_pending_call_arg_sources(None);
                             let result = result?;
                             return loan_env!(self, maybe_fetch_rw_proxy(result, fetches_proxy));
                         }
                     }
                     crate::vm::vm_stats::record_function_fallback(name);
-                    self.set_pending_call_arg_sources_shared(arg_sources);
+                    self.dispatch
+                        .set_pending_call_arg_sources_shared(arg_sources);
                     let result = self.vm_call_function_fallback_with(
                         name,
                         &args,
                         multi_def_failed.take(),
                         site,
                     );
-                    self.set_pending_call_arg_sources(None);
+                    self.dispatch.set_pending_call_arg_sources(None);
                     let result = result?;
                     loan_env!(self, maybe_fetch_rw_proxy(result, true))
                 } else if loan_env!(self, user_only_sub_hides_builtin(name, &args)) {
@@ -3191,14 +3200,15 @@ impl Interpreter {
                     // raises the X::TypeCheck::Binding::Parameter / arity error
                     // the declared signature calls for.
                     crate::vm::vm_stats::record_function_fallback(name);
-                    self.set_pending_call_arg_sources_shared(arg_sources);
+                    self.dispatch
+                        .set_pending_call_arg_sources_shared(arg_sources);
                     let result = self.vm_call_function_fallback_with(
                         name,
                         &args,
                         multi_def_failed.take(),
                         site,
                     );
-                    self.set_pending_call_arg_sources(None);
+                    self.dispatch.set_pending_call_arg_sources(None);
                     let result = result?;
                     loan_env!(self, maybe_fetch_rw_proxy(result, true))
                 } else if self.env_key_imported_here(Symbol::intern(&format!("&{name}")))
@@ -3209,14 +3219,15 @@ impl Interpreter {
                     // for its :SUPPORTED tag). That alias still shadows a
                     // same-named CORE routine, so resolve it before native
                     // dispatch just as a normal imported sub does.
-                    self.set_pending_call_arg_sources_shared(arg_sources.clone());
+                    self.dispatch
+                        .set_pending_call_arg_sources_shared(arg_sources.clone());
                     let result = self.call_lexical_callable_with_sources(
                         callable,
                         args,
                         &arg_sources.as_deref().cloned(),
                         Some(compiled_fns),
                     );
-                    self.set_pending_call_arg_sources(None);
+                    self.dispatch.set_pending_call_arg_sources(None);
                     result
                 } else if let Some(native_result) =
                     self.try_native_function(name_sym, &mut args, site.literal_native_args)
@@ -3236,7 +3247,8 @@ impl Interpreter {
                     // with no compiled entry in the caller's table; its `is rw`
                     // parameter still needs the caller variable's name
                     // (mutsu#10520).
-                    self.set_pending_call_arg_sources_shared(arg_sources);
+                    self.dispatch
+                        .set_pending_call_arg_sources_shared(arg_sources);
                     let result = self.compile_and_call_function_def_named(
                         &def,
                         args,
@@ -3245,7 +3257,7 @@ impl Interpreter {
                         name_sym,
                         site,
                     );
-                    self.set_pending_call_arg_sources(None);
+                    self.dispatch.set_pending_call_arg_sources(None);
                     let result = result?;
                     loan_env!(self, maybe_fetch_rw_proxy(result, fetches_proxy))
                 } else if let Some(result) = self.try_trait_mod_does_apply(name, &args) {
@@ -3320,9 +3332,10 @@ impl Interpreter {
                     // `call_infix_routine` on the same `self`), with the same
                     // arg-sources + rw-proxy handling => byte-identical. §D state
                     // ownership: the operator handlers are native Rust on VM state.
-                    self.set_pending_call_arg_sources_shared(arg_sources);
+                    self.dispatch
+                        .set_pending_call_arg_sources_shared(arg_sources);
                     let result = self.call_infix_routine(Self::normalize_unicode_infix(op), &args);
-                    self.set_pending_call_arg_sources(None);
+                    self.dispatch.set_pending_call_arg_sources(None);
                     let result = result?;
                     loan_env!(self, maybe_fetch_rw_proxy(result, true))
                 } else {
@@ -3396,7 +3409,7 @@ impl Interpreter {
         } else {
             crate::vm::vm_stats::record_function_fallback(name);
         }
-        self.set_pending_call_arg_sources(arg_sources);
+        self.dispatch.set_pending_call_arg_sources(arg_sources);
         // Carrier writeback (mirrors `exec_exec_call_op`): an
         // interpreter carrier like `EVAL` writes caller lexicals
         // into env BY NAME; drain those writes into this frame's
@@ -3406,12 +3419,12 @@ impl Interpreter {
         // env. With the Any seed (PLAN 8.5 step 3) the slot holds
         // a real value, so the writeback must be explicit
         // (t/require-expression.t `BEGIN try EVAL`).
-        let reg_gen_before = self.registry_write_generation();
+        let reg_gen_before = self.types.registry_write_generation();
         let carrier_saved = self.coherence.begin_carrier();
         let result = self.vm_call_function_at(name, args, site);
         let written = self.coherence.end_carrier(carrier_saved);
         self.writeback_carrier_writes(code, &written);
-        self.set_pending_call_arg_sources(None);
+        self.dispatch.set_pending_call_arg_sources(None);
         // Interpreter function calls (e.g. `require`) may register
         // new subs — invalidate function resolution caches. Only
         // when the call actually acquired a registry write guard,
@@ -3430,7 +3443,7 @@ impl Interpreter {
         if !matches!(
             name,
             "samewith" | "nextwith" | "callwith" | "callsame" | "nextsame"
-        ) && self.registry_write_generation() != reg_gen_before
+        ) && self.types.registry_write_generation() != reg_gen_before
         {
             self.invalidate_fn_resolution();
         }
@@ -3652,7 +3665,7 @@ impl Interpreter {
         // — it is the dispatcher, not a candidate; the candidate's own
         // `nextsame` frame is set up by the proto-dispatch handler when `{*}`
         // runs.
-        self.push_proto_dispatch_frame(
+        self.dispatch.push_proto_dispatch_frame(
             name.to_string(),
             args.clone(),
             None,
@@ -3753,7 +3766,7 @@ impl Interpreter {
         // candidate matches, and clear it again on any interpreter fallthrough.
         let had_rw_sources = rw_arg_sources.is_some();
         if had_rw_sources {
-            self.set_pending_call_arg_sources(rw_arg_sources);
+            self.dispatch.set_pending_call_arg_sources(rw_arg_sources);
         }
         if let Some(def) = self
             .resolve_proto_candidate_with_types(&proto_name, &args, &redispatch)
@@ -3773,14 +3786,14 @@ impl Interpreter {
             let result =
                 self.compile_and_call_function_def_at(&def, args, compiled_fns, None, &redispatch);
             if had_rw_sources {
-                self.set_pending_call_arg_sources(None);
+                self.dispatch.set_pending_call_arg_sources(None);
             }
             return result;
         }
         // No candidate / ambiguous / empty-sig-with-args / non-OTF / state: the
         // interpreter re-resolves and produces the exact error or tree-walk result.
         if had_rw_sources {
-            self.set_pending_call_arg_sources(None);
+            self.dispatch.set_pending_call_arg_sources(None);
         }
         self.loan_env_for(|i| i.dispatch_proto_frame(frame))
     }
@@ -4148,7 +4161,8 @@ impl Interpreter {
         // in such a body died "outside of a dispatch context".
         let pushed_samewith = shared.code.uses_samewith;
         if pushed_samewith {
-            self.push_samewith_context(&name.resolve(), None, None);
+            self.dispatch
+                .push_samewith_context(&name.resolve(), None, None);
         }
         let result = self.call_compiled_function_named(shared, args, fns, pkg, name, site);
         if pushed_samewith {

@@ -30,10 +30,10 @@ impl Interpreter {
     // generation and package; otherwise as `has_proto_token_uncached`.
     pub(crate) fn has_proto_token(&self, name: &str) -> bool {
         // Every probe is into `proto_tokens`.
-        if self.routines().proto_tokens.is_empty() {
+        if self.types.routines().proto_tokens.is_empty() {
             return false;
         }
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         let key = (self.current_package_sym(), Symbol::intern(name));
         if let Some(hit) = MEMO.with(|memo| {
             let memo = memo.borrow();

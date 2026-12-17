@@ -109,7 +109,7 @@ impl Interpreter {
         // declared before the unit's compile-time code runs but bound only
         // when the prelude's own statements do: `my constant D =
         // nqp::gethllsym('Raku', 'DEPARSE')` would see nothing.
-        if self.has_class("RakuAST::Deparse") {
+        if self.types.has_class("RakuAST::Deparse") {
             self.lexicals.set_hll_sym(
                 "Raku".to_string(),
                 "DEPARSE".to_string(),

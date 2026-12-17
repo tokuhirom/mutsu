@@ -64,7 +64,7 @@ impl Interpreter {
             let inner = value.clone();
             return self.dispatch_what(&inner, args);
         }
-        if let Some(info) = self.container_type_metadata(target) {
+        if let Some(info) = self.types.container_type_metadata(target) {
             if let Some(declared) = info.declared_type {
                 return Ok(Value::package(Symbol::intern(&declared)));
             }
@@ -283,44 +283,6 @@ impl Interpreter {
         Value::make_instance(Symbol::intern(how_name), attrs)
     }
 
-    /// Whether `cached`, the metaobject cached for an individual role type
-    /// object, misses a mixin applied to the role GROUP's metaobject since it
-    /// was minted. A `$*PACKAGE.HOW does Role` inside a `trait_mod:<is>` mixes
-    /// into the group's entry (`HowTarget` is the bare group name), and the
-    /// next `.HOW` of the same type object must see it, not the stale cache.
-    // Cost: O(1) lookups, plus the individual-role check.
-    fn individual_role_how_lags_group(
-        &self,
-        target: &Value,
-        lookup_name: Option<&str>,
-        cached: &Value,
-    ) -> bool {
-        let Some(name) = lookup_name else {
-            return false;
-        };
-        if !self.is_individual_role_type_object(target) {
-            return false;
-        }
-        let group_key = self.role_group_name(name);
-        let registry = self.registry();
-        // A lexical role (`my role R`, stored as `R\0N`) is mixed into under
-        // the name the program sees.
-        let visible = name.split('\u{0}').next().unwrap_or(name);
-        let Some(group_how) = registry
-            .class_how_values
-            .get(&group_key)
-            .or_else(|| registry.class_how_values.get(visible))
-        else {
-            return false;
-        };
-        let ValueView::Mixin(_, group_mixins) = group_how.view() else {
-            return false;
-        };
-        match cached.view() {
-            ValueView::Mixin(_, mixins) => mixins.overrides().len() < group_mixins.overrides().len(),
-            _ => true,
-        }
-    }
 
     /// Dispatch .HOW method
     ///
@@ -383,14 +345,14 @@ impl Interpreter {
         } = target.view()
         {
             let full_name = crate::value::parametric_role_name(&base_name.resolve(), type_args);
-            if let Some(how_val) = self.registry().class_how_values.get(&full_name) {
+            if let Some(how_val) = self.types.registry().class_how_values.get(&full_name) {
                 return Ok(how_val.clone());
             }
             let mut attrs = HashMap::new();
             attrs.insert("name".to_string(), Value::str(full_name.clone()));
             let how =
                 Value::make_instance(Symbol::intern("Perl6::Metamodel::CurriedRoleHOW"), attrs);
-            self.registry_mut()
+            self.types.registry_mut()
                 .class_how_values
                 .insert(full_name, how.clone());
             return Ok(how);
@@ -400,7 +362,7 @@ impl Interpreter {
         // `ParametricRoleHOW` (not cached; the registered role takes over).
         if let ValueView::Package(name) = target.view() {
             let resolved = name.resolve();
-            if self.registry().roles_in_trait_dispatch.contains(&resolved) {
+            if self.types.registry().roles_in_trait_dispatch.contains(&resolved) {
                 return Ok(Self::native_how_instance(
                     "Perl6::Metamodel::ParametricRoleHOW",
                     &resolved,
@@ -432,7 +394,7 @@ impl Interpreter {
                     // The mixin class of a lexical base (`my class C`) is
                     // registered under its mangled name (`C\0<id>+{R}`).
                     let display = crate::value::types::what_type_name(target);
-                    let registry = self.registry();
+                    let registry = self.types.registry();
                     registry
                         .class_how_values
                         .keys()
@@ -449,7 +411,7 @@ impl Interpreter {
         let how_cache_key = how_lookup_name.as_ref().map(|name| {
             let is_package = matches!(target.view(), ValueView::Package(_));
             if !is_package
-                && (self.registry().roles.contains_key(name)
+                && (self.types.registry().roles.contains_key(name)
                     || crate::runtime::types::is_builtin_role_name(name))
             {
                 match target.view() {
@@ -468,8 +430,8 @@ impl Interpreter {
             }
         });
         if let Some(ref key) = how_cache_key
-            && let Some(how_val) = self.registry().class_how_values.get(key)
-            && !self.individual_role_how_lags_group(target, how_lookup_name.as_deref(), how_val)
+            && let Some(how_val) = self.types.registry().class_how_values.get(key)
+            && !self.types.individual_role_how_lags_group(target, how_lookup_name.as_deref(), how_val)
         {
             return Ok(how_val.clone());
         }
@@ -492,7 +454,7 @@ impl Interpreter {
                 Some(":D" | ":U")
             ) {
                 let how = Self::native_how_instance("Perl6::Metamodel::DefiniteHOW", &resolved);
-                self.registry_mut()
+                self.types.registry_mut()
                     .class_how_values
                     .insert(resolved, how.clone());
                 return Ok(how);
@@ -513,7 +475,7 @@ impl Interpreter {
                     .map(Value::view),
             )
         {
-            let registry = self.registry();
+            let registry = self.types.registry();
             let role_id = registry
                 .role_candidates
                 .get(base.as_str())
@@ -529,7 +491,7 @@ impl Interpreter {
                 return Ok(how.clone());
             }
         }
-        if self.is_individual_role_type_object(target) {
+        if self.types.is_individual_role_type_object(target) {
             let display = self.role_type_object_display_name(target);
             let mut how =
                 Self::native_how_instance("Perl6::Metamodel::ParametricRoleHOW", &display);
@@ -544,14 +506,14 @@ impl Interpreter {
             // candidate's own (differently-typed) metaobject.
             let group_key = how_lookup_name
                 .as_ref()
-                .map(|n| self.role_group_name(n))
+                .map(|n| self.types.role_group_name(n))
                 .unwrap_or_else(|| display.clone());
             let visible_key = how_lookup_name
                 .as_deref()
                 .map(|n| n.split('\u{0}').next().unwrap_or(n).to_string())
                 .unwrap_or_else(|| group_key.clone());
             let group_how = {
-                let registry = self.registry();
+                let registry = self.types.registry();
                 registry
                     .class_how_values
                     .get(&group_key)
@@ -574,7 +536,7 @@ impl Interpreter {
                 {
                     attributes.insert("__mutsu_how_target", Value::str(key.clone()));
                 }
-                self.registry_mut()
+                self.types.registry_mut()
                     .class_how_values
                     .insert(key, how.clone());
             }
@@ -626,7 +588,7 @@ impl Interpreter {
         // value, not a `Package` or `Instance`, but still sharing
         // `Int`/`Str`'s metaobject).
         let how_cache_key = how_cache_key.unwrap_or_else(|| type_name.clone());
-        if let Some(how_val) = self.registry().class_how_values.get(&how_cache_key) {
+        if let Some(how_val) = self.types.registry().class_how_values.get(&how_cache_key) {
             return Ok(how_val.clone());
         }
         // A role name only reports a role metaclass for the *type object*. An
@@ -637,11 +599,11 @@ impl Interpreter {
         let is_type_object = matches!(target.view(), ValueView::Package(_));
         // Use appropriate HOW metaclass for each type kind
         let how_name: String =
-            if let Some(native) = self.registry().declared_native_how.get(&type_name).cloned() {
+            if let Some(native) = self.types.registry().declared_native_how.get(&type_name).cloned() {
                 // Minted at runtime by `Metamodel::<X>HOW.new_type(...)`; the
                 // metaclass it was minted through is its metaclass.
                 native
-            } else if let Some(kind) = self.registry().package_kinds.get(&type_name) {
+            } else if let Some(kind) = self.types.registry().package_kinds.get(&type_name) {
                 // A bare `package`/`module`/`grammar` reports its own metaclass
                 // rather than the default `ClassHOW`.
                 match kind {
@@ -657,10 +619,10 @@ impl Interpreter {
             } else if is_type_object && crate::rakuast::type_object_is_package(&type_name) {
                 "Perl6::Metamodel::PackageHOW".to_string()
             } else if is_type_object
-                && !self.registry().classes.contains_key(&type_name)
-                && !self.registry().roles.contains_key(&type_name)
-                && !self.registry().enum_types.contains_key(&type_name)
-                && !self.registry().subsets.contains_key(&type_name)
+                && !self.types.registry().classes.contains_key(&type_name)
+                && !self.types.registry().roles.contains_key(&type_name)
+                && !self.types.registry().enum_types.contains_key(&type_name)
+                && !self.types.registry().subsets.contains_key(&type_name)
                 && !crate::runtime::Interpreter::is_builtin_type(&type_name)
                 && self.package_namespace_exists(&type_name)
             {
@@ -678,7 +640,7 @@ impl Interpreter {
                 // arguments reports `CurriedRoleHOW` like a declared one.
                 "Perl6::Metamodel::CurriedRoleHOW".to_string()
             } else if is_type_object
-                && (self.registry().roles.contains_key(&type_name) && !type_name.contains('[')
+                && (self.types.registry().roles.contains_key(&type_name) && !type_name.contains('[')
                 // The core roles mutsu models natively have no `RoleDef`; ask the
                 // single core-role oracle rather than keeping a private copy of
                 // the list here (which had drifted: it omitted `Blob`/`Buf`/
@@ -686,13 +648,13 @@ impl Interpreter {
                 || crate::runtime::types::is_builtin_role_name(&type_name))
             {
                 "Perl6::Metamodel::ParametricRoleGroupHOW".to_string()
-            } else if self.registry().enum_types.contains_key(&type_name)
+            } else if self.types.registry().enum_types.contains_key(&type_name)
                 // `Bool` is the core enumeration (`Bool.^name` is `Bool`, its HOW
                 // `EnumHOW`), though mutsu keeps it as a builtin class.
                 || (is_type_object && type_name == "Bool")
             {
                 "Perl6::Metamodel::EnumHOW".to_string()
-            } else if self.registry().subsets.contains_key(&type_name)
+            } else if self.types.registry().subsets.contains_key(&type_name)
                 || matches!(type_name.as_str(), "UInt" | "NativeInt")
             {
                 "Perl6::Metamodel::SubsetHOW".to_string()
@@ -725,7 +687,7 @@ impl Interpreter {
             mixins.insert("__mutsu_role__<anon>".to_string(), Value::TRUE);
             how = Value::mixin(how, mixins);
         }
-        self.registry_mut()
+        self.types.registry_mut()
             .class_how_values
             .insert(how_cache_key, how.clone());
         Ok(how)
@@ -734,9 +696,9 @@ impl Interpreter {
     /// Dispatch .WHO method
     pub(crate) fn dispatch_who(&mut self, target: &Value) -> Result<Value, RuntimeError> {
         // A stash `nqp::setwho` put on the type replaces the package's own.
-        if !self.registry().who_overrides.is_empty()
+        if !self.types.registry().who_overrides.is_empty()
             && let Some(key) = Self::who_override_key(target)
-            && let Some(stash) = self.registry().who_overrides.get(&key).cloned()
+            && let Some(stash) = self.types.registry().who_overrides.get(&key).cloned()
         {
             return Ok(stash);
         }
@@ -1116,7 +1078,7 @@ impl Interpreter {
         // table, not by the running unit's: same-named declarations of the
         // two (`&inc`) are different declarations (#12037).
         let declaring_unit = match target.view() {
-            ValueView::Sub(sub_data) => Some(self.unit_of_source_sym(sub_data.source_file_sym())),
+            ValueView::Sub(sub_data) => Some(self.io.unit_of_source_sym(sub_data.source_file_sym())),
             _ => None,
         };
         if let Some(unit) = declaring_unit
@@ -1391,7 +1353,7 @@ impl Interpreter {
             } => crate::value::user_facing_type_name(&name.resolve()).to_string(),
             _ => {
                 // Check container type metadata for typed Hash/Array
-                if let Some(info) = self.container_type_metadata(target) {
+                if let Some(info) = self.types.container_type_metadata(target) {
                     // A declared type (e.g. an immutable `Map`) names the value
                     // directly, mirroring `.WHAT`.
                     if let Some(ref declared) = info.declared_type {
@@ -1471,5 +1433,46 @@ impl crate::runtime::type_state::TypeState {
             .and_then(|m| m.get("__set_name__"))
             .map(Value::to_string_value)
             .unwrap_or_else(|| base.to_string())
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Whether `cached`, the metaobject cached for an individual role type
+    /// object, misses a mixin applied to the role GROUP's metaobject since it
+    /// was minted. A `$*PACKAGE.HOW does Role` inside a `trait_mod:<is>` mixes
+    /// into the group's entry (`HowTarget` is the bare group name), and the
+    /// next `.HOW` of the same type object must see it, not the stale cache.
+    // Cost: O(1) lookups, plus the individual-role check.
+    fn individual_role_how_lags_group(
+        &self,
+        target: &Value,
+        lookup_name: Option<&str>,
+        cached: &Value,
+    ) -> bool {
+        let Some(name) = lookup_name else {
+            return false;
+        };
+        if !self.is_individual_role_type_object(target) {
+            return false;
+        }
+        let group_key = self.role_group_name(name);
+        let registry = self.registry();
+        // A lexical role (`my role R`, stored as `R\0N`) is mixed into under
+        // the name the program sees.
+        let visible = name.split('\u{0}').next().unwrap_or(name);
+        let Some(group_how) = registry
+            .class_how_values
+            .get(&group_key)
+            .or_else(|| registry.class_how_values.get(visible))
+        else {
+            return false;
+        };
+        let ValueView::Mixin(_, group_mixins) = group_how.view() else {
+            return false;
+        };
+        match cached.view() {
+            ValueView::Mixin(_, mixins) => mixins.overrides().len() < group_mixins.overrides().len(),
+            _ => true,
+        }
     }
 }

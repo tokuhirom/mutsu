@@ -46,7 +46,7 @@ impl Interpreter {
                     .find(|def| !before.iter().any(|b| std::sync::Arc::ptr_eq(b, def)))
             } else {
                 let key = crate::qualified::qualified(self.current_package_sym(), name);
-                self.routines().functions.get(&key).cloned()
+                self.types.routines().functions.get(&key).cloned()
             }
         });
         self.restore_routine_registry(snapshot);

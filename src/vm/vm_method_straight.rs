@@ -84,7 +84,7 @@ impl Interpreter {
                 if tc.starts_with("Positional") {
                     return None;
                 }
-                if let Some(native) = self.native_int_binding_type(tc) {
+                if let Some(native) = self.types.native_int_binding_type(tc) {
                     // A 64-bit signed native binds an `Int` argument as it is;
                     // every other width wraps or range-checks it, which the
                     // lane does not repeat.
@@ -176,7 +176,7 @@ impl Interpreter {
             super::vm_stats_method_lanes::record_straight_line_method();
             return Some(self.finalize_method_result_fast(cc, outcome, None, None, None));
         }
-        let unit = self.unit_of_source_sym(cc.source_file);
+        let unit = self.io.unit_of_source_sym(cc.source_file);
         let saved_unit = std::mem::replace(&mut self.current_unit, unit);
         let saved_stack_depth = self.stack.len();
         let caller_frame = self.locals.push_frame(cc.locals.len());
@@ -200,7 +200,7 @@ impl Interpreter {
                 // result was computed on entry.
                 self.stack.pop();
                 self.dispatch.call_arg_source_slots.clear();
-                self.set_pending_call_arg_sources(None);
+                self.dispatch.set_pending_call_arg_sources(None);
                 ip += 1;
                 match call_results.next() {
                     Some(Ok(value)) => {
@@ -316,7 +316,7 @@ impl Interpreter {
             }
             values[slot] = v;
         }
-        let unit = self.unit_of_source_sym(cc.source_file);
+        let unit = self.io.unit_of_source_sym(cc.source_file);
         let saved_unit = std::mem::replace(&mut self.current_unit, unit);
         let saved_stack_depth = self.stack.len();
         let mut raised = None;
@@ -374,13 +374,13 @@ impl Interpreter {
         let ValueView::Instance { class_name, .. } = target.view() else {
             return None;
         };
-        if self.dispatch.raw_invocant_arrival.is_some() || self.has_any_wrap_chains() {
+        if self.dispatch.raw_invocant_arrival.is_some() || self.types.has_any_wrap_chains() {
             return None;
         }
         let arg_keys = self.multi_arg_type_keys_with_named(args)?;
         let defined = crate::runtime::types::value_is_concrete(target);
         let key = (class_name, method_sym, defined, arg_keys);
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         let def = match self.caches.class_straight_front.get(&key) {
             Some((stamp, def)) if *stamp == generation => def.clone(),
             _ => {
@@ -438,7 +438,7 @@ impl Interpreter {
         let method = method_sym.as_str();
         Self::is_pure_scalar_receiver(receiver)
             && !self.accessor_ref().get()
-            && !self.registry().method_name_ever_wrapped(method)
+            && !self.types.registry().method_name_ever_wrapped(method)
             && !Self::scalar_early_lane_skips(method)
             && !Self::dispatch_branches_before_native_probe(method)
             && !crate::runtime::find_method_intercept::any_user_find_method()

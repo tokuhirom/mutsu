@@ -340,7 +340,7 @@ impl Interpreter {
     pub(crate) fn single_item_result(&mut self, target: &Value, mapped: Value) -> Value {
         if let ValueView::Package(name) = target.descalarize().view() {
             let array = Symbol::intern("Array");
-            let is_array = name == crate::sym!("Array") || self.class_mro(&name.resolve()).contains(&array);
+            let is_array = name == crate::sym!("Array") || self.types.class_mro(&name.resolve()).contains(&array);
             return if is_array {
                 Value::real_array(vec![mapped])
             } else {
@@ -633,7 +633,7 @@ impl Interpreter {
                 // if they do, the result keeps the source's parameterization
                 // (rakudo#5778: `Str @a` deepmaps to an `Array[Str]`).
                 let mut type_info = None;
-                if use_real_array && let Some(info) = self.container_type_metadata(target) {
+                if use_real_array && let Some(info) = self.types.container_type_metadata(target) {
                     let vt = &info.value_type;
                     if !vt.is_empty() && result.iter().any(|v| !v.isa_check(vt)) {
                         use_real_array = false;

@@ -29,7 +29,7 @@ impl Interpreter {
         } = &code.proto_decl_plans[idx as usize];
         // A proto joins the family deferred candidates of its name belong to:
         // they register first, as in source order (ADR-21203).
-        if self.routines().functions.has_pending() {
+        if self.types.routines().functions.has_pending() {
             self.materialize_pending_base(crate::runtime::function_table_pending::pending_base_of(
                 *name,
             ));

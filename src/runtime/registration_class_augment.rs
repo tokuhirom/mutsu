@@ -29,8 +29,8 @@ impl Interpreter {
         // bare name the same way every other bare type reference does --
         // otherwise an existing role reports X::Augment::NoSuchType instead of
         // the X::Syntax::Augment::Illegal that a *closed* role earns.
-        let exists = self.registry().roles.contains_key(name)
-            || self.registry().classes.contains_key(name)
+        let exists = self.types.registry().roles.contains_key(name)
+            || self.types.registry().classes.contains_key(name)
             || self.resolve_bare_type_name(name).is_some()
             || crate::runtime::utils::is_known_type_constraint(name)
             || BUILTIN_ROLES.contains(&name);
@@ -61,34 +61,6 @@ impl Interpreter {
         }
     }
 
-    /// Record that the user classes inheriting from `owner` which declare a
-    /// `multi` candidate of `method` themselves composed their dispatcher
-    /// before the `augment` stamped `epoch` added a candidate to `owner`:
-    /// Rakudo builds a subclass's dispatcher from its parent's at composition,
-    /// so that candidate never joins it (#16049).
-    // Cost: O(c * m), c = registered classes, m = overloads of `method` per class.
-    fn freeze_subclass_dispatchers(&mut self, owner: Symbol, method: Symbol, epoch: u64) {
-        let frozen: Vec<Symbol> = {
-            let reg = self.registry();
-            reg.classes
-                .iter()
-                .filter(|(_, class_def)| class_def.mro.contains(&owner))
-                .filter(|(name, _)| name.as_str() != owner.as_str())
-                .filter(|(name, _)| {
-                    reg.user_method_overloads(name, method.as_str())
-                        .is_some_and(|defs| defs.iter().any(|d| d.is_multi))
-                })
-                .map(|(name, _)| Symbol::intern(name))
-                .collect()
-        };
-        if frozen.is_empty() {
-            return;
-        }
-        let mut reg = self.registry_mut();
-        for class in frozen {
-            reg.frozen_dispatchers.entry((class, method)).or_insert(epoch);
-        }
-    }
 
     /// Augment an existing class by adding methods (and attributes) from the body.
     /// This implements `augment class ClassName { ... }` (monkey-patching).
@@ -105,7 +77,7 @@ impl Interpreter {
         let qualified = self.resolve_bare_type_name(name);
         let name: &str = qualified.as_deref().unwrap_or(name);
         // Check if the class exists (user-defined or builtin)
-        let is_builtin = !self.registry().classes.contains_key(name);
+        let is_builtin = !self.types.registry().classes.contains_key(name);
         if is_builtin {
             // For builtin types, create a minimal class def so we can add methods
             const BUILTIN_TYPES: &[&str] = &[
@@ -184,7 +156,7 @@ impl Interpreter {
                 return Err(err);
             }
             // Create a minimal entry for the builtin type
-            self.registry_mut()
+            self.types.registry_mut()
                 .classes
                 .entry(name.to_string())
                 .or_default();
@@ -212,7 +184,7 @@ impl Interpreter {
         // `raku`: `augment class Foo { method BUILD(:$!y) {} }` with no
         // declared `$.y`/`$!y` anywhere reports X::Attribute::Undeclared).
         let mut own_attrs: HashSet<String> = self
-            .registry()
+            .types.registry()
             .classes
             .get(name)
             .map(|cd| cd.attributes.iter().map(|a| a.name.clone()).collect())
@@ -331,7 +303,7 @@ impl Interpreter {
                         source_file: self.current_source_file(),
                         role_param_bindings: None,
                         nested_capture_index: None,
-                        captured_readonly: Some(self.capture_declaring_readonly_state()),
+                        captured_readonly: Some(self.lexicals.capture_declaring_readonly_state()),
                         routine_cell: method_cell.clone(),
                         augment_epoch: 0,
                     };
@@ -368,15 +340,15 @@ impl Interpreter {
                     // needed.
                     if !is_lexical_only
                         && !is_our_only
-                        && self.registry().classes.contains_key(name)
+                        && self.types.registry().classes.contains_key(name)
                     {
                         let owner = Symbol::intern(name);
                         let method_sym = Symbol::intern(&resolved_method_name);
                         if decl.multi {
                             let mut def = def;
                             def.augment_epoch = crate::runtime::resolution::next_decl_order().max(1);
-                            self.freeze_subclass_dispatchers(owner, method_sym, def.augment_epoch);
-                            candidate_idx = self.registry_mut().push_user_method(owner, method_sym, def);
+                            self.types.freeze_subclass_dispatchers(owner, method_sym, def.augment_epoch);
+                            candidate_idx = self.types.registry_mut().push_user_method(owner, method_sym, def);
                         } else {
                             // Check for duplicate non-multi method
                             // definition. Only error if the existing
@@ -390,7 +362,7 @@ impl Interpreter {
                             // D3-5).
                             let new_is_private = def.is_private;
                             if let Some(existing) = self
-                                .registry()
+                                .types.registry()
                                 .user_method_overloads(name, &resolved_method_name)
                             {
                                 let conflicts = existing.iter().any(|m| {
@@ -403,11 +375,11 @@ impl Interpreter {
                                     )));
                                 }
                             }
-                            self.registry_mut()
+                            self.types.registry_mut()
                                 .retain_user_methods(owner, method_sym, |m| {
                                     m.is_private != new_is_private
                                 });
-                            candidate_idx = self.registry_mut().push_user_method(owner, method_sym, def);
+                            candidate_idx = self.types.registry_mut().push_user_method(owner, method_sym, def);
                         }
                     }
                     self.apply_method_is_traits(
@@ -417,7 +389,7 @@ impl Interpreter {
                         decl.return_type.as_deref(),
                         &decl.custom_traits, &method_cell, candidate_idx,
                     )?;
-                    self.finish_method_value_prototype(prototype.as_deref(), name, &resolved_method_name, candidate_idx)?;
+                    self.types.finish_method_value_prototype(prototype.as_deref(), name, &resolved_method_name, candidate_idx)?;
                     // ADR-0019 D3-5: `our method` also registers as a
                     // package-scoped sub, and `my method` as a
                     // lexically-scoped function — matching the class
@@ -542,21 +514,21 @@ impl Interpreter {
                     // `augment class Foo { method inner() handles 'uc'
                     // {...} }` makes `Foo.new.uc` dispatch through
                     // `inner`).
-                    if !decl.handles.is_empty() && self.registry().classes.contains_key(name) {
+                    if !decl.handles.is_empty() && self.types.registry().classes.contains_key(name) {
                         let owner = Symbol::intern(name);
                         let source_attr_marker = format!("&{}", resolved_method_name);
                         let handles = self.expand_handle_specs(&decl.handles);
                         for spec in &handles {
                             match spec {
                                 HandleSpec::Name(target) => {
-                                    self.registry_mut().push_user_method(
+                                    self.types.registry_mut().push_user_method(
                                         owner,
                                         Symbol::intern(target),
                                         make_delegation_method(&source_attr_marker, target),
                                     );
                                 }
                                 HandleSpec::Rename { exposed, target } => {
-                                    self.registry_mut().push_user_method(
+                                    self.types.registry_mut().push_user_method(
                                         owner,
                                         Symbol::intern(exposed),
                                         make_delegation_method(&source_attr_marker, target),
@@ -564,14 +536,14 @@ impl Interpreter {
                                 }
                                 HandleSpec::Wildcard => {
                                     if let Some(class_def) =
-                                        self.registry_mut().classes.get_mut(name)
+                                        self.types.registry_mut().classes.get_mut(name)
                                     {
                                         class_def.wildcard_handles.push(source_attr_marker.clone());
                                     }
                                 }
                                 HandleSpec::Regex(pattern) => {
                                     if let Some(class_def) =
-                                        self.registry_mut().classes.get_mut(name)
+                                        self.types.registry_mut().classes.get_mut(name)
                                     {
                                         class_def.wildcard_handles.push(format!(
                                             "{}:regex:{}",
@@ -606,7 +578,7 @@ impl Interpreter {
                         .declared_shape
                         .clone()
                         .or_else(|| self.resolve_dynamic_attr_shape(&decl));
-                    if let Some(class_def) = self.registry_mut().classes.get_mut(name) {
+                    if let Some(class_def) = self.types.registry_mut().classes.get_mut(name) {
                         class_def.attributes.push(ClassAttributeDef {
                             name: attr_name_str.clone(),
                             is_public: decl.is_public,
@@ -658,7 +630,7 @@ impl Interpreter {
                             }
                         }
                     }
-                    if self.registry().classes.contains_key(name) {
+                    if self.types.registry().classes.contains_key(name) {
                         let owner = Symbol::intern(name);
                         for handle in &resolved {
                             if let ResolvedHandle::Method {
@@ -667,7 +639,7 @@ impl Interpreter {
                                 attr_var,
                             } = handle
                             {
-                                self.registry_mut().push_user_method(
+                                self.types.registry_mut().push_user_method(
                                     owner,
                                     Symbol::intern(exposed),
                                     make_delegation_method(attr_var, target),
@@ -741,12 +713,12 @@ impl Interpreter {
             .map(|(b, _)| b)
             .unwrap_or(role_name);
         let resolved = self.resolve_declared_type_name(stripped);
-        let base_role = if self.registry().roles.contains_key(resolved.as_str()) {
+        let base_role = if self.types.registry().roles.contains_key(resolved.as_str()) {
             resolved.as_str()
         } else {
             stripped
         };
-        let role_def = match self.registry().roles.get(base_role) {
+        let role_def = match self.types.registry().roles.get(base_role) {
             Some(r) => r.clone(),
             None => return,
         };
@@ -756,14 +728,14 @@ impl Interpreter {
         let mut all_methods: HashMap<String, Vec<MethodDef>> = role_def.methods.clone();
         let mut all_attributes = role_def.attributes.clone();
         let mut composed = vec![base_role.to_string()];
-        if let Some(parent_names) = self.registry().role_parents.get(base_role).cloned() {
+        if let Some(parent_names) = self.types.registry().role_parents.get(base_role).cloned() {
             let mut stack: Vec<String> = parent_names;
             while let Some(parent) = stack.pop() {
                 if composed.contains(&parent) {
                     continue;
                 }
                 composed.push(parent.clone());
-                if let Some(parent_role) = self.registry().roles.get(&parent).cloned() {
+                if let Some(parent_role) = self.types.registry().roles.get(&parent).cloned() {
                     for (mname, mdefs) in &parent_role.methods {
                         all_methods
                             .entry(mname.clone())
@@ -779,7 +751,7 @@ impl Interpreter {
                         }
                     }
                 }
-                if let Some(grandparents) = self.registry().role_parents.get(&parent).cloned() {
+                if let Some(grandparents) = self.types.registry().role_parents.get(&parent).cloned() {
                     for gp in grandparents {
                         if !composed.contains(&gp) {
                             stack.push(gp);
@@ -788,7 +760,7 @@ impl Interpreter {
                 }
             }
         }
-        if let Some(class_def) = self.registry_mut().classes.get_mut(name) {
+        if let Some(class_def) = self.types.registry_mut().classes.get_mut(name) {
             for attr in all_attributes {
                 if !class_def
                     .attributes
@@ -801,11 +773,11 @@ impl Interpreter {
         }
         // Only add a role method the class does not already define itself
         // (a class-local method wins over a composed one).
-        if self.registry().classes.contains_key(name) {
+        if self.types.registry().classes.contains_key(name) {
             let owner = Symbol::intern(name);
             for (mname, mdefs) in all_methods {
                 let has_local = self
-                    .registry()
+                    .types.registry()
                     .user_method_overloads(name, &mname)
                     .is_some_and(|defs| defs.iter().any(|d| d.role_origin.is_none()));
                 if !has_local {
@@ -824,25 +796,25 @@ impl Interpreter {
                         if d.role_origin.is_none() {
                             d.role_origin = Some(base_role.to_string());
                         }
-                        self.registry_mut().push_user_method(owner, method_sym, d);
+                        self.types.registry_mut().push_user_method(owner, method_sym, d);
                     }
                 }
             }
         }
         // Record the `does` relationship for introspection (`.^roles`, `does`).
         if base_role != name {
-            self.registry_mut()
+            self.types.registry_mut()
                 .class_does_only_roles
                 .entry(name.to_string())
                 .or_default()
                 .push(base_role.to_string());
         }
-        self.registry_mut()
+        self.types.registry_mut()
             .class_composed_roles
             .entry(name.to_string())
             .or_default()
             .extend(composed);
-        self.registry_mut()
+        self.types.registry_mut()
             .sync_accessor_entries(Symbol::intern(name));
         // Recompile so the fast path sees the newly composed methods.
         self.compile_class_methods(name);
@@ -850,41 +822,12 @@ impl Interpreter {
 
     pub(crate) fn register_cunion_class(&mut self, name: &str) {
         self.caches.clear_private_zeroarg_method_cache();
-        self.registry_mut().cunion_classes.insert(name.to_string());
+        self.types.registry_mut().cunion_classes.insert(name.to_string());
     }
 
-    pub(crate) fn register_cstruct_class(&mut self, name: &str) {
-        self.registry_mut().cstruct_classes.insert(name.to_string());
-    }
 
-    /// `is repr('CPPStruct')`: a struct with C++ layout rules, which for the
-    /// fields NativeCall marshals are C's. Laid out and allocated as a CStruct;
-    /// only the REPR it reports differs.
-    pub(crate) fn register_cppstruct_class(&mut self, name: &str) {
-        let mut reg = self.registry_mut();
-        reg.cstruct_classes.insert(name.to_string());
-        reg.cppstruct_classes.insert(name.to_string());
-    }
 
-    pub(crate) fn register_cpointer_class(&mut self, name: &str) {
-        self.registry_mut()
-            .cpointer_classes
-            .insert(name.to_string());
-    }
 
-    /// `is repr('VMArray')` / `is repr('VMHash')`: a bare VM storage class.
-    /// Recorded under its short name (the last `::` segment), which is what
-    /// `nqp::create` matches it by.
-    pub(crate) fn register_vm_storage_class(&mut self, name: &str, is_hash: bool) {
-        let name = crate::qualified::last_segment(crate::qualified::known_symbol(name))
-            .as_str()
-            .to_string();
-        if is_hash {
-            self.registry_mut().vmhash_classes.insert(name);
-        } else {
-            self.registry_mut().vmarray_classes.insert(name);
-        }
-    }
 
     /// Get the type constraint for a class attribute: that of its most-derived
     /// declaration in the MRO (`None` when that one is untyped).
@@ -895,9 +838,9 @@ impl Interpreter {
         class_name: &str,
         attr_name: &str,
     ) -> Option<String> {
-        for cls in self.mro_syms_readonly(class_name).iter() {
+        for cls in self.types.mro_syms_readonly(class_name).iter() {
             let cls = cls.as_str();
-            let Some(tc) = self.registry().classes.get(cls).and_then(|class_def| {
+            let Some(tc) = self.types.registry().classes.get(cls).and_then(|class_def| {
                 // The most-derived declaration of the name is the attribute
                 // the bare name stores: a derived class's untyped `@.label`
                 // redeclaring a base `Str $.label` is untyped, not `Str`
@@ -927,10 +870,10 @@ impl Interpreter {
         // A same-named parametric role (`role S[::T] { has T $.value }` beside
         // `role S { has $.value }`) shares the (role, attr) key, so the type
         // counts only if this plain role declares it.
-        if self.registry().roles.contains_key(class_name)
-            && self.role_owner_declares_typed_attribute(class_name, attr_name)
+        if self.types.registry().roles.contains_key(class_name)
+            && self.types.role_owner_declares_typed_attribute(class_name, attr_name)
             && let Some(tc) = self
-                .registry()
+                .types.registry()
                 .role_attribute_types
                 .get(&(class_name.to_string(), attr_name.to_string()))
         {
@@ -984,7 +927,7 @@ impl Interpreter {
         } else {
             pun_name
         };
-        if self.registry().classes.contains_key(&pun_name)
+        if self.types.registry().classes.contains_key(&pun_name)
             && !super::pun_compose::composed_elsewhere(&pun_name)
         {
             return Ok(Some(pun_name));
@@ -992,7 +935,7 @@ impl Interpreter {
         // One thread at a time composes a pun; the one that finds it being
         // composed waits here, and then finds it complete (#18858).
         let mut compose = super::pun_compose::PunComposeGuard::acquire()?;
-        if self.registry().classes.contains_key(&pun_name) {
+        if self.types.registry().classes.contains_key(&pun_name) {
             return Ok(Some(pun_name));
         }
         compose.mark(&pun_name);
@@ -1016,7 +959,7 @@ impl Interpreter {
         // *matched* candidate, not whichever one happened to register last
         // (`VerRole[Str].new` is 6.d even when a 6.e candidate exists).
         let language_version = self
-            .registry()
+            .types.registry()
             .role_candidates
             .get(base_name)
             .and_then(|candidates| {
@@ -1068,13 +1011,13 @@ impl Interpreter {
             // role: `E.new.^roles` is `(E)` and `E.new ~~ E[Any]` is False.
             // Record that bare name instead of the spelled `E[Any]` curry, so
             // the pun no longer matches an explicit parameterisation (#11535).
-            if let Some(composed) = self.registry_mut().class_composed_roles.get_mut(&pun_name) {
+            if let Some(composed) = self.types.registry_mut().class_composed_roles.get_mut(&pun_name) {
                 for role in composed.iter_mut().filter(|r| **r == parents[0]) {
                     *role = base_name.to_string();
                 }
             }
         }
-        self.store_language_revision_from_version(&pun_name, &language_version);
+        self.types.store_language_revision_from_version(&pun_name, &language_version);
         // Another thread can reach this class by name (a type cached in a
         // shared Map, a `but`-mixed type); let it compose the same pun. Only
         // plain type objects are published: they carry no GC-managed state.
@@ -1164,11 +1107,11 @@ impl Interpreter {
         &mut self,
         role_name: &str,
     ) -> Result<(), RuntimeError> {
-        if self.registry().classes.contains_key(role_name) {
+        if self.types.registry().classes.contains_key(role_name) {
             return Ok(());
         }
         self.caches.clear_private_zeroarg_method_cache();
-        let role_def = match self.registry().roles.get(role_name) {
+        let role_def = match self.types.registry().roles.get(role_name) {
             Some(r) => r.clone(),
             None => return Ok(()),
         };
@@ -1212,10 +1155,10 @@ impl Interpreter {
         // A role's `is P` (P a class) is recorded in `role_parents` next to its
         // `does` parents. The pun is the class that inherits it.
         let mut class_parents: Vec<String> = Vec::new();
-        if let Some(parent_names) = self.registry().role_parents.get(role_name).cloned() {
+        if let Some(parent_names) = self.types.registry().role_parents.get(role_name).cloned() {
             let mut role_stack: Vec<String> = parent_names;
             while let Some(parent_role_name) = role_stack.pop() {
-                if self.registry().is_role_class_parent(&parent_role_name) {
+                if self.types.registry().is_role_class_parent(&parent_role_name) {
                     if !class_parents.contains(&parent_role_name) {
                         class_parents.push(parent_role_name);
                     }
@@ -1223,7 +1166,7 @@ impl Interpreter {
                 }
                 if !composed_roles_list.contains(&parent_role_name) {
                     composed_roles_list.push(parent_role_name.clone());
-                    if let Some(parent_role) = self.registry().roles.get(&parent_role_name).cloned()
+                    if let Some(parent_role) = self.types.registry().roles.get(&parent_role_name).cloned()
                     {
                         for attr in &parent_role.attributes {
                             if !all_attributes
@@ -1249,7 +1192,7 @@ impl Interpreter {
                     }
                     // Also recurse into grandparent roles
                     if let Some(grandparents) =
-                        self.registry().role_parents.get(&parent_role_name).cloned()
+                        self.types.registry().role_parents.get(&parent_role_name).cloned()
                     {
                         for gp_name in &grandparents {
                             if !composed_roles_list.contains(gp_name) {
@@ -1281,14 +1224,14 @@ impl Interpreter {
         for owner in composed_roles_list.iter().rev() {
             let base = owner.split_once('[').map(|(b, _)| b).unwrap_or(owner);
             let typed: Vec<(String, String)> = self
-                .registry()
+                .types.registry()
                 .role_attribute_types
                 .iter()
                 .filter(|((r, _), _)| r == base)
                 .map(|((_, attr), tc)| (attr.clone(), tc.clone()))
                 .collect();
             for (attr, tc) in typed {
-                if self.role_owner_declares_typed_attribute(owner, &attr) {
+                if self.types.role_owner_declares_typed_attribute(owner, &attr) {
                     let tc = tc.replace("::?CLASS", role_name);
                     attribute_types.insert(
                         attr.clone(),
@@ -1299,7 +1242,7 @@ impl Interpreter {
                     );
                 }
             }
-            for ((r, attr), s) in &self.registry().role_attribute_smileys {
+            for ((r, attr), s) in &self.types.registry().role_attribute_smileys {
                 if r == base {
                     attribute_smileys.insert(attr.clone(), s.clone());
                 }
@@ -1313,7 +1256,7 @@ impl Interpreter {
         let mut attribute_is_types: HashMap<String, String> = HashMap::new();
         for owner in composed_roles_list.iter().rev() {
             let base = owner.split_once('[').map(|(b, _)| b).unwrap_or(owner);
-            for ((r, attr), ty) in &self.registry().role_attribute_is_types {
+            for ((r, attr), ty) in &self.types.registry().role_attribute_is_types {
                 if r == base {
                     attribute_is_types.insert(
                         attr.clone(),
@@ -1330,7 +1273,7 @@ impl Interpreter {
         } else {
             let mut names = vec![role_name.to_string()];
             for parent in &class_parents {
-                for entry in self.class_mro(parent).iter() {
+                for entry in self.types.class_mro(parent).iter() {
                     let entry = entry.resolve();
                     if !names.contains(&entry) {
                         names.push(entry);
@@ -1348,7 +1291,7 @@ impl Interpreter {
             attribute_built,
             embedded_attributes: HashSet::new(),
             native_methods: HashSet::new(),
-            mro: match (mro, self.registry().role_associative_base(role_name)) {
+            mro: match (mro, self.types.registry().role_associative_base(role_name)) {
                 (Some(m), _) => m,
                 // `role R is Hash`: the pun reaches Hash/Map so its instances get
                 // the associative backing store and delegation.
@@ -1362,25 +1305,25 @@ impl Interpreter {
             alias_attributes: HashSet::new(),
             class_level_attrs: ValueMap::default(),
         };
-        self.registry_mut()
+        self.types.registry_mut()
             .classes
             .insert(role_name.to_string(), punned_class.into());
         for (attr, ty) in attribute_is_types {
-            self.registry_mut()
+            self.types.registry_mut()
                 .class_attribute_is_types
                 .insert((role_name.to_string(), attr), ty);
         }
         let owner = Symbol::intern(role_name);
         for (name, defs) in all_methods {
-            self.registry_mut()
+            self.types.registry_mut()
                 .set_user_methods(owner, Symbol::intern(&name), defs);
         }
         // Register the role and its composed roles
-        self.registry_mut()
+        self.types.registry_mut()
             .class_composed_roles
             .insert(role_name.to_string(), composed_roles_list);
         if !default_bindings.is_empty() {
-            self.registry_mut().class_role_param_bindings.insert(
+            self.types.registry_mut().class_role_param_bindings.insert(
                 role_name.to_string(),
                 default_bindings.into_iter().collect(),
             );
@@ -1403,7 +1346,7 @@ impl Interpreter {
         // `.^language-revision` on the pun instance returns the correct
         // revision (not the last-registered candidate's revision).
         let candidate_lang_version =
-            self.registry()
+            self.types.registry()
                 .role_candidates
                 .get(role_name)
                 .and_then(|candidates| {
@@ -1413,7 +1356,7 @@ impl Interpreter {
                         .map(|c| c.language_version.clone())
                 });
         if let Some(version) = candidate_lang_version {
-            self.store_language_revision_from_version(role_name, &version);
+            self.types.store_language_revision_from_version(role_name, &version);
         }
         // Punning is a composition, so the role's non-declaration body runs
         // here. Rakudo behaves the same way:
@@ -1458,13 +1401,13 @@ impl Interpreter {
         // resolution cache (`user_method_probe_memo`, ...), so taking it on
         // every method call on a role type object made each such call redo
         // those caches' full MRO and class-table walks (#11115).
-        if self.registry().composed_role_bodies.contains(&memo_key) {
+        if self.types.registry().composed_role_bodies.contains(&memo_key) {
             return Ok(());
         }
-        let Some(role_def) = self.registry().roles.get(role_name).cloned() else {
+        let Some(role_def) = self.types.registry().roles.get(role_name).cloned() else {
             return Ok(());
         };
-        if !self.registry_mut().composed_role_bodies.insert(memo_key) {
+        if !self.types.registry_mut().composed_role_bodies.insert(memo_key) {
             return Ok(());
         }
         let decl_file = role_def.decl_file.clone();
@@ -1476,8 +1419,8 @@ impl Interpreter {
         // loses its own body scope.
         let mut declared: HashSet<String> = HashSet::new();
         Self::collect_role_body_declared_names(&role_def.deferred_body, &mut declared);
-        for ancestor in self.role_ancestor_names(role_name) {
-            if let Some(parent) = self.registry().roles.get(&ancestor).cloned() {
+        for ancestor in self.types.role_ancestor_names(role_name) {
+            if let Some(parent) = self.types.registry().roles.get(&ancestor).cloned() {
                 Self::collect_role_body_declared_names(&parent.deferred_body, &mut declared);
             }
         }
@@ -1532,7 +1475,7 @@ impl Interpreter {
         role_name: &str,
         regex_owner: &str,
     ) -> Result<(), RuntimeError> {
-        for ancestor in self.role_ancestor_names(role_name) {
+        for ancestor in self.types.role_ancestor_names(role_name) {
             // An ancestor can be reached through more than one directly
             // composed role (for example, a diamond through B and C). Its
             // deferred body belongs to the consuming type and must run only
@@ -1543,7 +1486,7 @@ impl Interpreter {
             // redeclaration.
             let compose_key = format!("class:{regex_owner}:{ancestor}");
             if !self
-                .registry_mut()
+                .types.registry_mut()
                 .composed_role_bodies
                 .insert(compose_key.clone())
             {
@@ -1551,7 +1494,7 @@ impl Interpreter {
                 continue;
             }
             let (ops, decl_file) = self
-                .registry()
+                .types.registry()
                 .roles
                 .get(&ancestor)
                 .map(|r| (r.deferred_body.clone(), r.decl_file.clone()))
@@ -1565,7 +1508,7 @@ impl Interpreter {
             ) {
                 // A failed role composition must remain retryable. The direct
                 // role path removes its memo key on the same kind of failure.
-                self.registry_mut()
+                self.types.registry_mut()
                     .composed_role_bodies
                     .remove(&compose_key);
                 return Err(error);
@@ -1594,7 +1537,7 @@ impl Interpreter {
         owner: &str,
     ) -> Result<(), RuntimeError> {
         let candidates = self
-            .registry()
+            .types.registry()
             .role_candidates
             .get(base_role_name)
             .cloned()
@@ -1612,7 +1555,7 @@ impl Interpreter {
         };
         let compose_key = format!("class:{owner}:{base_role_name}#sibling");
         if !self
-            .registry_mut()
+            .types.registry_mut()
             .composed_role_bodies
             .insert(compose_key.clone())
         {
@@ -1627,7 +1570,7 @@ impl Interpreter {
             &sibling.role_def.deferred_body,
             decl_file.as_deref(),
         ) {
-            self.registry_mut().composed_role_bodies.remove(&compose_key);
+            self.types.registry_mut().composed_role_bodies.remove(&compose_key);
             return Err(error);
         }
         let mut declared: HashSet<String> = HashSet::new();
@@ -1637,38 +1580,6 @@ impl Interpreter {
         Ok(())
     }
 
-    /// The roles a role composes, transitively, nearest first — the order
-    /// Rakudo runs their bodies in when a class composes `role_name`.
-    pub(crate) fn role_ancestor_names(&self, role_name: &str) -> Vec<String> {
-        let mut seen: Vec<String> = Vec::new();
-        let mut queue: Vec<String> = vec![role_name.to_string()];
-        let mut idx = 0;
-        while idx < queue.len() {
-            let current = queue[idx].clone();
-            idx += 1;
-            let base = current
-                .split_once('[')
-                .map(|(b, _)| b.to_string())
-                .unwrap_or(current);
-            let Some(parents) = self.registry().role_parents.get(&base).cloned() else {
-                continue;
-            };
-            for parent in parents {
-                let parent_base = parent
-                    .split_once('[')
-                    .map(|(b, _)| b.to_string())
-                    .unwrap_or(parent);
-                if parent_base != role_name
-                    && !seen.contains(&parent_base)
-                    && self.registry().roles.contains_key(&parent_base)
-                {
-                    seen.push(parent_base.clone());
-                    queue.push(parent_base);
-                }
-            }
-        }
-        seen
-    }
 
     /// Run a role's deferred (non-declaration) body statements as part of a
     /// composition, from their precompiled ops (ADR-0019 D8-2). A type
@@ -1733,7 +1644,7 @@ impl Interpreter {
         // A lexical `my constant` of a non-parametric role is initialised once
         // per role (#16255), as in the twin `run_composed_role_deferred_body`.
         let role_is_parametric = self
-            .registry()
+            .types.registry()
             .role_candidates
             .get(type_owner)
             .is_some_and(|cands| cands.iter().any(|c| !c.type_params.is_empty()));
@@ -1763,7 +1674,7 @@ impl Interpreter {
                 _ => None,
             };
             if let Some(key) = &sub_proto_key
-                && self.registry().role_registered_sub_protos.contains(key)
+                && self.types.registry().role_registered_sub_protos.contains(key)
             {
                 continue;
             }
@@ -1779,7 +1690,7 @@ impl Interpreter {
             } = &op.raw
             {
                 if self
-                    .registry()
+                    .types.registry()
                     .method_entry_proto(regex_owner, &proto_name.resolve())
                     .is_none()
                 {
@@ -1894,7 +1805,7 @@ impl Interpreter {
             if r.is_ok()
                 && let Some(key) = sub_proto_key
             {
-                self.registry_mut().role_registered_sub_protos.insert(key);
+                self.types.registry_mut().role_registered_sub_protos.insert(key);
             }
             if r.is_ok()
                 && let Some(name) = constant_name
@@ -1916,5 +1827,102 @@ impl Interpreter {
         self.leave_source_file(saved_file);
         self.apply_nested_method_captures(type_owner, regex_owner);
         Ok(())
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Record that the user classes inheriting from `owner` which declare a
+    /// `multi` candidate of `method` themselves composed their dispatcher
+    /// before the `augment` stamped `epoch` added a candidate to `owner`:
+    /// Rakudo builds a subclass's dispatcher from its parent's at composition,
+    /// so that candidate never joins it (#16049).
+    // Cost: O(c * m), c = registered classes, m = overloads of `method` per class.
+    fn freeze_subclass_dispatchers(&mut self, owner: Symbol, method: Symbol, epoch: u64) {
+        let frozen: Vec<Symbol> = {
+            let reg = self.registry();
+            reg.classes
+                .iter()
+                .filter(|(_, class_def)| class_def.mro.contains(&owner))
+                .filter(|(name, _)| name.as_str() != owner.as_str())
+                .filter(|(name, _)| {
+                    reg.user_method_overloads(name, method.as_str())
+                        .is_some_and(|defs| defs.iter().any(|d| d.is_multi))
+                })
+                .map(|(name, _)| Symbol::intern(name))
+                .collect()
+        };
+        if frozen.is_empty() {
+            return;
+        }
+        let mut reg = self.registry_mut();
+        for class in frozen {
+            reg.frozen_dispatchers.entry((class, method)).or_insert(epoch);
+        }
+    }
+
+    pub(crate) fn register_cstruct_class(&mut self, name: &str) {
+        self.registry_mut().cstruct_classes.insert(name.to_string());
+    }
+
+    /// `is repr('CPPStruct')`: a struct with C++ layout rules, which for the
+    /// fields NativeCall marshals are C's. Laid out and allocated as a CStruct;
+    /// only the REPR it reports differs.
+    pub(crate) fn register_cppstruct_class(&mut self, name: &str) {
+        let mut reg = self.registry_mut();
+        reg.cstruct_classes.insert(name.to_string());
+        reg.cppstruct_classes.insert(name.to_string());
+    }
+
+    pub(crate) fn register_cpointer_class(&mut self, name: &str) {
+        self.registry_mut()
+            .cpointer_classes
+            .insert(name.to_string());
+    }
+
+    /// `is repr('VMArray')` / `is repr('VMHash')`: a bare VM storage class.
+    /// Recorded under its short name (the last `::` segment), which is what
+    /// `nqp::create` matches it by.
+    pub(crate) fn register_vm_storage_class(&mut self, name: &str, is_hash: bool) {
+        let name = crate::qualified::last_segment(crate::qualified::known_symbol(name))
+            .as_str()
+            .to_string();
+        if is_hash {
+            self.registry_mut().vmhash_classes.insert(name);
+        } else {
+            self.registry_mut().vmarray_classes.insert(name);
+        }
+    }
+
+    /// The roles a role composes, transitively, nearest first — the order
+    /// Rakudo runs their bodies in when a class composes `role_name`.
+    pub(crate) fn role_ancestor_names(&self, role_name: &str) -> Vec<String> {
+        let mut seen: Vec<String> = Vec::new();
+        let mut queue: Vec<String> = vec![role_name.to_string()];
+        let mut idx = 0;
+        while idx < queue.len() {
+            let current = queue[idx].clone();
+            idx += 1;
+            let base = current
+                .split_once('[')
+                .map(|(b, _)| b.to_string())
+                .unwrap_or(current);
+            let Some(parents) = self.registry().role_parents.get(&base).cloned() else {
+                continue;
+            };
+            for parent in parents {
+                let parent_base = parent
+                    .split_once('[')
+                    .map(|(b, _)| b.to_string())
+                    .unwrap_or(parent);
+                if parent_base != role_name
+                    && !seen.contains(&parent_base)
+                    && self.registry().roles.contains_key(&parent_base)
+                {
+                    seen.push(parent_base.clone());
+                    queue.push(parent_base);
+                }
+            }
+        }
+        seen
     }
 }

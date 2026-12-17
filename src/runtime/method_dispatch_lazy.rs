@@ -202,7 +202,7 @@ impl Interpreter {
                     // A `where` clause of a deferral candidate died: no frame
                     // went on, so take back the samewith context pushed above
                     // before the caller propagates the error past its pops.
-                    self.pop_method_samewith_context();
+                    self.dispatch.pop_method_samewith_context();
                     return Err(e);
                 }
             };
@@ -225,41 +225,6 @@ impl Interpreter {
         Ok(true)
     }
 
-    /// Push the deferral frame of a call qualified by a ROLE (`self.R::m()`,
-    /// `self.R::new(|%a)`): one with no next candidate. The role's method is
-    /// not part of any class's dispatch chain, so a `nextsame` / `callsame`
-    /// in it finds nothing to defer to and answers Nil, as in rakudo. Without
-    /// a frame of its own the callee's deferral read the CALLER's frame and
-    /// ran the receiver's next MRO candidate (#11592). Returns whether a frame
-    /// was pushed (pop it with [`Self::pop_method_dispatch`]).
-    // Cost: O(a), a = the call's argument count (copied into the frame); O(1)
-    // in a program that names no deferral builtin.
-    pub(crate) fn push_qualified_method_dispatch_frame(
-        &mut self,
-        receiver_class: &str,
-        args: &[Value],
-        invocant: Value,
-    ) -> bool {
-        if !crate::opcode::dispatcher_possible() {
-            return false;
-        }
-        let dispatch_token = self.dispatch.next_dispatch_token();
-        self.dispatch
-            .method_dispatch_stack
-            .push(super::MethodDispatchFrame {
-                receiver_class: receiver_class.to_string(),
-                invocant,
-                args: args.to_vec(),
-                remaining: Vec::new(),
-                rw_params: Vec::new(),
-                dispatch_token,
-                arg_sources: None,
-                in_wrapper: false,
-                lazy_tail: None,
-                exhausted_falls_through: false,
-            });
-        true
-    }
 
     /// Whether building `(receiver_class, method_name)`'s frame reads nothing
     /// of the call site but the argument values, so it gives the same answer
@@ -312,7 +277,7 @@ impl Interpreter {
     // Cost: O(1) amortized; a miss is `is_metamodel_how_class`'s O(m + p),
     // m = MRO length, p = parents.
     pub(crate) fn is_metamodel_how_class_sym(&mut self, class: Symbol) -> bool {
-        if !self.registry().has_metamodel_how_classes {
+        if !self.types.registry().has_metamodel_how_classes {
             return false;
         }
         self.refresh_method_caches_for_generation();
@@ -324,29 +289,6 @@ impl Interpreter {
         how
     }
 
-    /// Pop a method dispatch frame (must only be called if push returned true).
-    ///
-    /// The innermost live frame is the one being popped, and it is on top of
-    /// whichever of the two stacks holds the higher token: a pending entry or
-    /// a built frame.
-    // Cost: O(1).
-    pub(crate) fn pop_method_dispatch(&mut self) {
-        let pending = self
-            .dispatch
-            .pending_method_dispatch
-            .last()
-            .map(|p| p.dispatch_token);
-        let built = self
-            .dispatch
-            .method_dispatch_stack
-            .last()
-            .map(|f| f.dispatch_token);
-        if pending.is_some_and(|p| built.is_none_or(|b| p > b)) {
-            self.dispatch.pending_method_dispatch.pop();
-        } else {
-            self.dispatch.method_dispatch_stack.pop();
-        }
-    }
 
     /// Build the innermost pending method frame into `method_dispatch_stack`
     /// (in token order). Called by each deferral builtin before it looks for
@@ -451,4 +393,64 @@ fn param_match_is_context_free(pd: &ParamDef) -> bool {
                 .is_some()
     });
     !(reads_call_site || runs_user_code || reads_source_type)
+}
+
+impl crate::runtime::dispatch_state::DispatchState {
+    /// Push the deferral frame of a call qualified by a ROLE (`self.R::m()`,
+    /// `self.R::new(|%a)`): one with no next candidate. The role's method is
+    /// not part of any class's dispatch chain, so a `nextsame` / `callsame`
+    /// in it finds nothing to defer to and answers Nil, as in rakudo. Without
+    /// a frame of its own the callee's deferral read the CALLER's frame and
+    /// ran the receiver's next MRO candidate (#11592). Returns whether a frame
+    /// was pushed (pop it with [`Self::pop_method_dispatch`]).
+    // Cost: O(a), a = the call's argument count (copied into the frame); O(1)
+    // in a program that names no deferral builtin.
+    pub(crate) fn push_qualified_method_dispatch_frame(
+        &mut self,
+        receiver_class: &str,
+        args: &[Value],
+        invocant: Value,
+    ) -> bool {
+        if !crate::opcode::dispatcher_possible() {
+            return false;
+        }
+        let dispatch_token = self.next_dispatch_token();
+        self
+            .method_dispatch_stack
+            .push(super::MethodDispatchFrame {
+                receiver_class: receiver_class.to_string(),
+                invocant,
+                args: args.to_vec(),
+                remaining: Vec::new(),
+                rw_params: Vec::new(),
+                dispatch_token,
+                arg_sources: None,
+                in_wrapper: false,
+                lazy_tail: None,
+                exhausted_falls_through: false,
+            });
+        true
+    }
+
+    /// Pop a method dispatch frame (must only be called if push returned true).
+    ///
+    /// The innermost live frame is the one being popped, and it is on top of
+    /// whichever of the two stacks holds the higher token: a pending entry or
+    /// a built frame.
+    // Cost: O(1).
+    pub(crate) fn pop_method_dispatch(&mut self) {
+        let pending = self
+            .pending_method_dispatch
+            .last()
+            .map(|p| p.dispatch_token);
+        let built = self
+            .method_dispatch_stack
+            .last()
+            .map(|f| f.dispatch_token);
+        if pending.is_some_and(|p| built.is_none_or(|b| p > b)) {
+            self.pending_method_dispatch.pop();
+        } else {
+            self.method_dispatch_stack.pop();
+        }
+    }
 }

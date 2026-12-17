@@ -202,7 +202,7 @@ impl Interpreter {
         &mut self,
         key: &crate::runtime::PlainMethodLaneKey,
     ) -> Option<Option<std::sync::Arc<MethodCallPlan>>> {
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         if self.caches.method_call_plans_generation != generation {
             self.caches.method_call_plans_generation = generation;
             self.caches.method_call_plans.clear();
@@ -276,7 +276,11 @@ impl Interpreter {
         let caller_dependent = method_sym
             .as_str()
             .strip_prefix('!')
-            .is_some_and(|private| self.private_method_declarers(class_sym.as_str(), private) > 1);
+            .is_some_and(|private| {
+                self.types
+                    .private_method_declarers(class_sym.as_str(), private)
+                    > 1
+            });
         let plan = if caller_dependent {
             None
         } else {
@@ -293,28 +297,12 @@ impl Interpreter {
         key: crate::runtime::PlainMethodLaneKey,
         plan: Option<std::sync::Arc<MethodCallPlan>>,
     ) {
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         if self.caches.method_call_plans_generation != generation {
             self.caches.method_call_plans_generation = generation;
             self.caches.method_call_plans.clear();
         }
         self.caches.method_call_plans.insert(key, plan);
-    }
-
-    /// How many classes of `class`'s MRO declare a private method `name`
-    /// (counting at most two).
-    // Cost: O(m), m = the class's MRO length.
-    fn private_method_declarers(&mut self, class: &str, name: &str) -> usize {
-        let mro = self.class_mro(class);
-        let registry = self.registry();
-        mro.iter()
-            .filter(|cn| {
-                registry
-                    .get_method_overloads_with_role_fallback(cn.as_str(), name)
-                    .is_some_and(|defs| defs.iter().any(|d| d.is_private))
-            })
-            .take(2)
-            .count()
     }
 
     /// The plan for this resolved call, or `None` when its shape is outside
@@ -423,10 +411,10 @@ impl Interpreter {
         // (`method_body_package` reads `published_mixins`, which no registry
         // write of this interpreter moves).
         let facts = (!self.types.published_mixins.may_hold(owner.as_str())).then(|| {
-            let owner_is_role = self.is_role(owner.as_str());
+            let owner_is_role = self.types.is_role(owner.as_str());
             MethodFrameFacts {
                 owner_is_role,
-                has_role_bindings: self.method_has_role_bindings(
+                has_role_bindings: self.types.method_has_role_bindings(
                     def,
                     owner.as_str(),
                     receiver.as_str(),
@@ -472,7 +460,9 @@ impl Interpreter {
             can_skip_merge: gate.can_skip_merge,
             lean,
             slot_frame,
-            attr_defaults: self.attr_default_classes(owner.as_str(), receiver.as_str()),
+            attr_defaults: self
+                .types
+                .attr_default_classes(owner.as_str(), receiver.as_str()),
             container_params: def.has_container_params(),
             private,
             named_slurpy: Self::method_has_light_named_slurpy(def),
@@ -491,5 +481,23 @@ impl crate::runtime::resolution_caches::ResolutionCaches {
     // Cost: O(a), a = argument type keys (the key is cloned).
     pub(super) fn want_method_call_plan(&mut self, key: &crate::runtime::PlainMethodLaneKey) {
         self.method_call_plan_candidate = Some(key.clone());
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// How many classes of `class`'s MRO declare a private method `name`
+    /// (counting at most two).
+    // Cost: O(m), m = the class's MRO length.
+    fn private_method_declarers(&mut self, class: &str, name: &str) -> usize {
+        let mro = self.class_mro(class);
+        let registry = self.registry();
+        mro.iter()
+            .filter(|cn| {
+                registry
+                    .get_method_overloads_with_role_fallback(cn.as_str(), name)
+                    .is_some_and(|defs| defs.iter().any(|d| d.is_private))
+            })
+            .take(2)
+            .count()
     }
 }

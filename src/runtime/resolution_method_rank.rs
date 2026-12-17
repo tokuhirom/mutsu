@@ -53,7 +53,7 @@ impl Interpreter {
             if !p.named
                 && ((p.where_constraint.is_some() && !p.is_variadic())
                     || p.type_constraint.as_deref().is_some_and(|tc| {
-                        self.constraint_is_subset(Self::constraint_base_for_distance(tc))
+                        self.types.constraint_is_subset(Self::constraint_base_for_distance(tc))
                     }))
             {
                 rank.1 += 1;
@@ -160,7 +160,7 @@ impl Interpreter {
         if let Some(&reached) = self.caches.builtin_method_reached.get(&key) {
             return reached;
         }
-        let mro = self.class_mro(class_name);
+        let mro = self.types.class_mro(class_name);
         let reached = Self::builtin_method_level(&mro, method_name).is_some();
         self.caches.builtin_method_reached.insert(key, reached);
         reached
@@ -178,7 +178,7 @@ impl Interpreter {
         if let Some(&from_mu) = self.caches.builtin_method_from_mu.get(&key) {
             return from_mu;
         }
-        let mro = self.class_mro(class_sym.as_str());
+        let mro = self.types.class_mro(class_sym.as_str());
         let from_mu = Self::builtin_method_level(&mro, method_sym.as_str())
             .is_some_and(|level| mro[level] == crate::sym!("Mu"));
         self.caches.builtin_method_from_mu.insert(key, from_mu);
@@ -216,7 +216,7 @@ impl Interpreter {
         class_name: &str,
         method_name: &str,
     ) -> bool {
-        let mro = self.class_mro(class_name);
+        let mro = self.types.class_mro(class_name);
         let Some(builtin_level) = Self::builtin_method_level(&mro, method_name) else {
             return false;
         };
@@ -232,7 +232,7 @@ impl Interpreter {
         let mut any = false;
         for (level, owner) in mro.iter().enumerate() {
             let overloads = self
-                .registry()
+                .types.registry()
                 .get_method_overloads(owner.as_str(), method_name);
             for def in overloads.iter().flatten() {
                 if def.is_private {
@@ -445,7 +445,7 @@ impl Interpreter {
         if still_tied > 1
             && !best.bind_check
             && invocant.is_some()
-            && !self.params_use_order_sensitive_dispatch(
+            && !self.types.params_use_order_sensitive_dispatch(
                 all_matches[winner]
                     .1
                     .param_defs

@@ -79,7 +79,7 @@ impl Interpreter {
             if *name != op_sym {
                 continue;
             }
-            if self.unit_of_source_sym(Some(*file)) == unit {
+            if self.io.unit_of_source_sym(Some(*file)) == unit {
                 return Some(value.clone());
             }
             imported_elsewhere = true;

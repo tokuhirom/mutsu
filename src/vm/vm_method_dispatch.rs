@@ -35,7 +35,7 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
         skip_constraint_recheck: bool,
     ) -> Result<(Value, Option<AttrMap>), RuntimeError> {
-        let unit = self.unit_of_source_sym(cc.source_file);
+        let unit = self.io.unit_of_source_sym(cc.source_file);
         let saved_unit = std::mem::replace(&mut self.current_unit, unit);
         // A method has no surrounding block-scope opcode. Its own `my class`
         // must leave scope when the call returns, including on an exception.
@@ -210,7 +210,7 @@ impl Interpreter {
         // where `method m { $_ = ... }`). Clear it here, journaled by the
         // frame's readonly scope so it is restored on return; an explicit
         // (readonly) `$_` parameter re-marks it during param binding.
-        self.unmark_readonly_topic();
+        self.lexicals.unmark_readonly_topic();
 
         // ADR-0035 slice 2: a body that reads `CALLER::`/`callframe()` needs a
         // caller-env frame pushed, mirroring `call_compiled_function_named_inner`
@@ -251,8 +251,9 @@ impl Interpreter {
 
         // The owner's role-ness is asked here once per call and handed to the
         // frame, so the body's attribute accesses never ask it again.
-        let owner_is_role = self.is_role(owner_class);
-        self.push_method_class_sym(owner_sym, Some(owner_is_role));
+        let owner_is_role = self.types.is_role(owner_class);
+        self.types
+            .push_method_class_sym(owner_sym, Some(owner_is_role));
         // Keep the method name and invocant available to native deferral
         // fallbacks when this body can invoke a dispatcher builtin. The outer
         // call path owns the method dispatch frame, including an empty boundary
@@ -423,9 +424,9 @@ impl Interpreter {
                         if !self.type_matches_value(expected, &base) {
                             self.lexicals.restore_var_bindings(saved_var_bindings);
                             if cc.uses_dispatcher {
-                                self.pop_method_samewith_context();
+                                self.dispatch.pop_method_samewith_context();
                             }
-                            self.pop_method_class();
+                            self.types.pop_method_class();
                             self.set_current_package_sym(saved_package);
                             self.stack.truncate(saved_stack_depth);
                             if pushed_caller {
@@ -633,8 +634,9 @@ impl Interpreter {
         // owner or receiver class declaring ANY attribute default: otherwise
         // every call paid two lookups per attribute of the receiver for
         // nothing, which is what a class with many attributes (#9494) felt.
-        let (owner_has_defaults, receiver_has_defaults) =
-            self.attr_default_classes(owner_class, receiver_class_name);
+        let (owner_has_defaults, receiver_has_defaults) = self
+            .types
+            .attr_default_classes(owner_class, receiver_class_name);
         if owner_has_defaults || receiver_has_defaults {
             for attr_name in attributes.keys() {
                 let attr_name = attr_name.as_str();
@@ -715,9 +717,9 @@ impl Interpreter {
                 self.pop_routine();
                 self.lexicals.restore_var_bindings(saved_var_bindings);
                 if cc.uses_dispatcher {
-                    self.pop_method_samewith_context();
+                    self.dispatch.pop_method_samewith_context();
                 }
-                self.pop_method_class();
+                self.types.pop_method_class();
                 self.set_current_package_sym(saved_package);
                 self.stack.truncate(saved_stack_depth);
                 if pushed_caller {
@@ -739,7 +741,7 @@ impl Interpreter {
         // the seed reads through the link (#12478).
         let marked_frame = links_frame && self.env().is_frame_root();
         if marked_frame {
-            if self.code_is_foreign_unit(cc) {
+            if self.module.code_is_foreign_unit(cc) {
                 self.env_mut().mark_outer_is_foreign_unit();
             } else {
                 self.env_mut().mark_outer_is_unit();
@@ -778,7 +780,10 @@ impl Interpreter {
             .scope_method_state(method_name, receiver_class_name, owner_sym);
         // Load persisted state variable values
         for (slot, key) in &cc.state_locals {
-            if let Some(val) = self.lexicals.get_state_var(self.scoped_state_key(*key)) {
+            if let Some(val) = self
+                .lexicals
+                .get_state_var(self.lexicals.scoped_state_key(*key))
+            {
                 self.locals[*slot] = val.clone();
             }
         }
@@ -786,14 +791,14 @@ impl Interpreter {
         // The outer variables the body writes take the readonly state of the
         // frame the method was declared in, not of the caller (#11054).
         // Inside this call's readonly frame, so the caller's marks return.
-        self.reconcile_captured_readonly_ex(
+        self.lexicals.reconcile_captured_readonly_ex(
             method_def.captured_readonly.as_ref(),
             cc,
             method_def.is_rw,
         );
 
         // Execute bytecode
-        let let_mark = self.let_saves_len();
+        let let_mark = self.control.let_saves_len();
         // A `sub` declared directly in this method's body is lexical to it --
         // see the matching `routine_snapshot` comment in
         // `call_compiled_method_fast`.
@@ -912,13 +917,13 @@ impl Interpreter {
                     break;
                 }
             }
-            if self.is_halted() {
+            if self.control.is_halted() {
                 break;
             }
         }
         self.current_code = frame_caller_code;
         if task_frame {
-            self.leave_task_frame(&result);
+            self.async_state.leave_task_frame(&result);
         }
 
         // The return path reads values across frames.
@@ -971,7 +976,7 @@ impl Interpreter {
                 .get(local_name)
                 .cloned()
                 .unwrap_or_else(|| self.locals[*slot].clone());
-            let scoped_key = self.scoped_state_key(*key);
+            let scoped_key = self.lexicals.scoped_state_key(*key);
             loan_env!(self, sync_state_var(scoped_key, val));
         }
         self.lexicals.state_scope_id.set(saved_state_scope);
@@ -989,9 +994,9 @@ impl Interpreter {
 
             self.pop_routine();
             if cc.uses_dispatcher {
-                self.pop_method_samewith_context();
+                self.dispatch.pop_method_samewith_context();
             }
-            self.pop_method_class();
+            self.types.pop_method_class();
         } else {
             // Sync locals back to env
             for (i, local_name) in cc.locals.iter().enumerate() {
@@ -1091,6 +1096,7 @@ impl Interpreter {
                 // BUILD frame sees them; they are not the caller's variables
                 // (`Pk[Qos $qos]` and a caller's `my $qos` passed as `:$qos`).
                 let class_role_param_names: Vec<String> = self
+                    .types
                     .registry()
                     .class_role_param_bindings
                     .get(receiver_class_name)
@@ -1143,7 +1149,8 @@ impl Interpreter {
                 self.coherence
                     .carried_runtime_name_writes(&current_env, &is_method_local)
             };
-            self.persist_nested_capture_writes(owner_sym, method_def, &current_env);
+            self.types
+                .persist_nested_capture_writes(owner_sym, method_def, &current_env);
             drop(current_env);
             let mut merged_env = frame.saved_env;
             for (name, v) in carried {
@@ -1195,9 +1202,9 @@ impl Interpreter {
 
             self.pop_routine();
             if cc.uses_dispatcher {
-                self.pop_method_samewith_context();
+                self.dispatch.pop_method_samewith_context();
             }
-            self.pop_method_class();
+            self.types.pop_method_class();
             self.set_current_package_sym(saved_package);
             // A name the callee env held that the merge did not carry into the
             // caller is one this frame takes with it, so the phaser's captured
@@ -1260,22 +1267,6 @@ impl Interpreter {
 
         // A result that is the invocant itself shares its live cell.
         final_result.map(|v| (Self::method_frame_result_sharing(&base, v), None))
-    }
-
-    /// Whether `owner_class` and `receiver_class` each declare any attribute
-    /// `is default(...)` (evaluated, or deferred from a parametric role).
-    // Cost: O(1) expected (four hash probes).
-    pub(super) fn attr_default_classes(
-        &self,
-        owner_class: &str,
-        receiver_class: &str,
-    ) -> (bool, bool) {
-        let registry = self.registry();
-        let has = |class: &str| {
-            registry.class_attribute_defaults.has_class(class)
-                || registry.class_attribute_default_exprs.has_class(class)
-        };
-        (has(owner_class), has(receiver_class))
     }
 
     /// `attr_name`'s `is default(...)` for a method call: the owner class's,
@@ -1367,19 +1358,19 @@ impl Interpreter {
                 // variable (the readonly set is keyed by bare name, shared across
                 // frames). Drop the mark and record it so `pop_call_frame`
                 // restores the caller's state.
-                if self.is_readonly_sym(sym) {
+                if self.lexicals.is_readonly_sym(sym) {
                     // The frame's readonly journal records the removal, so
                     // `pop_call_frame` restores the caller's mark.
-                    self.unmark_readonly_sym(sym);
+                    self.lexicals.unmark_readonly_sym(sym);
                 }
                 continue;
             }
             let kind = Self::readonly_kind_for_bind(self.resolve_param_bind(bind, pd));
-            if self.readonly_kind_sym(sym) == Some(kind) {
+            if self.lexicals.readonly_kind_sym(sym) == Some(kind) {
                 continue; // already read-only this way (e.g. caller-owned same name)
             }
             // Journaled — dropped again at `pop_call_frame`.
-            self.mark_readonly_sym_with(sym, kind);
+            self.lexicals.mark_readonly_sym_with(sym, kind);
         }
     }
 
@@ -1614,7 +1605,7 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
         hints: MethodFastHints,
     ) -> Result<(Value, Option<AttrMap>), RuntimeError> {
-        let unit = self.unit_of_source_sym(cc.source_file);
+        let unit = self.io.unit_of_source_sym(cc.source_file);
         let saved_unit = std::mem::replace(&mut self.current_unit, unit);
         let scopes_lexical_types = !cc.class_decl_plans.is_empty();
         if scopes_lexical_types {
@@ -1688,7 +1679,7 @@ impl Interpreter {
         // frame, so the body's attribute accesses never ask it again.
         let owner_is_role = match facts {
             Some(facts) => facts.owner_is_role,
-            None => self.is_role(owner_class),
+            None => self.types.is_role(owner_class),
         };
         // One walk for both cells: the primary is the role cell when `self`
         // composes the owner role, else the instance cell, which then also
@@ -1723,7 +1714,7 @@ impl Interpreter {
         // A method gets a fresh, writable `$_` (Any) — clear any readonly mark
         // leaked from the caller's topic (see the slow path above). Journaled by
         // the frame's readonly scope; an explicit `$_` param re-marks it.
-        self.unmark_readonly_topic();
+        self.lexicals.unmark_readonly_topic();
         // ADR-0035 slice 2: see the matching comment in `call_compiled_method`.
         // Pushed before the scoped-overlay install below so the pushed entry
         // captures the caller's (unoverlaid) env.
@@ -1773,7 +1764,10 @@ impl Interpreter {
         // then also skips the re-applications below.
         let mut has_role_bindings = match facts {
             Some(facts) => facts.has_role_bindings,
-            None => self.method_has_role_bindings(method_def, owner_class, receiver_class_name),
+            None => {
+                self.types
+                    .method_has_role_bindings(method_def, owner_class, receiver_class_name)
+            }
         };
         let role_binding_names: std::sync::Arc<[String]> = if has_role_bindings {
             match self.install_observed_method_role_bindings(
@@ -1793,7 +1787,8 @@ impl Interpreter {
             no_role_binding_names()
         };
         let saved_var_bindings = self.lexicals.take_var_bindings();
-        self.push_method_class_sym(owner_sym, Some(owner_is_role));
+        self.types
+            .push_method_class_sym(owner_sym, Some(owner_is_role));
         // See the matching comment in `call_compiled_method`.
         if cc.uses_dispatcher {
             self.push_method_samewith_context(
@@ -1840,9 +1835,9 @@ impl Interpreter {
             () => {{
                 self.lexicals.restore_var_bindings(saved_var_bindings);
                 if cc.uses_dispatcher {
-                    self.pop_method_samewith_context();
+                    self.dispatch.pop_method_samewith_context();
                 }
-                self.pop_method_class();
+                self.types.pop_method_class();
                 if let Some(pkg) = saved_package {
                     self.set_current_package_sym(pkg);
                 }
@@ -1987,7 +1982,7 @@ impl Interpreter {
                 if pd.is_some_and(|pd| {
                     crate::opcode::FastParamCheck::light_aggregate_sigil(pd).is_some()
                 }) {
-                    val = self.light_aggregate_param_value(
+                    val = self.dispatch.light_aggregate_param_value(
                         val,
                         arg_idx,
                         param_values.len(),
@@ -2075,7 +2070,11 @@ impl Interpreter {
                             Err(e) => native_err = Some(e),
                         }
                     }
-                    if self.native_int_binding_type(&resolved_constraint).is_some() {
+                    if self
+                        .types
+                        .native_int_binding_type(&resolved_constraint)
+                        .is_some()
+                    {
                         match crate::runtime::types::wrap_native_int_for_binding(
                             self,
                             &resolved_constraint,
@@ -2087,7 +2086,7 @@ impl Interpreter {
                     }
                     if native_err.is_none()
                         && ((skip_constraint_recheck
-                            && self.constraint_is_user_subset(&resolved_constraint))
+                            && self.types.constraint_is_user_subset(&resolved_constraint))
                             || if pd.is_some_and(|pd| pd.is_type_only())
                                 && !resolved_constraint.as_bytes().starts_with(b"::")
                                 && !self.is_resolvable_type(&resolved_constraint)
@@ -2291,7 +2290,7 @@ impl Interpreter {
         // `["off", None]` from `self.rs($off, 1)` matched its two-argument arity
         // and bound `off` as a shared cell in the env, which the caller's slot
         // never adopted (the ADR-0097 §15 divergence, #16037).
-        self.discard_pending_call_arg_sources();
+        self.dispatch.discard_pending_call_arg_sources();
         // A typed scalar `is copy` parameter is the method's own writable
         // variable: a store into it checks its declared type, which the
         // general binder records in the callee frame and this one did not
@@ -2382,7 +2381,8 @@ impl Interpreter {
         // path binds params directly, so mark `$` scalar params read-only here.
         self.mark_fast_method_params_readonly(method_def);
         for sym in raw_readonly_params {
-            self.mark_readonly_sym_with(sym, crate::ast::ReadonlyKind::Immutable);
+            self.lexicals
+                .mark_readonly_sym_with(sym, crate::ast::ReadonlyKind::Immutable);
         }
 
         crate::alloc_scope_end!(_sc_loc_cap);
@@ -2394,7 +2394,7 @@ impl Interpreter {
         // (#12478).
         let marked_frame = links_frame && self.env().is_frame_root();
         if marked_frame {
-            if self.code_is_foreign_unit(cc) {
+            if self.module.code_is_foreign_unit(cc) {
                 self.env_mut().mark_outer_is_foreign_unit();
             } else {
                 self.env_mut().mark_outer_is_unit();
@@ -2506,7 +2506,10 @@ impl Interpreter {
         for (slot, key) in &cc.state_locals {
             // `state_scope_id` is `None` here (cleared just above), so this
             // resolves the raw, unscoped key.
-            if let Some(val) = self.lexicals.get_state_var(self.scoped_state_key(*key)) {
+            if let Some(val) = self
+                .lexicals
+                .get_state_var(self.lexicals.scoped_state_key(*key))
+            {
                 self.locals[*slot] = val.clone();
             }
         }
@@ -2516,7 +2519,9 @@ impl Interpreter {
         // slow path).
         // ...and skipped outright while the last registration for this class
         // pair is still in effect.
-        let has_defaults = self.attr_default_classes(owner_class, receiver_class_name);
+        let has_defaults = self
+            .types
+            .attr_default_classes(owner_class, receiver_class_name);
         if let Some(cell) = &attrs_cell {
             self.register_method_attr_var_defaults(
                 owner_sym,
@@ -2530,7 +2535,7 @@ impl Interpreter {
         crate::alloc_scope_end!(_sc_loc);
         crate::alloc_scope_named!(_sc_body, "mfast:body");
         // See the sibling path (#11054).
-        self.reconcile_captured_readonly_ex(
+        self.lexicals.reconcile_captured_readonly_ex(
             method_def.captured_readonly.as_ref(),
             cc,
             method_def.is_rw,
@@ -2557,7 +2562,7 @@ impl Interpreter {
         }
 
         // Execute bytecode (same as slow path)
-        let let_mark = self.let_saves_len();
+        let let_mark = self.control.let_saves_len();
         // A `sub` declared directly in this method's body is lexical to it
         // (mirrors `call_compiled_function_fast`'s `routine_snapshot` for the
         // ordinary sub/closure call paths -- method dispatch had no equivalent,
@@ -2657,7 +2662,7 @@ impl Interpreter {
         // Sync state variables
         for (slot, key) in &cc.state_locals {
             let val = self.locals[*slot].clone();
-            let scoped_key = self.scoped_state_key(*key);
+            let scoped_key = self.lexicals.scoped_state_key(*key);
             loan_env!(self, sync_state_var(scoped_key, val));
         }
         self.lexicals.state_scope_id.set(saved_state_scope);
@@ -2684,9 +2689,9 @@ impl Interpreter {
 
         self.pop_routine();
         if cc.uses_dispatcher {
-            self.pop_method_samewith_context();
+            self.dispatch.pop_method_samewith_context();
         }
-        self.pop_method_class();
+        self.types.pop_method_class();
         if let Some(pkg) = saved_package {
             self.set_current_package_sym(pkg);
         }
@@ -2755,7 +2760,8 @@ impl Interpreter {
                     self.coherence
                         .carried_runtime_name_writes(&current_env, &is_method_local)
                 };
-                self.persist_nested_capture_writes(owner_sym, method_def, &current_env);
+                self.types
+                    .persist_nested_capture_writes(owner_sym, method_def, &current_env);
                 drop(current_env);
                 let mut merged = frame.saved_env;
                 for (name, v) in carried {
@@ -3097,6 +3103,24 @@ impl crate::runtime::lexical_state::LexicalState {
         };
         self.state_scope_id
             .set(Some(crate::state_scope::StateScopeId::Type(owner.id())));
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Whether `owner_class` and `receiver_class` each declare any attribute
+    /// `is default(...)` (evaluated, or deferred from a parametric role).
+    // Cost: O(1) expected (four hash probes).
+    pub(super) fn attr_default_classes(
+        &self,
+        owner_class: &str,
+        receiver_class: &str,
+    ) -> (bool, bool) {
+        let registry = self.registry();
+        let has = |class: &str| {
+            registry.class_attribute_defaults.has_class(class)
+                || registry.class_attribute_default_exprs.has_class(class)
+        };
+        (has(owner_class), has(receiver_class))
     }
 }
 

@@ -6,10 +6,43 @@ use crate::meta_ns::MetaNs;
 use crate::value::{AttrMap, MixinOverrides};
 
 impl Interpreter {
+
+    /// Render what [`Self::collect_public_raku_attr_values`] read, as
+    /// `name => value.raku` parts.
+    ///
+    /// This runs user code (a value's `.raku`, a Proxy's FETCH), so the
+    /// caller must not hold the instance's attribute lock any more: a FETCH
+    /// that writes an attribute of the same instance (`AttrX::Mooish`'s lazy
+    /// builder bumping a counter with `++⚛$!builds`) would wait for that
+    /// lock forever.
+    // Cost: O(a), a = the values, plus each value's `.raku`.
+    pub(crate) fn render_public_raku_attrs(
+        &mut self,
+        values: Vec<(ClassAttributeDef, Value)>,
+    ) -> Vec<String> {
+        let mut parts = Vec::with_capacity(values.len());
+        for (attr, value) in values {
+            let value = value.deref_container();
+            let rendered = self
+                .dispatch_raku_leaf(&value)
+                .map(|v| v.to_string_value())
+                .unwrap_or_else(|_| value.to_string_value());
+            let rendered = if attr.sigil == '$' {
+                crate::builtins::methods_0arg::raku_repr::itemize_scalar_repr(&value, rendered)
+            } else {
+                rendered
+            };
+            parts.push(format!("{} => {}", attr.name, rendered));
+        }
+        parts
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
     /// Read the public class and role attributes the default `.raku` and
     /// `.gist` render, from their respective live cells. A role mixed into an
     /// instance does not put its attributes in the wrapped class's attribute
-    /// map. Only reads: [`Self::render_public_raku_attrs`] renders them once
+    /// map. Only reads: [`crate::runtime::Interpreter::render_public_raku_attrs`] renders them once
     /// the caller has released the attribute map.
     // Cost: O(a log a + r), a = public attributes, r = composed roles.
     pub(crate) fn collect_public_raku_attr_values(
@@ -79,35 +112,5 @@ impl Interpreter {
             values.push((attr, value));
         }
         values
-    }
-
-    /// Render what [`Self::collect_public_raku_attr_values`] read, as
-    /// `name => value.raku` parts.
-    ///
-    /// This runs user code (a value's `.raku`, a Proxy's FETCH), so the
-    /// caller must not hold the instance's attribute lock any more: a FETCH
-    /// that writes an attribute of the same instance (`AttrX::Mooish`'s lazy
-    /// builder bumping a counter with `++⚛$!builds`) would wait for that
-    /// lock forever.
-    // Cost: O(a), a = the values, plus each value's `.raku`.
-    pub(crate) fn render_public_raku_attrs(
-        &mut self,
-        values: Vec<(ClassAttributeDef, Value)>,
-    ) -> Vec<String> {
-        let mut parts = Vec::with_capacity(values.len());
-        for (attr, value) in values {
-            let value = value.deref_container();
-            let rendered = self
-                .dispatch_raku_leaf(&value)
-                .map(|v| v.to_string_value())
-                .unwrap_or_else(|_| value.to_string_value());
-            let rendered = if attr.sigil == '$' {
-                crate::builtins::methods_0arg::raku_repr::itemize_scalar_repr(&value, rendered)
-            } else {
-                rendered
-            };
-            parts.push(format!("{} => {}", attr.name, rendered));
-        }
-        parts
     }
 }

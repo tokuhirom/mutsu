@@ -1272,7 +1272,7 @@ impl Interpreter {
             self.restore_routine_names(&closed.own_subs, snapshot);
         }
         if let Some(snapshot) = own_tokens {
-            self.restore_begin_tokens(snapshot);
+            self.types.restore_begin_tokens(snapshot);
         }
         for (site, routine) in &prototyped {
             self.take_scope_routine_prototype(*site, routine);

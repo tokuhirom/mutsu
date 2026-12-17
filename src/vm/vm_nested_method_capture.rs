@@ -18,55 +18,6 @@ use crate::symbol::Symbol;
 use crate::value::{Value, ValueView};
 
 impl Interpreter {
-    /// A method hoisted out of a nested block of its package body reads the
-    /// block's lexicals from its `captured_env`, which every call installs
-    /// afresh. A write the call made to one of them (`my $i; method m { $i++ }`)
-    /// has to outlive the call, or the next call starts from the declaration's
-    /// value again: store the written values back into the registered method.
-    /// `frame` is the dying call's env. A scalar shared as a cell (#13044) is
-    /// written through the cell and needs nothing here.
-    // Cost: O(1) for a method with no nested-capture group (every ordinary
-    // method); otherwise O(c + m * w), c = captured entries, m = the package's
-    // methods, w = the captured variables the call wrote (only when it wrote
-    // one).
-    pub(super) fn persist_nested_capture_writes(
-        &mut self,
-        owner: Symbol,
-        method_def: &crate::runtime::MethodDef,
-        frame: &crate::env::Env,
-    ) {
-        let Some(captured) = method_def.capture_env() else {
-            return;
-        };
-        let group_key = crate::symbol::wk::nested_capture_group();
-        let Some(group) = captured.get_sym(group_key).cloned() else {
-            return;
-        };
-        let writes: Vec<(Symbol, Value)> = captured
-            .iter()
-            .filter(|(sym, old)| **sym != group_key && !old.is_container_ref())
-            .filter_map(|(sym, old)| {
-                let now = frame.get_sym(*sym)?;
-                (!crate::vm::vm_method_dispatch::cheaply_unchanged(old, now))
-                    .then(|| (*sym, now.clone()))
-            })
-            .collect();
-        if writes.is_empty() {
-            return;
-        }
-        self.registry_mut().map_user_methods_in_place(owner, |def| {
-            if let Some(env) = def.captured_env.as_mut()
-                && env.get_sym(group_key).is_some_and(|g| *g == group)
-            {
-                for (sym, v) in &writes {
-                    if env.get_sym(*sym).is_some_and(|old| !old.is_container_ref()) {
-                        env.insert_sym(*sym, v.clone());
-                    }
-                }
-            }
-        });
-    }
-
     // Cost: O(e + f + n * r + m), e = the closure's env entries, f = the
     // body's free variables, n = the enclosing blocks' routines, r = the cost
     // of one `&name` resolution (`resolve_code_var`), m = the package's
@@ -187,11 +138,13 @@ impl Interpreter {
             // over the routine's latest invocation, so give it this capture.
             let owner = self.lexical_closure_package_sym();
             let index = spec.index;
-            self.registry_mut().map_user_methods_in_place(owner, |def| {
-                if def.nested_capture_index == Some(index) && def.role_origin.is_none() {
-                    def.captured_env = Some(env.clone());
-                }
-            });
+            self.types
+                .registry_mut()
+                .map_user_methods_in_place(owner, |def| {
+                    if def.nested_capture_index == Some(index) && def.role_origin.is_none() {
+                        def.captured_env = Some(env.clone());
+                    }
+                });
             return;
         };
         self.lexicals
@@ -223,11 +176,13 @@ impl Interpreter {
         }
         let owner = self.lexical_closure_package_sym();
         let mut found = None;
-        self.registry_mut().map_user_methods_in_place(owner, |def| {
-            if found.is_none() && def.nested_capture_index == Some(spec.group) {
-                found = def.capture_env();
-            }
-        });
+        self.types
+            .registry_mut()
+            .map_user_methods_in_place(owner, |def| {
+                if found.is_none() && def.nested_capture_index == Some(spec.group) {
+                    found = def.capture_env();
+                }
+            });
         found
     }
 
@@ -261,7 +216,8 @@ impl Interpreter {
         if captures.is_empty() {
             return;
         }
-        self.give_nested_method_captures(role, target_class, &captures, true);
+        self.types
+            .give_nested_method_captures(role, target_class, &captures, true);
         self.lexicals
             .composed_nested_method_captures
             .insert((Symbol::intern(target_class), role_sym), captures);
@@ -290,7 +246,85 @@ impl Interpreter {
         else {
             return;
         };
-        self.give_nested_method_captures(role, target_class, &captures, false);
+        self.types
+            .give_nested_method_captures(role, target_class, &captures, false);
+    }
+}
+
+/// Whether `name` is an uppercase-initial sigil-less env key: a scalar
+/// lexical (`my $Xb`, stored as `Xb`) or a type name. `is_plain_user_lexical`
+/// classes them all as type/system names. A bareword type read is no free
+/// variable (`GetBareWord` names none), so one the body's free variables list
+/// is a variable it reads (#20866).
+// Cost: O(|name|).
+fn is_uppercase_scalar_key(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(|c| c.is_ascii_uppercase())
+        && chars.all(|c| c.is_alphanumeric() || c == '_' || c == '-' || c == '\'')
+}
+
+/// Whether `value` is a type object, a role or a routine: a binding the
+/// nested-method capture keeps as it is rather than boxing it into a shared
+/// scalar cell.
+// Cost: O(1).
+fn is_type_or_code(value: &Value) -> bool {
+    matches!(
+        value.view(),
+        ValueView::Package(_)
+            | ValueView::ParametricRole { .. }
+            | ValueView::Sub(_)
+            | ValueView::Routine { .. }
+    )
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// A method hoisted out of a nested block of its package body reads the
+    /// block's lexicals from its `captured_env`, which every call installs
+    /// afresh. A write the call made to one of them (`my $i; method m { $i++ }`)
+    /// has to outlive the call, or the next call starts from the declaration's
+    /// value again: store the written values back into the registered method.
+    /// `frame` is the dying call's env. A scalar shared as a cell (#13044) is
+    /// written through the cell and needs nothing here.
+    // Cost: O(1) for a method with no nested-capture group (every ordinary
+    // method); otherwise O(c + m * w), c = captured entries, m = the package's
+    // methods, w = the captured variables the call wrote (only when it wrote
+    // one).
+    pub(super) fn persist_nested_capture_writes(
+        &mut self,
+        owner: Symbol,
+        method_def: &crate::runtime::MethodDef,
+        frame: &crate::env::Env,
+    ) {
+        let Some(captured) = method_def.capture_env() else {
+            return;
+        };
+        let group_key = crate::symbol::wk::nested_capture_group();
+        let Some(group) = captured.get_sym(group_key).cloned() else {
+            return;
+        };
+        let writes: Vec<(Symbol, Value)> = captured
+            .iter()
+            .filter(|(sym, old)| **sym != group_key && !old.is_container_ref())
+            .filter_map(|(sym, old)| {
+                let now = frame.get_sym(*sym)?;
+                (!crate::vm::vm_method_dispatch::cheaply_unchanged(old, now))
+                    .then(|| (*sym, now.clone()))
+            })
+            .collect();
+        if writes.is_empty() {
+            return;
+        }
+        self.registry_mut().map_user_methods_in_place(owner, |def| {
+            if let Some(env) = def.captured_env.as_mut()
+                && env.get_sym(group_key).is_some_and(|g| *g == group)
+            {
+                for (sym, v) in &writes {
+                    if env.get_sym(*sym).is_some_and(|old| !old.is_container_ref()) {
+                        env.insert_sym(*sym, v.clone());
+                    }
+                }
+            }
+        });
     }
 
     // Cost: O(c + m + k), as `apply_nested_method_captures`; k = 0 unless
@@ -350,30 +384,4 @@ impl Interpreter {
             }
         }
     }
-}
-
-/// Whether `name` is an uppercase-initial sigil-less env key: a scalar
-/// lexical (`my $Xb`, stored as `Xb`) or a type name. `is_plain_user_lexical`
-/// classes them all as type/system names. A bareword type read is no free
-/// variable (`GetBareWord` names none), so one the body's free variables list
-/// is a variable it reads (#20866).
-// Cost: O(|name|).
-fn is_uppercase_scalar_key(name: &str) -> bool {
-    let mut chars = name.chars();
-    chars.next().is_some_and(|c| c.is_ascii_uppercase())
-        && chars.all(|c| c.is_alphanumeric() || c == '_' || c == '-' || c == '\'')
-}
-
-/// Whether `value` is a type object, a role or a routine: a binding the
-/// nested-method capture keeps as it is rather than boxing it into a shared
-/// scalar cell.
-// Cost: O(1).
-fn is_type_or_code(value: &Value) -> bool {
-    matches!(
-        value.view(),
-        ValueView::Package(_)
-            | ValueView::ParametricRole { .. }
-            | ValueView::Sub(_)
-            | ValueView::Routine { .. }
-    )
 }

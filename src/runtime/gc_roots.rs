@@ -249,7 +249,7 @@ impl Interpreter {
         }
         // Method wrap chains live on cells (ADR-21055 M1): a declaration's,
         // or its method entry's for a dispatcher or a built-in method.
-        for entry in self.registry().method_entries.values() {
+        for entry in self.types.registry().method_entries.values() {
             let cells = entry
                 .user_candidates
                 .iter()
@@ -265,14 +265,14 @@ impl Interpreter {
                 }
             }
         }
-        for prototypes in self.registry().method_value_prototypes.values() {
+        for prototypes in self.types.registry().method_value_prototypes.values() {
             for prototype in prototypes.values() {
                 if let Some(wrappers) = prototype.wrappers() {
                     for (_, value) in wrappers { visitor.visit_value(value); }
                 }
             }
         }
-        for def in self.registry().subsets.values() {
+        for def in self.types.registry().subsets.values() {
             visit_opt(visitor, &def.predicate_closure);
             visit_opt(visitor, &def.refinement);
         }

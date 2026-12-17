@@ -30,7 +30,7 @@ impl Interpreter {
                 self.buildplan_of(&class)
             }));
         };
-        let mut registry = self.registry_mut();
+        let mut registry = self.types.registry_mut();
         let state = registry.buildplans.entry(class).or_default();
         if all {
             state.all_plan = Some(plan.clone());

@@ -595,7 +595,7 @@ impl Interpreter {
                 // `Bool` (with `ACCEPTS`, `gist`, `raku`, `WHICH`, ...), so
                 // `so R` is False whether or not `R` was punned yet. Red's
                 // `if $ast.?filter` on the `Red::AST` type object depends on it.
-                if self.registry().roles.contains_key(class_name) {
+                if self.types.registry().roles.contains_key(class_name) {
                     return val.truthy();
                 }
                 // No level of the type's MRO declares `Bool` -- the common
@@ -635,7 +635,7 @@ impl Interpreter {
             // ...and so does a `Bool` the wrapped instance's class (or a role it
             // composes) declares: `$all but Role` with `$all`'s own `Bool`.
             ValueView::Mixin(..)
-                if self.mixin_role_has_method(val, "Bool")
+                if self.types.mixin_role_has_method(val, "Bool")
                     || self.mixin_inner_instance_declares_bool(val) =>
             {
                 let caller_code = self.current_code;
@@ -816,7 +816,7 @@ impl Interpreter {
     /// [`value_is_defined`]: crate::runtime::types::value_is_defined
     pub(crate) fn value_is_defined_dispatch(&mut self, val: &Value) -> bool {
         let has_override = match val.view() {
-            ValueView::Mixin(..) => self.mixin_role_has_method(val, "defined"),
+            ValueView::Mixin(..) => self.types.mixin_role_has_method(val, "defined"),
             ValueView::Instance { class_name, .. } => {
                 let cn = class_name.resolve();
                 self.has_user_method(&cn, "defined")
@@ -1319,9 +1319,9 @@ impl Interpreter {
             // `call_sub_value`'s Routine branch).
             if !args.is_empty()
                 && !pkg_is_global
-                && !self.has_class(&pkg)
+                && !self.types.has_class(&pkg)
                 && crate::builtin_types::catalog::builtin_type_info(&pkg).is_some()
-                && (self.is_builtin_type_method(&pkg, &name_str)
+                && (self.types.is_builtin_type_method(&pkg, &name_str)
                     || self.type_matches_value(&pkg, &args[0]))
                 && (!matches!(args[0].view(), ValueView::Package(_)) || name_str != "new")
             {
@@ -1360,7 +1360,7 @@ impl Interpreter {
             }
             // Method dispatch fallback for &?ROUTINE.dispatcher()(self, ...)
             // Only use this when the package is a known class.
-            if !args.is_empty() && !pkg_is_global && self.has_class(&pkg) {
+            if !args.is_empty() && !pkg_is_global && self.types.has_class(&pkg) {
                 let invocant = args[0].clone();
                 let method_args = args[1..].to_vec();
                 // Route through the Interpreter's unified compiled-first dispatch (ledger §1):
@@ -1391,7 +1391,7 @@ impl Interpreter {
             // Check if any mixed-in role provides CALL-ME
             for key in mixins.keys() {
                 if let Some(role_name) = key.strip_prefix("__mutsu_role__")
-                    && self.role_has_method(role_name, "CALL-ME")
+                    && self.types.role_has_method(role_name, "CALL-ME")
                 {
                     // TODO: complex case -- fall back to interpreter for CALL-ME on Mixin
                     return self.try_compiled_method_or_interpret(target, "CALL-ME", args);
@@ -1430,15 +1430,15 @@ impl Interpreter {
                 && matches!(arg.view(), ValueView::Package(_))
                 && Self::is_builtin_type(&name)
                 && Self::parse_parametric_type_name(&name).is_none()
-                && !self.class_has_method(&name, "CALL-ME")
+                && !self.types.class_has_method(&name, "CALL-ME")
             {
                 return self.try_compiled_method_or_interpret(arg.clone(), &name, Vec::new());
             }
-            if !self.class_has_method(&name, "CALL-ME")
-                && (self.has_class(&name)
-                    || self.has_role(&name)
-                    || self.registry().enum_types.contains_key(&name)
-                    || self.is_subset_type_name(&name)
+            if !self.types.class_has_method(&name, "CALL-ME")
+                && (self.types.has_class(&name)
+                    || self.types.has_role(&name)
+                    || self.types.registry().enum_types.contains_key(&name)
+                    || self.types.is_subset_type_name(&name)
                     || Self::is_builtin_type(&name))
             {
                 return self.call_function(&name, args);
@@ -1457,7 +1457,7 @@ impl Interpreter {
             && !args.is_empty()
         {
             let name = enum_type.resolve();
-            if !self.class_has_method(&name, "CALL-ME") {
+            if !self.types.class_has_method(&name, "CALL-ME") {
                 return self.call_function(&name, args);
             }
         }

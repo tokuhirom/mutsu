@@ -104,7 +104,7 @@ impl Interpreter {
         // outer handler never sees the warning at all (#9607). A handler
         // declared *inside* the region is still above this floor and gets
         // first look, matching rakudo's nesting order.
-        let floor = self.warn_control_handler_floor();
+        let floor = self.io.warn_control_handler_floor();
         let mut idx = self.control.control_handlers.len();
         while idx > floor {
             idx -= 1;

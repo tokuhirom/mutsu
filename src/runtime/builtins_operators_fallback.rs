@@ -268,13 +268,13 @@ impl Interpreter {
             let owner_known =
                 crate::qualified::package_parent(qualified_name).is_some_and(|owner| {
                     let owner = owner.as_str();
-                    self.has_class(owner) || self.has_role(owner) || self.is_declared_package(owner)
+                    self.types.has_class(owner) || self.types.has_role(owner) || self.is_declared_package(owner)
                 });
-            (owner_known && self.registry().enum_types.contains_key(short.as_str()))
+            (owner_known && self.types.registry().enum_types.contains_key(short.as_str()))
                 .then_some(short)
         };
         let variants = enum_name
-            .and_then(|enum_name| self.registry().enum_types.get(enum_name.as_str()).cloned());
+            .and_then(|enum_name| self.types.registry().enum_types.get(enum_name.as_str()).cloned());
         if let Some(variants) = variants {
             let Some(first) = args.first().cloned() else {
                 return Ok(Value::NIL);
@@ -330,8 +330,8 @@ impl Interpreter {
         if args.len() == 1
             && (self.has_type(name)
                 || crate::runtime::utils::is_known_type_constraint(name)
-                || self.registry().subsets.contains_key(name)
-                || self.registry().roles.contains_key(name))
+                || self.types.registry().subsets.contains_key(name)
+                || self.types.registry().roles.contains_key(name))
         {
             let arg_traces_to_a_variable = self
                 .dispatch.call_arg_sources
@@ -341,9 +341,9 @@ impl Interpreter {
             let call_me_wins = arg_traces_to_a_variable
                 && (self
                     .resolve_bare_type_name(name)
-                    .is_some_and(|resolved| self.class_has_method(&resolved, "CALL-ME"))
-                    || self.class_has_method(name, "CALL-ME")
-                    || self.role_has_method(name, "CALL-ME"));
+                    .is_some_and(|resolved| self.types.class_has_method(&resolved, "CALL-ME"))
+                    || self.types.class_has_method(name, "CALL-ME")
+                    || self.types.role_has_method(name, "CALL-ME"));
             let source = if call_me_wins {
                 None
             } else {
@@ -377,13 +377,13 @@ impl Interpreter {
         // attribute through `$type($text)`). A value outside the subset is
         // X::Coerce::Impossible.
         if args.len() == 1
-            && self.is_subset_type_name(name)
+            && self.types.is_subset_type_name(name)
             && !matches!(
                 args[0].view(),
                 ValueView::Package(_) | ValueView::ParametricRole { .. } | ValueView::Nil
             )
         {
-            let base = self.resolve_subset_base_type(name);
+            let base = self.types.resolve_subset_base_type(name);
             if base != name {
                 // The coercion protocol: `Int("50")` is `"50".Int`.
                 let coerced = if self.type_matches_value(&base, &args[0]) {
@@ -575,7 +575,7 @@ impl Interpreter {
         {
             for key in mixins.keys() {
                 if let Some(role_name) = key.strip_prefix("__mutsu_role__")
-                    && self.role_has_method(role_name, "CALL-ME")
+                    && self.types.role_has_method(role_name, "CALL-ME")
                 {
                     return self.call_method_with_values(
                         callable.clone(),
@@ -662,7 +662,7 @@ impl Interpreter {
                     dispatch_token,
                 ));
             }
-            self.push_samewith_context(name, None, None);
+            self.dispatch.push_samewith_context(name, None, None);
             // The named definition uses its attached bytecode or the cached compile entry.
             let fold_is_rw = !Self::routine_is_rw_capable(&def);
             // #13183: a multi winner's `where` clauses and subset
@@ -675,7 +675,7 @@ impl Interpreter {
                 && def
                     .param_defs
                     .iter()
-                    .any(|pd| self.param_runs_constraint_predicate(pd));
+                    .any(|pd| self.types.param_runs_constraint_predicate(pd));
             let result =
                 self.call_routine_def_at(&def, args.to_vec(), &site.trusting_constraints(trusted));
             self.dispatch.pop_samewith_context();
@@ -722,7 +722,7 @@ impl Interpreter {
                     // Test::Describe) is invoked through it.
                     || match v.view() {
                         ValueView::Instance { class_name, .. } => {
-                            self.class_has_method(&class_name.resolve(), "CALL-ME")
+                            self.types.class_has_method(&class_name.resolve(), "CALL-ME")
                         }
                         _ => false,
                     }
@@ -791,8 +791,8 @@ impl Interpreter {
         // `R1("x")` the pun makes `has_class("R1")` true and this branch would
         // shadow the role branch below for every later call. The role branch owns
         // roles (it also handles the `does`-RHS Pair form), so defer to it.
-        if self.has_class(name) && !self.has_role(name) && !args.is_empty() {
-            if self.class_has_method(name, "CALL-ME") {
+        if self.types.has_class(name) && !self.types.has_role(name) && !args.is_empty() {
+            if self.types.class_has_method(name, "CALL-ME") {
                 return self.call_method_with_values(
                     Value::package(Symbol::intern(name)),
                     "CALL-ME",
@@ -812,17 +812,17 @@ impl Interpreter {
             // matching candidate to `new`, which is what raku does (a class may
             // declare `multi method COERCE(Str)` and `multi method new(Int)` and
             // accept both spellings). Mirrors the role branch below.
-            if self.class_has_method(name, "COERCE") {
+            if self.types.class_has_method(name, "COERCE") {
                 let coerced = self.call_method_with_values(
                     Value::package(Symbol::intern(name)),
                     "COERCE",
                     coercee.clone(),
                 );
-                if coerced.is_ok() || !self.class_has_method(name, "new") {
+                if coerced.is_ok() || !self.types.class_has_method(name, "new") {
                     return coerced;
                 }
             }
-            if self.class_has_method(name, "new") {
+            if self.types.class_has_method(name, "new") {
                 return self.call_method_with_values(
                     Value::package(Symbol::intern(name)),
                     "new",
@@ -894,9 +894,9 @@ impl Interpreter {
             ));
         }
 
-        if self.has_role(name) {
+        if self.types.has_role(name) {
             // If the role has CALL-ME, dispatch to it on the type object
-            if self.role_has_method(name, "CALL-ME") {
+            if self.types.role_has_method(name, "CALL-ME") {
                 return self.call_method_with_values(
                     Value::package(Symbol::intern(name)),
                     "CALL-ME",
@@ -904,12 +904,12 @@ impl Interpreter {
                 );
             }
             // If the role has COERCE or new, pun it to a class and dispatch coercion
-            if (self.role_has_method(name, "COERCE") || self.role_has_method(name, "new"))
+            if (self.types.role_has_method(name, "COERCE") || self.types.role_has_method(name, "new"))
                 && args.len() == 1
             {
                 self.ensure_role_punned_to_class(name)?;
                 // Try COERCE first, then fall back to new
-                if self.role_has_method(name, "COERCE") {
+                if self.types.role_has_method(name, "COERCE") {
                     let coerce_result = self.call_method_with_values(
                         Value::package(Symbol::intern(name)),
                         "COERCE",
@@ -920,7 +920,7 @@ impl Interpreter {
                     }
                 }
                 // Fall back to new
-                if self.role_has_method(name, "new") {
+                if self.types.role_has_method(name, "new") {
                     let new_result = self.call_method_with_values(
                         Value::package(Symbol::intern(name)),
                         "new",
@@ -1006,8 +1006,8 @@ impl Interpreter {
         // When called with no args (e.g. A()), Raku treats it as a coercion type literal
         // rather than invoking CALL-ME — only A.() (dotted form) invokes CALL-ME with no args.
         if !args.is_empty()
-            && ((self.has_class(name) && self.has_user_method(name, "CALL-ME"))
-                || (self.has_role(name) && self.role_has_method(name, "CALL-ME")))
+            && ((self.types.has_class(name) && self.has_user_method(name, "CALL-ME"))
+                || (self.types.has_role(name) && self.types.role_has_method(name, "CALL-ME")))
         {
             return self.call_method_with_values(
                 Value::package(Symbol::intern(name)),
@@ -1030,8 +1030,8 @@ impl Interpreter {
             }
             if self.has_type(base)
                 || crate::runtime::utils::is_known_type_constraint(base)
-                || self.registry().subsets.contains_key(base)
-                || self.registry().roles.contains_key(base)
+                || self.types.registry().subsets.contains_key(base)
+                || self.types.registry().roles.contains_key(base)
             {
                 return Ok(Value::package(Symbol::intern(&format!("{name}(Any)"))));
             }
@@ -1125,7 +1125,7 @@ impl Interpreter {
             if let Some(code) = self.package_code_stash_entry(name) {
                 return self.vm_call_on_value(code, args.to_vec(), None);
             }
-            return Err(self.no_such_qualified_symbol(package.as_str(), short_name.as_str()));
+            return Err(self.types.no_such_qualified_symbol(package.as_str(), short_name.as_str()));
         }
 
         // A sub declared lexically in a block, called from a closure that
@@ -1163,7 +1163,7 @@ impl Interpreter {
             return Err(RuntimeError::undeclared_variable(&format!("&{name}")));
         }
 
-        let suggestions = self.suggest_routine_names(name);
+        let suggestions = self.types.suggest_routine_names(name);
         Err(RuntimeError::undeclared_routine_symbols(
             name,
             format!("Unknown function: {}", name),
@@ -1171,21 +1171,6 @@ impl Interpreter {
         ))
     }
 
-    /// raku's error for a qualified call whose short name resolves to nothing:
-    /// `Could not find symbol '&index' in 'GLOBAL::Foo::Bar'` (an `X::AdHoc`).
-    /// A package raku knows about is named bare — `class C {}; C::foo()` says
-    /// `in 'C'` — while one it has never seen is reported under `GLOBAL::`.
-    /// Is `package` a package mutsu actually registered (class, role, module,
-    /// or a declared stub)? An unknown one is what raku reports as
-    /// `GLOBAL::Foo::Bar`, and it is the only case in which a qualified call
-    /// may retry under its short name.
-    pub(crate) fn is_known_package(&self, package: &str) -> bool {
-        !package.is_empty()
-            && (self.has_class(package)
-                || self.has_role(package)
-                || self.registry().package_kinds.contains_key(package)
-                || self.registry().package_stubs.contains(package))
-    }
 
     /// If the leading component of the qualified `name` is a lexical (or
     /// package) constant bound to a package type object, `name` rewritten with
@@ -1234,7 +1219,7 @@ impl Interpreter {
             None => {
                 let target = self
                     .lookup_in_running_package(&self.types.package_type_aliases, head.as_str())?;
-                let is_enum = self.registry().enum_types.contains_key(target.as_str());
+                let is_enum = self.types.registry().enum_types.contains_key(target.as_str());
                 // A package a same-named inner type published (#13940) is
                 // the head's meaning on the bareword path too.
                 if !is_enum
@@ -1286,7 +1271,7 @@ impl Interpreter {
             return None;
         }
         let suffix = format!("::{pkg}::{short}");
-        let reg = self.registry();
+        let reg = self.types.registry();
         let mut found = reg
             .classes
             .keys()
@@ -1297,6 +1282,25 @@ impl Interpreter {
             .next()
             .is_none()
             .then(|| Value::package(Symbol::intern(first)))
+    }
+
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// raku's error for a qualified call whose short name resolves to nothing:
+    /// `Could not find symbol '&index' in 'GLOBAL::Foo::Bar'` (an `X::AdHoc`).
+    /// A package raku knows about is named bare — `class C {}; C::foo()` says
+    /// `in 'C'` — while one it has never seen is reported under `GLOBAL::`.
+    /// Is `package` a package mutsu actually registered (class, role, module,
+    /// or a declared stub)? An unknown one is what raku reports as
+    /// `GLOBAL::Foo::Bar`, and it is the only case in which a qualified call
+    /// may retry under its short name.
+    pub(crate) fn is_known_package(&self, package: &str) -> bool {
+        !package.is_empty()
+            && (self.has_class(package)
+                || self.has_role(package)
+                || self.registry().package_kinds.contains_key(package)
+                || self.registry().package_stubs.contains(package))
     }
 
     pub(crate) fn no_such_qualified_symbol(&self, package: &str, short_name: &str) -> RuntimeError {

@@ -40,7 +40,7 @@ impl Interpreter {
         if cn == "X::AdHoc"
             || self.has_user_method(cn, method)
             || (method != "payload" && self.has_user_method(cn, "message"))
-            || !self.class_mro(cn).iter().any(|name| *name == crate::sym!("X::AdHoc"))
+            || !self.types.class_mro(cn).iter().any(|name| *name == crate::sym!("X::AdHoc"))
         {
             return None;
         }
@@ -232,49 +232,14 @@ impl Interpreter {
             {
                 return Some(formatted);
             }
-            if let Some(formatted) = self.inherited_builtin_exception_message(&cn, &map) {
+            if let Some(formatted) = self.types.inherited_builtin_exception_message(&cn, &map) {
                 return Some(formatted);
             }
         }
         None
     }
 
-    /// The message the first built-in exception class in `cn`'s MRO builds
-    /// from `attrs`: a user `class E is X::OutOfRange` inherits
-    /// `X::OutOfRange.message` (#18730). `cn` itself comes first.
-    // Cost: O(d), d = the class's MRO length, plus the message built.
-    pub(crate) fn inherited_builtin_exception_message(
-        &mut self,
-        cn: &str,
-        attrs: &crate::value::AttrMap,
-    ) -> Option<String> {
-        if let Some(text) = crate::value::exception_message::format_exception_message(cn, attrs) {
-            return Some(text);
-        }
-        self.class_mro(cn).iter().skip(1).find_map(|parent| {
-            crate::value::exception_message::format_exception_message(&parent.resolve(), attrs)
-        })
-    }
 
-    /// True when this value is an instance of a class the MRO identifies as an
-    /// exception. The name-gated native arms (`methods_0arg`) only recognise
-    /// `Exception`/`X::*`/`CX::*` spellings, so a user `class E is Exception`
-    /// needs the class registry to be seen as one at all.
-    pub(crate) fn value_is_exception_instance(&mut self, target: &Value) -> bool {
-        let ValueView::Instance { class_name, .. } = target.view() else {
-            return false;
-        };
-        if target.is_match_instance() {
-            return false;
-        }
-        let cn = class_name.resolve();
-        target.instance_is_exception_by_name()
-            || cn.ends_with("Exception")
-            || self
-                .class_mro(&cn)
-                .iter()
-                .any(|p| *p == crate::sym!("Exception") || *p == crate::sym!("Failure"))
-    }
 
     /// True when rendering `method` on this exception instance must go through
     /// the interpreter instead of the pure-value native fast path.
@@ -333,5 +298,44 @@ impl Interpreter {
             }
             _ => target.to_string_value(),
         }
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// The message the first built-in exception class in `cn`'s MRO builds
+    /// from `attrs`: a user `class E is X::OutOfRange` inherits
+    /// `X::OutOfRange.message` (#18730). `cn` itself comes first.
+    // Cost: O(d), d = the class's MRO length, plus the message built.
+    pub(crate) fn inherited_builtin_exception_message(
+        &mut self,
+        cn: &str,
+        attrs: &crate::value::AttrMap,
+    ) -> Option<String> {
+        if let Some(text) = crate::value::exception_message::format_exception_message(cn, attrs) {
+            return Some(text);
+        }
+        self.class_mro(cn).iter().skip(1).find_map(|parent| {
+            crate::value::exception_message::format_exception_message(&parent.resolve(), attrs)
+        })
+    }
+
+    /// True when this value is an instance of a class the MRO identifies as an
+    /// exception. The name-gated native arms (`methods_0arg`) only recognise
+    /// `Exception`/`X::*`/`CX::*` spellings, so a user `class E is Exception`
+    /// needs the class registry to be seen as one at all.
+    pub(crate) fn value_is_exception_instance(&mut self, target: &Value) -> bool {
+        let ValueView::Instance { class_name, .. } = target.view() else {
+            return false;
+        };
+        if target.is_match_instance() {
+            return false;
+        }
+        let cn = class_name.resolve();
+        target.instance_is_exception_by_name()
+            || cn.ends_with("Exception")
+            || self
+                .class_mro(&cn)
+                .iter()
+                .any(|p| *p == crate::sym!("Exception") || *p == crate::sym!("Failure"))
     }
 }

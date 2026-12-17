@@ -64,13 +64,13 @@ impl Interpreter {
         // exception-`message` materialization that the interpreter applies after
         // `dispatch_new` is reproduced at the native call sites via
         // `materialize_exception_message_in_result`, so behavior stays identical.
-        if !self.registry().classes.contains_key(cn_resolved) {
+        if !self.types.registry().classes.contains_key(cn_resolved) {
             return false;
         }
         // A CArray-REPR class (a CArray mixin such as upstream NativeCall's
         // `CArray[Str]` included) gets its element storage from
         // `dispatch_new`'s REPR step (`install_carray_storage`).
-        if self.is_carray_repr_class(cn_resolved) {
+        if self.types.is_carray_repr_class(cn_resolved) {
             return false;
         }
         // A grammar's built-in ancestors (`Grammar is Match is Capture`) are
@@ -89,8 +89,8 @@ impl Interpreter {
         // fall through to the interpreter rather than duplicate that logic here.
         {
             let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
-            for cls in self.mro_readonly(cn_resolved) {
-                if let Some(cd) = self.registry().classes.get(&cls) {
+            for cls in self.types.mro_readonly(cn_resolved) {
+                if let Some(cd) = self.types.registry().classes.get(&cls) {
                     for attr in &cd.attributes {
                         if !seen.insert(attr.name.clone()) {
                             return false;
@@ -117,23 +117,23 @@ impl Interpreter {
         let mut all_user_declared = true;
         // A Baggy/Setty class stores its elements in a QuantHash, which only
         // the full constructor builds (`construct_baggy_instance`).
-        if self.class_does_baggy_or_setty(cn_resolved) {
+        if self.types.class_does_baggy_or_setty(cn_resolved) {
             return false;
         }
         // `Mu.new` is `self.bless(|%attrinit)`: a class declaring (or
         // composing) its own `bless` must run it for `.new`, which only the
         // full constructor does (`dispatch_new_unallocated`).
         {
-            let registry = self.registry();
+            let registry = self.types.registry();
             if self
-                .mro_readonly(cn_resolved)
+                .types.mro_readonly(cn_resolved)
                 .iter()
                 .any(|cls| registry.user_method_overloads(cls, "bless").is_some())
             {
                 return false;
             }
         }
-        for cls in self.mro_readonly(cn_resolved) {
+        for cls in self.types.mro_readonly(cn_resolved) {
             if cls == "Exception" {
                 is_exception = true;
             }
@@ -143,7 +143,7 @@ impl Interpreter {
             // Single guard for the whole eligibility check (used by both the
             // class_def lookup and the nested parent contains_key — avoids a
             // same-thread recursive read lock). No user-code re-entry here.
-            let registry = self.registry();
+            let registry = self.types.registry();
             let Some(class_def) = registry.classes.get(&cls) else {
                 // A composed user role is in the MRO too; the class it is
                 // composed into already carries its attributes and
@@ -386,7 +386,7 @@ impl Interpreter {
             return plan.clone();
         }
         let cn_resolved = class_name.as_str();
-        let registered = self.registry().classes.contains_key(cn_resolved);
+        let registered = self.types.registry().classes.contains_key(cn_resolved);
         // A built-in type with a native constructor (`ValueObjAt`, `Date`,
         // ...) is not a registered class, so its plan is not frozen below;
         // it is kept here instead, valid while the name stays unregistered
@@ -415,12 +415,12 @@ impl Interpreter {
             attrs_fully_known,
             user_buildall,
         ) = if registered {
-            let class_attrs = std::sync::Arc::new(self.collect_class_attributes(cn_resolved));
+            let class_attrs = std::sync::Arc::new(self.types.collect_class_attributes(cn_resolved));
             let collected = self.collect_attribute_type_constraints(cn_resolved);
             let type_constraints =
                 std::sync::Arc::new(self.role_bound_attribute_constraints(cn_resolved, collected));
-            let mro = self.mro_readonly(cn_resolved);
-            let registry = self.registry();
+            let mro = self.types.mro_readonly(cn_resolved);
+            let registry = self.types.registry();
             let mut has_build = mro
                 .iter()
                 .any(|cls| registry.user_method_overloads(cls, "BUILD").is_some());
@@ -457,7 +457,7 @@ impl Interpreter {
             let has_custom_bless = self.has_user_method(cn_resolved, "bless");
             // Same MRO probe `run_user_buildall_hook` ran per construction.
             let user_buildall = {
-                let registry = self.registry();
+                let registry = self.types.registry();
                 let declares = |m: &str| {
                     mro.iter()
                         .any(|cls| registry.user_method_overloads(cls, m).is_some())
@@ -488,7 +488,7 @@ impl Interpreter {
                 }))
                 && !mro.iter().any(|cls| cls == "IO::Handle")
                 && {
-                    let registry = self.registry();
+                    let registry = self.types.registry();
                     mro.iter().all(|cls| {
                         cls != "Exception"
                             && (matches!(cls.as_str(), "Any" | "Mu" | "Cool")
@@ -509,7 +509,7 @@ impl Interpreter {
             // class? `apply_container_attribute_defaults` looks defaults up by
             // the receiver class name only, so a key with a matching class is
             // the exact necessary-and-sufficient condition for it to do work.
-            let registry = self.registry();
+            let registry = self.types.registry();
             let has_container_defaults = registry.class_attribute_defaults.has_class(cn_resolved)
                 || registry
                     .class_attribute_default_exprs
@@ -557,7 +557,7 @@ impl Interpreter {
             class_attrs
                 .iter()
                 .filter_map(|a| {
-                    self.attribute_is_type_in_mro(cn_resolved, &a.name)
+                    self.types.attribute_is_type_in_mro(cn_resolved, &a.name)
                         .map(|t| (a.name.clone(), t))
                 })
                 .collect::<HashMap<String, String>>(),
@@ -629,7 +629,7 @@ impl Interpreter {
             .collect();
         let attr_buildable: std::sync::Arc<[bool]> = class_attrs
             .iter()
-            .map(|a| self.is_attribute_buildable(cn_resolved, &a.name))
+            .map(|a| self.types.is_attribute_buildable(cn_resolved, &a.name))
             .collect();
         let attr_binds = class_attrs
             .iter()
@@ -693,8 +693,8 @@ impl Interpreter {
         // The `has $x` (no twigil) alias metadata every construction adds,
         // collected across the MRO once instead of per construction.
         let alias_attributes: std::sync::Arc<[String]> = {
-            let mro = self.class_mro(cn_resolved);
-            let registry = self.registry();
+            let mro = self.types.class_mro(cn_resolved);
+            let registry = self.types.registry();
             mro.iter()
                 .filter_map(|cn| registry.classes.get(cn.as_str()))
                 .flat_map(|cd| cd.alias_attributes.iter().map(|a| a.to_string()))
@@ -705,9 +705,9 @@ impl Interpreter {
             .collect();
         let has_subset_attr = type_constraints
             .values()
-            .any(|tc| self.constraint_is_user_subset(tc));
+            .any(|tc| self.types.constraint_is_user_subset(tc));
         let new_skips_phases = (has_build || has_tweak)
-            && self.class_mro(cn_resolved).iter().any(|c| {
+            && self.types.class_mro(cn_resolved).iter().any(|c| {
                 crate::sym_in!(*c, "Hash" | "Map" | "Array" | "List" | "Set" | "Bag" | "Mix" | "SetHash" | "BagHash" | "MixHash")
             });
         let deferred_seeds = (0..class_attrs.len())
@@ -721,7 +721,7 @@ impl Interpreter {
             .collect();
         let has_build_overrides = registered
             && self
-                .registry()
+                .types.registry()
                 .attribute_build_overrides
                 .keys()
                 .any(|(owner, _)| owner == cn_resolved);
@@ -805,17 +805,17 @@ impl Interpreter {
             // (rakudo's BUILDPLAN finds it on every class of the MRO), so it
             // takes over this layer's attributes as well (#21182).
             let has_own_build = self
-                .registry()
+                .types.registry()
                 .user_method_overloads(cls, "BUILD")
                 .is_some()
                 || !self
                     .ordered_role_submethods_for_class(cls, "BUILD")
                     .is_empty()
-                || self.inherits_phase_method(&mro, cls, "BUILD");
+                || self.types.inherits_phase_method(&mro, cls, "BUILD");
             if !has_own_build {
                 continue;
             }
-            let registry = self.registry();
+            let registry = self.types.registry();
             if let Some(cd) = registry.classes.get(cls) {
                 for a in cd.attributes.iter() {
                     owned.insert(a.name.clone());
@@ -836,8 +836,8 @@ impl Interpreter {
     ) -> Option<Result<Value, RuntimeError>> {
         // A class whose BUILDPLAN the MOP replaced runs that plan when the
         // default constructor is the one called (ADR-14162 §4).
-        if self.buildplan_replaced_in_mro(class_name)
-            && (!self.mro_declares_user_new(class_name)
+        if self.types.buildplan_replaced_in_mro(class_name)
+            && (!self.types.mro_declares_user_new(class_name)
                 || match self.user_new_declines(class_name, args) {
                     Ok(declines) => declines,
                     Err(e) => return Some(Err(e)),
@@ -968,98 +968,18 @@ impl Interpreter {
         let cn = class_name.as_str();
         // A punned role constructs through `dispatch_new`'s pun path, which
         // marks the instance as its role's pun; keep it there.
-        Ok(!self.is_role(cn)
+        Ok(!self.types.is_role(cn)
             && args
                 .iter()
                 .all(|a| matches!(a.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
             && self.lookup_proto_method(cn, "new").is_none()
-            && self.has_visible_user_method(cn, "new")
+            && self.types.has_visible_user_method(cn, "new")
             && self
                 .resolve_method_with_owner_invocant(cn, "new", args, &Value::package(class_name))?
                 .is_none())
     }
 
-    /// Apply `has $.x does Role` attribute traits: mix each declared role into
-    /// the attribute's value so `$o.x` does the role and `$o.x.method` dispatches
-    /// into it. (raku mixes into the Scalar *container*; mutsu has no
-    /// per-attribute container, so the value carries the mixin — enough for
-    /// method dispatch. This is a documented, pre-existing approximation; the
-    /// native and interpreter constructors share this helper so they stay
-    /// byte-identical.) Mixins are keyed `__mutsu_role__<Name>` with a marker
-    /// value; method dispatch resolves the role from the registry by that name.
-    pub(crate) fn apply_attribute_does_role_mixins(
-        &mut self,
-        class_key: &str,
-        attrs: &mut AttrMap,
-    ) {
-        let mro = self.class_mro(class_key);
-        let does_attrs: Vec<(String, Vec<String>)> = self
-            .registry()
-            .class_attribute_does_roles
-            .iter()
-            .filter(|((c, _), _)| mro.iter().any(|s| s.as_str() == c.as_str()))
-            .map(|((_, a), roles)| (a.clone(), roles.clone()))
-            .collect();
-        for (attr_name, roles) in does_attrs {
-            let Some(base) = attrs.get(&attr_name).cloned() else {
-                continue;
-            };
-            let mut mixins = ValueMap::default();
-            for role in &roles {
-                mixins.insert(MetaNs::Role.owned_key_for_str(role), Value::TRUE);
-                mixins.insert(
-                    MetaNs::RoleSeq.owned_key_for_str(role),
-                    Value::int(crate::value::next_instance_id() as i64),
-                );
-            }
-            attrs.insert(attr_name, Value::mixin(base, mixins));
-        }
-        // Container role mixins recorded by a custom `trait_mod:<is>` that did
-        // `$attr.container.VAR does Role(...)`. Each recorded override map already
-        // carries `__mutsu_role__X` / `__mutsu_attr__X` keys; overlay them onto
-        // the attribute value so `$o.attr.VAR does Role` (and the role's
-        // accessors) resolve on the instance.
-        let container_mixins: Vec<(String, Vec<rustc_hash::FxHashMap<String, Value>>)> = self
-            .registry()
-            .class_attribute_container_mixins
-            .iter()
-            .filter(|((c, _), _)| mro.iter().any(|s| s.as_str() == c.as_str()))
-            .map(|((_, a), maps)| (a.clone(), maps.clone()))
-            .collect();
-        for (attr_name, override_maps) in container_mixins {
-            let Some(base) = attrs.get(&attr_name).cloned() else {
-                continue;
-            };
-            let (inner, mut mixins) = match base.view() {
-                crate::value::ValueView::Mixin(inner, existing) => {
-                    (inner.as_ref().clone(), (**existing).clone())
-                }
-                _ => (base.clone(), ValueMap::default().into()),
-            };
-            for map in &override_maps {
-                for (k, v) in map {
-                    mixins.insert(k.clone(), v.clone());
-                }
-            }
-            attrs.insert(attr_name, Value::mixin_with_state(inner, mixins));
-        }
-    }
 
-    /// The `is Type` trait declared on an `@`/`%` attribute (`has @.a is Buf`),
-    /// searched across the class's MRO so an inherited typed-container attribute
-    /// is found. Returns the declared type name (e.g. `Buf`, `Array[Int]`).
-    pub(crate) fn attribute_is_type_in_mro(&self, class_name: &str, attr: &str) -> Option<String> {
-        for cls in self.mro_readonly(class_name) {
-            if let Some(t) = self
-                .registry()
-                .class_attribute_is_types
-                .get(&(cls.clone(), attr.to_string()))
-            {
-                return Some(t.clone());
-            }
-        }
-        None
-    }
 
     /// Coerce a provided constructor value to an `is Type` container attribute
     /// (`has @.a is Buf` / `has %.h is BagHash` / `has @.x is Array[Int]`). A
@@ -1083,10 +1003,10 @@ impl Interpreter {
             Some(ValueView::Package(name)) => name.resolve(),
             _ => type_name.to_string(),
         };
-        if !self.registry().classes.contains_key(&resolved) {
+        if !self.types.registry().classes.contains_key(&resolved) {
             return None;
         }
-        for anc in self.class_mro(&resolved).iter() {
+        for anc in self.types.class_mro(&resolved).iter() {
             let anc = anc.resolve();
             if let Some(inner) = anc.strip_prefix("Array[").and_then(|s| s.strip_suffix(']')) {
                 return Some((resolved, inner.trim().to_string()));
@@ -1223,5 +1143,89 @@ impl Interpreter {
             let type_obj = Value::package(crate::symbol::Symbol::intern(type_name));
             self.call_method_with_values(type_obj, "new", vec![arg])
         }
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Apply `has $.x does Role` attribute traits: mix each declared role into
+    /// the attribute's value so `$o.x` does the role and `$o.x.method` dispatches
+    /// into it. (raku mixes into the Scalar *container*; mutsu has no
+    /// per-attribute container, so the value carries the mixin — enough for
+    /// method dispatch. This is a documented, pre-existing approximation; the
+    /// native and interpreter constructors share this helper so they stay
+    /// byte-identical.) Mixins are keyed `__mutsu_role__<Name>` with a marker
+    /// value; method dispatch resolves the role from the registry by that name.
+    pub(crate) fn apply_attribute_does_role_mixins(
+        &mut self,
+        class_key: &str,
+        attrs: &mut AttrMap,
+    ) {
+        let mro = self.class_mro(class_key);
+        let does_attrs: Vec<(String, Vec<String>)> = self
+            .registry()
+            .class_attribute_does_roles
+            .iter()
+            .filter(|((c, _), _)| mro.iter().any(|s| s.as_str() == c.as_str()))
+            .map(|((_, a), roles)| (a.clone(), roles.clone()))
+            .collect();
+        for (attr_name, roles) in does_attrs {
+            let Some(base) = attrs.get(&attr_name).cloned() else {
+                continue;
+            };
+            let mut mixins = ValueMap::default();
+            for role in &roles {
+                mixins.insert(MetaNs::Role.owned_key_for_str(role), Value::TRUE);
+                mixins.insert(
+                    MetaNs::RoleSeq.owned_key_for_str(role),
+                    Value::int(crate::value::next_instance_id() as i64),
+                );
+            }
+            attrs.insert(attr_name, Value::mixin(base, mixins));
+        }
+        // Container role mixins recorded by a custom `trait_mod:<is>` that did
+        // `$attr.container.VAR does Role(...)`. Each recorded override map already
+        // carries `__mutsu_role__X` / `__mutsu_attr__X` keys; overlay them onto
+        // the attribute value so `$o.attr.VAR does Role` (and the role's
+        // accessors) resolve on the instance.
+        let container_mixins: Vec<(String, Vec<rustc_hash::FxHashMap<String, Value>>)> = self
+            .registry()
+            .class_attribute_container_mixins
+            .iter()
+            .filter(|((c, _), _)| mro.iter().any(|s| s.as_str() == c.as_str()))
+            .map(|((_, a), maps)| (a.clone(), maps.clone()))
+            .collect();
+        for (attr_name, override_maps) in container_mixins {
+            let Some(base) = attrs.get(&attr_name).cloned() else {
+                continue;
+            };
+            let (inner, mut mixins) = match base.view() {
+                crate::value::ValueView::Mixin(inner, existing) => {
+                    (inner.as_ref().clone(), (**existing).clone())
+                }
+                _ => (base.clone(), ValueMap::default().into()),
+            };
+            for map in &override_maps {
+                for (k, v) in map {
+                    mixins.insert(k.clone(), v.clone());
+                }
+            }
+            attrs.insert(attr_name, Value::mixin_with_state(inner, mixins));
+        }
+    }
+
+    /// The `is Type` trait declared on an `@`/`%` attribute (`has @.a is Buf`),
+    /// searched across the class's MRO so an inherited typed-container attribute
+    /// is found. Returns the declared type name (e.g. `Buf`, `Array[Int]`).
+    pub(crate) fn attribute_is_type_in_mro(&self, class_name: &str, attr: &str) -> Option<String> {
+        for cls in self.mro_readonly(class_name) {
+            if let Some(t) = self
+                .registry()
+                .class_attribute_is_types
+                .get(&(cls.clone(), attr.to_string()))
+            {
+                return Some(t.clone());
+            }
+        }
+        None
     }
 }

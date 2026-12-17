@@ -117,10 +117,10 @@ impl Interpreter {
             ValueView::VarRef { value, .. } => value.clone(),
             _ => current,
         };
-        let Some(info) = self.container_type_metadata(&current) else {
+        let Some(info) = self.types.container_type_metadata(&current) else {
             return Ok(shaped);
         };
-        if info.value_type.is_empty() || self.has_container_type_metadata(&shaped) {
+        if info.value_type.is_empty() || self.types.has_container_type_metadata(&shaped) {
             return Ok(shaped);
         }
         let values: Vec<Value> = match shaped.view() {

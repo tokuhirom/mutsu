@@ -71,17 +71,6 @@ impl Interpreter {
         self.env.insert_sym_noting(key, Value::TRUE);
     }
 
-    /// Whether `name` was ever declared `constant` anywhere in the program
-    /// (`constant_var_names_seen`): only such a name can have a marker for a
-    /// later non-`constant` declaration to clear. `name_sym` is the name's
-    /// symbol when the caller holds it; `None` interns.
-    // Cost: O(1) while no constant was declared; else one hash probe (plus
-    // an O(|name|) intern for `None`).
-    #[inline]
-    pub(crate) fn constant_name_seen(&self, name: &str, name_sym: Option<Symbol>) -> bool {
-        let seen = &self.lexicals.constant_var_names_seen;
-        !seen.is_empty() && seen.contains(&name_sym.unwrap_or_else(|| Symbol::intern(name)))
-    }
 
     /// A non-`constant` declaration of `name` hides any `constant` marker for
     /// the declaring scope.
@@ -168,5 +157,19 @@ impl Interpreter {
             && self
                 .lookup_in_running_package(&self.module.module_toplevel.constant_markers, name)
                 .is_some()
+    }
+}
+
+impl crate::runtime::lexical_state::LexicalState {
+    /// Whether `name` was ever declared `constant` anywhere in the program
+    /// (`constant_var_names_seen`): only such a name can have a marker for a
+    /// later non-`constant` declaration to clear. `name_sym` is the name's
+    /// symbol when the caller holds it; `None` interns.
+    // Cost: O(1) while no constant was declared; else one hash probe (plus
+    // an O(|name|) intern for `None`).
+    #[inline]
+    pub(crate) fn constant_name_seen(&self, name: &str, name_sym: Option<Symbol>) -> bool {
+        let seen = &self.constant_var_names_seen;
+        !seen.is_empty() && seen.contains(&name_sym.unwrap_or_else(|| Symbol::intern(name)))
     }
 }

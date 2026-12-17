@@ -353,7 +353,7 @@ impl ActLoop {
         // main program's END phasers, ADR-11617).
         if interp.control.halted {
             let code = interp.control.exit_code;
-            interp.exit_from_worker(code);
+            interp.io.exit_from_worker(code);
         }
         let Err(mut err) = result else {
             return Flow::Continue;
@@ -388,7 +388,7 @@ impl ActLoop {
             err.message
         );
         let _ = std::io::stderr().flush();
-        self.interp.exit_from_worker(1);
+        self.interp.io.exit_from_worker(1);
     }
 }
 

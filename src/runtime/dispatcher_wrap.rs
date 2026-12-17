@@ -68,7 +68,7 @@ impl Interpreter {
         method: &str,
         args: &[Value],
     ) -> Result<bool, RuntimeError> {
-        if !self.has_any_wrap_chains() {
+        if !self.types.has_any_wrap_chains() {
             return Ok(false);
         }
         if self.dispatcher_wrap_chain(receiver_class, method).is_some() {
@@ -79,8 +79,8 @@ impl Interpreter {
             return Ok(false);
         };
         Ok(self
-            .find_method_candidate_index(owner.as_str(), method, &def)
-            .and_then(|idx| self.get_method_wrap_chain(owner.as_str(), method, idx))
+            .types.find_method_candidate_index(owner.as_str(), method, &def)
+            .and_then(|idx| self.types.get_method_wrap_chain(owner.as_str(), method, idx))
             .is_some())
     }
 
@@ -97,21 +97,21 @@ impl Interpreter {
         owner: &str,
         def: &MethodDef,
     ) -> Option<Value> {
-        if !self.has_any_wrap_chains() {
+        if !self.types.has_any_wrap_chains() {
             return None;
         }
         if let Some(chain) = self.dispatcher_wrap_chain(receiver_class, method) {
             return chain.last().map(|(_, wrapper)| wrapper.clone());
         }
         if !self
-            .registry()
+            .types.registry()
             .candidate_wrapped_methods
             .contains(method)
         {
             return None;
         }
-        let idx = self.find_method_candidate_index(owner, method, def)?;
-        self.get_method_wrap_chain(owner, method, idx)?
+        let idx = self.types.find_method_candidate_index(owner, method, def)?;
+        self.types.get_method_wrap_chain(owner, method, idx)?
             .last()
             .map(|(_, wrapper)| wrapper.clone())
     }
@@ -127,7 +127,7 @@ impl Interpreter {
         receiver_class: &str,
         method: &str,
     ) -> Option<Vec<(u64, Value)>> {
-        if !self.registry().dispatcher_wrapped_methods.contains(method) {
+        if !self.types.registry().dispatcher_wrapped_methods.contains(method) {
             return None;
         }
         if let Some((name, frames, routines)) = &self.dispatch.dispatcher_wrap_bypass
@@ -137,8 +137,8 @@ impl Interpreter {
         {
             return None;
         }
-        let mro = self.class_mro(receiver_class);
-        let registry = self.registry();
+        let mro = self.types.class_mro(receiver_class);
+        let registry = self.types.registry();
         let owner = mro
             .iter()
             .find(|cls| registry.method_overloads_present(**cls, method))?;
@@ -165,17 +165,17 @@ impl Interpreter {
         args: &[Value],
         invocant: Value,
     ) -> Result<Option<Value>, RuntimeError> {
-        if !self.has_any_wrap_chains() {
+        if !self.types.has_any_wrap_chains() {
             return Ok(None);
         }
         if let Some(chain) = self.dispatcher_wrap_chain(receiver_class, method) {
             self.push_method_samewith_context(receiver_class, method, args, Some(invocant.clone()));
-            self.push_dispatcher_wrap_frame(receiver_class, method, args, invocant, &chain);
+            self.dispatch.push_dispatcher_wrap_frame(receiver_class, method, args, invocant, &chain);
             return Ok(chain.last().map(|(_, wrapper)| wrapper.clone()));
         }
         // No candidate of this name was ever wrapped: skip the index scan.
         if !self
-            .registry()
+            .types.registry()
             .candidate_wrapped_methods
             .contains(method)
         {
@@ -188,8 +188,8 @@ impl Interpreter {
         let chain = if method_def.routine_cell.method_owner().is_some() {
             method_def.routine_cell.wrappers()
         } else {
-            self.find_method_candidate_index(owner_class.as_str(), method, &method_def)
-                .and_then(|idx| self.get_method_wrap_chain(owner_class.as_str(), method, idx))
+            self.types.find_method_candidate_index(owner_class.as_str(), method, &method_def)
+                .and_then(|idx| self.types.get_method_wrap_chain(owner_class.as_str(), method, idx))
         };
         let Some(chain) = chain else {
             return Ok(None);
@@ -206,7 +206,7 @@ impl Interpreter {
         ) {
             // A `where` clause of a deferral candidate died: no frame went
             // on, so take back the samewith context before propagating.
-            self.pop_method_samewith_context();
+            self.dispatch.pop_method_samewith_context();
             return Err(e);
         }
         Ok(chain.last().map(|(_, wrapper)| wrapper.clone()))
@@ -225,7 +225,7 @@ impl Interpreter {
         attrs: &AttrMap,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        if !self.has_any_wrap_chains() {
+        if !self.types.has_any_wrap_chains() {
             return None;
         }
         let cell = method_object_cell(attrs)?;
@@ -245,7 +245,7 @@ impl Interpreter {
         let (invocant, rest) = args.split_first()?;
         let invocant = invocant.clone().into_deref();
         let def = self
-            .registry()
+            .types.registry()
             .user_method_overloads(owner.as_str(), method.as_str())?
             .get(idx as usize)?
             .clone();
@@ -261,15 +261,15 @@ impl Interpreter {
             &std::sync::Arc::new(def),
             &chain,
         ) {
-            self.pop_method_samewith_context();
+            self.dispatch.pop_method_samewith_context();
             return Some(Err(e));
         }
         let mut call_args = vec![invocant];
         call_args.extend(rest.iter().cloned());
-        self.shift_arg_sources_for_wrap_invocant();
+        self.dispatch.shift_arg_sources_for_wrap_invocant();
         let result = self.call_method_wrapper(outermost, call_args);
-        self.pop_method_dispatch();
-        self.pop_method_samewith_context();
+        self.dispatch.pop_method_dispatch();
+        self.dispatch.pop_method_samewith_context();
         Some(result)
     }
 
@@ -286,14 +286,14 @@ impl Interpreter {
         chain: &[(u64, Value)],
     ) -> Result<Value, RuntimeError> {
         self.push_method_samewith_context(receiver_class, method, args, Some(invocant.clone()));
-        self.push_dispatcher_wrap_frame(receiver_class, method, args, invocant.clone(), chain);
+        self.dispatch.push_dispatcher_wrap_frame(receiver_class, method, args, invocant.clone(), chain);
         let mut call_args = vec![invocant.clone()];
         call_args.extend(args.iter().cloned());
         let outermost = chain.last().expect("dispatcher wrap chain is non-empty").1.clone();
-        self.shift_arg_sources_for_wrap_invocant();
+        self.dispatch.shift_arg_sources_for_wrap_invocant();
         let result = self.call_method_wrapper(outermost, call_args);
-        self.pop_method_dispatch();
-        self.pop_method_samewith_context();
+        self.dispatch.pop_method_dispatch();
+        self.dispatch.pop_method_samewith_context();
         result
     }
 
@@ -319,44 +319,6 @@ impl Interpreter {
         self.call_sub_value(wrapper, args)
     }
 
-    /// Push the `MethodDispatchFrame` for a dispatcher wrap: the
-    /// below-outermost wrappers in call order, then the terminal
-    /// [`DeferralEntry::Redispatch`]. The caller invokes `chain`'s outermost
-    /// wrapper directly with `[invocant, ...args]`, exactly as for
-    /// [`Self::push_wrapped_method_dispatch_frame`].
-    pub(crate) fn push_dispatcher_wrap_frame(
-        &mut self,
-        receiver_class: &str,
-        method_name: &str,
-        args: &[Value],
-        invocant: Value,
-        chain: &[(u64, Value)],
-    ) {
-        let arg_sources = self.pending_call_arg_sources().cloned();
-        let mut remaining: Vec<DeferralEntry> = Vec::with_capacity(chain.len());
-        for i in (0..chain.len() - 1).rev() {
-            remaining.push(DeferralEntry::Wrapper(chain[i].1.clone()));
-        }
-        remaining.push(DeferralEntry::Redispatch {
-            name: method_name.to_string(),
-        });
-        let dispatch_token = self.dispatch.next_dispatch_token();
-        self.dispatch
-            .method_dispatch_stack
-            .push(MethodDispatchFrame {
-                receiver_class: receiver_class.to_string(),
-                invocant,
-                args: args.to_vec(),
-                remaining,
-                rw_params: Vec::new(),
-                dispatch_token,
-                arg_sources,
-                in_wrapper: true,
-                lazy_tail: None,
-                exhausted_falls_through: false,
-            });
-        self.dispatch.capture_handoff = Some(dispatch_token);
-    }
 
     /// The terminal leg of a dispatcher wrap chain: dispatch `method` afresh
     /// on `invocant` with `args`, bypassing only the dispatcher chain for
@@ -402,5 +364,46 @@ impl Interpreter {
             .dispatcher_redispatch_callees
             .insert(method.to_string(), value.clone());
         Some(value)
+    }
+}
+
+impl crate::runtime::dispatch_state::DispatchState {
+    /// Push the `MethodDispatchFrame` for a dispatcher wrap: the
+    /// below-outermost wrappers in call order, then the terminal
+    /// [`DeferralEntry::Redispatch`]. The caller invokes `chain`'s outermost
+    /// wrapper directly with `[invocant, ...args]`, exactly as for
+    /// [`crate::runtime::Interpreter::push_wrapped_method_dispatch_frame`].
+    pub(crate) fn push_dispatcher_wrap_frame(
+        &mut self,
+        receiver_class: &str,
+        method_name: &str,
+        args: &[Value],
+        invocant: Value,
+        chain: &[(u64, Value)],
+    ) {
+        let arg_sources = self.pending_call_arg_sources().cloned();
+        let mut remaining: Vec<DeferralEntry> = Vec::with_capacity(chain.len());
+        for i in (0..chain.len() - 1).rev() {
+            remaining.push(DeferralEntry::Wrapper(chain[i].1.clone()));
+        }
+        remaining.push(DeferralEntry::Redispatch {
+            name: method_name.to_string(),
+        });
+        let dispatch_token = self.next_dispatch_token();
+        self
+            .method_dispatch_stack
+            .push(MethodDispatchFrame {
+                receiver_class: receiver_class.to_string(),
+                invocant,
+                args: args.to_vec(),
+                remaining,
+                rw_params: Vec::new(),
+                dispatch_token,
+                arg_sources,
+                in_wrapper: true,
+                lazy_tail: None,
+                exhausted_falls_through: false,
+            });
+        self.capture_handoff = Some(dispatch_token);
     }
 }

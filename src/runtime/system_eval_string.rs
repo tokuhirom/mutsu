@@ -106,14 +106,14 @@ impl Interpreter {
         // GLOBAL::MAIN candidates.
         let eval_function_keys: rustc_hash::FxHashSet<Symbol> =
             routine_snapshot.0.keys_materialized().copied().collect();
-        let roles_snapshot = self.registry().roles.clone();
+        let roles_snapshot = self.types.registry().roles.clone();
         let user_declared_roles_snapshot =
-            std::mem::take(&mut self.registry_mut().user_declared_roles);
-        let role_candidates_snapshot = self.registry().role_candidates.clone();
-        let role_type_params_snapshot = self.registry().role_type_params.clone();
-        let role_parents_snapshot = self.registry().role_parents.clone();
-        let role_hides_snapshot = self.registry().role_hides.clone();
-        let classes_snapshot = self.registry().classes.clone();
+            std::mem::take(&mut self.types.registry_mut().user_declared_roles);
+        let role_candidates_snapshot = self.types.registry().role_candidates.clone();
+        let role_type_params_snapshot = self.types.registry().role_type_params.clone();
+        let role_parents_snapshot = self.types.registry().role_parents.clone();
+        let role_hides_snapshot = self.types.registry().role_hides.clone();
+        let classes_snapshot = self.types.registry().classes.clone();
         // ADR-0019 F4c-9b: `classes_snapshot` no longer carries method rows
         // (there is no `ClassDef::methods` field left), so snapshot the
         // canonical table's rows for every class here too -- before the
@@ -122,14 +122,14 @@ impl Interpreter {
         // Only the classes that have rows: a class left out restores to no
         // rows, which is what it had.
         let method_rows_snapshot: HashMap<String, Vec<(crate::symbol::Symbol, Vec<MethodDef>)>> =
-            self.registry()
+            self.types.registry()
                 .user_method_rows_by_owner_name(|name| classes_snapshot.contains_key(name));
-        let hidden_classes_snapshot = self.registry().hidden_classes.clone();
-        let hidden_defer_parents_snapshot = self.registry().hidden_defer_parents.clone();
-        let class_composed_roles_snapshot = self.registry().class_composed_roles.clone();
+        let hidden_classes_snapshot = self.types.registry().hidden_classes.clone();
+        let hidden_defer_parents_snapshot = self.types.registry().hidden_defer_parents.clone();
+        let class_composed_roles_snapshot = self.types.registry().class_composed_roles.clone();
         let class_direct_composed_roles_snapshot =
-            self.registry().class_direct_composed_roles.clone();
-        let class_role_param_bindings_snapshot = self.registry().class_role_param_bindings.clone();
+            self.types.registry().class_direct_composed_roles.clone();
+        let class_role_param_bindings_snapshot = self.types.registry().class_role_param_bindings.clone();
         let env_snapshot = self.env.clone();
         let saved_failed_classes = std::mem::take(&mut self.module.eval_failed_classes);
         let saved_package = self.current_package();
@@ -216,7 +216,7 @@ impl Interpreter {
         // checks against `functions` consult. Interned `Symbol`s, so no strings
         // are allocated to take it.
         crate::runtime::registration_sub::push_eval_outer_routine_keys(
-            self.routines().functions.keys_including_pending().copied(),
+            self.types.routines().functions.keys_including_pending().copied(),
         );
         crate::runtime::registration_sub::push_eval_routine_depth(self.routine_stack.len());
         self.env.insert("__mutsu_in_eval".to_string(), Value::TRUE);
@@ -268,7 +268,7 @@ impl Interpreter {
         self.module.standalone_eval_unit_depth = saved_standalone_depth;
         if standalone {
             let unit_funcs: Vec<Symbol> = self
-                .routines()
+                .types.routines()
                 .functions
                 .keys_materialized()
                 .filter(|key| !eval_function_keys.contains(key))
@@ -282,9 +282,9 @@ impl Interpreter {
             self.record_module_registered_protos(&routine_snapshot.1);
         }
         self.restore_routine_registry_eval(routine_snapshot);
-        self.restore_hidden_local_subsets(hidden_local_subsets);
+        self.types.restore_hidden_local_subsets(hidden_local_subsets);
         let eval_main_keys: Vec<Symbol> = self
-            .routines()
+            .types.routines()
             .functions
             .keys_materialized()
             .filter(|key| {
@@ -323,7 +323,7 @@ impl Interpreter {
             })
             .into_iter()
             .collect();
-        let current_roles = self.registry().roles.clone();
+        let current_roles = self.types.registry().roles.clone();
         let keep_role =
             |name: &str| !eval_role_names.contains(name) || returned_role_names.contains(name);
         let is_eval_role_artifact = |name: &str| {
@@ -343,7 +343,7 @@ impl Interpreter {
             &mut self.module.eval_failed_classes,
             saved_failed_classes,
         );
-        let mut current_classes = self.registry().classes.clone();
+        let mut current_classes = self.types.registry().classes.clone();
         current_classes.retain_names(|name| !is_eval_role_artifact(name) && !failed_classes.contains(name));
         let current_type_keys: rustc_hash::FxHashSet<String> = current_roles
             .keys()
@@ -377,7 +377,7 @@ impl Interpreter {
         // the tables and writing a merged copy back in separate steps lost
         // such a declaration.
         {
-            let mut guard = self.registry_mut();
+            let mut guard = self.types.registry_mut();
             let reg = &mut *guard;
             /// Put back every entry of `snapshot` whose key the table lost.
             fn refill<K, V>(
@@ -447,7 +447,7 @@ impl Interpreter {
         // The method rows a discarded class registered before it died.
         for class_name in &failed_classes {
             let owner = crate::symbol::Symbol::intern(class_name);
-            self.registry_mut().restore_user_method_rows(owner, Vec::new());
+            self.types.registry_mut().restore_user_method_rows(owner, Vec::new());
         }
         for class_name in resurrected_classes {
             let owner = crate::symbol::Symbol::intern(&class_name);
@@ -455,8 +455,8 @@ impl Interpreter {
                 .get(&class_name)
                 .cloned()
                 .unwrap_or_default();
-            self.registry_mut().restore_user_method_rows(owner, rows);
-            self.registry_mut().sync_accessor_entries(owner);
+            self.types.registry_mut().restore_user_method_rows(owner, rows);
+            self.types.registry_mut().sync_accessor_entries(owner);
         }
         for key in current_type_keys.union(&snapshot_type_keys) {
             if let Some(value) = current_env.get(key).cloned() {

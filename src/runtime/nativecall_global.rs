@@ -146,19 +146,19 @@ impl Interpreter {
         if crate::runtime::cstruct_layout::pointer_parameter(&name).is_some() {
             return;
         }
-        if self.registry().classes.contains_key(&name) {
+        if self.types.registry().classes.contains_key(&name) {
             return;
         }
         if let Some(ValueView::Package(sym)) = self.env.get(&name).map(Value::view) {
             let resolved = sym.resolve().to_string();
-            if resolved != name && self.registry().classes.contains_key(&resolved) {
+            if resolved != name && self.types.registry().classes.contains_key(&resolved) {
                 spec.ret_struct = Some(resolved);
                 return;
             }
         }
         let suffix = format!("::{name}");
         let found = {
-            let registry = self.registry();
+            let registry = self.types.registry();
             let mut found: Option<String> = None;
             for k in registry.classes.keys() {
                 if k.ends_with(suffix.as_str()) {
@@ -200,7 +200,7 @@ impl Interpreter {
         // program: nothing to seed, and no string-key probe of the cell
         // (~455 Ir per instance-method call, #14639).
         {
-            let reg = self.registry();
+            let reg = self.types.registry();
             if reg.cstruct_classes.is_empty() && reg.cunion_classes.is_empty() {
                 return;
             }

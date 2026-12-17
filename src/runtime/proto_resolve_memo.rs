@@ -54,7 +54,7 @@ impl Interpreter {
     // Cost: O(d), d = routine-stack depth (the executing unit), only for a
     // name with import records; O(1) otherwise.
     fn proto_memo_key(&mut self, name_sym: Symbol) -> ProtoMemoKey {
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         let memo = &mut self.caches.proto_resolve_memo;
         if memo.generation != generation {
             memo.has_proto.clear();

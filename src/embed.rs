@@ -108,7 +108,7 @@ impl RakuBuilder {
         interpreter
             .module
             .pin_bundled_lib_paths(bundle_search_paths(self.bundle_dir.as_deref()));
-        interpreter.set_immediate_stdout(self.stream_output);
+        interpreter.io.set_immediate_stdout(self.stream_output);
         interpreter.set_precomp_enabled(self.precomp);
         for path in self.lib_paths {
             interpreter.add_lib_path(path);
@@ -323,25 +323,25 @@ impl Raku {
     }
 
     fn begin_run(&mut self) {
-        self.interpreter.clear_output();
-        let _ = self.interpreter.take_stderr_output();
-        self.interpreter.reset_exit_for_next_run();
+        self.interpreter.io.clear_output();
+        let _ = self.interpreter.io.take_stderr_output();
+        self.interpreter.control.reset_exit_for_next_run();
     }
 
     fn take_output(&mut self) -> Output {
-        let exited = self.interpreter.exit_requested();
+        let exited = self.interpreter.control.exit_requested();
         let exit_code = if exited {
-            self.interpreter.exit_code() as i32
+            self.interpreter.control.exit_code() as i32
         } else {
             0
         };
         let (stdout, stderr) = if self.stream_output {
-            self.interpreter.flush_stderr_buffer();
+            self.interpreter.io.flush_stderr_buffer();
             (String::new(), String::new())
         } else {
             (
-                self.interpreter.take_output(),
-                self.interpreter.take_stderr_output(),
+                self.interpreter.io.take_output(),
+                self.interpreter.io.take_stderr_output(),
             )
         };
         Output {

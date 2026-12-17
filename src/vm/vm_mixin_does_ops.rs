@@ -11,7 +11,7 @@ impl Interpreter {
         let right = self.stack.pop().unwrap();
         // `(role :: { ... })` on the RHS is the individual parametric role, not
         // the group; composition is group-keyed throughout, so narrow it back.
-        let right = self.normalize_role_type_object(&right);
+        let right = self.types.normalize_role_type_object(&right);
         let left = self.stack.pop().unwrap();
         // `$code but R` mixes into a closure clone of `$code`, as rakudo's
         // `.clone.^mixin` does: the result has its own `state` variables and
@@ -30,7 +30,7 @@ impl Interpreter {
         // `but` composing a role or another type into a type-object invocant is
         // illegal (no instance); mixing a concrete value (`Method but True`) is
         // allowed, so this only guards the role / type-object-RHS branches.
-        let left_type_object = self.does_invocant_type_object(&left);
+        let left_type_object = self.types.does_invocant_type_object(&left);
         // `but` and `does` compose the same set of RHS role spellings, so both
         // ask the same oracle. This used to be a hand-rolled `has_role` match
         // that knew only about *registered* roles and only about three of the
@@ -56,13 +56,13 @@ impl Interpreter {
             && let Some((role_name, ..)) = self.extract_role_application(&right)
         {
             if let ValueView::Package(base) = left.view()
-                && !self.registry().classes.contains_key(base.as_str())
-                && !self.is_role_type_name(&base.resolve())
+                && !self.types.registry().classes.contains_key(base.as_str())
+                && !self.types.is_role_type_name(&base.resolve())
             {
                 // A native type (`Metamodel::ClassHOW`) has no registered
                 // class to specialize the role onto: the role HOW's
                 // `specialize` still sees the type object.
-                if self.role_has_attribute_trait_hooks(&role_name) {
+                if self.types.role_has_attribute_trait_hooks(&role_name) {
                     self.apply_pending_role_attribute_traits_standalone(&role_name)?;
                     self.call_role_how_specialize(&role_name, &role_name, left.clone())?;
                 }
@@ -89,7 +89,7 @@ impl Interpreter {
             // (builtin or user, incl. parametric like Array[Int]) is fine:
             // `Int but R` creates the mixin type object `Int+{R}`.
             if let Some(tn) = &left_type_object
-                && self.is_role_type_name(tn)
+                && self.types.is_role_type_name(tn)
             {
                 return Err(self.but_on_type_object_error(tn));
             }
@@ -106,13 +106,13 @@ impl Interpreter {
         if let ValueView::Array(items, _) = right.view()
             && !items.is_empty()
             && items.iter().all(|e| match e.view() {
-                ValueView::Package(name) => self.has_role(&name.resolve()),
-                ValueView::Str(name) => self.has_role(&name),
+                ValueView::Package(name) => self.types.has_role(&name.resolve()),
+                ValueView::Str(name) => self.types.has_role(&name),
                 _ => false,
             })
         {
             if let Some(tn) = &left_type_object
-                && self.is_role_type_name(tn)
+                && self.types.is_role_type_name(tn)
             {
                 return Err(self.but_on_type_object_error(tn));
             }
@@ -171,7 +171,7 @@ impl Interpreter {
     /// with duplicate type conflict checking.
     pub(super) fn exec_but_mixin_tuple_elem_op(&mut self, first: bool) -> Result<(), RuntimeError> {
         let right = self.stack.pop().unwrap();
-        let right = self.normalize_role_type_object(&right);
+        let right = self.types.normalize_role_type_object(&right);
         let left = self.stack.pop().unwrap();
         // A role element in the tuple (`1 but (R1, R2)`) is composed as a proper
         // role mixin, not a value mixin: the single-role `but R` path composes
@@ -179,8 +179,8 @@ impl Interpreter {
         // element pops the previous element's result as `left`, so composing
         // role-by-role accumulates the mixed-in roles onto the same value.
         let is_role = match right.view() {
-            ValueView::Package(name) => self.has_role(&name.resolve()),
-            ValueView::Str(name) => self.has_role(&name),
+            ValueView::Package(name) => self.types.has_role(&name.resolve()),
+            ValueView::Str(name) => self.types.has_role(&name),
             _ => false,
         };
         if is_role {
@@ -321,39 +321,13 @@ impl Interpreter {
         self.stack.push(Value::truth(result));
     }
 
-    /// If `left` is a *built-in* type object, return its type name. Mixing a
-    /// role into such an object via `does`/`but` is illegal (X::Does::TypeObject)
-    /// because there is no instance to compose into. A *user-defined* class type
-    /// object (including an anonymous `class {}`) may have a role mixed in —
-    /// that creates a new anonymous subtype — so it is excluded here. Undefined
-    /// scalars are stored as `Nil` and act as the `Any` type object.
-    fn does_invocant_type_object(&self, left: &Value) -> Option<String> {
-        match left.view() {
-            ValueView::Nil => Some("Any".to_string()),
-            ValueView::Package(name) => {
-                let n = name.resolve();
-                // `Any`/`Mu` sit in the class registry but are the
-                // undefined-scalar type objects — an uninitialized `my $x`
-                // holds the Any type object (PLAN 8.5 step 3), and
-                // `(my $x) does Int` must stay X::Does::TypeObject exactly
-                // like the old Nil seed did via the arm above.
-                if n != "Any" && n != "Mu" && self.has_class(&n) {
-                    None
-                } else {
-                    Some(n)
-                }
-            }
-            _ => None,
-        }
-    }
-
     /// Error for `but` applied to a *type object* invocant. A role type object
     /// (e.g. `Callable but role {...}`) carries a `ParametricRoleGroupHOW`, which
     /// has no `mixin` metamethod, so raku reports X::Method::NotFound. A non-role
     /// type object cannot be mixed into either (no instance) — that path stays
     /// X::Does::TypeObject.
     fn but_on_type_object_error(&self, type_name: &str) -> RuntimeError {
-        if self.is_role_type_name(type_name) {
+        if self.types.is_role_type_name(type_name) {
             return crate::runtime::did_you_mean::method_not_found(
                 "mixin",
                 "Perl6::Metamodel::ParametricRoleGroupHOW",
@@ -454,27 +428,6 @@ impl Interpreter {
         Some((owner, attr))
     }
 
-    /// Record the role-mixin overrides produced by `$attr.container.VAR does
-    /// Role(...)` so instance construction mixes the role into the attribute's
-    /// value (see `apply_attribute_does_role_mixins`).
-    fn record_attr_container_mixin(&mut self, owner: &str, attr: &str, result: &Value) {
-        let ValueView::Mixin(_, overrides) = result.view() else {
-            return;
-        };
-        // Drop the sentinel descriptor's own tag keys; keep only the role/
-        // attribute mixin keys that apply to a real attribute value.
-        let clean: rustc_hash::FxHashMap<String, Value> = overrides
-            .iter()
-            .filter(|(k, _)| !k.starts_with("__mutsu_attr_container_"))
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .collect();
-        self.registry_mut()
-            .class_attribute_container_mixins
-            .entry((owner.to_string(), attr.to_string()))
-            .or_default()
-            .push(clean);
-    }
-
     // `pub(super)` (rather than private) so `vm_trait_mod_does_ops`'s
     // `trait_mod:<does>` native helper can reuse the same mixin logic the
     // `does` operator uses, instead of duplicating it.
@@ -485,13 +438,13 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         // `(role :: { ... })` on the RHS is the individual parametric role, not
         // the group; composition is group-keyed throughout, so narrow it back.
-        let right = self.normalize_role_type_object(&right);
+        let right = self.types.normalize_role_type_object(&right);
         // `does`/`but` on a type-object invocant (undefined scalars are stored
         // as Nil and act as the `Any` type object) is illegal *when composing a
         // role or another type* — there is no instance to compose into. Mixing a
         // *concrete value* (e.g. `Method but True`) is still allowed, so this
         // check guards only the role / type-object-RHS branches below.
-        let left_type_object = self.does_invocant_type_object(&left);
+        let left_type_object = self.types.does_invocant_type_object(&left);
         // Handle array of roles: `$obj does (RoleA, RoleB)`
         if let ValueView::Array(items, ..) = right.view() {
             let all_roles = items.iter().all(|item| self.is_role_application(item));
@@ -584,12 +537,14 @@ impl Interpreter {
         let attr_trait = Self::attribute_trait_target(&left);
         let result = self.vm_does_values(left, right)?;
         if let Some((owner, attr_name)) = attr_container {
-            self.record_attr_container_mixin(&owner, &attr_name, &result);
+            self.types
+                .record_attr_container_mixin(&owner, &attr_name, &result);
         }
         if let Some((owner, attr_name)) = attr_trait
             && crate::value::attribute_class::is_composed_meta_object(&result)
         {
-            self.registry_mut()
+            self.types
+                .registry_mut()
                 .class_attribute_trait_objects
                 .insert((owner, attr_name), result.clone());
         }
@@ -619,5 +574,54 @@ impl Interpreter {
         }
         self.stack.push(result);
         Ok(())
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// If `left` is a *built-in* type object, return its type name. Mixing a
+    /// role into such an object via `does`/`but` is illegal (X::Does::TypeObject)
+    /// because there is no instance to compose into. A *user-defined* class type
+    /// object (including an anonymous `class {}`) may have a role mixed in —
+    /// that creates a new anonymous subtype — so it is excluded here. Undefined
+    /// scalars are stored as `Nil` and act as the `Any` type object.
+    fn does_invocant_type_object(&self, left: &Value) -> Option<String> {
+        match left.view() {
+            ValueView::Nil => Some("Any".to_string()),
+            ValueView::Package(name) => {
+                let n = name.resolve();
+                // `Any`/`Mu` sit in the class registry but are the
+                // undefined-scalar type objects — an uninitialized `my $x`
+                // holds the Any type object (PLAN 8.5 step 3), and
+                // `(my $x) does Int` must stay X::Does::TypeObject exactly
+                // like the old Nil seed did via the arm above.
+                if n != "Any" && n != "Mu" && self.has_class(&n) {
+                    None
+                } else {
+                    Some(n)
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// Record the role-mixin overrides produced by `$attr.container.VAR does
+    /// Role(...)` so instance construction mixes the role into the attribute's
+    /// value (see `apply_attribute_does_role_mixins`).
+    fn record_attr_container_mixin(&mut self, owner: &str, attr: &str, result: &Value) {
+        let ValueView::Mixin(_, overrides) = result.view() else {
+            return;
+        };
+        // Drop the sentinel descriptor's own tag keys; keep only the role/
+        // attribute mixin keys that apply to a real attribute value.
+        let clean: rustc_hash::FxHashMap<String, Value> = overrides
+            .iter()
+            .filter(|(k, _)| !k.starts_with("__mutsu_attr_container_"))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        self.registry_mut()
+            .class_attribute_container_mixins
+            .entry((owner.to_string(), attr.to_string()))
+            .or_default()
+            .push(clean);
     }
 }

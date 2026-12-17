@@ -39,7 +39,7 @@ impl Interpreter {
             || quoted
             || arg_sources_idx.is_some()
             || self.accessor_ref().get()
-            || self.has_any_wrap_chains()
+            || self.types.has_any_wrap_chains()
             || crate::runtime::find_method_intercept::any_user_find_method()
         {
             return None;
@@ -59,7 +59,7 @@ impl Interpreter {
         }
         let target = self.stack.pop()?;
         self.dispatch.call_arg_source_slots.clear();
-        self.set_pending_call_arg_sources(None);
+        self.dispatch.set_pending_call_arg_sources(None);
         crate::vm::vm_stats::record_dispatch_entry_outcome("callmethod", "take-lane");
         Some(self.take_statement(target.clone()).map(|()| target))
     }

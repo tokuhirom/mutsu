@@ -20,12 +20,12 @@ impl Interpreter {
         site: &NqpIsTypeSite,
     ) -> Option<bool> {
         let kind = Self::type_memo_builtin_kind(v)?;
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         if let Some(answer) = site.cached(generation, kind) {
             return Some(answer);
         }
         let answer = self.nqp_istype_answer(v, &site.ty);
-        if self.registry_write_generation() == generation
+        if self.types.registry_write_generation() == generation
             && self.remembered_scalar_type_check(kind, site.type_name) == Some(answer)
         {
             site.remember(generation, kind, answer);
@@ -40,7 +40,7 @@ impl Interpreter {
     #[inline]
     pub(crate) fn nqp_istype_site_hit(&self, v: &Value, site: &NqpIsTypeSite) -> Option<bool> {
         let kind = Self::type_memo_builtin_kind(v)?;
-        site.cached(self.registry_write_generation(), kind)
+        site.cached(self.types.registry_write_generation(), kind)
     }
 
     /// The built-in kind the type-check memo keys `v` by, if any.

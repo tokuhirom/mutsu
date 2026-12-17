@@ -326,7 +326,7 @@ impl Interpreter {
             "unlock" => {
                 let lock = args.first().cloned().unwrap_or(Value::NIL);
                 if let Some(attrs) = Self::nqp_lock_attrs(&lock) {
-                    return Some(self.lock_unlock(&attrs));
+                    return Some(self.threads.lock_unlock(&attrs));
                 }
                 self.call_method_with_values(lock, "unlock", Vec::new())
             }
@@ -428,7 +428,7 @@ impl Interpreter {
     /// `$*OUT`/`$*ERR`/`$*IN` dynamic variables (which a caller may have
     /// rebound). Lowest id wins, so it is the one created at startup.
     pub(super) fn std_handle(&mut self, target: IoHandleTarget) -> Value {
-        let existing = self.io_handles().std_id(target);
+        let existing = self.io.io_handles().std_id(target);
         match existing {
             Some(id) => self.make_handle_instance(id),
             // No startup handle (a bare embedding of the interpreter): make one

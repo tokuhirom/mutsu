@@ -21,12 +21,12 @@ impl Interpreter {
         {
             return crate::qualified::qualified(identity, member);
         }
-        if let Some(identity) = self.registry().compound_binding_identities.get(&owner) {
+        if let Some(identity) = self.types.registry().compound_binding_identities.get(&owner) {
             return crate::qualified::qualified(*identity, member);
         }
         // A lexical type a package body's rule names (`<.In::t>` for the
         // body's `my grammar In`), tried under the declaring package (#21471).
-        self.routines()
+        self.types.routines()
             .token_lexical_types
             .get(&owner)
             .map(|identity| crate::qualified::qualified(*identity, member))
@@ -332,16 +332,16 @@ impl Interpreter {
         out: &mut Vec<(String, Symbol, Symbol, Option<String>)>,
     ) {
         let exact_key = crate::qualified::qualified(Symbol::intern(scope), Symbol::intern(name));
-        if let Some(defs) = self.routines().token_defs.get(&exact_key) {
+        if let Some(defs) = self.types.routines().token_defs.get(&exact_key) {
             for def in defs {
                 if let Some(p) = Self::token_pattern_from_def(def) {
                     out.push((p, def.package, def.package, None));
                 }
             }
         }
-        for &key in self.proto_variant_keys_sorted(exact_key.as_str()).iter() {
+        for &key in self.types.proto_variant_keys_sorted(exact_key.as_str()).iter() {
             let sym_val = Self::extract_variant_ident(key.as_str());
-            if let Some(defs) = self.routines().token_defs.get(&key) {
+            if let Some(defs) = self.types.routines().token_defs.get(&key) {
                 for def in defs {
                     if let Some(p) = Self::token_pattern_from_def(def) {
                         out.push((p, def.package, def.package, sym_val.clone()));
@@ -405,22 +405,22 @@ impl Interpreter {
         if crate::qualified::is_qualified(name_sym) {
             let identity = self.qualified_token_identity(name_sym);
             let name = identity.as_str();
-            return self.routines().proto_tokens.contains(name)
-                || self.routines().has_proto("", name);
+            return self.types.routines().proto_tokens.contains(name)
+                || self.types.routines().has_proto("", name);
         }
         for scope in self.qualified_name_scopes(pkg) {
-            for owner in self.mro_readonly(scope.as_str()) {
+            for owner in self.types.mro_readonly(scope.as_str()) {
                 let token_marker =
                     crate::runtime::dispatch_key::with_qualified(&owner, name, |key| {
-                        self.routines().proto_tokens.contains(key)
+                        self.types.routines().proto_tokens.contains(key)
                     });
-                if token_marker || self.routines().has_proto(&owner, name) {
+                if token_marker || self.types.routines().has_proto(&owner, name) {
                     return true;
                 }
             }
         }
         crate::runtime::dispatch_key::with_qualified("GLOBAL", name, |key| {
-            self.routines().proto_tokens.contains(key)
+            self.types.routines().proto_tokens.contains(key)
         })
     }
 
@@ -440,7 +440,7 @@ impl Interpreter {
             let mut seen: std::collections::HashSet<Option<String>> =
                 out.iter().map(|e| e.3.clone()).collect();
             let own = out.len();
-            for ancestor in self.mro_readonly(qual_pkg) {
+            for ancestor in self.types.mro_readonly(qual_pkg) {
                 if ancestor == qual_pkg {
                     continue;
                 }
@@ -470,7 +470,7 @@ impl Interpreter {
             let mut seen: std::collections::HashSet<Option<String>> =
                 std::collections::HashSet::new();
             let mut own = None;
-            for scope in self.mro_readonly(pkg.as_str()) {
+            for scope in self.types.mro_readonly(pkg.as_str()) {
                 if scope.as_str() != pkg.as_str() && own.is_none() {
                     own = Some(out.len());
                 }
@@ -497,7 +497,7 @@ impl Interpreter {
             // No rule of the name anywhere: an ancestor's lexical, for a
             // reference the binding does not rewrite (a char-class item).
             let lexical_ancestors = if crate::runtime::lexical_tokens::lexical_tokens_exist() {
-                self.mro_readonly(pkg.as_str())
+                self.types.mro_readonly(pkg.as_str())
             } else {
                 Vec::new()
             };

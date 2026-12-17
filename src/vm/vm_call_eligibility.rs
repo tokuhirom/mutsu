@@ -140,16 +140,6 @@ impl Interpreter {
         Some(saved)
     }
 
-    /// Restore the scope saved by [`Self::enter_routine_state_scope`].
-    pub(super) fn leave_routine_state_scope(
-        &mut self,
-        saved: Option<Option<crate::state_scope::StateScopeId>>,
-    ) {
-        if let Some(prev) = saved {
-            self.lexicals.state_scope_id.set(prev);
-        }
-    }
-
     /// Check if a compiled function is eligible for the fast call path.
     /// Returns true for simple functions that don't need the full call machinery.
     pub(super) fn is_fast_call_eligible(cf: &CompiledFunction, fn_name: &str) -> bool {
@@ -887,7 +877,7 @@ impl Interpreter {
         method_def: &crate::runtime::MethodDef,
         args: &[Value],
     ) -> bool {
-        let Some(sources) = self.pending_call_arg_sources() else {
+        let Some(sources) = self.dispatch.pending_call_arg_sources() else {
             return false;
         };
         args.iter().enumerate().any(|(i, arg)| {
@@ -1078,4 +1068,16 @@ pub(crate) enum LightBindTrust {
     /// program picked (ADR-18580 D2), bound by
     /// `call_compiled_function_positional_light_verified`.
     Constraints,
+}
+
+impl crate::runtime::lexical_state::LexicalState {
+    /// Restore the scope saved by [`crate::runtime::Interpreter::enter_routine_state_scope`].
+    pub(super) fn leave_routine_state_scope(
+        &mut self,
+        saved: Option<Option<crate::state_scope::StateScopeId>>,
+    ) {
+        if let Some(prev) = saved {
+            self.state_scope_id.set(prev);
+        }
+    }
 }

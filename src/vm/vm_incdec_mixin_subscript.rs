@@ -30,8 +30,9 @@ impl Interpreter {
         // A composed aggregate's roles supply the read (#21224).
         let target = Self::aggregate_current_view(&target).unwrap_or(target);
         let read = if is_positional { "AT-POS" } else { "AT-KEY" };
-        (matches!(target.view(), ValueView::Mixin(..)) && self.mixin_composes_method(&target, read))
-            .then_some(target)
+        (matches!(target.view(), ValueView::Mixin(..))
+            && self.types.mixin_composes_method(&target, read))
+        .then_some(target)
     }
 
     /// Run the increment/decrement through the role's subscript accessor, leaving

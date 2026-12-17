@@ -76,7 +76,7 @@ impl Interpreter {
         {
             return Some(rec.unit_def.clone());
         }
-        let def = self.routines().function_def(key)?;
+        let def = self.types.routines().function_def(key)?;
         def.compiled_fn()
             .is_some_and(|cf| Self::is_unit_level_routine(&cf.code))
             .then_some(def)
@@ -91,7 +91,7 @@ impl Interpreter {
         base: Symbol,
         unit_def: Arc<FunctionDef>,
     ) {
-        let Some(block_def) = self.routines().function_def(key) else {
+        let Some(block_def) = self.types.routines().function_def(key) else {
             return;
         };
         // A routine whose own body is unit-level is no block's routine: a
@@ -128,7 +128,7 @@ impl Interpreter {
             return;
         }
         let live: Vec<bool> = {
-            let routines = self.routines();
+            let routines = self.types.routines();
             self.lexicals
                 .block_routine_shadows
                 .iter()

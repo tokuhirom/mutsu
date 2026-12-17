@@ -50,9 +50,6 @@ pub(crate) fn is_parametric_builtin_type_name(name: &str) -> bool {
 }
 
 impl Interpreter {
-    pub(crate) fn has_class(&self, name: &str) -> bool {
-        self.registry().classes.contains_key(name)
-    }
 
     /// The registry key a *bare* type name resolves to, when it is not already
     /// one.
@@ -99,7 +96,7 @@ impl Interpreter {
             && let Some(ValueView::Package(target)) = self.env().get(name).map(Value::view)
         {
             let resolved = target.resolve();
-            if resolved != name && (self.has_class(&resolved) || self.has_role(&resolved)) {
+            if resolved != name && (self.types.has_class(&resolved) || self.types.has_role(&resolved)) {
                 return Some(resolved);
             }
         }
@@ -115,7 +112,7 @@ impl Interpreter {
         // Formatted::Named(:x(1))` names the role by its own written compound
         // short name, which is otherwise unresolvable from a call site
         // (issue #8578).
-        if crate::qualified::is_qualified_str(name) && (self.has_class(name) || self.has_role(name))
+        if crate::qualified::is_qualified_str(name) && (self.types.has_class(name) || self.types.has_role(name))
         {
             return None;
         }
@@ -153,12 +150,12 @@ impl Interpreter {
             // itself, core name or not: `Errno($code)` in its methods names the
             // imported `Errno`, not the class (#16035). The chain's `X` is only
             // the prefix of the running package.
-            if self.registry().compound_declared_types.contains_key(&key)
+            if self.types.registry().compound_declared_types.contains_key(&key)
                 && (self.unshadowed_builtin_type_name(name) || running.contains(&key))
             {
                 return None;
             }
-            (self.has_class(&key) || self.has_role(&key)).then_some(key)
+            (self.types.has_class(&key) || self.types.has_role(&key)).then_some(key)
         })
     }
 
@@ -180,7 +177,7 @@ impl Interpreter {
         self.module.chain_declared_packages.contains(name)
             // A qualified package a module's mainline declared is not bound in
             // the frame env (ADR-0084 §7.6); its kind record outlives the load.
-            || self.is_qualified_package_decl(name)
+            || self.types.is_qualified_package_decl(name)
             || (!crate::env::is_magic_sigilless_key(name)
                 && matches!(
                     self.env.get(name).map(Value::view),
@@ -197,9 +194,9 @@ impl Interpreter {
     /// ...), and subclasses of containers ARE parametric and return false.
     pub(crate) fn is_non_parametric_type(&self, name: &str) -> bool {
         !is_parametric_builtin_type_name(name)
-            && !self.is_role(name)
+            && !self.types.is_role(name)
             && !self.is_container_subclass(name)
-            && (self.has_class(name) || self.is_declared_package(name))
+            && (self.types.has_class(name) || self.is_declared_package(name))
     }
 
     /// The element type a `$`-sigil variable's declared constraint implies for
@@ -238,58 +235,7 @@ impl Interpreter {
         Some(param.to_string())
     }
 
-    /// Resolve `name` to a registered class entry, returning its registry key
-    /// and a clone of its declared parents. The exact key wins; otherwise the
-    /// first key whose `::`-tail short name matches (so `Bar` can find
-    /// `Foo::Bar`). Clones out of the registry under a single guard so callers
-    /// can recurse without holding the borrow.
-    ///
-    /// The returned KEY is what parent-chain walkers must dedupe on: the
-    /// short-name fallback can resolve a *parent* name back to a class already
-    /// on the chain. `grammar Bot::Grammar` has parent `Grammar`, which is a
-    /// built-in with no registry entry, so the fallback matches the short name
-    /// of `Bot::Grammar` itself — an unbounded `Bot::Grammar -> Grammar ->
-    /// Bot::Grammar` recursion that overflowed the stack (`Bot::Grammar[R]`,
-    /// `todo/deep/grammar-metaclass-parameterize-stack-overflow.md`).
-    /// [`Self::resolved_class_parents`] for `quanthash_subclass`, which lives in
-    /// another module and needs the same "is this a user-declared class, and
-    /// what does it inherit" answer.
-    pub(crate) fn resolved_class_parents_for_quanthash(
-        &self,
-        name: &str,
-    ) -> Option<(String, Vec<String>)> {
-        self.resolved_class_parents(name)
-    }
 
-    fn resolved_class_parents(&self, name: &str) -> Option<(String, Vec<String>)> {
-        let reg = self.registry();
-        if let Some(cd) = reg.classes.get(name) {
-            return Some((name.to_string(), cd.parents.clone()));
-        }
-        // The fallback below compares `name` against a registry key's `::`-tail,
-        // which is by construction everything after the LAST `::` and so never
-        // contains one itself. A qualified `name` therefore cannot match any
-        // key, and scanning the whole class table to discover that is provably
-        // futile — it was measured at 1.0% of a YAMLish parse (148 scans of
-        // ~220 entries, each one a `rsplit_once` substring search), because a
-        // role name like `YAMLish::Single` reaches here on every `.new` of a
-        // class that composes it (`seed_quanthash_storage`).
-        if crate::qualified::is_qualified_str(name) {
-            return None;
-        }
-        // A core type name the registry does not hold (`Instant`, `Str`) is
-        // that core type, never a user class whose `::`-tail spells it
-        // (`Foo::Instant`); and asking the short-name index would build it
-        // over every class, ~2.8M instructions once per process, for every
-        // `.^mro` of a core type (#19893).
-        if crate::runtime::Interpreter::is_builtin_type(name) {
-            return None;
-        }
-        let key = reg.class_key_by_short_name(name)?;
-        reg.classes
-            .get(key)
-            .map(|cd| (key.to_string(), cd.parents.clone()))
-    }
 
     pub(crate) fn is_container_subclass(&self, name: &str) -> bool {
         self.is_container_subclass_seen(name, &mut Vec::new())
@@ -300,7 +246,7 @@ impl Interpreter {
             "Hash", "Array", "Map", "List", "Bag", "Set", "Mix", "BagHash", "SetHash", "MixHash",
             "Seq",
         ];
-        let Some((key, parents)) = self.resolved_class_parents(name) else {
+        let Some((key, parents)) = self.types.resolved_class_parents(name) else {
             return false;
         };
         if seen.contains(&key) {
@@ -326,7 +272,7 @@ impl Interpreter {
         if name == "Grammar" {
             return true;
         }
-        let parents = match self.resolved_class_parents(name) {
+        let parents = match self.types.resolved_class_parents(name) {
             Some((key, parents)) => {
                 if seen.contains(&key) {
                     return false;
@@ -356,7 +302,7 @@ impl Interpreter {
         // A lexical user declaration shadows a builtin with the same name.
         // Resolve a registered declaration through its parents before treating
         // an otherwise-unresolved bare name as an immutable builtin QuantHash.
-        let Some((key, parents)) = self.resolved_class_parents(name) else {
+        let Some((key, parents)) = self.types.resolved_class_parents(name) else {
             return IMMUTABLE_SETTY.contains(&name);
         };
         if seen.contains(&key) {
@@ -377,7 +323,7 @@ impl Interpreter {
             return true;
         }
         let parents = {
-            let reg = self.registry();
+            let reg = self.types.registry();
             reg.classes.get(name).map(|cd| cd.parents.clone())
         };
         if let Some(parents) = parents {
@@ -399,7 +345,7 @@ impl Interpreter {
             return true;
         }
         let parents = {
-            let reg = self.registry();
+            let reg = self.types.registry();
             reg.classes.get(name).map(|cd| cd.parents.clone())
         };
         parents.is_some_and(|ps| ps.iter().any(|p| self.class_inherits_array(p)))
@@ -577,21 +523,13 @@ impl Interpreter {
         }
     }
 
-    /// Whether one of `class_name`'s methods declares a class or role in its
-    /// body (`Registry::classes_with_method_type_decls`).
-    // Cost: O(1) expected, hash lookup.
-    pub(crate) fn class_has_method_type_decls(&self, class_name: &str) -> bool {
-        self.registry()
-            .classes_with_method_type_decls
-            .contains(class_name)
-    }
 
     // Cost: O(1) once a class name was asked since the last `class_subs` write; the
     // first ask is O(k) over the k classes that declare subs.
     pub(crate) fn has_class_scoped_subs(&self, class_name: &str) -> bool {
         // Single guard for both reads (no user-code re-entry here, so let-binding
         // is safe and avoids a same-thread recursive read lock).
-        let registry = self.registry();
+        let registry = self.types.registry();
         let state = registry.class_subs.state_id();
         {
             let memo = self.caches.class_scoped_subs.borrow();
@@ -643,95 +581,15 @@ impl Interpreter {
                 .any(|k| qualified_by(k, class_name) || qualified_by(class_name, k))
     }
 
-    /// Read access to the world declaration [`Registry`] (ADR-17216): this
-    /// thread's snapshot, refreshed when another thread published a write.
-    /// NEVER `let`-bind it across a call that re-enters user-code execution
-    /// (`eval_block_value`/`run_block_raw`/`call_function`): a registry write
-    /// on this thread while it lives would panic. Use as
-    /// `self.registry().subsets...`.
-    #[inline]
-    pub(crate) fn registry(&self) -> crate::runtime::registry::RegistryReadGuard<'_> {
-        crate::runtime::registry::RegistryReadGuard::new(&self.types.registry)
-    }
-
-    /// Read access to this execution context's routine tables (ADR-17216
-    /// §3.2). Same guard discipline as [`Self::registry`].
-    #[inline]
-    pub(crate) fn routines(&self) -> crate::runtime::routine_tables::RoutinesReadGuard<'_> {
-        crate::runtime::routine_tables::RoutinesReadGuard::new(&self.types.routines)
-    }
-
-
-    /// Current registry write generation: a value that names the content of
-    /// both the world registry and this thread's routine tables. It moves on
-    /// every `registry_mut()` / `routines_mut()` acquisition here, and when
-    /// another thread published a registry write (ADR-17216 §2.3), so a memo
-    /// keyed by it is invalidated by a declaration on any thread.
-    // Cost: O(1), one or two atomic loads.
-    #[inline]
-    pub(crate) fn registry_write_generation(&self) -> u64 {
-        use std::sync::atomic::Ordering;
-        let world = self.types.registry.generation();
-        if world != self.types.registry_world_seen.load(Ordering::Relaxed) {
-            self.types.registry_world_seen.store(world, Ordering::Relaxed);
-            let generation = crate::runtime::registry_gen::next_generation();
-            self.types.registry_write_gen.store(generation, Ordering::Relaxed);
-            self.types.registry_decl_gen.store(generation, Ordering::Relaxed);
-        }
-        self.types.registry_write_gen.load(Ordering::Relaxed)
-    }
-
-    /// The registry's own generation: like [`Self::registry_write_generation`]
-    /// it moves on every registry write here and on one another thread
-    /// published, but not when this context's routine tables are written or
-    /// swapped (`routines_mut`, a closure run on its creator's routine tables).
-    /// A memo whose answer reads the registry and never the routine tables --
-    /// what a class declares, which methods and accessors it has -- is keyed
-    /// by this one, so a worker calling a closure the main thread created
-    /// keeps it (#14812).
-    // Cost: O(1), one or two atomic loads.
-    #[inline]
-    pub(crate) fn registry_decl_generation(&self) -> u64 {
-        self.registry_write_generation();
-        self.types
-            .registry_decl_gen
-            .load(std::sync::atomic::Ordering::Relaxed)
-    }
-
-    /// Write access to the shared declaration [`Registry`]. Same guard discipline
-    /// as [`Self::registry`].
-    #[inline]
-    pub(crate) fn registry_mut(&self) -> crate::runtime::registry::RegistryWriteGuard<'_> {
-        // Any write access may mutate the registry, so move to a generation
-        // value no interpreter has had (`registry_gen`): the content after
-        // this write is this interpreter's alone.
-        let generation = crate::runtime::registry_gen::next_generation();
-        self.types
-            .registry_write_gen
-            .store(generation, std::sync::atomic::Ordering::Relaxed);
-        self.types
-            .registry_decl_gen
-            .store(generation, std::sync::atomic::Ordering::Relaxed);
-        crate::runtime::registry::RegistryWriteGuard::new(&self.types.registry)
-    }
-
-    /// The process-wide IO handle table (ADR-17216 §2.4). Look a handle up with
-    /// [`io_handles::IoHandleTable::with`] / [`io_handles::IoHandleTable::with_mut`],
-    /// which confine the handle's lock to a closure.
-    #[inline]
-    pub(crate) fn io_handles(&self) -> &io_handles::IoHandleTable {
-        &self.io.io_handles
-    }
 
 
 
-    /// What the last output routine got back from a user handle's `print`
-    /// (see `OutputSink::last_handle_result`), taken so a later routine's value
-    /// cannot be mistaken for it.
-    // Cost: O(1).
-    pub(crate) fn take_output_handle_result(&self) -> Option<Value> {
-        self.io.output_sink_mut().last_handle_result.take()
-    }
+
+
+
+
+
+
 
 
     /// Normalize a scoped `state`-variable storage key into a form stable across
@@ -833,5 +691,162 @@ impl crate::runtime::lexical_state::LexicalState {
                     .collect()
             })
             .unwrap_or_default()
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    pub(crate) fn has_class(&self, name: &str) -> bool {
+        self.registry().classes.contains_key(name)
+    }
+
+    /// Resolve `name` to a registered class entry, returning its registry key
+    /// and a clone of its declared parents. The exact key wins; otherwise the
+    /// first key whose `::`-tail short name matches (so `Bar` can find
+    /// `Foo::Bar`). Clones out of the registry under a single guard so callers
+    /// can recurse without holding the borrow.
+    ///
+    /// The returned KEY is what parent-chain walkers must dedupe on: the
+    /// short-name fallback can resolve a *parent* name back to a class already
+    /// on the chain. `grammar Bot::Grammar` has parent `Grammar`, which is a
+    /// built-in with no registry entry, so the fallback matches the short name
+    /// of `Bot::Grammar` itself — an unbounded `Bot::Grammar -> Grammar ->
+    /// Bot::Grammar` recursion that overflowed the stack (`Bot::Grammar[R]`,
+    /// `todo/deep/grammar-metaclass-parameterize-stack-overflow.md`).
+    /// [`Self::resolved_class_parents`] for `quanthash_subclass`, which lives in
+    /// another module and needs the same "is this a user-declared class, and
+    /// what does it inherit" answer.
+    pub(crate) fn resolved_class_parents_for_quanthash(
+        &self,
+        name: &str,
+    ) -> Option<(String, Vec<String>)> {
+        self.resolved_class_parents(name)
+    }
+
+    fn resolved_class_parents(&self, name: &str) -> Option<(String, Vec<String>)> {
+        let reg = self.registry();
+        if let Some(cd) = reg.classes.get(name) {
+            return Some((name.to_string(), cd.parents.clone()));
+        }
+        // The fallback below compares `name` against a registry key's `::`-tail,
+        // which is by construction everything after the LAST `::` and so never
+        // contains one itself. A qualified `name` therefore cannot match any
+        // key, and scanning the whole class table to discover that is provably
+        // futile — it was measured at 1.0% of a YAMLish parse (148 scans of
+        // ~220 entries, each one a `rsplit_once` substring search), because a
+        // role name like `YAMLish::Single` reaches here on every `.new` of a
+        // class that composes it (`seed_quanthash_storage`).
+        if crate::qualified::is_qualified_str(name) {
+            return None;
+        }
+        // A core type name the registry does not hold (`Instant`, `Str`) is
+        // that core type, never a user class whose `::`-tail spells it
+        // (`Foo::Instant`); and asking the short-name index would build it
+        // over every class, ~2.8M instructions once per process, for every
+        // `.^mro` of a core type (#19893).
+        if crate::runtime::Interpreter::is_builtin_type(name) {
+            return None;
+        }
+        let key = reg.class_key_by_short_name(name)?;
+        reg.classes
+            .get(key)
+            .map(|cd| (key.to_string(), cd.parents.clone()))
+    }
+
+    /// Whether one of `class_name`'s methods declares a class or role in its
+    /// body (`Registry::classes_with_method_type_decls`).
+    // Cost: O(1) expected, hash lookup.
+    pub(crate) fn class_has_method_type_decls(&self, class_name: &str) -> bool {
+        self.registry()
+            .classes_with_method_type_decls
+            .contains(class_name)
+    }
+
+    /// Read access to the world declaration [`Registry`] (ADR-17216): this
+    /// thread's snapshot, refreshed when another thread published a write.
+    /// NEVER `let`-bind it across a call that re-enters user-code execution
+    /// (`eval_block_value`/`run_block_raw`/`call_function`): a registry write
+    /// on this thread while it lives would panic. Use as
+    /// `self.registry().subsets...`.
+    #[inline]
+    pub(crate) fn registry(&self) -> crate::runtime::registry::RegistryReadGuard<'_> {
+        crate::runtime::registry::RegistryReadGuard::new(&self.registry)
+    }
+
+    /// Read access to this execution context's routine tables (ADR-17216
+    /// §3.2). Same guard discipline as [`Self::registry`].
+    #[inline]
+    pub(crate) fn routines(&self) -> crate::runtime::routine_tables::RoutinesReadGuard<'_> {
+        crate::runtime::routine_tables::RoutinesReadGuard::new(&self.routines)
+    }
+
+    /// Current registry write generation: a value that names the content of
+    /// both the world registry and this thread's routine tables. It moves on
+    /// every `registry_mut()` / `routines_mut()` acquisition here, and when
+    /// another thread published a registry write (ADR-17216 §2.3), so a memo
+    /// keyed by it is invalidated by a declaration on any thread.
+    // Cost: O(1), one or two atomic loads.
+    #[inline]
+    pub(crate) fn registry_write_generation(&self) -> u64 {
+        use std::sync::atomic::Ordering;
+        let world = self.registry.generation();
+        if world != self.registry_world_seen.load(Ordering::Relaxed) {
+            self.registry_world_seen.store(world, Ordering::Relaxed);
+            let generation = crate::runtime::registry_gen::next_generation();
+            self.registry_write_gen.store(generation, Ordering::Relaxed);
+            self.registry_decl_gen.store(generation, Ordering::Relaxed);
+        }
+        self.registry_write_gen.load(Ordering::Relaxed)
+    }
+
+    /// The registry's own generation: like [`Self::registry_write_generation`]
+    /// it moves on every registry write here and on one another thread
+    /// published, but not when this context's routine tables are written or
+    /// swapped (`routines_mut`, a closure run on its creator's routine tables).
+    /// A memo whose answer reads the registry and never the routine tables --
+    /// what a class declares, which methods and accessors it has -- is keyed
+    /// by this one, so a worker calling a closure the main thread created
+    /// keeps it (#14812).
+    // Cost: O(1), one or two atomic loads.
+    #[inline]
+    pub(crate) fn registry_decl_generation(&self) -> u64 {
+        self.registry_write_generation();
+        self
+            .registry_decl_gen
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Write access to the shared declaration [`Registry`]. Same guard discipline
+    /// as [`Self::registry`].
+    #[inline]
+    pub(crate) fn registry_mut(&self) -> crate::runtime::registry::RegistryWriteGuard<'_> {
+        // Any write access may mutate the registry, so move to a generation
+        // value no interpreter has had (`registry_gen`): the content after
+        // this write is this interpreter's alone.
+        let generation = crate::runtime::registry_gen::next_generation();
+        self
+            .registry_write_gen
+            .store(generation, std::sync::atomic::Ordering::Relaxed);
+        self
+            .registry_decl_gen
+            .store(generation, std::sync::atomic::Ordering::Relaxed);
+        crate::runtime::registry::RegistryWriteGuard::new(&self.registry)
+    }
+}
+
+impl crate::runtime::io_state::IoState {
+    /// The process-wide IO handle table (ADR-17216 §2.4). Look a handle up with
+    /// [`io_handles::IoHandleTable::with`] / [`io_handles::IoHandleTable::with_mut`],
+    /// which confine the handle's lock to a closure.
+    #[inline]
+    pub(crate) fn io_handles(&self) -> &io_handles::IoHandleTable {
+        &self.io_handles
+    }
+
+    /// What the last output routine got back from a user handle's `print`
+    /// (see `OutputSink::last_handle_result`), taken so a later routine's value
+    /// cannot be mistaken for it.
+    // Cost: O(1).
+    pub(crate) fn take_output_handle_result(&self) -> Option<Value> {
+        self.output_sink_mut().last_handle_result.take()
     }
 }

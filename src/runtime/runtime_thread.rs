@@ -143,7 +143,7 @@ impl Interpreter {
         // The child's resolution memos start empty, so they are current for
         // the shared `.wrap` tables as they stand (ADR-17216 §2.3).
         cloned.caches.wraps_gen_seen = cloned.dispatch.wraps.generation();
-        cloned.bootstrap_hll_syms();
+        cloned.lexicals.bootstrap_hll_syms();
         cloned
     }
 
@@ -240,7 +240,7 @@ impl Interpreter {
             // the only strong reference (refcount=1). This keeps repeated
             // shared pushes in-place instead of degenerating into O(n²) COW.
             self.env.remove(key);
-            let is_thread_clone = self.is_thread_clone();
+            let is_thread_clone = self.io.is_thread_clone();
             // In-place read-modify-write under the owning lineage's lock, so
             // concurrent pushes stay safe and O(1) amortised instead of O(n).
             // Lend the values to the in-place attempt and take them back if the
@@ -404,7 +404,7 @@ impl Interpreter {
         // funnel into the name-keyed atomic store (roles-6e.t: every C1
         // instance's `@!order` would accumulate cross-object). They keep the
         // base-key in-place path, serialized by the shared_vars write lock.
-        let is_thread_clone = self.is_thread_clone();
+        let is_thread_clone = self.io.is_thread_clone();
         if is_thread_clone {
             self.env.remove(key);
         }

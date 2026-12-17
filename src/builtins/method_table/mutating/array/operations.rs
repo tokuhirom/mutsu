@@ -45,7 +45,7 @@ pub(super) fn grow(
     let target = place.value().descalarize().clone();
     // The mutators below reallocate the backing buffer when the node is shared,
     // which orphans the pointer-keyed type metadata; re-attach it afterwards.
-    let saved_meta = interp.container_type_metadata(&target);
+    let saved_meta = interp.types.container_type_metadata(&target);
     // `push` and `unshift` take each argument as one element (a lone `Slip` is
     // spread); `append` and `prepend` flatten a single iterable argument (the
     // one-argument rule), and several arguments are appended as they are.
@@ -203,7 +203,7 @@ pub(super) fn shrink(
     let name = place.name().map(str::to_string);
     let key = name.as_deref().unwrap_or("");
     let target = place.value().descalarize().clone();
-    let saved_meta = interp.container_type_metadata(&target);
+    let saved_meta = interp.types.container_type_metadata(&target);
     let empty_what = empty_what(interp, name.as_deref());
     // `pop` has no end to reach on a lazy array.
     if op == Op::Pop
@@ -367,7 +367,7 @@ pub(super) fn splice(
     let name = place.name().map(str::to_string);
     let key = name.as_deref().unwrap_or("");
     let target = place.value().descalarize().clone();
-    let saved_meta = interp.container_type_metadata(&target);
+    let saved_meta = interp.types.container_type_metadata(&target);
     // Pre-resolve callable arguments (`*-3`) before borrowing the array
     // mutably: the length is the live binding's.
     let arr_len = match place.slot(interp).map(|v| v.view()) {
@@ -419,6 +419,7 @@ pub(super) fn splice(
     let constraint = match name.as_deref() {
         Some(n) if n.starts_with('@') => interp.element_constraint_for(n, &target),
         _ => interp
+            .types
             .container_type_metadata(&target)
             .map(|info| info.value_type),
     };
@@ -428,6 +429,7 @@ pub(super) fn splice(
         for v in &replacement {
             if !interp.type_matches_value_checked(&constraint, v)? {
                 let declared = interp
+                    .types
                     .container_type_metadata(&target)
                     .and_then(|info| info.declared_type);
                 let on_variable = name

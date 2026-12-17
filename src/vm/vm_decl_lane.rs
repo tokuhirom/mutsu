@@ -287,12 +287,12 @@ impl Interpreter {
     #[inline]
     pub(super) fn clear_decl_name_markers(&mut self, name: &str, name_sym: Option<Symbol>) {
         self.clear_var_default_for(name, name_sym);
-        if !self.no_readonly_vars()
+        if !self.lexicals.no_readonly_vars()
             && let Some(sym) = name_sym
         {
-            self.unmark_readonly_sym(sym);
+            self.lexicals.unmark_readonly_sym(sym);
         }
-        if self.constant_name_seen(name, name_sym) {
+        if self.lexicals.constant_name_seen(name, name_sym) {
             self.clear_constant_marker(name);
         }
     }

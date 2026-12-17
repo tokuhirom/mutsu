@@ -53,7 +53,7 @@ impl Interpreter {
         // The arm resolves the private method, applies the trust rules and
         // runs it with the Proxy as `self`, exactly as the cascade does.
         if method.starts_with('!') {
-            if self.has_any_wrap_chains()
+            if self.types.has_any_wrap_chains()
                 || crate::runtime::find_method_intercept::any_user_find_method()
             {
                 return None;
@@ -64,8 +64,8 @@ impl Interpreter {
         // answer instead: a private `$!is-set` next to `method is-set` (Mooish's
         // `AttrProxy`) leaves the method the only candidate.
         if (attrs.as_map().contains_key(method)
-            && self.has_public_accessor(class_sym.as_str(), method))
-            || self.has_any_wrap_chains()
+            && self.types.has_public_accessor(class_sym.as_str(), method))
+            || self.types.has_any_wrap_chains()
             || crate::runtime::find_method_intercept::any_user_find_method()
         {
             return None;

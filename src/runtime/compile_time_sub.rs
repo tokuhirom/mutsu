@@ -540,7 +540,7 @@ impl Interpreter {
                 .extend(variants.iter().map(|(variant, _)| Symbol::intern(variant)));
         }
         if let Stmt::RoleDecl { decl_id, .. } = decl
-            && let Some(role) = self.get_role_def(fq.as_str())
+            && let Some(role) = self.types.get_role_def(fq.as_str())
         {
             self.dispatch
                 .parse_composed_role_decls

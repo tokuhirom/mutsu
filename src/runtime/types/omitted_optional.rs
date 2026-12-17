@@ -45,7 +45,7 @@ impl Interpreter {
             let refinee = if name == "UInt" {
                 "Int".to_string()
             } else {
-                let registry = self.registry();
+                let registry = self.types.registry();
                 if registry.subsets.is_empty() {
                     break;
                 }
@@ -91,7 +91,7 @@ impl Interpreter {
             {
                 return lexical;
             }
-            if let Some(key) = self.unique_lexical_type_key(&name) {
+            if let Some(key) = self.types.unique_lexical_type_key(&name) {
                 return Value::package(Symbol::intern(&key));
             }
             // An imported short name (`enum LP::Level is export` used as
@@ -164,7 +164,7 @@ impl Interpreter {
                 pd.is_invocant,
             ));
         }
-        if base != "UInt" && !self.is_subset_type_name(base) {
+        if base != "UInt" && !self.types.is_subset_type_name(base) {
             return Ok(());
         }
         if self.type_matches_value(base, value) {

@@ -1691,7 +1691,7 @@ impl Interpreter {
                     let promise = SharedPromise::new_with_class(Symbol::intern("Promise"));
                     supplier_register_promise(supplier_id, promise.clone());
                     let (result, output, stderr) = promise.wait();
-                    self.emit_output(&output);
+                    self.io.emit_output(&output);
                     self.io.output_sink_mut().stderr_output.push_str(&stderr);
                     self.sync_shared_vars_to_env();
                     // Drain shared thread output buffers so output produced by
@@ -1702,7 +1702,7 @@ impl Interpreter {
                     if let Some(shared) = shared_out {
                         let drained = std::mem::take(&mut *shared.lock().unwrap());
                         if !drained.is_empty() {
-                            self.emit_output(&drained);
+                            self.io.emit_output(&drained);
                         }
                     }
                     let shared_err = self.io.output_sink().shared_thread_stderr.clone();

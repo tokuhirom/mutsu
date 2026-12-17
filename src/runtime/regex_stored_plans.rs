@@ -59,38 +59,13 @@ pub(crate) struct RulePlanSession {
 }
 
 impl Interpreter {
-    /// At the start of a module load whose compile may be cached: install the
-    /// module's stored plans if an intact file holds them, or else return the
-    /// session that writes them once the mainline has run.
-    // Cost: O(n), n = size of the plans file; O(1) when there is none.
-    pub(crate) fn begin_rule_plans(
-        &self,
-        source_path: &std::path::Path,
-        source_text: &str,
-    ) -> Option<RulePlanSession> {
-        let source_hash = crate::precomp::content_hash(source_text.as_bytes());
-        if let Some(body) = crate::precomp::plan_file::load_plans(source_path, source_hash)
-            && let Ok((plans, _)) = bincode::serde::decode_from_slice::<Vec<StoredPlan>, _>(
-                &body,
-                crate::precomp::decode_config(),
-            )
-        {
-            install(plans);
-            return None;
-        }
-        Some(RulePlanSession {
-            source_path: source_path.to_path_buf(),
-            source_hash,
-            before: Arc::clone(&self.routines().token_defs),
-        })
-    }
 
     /// After a module's mainline ran without an error: parse and store the
     /// plans of the rules it declared (see the module docs).
     // Cost: O(r * p), r = rules the load added, p = one rule body's parse.
     pub(crate) fn finish_rule_plans(&mut self, session: RulePlanSession) {
         let added = {
-            let routines = self.routines();
+            let routines = self.types.routines();
             let mut added = Vec::new();
             for (key, defs) in routines.token_defs.iter() {
                 let old = session.before.get(key);
@@ -200,4 +175,32 @@ fn install(plans: Vec<StoredPlan>) {
                 }));
         }
     });
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// At the start of a module load whose compile may be cached: install the
+    /// module's stored plans if an intact file holds them, or else return the
+    /// session that writes them once the mainline has run.
+    // Cost: O(n), n = size of the plans file; O(1) when there is none.
+    pub(crate) fn begin_rule_plans(
+        &self,
+        source_path: &std::path::Path,
+        source_text: &str,
+    ) -> Option<RulePlanSession> {
+        let source_hash = crate::precomp::content_hash(source_text.as_bytes());
+        if let Some(body) = crate::precomp::plan_file::load_plans(source_path, source_hash)
+            && let Ok((plans, _)) = bincode::serde::decode_from_slice::<Vec<StoredPlan>, _>(
+                &body,
+                crate::precomp::decode_config(),
+            )
+        {
+            install(plans);
+            return None;
+        }
+        Some(RulePlanSession {
+            source_path: source_path.to_path_buf(),
+            source_hash,
+            before: Arc::clone(&self.routines().token_defs),
+        })
+    }
 }

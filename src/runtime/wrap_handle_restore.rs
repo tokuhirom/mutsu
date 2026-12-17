@@ -42,7 +42,7 @@ impl Interpreter {
                     ValueView::Sub(data) => Some(data.routine_cell.clone()),
                     _ => None,
                 });
-            return Ok(Value::truth(self.registry_mut().remove_method_wrap(
+            return Ok(Value::truth(self.types.registry_mut().remove_method_wrap(
                 own.as_ref(),
                 &cls,
                 &meth,

@@ -47,9 +47,9 @@ impl UndeclaredVars<'_> {
     // Cost: O(1) registry probes.
     fn in_type_body_declaring(&self, sym: Symbol) -> bool {
         let package = self.interp.current_package_sym().resolve();
-        let is_role = self.interp.is_role(&package);
+        let is_role = self.interp.types.is_role(&package);
         if sym == wk::class_decl() {
-            is_role || self.interp.registry().classes.contains_key(package.as_str())
+            is_role || self.interp.types.registry().classes.contains_key(package.as_str())
         } else {
             is_role
         }

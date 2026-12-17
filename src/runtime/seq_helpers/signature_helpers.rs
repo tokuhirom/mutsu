@@ -22,7 +22,7 @@ impl Interpreter {
         target_base: &str,
     ) -> Option<Vec<Value>> {
         let candidate = self
-            .registry()
+            .types.registry()
             .role_candidates
             .get(role_name)
             .and_then(|candidates| {
@@ -190,14 +190,14 @@ impl Interpreter {
                 }
                 for key in &placeholder_keys {
                     self.env.insert(key.clone(), candidate.clone());
-                    self.mark_readonly(key);
+                    self.lexicals.mark_readonly(key);
                 }
                 let result = self
                     .eval_block_value(body)
                     .map(|v| v.truthy())
                     .unwrap_or(false);
                 for key in &placeholder_keys {
-                    self.unmark_readonly(key);
+                    self.lexicals.unmark_readonly(key);
                 }
                 result
             }
@@ -279,7 +279,7 @@ impl Interpreter {
         let unwrapped = value.unwrap_varref();
         if let ValueView::Instance { class_name, .. } = unwrapped.view() {
             let class_name = class_name.resolve();
-            if self.class_has_user_method(&class_name, "Capture")
+            if self.types.class_has_user_method(&class_name, "Capture")
                 && let Ok(captured) =
                     self.call_method_with_values(unwrapped.clone(), "Capture", Vec::new())
             {

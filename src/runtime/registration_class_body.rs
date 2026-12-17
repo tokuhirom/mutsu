@@ -189,7 +189,7 @@ impl Interpreter {
         // read of this run's body, which `package_scope_lexical` consults
         // before the env its declarations write (#18088). The body's own exit
         // persists them again (`persist_class_body_statics`).
-        self.forget_persisted_class_body_statics(name, declared_static_names);
+        self.lexicals.forget_persisted_class_body_statics(name, declared_static_names);
         // The set of attributes valid for $!attr access: names declared
         // directly in this class body (precomputed by the compiler at plan
         // lowering, ADR-0019 D2a — `own_attribute_names` already covers the
@@ -237,7 +237,7 @@ impl Interpreter {
         {
             HashSet::new()
         } else {
-            self.routines()
+            self.types.routines()
                 .functions
                 .keys_materialized()
                 .map(|k| k.resolve())
@@ -434,7 +434,7 @@ impl Interpreter {
             // count as present before the class's own traits ran, so the
             // real declaration never queued the compose.
             if !cx.per_entry && cx.is_hoisted_shell.is_shell() {
-                self.registry_mut()
+                self.types.registry_mut()
                     .pending_role_specialize
                     .retain(|(class, _, _)| class != cx.name);
             }
@@ -485,7 +485,7 @@ impl Interpreter {
     /// sees the fully-composed HOW.
     fn run_pending_attr_composes(&mut self, cx: &mut ClassBodyCx<'_>) -> Result<(), RuntimeError> {
         self.run_attr_composes(std::mem::take(&mut cx.pending_attr_composes))?;
-        if let Some(updated) = self.registry().classes.get(cx.name).cloned() {
+        if let Some(updated) = self.types.registry().classes.get(cx.name).cloned() {
             cx.class_def = updated.into_value();
         }
         Ok(())
@@ -521,14 +521,14 @@ impl Interpreter {
             // composition" here to hide).
             let (owner, receiver, gate_accessors) = match &pending {
                 PendingAttrCompose::How(owner) => {
-                    let Some(how_val) = self.registry().class_how_values.get(owner).cloned() else {
+                    let Some(how_val) = self.types.registry().class_how_values.get(owner).cloned() else {
                         continue;
                     };
                     (owner.clone(), how_val, true)
                 }
                 PendingAttrCompose::Attribute(owner, attr_name) => {
                     let Some(attr_val) = self
-                        .registry()
+                        .types.registry()
                         .class_attribute_trait_objects
                         .get(&(owner.clone(), attr_name.clone()))
                         .cloned()
@@ -545,7 +545,7 @@ impl Interpreter {
             let result = self.call_method_with_values(receiver, "compose", vec![type_obj]);
             if gate_accessors {
                 self.types.classes_composing_accessors.remove(&owner);
-                self.registry_mut().attr_trait_composed.insert(owner);
+                self.types.registry_mut().attr_trait_composed.insert(owner);
             }
             result?;
         }
@@ -624,19 +624,19 @@ impl Interpreter {
         // `self.registry_mut()` below -- otherwise this is a same-thread
         // recursive `RwLock` acquisition (the R8 hazard: `if let Some(x) =
         // self.registry()....cloned() { ... self.registry_mut() ... }`).
-        let overloads = self.registry().user_method_overloads(cx.name, source_name);
+        let overloads = self.types.registry().user_method_overloads(cx.name, source_name);
         if let Some(overloads) = overloads {
-            self.registry_mut().set_user_methods(
+            self.types.registry_mut().set_user_methods(
                 Symbol::intern(cx.name),
                 Symbol::intern(&alias),
                 overloads.to_vec(),
             );
         }
         // Also execute the statement so the code variable is set
-        self.registry_mut()
+        self.types.registry_mut()
             .classes
             .insert(cx.name.to_string(), cx.class_def.clone().into());
-        self.registry_mut()
+        self.types.registry_mut()
             .sync_accessor_entries(Symbol::intern(cx.name));
         self.run_class_body_chunk_or_raw(chunk, std::slice::from_ref(stmt))?;
         for outer_name in cx.saved_env.keys() {
@@ -647,7 +647,7 @@ impl Interpreter {
                 self.env.insert_sym(*outer_name, updated);
             }
         }
-        if let Some(updated) = self.registry().classes.get(cx.name).cloned() {
+        if let Some(updated) = self.types.registry().classes.get(cx.name).cloned() {
             cx.class_def = updated.into_value();
         }
         Ok(())
@@ -751,19 +751,19 @@ impl Interpreter {
         let main_pass_body = main_pass_body.or_else(|| {
             (lexical_package != owner)
                 .then(|| {
-                    self.registry()
+                    self.types.registry()
                         .get_proto_compiled(lexical_package, &method_name)
                 })
                 .flatten()
         });
-        self.registry_mut()
+        self.types.registry_mut()
             .set_proto_method(owner, &method_name, fdef);
         if let Some(compiled) = main_pass_body {
-            self.registry_mut()
+            self.types.registry_mut()
                 .set_proto_compiled(owner, &method_name, compiled);
         }
         if *is_hidden_from_backtrace {
-            self.registry_mut()
+            self.types.registry_mut()
                 .mark_proto_method_hidden(owner, &method_name);
         }
         if *is_export && !self.module.suppress_exports {
@@ -829,10 +829,10 @@ impl Interpreter {
         // (`crate::opcode::is_swallowable_class_body_stmt`, ADR-0019 D10
         // follow-up) instead of re-matching `stmt`'s shape here.
         if !cx.per_entry {
-            self.registry_mut()
+            self.types.registry_mut()
                 .classes
                 .insert(cx.name.to_string(), cx.class_def.clone().into());
-            self.registry_mut()
+            self.types.registry_mut()
                 .sync_accessor_entries(Symbol::intern(cx.name));
         }
         // Mark this class as "being defined" so a `has`-attribute
@@ -892,7 +892,7 @@ impl Interpreter {
                 }
             }
         }
-        if let Some(updated) = self.registry().classes.get(cx.name).cloned() {
+        if let Some(updated) = self.types.registry().classes.get(cx.name).cloned() {
             cx.class_def = updated.into_value();
         }
         Ok(())

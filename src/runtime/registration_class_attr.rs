@@ -53,25 +53,6 @@ impl Interpreter {
 
 
 
-    /// Store a specific language version as type metadata for ^language-revision.
-    pub(crate) fn store_language_revision_from_version(&mut self, name: &str, version: &str) {
-        let revision = language_revision_letter(version);
-        // A declaration that runs again (an `enum` in a routine or supply
-        // body, once per run) stores the same revision. Writing it anyway
-        // copied the whole shared `type_metadata` table on every thread clone
-        // that re-ran it, and the clone kept that copy (#12981).
-        if self
-            .types
-            .type_metadata
-            .get(name)
-            .and_then(|meta| meta.get("language-revision"))
-            .is_some_and(|stored| stored.to_string_value() == revision)
-        {
-            return;
-        }
-        let meta = self.types.type_metadata_mut(name.to_string());
-        meta.insert("language-revision".to_string(), Value::str(revision));
-    }
 }
 
 /// The walk of [`Interpreter::validate_attr_declared_in_class`] (ADR-0137).
@@ -172,5 +153,26 @@ impl crate::runtime::type_state::TypeState {
             crate::runtime::cow_table_mut(&mut self.type_metadata)
                 .insert(storage.to_string(), meta);
         }
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Store a specific language version as type metadata for ^language-revision.
+    pub(crate) fn store_language_revision_from_version(&mut self, name: &str, version: &str) {
+        let revision = language_revision_letter(version);
+        // A declaration that runs again (an `enum` in a routine or supply
+        // body, once per run) stores the same revision. Writing it anyway
+        // copied the whole shared `type_metadata` table on every thread clone
+        // that re-ran it, and the clone kept that copy (#12981).
+        if self
+            .type_metadata
+            .get(name)
+            .and_then(|meta| meta.get("language-revision"))
+            .is_some_and(|stored| stored.to_string_value() == revision)
+        {
+            return;
+        }
+        let meta = self.type_metadata_mut(name.to_string());
+        meta.insert("language-revision".to_string(), Value::str(revision));
     }
 }

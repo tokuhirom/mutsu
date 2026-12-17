@@ -191,10 +191,10 @@ impl Interpreter {
                 && !does_parents.contains(parent)
                 && cx.name.ends_with('}')
                 && ((cx.name.starts_with(&format!("{resolved_parent_name}+{{"))
-                    && self.registry().classes.contains_key(&resolved_parent_name))
+                    && self.types.registry().classes.contains_key(&resolved_parent_name))
                     || (parent.contains("+{")
                         && parent.ends_with('}')
-                        && self.registry().classes.contains_key(parent)));
+                        && self.types.registry().classes.contains_key(parent)));
             let resolved_role = if core_grammar_parent || mixin_base_pun {
                 None
             } else {
@@ -246,10 +246,10 @@ impl Interpreter {
                     resolved,
                 )?;
             } else if does_parents.contains(parent)
-                && self.registry().enum_types.contains_key(base_role_name)
+                && self.types.registry().enum_types.contains_key(base_role_name)
             {
                 // Enum used as a role via `does`: record it for method dispatch
-                self.registry_mut()
+                self.types.registry_mut()
                     .class_enum_roles
                     .entry(cx.name.to_string())
                     .or_default()
@@ -257,7 +257,7 @@ impl Interpreter {
             } else if does_parents.contains(parent)
                 && (BUILTIN_TYPES.contains(&base_role_name)
                     || crate::runtime::types::is_builtin_role_name(base_role_name))
-                && !self.registry().roles.contains_key(base_role_name)
+                && !self.types.registry().roles.contains_key(base_role_name)
                 && !cx.out.composed_roles_list.contains(&resolved_parent_name)
             {
                 // Built-in type used as a role via `does` (e.g., `does Numeric`,
@@ -274,22 +274,6 @@ impl Interpreter {
         Ok(())
     }
 
-    /// Queue a post-registration `specialize` call for `class_name`: rakudo
-    /// drives `ParametricRoleHOW.specialize` when a class composes the role,
-    /// so a user `specialize` mixed into the role's HOW (the individual
-    /// role's, or the group's) runs.
-    pub(super) fn queue_role_how_specialize(&mut self, class_name: &str, role_name: &str, role_id: u64) {
-        // Queued unconditionally: a role attribute's trait (`has $.a is mooish`)
-        // mixes the hook into the role's HOW while the class composes the
-        // role's attributes, i.e. after this point. `drive_role_how_specialize`
-        // decides whether a user `specialize` is there.
-        let candidate_key = crate::runtime::types::role_candidate_type_name(role_name, role_id);
-        self.registry_mut().pending_role_specialize.push((
-            class_name.to_string(),
-            candidate_key,
-            role_name.to_string(),
-        ));
-    }
 
     /// Compose one resolved role candidate (attributes, methods, deferred
     /// body, transitive parents) into the class under construction.
@@ -324,7 +308,7 @@ impl Interpreter {
                     .insert(base_role_name.to_string());
             }
         }
-        self.queue_role_how_specialize(cx.name, base_role_name, role.role_id);
+        self.types.queue_role_how_specialize(cx.name, base_role_name, role.role_id);
         cx.out
             .composed_roles_list
             .push(resolved_parent_name.to_string());
@@ -373,7 +357,7 @@ impl Interpreter {
         // through the intermediate, non-parametric role Kg instead of
         // composing U directly (#9834).
         if let Some(inherited) = self
-            .registry()
+            .types.registry()
             .class_role_param_bindings
             .get(base_role_name)
         {
@@ -384,7 +368,7 @@ impl Interpreter {
                     .or_insert_with(|| v.clone());
             }
         }
-        let capture_variables = self.role_capture_variable_bindings(
+        let capture_variables = self.types.role_capture_variable_bindings(
             base_role_name,
             role.role_id,
             &role_param_names,
@@ -474,7 +458,7 @@ impl Interpreter {
         // works on the class type object (`C.x`), matching raku. The default
         // expr is evaluated now (role param bindings, if any, are in scope).
         let role_class_level: Vec<(String, Option<crate::opcode::DeclTraitArg>)> = self
-            .registry()
+            .types.registry()
             .role_class_level_attrs
             .iter()
             .filter(|((r, _), _)| r == base_role_name)
@@ -486,7 +470,7 @@ impl Interpreter {
             } else {
                 Value::NIL
             };
-            self.registry_mut()
+            self.types.registry_mut()
                 .class_level_attr_names
                 .insert(attr.clone());
             cx.class_def.class_level_attrs.insert(attr, value);
@@ -495,14 +479,14 @@ impl Interpreter {
         // expression onto the consuming class so it can be evaluated at
         // construction with this class's type-param bindings in scope.
         let role_default_exprs: Vec<(String, crate::opcode::DeclTraitArg)> = self
-            .registry()
+            .types.registry()
             .role_attribute_default_exprs
             .iter()
             .filter(|((r, _), _)| r == base_role_name)
             .map(|((_, attr), arg)| (attr.clone(), arg.clone()))
             .collect();
         for (attr, arg) in role_default_exprs {
-            self.registry_mut()
+            self.types.registry_mut()
                 .class_attribute_default_exprs
                 .insert_if_absent(cx.name, &attr, arg);
         }
@@ -514,14 +498,14 @@ impl Interpreter {
         // (`G::A`) has no embedded param and is repointed to the
         // parameterized class by the rename pass below.
         let role_is_types: Vec<(String, String)> = self
-            .registry()
+            .types.registry()
             .role_attribute_is_types
             .iter()
             .filter(|((r, _), _)| r == base_role_name)
             .map(|((_, attr), ty)| (attr.clone(), substitute_type_param_tokens(ty, &type_subs)))
             .collect();
         for (attr, ty) in role_is_types {
-            self.registry_mut()
+            self.types.registry_mut()
                 .class_attribute_is_types
                 .entry((cx.name.to_string(), attr))
                 .or_insert(ty);
@@ -533,7 +517,7 @@ impl Interpreter {
         // a role type parameter (`has T $.v`) resolves to this
         // composition's argument.
         let role_attr_types: Vec<(String, String)> = self
-            .registry()
+            .types.registry()
             .role_attribute_types
             .iter()
             // Same-named roles (`role Some[::T] { has T $.value }` beside
@@ -559,7 +543,7 @@ impl Interpreter {
             cx.class_def.attribute_types.entry(attr).or_insert(tc);
         }
         let role_attr_smileys: Vec<(String, String)> = self
-            .registry()
+            .types.registry()
             .role_attribute_smileys
             .iter()
             .filter(|((r, _), _)| r == base_role_name)
@@ -762,7 +746,7 @@ impl Interpreter {
         }
         {
             let owner = Symbol::intern(cx.name);
-            let mut registry = self.registry_mut();
+            let mut registry = self.types.registry_mut();
             for (method_sym, composed) in pending_method_pushes {
                 for def in composed {
                     registry.push_user_method(owner, method_sym, def);
@@ -775,7 +759,7 @@ impl Interpreter {
         // of a loop redeclaring the class) the body does not run again, but
         // the rebuilt methods still close over its one run.
         self.reapply_composed_nested_method_captures(base_role_name, cx.name);
-        for ancestor in self.role_ancestor_names(base_role_name) {
+        for ancestor in self.types.role_ancestor_names(base_role_name) {
             self.reapply_composed_nested_method_captures(&ancestor, cx.name);
         }
         // #8083: re-validate every param-type check deferred at role
@@ -797,7 +781,7 @@ impl Interpreter {
         // real.
         if cx.is_hoisted_shell != super::registration_class::HoistedShell::Forward {
             self.apply_pending_role_attribute_traits(Some(cx), base_role_name)?;
-            self.copy_role_attribute_trait_objects(cx, base_role_name, &role);
+            self.types.copy_role_attribute_trait_objects(cx, base_role_name, &role);
         }
         self.propagate_composed_role_parent_specs(cx, base_role_name, &role, &role_param_values);
         Ok(())
@@ -854,21 +838,21 @@ impl Interpreter {
         mut cx: Option<&mut RoleCompositionCx<'_>>,
         role_name: &str,
     ) -> Result<(), RuntimeError> {
-        if self.registry().role_attribute_pending_traits.is_empty() {
+        if self.types.registry().role_attribute_pending_traits.is_empty() {
             return Ok(());
         }
         let mut roles = vec![role_name.to_string()];
-        roles.extend(self.role_ancestor_names(role_name));
+        roles.extend(self.types.role_ancestor_names(role_name));
         for role in roles {
             let pending: Vec<(String, crate::opcode::CompiledAttrDecl)> = self
-                .registry()
+                .types.registry()
                 .role_attribute_pending_traits
                 .iter()
                 .filter(|((r, _), _)| *r == role)
                 .map(|((_, attr), decl)| (attr.clone(), decl.clone()))
                 .collect();
             for (attr, decl) in pending {
-                self.registry_mut()
+                self.types.registry_mut()
                     .role_attribute_pending_traits
                     .remove(&(role.clone(), attr.clone()));
                 let saved_package = self.current_package();
@@ -884,7 +868,7 @@ impl Interpreter {
                 // attribute for every consumer, and the copy this composition
                 // already made of it.
                 if !core_effects.is_empty() {
-                    if let Some(role_def) = self.registry_mut().roles.get_mut(&role) {
+                    if let Some(role_def) = self.types.registry_mut().roles.get_mut(&role) {
                         let role_def: &mut crate::runtime::RoleDef = role_def;
                         core_effects.fold_into(
                             &mut role_def.attributes,
@@ -904,6 +888,26 @@ impl Interpreter {
             }
         }
         Ok(())
+    }
+
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Queue a post-registration `specialize` call for `class_name`: rakudo
+    /// drives `ParametricRoleHOW.specialize` when a class composes the role,
+    /// so a user `specialize` mixed into the role's HOW (the individual
+    /// role's, or the group's) runs.
+    pub(super) fn queue_role_how_specialize(&mut self, class_name: &str, role_name: &str, role_id: u64) {
+        // Queued unconditionally: a role attribute's trait (`has $.a is mooish`)
+        // mixes the hook into the role's HOW while the class composes the
+        // role's attributes, i.e. after this point. `drive_role_how_specialize`
+        // decides whether a user `specialize` is there.
+        let candidate_key = crate::runtime::types::role_candidate_type_name(role_name, role_id);
+        self.registry_mut().pending_role_specialize.push((
+            class_name.to_string(),
+            candidate_key,
+            role_name.to_string(),
+        ));
     }
 
     /// Give the composing class its own copy of each composed role

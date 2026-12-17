@@ -58,6 +58,9 @@ impl Interpreter {
         self.date_of_class(target, date)
     }
 
+}
+
+impl crate::runtime::type_state::TypeState {
     /// The owner whose class methods the type object `target` answers:
     /// `Date` or `DateTime`, or a user class whose MRO reaches one of them.
     // Cost: O(m), m = the class's MRO (cached), for a user class; O(1) else.

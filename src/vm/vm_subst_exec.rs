@@ -458,11 +458,11 @@ impl Interpreter {
         code: &CompiledCode,
         result: Value,
     ) -> Result<(), RuntimeError> {
-        if self.is_readonly("_") {
+        if self.lexicals.is_readonly("_") {
             // rakudo raises an `X::AdHoc`: "readonly variable or a value" for a
             // bound parameter (it still has a container), "immutable value"
             // for a literal topic.
-            return Err(match self.readonly_kind("_") {
+            return Err(match self.lexicals.readonly_kind("_") {
                 Some(crate::ast::ReadonlyKind::Alias) => RuntimeError::readonly_variable(),
                 _ => RuntimeError::immutable_value(),
             });

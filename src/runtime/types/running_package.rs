@@ -49,7 +49,7 @@ impl Interpreter {
         let method_class = if floor > 0 && frames.is_empty() {
             None
         } else {
-            self.method_class_stack_top_sym()
+            self.types.method_class_stack_top_sym()
         };
         [
             method_class,

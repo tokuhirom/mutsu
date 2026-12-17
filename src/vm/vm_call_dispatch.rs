@@ -129,7 +129,7 @@ impl Interpreter {
         if self.module.operator_has_import_scope_sym(name_sym) {
             return self.has_proto_memoized(name, name_sym);
         }
-        let pgen = self.routines().proto_generation();
+        let pgen = self.types.routines().proto_generation();
         if self.caches.has_proto_cache_gen != pgen {
             self.caches.has_proto_cache.clear();
             self.caches.has_proto_cache_gen = pgen;
@@ -723,7 +723,7 @@ impl Interpreter {
 
         // Set up samewith and multi-dispatch context that call_compiled_function_named
         // expects the caller to manage (mirrors exec_call_fn_op).
-        self.push_samewith_context(&name, None, None);
+        self.dispatch.push_samewith_context(&name, None, None);
         // The winner is already in hand — this function was *given* the
         // resolved candidate — so the frame takes it instead of resolving the
         // name all over again. For a value-dependent `multi` (a `where`
@@ -763,7 +763,7 @@ impl Interpreter {
         // module's file-scope `my` is lexical to its compunit, and a module
         // sub's write to one must stay off the loading script's same-named
         // lexical (`t/module-file-scope-lexical.t`).
-        let light_eligible = self.unit_of_source_sym(cf.source_file_sym()) == self.current_unit
+        let light_eligible = self.io.unit_of_source_sym(cf.source_file_sym()) == self.current_unit
             && self.is_positional_light_call_eligible(
                 &cf,
                 &name,
@@ -796,7 +796,7 @@ impl Interpreter {
             && def
                 .param_defs
                 .iter()
-                .any(|pd| self.param_runs_constraint_predicate(pd));
+                .any(|pd| self.types.param_runs_constraint_predicate(pd));
         let trusted_site;
         let site = if trusted {
             trusted_site = site.trusting_constraints(true);
@@ -818,7 +818,7 @@ impl Interpreter {
                 site,
             )
         } else {
-            self.discard_pending_call_arg_sources();
+            self.dispatch.discard_pending_call_arg_sources();
             let site = site.with_arg_sources(arg_sources.map(std::sync::Arc::new));
             self.call_compiled_function_named(&cf, args, fns, def.package, def.name, &site)
         };
@@ -844,7 +844,7 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
     ) -> Result<Value, RuntimeError> {
         let name = def.name.resolve();
-        self.push_samewith_context(&name, None, None);
+        self.dispatch.push_samewith_context(&name, None, None);
         let pushed_dispatch = loan_env!(
             self,
             push_multi_dispatch_frame_with_winner_sym(
@@ -860,7 +860,7 @@ impl Interpreter {
         // leaves them, and are cleared after it so no nested call binds
         // against them (mutsu#10520).
         let result = self.vm_call_on_value(code, args, Some(compiled_fns));
-        self.set_pending_call_arg_sources(None);
+        self.dispatch.set_pending_call_arg_sources(None);
         self.dispatch.pop_samewith_context();
         if pushed_dispatch {
             self.dispatch.pop_multi_dispatch();

@@ -62,6 +62,7 @@ impl Interpreter {
             return false;
         }
         let sources = self
+            .dispatch
             .pending_call_arg_sources()
             .filter(|sources| sources.len() == args.len());
         for (i, (param, arg)) in params.iter().zip(args).enumerate() {
@@ -121,7 +122,7 @@ impl Interpreter {
 
         // The one-shot channels the general binder consumes on every call
         // (see `closure_light_def_bind`).
-        self.discard_pending_call_arg_sources();
+        self.dispatch.discard_pending_call_arg_sources();
         self.dispatch.call_arg_source_slots.clear();
 
         if Self::call_owns_args_array(data) {
@@ -153,7 +154,8 @@ impl Interpreter {
                         self.env_mut()
                             .remove_sym(Self::type_meta_key_for_sym(param.storage));
                     }
-                    self.mark_readonly_sym_with(param.storage, readonly);
+                    self.lexicals
+                        .mark_readonly_sym_with(param.storage, readonly);
                 }
                 EntryParamKind::Sigilless {
                     alias_key,

@@ -185,7 +185,7 @@ impl Interpreter {
         // after the phases; a program declaring none (the common case) has
         // nothing to apply.
         {
-            let registry = self.registry();
+            let registry = self.types.registry();
             if !registry.class_attribute_does_roles.is_empty()
                 || !registry.class_attribute_container_mixins.is_empty()
             {
@@ -213,7 +213,7 @@ impl Interpreter {
             return None;
         }
         {
-            let registry = self.registry();
+            let registry = self.types.registry();
             if !registry.class_attribute_does_roles.is_empty()
                 || !registry.class_attribute_container_mixins.is_empty()
             {

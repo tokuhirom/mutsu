@@ -140,35 +140,14 @@ impl Interpreter {
             }
         }
         if is_native {
-            self.registry_mut()
+            self.types.registry_mut()
                 .native_decls
                 .insert(type_name.to_string(), decl);
         }
         Ok(())
     }
 
-    /// The traits a `native` declaration of `type_name` recorded, if any.
-    // Cost: O(r), r = chars of the recorded REPR name (cloned).
-    pub(crate) fn native_decl(&self, type_name: &str) -> Option<NativeDecl> {
-        self.registry().native_decls.get(type_name).cloned()
-    }
 
-    /// Resolve a parameter constraint to its core native integer layout, if
-    /// it names either a core native type or a compatible native declaration.
-    // Cost: O(n) average, n = chars in the constraint (the registry lookup hashes it).
-    pub(crate) fn native_int_binding_type<'a>(
-        &self,
-        constraint: &'a str,
-    ) -> Option<&'a str> {
-        let (base, _) = crate::runtime::types::strip_type_smiley(constraint);
-        if crate::runtime::native_types::is_native_int_type(base) {
-            return Some(base);
-        }
-        self.registry()
-            .native_decls
-            .get(base)
-            .and_then(|decl| decl.core_native_name())
-    }
 }
 
 /// `.REPR` of the type object of a built-in buffer name. `buf8`, `blob16`, ...
@@ -215,6 +194,32 @@ pub(crate) fn builtin_native_repr(type_name: &str) -> Option<&'static str> {
         Some("P6str")
     } else {
         None
+    }
+}
+
+
+impl crate::runtime::type_state::TypeState {
+    /// The traits a `native` declaration of `type_name` recorded, if any.
+    // Cost: O(r), r = chars of the recorded REPR name (cloned).
+    pub(crate) fn native_decl(&self, type_name: &str) -> Option<NativeDecl> {
+        self.registry().native_decls.get(type_name).cloned()
+    }
+
+    /// Resolve a parameter constraint to its core native integer layout, if
+    /// it names either a core native type or a compatible native declaration.
+    // Cost: O(n) average, n = chars in the constraint (the registry lookup hashes it).
+    pub(crate) fn native_int_binding_type<'a>(
+        &self,
+        constraint: &'a str,
+    ) -> Option<&'a str> {
+        let (base, _) = crate::runtime::types::strip_type_smiley(constraint);
+        if crate::runtime::native_types::is_native_int_type(base) {
+            return Some(base);
+        }
+        self.registry()
+            .native_decls
+            .get(base)
+            .and_then(|decl| decl.core_native_name())
     }
 }
 

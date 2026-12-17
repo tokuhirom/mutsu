@@ -191,7 +191,7 @@ impl Interpreter {
         pd: &ParamDef,
         sp: &SigParam,
     ) -> Option<(String, String, ArgKind)> {
-        let ty = self.usage_param_type(sp);
+        let ty = self.types.usage_param_type(sp);
         let (constraints, literals, total) = usage_constraints(pd, sp, &ty);
         // A bare literal parameter (`'add'`) carries a placeholder name.
         let anonymous = sp.name.is_empty() || pd.is_literal();
@@ -287,36 +287,6 @@ impl Interpreter {
         Some((argument.clone(), argument, ArgKind::Positional))
     }
 
-    /// Split a parameter's declared type the way Rakudo's `Parameter` does:
-    /// a subset type contributes its nominal base as `.type` and itself as a
-    /// constraint (`S $x` has type `Any` and constraint `S`).
-    fn usage_param_type(&self, sp: &SigParam) -> ParamType {
-        let Some(declared) = sp.type_constraint.clone() else {
-            return ParamType::default();
-        };
-        let registry = self.registry();
-        let Some(mut subset) = registry.subsets.get(declared.as_str()) else {
-            return ParamType {
-                nominal: Some(declared),
-                subset: None,
-            };
-        };
-        // A subset of a subset: walk to the first non-subset base.
-        let mut nominal = subset.base.clone();
-        for _ in 0..32 {
-            match registry.subsets.get(nominal.as_str()) {
-                Some(next) => {
-                    subset = next;
-                    nominal = subset.base.clone();
-                }
-                None => break,
-            }
-        }
-        ParamType {
-            nominal: Some(nominal),
-            subset: Some(declared),
-        }
-    }
 
     /// Whether a named option's type (or one of its constraints) accepts
     /// `True`, which makes its value optional on the command line (`[=Int]`).
@@ -346,7 +316,7 @@ impl Interpreter {
     /// The sorted value names of the enum `type_name`, space-separated.
     fn usage_enum_options(&self, type_name: &str) -> Option<String> {
         let key = self.resolve_enum_type_key(type_name)?;
-        let registry = self.registry();
+        let registry = self.types.registry();
         let variants = registry.enum_types.get(key.as_str())?;
         let mut names: Vec<&str> = variants.iter().map(|(k, _)| k.as_str()).collect();
         names.sort_unstable();
@@ -456,5 +426,38 @@ fn usage_type_name(sp: &SigParam, ty: &ParamType) -> String {
     match declared {
         Some(t) => format!("{role}[{t}]"),
         None => role.to_string(),
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Split a parameter's declared type the way Rakudo's `Parameter` does:
+    /// a subset type contributes its nominal base as `.type` and itself as a
+    /// constraint (`S $x` has type `Any` and constraint `S`).
+    fn usage_param_type(&self, sp: &SigParam) -> ParamType {
+        let Some(declared) = sp.type_constraint.clone() else {
+            return ParamType::default();
+        };
+        let registry = self.registry();
+        let Some(mut subset) = registry.subsets.get(declared.as_str()) else {
+            return ParamType {
+                nominal: Some(declared),
+                subset: None,
+            };
+        };
+        // A subset of a subset: walk to the first non-subset base.
+        let mut nominal = subset.base.clone();
+        for _ in 0..32 {
+            match registry.subsets.get(nominal.as_str()) {
+                Some(next) => {
+                    subset = next;
+                    nominal = subset.base.clone();
+                }
+                None => break,
+            }
+        }
+        ParamType {
+            nominal: Some(nominal),
+            subset: Some(declared),
+        }
     }
 }

@@ -98,9 +98,9 @@ impl Interpreter {
             NqpOpTable::P6 => self.call_nqp_op_p6(op, args),
             NqpOpTable::Sys => self.call_nqp_op_sys(op, args),
             NqpOpTable::Fs => self.call_nqp_op_fs(op, args),
-            NqpOpTable::Decoder => self.call_nqp_op_decoder(op, args),
+            NqpOpTable::Decoder => self.types.call_nqp_op_decoder(op, args),
             NqpOpTable::Capture => self.call_nqp_op_capture(op, args),
-            NqpOpTable::Sc => self.call_nqp_op_sc(op, args),
+            NqpOpTable::Sc => self.types.call_nqp_op_sc(op, args),
             NqpOpTable::Lexical => self.call_nqp_op_lexical(op, args),
         };
         match claimed {
@@ -126,15 +126,15 @@ impl Interpreter {
             // Cost: O(v), v = variables visible in the current frame.
             "ctx" => Ok(self.nqp_ctx()),
             // Cost: O(1).
-            "ctxcaller" => Ok(self.nqp_ctxcaller(args)),
+            "ctxcaller" => Ok(self.eval.nqp_ctxcaller(args)),
             // The caller skipping thunk frames: mutsu runs a thunk (a `where`,
             // a default) without a context of its own, so it is the caller.
             // Cost: O(1).
-            "ctxcallerskipthunks" => Ok(self.nqp_ctxcaller(args)),
+            "ctxcallerskipthunks" => Ok(self.eval.nqp_ctxcaller(args)),
             // Cost: O(v), v = variables visible in the enclosing scope.
-            "ctxouter" => self.nqp_ctxouter(args),
+            "ctxouter" => self.eval.nqp_ctxouter(args),
             // Cost: O(v), v = variables in the context.
-            "ctxlexpad" => Ok(self.nqp_ctxlexpad(args)),
+            "ctxlexpad" => Ok(self.eval.nqp_ctxlexpad(args)),
             // Cost: O(m), m = chars of the key (copied by to_string_value, then hashed); a non-Hash target adds an AT-KEY method dispatch.
             "atkey" => {
                 let hash = args.first().cloned().unwrap_or(Value::NIL);

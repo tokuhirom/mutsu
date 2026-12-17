@@ -804,7 +804,7 @@ impl Interpreter {
         self.check_type_capture_inheritance(&body_main)?;
         self.preregister_top_level_subs(&body_main)?;
         self.preregister_inline_package_subs(&body_main)?;
-        self.preregister_routine_enums(
+        self.types.preregister_routine_enums(
             &crate::runtime::routine_scoped_enums::RoutineEnumCollector::collect(&body_main),
         );
         // Rakudo rejects a call to a routine declared nowhere in the unit at
@@ -1030,7 +1030,7 @@ impl Interpreter {
         // was unwinding when it was requested is not reported and does not
         // change the status (rakudo: `{ die "x"; CATCH { exit } }` is status 0).
         if let Err(e) = &body_result
-            && self.is_halted()
+            && self.control.is_halted()
             && e.exception.is_some()
             && Self::is_inline_catchable(e)
         {
@@ -1100,7 +1100,7 @@ impl Interpreter {
         self.eval.last_value = last_value;
 
         // Check for unresolved package/class stubs (X::Package::Stubbed)
-        self.check_unresolved_stubs()?;
+        self.types.check_unresolved_stubs()?;
 
         // Auto-call MAIN sub if defined, with CLI argument parsing. Skipped when
         // the program already drove MAIN itself via an explicit `RUN-MAIN`, and
@@ -1110,12 +1110,12 @@ impl Interpreter {
         // `Usage:` and exited 2 where raku exits 0 silently — which also made
         // `use <dist>; exit 0` an unusable probe for the dist-compatibility sweep,
         // since every dist exporting a MAIN dispatched it.
-        let main_result = if !self.eval.explicit_run_main && !self.is_halted() {
+        let main_result = if !self.eval.explicit_run_main && !self.control.is_halted() {
             self.dispatch_main(&compiled_fns)
         } else {
             Ok(())
         };
-        if defer_exit_phasers && !self.is_halted() {
+        if defer_exit_phasers && !self.control.is_halted() {
             // An `exit` leaves no scope, so it skips them.
             let queue = if success_queue && main_result.is_ok() {
                 &success_ph
@@ -1141,7 +1141,7 @@ impl Interpreter {
         // GC program-end collect: deliver DESTROY for leaked cycles. Skipped
         // when nothing can observe it (no DESTROY classes, no gc log/verify/
         // stats) — see `gc::collect_at_program_end`.
-        crate::gc::collect_at_program_end(self.registry_has_destroy_methods());
+        crate::gc::collect_at_program_end(self.types.registry_has_destroy_methods());
         Ok(self.io.output_sink().output.clone())
     }
 
@@ -1505,7 +1505,7 @@ impl Interpreter {
     /// including augment bodies.
     // Cost: O(n), n = current package name bytes.
     pub(super) fn current_class_is_hidden(&self) -> bool {
-        self.registry().hidden_classes.contains(self.current_package_sym().as_str())
+        self.types.registry().hidden_classes.contains(self.current_package_sym().as_str())
     }
 
     pub(crate) fn run_block_raw(&mut self, stmts: &[Stmt]) -> Result<(), RuntimeError> {
@@ -1640,7 +1640,7 @@ impl Interpreter {
         // that ran to a `say` and then blocked/exited still left its text in the
         // shared buffer; at program exit it must reach real stdout, matching Raku
         // where completed thread output is not lost.
-        self.drain_shared_thread_output();
+        self.io.drain_shared_thread_output();
         // A worker's `exit` still pending is adopted here at the latest; one
         // that arrives after this point ends the process directly (ADR-11617).
         self.control.adopt_pending_worker_exit(true);

@@ -49,12 +49,12 @@ impl Interpreter {
             // (`my package EXPORT { Mod::Name }`) only sees there.
             || self.lexicals.our_table().keys().any(|k| k.starts_with(&prefix))
             || self
-                .registry()
+                .types.registry()
                 .classes
                 .keys()
                 .any(|k| k.starts_with(&prefix))
             || self
-                .routines()
+                .types.routines()
                 .functions
                 .keys_including_pending()
                 .any(|k| k.as_str().starts_with(&prefix))
@@ -730,17 +730,17 @@ impl Interpreter {
             .chain(self.module.module_toplevel.package_symbols.keys())
             .any(|k| k.starts_with(&prefix))
             || self
-                .routines()
+                .types.routines()
                 .functions
                 .keys_including_pending()
                 .any(|k| k.as_str().starts_with(&prefix))
             || self
-                .registry()
+                .types.registry()
                 .classes
                 .keys()
                 .any(|k| k.starts_with(&prefix))
             || self
-                .registry()
+                .types.registry()
                 .package_kinds
                 .keys()
                 .any(|k| k.starts_with(&prefix))

@@ -37,7 +37,7 @@ impl Interpreter {
         };
         let declares = |vm: &mut Self, name: &str| match object.view() {
             ValueView::Instance { class_name, .. } => vm.has_user_method(class_name.as_str(), name),
-            _ => vm.mixin_role_has_method(object, name),
+            _ => vm.types.mixin_role_has_method(object, name),
         };
         let method = if declares(self, primary) {
             primary

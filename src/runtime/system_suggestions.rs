@@ -116,6 +116,27 @@ impl Interpreter {
         rakudo_suggest::suggest(symbol, candidates)
     }
 
+
+
+    /// [`suggest_routine_names_including`](Self::suggest_routine_names_including)
+    /// for the analysis frontend, which has no interpreter to read a registry
+    /// from (ADR-0065 S2).
+    // Cost: O(min(e + b, 1000) * l * m), e = `extra`, b = setting names.
+    pub(crate) fn static_routine_suggestions(name: &str, extra: &HashSet<String>) -> Vec<String> {
+        let mut own: Vec<String> = extra.iter().map(|n| format!("&{n}")).collect();
+        own.sort();
+        suggest_routines(name, own.iter().map(String::as_str))
+    }
+
+
+    /// rakudo's suggestion heuristic over an explicit candidate list.
+    // Cost: O(min(n, 1000) * l * m), n = candidates.
+    pub(crate) fn suggest_from_candidates(name: &str, candidates: &[String]) -> Vec<String> {
+        rakudo_suggest::suggest(name, candidates.iter().map(String::as_str))
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
     /// Suggest routine names for an undeclared routine `name`: rakudo's
     /// `suggest-routines` over the program's routines and the setting. Used
     /// for X::Undeclared::Symbols `.routine_suggestion`.
@@ -148,16 +169,6 @@ impl Interpreter {
         suggest_routines(name, own.iter().chain(registered.iter()).map(String::as_str))
     }
 
-    /// [`suggest_routine_names_including`](Self::suggest_routine_names_including)
-    /// for the analysis frontend, which has no interpreter to read a registry
-    /// from (ADR-0065 S2).
-    // Cost: O(min(e + b, 1000) * l * m), e = `extra`, b = setting names.
-    pub(crate) fn static_routine_suggestions(name: &str, extra: &HashSet<String>) -> Vec<String> {
-        let mut own: Vec<String> = extra.iter().map(|n| format!("&{n}")).collect();
-        own.sort();
-        suggest_routines(name, own.iter().map(String::as_str))
-    }
-
     /// Suggest type names for an undeclared type `name`: rakudo's
     /// `suggest-typename`, its common misspellings first, then every name in
     /// scope that is not a variable or a routine. Used for
@@ -178,11 +189,5 @@ impl Interpreter {
             .filter(|n| !n.starts_with(['$', '%', '@', '&', ':']));
         suggestions.extend(rakudo_suggest::suggest(name, candidates));
         suggestions
-    }
-
-    /// rakudo's suggestion heuristic over an explicit candidate list.
-    // Cost: O(min(n, 1000) * l * m), n = candidates.
-    pub(crate) fn suggest_from_candidates(name: &str, candidates: &[String]) -> Vec<String> {
-        rakudo_suggest::suggest(name, candidates.iter().map(String::as_str))
     }
 }

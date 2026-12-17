@@ -25,7 +25,7 @@ impl super::registry::Registry {
     }
 }
 
-impl Interpreter {
+impl crate::runtime::type_state::TypeState {
     /// Whether the role composed as `owner` (`Some` or `Some[Int]`) declares
     /// `attr` with a type, so that a `role_attribute_types` entry under its
     /// base name is its own and not a same-named candidate's. True when the

@@ -209,12 +209,12 @@ impl Interpreter {
         // Asked once per call: both the wrapped-token check here and the
         // rule frame's routine slot depend on it, and each ask takes the
         // registry's read lock.
-        let any_wraps = self.has_any_wrap_chains();
+        let any_wraps = self.types.has_any_wrap_chains();
         let verdict = if any_wraps
             && self.token_method_has_wrap_chain(pkg.as_str(), &spec.lookup_name)
         {
             CallTarget::Wrapped
-        } else if !self.registry().grammar_custom_how.is_empty()
+        } else if !self.types.registry().grammar_custom_how.is_empty()
             && matches!(
                 verdict,
                 CallTarget::Plain(..) | CallTarget::Proto(_) | CallTarget::Eager(..)

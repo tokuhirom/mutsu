@@ -15,7 +15,7 @@ impl Interpreter {
     /// where each class's private-method table is its own.
     // Cost: O(m), m = methods declared directly on the class.
     pub(crate) fn class_private_method_entries(&self, class_name: &str) -> Vec<(String, Value)> {
-        let registry = self.registry();
+        let registry = self.types.registry();
         if !registry.classes.contains_key(class_name) {
             return Vec::new();
         }
@@ -70,7 +70,7 @@ impl Interpreter {
     /// of one in a unit tree).
     // Cost: O(m), m = overloads of the method name in the role.
     pub(crate) fn role_private_method_object(&self, role_name: &str, name: &str) -> Option<Value> {
-        let registry = self.registry();
+        let registry = self.types.registry();
         let overloads: Vec<_> = registry
             .roles
             .get(role_name)?

@@ -28,7 +28,7 @@ impl Interpreter {
             ValueView::Package(name) => name.resolve(),
             ValueView::Instance { class_name, .. } => class_name.resolve(),
             ValueView::Mixin(inner, mixins) => match inner.as_ref().view() {
-                ValueView::Package(_) => match self.mixin_class_of_type_object(receiver) {
+                ValueView::Package(_) => match self.types.mixin_class_of_type_object(receiver) {
                     Some(name) => name,
                     None => return Ok(None),
                 },
@@ -40,7 +40,7 @@ impl Interpreter {
                     let roles = Self::mixin_role_applications(mixins);
                     if roles.is_empty()
                         || roles.iter().any(|(name, args)| {
-                            args.is_some() || !self.registry().roles.contains_key(name)
+                            args.is_some() || !self.types.registry().roles.contains_key(name)
                         })
                     {
                         return Ok(None);
@@ -305,7 +305,7 @@ impl Interpreter {
     fn establish_grammar_body_statics(&mut self, package: &str) -> Vec<(String, Option<Value>)> {
         let mut packages = vec![package.to_string()];
         packages.extend(
-            self.mro_readonly(package)
+            self.types.mro_readonly(package)
                 .into_iter()
                 .filter(|p| p != package),
         );
@@ -681,7 +681,7 @@ impl Interpreter {
         // of the grammar (which is how method resolution finds the grammar's own
         // `FAILGOAL`) carrying the Cursor positional state.
         if self
-            .registry()
+            .types.registry()
             .user_method_overloads(package_name, "FAILGOAL")
             .is_some()
         {
@@ -973,7 +973,7 @@ impl Interpreter {
         // every subrule (Grammar::Profiler::Simple counts `TOP` too).
         if !is_method_start_rule
             && !start_bypass
-            && !self.registry().grammar_custom_how.is_empty()
+            && !self.types.registry().grammar_custom_how.is_empty()
         {
             let pos = start_pos.or(continue_pos).unwrap_or(0);
             // The wrapper's own call of the original rule (`$meth($cursor)`)

@@ -181,7 +181,7 @@ impl Interpreter {
         let Some(value) = self.enum_bare_value(name) else {
             return Ok(None);
         };
-        self.poisoned_enum_alias_check(name)?;
+        self.types.poisoned_enum_alias_check(name)?;
         Ok(Some(value))
     }
 
@@ -248,7 +248,7 @@ impl Interpreter {
                 self.routine_stack.last().and_then(|frame| frame.def_file)
             };
             def_file
-                .map(|file| self.unit_of_source_sym(Some(file)))
+                .map(|file| self.io.unit_of_source_sym(Some(file)))
                 .unwrap_or(self.current_unit)
         };
         for candidate in self.running_package_candidates().into_iter().flatten() {
@@ -275,6 +275,9 @@ impl Interpreter {
         None
     }
 
+}
+
+impl crate::runtime::type_state::TypeState {
     /// Reject a bare enum-key read whose name was declared by more than one enum.
     ///
     /// Raku "poisons" such an alias: only the package-qualified spelling
@@ -288,7 +291,7 @@ impl Interpreter {
         if crate::qualified::is_qualified_str(name) {
             return Ok(());
         }
-        let Some(pkg_name) = self.types.is_poisoned_enum_alias(name) else {
+        let Some(pkg_name) = self.is_poisoned_enum_alias(name) else {
             return Ok(());
         };
         let pkg_name = pkg_name.to_string();

@@ -23,6 +23,6 @@ impl Interpreter {
     /// type its written name already denotes, and so declares nothing.
     // Cost: O(n), n = length of `written` (hash lookups).
     pub(super) fn nested_compound_stub_is_forward_decl(&self, written: &str) -> bool {
-        self.has_type_direct(written) && !self.registry().class_stubs.contains(written)
+        self.has_type_direct(written) && !self.types.registry().class_stubs.contains(written)
     }
 }

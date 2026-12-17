@@ -80,7 +80,7 @@ impl Interpreter {
         // depending on which unit is asking; this cache is keyed by
         // (name, package, arity, types) only, so such a name must bypass it
         // (`runtime/unit_private_routines.rs`).
-        let cache_key = (!is_multi && !self.is_unit_scoped_routine_name(name)).then(|| {
+        let cache_key = (!is_multi && !self.module.is_unit_scoped_routine_name(name)).then(|| {
             (
                 name_sym,
                 self.current_package_sym(),

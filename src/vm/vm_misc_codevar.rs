@@ -274,7 +274,7 @@ impl Interpreter {
             let env_key = format!("&{}", name);
             let is_declared = self.env().contains_key(&env_key);
             if !is_declared {
-                let suggestions = self.suggest_routine_names(name);
+                let suggestions = self.types.suggest_routine_names(name);
                 return Err(RuntimeError::undeclared_routine_symbols(
                     name,
                     format!("Undeclared routine:\n    {} used at line 1", name),
@@ -320,7 +320,7 @@ impl Interpreter {
             && !self.has_proto(name)
             && !self.has_multi_candidates_unindexed(name)
         {
-            let suggestions = self.suggest_routine_names(name);
+            let suggestions = self.types.suggest_routine_names(name);
             return Err(RuntimeError::undeclared_routine_symbols(
                 name,
                 format!("Undeclared routine:\n    &{} used at line 1", name),
@@ -879,14 +879,14 @@ impl Interpreter {
         // usual "Cannot modify an immutable value" error rather than silently
         // bypassing the mark.
         let has_container_source = self.topic_state.topic_container_source.is_some();
-        let was_ro_kind = self.readonly_kind("_");
+        let was_ro_kind = self.lexicals.readonly_kind("_");
         let bypass = was_ro_kind.is_some() && has_container_source;
         if bypass {
-            self.unmark_readonly("_");
+            self.lexicals.unmark_readonly("_");
         }
         let r = self.exec_assign_expr_op(code, name_idx, false);
         if bypass {
-            self.restore_readonly("_", was_ro_kind);
+            self.lexicals.restore_readonly("_", was_ro_kind);
         }
         r?;
         // Whole-container topic (`given @a`/`with %h`): `$_` aliases the container,

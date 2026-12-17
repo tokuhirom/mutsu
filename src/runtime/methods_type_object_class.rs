@@ -29,7 +29,7 @@ impl Interpreter {
                 if crate::builtins::method_table::class_method_owner(&name) {
                     name
                 } else {
-                    self.class_mro(&name)
+                    self.types.class_mro(&name)
                         .iter()
                         .map(|parent| parent.resolve())
                         .find(|parent| crate::builtins::method_table::class_method_owner(parent))?
