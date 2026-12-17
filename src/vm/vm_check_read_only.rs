@@ -67,7 +67,12 @@ impl Interpreter {
     // Cost: O(1).
     #[inline]
     pub(super) fn read_only_check_clear(&self, code: &CompiledCode, name_idx: u32) -> bool {
-        self.read_only_check_clear_sym(code, code.const_sym(name_idx))
+        let sym = code.const_sym(name_idx);
+        (!crate::value::readonly_binding_cells_possible()
+            || code
+                .sole_local_slot_of_const(name_idx)
+                .is_some_and(|slot| self.local_slot_holds_no_cell_at(slot)))
+            && self.read_only_check_clear_rest(code, sym)
     }
 
     /// [`Self::read_only_check_clear`] for an already-resolved name.
@@ -80,7 +85,15 @@ impl Interpreter {
     ) -> bool {
         (!crate::value::readonly_binding_cells_possible()
             || self.local_slot_holds_no_cell(code, sym))
-            && !crate::env::sigilless_readonly_key_possible_for(sym)
+            && self.read_only_check_clear_rest(code, sym)
+    }
+
+    /// The gates of [`Self::read_only_check_clear_sym`] after the
+    /// readonly-binding-cell one.
+    // Cost: O(1).
+    #[inline]
+    fn read_only_check_clear_rest(&self, code: &CompiledCode, sym: crate::symbol::Symbol) -> bool {
+        !crate::env::sigilless_readonly_key_possible_for(sym)
             && !Self::lean_readonly_term_named(code, sym)
             && !self.is_readonly_sym(sym)
             && !self.light_sigilless_readonly_live()
@@ -96,12 +109,18 @@ impl Interpreter {
     #[inline]
     fn local_slot_holds_no_cell(&self, code: &CompiledCode, sym: crate::symbol::Symbol) -> bool {
         match code.local_slots_of(sym) {
-            [slot] => self
-                .locals
-                .get(*slot as usize)
-                .is_some_and(|value| !value.is_container_ref()),
+            [slot] => self.local_slot_holds_no_cell_at(*slot),
             _ => false,
         }
+    }
+
+    /// Whether local `slot` exists and holds no cell.
+    // Cost: O(1).
+    #[inline]
+    fn local_slot_holds_no_cell_at(&self, slot: u32) -> bool {
+        self.locals
+            .get(slot as usize)
+            .is_some_and(|value| !value.is_container_ref())
     }
 
     /// [`Self::exec_check_read_only_op`] once its gates did not all clear.
