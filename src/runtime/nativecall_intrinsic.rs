@@ -52,14 +52,15 @@ pub(crate) fn nativecall_intrinsics_enabled() -> bool {
 }
 
 impl Interpreter {
-    /// Run the call of a native routine whose wrap chain is the single `$!do`
-    /// body `body` with `args` (see the module docs). `None` when the body is
+    /// Run the call of `routine`, a native routine whose wrap chain is the
+    /// single `$!do` body `body`, with `args` (see the module docs). `None` when the body is
     /// not the pinned replacement closure or the call is off its common path:
     /// the caller then runs the chain.
     // Cost: O(a + r) besides the FFI call, a = arguments, r = role
     // attributes of the routine.
     pub(crate) fn try_native_call_intrinsic(
         &mut self,
+        routine: &Value,
         body: &Value,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
@@ -69,16 +70,27 @@ impl Interpreter {
         let ValueView::Sub(data) = body.view() else {
             return None;
         };
-        if !code_source_file(body).is_some_and(is_pinned_nativecall_source) {
+        if !data
+            .source_file_sym()
+            .or_else(|| code_source_file(body))
+            .is_some_and(is_pinned_nativecall_source)
+        {
             return None;
         }
-        // The closure's `self`: the routine `setup-nativecall` ran on, whose
-        // `Native` role attributes the closure reads.
-        let routine = data.env.get("self")?.clone();
-        let ValueView::Mixin(_, mixins) = routine.view() else {
+        // The routine called, whose `Native` role attributes the closure
+        // reads as `self`: `does` on a routine stores its composition in the
+        // routine's identity cell (ADR-11827), so view the value through it.
+        let routine = Self::routine_current_view(routine).unwrap_or_else(|| routine.clone());
+        let (_, layers) = crate::value::peel_mixins(&routine);
+        if layers.is_empty() {
             return None;
+        }
+        let attr = |name: &str| {
+            layers
+                .iter()
+                .find_map(|layer| layer.role_attribute_by_name(name))
+                .map(|v| v.deref_container())
         };
-        let attr = |name: &str| mixins.role_attribute_by_name(name).map(|v| v.deref_container());
         if attr("any-callbacks").is_none_or(|v| v.truthy()) {
             return None;
         }

@@ -711,6 +711,9 @@ impl Interpreter {
         // hang; it costs raku's argument-position laziness, which mutsu never
         // had for `.map` anyway.
         self.reify_map_grep_seq_args(&args)?;
+        // The routine as called, roles and all: a native routine's `Native`
+        // role attributes live on its mixin (ADR-22471 D1).
+        let called = func.clone();
         let func = Self::unwrap_callable_mixin(func);
         // A native/accessor Method object runs its own candidate, not
         // whatever the invocant's class overrides it with (#10344).
@@ -980,7 +983,7 @@ impl Interpreter {
                 // `$!do` replacement closure: the VM does that closure's work
                 // (ADR-22471 D1).
                 if let [(crate::runtime::code_do_attr::DO_BODY_HANDLE, body)] = chain.as_slice()
-                    && let Some(result) = self.try_native_call_intrinsic(body, &sanitized_args)
+                    && let Some(result) = self.try_native_call_intrinsic(&called, body, &sanitized_args)
                 {
                     return result;
                 }
