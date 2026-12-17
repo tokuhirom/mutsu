@@ -283,6 +283,13 @@ impl Interpreter {
                 return Ok(LoopOutcome::Declined);
             }
         }
+        // Each `@a.elems` site must reach the built-in row, answering the
+        // length the kernel reads from the array's view.
+        for &site_ip in info.elems_sites.iter() {
+            if !self.elems_site_is_builtin(code, site_ip as usize) {
+                return Ok(LoopOutcome::Declined);
+            }
+        }
         // Each sub call must reach a sub kernel, as the generic call would.
         let mut callees = [0usize; super::vm_loop_kernel_compile::MAX_CALLS];
         for (k, &(call_ip, arity)) in info.calls.iter().enumerate() {
@@ -484,6 +491,7 @@ impl Interpreter {
                         .collect(),
                     readonly_checks: typed.readonly_checks.clone().into_boxed_slice(),
                     num_sites: typed.num_sites.clone().into_boxed_slice(),
+                    elems_sites: typed.elems_sites.clone().into_boxed_slice(),
                     calls: typed.calls.clone().into_boxed_slice(),
                     str_keys: typed.str_keys,
                     elem_read_slots: elem_reads.iter().map(|r| r.0).collect(),

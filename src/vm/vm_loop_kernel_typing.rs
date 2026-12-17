@@ -30,6 +30,8 @@ pub(super) struct Typed {
     pub(super) readonly_checks: Vec<(bool, u32)>,
     /// `.Num` call sites `(ip, receiver kind)`, vouched for at entry.
     pub(super) num_sites: Vec<(u32, SlotKind)>,
+    /// `@a.elems` sites (the `GetLocal` ip), vouched for at entry.
+    pub(super) elems_sites: Vec<u32>,
     /// Sub calls `(ip, arity)` in region order; each must reach a sub kernel
     /// (resolved at entry, ADR-19288 D3), and its index here is its slot in
     /// the kernel's callee table.
@@ -139,6 +141,17 @@ impl Walk<'_> {
                 self.t.num_sites.push((i as u32, k));
                 stack.push(K::Num);
                 i += 1;
+                continue;
+            }
+            // `@a.elems`: the length of a read array's view, an `Int`.
+            if let Some(s) = super::vm_loop_kernel_elems::elems_call(self.code, i) {
+                let &(_, shape, _) = self.elem_reads.iter().find(|e| e.0 == s)?;
+                if shape != ElemShape::Array {
+                    return None;
+                }
+                self.t.elems_sites.push(i as u32);
+                stack.push(K::Int);
+                i += 2;
                 continue;
             }
             if let Some((_, var, body_start, body_end, resume)) = nested_range(self.code, i) {
@@ -531,6 +544,7 @@ pub(super) fn type_region(
             decls: Vec::new(),
             readonly_checks: Vec::new(),
             num_sites: Vec::new(),
+            elems_sites: Vec::new(),
             calls: Vec::new(),
             joins: BTreeMap::new(),
             str_keys: false,

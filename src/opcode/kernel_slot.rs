@@ -148,6 +148,9 @@ pub(crate) struct LoopKernelInfo {
     /// `.Num` call sites `(ip, receiver kind)`, checked at entry to reach
     /// the built-in method.
     pub(crate) num_sites: Box<[(u32, SlotKind)]>,
+    /// `@a.elems` sites (the `GetLocal` ip), checked at entry to be answered
+    /// by the built-in row with the view's length.
+    pub(crate) elems_sites: Box<[u32]>,
     /// Sub calls `(CallFunc ip, arity)`, each resolved to a sub kernel at
     /// entry; the index is the call's slot in the callee table.
     pub(crate) calls: Box<[(u32, u8)]>,
