@@ -398,6 +398,3 @@ mod tests {
     }
 }
 
-#[cfg(test)]
-#[path = "lvalue_call/value_tests.rs"]
-mod value_tests;

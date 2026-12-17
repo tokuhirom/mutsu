@@ -63,3 +63,24 @@ pub(crate) fn native_element_default(value_type: &str) -> Option<Value> {
         None
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_native_int_value_wraps_to_its_type() {
+        assert_eq!(
+            wrap_native_int_value("uint8", 300).unwrap(),
+            Value::int(44)
+        );
+        assert_eq!(
+            wrap_native_int_value("int8", -129).unwrap(),
+            Value::int(127)
+        );
+        assert_eq!(
+            wrap_native_int_value("uint64", -1).unwrap(),
+            Value::bigint(NumBigInt::from(u64::MAX))
+        );
+    }
+}

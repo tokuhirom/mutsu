@@ -3,7 +3,6 @@ use crate::ast::Expr;
 use crate::parser::expr::expression;
 use crate::parser::primary::var::parse_var_name_from_str;
 use crate::symbol::Symbol;
-use crate::value::HostValueExt;
 
 use super::helpers::literal_str;
 
@@ -100,14 +99,15 @@ fn split_interp_var_name(var_rest: &str) -> Option<(&str, &str)> {
 /// `throws-like`'s message sniffing, so the exception is constructed here with
 /// its `.old`/`.replacement` attributes and embedded as a literal.
 fn obsolete_p5_deref_throw(sigil: char, inner: &str) -> Expr {
-    // TODO(ADR-21905 D6): carry the description in the tree and let the
-    // compiler build the instance; the parser should make no runtime values.
-    let payload = crate::value::Value::from_compile_error(
-        &crate::ast::compile_error::CompileError::obsolete_p5_deref(sigil, inner),
-    );
+    let error = crate::ast::compile_error::CompileError::obsolete_p5_deref(sigil, inner);
+    let payload = match crate::parse_hooks::compile_error_value(&error) {
+        Some(payload) => crate::ast::Expr::Host(payload),
+        // A tool that only parses throws the message.
+        None => Expr::Literal(crate::ast::Literal::str(error.message())),
+    };
     Expr::Call {
         name: Symbol::intern("die"),
-        args: vec![crate::ast::Expr::Host(crate::ast::HostValue::new(payload))],
+        args: vec![payload],
         listop: false,
     }
 }

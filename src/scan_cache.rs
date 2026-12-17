@@ -42,7 +42,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::precomp;
+use crate::cache_files as precomp;
 
 /// Identity of a source file at scan time: both halves of the precompilation
 /// cache's own validity test, so a dependency is judged exactly as strictly as
@@ -160,12 +160,12 @@ pub(crate) fn load<T: serde::de::DeserializeOwned>(
         return None;
     }
     let (meta, _): (ScanMetadata, usize) =
-        bincode::serde::decode_from_slice(&rest[..meta_len], precomp::decode_config()).ok()?;
+        bincode::serde::decode_from_slice(&rest[..meta_len], bincode::config::standard().with_limit::<{ 256 * 1024 * 1024 }>()).ok()?;
 
     if meta.source_path != canonical.to_string_lossy() {
         return None;
     }
-    if meta.version != precomp::interpreter_version() {
+    if meta.version != crate::parse_hooks::cache_version()? {
         let _ = std::fs::remove_file(&cache_file);
         return None;
     }
@@ -181,7 +181,7 @@ pub(crate) fn load<T: serde::de::DeserializeOwned>(
     }
 
     let (payload, _): (T, usize) =
-        bincode::serde::decode_from_slice(&rest[meta_len..], precomp::decode_config()).ok()?;
+        bincode::serde::decode_from_slice(&rest[meta_len..], bincode::config::standard().with_limit::<{ 256 * 1024 * 1024 }>()).ok()?;
     Some(LoadedScan {
         payload,
         deps: meta.deps,
@@ -200,6 +200,10 @@ pub(crate) fn save<T: serde::Serialize>(
     if !precomp::enabled_for_process() {
         return;
     }
+    // With no runtime there is no version to key the entry by: no cache.
+    let Some(version) = crate::parse_hooks::cache_version() else {
+        return;
+    };
     let Ok(canonical) = source_path.canonicalize() else {
         return;
     };
@@ -211,7 +215,7 @@ pub(crate) fn save<T: serde::Serialize>(
     let meta = ScanMetadata {
         source_path: canonical.to_string_lossy().into_owned(),
         stamp: stamp.clone(),
-        version: precomp::interpreter_version(),
+        version,
         deps: deps.to_vec(),
     };
     let Ok(meta_bytes) = bincode::serde::encode_to_vec(&meta, bincode::config::standard()) else {

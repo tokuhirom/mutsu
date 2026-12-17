@@ -95,6 +95,7 @@ pub(crate) fn iter() -> impl Iterator<Item = (&'static Symbol, &'static Value)> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::builtin_enum_consts::contains;
 
     #[test]
     fn a_constant_is_flagged_and_built_on_lookup() {

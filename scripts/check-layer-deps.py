@@ -121,7 +121,8 @@ SYNTAX = [
     # The thread's current unit file and the EVAL unit counter.
     "unit_source_file",
     # The runtime services the parser calls (ADR-21905 D6).
-    "parse_hooks", "symbol_serde", "alias_key_log",
+    "parse_hooks", "symbol_serde", "alias_key_log", "cache_files", "scan_cache",
+    "bundle_paths", "type_id", "builtin_types",
 ]
 # lib.rs re-exports of modules outside SYNTAX, reachable as `crate::<Name>`.
 OUTSIDE_REEXPORTS = [

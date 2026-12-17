@@ -54,7 +54,13 @@ pub(crate) fn register_loop_label(name: &str, at: &str) {
         .chars()
         .take(20)
         .collect();
-    let label = crate::value::label::make_label(name, &file, line, &prematch, &postmatch);
+    let label = crate::parse_hooks::make_label(&crate::parse_hooks::LabelSite {
+        name,
+        file: &file,
+        line,
+        prematch: &prematch,
+        postmatch: &postmatch,
+    });
     SCOPES.with(|s| {
         let mut scopes = s.borrow_mut();
         let current = scopes
@@ -78,12 +84,12 @@ pub(crate) fn is_declared_loop_label(name: &str) -> bool {
 }
 
 /// The `Label` value of the innermost declared loop label named `name`.
-pub(crate) fn declared_loop_label_value(name: &str) -> Option<crate::value::Value> {
+pub(crate) fn declared_loop_label_value(name: &str) -> Option<crate::ast::HostValue> {
     SCOPES.with(|s| {
         s.borrow()
             .iter()
             .rev()
-            .find_map(|scope| scope.loop_labels.get(name).cloned())
+            .find_map(|scope| scope.loop_labels.get(name).cloned().flatten())
     })
 }
 

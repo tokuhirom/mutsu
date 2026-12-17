@@ -5,6 +5,8 @@
 //! parses) each is a no-op: the regex is not validated and the first error
 //! ends the parse.
 
+use crate::ast::HostValue;
+use crate::ast::ParamDef;
 use crate::ast::compile_error::CompileError;
 use crate::ast::parse_failure::ParseFailure;
 
@@ -19,6 +21,28 @@ pub(crate) struct ParseHooks {
     /// Queue `error`, found at byte `at` of `source`, as a sorry of the unit
     /// being compiled; `false` when it cannot be (the parse then fails).
     pub(crate) queue_parse_sorry: fn(&CompileError, &str, usize) -> bool,
+    /// The `Signature` object of a signature literal (`:(Int $x)`) whose
+    /// parameters carry no code, built once at parse time.
+    pub(crate) make_signature: fn(&[ParamDef], Option<String>) -> HostValue,
+    /// A `Signature` object that only renders as `text` (the permissive
+    /// fallback of a signature literal the parameter parser rejects).
+    pub(crate) make_text_signature: fn(&str) -> HostValue,
+    /// The `Label` object of a loop label declared at `site`.
+    pub(crate) make_label: fn(&LabelSite<'_>) -> HostValue,
+    /// The exception object of `error`, to be thrown when its expression runs.
+    pub(crate) compile_error_value: fn(&CompileError) -> HostValue,
+    /// The interpreter's version stamp, which keys the parser's on-disk
+    /// module scan cache as it keys the precompilation cache.
+    pub(crate) cache_version: fn() -> String,
+}
+
+/// Where a loop label is declared: what its `Label` object reports.
+pub(crate) struct LabelSite<'a> {
+    pub(crate) name: &'a str,
+    pub(crate) file: &'a str,
+    pub(crate) line: i64,
+    pub(crate) prematch: &'a str,
+    pub(crate) postmatch: &'a str,
 }
 
 static HOOKS: std::sync::OnceLock<&'static ParseHooks> = std::sync::OnceLock::new();
@@ -56,4 +80,34 @@ pub(crate) fn enter_parse_region() -> Option<Box<dyn std::any::Any>> {
 // Cost: the runtime's queueing.
 pub(crate) fn queue_parse_sorry(error: &CompileError, source: &str, at: usize) -> bool {
     HOOKS.get().is_some_and(|h| (h.queue_parse_sorry)(error, source, at))
+}
+
+/// [`ParseHooks::make_signature`]; `None` with no runtime.
+// Cost: the runtime's signature build, O(p) in the parameters.
+pub(crate) fn make_signature(params: &[ParamDef], return_type: Option<String>) -> Option<HostValue> {
+    HOOKS.get().map(|h| (h.make_signature)(params, return_type))
+}
+
+/// [`ParseHooks::make_text_signature`]; `None` with no runtime.
+// Cost: O(|text|).
+pub(crate) fn make_text_signature(text: &str) -> Option<HostValue> {
+    HOOKS.get().map(|h| (h.make_text_signature)(text))
+}
+
+/// [`ParseHooks::make_label`]; `None` with no runtime.
+// Cost: O(1) plus the label's strings.
+pub(crate) fn make_label(site: &LabelSite<'_>) -> Option<HostValue> {
+    HOOKS.get().map(|h| (h.make_label)(site))
+}
+
+/// [`ParseHooks::compile_error_value`]; `None` with no runtime.
+// Cost: the runtime's exception build.
+pub(crate) fn compile_error_value(error: &CompileError) -> Option<HostValue> {
+    HOOKS.get().map(|h| (h.compile_error_value)(error))
+}
+
+/// [`ParseHooks::cache_version`]; `None` with no runtime (nothing is cached).
+// Cost: O(|version|) (the runtime computes it once per process).
+pub(crate) fn cache_version() -> Option<String> {
+    HOOKS.get().map(|h| (h.cache_version)())
 }

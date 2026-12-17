@@ -418,18 +418,6 @@ mod tests {
             }
         }
         assert_eq!(wrap_native_int_i128("Str", 5), None);
-        assert_eq!(
-            wrap_native_int_value("uint8", 300).unwrap(),
-            crate::value::Value::int(44)
-        );
-        assert_eq!(
-            wrap_native_int_value("int8", -129).unwrap(),
-            crate::value::Value::int(127)
-        );
-        assert_eq!(
-            wrap_native_int_value("uint64", -1).unwrap(),
-            crate::value::Value::bigint(NumBigInt::from(u64::MAX))
-        );
     }
 
     #[test]

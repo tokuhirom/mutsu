@@ -7,10 +7,6 @@ use crate::parser::primary::parse_call_arg_list;
 use crate::parser::primary::var::parse_ident_with_hyphens;
 use crate::parser::stmt::keyword;
 use crate::symbol::Symbol;
-use crate::value::HostValueExt;
-use crate::value::Value;
-use crate::value::signature::{make_signature_value, param_defs_to_sig_info};
-use std::collections::HashMap;
 
 /// Parse colonpair expressions: :$var, :@var, :%var, :name(expr), :name, :!name
 /// A colonpair's parenthesized value may carry a statement modifier, exactly as
@@ -139,17 +135,7 @@ pub(crate) fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
         let mut items = Vec::new();
         if r.starts_with(')') {
             let (r, _) = parse_char(r, ')')?;
-            let mut attrs = HashMap::new();
-            attrs.insert("raku".to_string(), Value::str_from(":()"));
-            attrs.insert("perl".to_string(), Value::str_from(":()"));
-            attrs.insert("gist".to_string(), Value::str_from(":()"));
-            return Ok((
-                r,
-                crate::ast::Expr::Host(crate::ast::HostValue::new(Value::make_instance(
-                    Symbol::intern("Signature"),
-                    attrs,
-                ))),
-            ));
+            return Ok((r, text_signature_expr(":()")));
         }
         loop {
             let mut item_input = r;
@@ -224,17 +210,7 @@ pub(crate) fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
                 .collect::<Vec<_>>()
                 .join(", ");
             let sig = format!(":({})", rendered);
-            let mut attrs = HashMap::new();
-            attrs.insert("raku".to_string(), Value::str(sig.clone()));
-            attrs.insert("perl".to_string(), Value::str(sig.clone()));
-            attrs.insert("gist".to_string(), Value::str(sig));
-            return Ok((
-                r_end,
-                crate::ast::Expr::Host(crate::ast::HostValue::new(Value::make_instance(
-                    Symbol::intern("Signature"),
-                    attrs,
-                ))),
-            ));
+            return Ok((r_end, text_signature_expr(&sig)));
         }
     }
     // :16(expr) — radix conversion shorthand (equivalent to UNBASE(16, expr))
@@ -924,36 +900,54 @@ pub(crate) fn signature_literal_expr(
     return_type: Option<String>,
 ) -> Expr {
     if has_custom_param_trait(&param_defs)
-        || crate::value::signature::params_carry_code(&param_defs)
+        || crate::ast::param_display::params_carry_code(&param_defs)
     {
-        let params = param_defs.iter().map(|p| p.name.clone()).collect();
-        let routine = Expr::AnonSubParams {
-            params,
-            param_defs,
-            return_type,
-            body: Vec::new(),
-            is_rw: false,
-            is_raw: false,
-            custom_traits: Default::default(),
-            is_whatever_code: false,
-            declarator: crate::ast::RoutineDeclarator::Sub,
-        };
-        return Expr::MethodCall {
-            target: Box::new(routine),
-            name: Symbol::intern("signature"),
-            args: Vec::new(),
-            modifier: None,
-            quoted: false,
-            sugar: false,
-        };
+        return signature_of_routine(param_defs, return_type);
     }
     // No interpreter is available at parse time, so a user-declared subset
     // parameter type in a bare `:(...)` signature literal is left unresolved
     // (see resolve_subset_base in value/signature.rs).
-    let sig_info = param_defs_to_sig_info(&param_defs, return_type);
-    crate::ast::Expr::Host(crate::ast::HostValue::new(make_signature_value(
-        sig_info, None,
-    )))
+    match crate::parse_hooks::make_signature(&param_defs, return_type.clone()) {
+        Some(sig) => crate::ast::Expr::Host(sig),
+        // A tool that only parses keeps the routine form above.
+        None => signature_of_routine(param_defs, return_type),
+    }
+}
+
+/// A signature literal that only renders as `text`; a plain string with no
+/// runtime to build the object.
+// Cost: O(|text|).
+fn text_signature_expr(text: &str) -> Expr {
+    match crate::parse_hooks::make_text_signature(text) {
+        Some(sig) => Expr::Host(sig),
+        None => Expr::Literal(crate::ast::Literal::str_from(text)),
+    }
+}
+
+/// `sub (params) {}.signature`: the signature built when the expression
+/// runs, in the scope it is written in.
+// Cost: O(p), p = the parameters.
+fn signature_of_routine(param_defs: Vec<crate::ast::ParamDef>, return_type: Option<String>) -> Expr {
+    let params = param_defs.iter().map(|p| p.name.clone()).collect();
+    let routine = Expr::AnonSubParams {
+        params,
+        param_defs,
+        return_type,
+        body: Vec::new(),
+        is_rw: false,
+        is_raw: false,
+        custom_traits: Default::default(),
+        is_whatever_code: false,
+        declarator: crate::ast::RoutineDeclarator::Sub,
+    };
+    Expr::MethodCall {
+        target: Box::new(routine),
+        name: Symbol::intern("signature"),
+        args: Vec::new(),
+        modifier: None,
+        quoted: false,
+        sugar: false,
+    }
 }
 
 fn has_custom_param_trait(params: &[crate::ast::ParamDef]) -> bool {

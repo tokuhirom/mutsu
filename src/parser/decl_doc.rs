@@ -402,8 +402,8 @@ pub(in crate::parser) fn attach_param(start: &str, end: &str, param: &ParamDef) 
     if !active() {
         return;
     }
-    let sig = crate::value::signature::param_def_to_sig_param(param);
-    let sigiled = format!("{}{}", sig.sigil, sig.name);
+    let (sigil, name) = crate::ast::param_display::sigil_and_name(param);
+    let sigiled = format!("{sigil}{name}");
     // Rakudo lets a `#=` document the parameter only right after its
     // variable (`$a #= doc`, `Int $a? #= doc`) or after the `,` that ends it.
     // After a default, a `where` or a trait with no `,` in between

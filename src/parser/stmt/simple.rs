@@ -356,7 +356,8 @@ pub(in crate::parser) struct LexicalScope {
     /// label always appears textually before the loop body that references it,
     /// so recording it at the declaration site is enough for the reference site
     /// to resolve it. See `is_declared_loop_label`.
-    loop_labels: HashMap<String, crate::value::Value>,
+    /// Each declared loop label and its `Label` object (none with no runtime).
+    loop_labels: HashMap<String, Option<crate::ast::HostValue>>,
     /// Names of the anonymous state variables (`$++` / `++$`) minted DIRECTLY in
     /// this scope. When the block finishes parsing, each becomes an implicit
     /// `state` declaration at the top of its statement list — Raku's bare `$` is

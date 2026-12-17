@@ -3988,6 +3988,7 @@ pub(crate) mod bind_decl;
 mod body_local_names;
 mod chains;
 mod param_default_ref;
+pub(crate) mod param_display;
 pub(crate) use param_default_ref::default_reads_earlier_positional;
 pub(crate) mod decl_compound_assign;
 pub(crate) mod decl_modifier;

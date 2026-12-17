@@ -212,7 +212,7 @@ pub(crate) const fn builtin_type_mro_strs(name: &str) -> Option<&'static [&'stat
     let mut i = 0;
     while i < CATALOG_A.len() + CATALOG_B.len() {
         let row = catalog_row_at(i);
-        if crate::value::const_str_eq(row.name, name) {
+        if crate::str_scan::const_str_eq(row.name, name) {
             return Some(row.mro);
         }
         i += 1;
@@ -228,7 +228,7 @@ pub(crate) const fn builtin_type_roles_strs(name: &str) -> &'static [&'static st
     let mut i = 0;
     while i < CATALOG_A.len() + CATALOG_B.len() {
         let row = catalog_row_at(i);
-        if crate::value::const_str_eq(row.name, name) {
+        if crate::str_scan::const_str_eq(row.name, name) {
             return row.roles;
         }
         i += 1;
@@ -246,7 +246,7 @@ pub(crate) const fn composes_role_at(mro: &[&str], m: usize, role: &str) -> bool
     const fn listed(roles: &[&str], role: &str) -> bool {
         let mut i = 0;
         while i < roles.len() {
-            if crate::value::const_str_eq(roles[i], role) {
+            if crate::str_scan::const_str_eq(roles[i], role) {
                 return true;
             }
             i += 1;

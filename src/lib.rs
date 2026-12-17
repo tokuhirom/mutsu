@@ -7,6 +7,7 @@ mod ast;
 pub(crate) mod ast_visit;
 pub(crate) mod binding_desc;
 pub(crate) mod builtin_enum_consts;
+pub(crate) mod cache_files;
 pub(crate) mod builtin_enum_values;
 pub(crate) mod builtin_functions;
 mod builtin_types;

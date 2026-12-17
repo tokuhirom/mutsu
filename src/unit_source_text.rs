@@ -25,7 +25,7 @@ pub(crate) use parse_time_cu::{
     UnitParseGuard, fill_pending_cu, parse_time_cu, refresh_cu_resolution,
 };
 pub(crate) use parsed::{
-    RetainedUnit, capturing_unit_syntax, decode_retained_unit, encode_retained_unit,
+    capturing_unit_syntax,
     encoded_parsed_unit, publish_encoded_unit, publish_parsed_unit,
 };
 

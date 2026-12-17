@@ -33,7 +33,6 @@ use crate::parser::primary::misc::{
 };
 use crate::parser::stmt::class::token_body::parse_raw_braced_regex_body;
 use crate::parser::stmt::keyword;
-use crate::value::HostValueExt;
 
 /// Read a `method` / `submethod` declarator keyword, returning what follows it
 /// and which routine type a literal written with it produces.
@@ -1741,7 +1740,7 @@ pub(crate) fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         return Ok((
             rest,
             Expr::spelled(
-                crate::ast::Expr::Host(crate::ast::HostValue::new(label)),
+                crate::ast::Expr::Host(label),
                 || crate::ast::spelled::Spelling::LabelTerm(name.into_boxed_str()),
             ),
         ));
