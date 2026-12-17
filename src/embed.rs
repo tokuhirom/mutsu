@@ -1,0 +1,433 @@
+//! The supported embedding API (ADR-22524 D9): run Raku code from Rust and
+//! get the result.
+//!
+//! ```no_run
+//! use mutsu::embed::{Raku, RakuValue};
+//!
+//! let mut raku = Raku::builder().build();
+//! let out = raku.run("sub double($x) { $x * 2 }; say double(21)").unwrap();
+//! assert_eq!(out.stdout, "42\n");
+//! // The interpreter keeps its state between calls.
+//! let v = raku.call("double", &[RakuValue::Int(5)]).unwrap();
+//! assert_eq!(v, RakuValue::Int(10));
+//! ```
+//!
+//! This module is the only part of `mutsu` that follows semver (ADR-22524
+//! D8): everything else the crate exports is for mutsu's own binaries and
+//! may change in any release. The NaN-boxed `Value` never crosses this
+//! boundary; values are converted to and from the plain [`RakuValue`].
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use crate::runtime::Interpreter;
+use crate::value::{RuntimeError, Value, ValueView};
+
+/// Builds a [`Raku`].
+#[derive(Debug, Clone, Default)]
+pub struct RakuBuilder {
+    stream_output: bool,
+    args: Vec<String>,
+    program_name: Option<String>,
+    lib_paths: Vec<String>,
+    precomp: bool,
+    thread_stack_size: Option<usize>,
+}
+
+impl RakuBuilder {
+    /// Write the program's output to the process's stdout and stderr as it is
+    /// produced, instead of collecting it into [`Output`].
+    pub fn stream_output(mut self, on: bool) -> Self {
+        self.stream_output = on;
+        self
+    }
+
+    /// The program's arguments (`@*ARGS`).
+    pub fn args<I, S>(mut self, args: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        self.args = args.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// The program's name (`$*PROGRAM-NAME`); `-e` when not set, as for
+    /// `mutsu -e`.
+    pub fn program_name(mut self, name: impl Into<String>) -> Self {
+        self.program_name = Some(name.into());
+        self
+    }
+
+    /// Add a module search directory (the `-I` slot of the search order). No
+    /// other search location is added on the embedder's behalf.
+    pub fn lib_path(mut self, path: impl AsRef<Path>) -> Self {
+        self.lib_paths
+            .push(path.as_ref().to_string_lossy().into_owned());
+        self
+    }
+
+    /// Cache compiled modules on disk (mutsu's precompilation store, as the
+    /// binary does). Off by default: an embedder writes no files unless it
+    /// asks to.
+    pub fn precompile_modules(mut self, on: bool) -> Self {
+        self.precomp = on;
+        self
+    }
+
+    /// The size, in bytes, of the stack of the thread that will run the
+    /// interpreter. With it, deep Raku recursion ends in a catchable "too
+    /// deep recursion" error instead of overflowing the thread's stack.
+    /// Without it the thread is unguarded.
+    pub fn thread_stack_size(mut self, bytes: usize) -> Self {
+        self.thread_stack_size = Some(bytes);
+        self
+    }
+
+    /// Build the interpreter on the calling thread.
+    // Cost: the interpreter's construction.
+    pub fn build(self) -> Raku {
+        crate::gc_register_main_thread();
+        if let Some(bytes) = self.thread_stack_size {
+            crate::arm_stack_guard(bytes);
+        }
+        let mut interpreter = Interpreter::for_entry(crate::Entry::Library);
+        interpreter.set_immediate_stdout(self.stream_output);
+        interpreter.set_precomp_enabled(self.precomp);
+        for path in self.lib_paths {
+            interpreter.add_lib_path(path);
+        }
+        interpreter.set_program_path(self.program_name.as_deref().unwrap_or("-e"));
+        interpreter.set_args(self.args.into_iter().map(Value::str).collect());
+        Raku {
+            interpreter,
+            stream_output: self.stream_output,
+        }
+    }
+}
+
+/// An embedded Raku interpreter. It keeps its state between calls, so a
+/// program run first can declare routines that [`Raku::call`] calls later.
+///
+/// `Send` but not `Sync`: move it to another thread if you like, and use it
+/// from one thread at a time.
+pub struct Raku {
+    interpreter: Interpreter,
+    stream_output: bool,
+}
+
+impl std::fmt::Debug for Raku {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Raku").finish_non_exhaustive()
+    }
+}
+
+/// What a run printed and how it ended.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Output {
+    /// What the program wrote to `$*OUT` (empty when output is streamed).
+    pub stdout: String,
+    /// What the program wrote to `$*ERR` (empty when output is streamed).
+    pub stderr: String,
+    /// The status `exit` set, or 0 when the program ran off its end.
+    pub exit_code: i32,
+    /// Whether the program called `exit`. It ends the run, not the host.
+    pub exited: bool,
+}
+
+/// How a run failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ErrorKind {
+    /// The source did not compile; nothing ran.
+    Compile,
+    /// An exception nothing caught.
+    Runtime,
+}
+
+/// A failed run or call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Error(Box<ErrorData>);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ErrorData {
+    kind: ErrorKind,
+    message: String,
+    type_name: Option<String>,
+    line: Option<usize>,
+    column: Option<usize>,
+    output: Output,
+}
+
+impl Error {
+    /// Whether the source failed to compile or the run raised.
+    pub fn kind(&self) -> ErrorKind {
+        self.0.kind
+    }
+
+    /// The exception's message.
+    pub fn message(&self) -> &str {
+        &self.0.message
+    }
+
+    /// The exception's type (`X::AdHoc`, `X::Syntax::Confused`, ...), when
+    /// there is an exception object.
+    pub fn type_name(&self) -> Option<&str> {
+        self.0.type_name.as_deref()
+    }
+
+    /// 1-based line, when known.
+    pub fn line(&self) -> Option<usize> {
+        self.0.line
+    }
+
+    /// 1-based column, when known.
+    pub fn column(&self) -> Option<usize> {
+        self.0.column
+    }
+
+    /// What the program printed before it failed (empty when streamed).
+    pub fn output(&self) -> &Output {
+        &self.0.output
+    }
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0.message)
+    }
+}
+
+impl std::error::Error for Error {}
+
+/// A Raku value, copied out of (or into) the interpreter.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RakuValue {
+    /// `Nil`, or an undefined value (a type object).
+    Nil,
+    Bool(bool),
+    Int(i64),
+    /// An `Int` outside the `i64` range, in decimal.
+    BigInt(String),
+    Num(f64),
+    /// A `Rat` in lowest terms.
+    Rat {
+        numerator: i64,
+        denominator: i64,
+    },
+    Str(String),
+    /// A `List`, `Array` or `Seq`, element by element.
+    List(Vec<RakuValue>),
+    /// A `Hash` or `Map`, keyed by the keys' string form.
+    Hash(BTreeMap<String, RakuValue>),
+    /// Anything else: its type's name and its `.raku`.
+    Other {
+        type_name: String,
+        raku: String,
+    },
+}
+
+/// One problem [`check`] found.
+pub use crate::analysis::{Diagnostic, Severity};
+
+/// Parse and analyse `source` without running any of it (no `BEGIN` block,
+/// no `use`d module's mainline), for hosts that validate before running.
+pub fn check(source: &str) -> Vec<Diagnostic> {
+    crate::analysis::check(source)
+}
+
+impl Raku {
+    /// A builder with the defaults: output collected, no arguments, no extra
+    /// module paths, no files written.
+    pub fn builder() -> RakuBuilder {
+        RakuBuilder::default()
+    }
+
+    /// Run `source` as a program.
+    // Cost: the program's parse and run.
+    pub fn run(&mut self, source: &str) -> Result<Output, Error> {
+        self.begin_run();
+        let result = self.interpreter.run(source);
+        self.finish_run(result)
+    }
+
+    /// Run the program in the file at `path`; its name becomes
+    /// `$*PROGRAM-NAME`.
+    // Cost: reading the file plus the program's parse and run.
+    pub fn run_file(&mut self, path: impl AsRef<Path>) -> Result<Output, Error> {
+        let path: PathBuf = path.as_ref().to_path_buf();
+        let source = std::fs::read_to_string(&path).map_err(|e| {
+            plain_error(
+                ErrorKind::Compile,
+                format!("cannot read {}: {e}", path.display()),
+            )
+        })?;
+        self.interpreter.set_program_path(&path.to_string_lossy());
+        self.run(&source)
+    }
+
+    /// Call the routine `name` that an earlier [`Raku::run`] declared, with
+    /// positional arguments, and return its result.
+    // Cost: the call, plus O(n) to convert the arguments and the result.
+    pub fn call(&mut self, name: &str, args: &[RakuValue]) -> Result<RakuValue, Error> {
+        self.begin_run();
+        let args = args.iter().map(to_value).collect::<Result<Vec<_>, _>>()?;
+        let result = self.interpreter.call_function(name, args);
+        match result {
+            Ok(value) => Ok(self.value_out(&value)),
+            Err(err) => Err(self.error_of(&err)),
+        }
+    }
+
+    fn begin_run(&mut self) {
+        self.interpreter.clear_output();
+        let _ = self.interpreter.take_stderr_output();
+        self.interpreter.reset_exit_for_next_run();
+    }
+
+    fn take_output(&mut self) -> Output {
+        let exited = self.interpreter.exit_requested();
+        let exit_code = if exited {
+            self.interpreter.exit_code() as i32
+        } else {
+            0
+        };
+        let (stdout, stderr) = if self.stream_output {
+            self.interpreter.flush_stderr_buffer();
+            (String::new(), String::new())
+        } else {
+            (
+                self.interpreter.take_output(),
+                self.interpreter.take_stderr_output(),
+            )
+        };
+        Output {
+            stdout,
+            stderr,
+            exit_code,
+            exited,
+        }
+    }
+
+    fn finish_run(&mut self, result: Result<String, RuntimeError>) -> Result<Output, Error> {
+        match result {
+            Ok(_) => Ok(self.take_output()),
+            Err(err) => Err(self.error_of(&err)),
+        }
+    }
+
+    fn error_of(&mut self, err: &RuntimeError) -> Error {
+        let output = self.take_output();
+        let type_name = err.exception.as_deref().map(crate::value::what_type_name);
+        let kind = if err.code().is_some()
+            || type_name
+                .as_deref()
+                .is_some_and(|t| t.starts_with("X::Comp") || t.starts_with("X::Syntax"))
+        {
+            ErrorKind::Compile
+        } else {
+            ErrorKind::Runtime
+        };
+        Error(Box::new(ErrorData {
+            kind,
+            message: err.message.to_string(),
+            type_name,
+            line: err.line(),
+            column: err.column(),
+            output,
+        }))
+    }
+
+    fn value_out(&mut self, value: &Value) -> RakuValue {
+        let value = value.deref_container();
+        match value.view() {
+            ValueView::Nil | ValueView::Package(_) => RakuValue::Nil,
+            ValueView::Bool(b) => RakuValue::Bool(b),
+            ValueView::Int(n) => RakuValue::Int(n),
+            ValueView::BigInt(n) => RakuValue::BigInt(n.to_string()),
+            ValueView::Num(n) => RakuValue::Num(n),
+            ValueView::Rat(numerator, denominator) => RakuValue::Rat {
+                numerator,
+                denominator,
+            },
+            ValueView::Str(s) => RakuValue::Str(s.to_string()),
+            ValueView::Array(data, _) => {
+                let items: Vec<Value> = data.as_slice().to_vec();
+                RakuValue::List(items.iter().map(|v| self.value_out(v)).collect())
+            }
+            ValueView::Seq(_) | ValueView::Slip(_) => {
+                let items = Interpreter::value_to_list(&value);
+                RakuValue::List(items.iter().map(|v| self.value_out(v)).collect())
+            }
+            ValueView::Hash(map) => {
+                let pairs: Vec<(String, Value)> = map
+                    .iter()
+                    .map(|(k, v)| (k.to_string(), v.clone()))
+                    .collect();
+                RakuValue::Hash(
+                    pairs
+                        .into_iter()
+                        .map(|(k, v)| (k, self.value_out(&v)))
+                        .collect(),
+                )
+            }
+            _ => {
+                let type_name = crate::runtime::utils::got_type_name(&value);
+                let raku = self
+                    .interpreter
+                    .call_method_with_values(value.clone(), "raku", Vec::new())
+                    .map(|v| v.to_string_value())
+                    .unwrap_or_default();
+                RakuValue::Other { type_name, raku }
+            }
+        }
+    }
+}
+
+/// The interpreter value for an argument.
+fn to_value(value: &RakuValue) -> Result<Value, Error> {
+    Ok(match value {
+        RakuValue::Nil => Value::NIL,
+        RakuValue::Bool(b) => Value::truth(*b),
+        RakuValue::Int(n) => Value::int(*n),
+        RakuValue::BigInt(digits) => match digits.parse::<num_bigint::BigInt>() {
+            Ok(n) => Value::from_bigint(n),
+            Err(_) => return Err(argument_error(format!("not an integer: {digits}"))),
+        },
+        RakuValue::Num(n) => Value::num(*n),
+        RakuValue::Rat {
+            numerator,
+            denominator,
+        } => crate::value::make_rat(*numerator, *denominator),
+        RakuValue::Str(s) => Value::str(s.clone()),
+        RakuValue::List(items) => {
+            Value::real_array(items.iter().map(to_value).collect::<Result<_, _>>()?)
+        }
+        RakuValue::Hash(map) => {
+            let mut out = crate::value::ValueMap::default();
+            for (k, v) in map {
+                out.insert(k.clone(), to_value(v)?);
+            }
+            Value::hash(out)
+        }
+        RakuValue::Other { type_name, .. } => {
+            return Err(argument_error(format!(
+                "a {type_name} cannot be passed into Raku as a RakuValue::Other"
+            )));
+        }
+    })
+}
+
+fn argument_error(message: String) -> Error {
+    plain_error(ErrorKind::Runtime, message)
+}
+
+fn plain_error(kind: ErrorKind, message: String) -> Error {
+    Error(Box::new(ErrorData {
+        kind,
+        message,
+        type_name: None,
+        line: None,
+        column: None,
+        output: Output::default(),
+    }))
+}

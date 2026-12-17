@@ -1,9 +1,19 @@
+//! mutsu, a Raku interpreter, as a library.
+//!
+//! The supported API is [`embed`] ([`Raku`], [`RakuBuilder`], [`RakuValue`]),
+//! which follows semver (ADR-22524 D8, D9). Every other public item exists for
+//! mutsu's own binaries, is hidden from these docs and may change in any
+//! release.
+
+#[doc(hidden)]
 pub use mutsu_core::alloc_stats;
 pub(crate) use mutsu_syntax::adverb_name;
 pub(crate) use mutsu_syntax::alias_key_log;
+#[doc(hidden)]
 pub mod analysis;
 pub(crate) use mutsu_core::binding_desc;
 pub(crate) use mutsu_core::builtin_enum_values;
+#[doc(hidden)]
 pub use mutsu_syntax::anon_names;
 use mutsu_syntax::ast;
 pub(crate) use mutsu_syntax::ast_visit;
@@ -26,13 +36,18 @@ pub(crate) use mutsu_core::const_pool_stats;
 pub(crate) use mutsu_syntax::core_infix_names;
 pub(crate) use mutsu_syntax::core_type_names;
 pub(crate) mod coverage_log;
+#[doc(hidden)]
 pub mod crash_report;
 pub(crate) use mutsu_syntax::decl_doc;
+#[doc(hidden)]
 pub mod doc_mode;
+pub mod embed;
+pub use embed::{Raku, RakuBuilder, RakuValue};
 pub(crate) use mutsu_core::env;
 pub(crate) use mutsu_core::env_capture_view;
 pub(crate) use mutsu_core::env_tier;
 pub(crate) use mutsu_syntax::env_key_names;
+#[doc(hidden)]
 pub mod error_render;
 pub(crate) use mutsu_core::exit_handover;
 pub(crate) use mutsu_core::gc;
@@ -50,6 +65,7 @@ pub(crate) use mutsu_core::map_grep_plan_data;
 pub(crate) use mutsu_core::method_signature_shared;
 pub(crate) use mutsu_syntax::meta_ns;
 pub(crate) use mutsu_syntax::module_display_files;
+#[doc(hidden)]
 pub mod native_exit_gate;
 pub(crate) use mutsu_core::native_values;
 pub(crate) use mutsu_core::nqp_istype_site;
@@ -84,9 +100,11 @@ pub(crate) use mutsu_syntax::regex_named_lookup;
 pub(crate) use mutsu_syntax::regex_qq_atoms;
 pub(crate) use mutsu_syntax::regex_source_scan;
 pub(crate) use mutsu_syntax::regex_tree;
+#[doc(hidden)]
 #[cfg(feature = "native")]
 pub mod repl;
 pub(crate) mod repl_core;
+#[doc(hidden)]
 pub mod repl_session;
 pub(crate) use mutsu_core::routine_frame;
 pub(crate) use mutsu_core::routine_scans;
@@ -107,6 +125,7 @@ pub(crate) use mutsu_core::supply_serialize;
 pub(crate) use mutsu_core::thread_compat;
 use mutsu_syntax::static_str_set;
 use mutsu_syntax::str_scan;
+#[doc(hidden)]
 pub use mutsu_syntax::symbol;
 pub(crate) use mutsu_syntax::term_names;
 use mutsu_syntax::token_kind;
@@ -136,6 +155,7 @@ pub(crate) use mutsu_syntax::whatever_curry;
 pub(crate) use mutsu_syntax::with_desugar;
 pub(crate) use mutsu_syntax::word_wrap;
 
+#[doc(hidden)]
 pub use interpreter::{Entry, Interpreter};
 
 // Tests of `mutsu-core` modules that need the compiler or the interpreter,
@@ -179,9 +199,11 @@ pub(crate) mod core_ext {
     pub(crate) use crate::trir::forward::TrForwardForwardExt;
 }
 
+#[doc(hidden)]
 pub use mutsu_core::{HashKey, RuntimeError, RuntimeErrorCode, Value};
 pub(crate) use mutsu_core::{alloc_scope, alloc_scope_dyn, alloc_scope_end, alloc_scope_named};
 pub(crate) use mutsu_syntax::grow_and_reenter;
+#[doc(hidden)]
 pub use mutsu_syntax::{sym, sym_in};
 #[doc(hidden)]
 pub use runtime::utils::translate_nl_in;
@@ -195,6 +217,7 @@ pub use runtime::utils::translate_nl_in;
 /// process. The `mutsu` binary and the `start`/Promise workers arm themselves;
 /// an embedder driving an [`Interpreter`] on its own thread opts in here.
 /// A thread that never calls this keeps the unguarded behaviour.
+#[doc(hidden)]
 pub fn arm_stack_guard(stack_size: usize) {
     vm::vm_stack_guard::init_thread_stack_floor(stack_size);
 }
@@ -203,6 +226,7 @@ pub fn arm_stack_guard(stack_size: usize) {
 /// address-space limit (`ulimit -v`), so the arenas' reservations cannot crowd
 /// out the heap and thread stacks (ADR-0123 §5). A no-op without a limit.
 /// Call once at startup, before any interpreter thread is spawned.
+#[doc(hidden)]
 pub fn cap_malloc_arenas() {
     stack_budget::cap_malloc_arenas();
 }
@@ -217,11 +241,13 @@ pub fn cap_malloc_arenas() {
 ///
 /// Ignored once the profiler's options have already been resolved, which for
 /// the CLI cannot happen: option parsing runs before the first VM poll.
+#[doc(hidden)]
 pub fn profile_configure(options: ProfileCliOptions) -> Result<(), String> {
     alloc_stats::configure_line_attribution();
     profile::configure(options)
 }
 
+#[doc(hidden)]
 pub use profile::options::CliOptions as ProfileCliOptions;
 
 /// Force the JIT on or off for this process, overriding `MUTSU_JIT`.
@@ -231,6 +257,7 @@ pub use profile::options::CliOptions as ProfileCliOptions;
 /// called before the first chunk becomes hot; the CLI calls it while parsing
 /// options. In a build without the `jit` feature there is no JIT to switch on,
 /// and `jit_enabled()` keeps reporting `false`.
+#[doc(hidden)]
 pub fn set_jit_enabled(enabled: bool) {
     jit_flag::set_cli_override(enabled);
 }
@@ -239,6 +266,7 @@ pub fn set_jit_enabled(enabled: bool) {
 ///
 /// No-op unless the `MUTSU_VM_STATS` environment variable is set. Used to track
 /// progress on decoupling the bytecode VM from the tree-walking interpreter.
+#[doc(hidden)]
 pub fn dump_vm_stats() {
     vm::vm_stats::dump();
     alloc_stats::dump();
@@ -260,6 +288,7 @@ static ALLOC: alloc_stats::CountingAllocator = alloc_stats::CountingAllocator;
 /// required by — a collector's rendezvous, exactly like a `spawn_user_thread`
 /// worker's. Any other thread is registered automatically by its first
 /// `Interpreter::new` (#11714), so embedders need not call this.
+#[doc(hidden)]
 pub fn gc_register_main_thread() {
     // Initialize the process-local mutsu thread identity before any worker can
     // ask for its fallback OS-thread-derived id.
@@ -278,11 +307,13 @@ pub fn gc_register_main_thread() {
 /// `0` when it has none: the place a program prologue such as `-MModule`'s
 /// `use` goes, so the pragma stays the unit's first statement.
 // Cost: O(p), p = the length of the leading blanks and pragma.
+#[doc(hidden)]
 pub fn leading_version_pragma_end(source: &str) -> usize {
     parser::leading_version_pragma_end(source)
 }
 
 /// Parse source code and return a pretty-printed AST string.
+#[doc(hidden)]
 pub fn dump_ast(input: &str) -> Result<String, RuntimeError> {
     // Dumping does not execute: no parse-time probe may run a `use`d module.
     let _no_execute = parser::no_execute::NoExecuteGuard::enter();
@@ -300,6 +331,7 @@ pub fn dump_ast(input: &str) -> Result<String, RuntimeError> {
 /// `source_file` names the compilation unit the listing belongs to, which is
 /// stamped onto every chunk it produces (ADR-0106 Slice 0) and annotated onto
 /// each instruction whose location differs from the one before it.
+#[doc(hidden)]
 pub fn dump_bytecode(input: &str, source_file: Option<&str>) -> Result<String, RuntimeError> {
     use std::fmt::Write;
     // Dumping does not execute: no parse-time probe may run a `use`d module.

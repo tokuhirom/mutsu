@@ -110,6 +110,16 @@ impl Interpreter {
         }
     }
 
+    /// Forget the `exit` of an earlier run, so the next run on this
+    /// interpreter starts unhalted with status 0 (the embedding API runs
+    /// several programs on one interpreter, ADR-22524 D9).
+    // Cost: O(1).
+    pub(crate) fn reset_exit_for_next_run(&mut self) {
+        self.control.halted = false;
+        self.control.exit_code = 0;
+        self.control.exit_status_locked = false;
+    }
+
     pub fn exit_code(&self) -> i64 {
         self.control.exit_code
     }
