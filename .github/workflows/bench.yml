@@ -13,7 +13,15 @@ name: Bench
 #     the free plan's 20 concurrent runners around the clock. An hourly run
 #     at a commit the series already has is skipped.
 #
-# `workflow_dispatch` measures both.
+# A third series, `rakupp-suite` (rakupp-suite/YYYY-MM.tsv), times Raku++'s
+# OWN benchmark kernels (tools/bench/ of github.com/ash/rakupp, at the release
+# tag pinned below) on mutsu, Rakudo and Raku++ (scripts/bench-rakupp-suite.py).
+# Raku++ publishes how mutsu fares on its kernels at its own cadence; this
+# keeps that comparison as a trend here. It is measured at most once a day:
+# by the first hourly run whose previous rakupp-suite row is over 23 hours
+# old, inside that run's job, so it reuses the build instead of a second one.
+#
+# `workflow_dispatch` measures all three.
 #
 # Each series is one file per UTC month on `bench-data`; finished months are
 # gzipped and never rewritten (scripts/bench-data.py documents the layout and
@@ -83,6 +91,7 @@ jobs:
     outputs:
       wall: ${{ steps.plan.outputs.wall }}
       det: ${{ steps.plan.outputs.det }}
+      suite: ${{ steps.plan.outputs.suite }}
     steps:
       - name: Read the wall-clock history's last commit
         if: github.event_name == 'schedule'
@@ -98,6 +107,7 @@ jobs:
           # it holds the newest rows.
           sparse-checkout: |
             wall/
+            rakupp-suite/
             bench-history.tsv
           sparse-checkout-cone-mode: false
 
@@ -107,11 +117,21 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          wall=true det=true
+          wall=true det=true suite=true
           case "$EVENT" in
-            push) wall=false ;;
+            push) wall=false suite=false ;;
             schedule)
               det=false
+              # The rakupp suite: once a day, whatever the commit. Its newest
+              # row's date (column 1) against now; no history yet means due.
+              last_suite=$(ls rakupp-suite/*.tsv rakupp-suite/*.tsv.gz 2>/dev/null | sort | tail -n 1 || true)
+              if [ -n "$last_suite" ]; then
+                ts=$(gzip -dcf "$last_suite" | tail -n 1 | cut -f1)
+                age=$(( $(date -u +%s) - $(date -u -d "$ts" +%s 2>/dev/null || echo 0) ))
+                if [ "$age" -lt $((23 * 3600)) ]; then
+                  suite=false
+                fi
+              fi
               hist=bench-history.tsv
               [ -f "$hist" ] || hist=$(ls wall/*.tsv wall/*.tsv.gz 2>/dev/null | sort | tail -n 1 || true)
               last=""
@@ -126,17 +146,32 @@ jobs:
           esac
           echo "wall=$wall" >> "$GITHUB_OUTPUT"
           echo "det=$det" >> "$GITHUB_OUTPUT"
-          echo "wall=$wall det=$det"
+          echo "suite=$suite" >> "$GITHUB_OUTPUT"
+          echo "wall=$wall det=$det suite=$suite"
 
   bench:
     needs: plan
-    if: needs.plan.outputs.wall == 'true' || needs.plan.outputs.det == 'true'
+    if: needs.plan.outputs.wall == 'true' || needs.plan.outputs.det == 'true' || needs.plan.outputs.suite == 'true'
     runs-on: ubuntu-24.04
     # Raised from 30 when the deterministic instruction-count pass was added
     # (#8085): callgrind is ~90x native, which costs roughly 12 more minutes
     # for the two configurations of the whole suite. 45 -> 75 for the
     # profile-guided build (ADR-19644): two builds plus a training run.
-    timeout-minutes: 75
+    # 75 -> 90 for the daily rakupp-suite pass (~10 min) riding on a wall run.
+    timeout-minutes: 90
+    env:
+      # Raku++, the second reference implementation: the release whose binary
+      # the wall series and the rakupp-suite series time, and whose tools/bench/
+      # kernels the rakupp-suite series runs. Bump all three together.
+      RAKUPP_VERSION: "v5.12.0"
+      RAKUPP_ARCHIVE: "rakupp-linux-x86_64.tar.gz"
+      # The archive's sha256, pinned here rather than only read from the
+      # release's own `.sha256` asset next to it: a checksum fetched from
+      # the same place as the archive proves the download is intact, not
+      # that it is the archive this workflow was reviewed against. Bump it
+      # together with RAKUPP_VERSION (sha256sum of the downloaded archive,
+      # which must also match the release's `.sha256`).
+      RAKUPP_SHA256: "15e9311ffe3dac7f966086aa72f1441e029621e4c3203aeecfe79c71bf5a9644"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -168,7 +203,7 @@ jobs:
           sudo sed -i 's/azure\.archive\.ubuntu\.com/archive.ubuntu.com/g' /etc/apt/sources.list 2>/dev/null || true
 
       - name: Install rakudo (for the ratio baseline)
-        if: needs.plan.outputs.wall == 'true'
+        if: needs.plan.outputs.wall == 'true' || needs.plan.outputs.suite == 'true'
         # Best-effort: if the download is unavailable the script records NA
         # ratios and the absolute mutsu numbers are still appended.
         #
@@ -190,7 +225,7 @@ jobs:
           fi
 
       - name: Install rakupp (second reference implementation)
-        if: needs.plan.outputs.wall == 'true'
+        if: needs.plan.outputs.wall == 'true' || needs.plan.outputs.suite == 'true'
         # Best-effort, like rakudo above: a failed download leaves `rakupp`
         # off PATH, bench-ci.sh then records NA in the two rakupp columns, and
         # every other number is unaffected. Pinned to a release (and its
@@ -198,16 +233,7 @@ jobs:
         # comparison baseline only moves when this is bumped by hand — an
         # unannounced engine upgrade would otherwise read as a mutsu change in
         # the ratio series. See https://github.com/ash/rakupp/releases.
-        env:
-          RAKUPP_VERSION: "v5.12.0"
-          RAKUPP_ARCHIVE: "rakupp-linux-x86_64.tar.gz"
-          # The archive's sha256, pinned here rather than only read from the
-          # release's own `.sha256` asset next to it: a checksum fetched from
-          # the same place as the archive proves the download is intact, not
-          # that it is the archive this workflow was reviewed against. Bump it
-          # together with RAKUPP_VERSION (sha256sum of the downloaded archive,
-          # which must also match the release's `.sha256`).
-          RAKUPP_SHA256: "15e9311ffe3dac7f966086aa72f1441e029621e4c3203aeecfe79c71bf5a9644"
+        # The pin (RAKUPP_VERSION / RAKUPP_SHA256) is the job's `env:` above.
         run: |
           set +e
           url="https://github.com/ash/rakupp/releases/download/${RAKUPP_VERSION}/${RAKUPP_ARCHIVE}"
@@ -245,10 +271,30 @@ jobs:
           mkdir -p tmp
           : > tmp/bench-results.tsv
           : > tmp/bench-det-results.tsv
+          : > tmp/bench-suite-results.tsv
+          : > tmp/bench-suite-status.tsv
 
       - name: Run benchmarks
         if: needs.plan.outputs.wall == 'true'
         run: scripts/bench-ci.sh | tee tmp/bench-results.tsv
+
+      - name: Run Raku++'s benchmark suite (rakupp-suite series)
+        if: needs.plan.outputs.suite == 'true'
+        # Raku++'s own kernels, from its source at the release tag whose binary
+        # is timed (the job's RAKUPP_VERSION), so the suite and the engine
+        # move together. Best-effort like the reference installs: a failed
+        # clone records nothing for this series and fails nothing else.
+        run: |
+          set +e
+          rm -rf /tmp/rakupp-src
+          if git clone -q --depth 1 --branch "$RAKUPP_VERSION" \
+              https://github.com/ash/rakupp.git /tmp/rakupp-src; then
+            python3 scripts/bench-rakupp-suite.py --rakupp-src /tmp/rakupp-src \
+              --status tmp/bench-suite-status.tsv | tee tmp/bench-suite-results.tsv
+          else
+            echo "::warning title=rakupp suite unavailable::could not clone ash/rakupp at $RAKUPP_VERSION; no rakupp-suite rows this run"
+          fi
+          exit 0
 
       - name: Install valgrind (deterministic metric)
         if: needs.plan.outputs.det == 'true'
@@ -375,6 +421,26 @@ jobs:
             fi
             echo "| $name | $ir | $dprev | $dchange | $allocs | $aprev | $achange |" >> "$GITHUB_STEP_SUMMARY"
           done < tmp/bench-det-results.tsv
+
+          # The rakupp-suite series: Raku++'s own kernels. No alarm: it is a
+          # standing comparison, not a regression guard (bench-ci.sh's own
+          # benchmarks are). A kernel mutsu fails or answers differently from
+          # Rakudo is listed with the reason; its mutsu columns are NA.
+          if [ -s tmp/bench-suite-results.tsv ]; then
+            {
+              echo ""
+              echo "### Raku++'s benchmark suite (${RAKUPP_VERSION}, mutsu with the JIT on)"
+              echo ""
+              echo "| kernel | mutsu median (s) | rakudo median (s) | mutsu/rakudo | rakupp median (s) | mutsu/rakupp | mutsu status |"
+              echo "|---|---|---|---|---|---|---|"
+            } >> "$GITHUB_STEP_SUMMARY"
+            while IFS=$'\t' read -r name m_med _ r_med ratio _ p_med p_ratio _; do
+              k=${name%+jit}
+              st=$(awk -F'\t' -v k="$k" '$1==k {print $2 ($3=="" ? "" : " (" $3 ")")}' tmp/bench-suite-status.tsv)
+              echo "| $k | $m_med | $r_med | $ratio | $p_med | $p_ratio | ${st:-?} |" >> "$GITHUB_STEP_SUMMARY"
+            done < tmp/bench-suite-results.tsv
+            awk -F'\t' '$2=="skipped" {printf "\nSkipped: %s (%s)\n", $1, $3}' tmp/bench-suite-status.tsv >> "$GITHUB_STEP_SUMMARY"
+          fi
           git worktree remove --force /tmp/bench-prev 2>/dev/null || true
 
       - name: Append to bench-data branch
@@ -453,6 +519,16 @@ jobs:
               done < "$GITHUB_WORKSPACE/tmp/bench-det-results.tsv" \
                 | bd append det --dir . --header "$DET_HEADER"
             fi
+            # Raku++'s own kernels (scripts/bench-rakupp-suite.py): the wall
+            # series' columns, so scripts/bench-visualize.py renders it as is.
+            if [ -s "$GITHUB_WORKSPACE/tmp/bench-suite-results.tsv" ]; then
+              while IFS=$'\t' read -r name m_med m_min r_med ratio runs p_med p_ratio rk_ver pp_ver; do
+                printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+                  "$DATE" "$SHA" "$name" "$m_med" "$m_min" "$r_med" "$ratio" "$runs" "$RUNNER_INFO" "${rk_ver:-NA}" \
+                  "${p_med:-NA}" "${p_ratio:-NA}" "${pp_ver:-NA}"
+              done < "$GITHUB_WORKSPACE/tmp/bench-suite-results.tsv" \
+                | bd append rakupp-suite --dir . --header "$WALL_HEADER"
+            fi
             # The runner's CPU, one row per run, in its own series rather
             # than as more wall columns: the hosted pool behind one `runner`
             # class mixes CPU generations, and some benchmarks move ~50%
@@ -462,6 +538,7 @@ jobs:
             series=""
             [ -s "$GITHUB_WORKSPACE/tmp/bench-results.tsv" ] && series="wall"
             [ -s "$GITHUB_WORKSPACE/tmp/bench-det-results.tsv" ] && series="${series:+$series+}det"
+            [ -s "$GITHUB_WORKSPACE/tmp/bench-suite-results.tsv" ] && series="${series:+$series+}rakupp-suite"
             printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$DATE" "$SHA" "${series:-none}" "$RUNNER_INFO" "$CPU_ROW" "$BUILD_KIND" \
               | bd append runners --dir . --header "$(printf 'date\tcommit\tseries\trunner\t%s\tbuild' "$CPU_HEADER")"
             git add -A .

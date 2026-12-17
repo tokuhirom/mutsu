@@ -340,6 +340,19 @@ impl Interpreter {
                 self.types.last_registered_class_key = Some(resolved_name);
                 return Ok(());
             }
+            // A source prelude's stand-in for a type rakudo keeps in its
+            // setting (`Hash::Ordered`) yields to a role of that name a
+            // loaded module already declared: in rakudo the module's role
+            // sits in GLOBAL, the setting's class below it, and they never
+            // clash (TOP, #22455).
+            if custom_traits
+                .iter()
+                .any(|(t, _)| t == crate::runtime::PRELUDE_SUB_TRAIT)
+                && self.prelude_stand_in_is_shadowed(&qualified_name)
+            {
+                self.types.last_registered_class_key = Some(qualified_name);
+                return Ok(());
+            }
             // `unit class Foo::Bar; class Foo::Bar { }`: the written name
             // already denotes a class, and the nested one takes it over.
             if !*is_lexical
@@ -405,7 +418,8 @@ impl Interpreter {
                 }
                 None if *is_lexical && *decl_id != 0 => {
                     let mangled = format!("{qualified_name}\u{0}{decl_id}");
-                    self.record_lexical_class_pending(qualified_name.clone(), mangled.clone());
+                    self.types
+                        .record_lexical_class_pending(qualified_name.clone(), mangled.clone());
                     mangled
                 }
                 None => qualified_name.clone(),
@@ -445,7 +459,7 @@ impl Interpreter {
             // If the name was previously suppressed (e.g. by a `my class` in an
             // earlier block), clear the suppression before running the class body
             // so that references to the class name inside the body can resolve.
-            self.unsuppress_name(&resolved_name);
+            self.types.unsuppress_name(&resolved_name);
             // Parent class references (`is Foo`) are stored by bare name, but a
             // lexical parent may live in the registry under a mangled storage
             // name (see `storage_name` above). Resolve each parent through the
@@ -1041,15 +1055,16 @@ impl Interpreter {
                 );
                 // A routine of the block reads it after the block ended,
                 // through the package it runs in.
-                self.register_package_block_type(qualified_sym, Symbol::intern(&storage_name));
+                self.types
+                    .register_package_block_type(qualified_sym, Symbol::intern(&storage_name));
             }
             if qualified_name != resolved_name && !resolved_is_qualified && parent_is_class {
-                self.suppress_name(&resolved_name);
+                self.types.suppress_name(&resolved_name);
                 // ... and remember the short name permanently, so a later
                 // same-named type in an unrelated module (which clears the
                 // suppression) cannot steal bareword resolution from this
                 // class's own methods.
-                self.register_class_scoped_short_name(&resolved_name);
+                self.types.register_class_scoped_short_name(&resolved_name);
                 // Register the short name in the lexical env so it resolves
                 // within the enclosing class scope (e.g. `Frog` inside `Forest`).
                 let env = self.env_mut();
@@ -1070,7 +1085,7 @@ impl Interpreter {
             let parent_is_role =
                 qualified_parent.is_some_and(|parent| self.is_role(parent.as_str()));
             if qualified_name != resolved_name && !resolved_is_qualified && parent_is_role {
-                self.register_class_scoped_short_name(&resolved_name);
+                self.types.register_class_scoped_short_name(&resolved_name);
             }
             // When a class is declared with an already-qualified name
             // (e.g. the compiler pre-qualified `class C1` inside
@@ -1137,7 +1152,7 @@ impl Interpreter {
             // so it gets suppressed when the enclosing block scope exits.
             if *is_lexical {
                 if storage_name.contains('\u{0}') {
-                    self.adopt_lexical_type_metadata(&storage_name);
+                    self.types.adopt_lexical_type_metadata(&storage_name);
                     self.bind_lexical_type_keys(
                         &storage_name,
                         &[qualified_name.as_str(), resolved_name.as_str()],
@@ -1145,7 +1160,7 @@ impl Interpreter {
                 }
                 self.register_lexical_class(resolved_name.clone());
                 // Also mark as my-scoped so it's excluded from the parent package stash
-                self.mark_my_scoped_package_item(storage_name.clone());
+                self.types.mark_my_scoped_package_item(storage_name.clone());
                 if crate::qualified::is_qualified(Symbol::intern(&resolved_name)) {
                     self.mark_namespaced_lexical_type(qualified_name.clone());
                 }
@@ -1534,7 +1549,7 @@ impl Interpreter {
             // Check MONKEY-TYPING pragma: we check if `use MONKEY-TYPING` or `use MONKEY`
             // was issued. Since the compiler simply ignores these `use` statements,
             // we track them at the interpreter level.
-            if !self.monkey_typing_enabled() {
+            if !self.module.monkey_typing_enabled() {
                 return Err(RuntimeError::typed_msg(
                     "X::Syntax::Augment::WithoutMonkeyTyping",
                     "augment not allowed without 'use MONKEY-TYPING'",
@@ -1556,7 +1571,7 @@ impl Interpreter {
             // skip re-applying an already-claimed one instead of running
             // `augment_class` again.
             let cache_key = format!("AugmentClass#{site_id}");
-            let store = std::sync::Arc::clone(self.once_store());
+            let store = std::sync::Arc::clone(self.control.once_store());
             match store.claim(&cache_key) {
                 crate::runtime::once_store::OnceClaim::Cached(_) => return Ok(()),
                 crate::runtime::once_store::OnceClaim::Claimed => {}
@@ -1740,7 +1755,7 @@ impl Interpreter {
             }
             // If the short name was suppressed by an earlier lexical type with
             // the same name, re-enable it before registering the new role.
-            self.unsuppress_name(&name_str);
+            self.types.unsuppress_name(&name_str);
             self.note_amp_param_shadowed_names(type_param_defs);
             let is_hoisted_shell = pass.hoisted;
             // A body `my $w := $z` aliases the declaring frame's `$z`, but the
@@ -1798,7 +1813,7 @@ impl Interpreter {
             // 'Actions' is not a known role" (the pragma's own test suite does
             // exactly this five times).
             if self.env().contains_key("__mutsu_in_eval")
-                && !self.module_load_active()
+                && !self.module.module_load_active()
                 && !name_is_qualified
                 && *is_lexical
             {
@@ -1854,14 +1869,14 @@ impl Interpreter {
             // owner package chain from the class's own methods — the bare env
             // alias does not outlive the class body.
             if !name_is_qualified && self.has_class(&current_package) {
-                self.register_class_scoped_short_name(&name_str);
+                self.types.register_class_scoped_short_name(&name_str);
             } else if !name_is_qualified
                 && current_package_sym != crate::symbol::wk::global_package()
                 && source_qualified_name != name_str
                 && !self.is_role(&current_package)
             {
                 // A role a module or package block declared (#18481).
-                self.register_package_block_type(
+                self.types.register_package_block_type(
                     Symbol::intern(&source_qualified_name),
                     Symbol::intern(&qualified_name),
                 );
@@ -2166,7 +2181,7 @@ impl Interpreter {
             // leaves behind does not outlive the class body.
             let name_split = crate::qualified::split_qualified(*name);
             if name_split.is_none() && self.has_class(&subset_package) {
-                self.register_class_scoped_short_name(&resolved_name);
+                self.types.register_class_scoped_short_name(&resolved_name);
             }
             // When a subset is declared `is export` inside a module, record it
             // in the export table so `import M` (and `use M`) can find it.

@@ -500,7 +500,7 @@ impl Interpreter {
         // so the return path freezes its capture. Only the main return path can
         // have registered one; the two early exits above it are argument-binding
         // failures that never run the body.
-        let end_phaser_mark_before = self.end_phaser_capture_mark();
+        let end_phaser_mark_before = self.control.end_phaser_capture_mark();
         let saved_stack_depth = self.call_frames.last().unwrap().saved_stack_depth;
         // Only resolved when the body has state variables, to keep the common
         // dispatch free of `sub_state_scope_id`'s env probe.
@@ -1353,7 +1353,7 @@ impl Interpreter {
         // will generate closure-instance-specific keys automatically).
         for (slot, key) in &cc.state_locals {
             let scoped_key = self.scoped_state_key(*key);
-            if let Some(val) = self.get_state_var(scoped_key) {
+            if let Some(val) = self.lexicals.get_state_var(scoped_key) {
                 self.locals[*slot] = val.clone();
             }
         }
@@ -1428,7 +1428,8 @@ impl Interpreter {
             && !data.is_bare_block
             && !self.samewith_context_is_family_of(data.name);
         if pushed_samewith_context {
-            self.push_samewith_callable_context(Value::sub_value(data.clone()));
+            self.dispatch
+                .push_samewith_callable_context(Value::sub_value(data.clone()));
         }
         let mut result = Ok(());
         let mut explicit_return: Option<Value> = None;
@@ -1618,7 +1619,7 @@ impl Interpreter {
         // panic mid-loop above, the guard's `Drop` still runs during unwind
         // even though this line is never reached.
         if pushed_samewith_context {
-            self.pop_samewith_context();
+            self.dispatch.pop_samewith_context();
         }
         let mut ret_val = if result.is_ok() {
             if self.stack.len() > saved_stack_depth {
@@ -2092,14 +2093,15 @@ impl Interpreter {
         // unfrozen and keep reading live. This runs before the `_for_keys`
         // refresh below, which covers the complementary case (a *captured* outer
         // name the body mutated, which stays live in the caller).
-        if self.end_phaser_capture_mark() > end_phaser_mark_before {
+        if self.control.end_phaser_capture_mark() > end_phaser_mark_before {
             let current = self.clone_env();
             let dying: crate::runtime::NameSet = current
                 .keys()
                 .filter(|k| !restored_env.contains_key_sym_through_callers(**k))
                 .copied()
                 .collect();
-            self.update_end_phaser_envs(end_phaser_mark_before, &current, &dying);
+            self.control
+                .update_end_phaser_envs(end_phaser_mark_before, &current, &dying);
         }
 
         // A by-name write whose target name only exists at run time (`$::($n) = v`,
@@ -2137,23 +2139,38 @@ impl Interpreter {
         // env is not a scoped overlay at all (then `keys()` is the whole env,
         // so the narrowing would cost more than it saves).
         let end_refresh_keys: Vec<Symbol> =
-            if self.has_end_phasers() && data.env.len_upper_bound() > 0 {
+            if self.control.has_end_phasers() && data.env.len_upper_bound() > 0 {
                 if self.coherence.pending_runtime_name_writes.is_empty()
                     && self.control.inline_env_write_gen == inline_control_writes_at_entry
                     && self.env().len() < data.env.len_upper_bound()
                 {
                     let captured = data.env.inner();
-                    // Sized up front: the `filter` hides the exact size hint the
-                    // two iterators have, so `collect` would otherwise walk
-                    // hashbrown's growth ladder for a handful of names.
-                    let mut keys = Vec::with_capacity(self.env().len() + cc.free_var_syms.len());
-                    keys.extend(
-                        self.env()
-                            .keys()
-                            .copied()
-                            .chain(cc.free_var_syms.iter().copied())
-                            .filter(|k| captured.contains_key(k)),
-                    );
+                    // Not sized up front: almost every call keeps no name at
+                    // all (a `use Test` file's closure calls do not), and an
+                    // empty `Vec` allocates nothing, where a pre-sized one paid
+                    // an allocation and a free per closure return (#7565).
+                    let mut keys = Vec::new();
+                    // The same set either way: the captured names this frame's
+                    // overlay or free variables name. Walk the smaller side,
+                    // since each step is a hash probe of the other; a closure
+                    // created in a routine captures a name or two against an
+                    // overlay holding its parameters and `$_`/`$/`/`$!`
+                    // (#7565).
+                    let env = self.env();
+                    if captured.len() < env.len() + cc.free_var_syms.len() {
+                        keys.extend(captured.keys().copied().filter(|k| {
+                            env.keys_contain_sym(*k)
+                                || (!cc.free_var_syms.is_empty()
+                                    && cc.capture_free_var_set().contains(k))
+                        }));
+                    } else {
+                        keys.extend(
+                            env.keys()
+                                .copied()
+                                .chain(cc.free_var_syms.iter().copied())
+                                .filter(|k| captured.contains_key(k)),
+                        );
+                    }
                     keys
                 } else {
                     data.env.written_name_candidates()
@@ -2174,7 +2191,7 @@ impl Interpreter {
         // names, and asking first is what keeps the `clone_env()` flatten below
         // off every closure return in a program that merely declares an `END`
         // (#7565).
-        if !end_refresh_keys.is_empty() && self.end_phasers_watch_any(&end_refresh_keys) {
+        if !end_refresh_keys.is_empty() && self.control.end_phasers_watch_any(&end_refresh_keys) {
             // The refresh reads the live env ONE KEY AT A TIME
             // (`current_env.get_sym`), and a scoped env's `get_sym` already
             // walks its parent chain — so it needs the full lexical *view*, not
@@ -2184,7 +2201,8 @@ impl Interpreter {
             // instructions per iteration of a loop in a file that had done
             // nothing but `use Test` (#7565).
             let current = self.take_env();
-            self.update_end_phaser_envs_for_keys(&end_refresh_keys, &current);
+            self.control
+                .update_end_phaser_envs_for_keys(&end_refresh_keys, &current);
             self.set_env(current);
         }
 

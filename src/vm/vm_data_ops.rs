@@ -700,7 +700,7 @@ impl Interpreter {
         // same, for the declaration to adopt (ADR-19885). A package or class
         // body's own lexical is not the mainline's: the body's run gets a
         // fresh container, as on rakudo (#20022).
-        let mainline_begin = code.unit_mainline && self.in_begin_time();
+        let mainline_begin = code.unit_mainline && self.control.in_begin_time();
         let package_body_slot = mainline_begin && code.is_package_body_own_slot(idx);
         let begin_capture = mainline_begin && !package_body_slot;
         if is_reference || (is_type_object && !box_type_objects && !begin_capture) {
@@ -732,7 +732,7 @@ impl Interpreter {
         // waits for a declaration; a BEGIN's own loop variable already holds
         // its value and keeps its per-iteration container.
         if begin_capture && is_type_object {
-            self.note_begin_time_cell(&cell, name);
+            self.lexicals.note_begin_time_cell(&cell, name);
         }
         (cell, true)
     }

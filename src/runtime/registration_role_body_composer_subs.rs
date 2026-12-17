@@ -182,7 +182,7 @@ impl Interpreter {
                 );
                 let def = self.routines().functions.get(&key).cloned();
                 if let Some(def) = def {
-                    std::sync::Arc::make_mut(&mut self.routines_mut().our_scoped_functions)
+                    std::sync::Arc::make_mut(&mut self.types.routines_mut().our_scoped_functions)
                         .insert(key, def);
                 }
             }
@@ -233,7 +233,7 @@ impl Interpreter {
         marks.insert(name.clone());
     }
 });
-        self.package_lexicals_write(|table| {
+        self.lexicals.package_lexicals_write(|table| {
             let store = table.entry(scope.to_string()).or_default();
             for (name, value) in shared {
                 store.insert(name, value);

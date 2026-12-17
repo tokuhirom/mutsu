@@ -259,7 +259,7 @@ impl Interpreter {
         let _scans = self.canonical_use_scans(Self::use_modules_of(stmts));
         compiler.defer_unit_lexical_use_sets(stmts, true);
         let (mut code, mut fns) = compiler.compile(stmts);
-        self.inherit_frame_lexical_for_body(stmts, &mut code, &mut fns);
+        self.lexicals.inherit_frame_lexical_for_body(stmts, &mut code, &mut fns);
         (code, fns)
     }
 
@@ -460,7 +460,7 @@ impl Interpreter {
             }
         };
         if let MainlineBody::Split(stmts) = body {
-            self.inherit_frame_lexical_for_body(stmts, &mut code, &mut fns);
+            self.lexicals.inherit_frame_lexical_for_body(stmts, &mut code, &mut fns);
         }
         Ok((code, fns, plan, hit))
     }

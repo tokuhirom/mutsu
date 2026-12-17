@@ -380,6 +380,7 @@ impl Interpreter {
     ) -> Value {
         let key = (crate::symbol::Symbol::intern(key), None);
         let seq = self
+            .lexicals
             .get_state_var(key)
             .and_then(|v| match v.view() {
                 ValueView::Int(i) if i > 0 => Some(i),
@@ -460,6 +461,7 @@ impl Interpreter {
         let scope = self.flip_flop_scope_key();
         let state_key = MetaNs::FfState.owned_key_from_parts(&[&scope, &site_id.to_string()]);
         let seq = self
+            .lexicals
             .get_state_var((crate::symbol::Symbol::intern(&state_key), None))
             .and_then(|v| match v.view() {
                 ValueView::Int(i) if i > 0 => Some(i),

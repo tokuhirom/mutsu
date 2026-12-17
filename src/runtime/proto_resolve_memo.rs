@@ -66,7 +66,7 @@ impl Interpreter {
                 .last()
                 .and_then(|frame| frame.lexical_package)
         });
-        let units = self.operator_has_import_scope_sym(name_sym).then(|| {
+        let units = self.module.operator_has_import_scope_sym(name_sym).then(|| {
             (
                 self.current_unit,
                 self.executing_unit_sym(),

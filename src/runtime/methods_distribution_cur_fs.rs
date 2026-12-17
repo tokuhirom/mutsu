@@ -90,7 +90,7 @@ impl Interpreter {
                 attrs.insert("short-name".to_string(), Value::str(short_name_str));
                 attrs.insert("precompiled".to_string(), Value::FALSE);
                 let compunit = Value::make_instance(Symbol::intern("CompUnit"), attrs);
-                self.cur_repo_loaded_push(&prefix, compunit.clone());
+                self.module.cur_repo_loaded_push(&prefix, compunit.clone());
                 Ok(compunit)
     }
 
@@ -219,7 +219,7 @@ impl Interpreter {
                 );
                 let compunit = Value::make_instance(Symbol::intern("CompUnit"), attrs);
                 self.env.insert(cache_key, compunit.clone());
-                self.cur_repo_loaded_push(&prefix, compunit.clone());
+                self.module.cur_repo_loaded_push(&prefix, compunit.clone());
                 Ok(compunit)
     }
 }

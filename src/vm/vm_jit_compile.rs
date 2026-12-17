@@ -1181,16 +1181,21 @@ fn build_in(
                         &[interp, codep, opidx, fnsp],
                     )?;
                     check_status(&mut b, status);
-                } else if matches!(op, OpCode::StrEqLocalConst { .. }) {
-                    // A fused `$local eq 'lit'`: its narrow arm without the
-                    // interpreter dispatch (ADR-18357 D1), else the generic op.
+                } else if matches!(
+                    op,
+                    OpCode::StrEqLocalConst { .. } | OpCode::StrCmpLocals { .. }
+                ) {
+                    // A fused `$local eq 'lit'` or `$a lt $b`: its narrow arm
+                    // without the interpreter dispatch (ADR-18357 D1), else
+                    // the generic op.
+                    let shim = if matches!(op, OpCode::StrCmpLocals { .. }) {
+                        super::vm_jit_str_eq_step::str_cmp_locals_step as *const () as usize
+                    } else {
+                        super::vm_jit_str_eq_step::str_eq_local_const_step as *const () as usize
+                    };
                     let opidx = b.ins().iconst(types::I32, i as i64);
-                    let status = call_helper(
-                        &mut b,
-                        sigs.s_call,
-                        super::vm_jit_str_eq_step::str_eq_local_const_step as *const () as usize,
-                        &[interp, codep, opidx, fnsp],
-                    )?;
+                    let status =
+                        call_helper(&mut b, sigs.s_call, shim, &[interp, codep, opidx, fnsp])?;
                     check_status(&mut b, status);
                 } else if super::vm_jit_element_step::is_element_step_op(op) {
                     // An element read or store: its fast lane without the

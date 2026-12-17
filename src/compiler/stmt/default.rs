@@ -164,8 +164,7 @@ impl Compiler {
                 is_our,
             } => {
                 if let Some(arg) = arg {
-                    let escaping = Self::is_closure_literal_arg(arg);
-                    self.with_escape(escaping, |s| s.compile_expr(arg));
+                    self.compile_var_trait_arg(arg);
                 }
                 let trait_name_idx = constant(self, trait_name);
                 self.code.emit(OpCode::ApplyVarTrait {

@@ -395,6 +395,44 @@ impl Compiler {
     /// anywhere inside the argument expression, so a non-closure argument
     /// silently promoted unrelated inner blocks. The escape claim is about the
     /// literal the callee might store, and this is exactly that literal.
+    /// Compile a variable trait's argument (`my @a is circ(ARG)`).
+    ///
+    /// A custom trait may retain its argument (for example a callable used to
+    /// parameterize a role), so a closure literal captures mutated outer
+    /// lexicals by shared cell. A `$` variable argument (`is circ($q)`, `is
+    /// circ(my $)`) reaches the handler as its Scalar container, so an `is
+    /// raw` named parameter sees `.VAR.^name eq 'Scalar'`, as in Rakudo
+    /// (#22442).
+    pub(super) fn compile_var_trait_arg(&mut self, arg: &Expr) {
+        let escaping = Self::is_closure_literal_arg(arg);
+        self.with_escape(escaping, |s| s.compile_expr(arg));
+        if let Some(var) = Self::trait_arg_scalar_name(arg) {
+            self.code.emit(OpCode::Pop);
+            let local_idx = self.local_map.get(var.as_str()).copied();
+            let name_idx = self.code.add_constant(Value::str(var));
+            self.code.emit(OpCode::GetScalarContainer {
+                name_idx,
+                local_idx,
+            });
+        }
+    }
+
+    /// The scalar a variable trait's argument names, when the argument is a
+    /// bare `$` variable (`is circ($q)`) or a `$` declaration (`is circ(my
+    /// $)`): the handler then receives that variable's container.
+    fn trait_arg_scalar_name(arg: &Expr) -> Option<String> {
+        let name = match arg {
+            Expr::Var(name) => name,
+            Expr::DoStmt(stmt) => match stmt.as_ref() {
+                Stmt::VarDecl { name, .. } => name,
+                _ => return None,
+            },
+            _ => return None,
+        };
+        (!name.starts_with(['@', '%', '&', '*', '!', '.', '?', '^', '=']) && !name.contains("::"))
+            .then(|| name.clone())
+    }
+
     pub(super) fn is_closure_literal_arg(arg: &Expr) -> bool {
         // `my sub (|c) { ... }` written as an argument parses to a `do`
         // around the anonymous routine; it is the same literal (#12803).

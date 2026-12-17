@@ -54,7 +54,7 @@ impl Interpreter {
                 .world.module_visibility.read()
                 .module_routine_providers
                 .contains_key(&name)
-            || self.is_main_shadowing_routine(name)
+            || self.module.is_main_shadowing_routine(name)
             || code.routine_shadowed_calls.contains(&name)
             || self.imported_in_open_unit_scope(name)
         {
@@ -75,7 +75,7 @@ impl Interpreter {
         {
             return Ok(None);
         }
-        match self.unit_private_routine_from(self.current_unit, name) {
+        match self.module.unit_private_routine_from(self.current_unit, name) {
             Some(found) if std::ptr::eq(Arc::as_ptr(&found), def) => Ok(Some(self.current_unit)),
             Some(_) => Err(()),
             // Not a private routine of this unit: the name's other resolutions

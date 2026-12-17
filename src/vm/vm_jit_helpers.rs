@@ -448,6 +448,30 @@ fallible_noarg_shims! {
     int_bit_neg => exec_int_bit_neg_op,
 }
 
+/// Dedicated shims for the four ordering string comparisons (`lt` `gt` `le`
+/// `ge`), which share one interpreter body taking the comparison kind.
+/// Without them a loop body holding one fell outside the JIT's tables and
+/// the whole loop ran interpreted (Raku++'s `streq` kernel).
+macro_rules! str_cmp_shims {
+    ($($shim:ident => $kind:ident),+ $(,)?) => {$(
+        #[doc = concat!("Shim for `StrCmp::", stringify!($kind), "`.")]
+        pub(super) unsafe extern "C" fn $shim(interp: *mut Interpreter) -> u32 {
+            let interp = unsafe { &mut *interp };
+            panic_boundary(|| match interp.exec_str_cmp_op(StrCmp::$kind) {
+                Ok(()) => JIT_STATUS_OK,
+                Err(e) => park_err(interp, e),
+            })
+        }
+    )+};
+}
+
+str_cmp_shims! {
+    str_lt => Lt,
+    str_gt => Gt,
+    str_le => Le,
+    str_ge => Ge,
+}
+
 /// Generic single-opcode step for straight-line opcodes without a dedicated
 /// shim: runs the interpreter's own dispatch arm at `op_idx` via `exec_one`,
 /// so the arm's full behavior (resume-point recording, rw writeback, ...) is

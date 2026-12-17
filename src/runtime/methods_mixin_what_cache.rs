@@ -207,6 +207,9 @@ impl Interpreter {
 }
 
 impl Interpreter {
+}
+
+impl crate::runtime::resolution_caches::ResolutionCaches {
     /// The symbol a role mixin over a class instance or type object keys as
     /// in a multi-dispatch key: its base class and composition, memoized per
     /// composition node. `None` for any other inner value (an allomorph, a
@@ -219,7 +222,7 @@ impl Interpreter {
         mixins: &crate::gc::Gc<crate::value::MixinOverrides>,
     ) -> Option<Symbol> {
         let node = &**mixins as *const crate::value::MixinOverrides as usize;
-        if let Some((_, sym)) = self.caches.mixin_key_sym_by_node.get(&node) {
+        if let Some((_, sym)) = self.mixin_key_sym_by_node.get(&node) {
             return Some(*sym);
         }
         let base = match inner.view() {
@@ -229,7 +232,7 @@ impl Interpreter {
         };
         let key = crate::value::types::mixin_composition_key(base.as_str(), mixins);
         let sym = Symbol::intern(&format!("Mixin\u{0}{}\u{0}{}", base.as_str(), key));
-        let memo = &mut self.caches.mixin_key_sym_by_node;
+        let memo = &mut self.mixin_key_sym_by_node;
         if memo.len() >= 4096 {
             memo.clear();
         }

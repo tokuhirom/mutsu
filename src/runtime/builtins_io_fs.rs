@@ -65,7 +65,7 @@ impl Interpreter {
         let path_buf = if Path::new(&requested).is_absolute() {
             self.resolve_path(&requested)
         } else if let Some(cwd) = &requested_cwd_opt {
-            self.apply_chroot(PathBuf::from(cwd).join(Path::new(&requested)))
+            self.io.apply_chroot(PathBuf::from(cwd).join(Path::new(&requested)))
         } else {
             self.resolve_path(&requested)
         };

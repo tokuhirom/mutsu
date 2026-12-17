@@ -189,6 +189,13 @@ impl Interpreter {
                     stack[base] = kv::concat_n(&mut stack[base..sp])?;
                     sp = base + 1;
                 }
+                KOp::New(c, n) => {
+                    let base = sp - usize::from(n);
+                    let ctor = kernel.ctors.get(usize::from(c))?;
+                    let object = self.kernel_construct(body, ctor, &mut stack[base..sp])?;
+                    stack[base] = KV::O(object);
+                    sp = base + 1;
+                }
                 KOp::Negate => {
                     stack[sp - 1] = kv::negate(&stack[sp - 1])?;
                 }
@@ -278,7 +285,7 @@ impl Interpreter {
             return None;
         }
         let plan = self.method_call_plan_lookup(&(class_name, name, Vec::new()))??;
-        let (Some(kernel), Some(body)) = (&plan.kernel, plan.slot_body.as_deref()) else {
+        let (Some(kernel), Some(body)) = (&plan.kernel, plan.kernel_body.as_deref()) else {
             return None;
         };
         // The per-call checks `run_method_call_plan` makes before its kernel

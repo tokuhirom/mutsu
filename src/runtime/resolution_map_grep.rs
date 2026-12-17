@@ -1106,7 +1106,7 @@ impl Interpreter {
                             }
                         }
                     }
-                    let saved_when_matched = vm.when_matched();
+                    let saved_when_matched = vm.topic_state.when_matched();
                     // This loop binds the block's params directly into `env`
                     // (above) instead of going through the normal call
                     // machinery (`bind_function_args_values`/`push_call_frame`),
@@ -1169,7 +1169,7 @@ impl Interpreter {
                             // (`vm_closure_dispatch.rs`), and reset the
                             // when-matched flag so an enclosing `given` does not
                             // see a stale match from this item.
-                            vm.set_when_matched(saved_when_matched);
+                            vm.topic_state.set_when_matched(saved_when_matched);
                             let val = e.return_value.unwrap_or(Value::NIL);
                             let val = vm.reify_finite_pipe_value(val)?;
                             push_map_value(produced, val);
@@ -1226,7 +1226,7 @@ impl Interpreter {
             // Restore original values (was done on every exit of the old loop).
             self.leave_inline_loop_env(saved);
             if loop_result.is_ok() {
-                self.record_eager_block_free_var_writeback(code, &data.params);
+                self.coherence.record_eager_block_free_var_writeback(code, &data.params);
             }
             return loop_result;
         }
@@ -1438,7 +1438,7 @@ impl Interpreter {
             // Scope `state` variables to the closure instance (see
             // `eval_map_over_items`).
             vm.lexicals.state_scope_id.set(Some(vm.callable_state_scope(&data)));
-            vm.set_topic_source_var(None);
+            vm.topic_state.set_topic_source_var(None);
             let len = list_items.len();
             for scan in 0..len {
                 let idx = if from_end { len - 1 - scan } else { scan };
@@ -1459,7 +1459,7 @@ impl Interpreter {
                         vm.env_mut().insert_sym_noting(plan.param_syms[0], bound);
                     }
                     bind_loop_topic(vm.env_mut(), &call_item, keeps_outer_topic, &outer_topic);
-                    let saved_when_matched = vm.when_matched();
+                    let saved_when_matched = vm.topic_state.when_matched();
                     // This loop binds params directly into `env` instead of
                     // going through the call machinery, so `readonly_frames` is
                     // never incremented here; without an open readonly scope the
@@ -1514,7 +1514,7 @@ impl Interpreter {
                         // signal instead of returning normally — its value is
                         // the predicate result, same as the `Ok` arm.
                         Err(e) if e.is_succeed() => {
-                            vm.set_when_matched(saved_when_matched);
+                            vm.topic_state.set_when_matched(saved_when_matched);
                             let pred = e.return_value.unwrap_or(Value::NIL);
                             if pred.is_match_instance() {
                                 matched_regex = Some(pred.clone());
@@ -1581,7 +1581,7 @@ impl Interpreter {
         // Queue those free-var writes for the CallMethod op to drain, exactly
         // as `eval_grep_over_items_with_mutated` does.
         if loop_result.is_ok() {
-            self.record_eager_block_free_var_writeback(code, &data.params);
+            self.coherence.record_eager_block_free_var_writeback(code, &data.params);
         }
         match loop_result {
             Ok(()) => Some(Ok(found)),

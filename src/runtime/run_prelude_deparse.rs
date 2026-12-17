@@ -102,7 +102,7 @@ impl Interpreter {
     /// mention `DEPARSE` itself, so no prelude was injected).
     // Cost: O(d) to parse and run the deparser the first time, d = its source size.
     pub(crate) fn ensure_deparse_class(&mut self) -> Result<(), RuntimeError> {
-        if !self.get_hll_sym("Raku", "DEPARSE").is_nil() {
+        if !self.lexicals.get_hll_sym("Raku", "DEPARSE").is_nil() {
             return Ok(());
         }
         // A unit that mentions the deparser carries the class as a prelude,
@@ -110,7 +110,7 @@ impl Interpreter {
         // when the prelude's own statements do: `my constant D =
         // nqp::gethllsym('Raku', 'DEPARSE')` would see nothing.
         if self.has_class("RakuAST::Deparse") {
-            self.set_hll_sym(
+            self.lexicals.set_hll_sym(
                 "Raku".to_string(),
                 "DEPARSE".to_string(),
                 Value::package(Symbol::intern("RakuAST::Deparse")),

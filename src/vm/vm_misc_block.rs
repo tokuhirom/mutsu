@@ -75,7 +75,7 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
         let cache_key = format!("BEGIN#{site_id}");
-        let store = std::sync::Arc::clone(self.once_store());
+        let store = std::sync::Arc::clone(self.control.once_store());
         // A precompiled module's own BEGIN may be replayed from its log, or
         // recorded into it (ADR-18012 S1, `runtime::begin_replay`).
         let mut recording_wanted = false;
@@ -161,7 +161,7 @@ impl Interpreter {
         // The op's own bytecode position is the deterministic per-site id (stable
         // across recompiles); the scope prefix is the enclosing code-object clone.
         let cache_key = loan_env!(self, once_scope_key(*ip));
-        let store = std::sync::Arc::clone(self.once_store());
+        let store = std::sync::Arc::clone(self.control.once_store());
         // Claim the site: get the cached result, or take ownership to run the body
         // (blocking until a peer thread that owns the claim publishes its result).
         match store.claim(&cache_key) {
@@ -282,7 +282,7 @@ impl Interpreter {
         } else {
             old_val
         };
-        self.let_saves_push(name, save_val, is_temp, slot);
+        self.control.let_saves_push(name, save_val, is_temp, slot);
     }
 
     /// Snapshot an Array/Hash for `temp`/`let`: a fresh backing node holding

@@ -128,7 +128,7 @@ impl Interpreter {
             // Each continuation takes the invocant first, as a wrapper does.
             remaining: chain.map(DeferralEntry::Wrapper).collect(),
             rw_params: Vec::new(),
-            dispatch_token: self.next_dispatch_token(),
+            dispatch_token: self.dispatch.next_dispatch_token(),
             arg_sources: None,
             in_wrapper: false,
             lazy_tail: None,

@@ -13,7 +13,7 @@
 //! store, and within one activation of the running routine it changes only
 //! when the store does: every replacement of a binding goes through
 //! `unit_lexicals_write` (or the world tables' write funnels), which bumps
-//! [`Interpreter::trir_outer_cache_gen`]. The frame-dependent probes of the
+//! [`crate::runtime::lexical_state::LexicalState::trir_outer_cache_gen`]. The frame-dependent probes of the
 //! chain (a capture linked to a code object, a routine-nested sub's alias,
 //! the frame's own same-named binding) are fixed when the call is entered.
 //! So the first read of an activation resolves the cell, and later reads of
@@ -136,7 +136,8 @@ impl Interpreter {
             return UnitReadProbe::Chain;
         }
         let name = Self::const_str(code, name_idx);
-        if e.generation != self.trir_outer_cache_gen() || !self.lexsub_free_cache_guards_hold(name)
+        if e.generation != self.lexicals.trir_outer_cache_gen()
+            || !self.lexsub_free_cache_guards_hold(name)
         {
             return UnitReadProbe::Fill(i);
         }
@@ -234,7 +235,7 @@ impl Interpreter {
         inv: u64,
         source: MemoSource,
     ) {
-        let generation = self.trir_outer_cache_gen();
+        let generation = self.lexicals.trir_outer_cache_gen();
         self.lexicals.unit_read_memo.0[i] = UnitReadMemoEntry {
             inv,
             code: std::ptr::from_ref(code) as usize,

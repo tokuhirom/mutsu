@@ -475,6 +475,8 @@ mod vm_loop_kernel;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_compile;
 #[cfg(feature = "jit")]
+mod vm_loop_kernel_elems;
+#[cfg(feature = "jit")]
 mod vm_loop_kernel_emit;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_emit_elem;
@@ -540,6 +542,7 @@ pub(crate) mod vm_method_fast_gate;
 mod vm_method_finalize;
 pub(crate) mod vm_method_frame_plan;
 pub(crate) mod vm_method_kernel;
+mod vm_method_kernel_ctor;
 mod vm_method_kernel_num;
 mod vm_method_kernel_run;
 mod vm_method_kernel_value;

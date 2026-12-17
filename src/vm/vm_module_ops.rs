@@ -92,7 +92,7 @@ impl Interpreter {
                 err.set_code(Some(crate::value::RuntimeErrorCode::ParseGeneric));
                 err.set_line(self.current_source_line().map(|line| line as usize));
             }
-            return Err(self.in_place_use_error(module, err));
+            return Err(self.module.in_place_use_error(module, err));
         }
         // Shadow-only: confirms the claim above holds; does not affect
         // dispatch (see `record_module_reg_gen_shadow_check`'s doc comment).
@@ -163,6 +163,7 @@ impl Interpreter {
         let set = code.const_sym(set_idx);
         let name = code.const_sym(name_idx);
         let value = self
+            .module
             .lexical_import_hook_value(set, name)
             .unwrap_or_else(|| Value::package(crate::symbol::wk::any()));
         self.stack.push(value);
@@ -251,7 +252,7 @@ impl Interpreter {
         // Slice F: write imported symbols through to the caller's local slots
         // (import_module recorded their names); keeps an imported `constant c`
         // coherent without the reverse pull. This op holds the outer `code`.
-        if !self.module_load_in_progress() {
+        if !self.module.module_load_in_progress() {
             self.apply_pending_rw_writeback(code);
         }
         // A module load writes imported symbols into env by name; flag the env so
@@ -312,7 +313,7 @@ impl Interpreter {
         // in-position `use` re-aliases from those.
         self.push_preload_scope();
         if let Err(err) = self.without_use_attach_depth(|vm| vm.preload_module(&module)) {
-            self.note_failed_preload(&module, &err);
+            self.module.note_failed_preload(&module, &err);
         }
         self.pop_import_scope();
     }

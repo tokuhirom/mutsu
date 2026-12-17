@@ -316,7 +316,7 @@ impl Interpreter {
         marks.insert(bare.clone());
     }
 });
-            self.package_lexicals_write(|table| {
+            self.lexicals.package_lexicals_write(|table| {
                 let store = table.entry(class_name.to_string()).or_default();
                 for (bare, value) in recipe.body_lexicals {
                     store.insert(bare, value);
@@ -580,7 +580,7 @@ impl Interpreter {
         if composed.is_empty() {
             return;
         }
-        self.clear_private_zeroarg_method_cache();
+        self.caches.clear_private_zeroarg_method_cache();
         let mut registry = self.registry_mut();
         if !registry.classes.contains_key(class_name) {
             return;

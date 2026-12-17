@@ -87,7 +87,7 @@ impl Interpreter {
         source_path: &str,
         before_body: &Arc<crate::runtime::function_table::FunctionTable>,
     ) {
-        let decl_unit = self.unit_of_source(Some(source_path));
+        let decl_unit = self.io.unit_of_source(Some(source_path));
         let mut own = OwnFamilies::default();
         {
             let registry = self.routines();
@@ -120,7 +120,7 @@ impl Interpreter {
                     .and_then(|tail| tail.strip_prefix(base))
                     .is_some_and(|rest| rest.starts_with('/'))
                     && crate::qualified::is_global_package(def.package)
-                    && self.unit_of_source(def.source_file.as_deref()) == decl_unit
+                    && self.io.unit_of_source(def.source_file.as_deref()) == decl_unit
                     && scoped(base_sym)
                 {
                     own.functions.push((*key, def.clone()));
@@ -129,7 +129,7 @@ impl Interpreter {
             for (key, def) in registry.proto_functions.iter() {
                 let ks = key.as_str();
                 if Self::toplevel_global_routine_name(ks).is_some()
-                    && self.unit_of_source(def.source_file.as_deref()) == decl_unit
+                    && self.io.unit_of_source(def.source_file.as_deref()) == decl_unit
                     && scoped(function_key_base_sym(*key))
                 {
                     own.protos.push((*key, def.clone()));
@@ -158,25 +158,25 @@ impl Interpreter {
         };
         for (key, def) in own.functions {
             if !self.routines().functions.contains_key(&key) {
-                self.routines_mut().functions_mut().insert(key, def);
+                self.types.routines_mut().functions_mut().insert(key, def);
                 added.functions.push(key);
             }
         }
         for (key, def) in own.imported {
             if !self.routines().functions.contains_key(&key) {
-                self.routines_mut().functions_mut().insert(key, def);
+                self.types.routines_mut().functions_mut().insert(key, def);
                 added.functions.push(key);
             }
         }
         for (key, def) in own.protos {
             if !self.routines().proto_functions.contains_key(&key) {
-                self.routines_mut().proto_functions_mut().insert(key, def);
+                self.types.routines_mut().proto_functions_mut().insert(key, def);
                 added.protos.push(key);
             }
         }
         for key in own.proto_subs {
             if !self.routines().proto_subs_contains(&key) {
-                self.routines_mut().proto_subs_insert(key.clone());
+                self.types.routines_mut().proto_subs_insert(key.clone());
                 added.proto_subs.push(key);
             }
         }
@@ -193,13 +193,13 @@ impl Interpreter {
             return;
         }
         for key in &added.functions {
-            self.routines_mut().functions_mut().remove(key);
+            self.types.routines_mut().functions_mut().remove(key);
         }
         for key in &added.protos {
-            self.routines_mut().proto_functions_mut().remove(key);
+            self.types.routines_mut().proto_functions_mut().remove(key);
         }
         let gone: HashSet<&String> = added.proto_subs.iter().collect();
-        self.routines_mut().proto_subs_retain(|key| !gone.contains(key));
+        self.types.routines_mut().proto_subs_retain(|key| !gone.contains(key));
         self.invalidate_fn_resolution();
     }
 
@@ -216,7 +216,7 @@ impl Interpreter {
     // Cost: O(r + p), r = registered functions, p = registered protos; once per
     // module load.
     pub(crate) fn scope_unit_multi_families(&mut self, source_path: &str) {
-        let decl_unit = self.unit_of_source(Some(source_path));
+        let decl_unit = self.io.unit_of_source(Some(source_path));
         self.scope_multi_families_of_unit(decl_unit, |_| true);
     }
 
@@ -271,7 +271,7 @@ impl Interpreter {
                         .map(|(key, def)| (key, def, false)),
                 );
             for (key, def, is_candidate_map) in routines {
-                if self.unit_of_source(def.source_file.as_deref()) != decl_unit {
+                if self.io.unit_of_source(def.source_file.as_deref()) != decl_unit {
                     continue;
                 }
                 let ks = key.as_str();
@@ -309,7 +309,7 @@ impl Interpreter {
                     .and_then(|tail| tail.strip_prefix(base))
                     .is_some_and(|rest| rest.starts_with('/'))
                     && crate::qualified::is_global_package(def.package)
-                    && self.unit_of_source(def.source_file.as_deref()) == main
+                    && self.io.unit_of_source(def.source_file.as_deref()) == main
                 {
                     contested_main.insert(base_sym);
                 }
@@ -374,7 +374,7 @@ impl Interpreter {
             .iter_materialized()
             .filter(|(key, def)| {
                 function_key_base_sym(**key).as_str() == name && {
-                    let decl_unit = self.unit_of_source(def.source_file.as_deref());
+                    let decl_unit = self.io.unit_of_source(def.source_file.as_deref());
                     decl_unit != unit
                         && families
                             .get(&decl_unit)
@@ -386,7 +386,7 @@ impl Interpreter {
     }
 
     /// Narrow a positive multi-candidate probe for a scoped `name` (see
-    /// [`Self::operator_has_import_scope`]) to the candidates the running code
+    /// [`crate::runtime::module_state::ModuleState::operator_has_import_scope`]) to the candidates the running code
     /// can see: a family only another compunit declared or imported leaves
     /// the name undeclared here, not declared-but-uncallable. `base_keys` is
     /// the base-name index answer when the caller has one, `None` for a full

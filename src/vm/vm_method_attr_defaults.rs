@@ -48,7 +48,7 @@ impl Interpreter {
             if let Some(def) =
                 self.attr_default_for_call(owner_class, receiver_class, has_defaults, attr_name)
             {
-                self.set_attr_var_defaults(attr_name, def);
+                self.types.set_attr_var_defaults(attr_name, def);
             }
         }
         self.note_attr_var_defaults_current(owner_sym, receiver_sym);

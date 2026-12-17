@@ -98,7 +98,7 @@ impl Interpreter {
     /// The type object the constraint `C[T, ...]` denotes, for a `C` that
     /// declares `method ^parameterize`; `None` for any other spelling. The
     /// meta-method runs once per spelling and the result is cached, so a
-    /// later [`Self::cached_meta_parameterized_type`] can answer without
+    /// later [`crate::runtime::resolution_caches::ResolutionCaches::cached_meta_parameterized_type`] can answer without
     /// running code.
     // Cost: O(n) to split the spelling, n = its chars; the meta-method runs
     // once per spelling (cached).
@@ -122,15 +122,6 @@ impl Interpreter {
         Some(ty)
     }
 
-    /// The cached result of [`Self::meta_parameterized_type`], without
-    /// evaluating a spelling that has not been seen yet.
-    // Cost: O(1) expected, one hash probe.
-    pub(crate) fn cached_meta_parameterized_type(&self, constraint: &str) -> Option<Value> {
-        self.caches
-            .meta_parameterized_types
-            .get(constraint)
-            .cloned()
-    }
 
     /// Evaluate every `C[T]` type a routine declaration names -- its
     /// parameters' and its return type -- so that a later `Signature` value,
@@ -254,6 +245,17 @@ impl Interpreter {
             return Some(v);
         }
         self.resolve_type_object(name)
+    }
+}
+
+impl crate::runtime::resolution_caches::ResolutionCaches {
+    /// The cached result of [`Interpreter::meta_parameterized_type`], without
+    /// evaluating a spelling that has not been seen yet.
+    // Cost: O(1) expected, one hash probe.
+    pub(crate) fn cached_meta_parameterized_type(&self, constraint: &str) -> Option<Value> {
+        self.meta_parameterized_types
+            .get(constraint)
+            .cloned()
     }
 }
 

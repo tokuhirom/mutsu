@@ -408,7 +408,7 @@ impl Interpreter {
         attrs.insert("repo".to_string(), repo.clone());
         attrs.insert("distribution".to_string(), dist);
         let compunit = Value::make_instance(crate::symbol::Symbol::intern("CompUnit"), attrs);
-        self.cur_repo_loaded_push(prefix, compunit.clone());
+        self.module.cur_repo_loaded_push(prefix, compunit.clone());
         Ok(compunit)
     }
 }

@@ -91,7 +91,8 @@ impl Interpreter {
 
         // Track loop-body declarations for per-iteration closure capture
         // (owned_captures). Balanced by pop on every exit path.
-        self.push_loop_local_scope(Default::default(), Default::default());
+        self.topic_state
+            .push_loop_local_scope(Default::default(), Default::default());
         // A DESTROY exists: the body's scalars die at each iteration end
         // (`vm_loop_body_release`), which a native kernel would skip.
         let release = Self::loop_body_release_slots(code, body_start, step_begin);
@@ -458,7 +459,8 @@ impl Interpreter {
 
         // Track loop-body declarations for per-iteration closure capture
         // (owned_captures). Balanced by pop on every exit path.
-        self.push_loop_local_scope(Default::default(), Default::default());
+        self.topic_state
+            .push_loop_local_scope(Default::default(), Default::default());
         // See `vm_loop_body_release`.
         let release = Self::loop_body_release_slots(code, body_start, cond_start);
 

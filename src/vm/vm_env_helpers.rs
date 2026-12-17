@@ -64,6 +64,7 @@ impl Interpreter {
                 .get_env_with_main_alias(name)
                 .is_some_and(|value| matches!(value.view(), crate::value::ValueView::Package(_)))
             || self
+                .module
                 .package_symbol_alias(name)
                 .is_some_and(|value| matches!(value.view(), crate::value::ValueView::Package(_)))
     }
@@ -132,7 +133,7 @@ impl Interpreter {
             caller_code: self.current_code,
             call_capture: None,
             saved_cur_line: self.cur_source_line,
-            readonly_mark: self.enter_readonly_frame(),
+            readonly_mark: self.lexicals.enter_readonly_frame(),
             saved_locals_base: Some(self.locals.push_frame(0)),
             saved_spill: self.take_call_frame_spill(),
             saved_stack_depth: self.stack.len(),
@@ -164,7 +165,7 @@ impl Interpreter {
             caller_code: self.current_code,
             call_capture: None,
             saved_cur_line: self.cur_source_line,
-            readonly_mark: self.enter_readonly_frame(),
+            readonly_mark: self.lexicals.enter_readonly_frame(),
             saved_locals_base: Some(self.locals.push_frame(0)),
             saved_spill: self.take_call_frame_spill(),
             saved_stack_depth: self.stack.len(),
@@ -219,7 +220,7 @@ impl Interpreter {
                 .active_loop_rw_param_names
                 .pop_frame(caller);
         }
-        self.exit_readonly_frame(frame.readonly_mark);
+        self.lexicals.exit_readonly_frame(frame.readonly_mark);
         self.restore_call_frame_spill(frame.saved_spill.take());
         frame
     }
@@ -352,8 +353,9 @@ impl Interpreter {
         }
         self.stack.truncate(entry_stack_depth.min(self.stack.len()));
         self.truncate_caller_env_stack(entry_caller_env_depth);
-        self.truncate_let_saves(entry_let_saves_mark);
-        self.truncate_test_assertion_line_stack(entry_test_assertion_depth);
+        self.control.truncate_let_saves(entry_let_saves_mark);
+        self.io
+            .truncate_test_assertion_line_stack(entry_test_assertion_depth);
     }
 
     fn twigil_dynamic_alias(name: &str) -> Option<String> {
@@ -913,7 +915,8 @@ impl Interpreter {
         if let Some(ValueView::ContainerRef(arc)) = self.lexsub_alias_slot(name).map(Value::view) {
             return Some(crate::gc::Gc::clone(&arc));
         }
-        if self.lexicals.unit_lexicals.read().is_empty() || !self.unit_lexicals_may_hold(name, None)
+        if self.lexicals.unit_lexicals.read().is_empty()
+            || !self.lexicals.unit_lexicals_may_hold(name, None)
         {
             return None;
         }
@@ -972,8 +975,10 @@ impl Interpreter {
     // Cost: O(1); the common case (no EVAL unit running) is one field test.
     pub(super) fn eval_unit_declaring_key(&self) -> Option<std::sync::Arc<str>> {
         let key = self.module.eval_unit_capture_key.as_ref()?;
-        (self.at_eval_unit_top_level() && !self.module_load_active() && !self.is_thread_clone())
-            .then(|| key.clone())
+        (self.at_eval_unit_top_level()
+            && !self.module.module_load_active()
+            && !self.is_thread_clone())
+        .then(|| key.clone())
     }
 
     /// The `unit_lexicals` bucket the running routine's own captured free
@@ -1127,7 +1132,7 @@ impl Interpreter {
         if self.lexicals.unit_lexicals.read().is_empty() || name.is_empty() {
             return None;
         }
-        if !self.unit_lexicals_may_hold(name, name_sym) {
+        if !self.lexicals.unit_lexicals_may_hold(name, name_sym) {
             return None;
         }
         // An enclosing routine's own binding shadows the file-scope one.
@@ -1226,24 +1231,6 @@ impl Interpreter {
             }
         }
         None
-    }
-
-    /// Whether the unit-lexical store can answer `name` at all: an
-    /// unqualified name is looked up under its own spelling in some bucket
-    /// (the mainline capture, a package-less file's bucket, or a package
-    /// chain), so a name no bucket holds resolves to nothing there. Asked
-    /// before the frame and package-chain work, which a free-variable read of
-    /// an ordinary name (a `for` parameter, a closure's captured scalar) paid
-    /// on every read in a module routine (#17429). A qualified name is looked
-    /// up under its bare part, so it always may.
-    // Cost: O(1) expected (one name-filter probe, rebuilt once after a
-    // store mutation).
-    pub(super) fn unit_lexicals_may_hold(&self, name: &str, name_sym: Option<Symbol>) -> bool {
-        let qualified = match name_sym {
-            Some(sym) => crate::qualified::is_qualified(sym),
-            None => crate::qualified::is_qualified_str(name),
-        };
-        qualified || self.lexicals.unit_lexicals.read().contains_name(name)
     }
 
     /// The packages a free-variable read probes the unit-lexical store
@@ -1634,13 +1621,14 @@ impl Interpreter {
         }
         // TRIR's free-variable cache may hold the old plain value
         // (`package_lexicals_write` moves its generation).
-        self.package_lexicals_write(|table| match table.get_value_mut(cur, name) {
-            Some(slot) => {
-                *slot = val.clone();
-                true
-            }
-            None => false,
-        })
+        self.lexicals
+            .package_lexicals_write(|table| match table.get_value_mut(cur, name) {
+                Some(slot) => {
+                    *slot = val.clone();
+                    true
+                }
+                None => false,
+            })
     }
 
     /// Strip pseudo-package qualifiers (GLOBAL::, OUR::, MY::) from a
@@ -2356,50 +2344,6 @@ impl Interpreter {
         }
     }
 
-    /// Record a by-name caller-lexical env write that did NOT flow through
-    /// `set_env_with_main_alias` (the single by-name writer that auto-logs). Some
-    /// ops mutate a caller lexical with a direct `env_mut().insert` — e.g. the
-    /// `$x ~~ s///` writeback to its LHS variable. For the reverse sync to stay
-    /// precise *and* complete (Slice C', open-question #2), every such write must
-    /// log into the active carrier set so the carrier-return
-    /// `writeback_carrier_writes` reconciles the caller slot — without this, an
-    /// EVAL/carrier that dropped its blanket net (a fully-reconciled bareword
-    /// carrier, #3227/#3231) would silently lose the write. Call this right after
-    /// the direct insert, for each caller-visible name written.
-    pub(crate) fn note_caller_env_write(&mut self, name: &str) {
-        if let Some(set) = self.coherence.carrier_writes.as_mut() {
-            set.insert(name.to_string());
-        }
-    }
-
-    /// Begin a carrier region: start logging by-name env writes. Returns the
-    /// previously-active log (if a carrier was already running, e.g. nested
-    /// EVAL) so the caller can restore + merge on `end_carrier`. See Slice B.
-    pub(crate) fn begin_carrier(&mut self) -> Option<std::collections::HashSet<String>> {
-        self.coherence
-            .carrier_writes
-            .replace(std::collections::HashSet::new())
-    }
-
-    /// End a carrier region: take this carrier's logged names and restore the
-    /// outer carrier's log (merging this carrier's names into it so an enclosing
-    /// carrier also reconciles any of its own frame's slots the inner carrier
-    /// wrote). Returns the names this carrier wrote, for the caller to hand to
-    /// `writeback_carrier_writes` — but only on the success path: if the carrier
-    /// errored, the frame unwinds, so reconciling its slots is moot (yet the log
-    /// state must still be restored here so a `Some` does not leak into a CATCH).
-    pub(crate) fn end_carrier(
-        &mut self,
-        saved: Option<std::collections::HashSet<String>>,
-    ) -> std::collections::HashSet<String> {
-        let written = self.coherence.carrier_writes.take().unwrap_or_default();
-        self.coherence.carrier_writes = saved.map(|mut s| {
-            s.extend(written.iter().cloned());
-            s
-        });
-        written
-    }
-
     /// A local value that is safe to overwrite from env during a carrier
     /// writeback: an immutable, cell-free scalar. A container (Array/Hash/...),
     /// an Instance, or a binding cell/ref may hold *live* `:=` cells whose
@@ -2657,7 +2601,7 @@ impl Interpreter {
             if self.locals[i].is_nil() && !self.env().contains_key(name) {
                 continue;
             }
-            if !self.dynamic_local_slot_is_live(code, i, name) {
+            if !self.lexicals.dynamic_local_slot_is_live(code, i, name) {
                 continue;
             }
             let publish = code.needs_env_sync.get(i).copied().unwrap_or(true);
@@ -2666,45 +2610,6 @@ impl Interpreter {
             self.set_env_with_main_alias(name, self.locals[i].clone());
             self.threads.suppress_shared_publish = saved_suppress;
         }
-    }
-
-    /// Whether local slot `i` (named `name`) is safe to publish into `env` by
-    /// bare name right now. Only a *dynamic* (`*`-twigil) local needs the
-    /// check: such a name can be shared, within one `CompiledCode`, by an
-    /// OUTER occurrence that never gets a local slot at all (a top-level `my
-    /// $*OUT = ...` compiles straight to `SetGlobal`) and an UNRELATED,
-    /// textually-later, block-scoped occurrence that does (`{ my $*OUT = ...
-    /// }` gets its own `SetLocalDecl` slot). Both share one flat name in
-    /// `code.locals`, so a bare-name presence check alone (`env().contains_key
-    /// (name)`) cannot tell them apart: it is satisfied as soon as the OUTER
-    /// occurrence runs, even though the block-scoped slot's OWN declaration
-    /// has not executed yet and still holds whatever `env` held for that name
-    /// at this frame's entry (`run_inner`/`run_reuse` seed local slots from
-    /// the ambient env). Publishing that stale seed clobbers the outer
-    /// occurrence's fresh write (#8652).
-    ///
-    /// `self.lexicals.block_declared_vars` (the currently OPEN block scopes of this
-    /// call, see `exec_set_var_dynamic_op`'s "declared within this block
-    /// scope" bookkeeping) is the precise signal: a dynamic local's own
-    /// declaration inserts its symbol there when it runs, and the block exit
-    /// that owns it pops the frame again. So this slot is live exactly when
-    /// its symbol is still findable in one of those open frames.
-    pub(super) fn dynamic_local_slot_is_live(
-        &self,
-        code: &CompiledCode,
-        i: usize,
-        name: &str,
-    ) -> bool {
-        if !name.starts_with('*') {
-            return true;
-        }
-        let Some(sym) = code.locals_sym.get(i).copied() else {
-            return true;
-        };
-        self.lexicals
-            .block_declared_vars
-            .iter()
-            .any(|set| set.contains(&sym))
     }
 
     /// Publish the local slots named in `names` (env-key spellings: `x` for
@@ -2780,7 +2685,7 @@ impl Interpreter {
         if self.is_readonly(name) {
             return;
         }
-        if !self.dynamic_local_slot_is_live(code, i, name) {
+        if !self.lexicals.dynamic_local_slot_is_live(code, i, name) {
             return;
         }
         self.set_env_with_main_alias(name, self.locals[i].clone());
@@ -2988,29 +2893,6 @@ impl Interpreter {
                 }
             }
         }
-    }
-
-    /// The values of the pending by-name caller writes (see
-    /// [`Self::propagate_pending_caller_writes`]) a dying METHOD frame holds in
-    /// `current`, minus the names the method declared itself; the method return
-    /// merge inserts them into the caller env, since its own filters never see
-    /// a runtime-named write (`CALLER::LEXICAL::<$x> = v`).
-    // Cost: O(w), w = pending runtime-name writes (empty for nearly every program).
-    pub(super) fn carried_runtime_name_writes(
-        &self,
-        current: &crate::env::Env,
-        is_local: &dyn Fn(&str) -> bool,
-    ) -> Vec<(String, Value)> {
-        self.coherence
-            .pending_runtime_name_writes
-            .iter()
-            .filter(|name| !is_local(name))
-            .filter_map(|name| {
-                current
-                    .get_through_callers(name)
-                    .map(|v| (name.clone(), v.clone()))
-            })
-            .collect()
     }
 
     /// Carry a still-unclaimed RUNTIME-NAME write ACROSS a frame boundary.
@@ -3588,5 +3470,130 @@ impl Interpreter {
         if let Some(slot) = self.find_local_slot(code, name) {
             self.locals[slot] = val;
         }
+    }
+}
+
+impl crate::runtime::slot_coherence::SlotCoherence {
+    /// Record a by-name caller-lexical env write that did NOT flow through
+    /// `set_env_with_main_alias` (the single by-name writer that auto-logs). Some
+    /// ops mutate a caller lexical with a direct `env_mut().insert` — e.g. the
+    /// `$x ~~ s///` writeback to its LHS variable. For the reverse sync to stay
+    /// precise *and* complete (Slice C', open-question #2), every such write must
+    /// log into the active carrier set so the carrier-return
+    /// `writeback_carrier_writes` reconciles the caller slot — without this, an
+    /// EVAL/carrier that dropped its blanket net (a fully-reconciled bareword
+    /// carrier, #3227/#3231) would silently lose the write. Call this right after
+    /// the direct insert, for each caller-visible name written.
+    pub(crate) fn note_caller_env_write(&mut self, name: &str) {
+        if let Some(set) = self.carrier_writes.as_mut() {
+            set.insert(name.to_string());
+        }
+    }
+
+    /// Begin a carrier region: start logging by-name env writes. Returns the
+    /// previously-active log (if a carrier was already running, e.g. nested
+    /// EVAL) so the caller can restore + merge on `end_carrier`. See Slice B.
+    pub(crate) fn begin_carrier(&mut self) -> Option<std::collections::HashSet<String>> {
+        self.carrier_writes
+            .replace(std::collections::HashSet::new())
+    }
+
+    /// End a carrier region: take this carrier's logged names and restore the
+    /// outer carrier's log (merging this carrier's names into it so an enclosing
+    /// carrier also reconciles any of its own frame's slots the inner carrier
+    /// wrote). Returns the names this carrier wrote, for the caller to hand to
+    /// `writeback_carrier_writes` — but only on the success path: if the carrier
+    /// errored, the frame unwinds, so reconciling its slots is moot (yet the log
+    /// state must still be restored here so a `Some` does not leak into a CATCH).
+    pub(crate) fn end_carrier(
+        &mut self,
+        saved: Option<std::collections::HashSet<String>>,
+    ) -> std::collections::HashSet<String> {
+        let written = self.carrier_writes.take().unwrap_or_default();
+        self.carrier_writes = saved.map(|mut s| {
+            s.extend(written.iter().cloned());
+            s
+        });
+        written
+    }
+
+    /// The values of the pending by-name caller writes (see
+    /// [`Interpreter::propagate_pending_caller_writes`]) a dying METHOD frame holds in
+    /// `current`, minus the names the method declared itself; the method return
+    /// merge inserts them into the caller env, since its own filters never see
+    /// a runtime-named write (`CALLER::LEXICAL::<$x> = v`).
+    // Cost: O(w), w = pending runtime-name writes (empty for nearly every program).
+    pub(super) fn carried_runtime_name_writes(
+        &self,
+        current: &crate::env::Env,
+        is_local: &dyn Fn(&str) -> bool,
+    ) -> Vec<(String, Value)> {
+        self.pending_runtime_name_writes
+            .iter()
+            .filter(|name| !is_local(name))
+            .filter_map(|name| {
+                current
+                    .get_through_callers(name)
+                    .map(|v| (name.clone(), v.clone()))
+            })
+            .collect()
+    }
+}
+
+impl crate::runtime::lexical_state::LexicalState {
+    /// Whether the unit-lexical store can answer `name` at all: an
+    /// unqualified name is looked up under its own spelling in some bucket
+    /// (the mainline capture, a package-less file's bucket, or a package
+    /// chain), so a name no bucket holds resolves to nothing there. Asked
+    /// before the frame and package-chain work, which a free-variable read of
+    /// an ordinary name (a `for` parameter, a closure's captured scalar) paid
+    /// on every read in a module routine (#17429). A qualified name is looked
+    /// up under its bare part, so it always may.
+    // Cost: O(1) expected (one name-filter probe, rebuilt once after a
+    // store mutation).
+    pub(super) fn unit_lexicals_may_hold(&self, name: &str, name_sym: Option<Symbol>) -> bool {
+        let qualified = match name_sym {
+            Some(sym) => crate::qualified::is_qualified(sym),
+            None => crate::qualified::is_qualified_str(name),
+        };
+        qualified || self.unit_lexicals.read().contains_name(name)
+    }
+
+    /// Whether local slot `i` (named `name`) is safe to publish into `env` by
+    /// bare name right now. Only a *dynamic* (`*`-twigil) local needs the
+    /// check: such a name can be shared, within one `CompiledCode`, by an
+    /// OUTER occurrence that never gets a local slot at all (a top-level `my
+    /// $*OUT = ...` compiles straight to `SetGlobal`) and an UNRELATED,
+    /// textually-later, block-scoped occurrence that does (`{ my $*OUT = ...
+    /// }` gets its own `SetLocalDecl` slot). Both share one flat name in
+    /// `code.locals`, so a bare-name presence check alone (`env().contains_key
+    /// (name)`) cannot tell them apart: it is satisfied as soon as the OUTER
+    /// occurrence runs, even though the block-scoped slot's OWN declaration
+    /// has not executed yet and still holds whatever `env` held for that name
+    /// at this frame's entry (`run_inner`/`run_reuse` seed local slots from
+    /// the ambient env). Publishing that stale seed clobbers the outer
+    /// occurrence's fresh write (#8652).
+    ///
+    /// `self.block_declared_vars` (the currently OPEN block scopes of this
+    /// call, see `exec_set_var_dynamic_op`'s "declared within this block
+    /// scope" bookkeeping) is the precise signal: a dynamic local's own
+    /// declaration inserts its symbol there when it runs, and the block exit
+    /// that owns it pops the frame again. So this slot is live exactly when
+    /// its symbol is still findable in one of those open frames.
+    pub(super) fn dynamic_local_slot_is_live(
+        &self,
+        code: &CompiledCode,
+        i: usize,
+        name: &str,
+    ) -> bool {
+        if !name.starts_with('*') {
+            return true;
+        }
+        let Some(sym) = code.locals_sym.get(i).copied() else {
+            return true;
+        };
+        self.block_declared_vars
+            .iter()
+            .any(|set| set.contains(&sym))
     }
 }

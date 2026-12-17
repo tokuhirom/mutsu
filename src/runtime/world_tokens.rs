@@ -85,7 +85,7 @@ impl Interpreter {
             .dispatch
             .world_tokens
             .append(WorldTokenEntry::Token { key, def, multi });
-        self.note_own_world_token(index);
+        self.dispatch.note_own_world_token(index);
     }
 
     /// [`Self::publish_world_token`] for a `proto token` marker under the
@@ -109,16 +109,9 @@ impl Interpreter {
             key: key.to_string(),
             params,
         });
-        self.note_own_world_token(index);
+        self.dispatch.note_own_world_token(index);
     }
 
-    /// The entry at `index` is this thread's own: skip replaying it when it is
-    /// the next one this thread would replay.
-    fn note_own_world_token(&mut self, index: usize) {
-        if self.dispatch.world_tokens_seen == index {
-            self.dispatch.world_tokens_seen = index + 1;
-        }
-    }
 
     /// Replay the rule declarations other threads published since this thread
     /// last looked.
@@ -162,7 +155,7 @@ impl Interpreter {
         if missing.is_empty() {
             return;
         }
-        let mut routines = self.routines_mut();
+        let mut routines = self.types.routines_mut();
         for entry in missing {
             match entry {
                 WorldTokenEntry::Token { key, def, .. } => {
@@ -181,5 +174,15 @@ impl Interpreter {
         }
         drop(routines);
         crate::runtime::regex_parse::TOKEN_DEFS_GEN.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+impl crate::runtime::dispatch_state::DispatchState {
+    /// The entry at `index` is this thread's own: skip replaying it when it is
+    /// the next one this thread would replay.
+    fn note_own_world_token(&mut self, index: usize) {
+        if self.world_tokens_seen == index {
+            self.world_tokens_seen = index + 1;
+        }
     }
 }

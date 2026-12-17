@@ -481,7 +481,7 @@ impl Interpreter {
         // ambiguous. Resolution happens against the consumer's immediate roles, so an
         // indirect second concretization (reached through another role) does not count.
         let ambiguity_base = self
-            .method_class_stack_top()
+            .types.method_class_stack_top()
             .filter(|o| {
                 self.registry().classes.contains_key(o) || self.registry().roles.contains_key(o)
             })
@@ -551,7 +551,7 @@ impl Interpreter {
             // (2) Otherwise: the receiver's single directly-declared concretization.
             let conc: Option<String> = {
                 let mut ctx = None;
-                if let Some(cur_role) = self.method_class_stack_top()
+                if let Some(cur_role) = self.types.method_class_stack_top()
                     && cur_role != qualifier
                     && self.registry().roles.contains_key(&cur_role)
                     && let Some(parents) = self.registry().role_parents.get(&cur_role).cloned()
@@ -582,7 +582,7 @@ impl Interpreter {
                     // must see `C1`'s `R1[Int]`, not the receiver `C2`'s roles. Fall
                     // back to the receiver instance class.
                     let res_base = self
-                        .method_class_stack_top()
+                        .types.method_class_stack_top()
                         .filter(|o| {
                             self.registry().classes.contains_key(o)
                                 || self.registry().roles.contains_key(o)

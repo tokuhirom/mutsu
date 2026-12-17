@@ -149,7 +149,7 @@ impl Interpreter {
             // The chain lives on the routine `.wrap` is called on (ADR-20889
             // W1): every value of it shares the cell.
             self.edit_wrap_chain(target, data, |chain| chain.push((handle_id, wrapper)));
-            if self.in_begin_time() {
+            if self.control.in_begin_time() {
                 self.dispatch
                     .write_wraps(|wraps| wraps.static_handles.insert(handle_id));
             }

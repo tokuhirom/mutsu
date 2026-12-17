@@ -21,7 +21,7 @@
 //! `where compare($left, $right)` clauses each compare two ASTs).
 //!
 //! Here a `multi` candidate with a `where` clause is first matched on the
-//! rest of its signature (its *nominal* part, [`Interpreter::nominal_param_defs`]),
+//! rest of its signature (its *nominal* part, [`crate::runtime::resolution_caches::ResolutionCaches::nominal_param_defs`]),
 //! and ranked as if it bound. When the ranking picks such a candidate, its
 //! full signature is checked then; if it does not bind it becomes a rival
 //! (exactly as a failed full match did before) and the ranking runs again
@@ -47,35 +47,6 @@ impl Interpreter {
         def.param_defs.iter().any(|p| p.where_constraint.is_some())
     }
 
-    /// `def`'s parameter list with every `where` clause (and literal) dropped, memoized by
-    /// the list's address (the cache entry keeps the original alive, so the
-    /// address is not reused while the entry exists).
-    // Cost: O(1) amortized; O(p) to build on a miss, p = parameters.
-    fn nominal_param_defs(&mut self, def: &MethodDef) -> Arc<Vec<ParamDef>> {
-        let key = Arc::as_ptr(&def.param_defs) as usize;
-        if let Some((_, stripped)) = self.caches.nominal_param_defs.get(&key) {
-            return stripped.clone();
-        }
-        let stripped: Arc<Vec<ParamDef>> = Arc::new(
-            def.param_defs
-                .iter()
-                .map(|p| {
-                    // A literal parameter is a `where` constraint too
-                    // (`$ where 1`): rakudo checks it during the same trial
-                    // bind, in parameter order, so it is left to the full
-                    // match as well.
-                    let mut p = p.clone();
-                    p.where_constraint = None;
-                    p.literal_value = None;
-                    p
-                })
-                .collect(),
-        );
-        self.caches
-            .nominal_param_defs
-            .insert(key, (def.param_defs.clone(), stripped.clone()));
-        stripped
-    }
 
     /// Whether `args` match `def`'s signature with its `where` clauses left
     /// out: the part of a bind check rakudo decides while sorting.
@@ -86,7 +57,7 @@ impl Interpreter {
         def: &MethodDef,
     ) -> Result<bool, RuntimeError> {
         let mut nominal = def.clone();
-        nominal.param_defs = self.nominal_param_defs(def);
+        nominal.param_defs = self.caches.nominal_param_defs(def);
         self.method_args_match_full(call, &nominal)
     }
 
@@ -137,7 +108,7 @@ impl Interpreter {
             }) else {
                 return Ok(Some((owner, def)));
             };
-            if !unverified[idx] || self.method_args_match_full(call, &def)? {
+            if !unverified[idx] || self.method_args_match_where_checked(call, &def)? {
                 return Ok(Some((owner, def)));
             }
             let (owner, def) = all_matches.remove(idx);
@@ -163,7 +134,7 @@ impl Interpreter {
         while i < all_matches.len() {
             if unverified[i] {
                 let def = all_matches[i].1.clone();
-                if !self.method_args_match_full(call, &def)? {
+                if !self.method_args_match_where_checked(call, &def)? {
                     let (owner, def) = all_matches.remove(i);
                     unverified.remove(i);
                     rivals.push((owner, Rival::owned(def)));
@@ -190,5 +161,36 @@ impl Interpreter {
             call.role_bindings,
             call.invocant,
         )
+    }
+}
+
+impl crate::runtime::resolution_caches::ResolutionCaches {
+    /// `def`'s parameter list with every `where` clause (and literal) dropped, memoized by
+    /// the list's address (the cache entry keeps the original alive, so the
+    /// address is not reused while the entry exists).
+    // Cost: O(1) amortized; O(p) to build on a miss, p = parameters.
+    fn nominal_param_defs(&mut self, def: &MethodDef) -> Arc<Vec<ParamDef>> {
+        let key = Arc::as_ptr(&def.param_defs) as usize;
+        if let Some((_, stripped)) = self.nominal_param_defs.get(&key) {
+            return stripped.clone();
+        }
+        let stripped: Arc<Vec<ParamDef>> = Arc::new(
+            def.param_defs
+                .iter()
+                .map(|p| {
+                    // A literal parameter is a `where` constraint too
+                    // (`$ where 1`): rakudo checks it during the same trial
+                    // bind, in parameter order, so it is left to the full
+                    // match as well.
+                    let mut p = p.clone();
+                    p.where_constraint = None;
+                    p.literal_value = None;
+                    p
+                })
+                .collect(),
+        );
+        self.nominal_param_defs
+            .insert(key, (def.param_defs.clone(), stripped.clone()));
+        stripped
     }
 }

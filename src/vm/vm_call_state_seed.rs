@@ -34,7 +34,7 @@ impl Interpreter {
     pub(super) fn load_routine_state_locals(&mut self, code: &CompiledCode, seeded: bool) {
         for (slot, key) in &code.state_locals {
             let scoped_key = self.scoped_state_key(*key);
-            if let Some(val) = self.get_state_var(scoped_key) {
+            if let Some(val) = self.lexicals.get_state_var(scoped_key) {
                 self.locals[*slot] = val.clone();
                 continue;
             }
@@ -44,7 +44,11 @@ impl Interpreter {
             // Seed only if no key of this slot hits: a hit, wherever it sits
             // in the list, overwrote the seed before.
             let any_hit = code.state_locals.iter().any(|(s, k)| {
-                *s == *slot && self.get_state_var(self.scoped_state_key(*k)).is_some()
+                *s == *slot
+                    && self
+                        .lexicals
+                        .get_state_var(self.scoped_state_key(*k))
+                        .is_some()
             });
             if !any_hit
                 && let Some(sym) = code.locals_sym.get(*slot)
@@ -79,7 +83,7 @@ impl Interpreter {
             let Some(current) = current else {
                 continue;
             };
-            if self.state_var_holds(scoped_key, current) {
+            if self.lexicals.state_var_holds(scoped_key, current) {
                 continue;
             }
             let val = current.clone();

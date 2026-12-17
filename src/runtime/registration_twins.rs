@@ -9,28 +9,7 @@
 use super::*;
 
 impl Interpreter {
-    /// Scope candidate identities to this module-mainline execution. The
-    /// previous identity belongs to a parent module suspended by a nested use.
-    // Cost: O(1).
-    pub(crate) fn begin_multi_twin_mainline(&mut self, code: &crate::opcode::CompiledCode) -> Option<usize> {
-        self.dispatch
-            .registered_multi_twin_code
-            .replace(std::ptr::from_ref(code) as usize)
-    }
 
-    /// Drop identities that cannot outlive this mainline and resume its parent.
-    // Cost: O(n), n = candidate sites recorded by this mainline.
-    pub(crate) fn end_multi_twin_mainline(
-        &mut self,
-        code: &crate::opcode::CompiledCode,
-        parent: Option<usize>,
-    ) {
-        let code_key = std::ptr::from_ref(code) as usize;
-        self.dispatch
-            .registered_multi_twins
-            .retain(|(owner, _, _), _| *owner != code_key);
-        self.dispatch.registered_multi_twin_code = parent;
-    }
 
     /// Context in which the same candidate may be reused. An intervening
     /// lexical routine, import, redeclaration or rewritten unit must run the
@@ -128,5 +107,28 @@ impl Interpreter {
                     .is_some_and(|current| Arc::ptr_eq(current, recorded))
             })
             .then(|| entries.iter().map(|(key, _)| *key).collect())
+    }
+}
+
+impl crate::runtime::dispatch_state::DispatchState {
+    /// Scope candidate identities to this module-mainline execution. The
+    /// previous identity belongs to a parent module suspended by a nested use.
+    // Cost: O(1).
+    pub(crate) fn begin_multi_twin_mainline(&mut self, code: &crate::opcode::CompiledCode) -> Option<usize> {
+        self.registered_multi_twin_code
+            .replace(std::ptr::from_ref(code) as usize)
+    }
+
+    /// Drop identities that cannot outlive this mainline and resume its parent.
+    // Cost: O(n), n = candidate sites recorded by this mainline.
+    pub(crate) fn end_multi_twin_mainline(
+        &mut self,
+        code: &crate::opcode::CompiledCode,
+        parent: Option<usize>,
+    ) {
+        let code_key = std::ptr::from_ref(code) as usize;
+        self.registered_multi_twins
+            .retain(|(owner, _, _), _| *owner != code_key);
+        self.registered_multi_twin_code = parent;
     }
 }

@@ -99,9 +99,9 @@ impl Interpreter {
         // `$_` argument capture in this body: its `$_` is this slot.
         let saved_topic_source = self.topic_state.topic_source_var.take();
         let saved_container_source = self.topic_state.topic_container_source.take();
-        let saved_when = self.when_matched();
+        let saved_when = self.topic_state.when_matched();
         if saved_when {
-            loan_env!(self, set_when_matched(false));
+            loan_env!(self, topic_state.set_when_matched(false));
         }
         self.topic_state
             .inline_given_scopes
@@ -147,8 +147,8 @@ impl Interpreter {
         }
         self.topic_state.topic_source_var = scope.saved_topic_source;
         self.topic_state.topic_container_source = scope.saved_container_source;
-        if self.when_matched() != scope.saved_when {
-            loan_env!(self, set_when_matched(scope.saved_when));
+        if self.topic_state.when_matched() != scope.saved_when {
+            loan_env!(self, topic_state.set_when_matched(scope.saved_when));
         }
     }
 

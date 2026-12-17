@@ -197,7 +197,9 @@ impl Interpreter {
             return Ok(true);
         }
         // A pure Int callback is served a batch (see `pure_int_prefix_batch`).
-        let needed = self.pure_int_prefix_batch(func.as_ref(), mode, items, *pos, needed);
+        let needed = self
+            .dispatch
+            .pure_int_prefix_batch(func.as_ref(), mode, items, *pos, needed);
         // A `$_ OP constant` map over Ints is computed by the operator itself,
         // one element per step, with no env swap or loop body (#10187). It
         // reads the source element by element, so a consumer that writes a

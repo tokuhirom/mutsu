@@ -49,7 +49,7 @@ impl Interpreter {
             Some(slot) => {
                 let held = self.locals[slot].clone();
                 let own_cell = match held.view() {
-                    ValueView::ContainerRef(cell) => self.is_hoist_pending_cell(&cell),
+                    ValueView::ContainerRef(cell) => self.lexicals.is_hoist_pending_cell(&cell),
                     _ => true,
                 };
                 Some(held)

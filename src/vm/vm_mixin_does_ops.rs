@@ -40,7 +40,7 @@ impl Interpreter {
         // A plain single-role `but`/`does` is its own application: close any
         // group a preceding `but (R1, R2)` left open (see
         // `open_role_application_group`).
-        self.close_role_application_group();
+        self.types.close_role_application_group();
         // `obj but R` on an instance is rakudo's `obj.clone.does(R)`: a copy
         // reblessed into the mixin type `C+{R}`, with a parametric role's
         // defaults bound and its `TWEAK` run like an in-place `does` (#17765).
@@ -190,7 +190,7 @@ impl Interpreter {
             // one op per element, so open a fresh application group on the
             // first element and let the rest join it.
             if first {
-                self.open_role_application_group();
+                self.types.open_role_application_group();
             }
             let composed = loan_env!(self, eval_does_values(left, right))?;
             self.stack.push(composed);

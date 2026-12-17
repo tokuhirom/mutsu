@@ -95,9 +95,19 @@ impl Interpreter {
         use std::sync::OnceLock;
         static HASH_ORDERED_STMTS: OnceLock<Vec<Stmt>> = OnceLock::new();
         let prelude = HASH_ORDERED_STMTS.get_or_init(|| {
-            crate::runtime::prelude_source::parse_prelude_source(HASH_ORDERED_PRELUDE)
-                .map(|(s, _)| s)
-                .unwrap_or_default()
+            let mut stmts =
+                crate::runtime::prelude_source::parse_prelude_source(HASH_ORDERED_PRELUDE)
+                    .map(|(s, _)| s)
+                    .unwrap_or_default();
+            // The class is a stand-in for rakudo's setting type: marked so
+            // its registration yields to a same-named role a loaded module
+            // declared (`prelude_stand_in_is_shadowed`).
+            for stmt in &mut stmts {
+                if let Stmt::ClassDecl { custom_traits, .. } = stmt {
+                    custom_traits.push((crate::runtime::PRELUDE_SUB_TRAIT.to_string(), None));
+                }
+            }
+            stmts
         });
         if prelude.is_empty() {
             return;
@@ -105,5 +115,16 @@ impl Interpreter {
         let mut combined = prelude.clone();
         combined.append(stmts);
         *stmts = combined;
+    }
+
+    /// Whether the prelude's stand-in class `name` must not be declared
+    /// because a loaded module already declared a role of that name (the
+    /// distribution `Hash::Ordered` reached through another module, which the
+    /// source gate above cannot see: `use TOP` loads it, the compunit only
+    /// writes `is Hash::Ordered`). The compunit then means the role, as in
+    /// rakudo, where the module's role shadows the setting's class.
+    // Cost: O(1).
+    pub(crate) fn prelude_stand_in_is_shadowed(&self, name: &str) -> bool {
+        self.registry().user_declared_roles.contains(name)
     }
 }

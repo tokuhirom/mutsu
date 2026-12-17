@@ -321,6 +321,13 @@ impl Interpreter {
             return None;
         };
         let target = self.named_pseudo_stash_target(name)?;
+        // A `&name` entry reads the routines named like it, which a deferred
+        // registration or import (ADR-21203) must have registered first.
+        if let Some(routine) = key_str.strip_prefix('&') {
+            self.materialize_pending_base(Symbol::intern(
+                crate::runtime::dispatch_resolve::function_key_base_name(routine),
+            ));
+        }
         loan_env!(self, package_stash_symbol(&target, &key_str)).flatten()
     }
 
@@ -372,6 +379,7 @@ impl Interpreter {
             && let ValueView::Str(key_str) = key.deref_container().view()
             && let Some(routine) = key_str.strip_prefix('&')
         {
+            self.materialize_pending_code_name(&key_str);
             let found = self.caller_scope_routine(routine, true);
             let mut entries: ValueMap = ValueMap::default();
             if let Some(value) = found {

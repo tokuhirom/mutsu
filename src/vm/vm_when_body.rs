@@ -40,7 +40,7 @@ impl Interpreter {
                 match self.park_clause_gather_suspend(code, when_ip, end, e, stack_base) {
                     Ok(e) => return Err(e),
                     Err(e) => {
-                        loan_env!(self, set_when_matched(true));
+                        loan_env!(self, topic_state.set_when_matched(true));
                         return Err(e);
                     }
                 }
@@ -51,14 +51,14 @@ impl Interpreter {
             // `when` clause. Record the match first, exactly as the
             // catch-all arm below does for any other control signal.
             Err(e) if e.is_proceed() && statement_modifier => {
-                loan_env!(self, set_when_matched(true));
+                loan_env!(self, topic_state.set_when_matched(true));
                 return Err(e);
             }
             Err(e) if e.is_proceed() => {
                 did_proceed = true;
             }
             Err(e) if e.is_succeed() => {
-                loan_env!(self, set_when_matched(true));
+                loan_env!(self, topic_state.set_when_matched(true));
                 return Err(e);
             }
             // The `when` matched, so record the match before propagating any
@@ -66,7 +66,7 @@ impl Interpreter {
             // inside the block). Otherwise a `when` body that exits via a
             // control flow signal would lose the fact that it matched.
             Err(e) => {
-                loan_env!(self, set_when_matched(true));
+                loan_env!(self, topic_state.set_when_matched(true));
                 return Err(e);
             }
         }
@@ -85,7 +85,7 @@ impl Interpreter {
                 self.stack.truncate(stack_base);
                 self.stack.push(last);
             } else {
-                loan_env!(self, set_when_matched(true));
+                loan_env!(self, topic_state.set_when_matched(true));
                 let last = if self.stack.len() > stack_base {
                     self.stack.pop().unwrap_or(Value::NIL)
                 } else {

@@ -197,10 +197,10 @@ impl Interpreter {
             }
             crate::value::note_enum_display_name(&key, &decl.name);
             self.registry_mut().enum_types.insert(key.clone(), variants);
-            self.mark_my_scoped_package_item(decl.name.clone());
+            self.types.mark_my_scoped_package_item(decl.name.clone());
             self.store_language_revision_from_version(&key, &decl.language_version);
             if decl.in_class && !crate::qualified::is_qualified_str(&decl.name) {
-                self.register_class_scoped_short_name(&decl.name);
+                self.types.register_class_scoped_short_name(&decl.name);
             }
         }
     }
@@ -257,7 +257,7 @@ impl Interpreter {
             return None;
         }
         self.registry_mut().enum_types.insert(key.clone(), variants);
-        self.mark_my_scoped_package_item(key.clone());
+        self.types.mark_my_scoped_package_item(key.clone());
         self.store_language_revision_from_version(&key, language_version);
         Some(key)
     }

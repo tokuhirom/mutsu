@@ -14,7 +14,7 @@ impl Interpreter {
         let Some(name_sym) = Symbol::lookup(name) else {
             return;
         };
-        if !self.operator_has_import_scope_sym(name_sym) {
+        if !self.module.operator_has_import_scope_sym(name_sym) {
             return;
         }
         let mut units: HashSet<Symbol> = HashSet::new();
@@ -27,12 +27,12 @@ impl Interpreter {
                 Some(ValueView::Array(cands, _)) => {
                     for cand in cands.iter() {
                         if let ValueView::Sub(cd) = cand.view() {
-                            units.insert(self.unit_of_source(cd.source_file.as_deref()));
+                            units.insert(self.io.unit_of_source(cd.source_file.as_deref()));
                         }
                     }
                 }
                 _ => {
-                    units.insert(self.unit_of_source(data.source_file.as_deref()));
+                    units.insert(self.io.unit_of_source(data.source_file.as_deref()));
                 }
             }
         }
@@ -68,22 +68,6 @@ impl Interpreter {
         }
     }
 
-    /// Undo one grant [`Self::grant_scoped_family_import`] made: the family
-    /// `name` declared by `unit` is no longer imported by `importer`.
-    // Cost: O(1) hash probes, plus a copy of the table while it is shared.
-    pub(crate) fn revoke_scoped_family_import(
-        &mut self,
-        name: Symbol,
-        unit: Symbol,
-        importer: Symbol,
-    ) {
-        let table = crate::runtime::cow_table_mut(&mut self.module.operator_import_units);
-        if let Some(importers) = table.get_mut(&name).and_then(|families| families.get_mut(&unit))
-        {
-            importers.remove(&importer);
-        }
-        self.module.operator_import_gen += 1;
-    }
 
     /// Scope the main script's own package-less family of `name` to the main
     /// script, once a loaded module's family of the same name is scoped
@@ -100,11 +84,11 @@ impl Interpreter {
         let Some(name_sym) = Symbol::lookup(name) else {
             return;
         };
-        if !self.operator_has_import_scope_sym(name_sym) {
+        if !self.module.operator_has_import_scope_sym(name_sym) {
             return;
         }
         let main = crate::runtime::main_unit();
-        if self.unit_of_source(source_file) != main
+        if self.io.unit_of_source(source_file) != main
             || self
                 .module
                 .operator_import_units
@@ -120,5 +104,24 @@ impl Interpreter {
             .or_default();
         self.module.operator_import_gen += 1;
         self.invalidate_fn_resolution();
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// Undo one grant [`Interpreter::grant_scoped_family_import`] made: the family
+    /// `name` declared by `unit` is no longer imported by `importer`.
+    // Cost: O(1) hash probes, plus a copy of the table while it is shared.
+    pub(crate) fn revoke_scoped_family_import(
+        &mut self,
+        name: Symbol,
+        unit: Symbol,
+        importer: Symbol,
+    ) {
+        let table = crate::runtime::cow_table_mut(&mut self.operator_import_units);
+        if let Some(importers) = table.get_mut(&name).and_then(|families| families.get_mut(&unit))
+        {
+            importers.remove(&importer);
+        }
+        self.operator_import_gen += 1;
     }
 }

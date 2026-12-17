@@ -139,9 +139,27 @@ impl<'a> CodeText<'a> {
     /// identifier character, nor by a `:` (a `::` package separator or a
     /// `:ver<>`-style adverb). `class Iterator {` matches `class Iterator`;
     /// `class Iterator::Chunked` and `class IteratorX` do not.
+    ///
+    /// A space in `needle` stands for any run of whitespace, as the grammar
+    /// reads it: `use\tHash::Ordered` and `use\n  Hash::Ordered` match
+    /// `use Hash::Ordered` (TOP, #22455).
+    // Cost: O(n * k), n = code bytes, k = needle words.
     pub(crate) fn contains_name(&self, needle: &str) -> bool {
-        self.0.match_indices(needle).any(|(at, _)| {
-            !self.0[at + needle.len()..]
+        let mut words = needle.split(' ').filter(|w| !w.is_empty());
+        let Some(first) = words.next() else {
+            return false;
+        };
+        let rest: Vec<&str> = words.collect();
+        self.0.match_indices(first).any(|(at, _)| {
+            let mut tail = &self.0[at + first.len()..];
+            for word in &rest {
+                let trimmed = tail.trim_start();
+                if trimmed.len() == tail.len() || !trimmed.starts_with(word) {
+                    return false;
+                }
+                tail = &trimmed[word.len()..];
+            }
+            !tail
                 .chars()
                 .next()
                 .is_some_and(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '\'' | ':'))
@@ -343,5 +361,16 @@ mod tests {
         assert!(text.contains_name("does Iterator"));
         let nested = CodeText::from_source("class Iterator::Chunked { }\nclass IteratorX { }\n");
         assert!(!nested.contains_name("class Iterator"));
+    }
+
+    #[test]
+    fn contains_name_reads_any_whitespace_between_words() {
+        let text = CodeText::from_source("use\tHash::Ordered;\nrole\n  Foo { }\n");
+        assert!(text.contains_name("use Hash::Ordered"));
+        assert!(text.contains_name("role Foo"));
+        assert!(text.contains_name("Hash::Ordered"));
+        assert!(!text.contains_name("use Hash"));
+        let glued = CodeText::from_source("useHash::Ordered;\n");
+        assert!(!glued.contains_name("use Hash::Ordered"));
     }
 }

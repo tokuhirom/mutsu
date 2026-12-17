@@ -90,7 +90,7 @@ impl Interpreter {
         let pkg =
             crate::qualified::known_symbol(split.pkg.strip_prefix("GLOBAL::").unwrap_or(split.pkg));
         let key = Self::unmerged_store_key(pkg, split.sigil, split.bare);
-        self.our_table().contains_key(key.as_str())
+        self.lexicals.our_table().contains_key(key.as_str())
     }
 
     /// The separate store's key for the variable `<sigil><pkg>::<bare>`.

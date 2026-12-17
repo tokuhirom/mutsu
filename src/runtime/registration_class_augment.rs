@@ -99,7 +99,7 @@ impl Interpreter {
         does_roles: &[String],
         lexical_import_chain: &[Symbol],
     ) -> Result<(), RuntimeError> {
-        self.clear_private_zeroarg_method_cache();
+        self.caches.clear_private_zeroarg_method_cache();
         // `augment class C` inside a non-GLOBAL package names the qualified
         // declaration `M::C`, the same as every other bare type reference.
         let qualified = self.resolve_bare_type_name(name);
@@ -462,7 +462,7 @@ impl Interpreter {
                             body_facts_cache: std::sync::OnceLock::new(),
                             routine_cell: method_cell.clone(),
                         };
-                        self.routines_mut().functions_mut().insert(
+                        self.types.routines_mut().functions_mut().insert(
                             Symbol::intern(&qualified_name),
                             std::sync::Arc::new(func_def),
                         );
@@ -502,7 +502,7 @@ impl Interpreter {
                             body_facts_cache: std::sync::OnceLock::new(),
                             routine_cell: method_cell.clone(),
                         };
-                        self.routines_mut().functions_mut().insert(
+                        self.types.routines_mut().functions_mut().insert(
                             Symbol::intern(&resolved_method_name),
                             std::sync::Arc::new(func_def.clone()),
                         );
@@ -510,12 +510,12 @@ impl Interpreter {
                             crate::qualified::qualified_text(name, &resolved_method_name)
                                 .as_str()
                                 .to_string();
-                        self.routines_mut().functions_mut().insert(
+                        self.types.routines_mut().functions_mut().insert(
                             Symbol::intern(&qualified_name),
                             std::sync::Arc::new(func_def),
                         );
                         self.invalidate_fn_resolution();
-                        self.mark_my_scoped_package_item(qualified_name);
+                        self.types.mark_my_scoped_package_item(qualified_name);
                     }
                     // ADR-0019 D3-6: `is export` on an augmented method,
                     // matching the class walker (confirmed against `raku`:
@@ -731,7 +731,7 @@ impl Interpreter {
     /// onto an already-registered class `name`, marking them as role-origin so
     /// class-local methods still take priority. Used by `augment class X does R`.
     fn compose_role_into_augmented_class(&mut self, name: &str, role_name: &str) {
-        self.clear_private_zeroarg_method_cache();
+        self.caches.clear_private_zeroarg_method_cache();
         // Ensure a parameterized/bare role is available. Strip any `[...]`
         // type-parameter suffix, then resolve the (possibly short) name to its
         // registered qualified name — a role imported from a module is stored
@@ -849,7 +849,7 @@ impl Interpreter {
     }
 
     pub(crate) fn register_cunion_class(&mut self, name: &str) {
-        self.clear_private_zeroarg_method_cache();
+        self.caches.clear_private_zeroarg_method_cache();
         self.registry_mut().cunion_classes.insert(name.to_string());
     }
 
@@ -1167,7 +1167,7 @@ impl Interpreter {
         if self.registry().classes.contains_key(role_name) {
             return Ok(());
         }
-        self.clear_private_zeroarg_method_cache();
+        self.caches.clear_private_zeroarg_method_cache();
         let role_def = match self.registry().roles.get(role_name) {
             Some(r) => r.clone(),
             None => return Ok(()),
@@ -1867,7 +1867,7 @@ impl Interpreter {
             // A `use`/`need`'s installed functions must survive an enclosing
             // bare block's routine-registry restore (#8646) — see
             // `run_role_deferred_use_stmt`.
-            let import_mark = self.deferred_body_import_mark();
+            let import_mark = self.module.deferred_body_import_mark();
             // See the twin in `run_composed_role_deferred_body`.
             self.lexicals
                 .nested_capture_owners
@@ -1889,7 +1889,7 @@ impl Interpreter {
             if is_use_or_need {
                 self.module.import_target_package = None;
                 // See the twin in `run_composed_role_deferred_body` (#8842).
-                self.record_deferred_body_imports(type_owner, import_mark);
+                self.module.record_deferred_body_imports(type_owner, import_mark);
             }
             if r.is_ok()
                 && let Some(key) = sub_proto_key

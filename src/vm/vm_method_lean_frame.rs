@@ -302,7 +302,7 @@ impl Interpreter {
         let _mark_context_guard = crate::vm::vm_call_state_guard::MarkContextGuard::new(self);
 
         self.push_light_call_frame();
-        let end_phaser_mark_before = self.end_phaser_capture_mark();
+        let end_phaser_mark_before = self.control.end_phaser_capture_mark();
         let saved_stack_depth = self.call_frames.last().unwrap().saved_stack_depth;
         self.unmark_readonly_topic();
         let links_frame = cc.links_frame_to_unit();
@@ -320,7 +320,7 @@ impl Interpreter {
             // and `$!` for the callees this body runs.
             self.env_mut().set_callable_id(method_callable_id as i64);
         }
-        let saved_var_bindings = self.take_var_bindings();
+        let saved_var_bindings = self.lexicals.take_var_bindings();
         self.push_method_class_sym(owner_sym, Some(false));
         let body_package = match body_package {
             Some(package) => package,
@@ -478,7 +478,8 @@ impl Interpreter {
         // A method's `state` is keyed by its type; the body has none
         // (`lean_frame_eligible`), but a block nested in it may ask.
         let saved_state_scope = self.lexicals.state_scope_id.take();
-        self.scope_method_state_sym(method_sym, receiver_class, owner_sym);
+        self.lexicals
+            .scope_method_state_sym(method_sym, receiver_class, owner_sym);
         self.reconcile_captured_readonly_ex(
             method_def.captured_readonly.as_ref(),
             cc,
@@ -503,7 +504,7 @@ impl Interpreter {
         );
 
         let let_mark = self.let_saves_len();
-        let saved_when_matched = self.when_matched();
+        let saved_when_matched = self.topic_state.when_matched();
         let saved_lexical_fatal_mode =
             std::mem::replace(&mut self.module.lexical_fatal_mode, cc.method_fatal_pragma);
         let super::vm_method_body_run::MethodBodyOutcome {
@@ -527,7 +528,7 @@ impl Interpreter {
         if marked_frame {
             self.env_mut().unmark_outer_is_unit();
         }
-        self.set_when_matched(saved_when_matched);
+        self.topic_state.set_when_matched(saved_when_matched);
         self.module.lexical_fatal_mode = saved_lexical_fatal_mode;
 
         let ret_val = if result.is_ok() && self.stack.len() > saved_stack_depth {
@@ -541,17 +542,18 @@ impl Interpreter {
         self.stack.truncate(saved_stack_depth);
         self.lexicals.state_scope_id.set(saved_state_scope);
 
-        let end_phaser_env = (self.end_phaser_capture_mark() > end_phaser_mark_before).then(|| {
-            self.sync_env_from_locals(cc);
-            self.clone_env()
-        });
+        let end_phaser_env = (self.control.end_phaser_capture_mark() > end_phaser_mark_before)
+            .then(|| {
+                self.sync_env_from_locals(cc);
+                self.clone_env()
+            });
 
-        let method_var_bindings = self.take_var_bindings();
+        let method_var_bindings = self.lexicals.take_var_bindings();
         let mut restored_bindings = saved_var_bindings;
         for (k, v) in method_var_bindings {
             restored_bindings.insert(k, v);
         }
-        self.restore_var_bindings(restored_bindings);
+        self.lexicals.restore_var_bindings(restored_bindings);
 
         self.pop_routine();
         self.pop_method_class();
@@ -572,15 +574,17 @@ impl Interpreter {
         } else {
             let current_env = self.take_env();
             let class_body_static_names = self.lexicals.class_body_static_names.snapshot();
-            let carried = self.carried_runtime_name_writes(&current_env, &|s: &str| {
-                lean_frame_owns_name(s, method_def, cc)
-                    || class_body_static_names
-                        .get(owner_class)
-                        .is_some_and(|names| names.contains(s))
-                    || attrs_cell.as_ref().is_some_and(|c| {
-                        super::vm_method_dispatch::attr_twigil_local(&c.as_map(), s)
-                    })
-            });
+            let carried = self
+                .coherence
+                .carried_runtime_name_writes(&current_env, &|s: &str| {
+                    lean_frame_owns_name(s, method_def, cc)
+                        || class_body_static_names
+                            .get(owner_class)
+                            .is_some_and(|names| names.contains(s))
+                        || attrs_cell.as_ref().is_some_and(|c| {
+                            super::vm_method_dispatch::attr_twigil_local(&c.as_map(), s)
+                        })
+                });
             drop(current_env);
             let mut merged = frame.saved_env;
             for (name, v) in carried {
@@ -596,7 +600,8 @@ impl Interpreter {
                 .filter(|k| !caller.contains_key_sym(**k))
                 .copied()
                 .collect();
-            self.update_end_phaser_envs(end_phaser_mark_before, &current, &dying);
+            self.control
+                .update_end_phaser_envs(end_phaser_mark_before, &current, &dying);
         }
 
         let final_result = self.method_body_result(

@@ -339,7 +339,7 @@ impl Interpreter {
                 ValueView::Promise(shared) => {
                     let (result, output, stderr) = shared.wait();
                     self.emit_output(&output);
-                    self.output_sink_mut().stderr_output.push_str(&stderr);
+                    self.io.output_sink_mut().stderr_output.push_str(&stderr);
                     if shared.status() == "Broken" {
                         self.sync_shared_vars_to_env();
                         // Raku wraps the broken Promise's cause in X::Await::Died.
@@ -360,7 +360,7 @@ impl Interpreter {
                             ValueView::Promise(shared) => {
                                 let (result, output, stderr) = shared.wait();
                                 self.emit_output(&output);
-                                self.output_sink_mut().stderr_output.push_str(&stderr);
+                                self.io.output_sink_mut().stderr_output.push_str(&stderr);
                                 if shared.status() == "Broken" {
                                     self.sync_shared_vars_to_env();
                                     return Err(self.await_died_error(result));
@@ -432,7 +432,7 @@ impl Interpreter {
     /// task may resume on another one.
     // Cost: O(a), a = the arguments and the items of list arguments.
     fn await_park_target(&self, args: &[Value]) -> Option<crate::value::SharedPromise> {
-        if self.in_critical_section() {
+        if self.threads.in_critical_section() {
             return None;
         }
         let mut target = None;

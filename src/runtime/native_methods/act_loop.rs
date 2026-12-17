@@ -325,24 +325,24 @@ impl ActLoop {
         drop(react_done_handler);
         // Flush stdout (check both the per-interpreter buffer and the shared
         // thread output buffer used by thread clones), then stderr.
-        if !interp.output_sink().output.is_empty() {
-            print!("{}", interp.output_sink().output);
+        if !interp.io.output_sink().output.is_empty() {
+            print!("{}", interp.io.output_sink().output);
             let _ = std::io::stdout().flush();
-            interp.output_sink_mut().output.clear();
+            interp.io.output_sink_mut().output.clear();
         }
-        if let Some(ref shared) = interp.output_sink().shared_thread_output {
+        if let Some(ref shared) = interp.io.output_sink().shared_thread_output {
             let drained = std::mem::take(&mut *shared.lock().unwrap());
             if !drained.is_empty() {
                 print!("{}", drained);
                 let _ = std::io::stdout().flush();
             }
         }
-        if !interp.output_sink().stderr_output.is_empty() {
-            eprint!("{}", interp.output_sink().stderr_output);
+        if !interp.io.output_sink().stderr_output.is_empty() {
+            eprint!("{}", interp.io.output_sink().stderr_output);
             let _ = std::io::stderr().flush();
-            interp.output_sink_mut().stderr_output.clear();
+            interp.io.output_sink_mut().stderr_output.clear();
         }
-        if let Some(ref shared) = interp.output_sink().shared_thread_stderr {
+        if let Some(ref shared) = interp.io.output_sink().shared_thread_stderr {
             let drained = std::mem::take(&mut *shared.lock().unwrap());
             if !drained.is_empty() {
                 eprint!("{}", drained);

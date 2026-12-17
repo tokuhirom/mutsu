@@ -630,7 +630,7 @@ impl Interpreter {
         // The terms a hook bound in the import sets of the blocks the `EVAL`
         // runs in (ADR-8751): the snippet's bare words read them.
         declared.extend(self.active_lexical_import_hook_terms());
-        declared.extend(self.eval_unit_hook_terms(stmts));
+        declared.extend(self.module.eval_unit_hook_terms(stmts));
         let undeclared = self.undeclared_names(stmts, &declared, false, true);
         // A bareword term is a routine call to rakudo, so it is reported in one
         // "Undeclared routine(s):" list with the snippet's undeclared calls,

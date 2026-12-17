@@ -55,7 +55,7 @@ impl Interpreter {
         // lexical with no current-frame slot, so flag it for the reverse sync
         // (carrier log + env_dirty). Otherwise a carrier dropping its blanket
         // net loses the `~~ s///` writeback (Slice C', open-question #2).
-        self.note_caller_env_write(var_name);
+        self.coherence.note_caller_env_write(var_name);
         // A scalar-attribute LHS (`$!query ~~ s/...//`) lives in self's
         // shared attribute cell, not just the env copy — mirror the
         // substitution result there so the mutation persists past the

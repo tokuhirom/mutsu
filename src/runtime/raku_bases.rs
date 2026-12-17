@@ -29,7 +29,7 @@ impl Interpreter {
     /// Declare and bind the base classes unless an earlier request did.
     // Cost: the parse and run of the class declarations, once per interpreter.
     pub(super) fn ensure_raku_bases(&mut self) -> Result<(), RuntimeError> {
-        if !self.get_hll_sym("Raku", "Grammar").is_nil() {
+        if !self.lexicals.get_hll_sym("Raku", "Grammar").is_nil() {
             return Ok(());
         }
         self.eval_code_string(&format!("use nqp;\n{RAKU_BASES}"))?;

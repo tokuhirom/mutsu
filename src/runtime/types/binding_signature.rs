@@ -1006,7 +1006,7 @@ impl Interpreter {
         params: &[String],
         args: &[Value],
     ) -> Result<Vec<(String, String)>, RuntimeError> {
-        let saved_sources = self.take_pending_call_arg_sources();
+        let saved_sources = self.dispatch.take_pending_call_arg_sources();
         // A role's parameters are `Mu` parameters where a sub's are `Any`:
         // a bare `::T` takes any type object, `Mu` included (`R[Mu]`), and an
         // untyped `$x` / `:$x` left unsupplied reads `Mu` (rakudo:
@@ -1380,7 +1380,7 @@ impl Interpreter {
         // before calling `reduce`, and only clears it once `reduce` --
         // including every one of its nested block calls -- has returned).
         let arg_sources = match arg_sources_from {
-            ArgSourcesFrom::Pending => self.take_pending_call_arg_sources_shared(),
+            ArgSourcesFrom::Pending => self.dispatch.take_pending_call_arg_sources_shared(),
             ArgSourcesFrom::Site(sources) => sources,
         }
         .filter(|sources| sources.len() == raw_args_len);
@@ -4342,7 +4342,8 @@ impl Interpreter {
                         && &value != lit
                     {
                         return Err(crate::runtime::utils::typecheck_binding_parameter_literal(
-                            lit, &value,
+                            &lit.to_value(),
+                            &value,
                         ));
                     }
                     // Wrap native integer values for sub parameter binding (overflow wrapping)

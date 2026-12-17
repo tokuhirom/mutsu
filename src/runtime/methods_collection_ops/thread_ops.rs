@@ -154,12 +154,12 @@ impl Interpreter {
                 }
             }
             // Flush any remaining buffered output from the thread
-            let output = std::mem::take(&mut thread_interp.output_sink_mut().output);
+            let output = std::mem::take(&mut thread_interp.io.output_sink_mut().output);
             if !output.is_empty() {
                 // wasm has no readable process stdout, so leftovers go to the
                 // shared buffer `Thread.finish` drains (see `OutputSink::emit`).
                 #[cfg(target_arch = "wasm32")]
-                if let Some(shared) = thread_interp.output_sink().shared_thread_output.clone() {
+                if let Some(shared) = thread_interp.io.output_sink().shared_thread_output.clone() {
                     shared.lock().unwrap().push_str(&output);
                 }
                 #[cfg(not(target_arch = "wasm32"))]
@@ -169,7 +169,7 @@ impl Interpreter {
                     let _ = std::io::stdout().flush();
                 }
             }
-            let stderr = std::mem::take(&mut thread_interp.output_sink_mut().stderr_output);
+            let stderr = std::mem::take(&mut thread_interp.io.output_sink_mut().stderr_output);
             if !stderr.is_empty() {
                 use std::io::Write;
                 let _ = std::io::stderr().write_all(stderr.as_bytes());

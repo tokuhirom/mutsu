@@ -148,14 +148,6 @@ impl Interpreter {
         self.lexicals.hoisted_unreached_decls.remove(&key);
     }
 
-    /// Enter a BEGIN-time region (`CheckPhaserStart`). At the outermost level
-    /// this hides every hoisted-but-not-yet-reached declaration; a nested
-    /// region only keeps the depth aligned.
-    /// Whether a BEGIN body is running (`begin_time_enter` .. `begin_time_leave`).
-    // Cost: O(1).
-    pub(crate) fn in_begin_time(&self) -> bool {
-        !self.control.begin_time_hidden.is_empty()
-    }
 
     pub(crate) fn begin_time_enter(&mut self) {
         if !self.control.begin_time_hidden.is_empty()
@@ -214,10 +206,10 @@ impl Interpreter {
     fn apply_registry_entry(&mut self, key: Symbol, def: Option<Arc<FunctionDef>>) {
         match def {
             Some(def) => {
-                self.routines_mut().functions_mut().insert(key, def);
+                self.types.routines_mut().functions_mut().insert(key, def);
             }
             None => {
-                self.routines_mut().functions_mut().remove(&key);
+                self.types.routines_mut().functions_mut().remove(&key);
             }
         }
     }
@@ -230,5 +222,16 @@ impl Interpreter {
         while self.control.begin_time_hidden.len() as u32 > depth {
             self.begin_time_leave();
         }
+    }
+}
+
+impl crate::runtime::control_state::ControlState {
+    /// Enter a BEGIN-time region (`CheckPhaserStart`). At the outermost level
+    /// this hides every hoisted-but-not-yet-reached declaration; a nested
+    /// region only keeps the depth aligned.
+    /// Whether a BEGIN body is running (`begin_time_enter` .. `begin_time_leave`).
+    // Cost: O(1).
+    pub(crate) fn in_begin_time(&self) -> bool {
+        !self.begin_time_hidden.is_empty()
     }
 }

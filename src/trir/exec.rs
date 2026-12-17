@@ -575,7 +575,7 @@ impl Interpreter {
                         .env()
                         .get(&name)
                         .cloned()
-                        .or_else(|| self.get_process_dynamic(&name));
+                        .or_else(|| self.lexicals.get_process_dynamic(&name));
                     // Declared nowhere in the dynamic scope: the same lazy
                     // X::Dynamic::NotFound Failure the VM's `GetGlobal` read
                     // yields, not Nil.

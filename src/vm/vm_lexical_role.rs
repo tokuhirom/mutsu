@@ -60,7 +60,8 @@ impl Interpreter {
             return (qualified.to_string(), false);
         }
         let storage = format!("{qualified}\u{0}{decl_id}");
-        self.record_lexical_class_pending(qualified.to_string(), storage.clone());
+        self.types
+            .record_lexical_class_pending(qualified.to_string(), storage.clone());
         (storage, true)
     }
 
@@ -88,7 +89,7 @@ impl Interpreter {
         if name != short && name != qualified {
             self.register_lexical_class(name.to_string());
         }
-        self.mark_my_scoped_package_item(storage.to_string());
+        self.types.mark_my_scoped_package_item(storage.to_string());
     }
 
     /// Bind the lexical type stored as `storage` under each of `names` in the

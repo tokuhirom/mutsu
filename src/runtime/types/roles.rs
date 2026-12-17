@@ -399,7 +399,7 @@ impl Interpreter {
         if let Some((role_name, args, is_param)) = self.extract_role_application(&right) {
             let result = self.compose_role_on_value(left.clone(), &role_name, &args, is_param)?;
             let mut result =
-                self.stamp_role_application_group(result, std::slice::from_ref(&role_name));
+                self.types.stamp_role_application_group(result, std::slice::from_ref(&role_name));
             // A type-object mixin declares a type; BUILD/TWEAK run only when
             // an instance is constructed from it.
             if !Self::is_type_object_role_mixin(&result) {
@@ -435,7 +435,7 @@ impl Interpreter {
                 composed_role_names.push(role_name);
             }
         }
-        let mut result = self.stamp_role_application_group(result, &composed_role_names);
+        let mut result = self.types.stamp_role_application_group(result, &composed_role_names);
         if !Self::is_type_object_role_mixin(&result) {
             for role_name in &composed_role_names {
                 result = self.call_role_build_submethods(result, role_name)?;
@@ -452,61 +452,8 @@ impl Interpreter {
         matches!(value.view(), ValueView::Mixin(inner, _) if matches!(inner.view(), ValueView::Package(_)))
     }
 
-    /// Stamp every role composed by ONE `but`/`does` application with a shared
-    /// group id (`__mutsu_role_group__{name}`).
-    ///
-    /// raku brackets the name by application, not by role: `1 but (R1, R2)` is
-    /// `Int+{R1,R2}` while `(1 but R1) but R2` is `Int+{R1}+{R2}`, and the two
-    /// are different types (`=:=` is False). The per-role
-    /// `__mutsu_role_seq__` stamp cannot tell them apart -- both give R1 and R2
-    /// consecutive stamps -- so the grouping is recorded separately. Only
-    /// stamped when absent, mirroring the seq marker, so a rebuilt mixin map
-    /// keeps the grouping it was first given.
-    pub(crate) fn stamp_role_application_group(
-        &mut self,
-        value: Value,
-        role_names: &[String],
-    ) -> Value {
-        if role_names.is_empty() {
-            return value;
-        }
-        let ValueView::Mixin(inner, existing) = value.view() else {
-            return value;
-        };
-        let mut mixins = (**existing).clone();
-        // A group left open by `open_role_application_group` (the compiler
-        // split ONE `but (R1, R2)` into an op per element) is joined rather
-        // than replaced, so every element of that tuple shares one id.
-        let group = match self.types.open_role_group {
-            Some(g) => g,
-            None => crate::value::next_instance_id() as i64,
-        };
-        for name in role_names {
-            mixins
-                .entry(MetaNs::RoleGroup.owned_key_for_str(name))
-                .or_insert_with(|| Value::int(group));
-        }
-        Value::mixin_with_state(inner.as_ref().clone(), mixins)
-    }
 
-    /// Open an application group that the next runs of
-    /// `stamp_role_application_group` join, instead of each minting its own.
-    /// Used by `ButMixinTupleElem`'s leading element: the compiler splits one
-    /// `but (R1, R2)` into an op per element, but raku composes them as a
-    /// single application (`Int+{R1,R2}`).
-    ///
-    /// Closed by the next `ButMixin` / bare `does`, not by a count: the split
-    /// ops are consecutive by construction, and a nested `but` inside an
-    /// element expression would open (and close) its own.
-    pub(crate) fn open_role_application_group(&mut self) {
-        self.types.open_role_group = Some(crate::value::next_instance_id() as i64);
-    }
 
-    /// Close any open application group, so the next composition mints a fresh
-    /// one. Called by the ordinary single-role `but`/`does` op.
-    pub(crate) fn close_role_application_group(&mut self) {
-        self.types.open_role_group = None;
-    }
 
     fn var_target_name_from_value(value: &Value) -> Option<String> {
         match value.view() {
@@ -1424,5 +1371,63 @@ impl Interpreter {
     // Cost: O(1).
     fn ends_role_submethod(err: &RuntimeError) -> bool {
         err.is_return() && !err.is_outer_catch_return()
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Stamp every role composed by ONE `but`/`does` application with a shared
+    /// group id (`__mutsu_role_group__{name}`).
+    ///
+    /// raku brackets the name by application, not by role: `1 but (R1, R2)` is
+    /// `Int+{R1,R2}` while `(1 but R1) but R2` is `Int+{R1}+{R2}`, and the two
+    /// are different types (`=:=` is False). The per-role
+    /// `__mutsu_role_seq__` stamp cannot tell them apart -- both give R1 and R2
+    /// consecutive stamps -- so the grouping is recorded separately. Only
+    /// stamped when absent, mirroring the seq marker, so a rebuilt mixin map
+    /// keeps the grouping it was first given.
+    pub(crate) fn stamp_role_application_group(
+        &mut self,
+        value: Value,
+        role_names: &[String],
+    ) -> Value {
+        if role_names.is_empty() {
+            return value;
+        }
+        let ValueView::Mixin(inner, existing) = value.view() else {
+            return value;
+        };
+        let mut mixins = (**existing).clone();
+        // A group left open by `open_role_application_group` (the compiler
+        // split ONE `but (R1, R2)` into an op per element) is joined rather
+        // than replaced, so every element of that tuple shares one id.
+        let group = match self.open_role_group {
+            Some(g) => g,
+            None => crate::value::next_instance_id() as i64,
+        };
+        for name in role_names {
+            mixins
+                .entry(MetaNs::RoleGroup.owned_key_for_str(name))
+                .or_insert_with(|| Value::int(group));
+        }
+        Value::mixin_with_state(inner.as_ref().clone(), mixins)
+    }
+
+    /// Open an application group that the next runs of
+    /// `stamp_role_application_group` join, instead of each minting its own.
+    /// Used by `ButMixinTupleElem`'s leading element: the compiler splits one
+    /// `but (R1, R2)` into an op per element, but raku composes them as a
+    /// single application (`Int+{R1,R2}`).
+    ///
+    /// Closed by the next `ButMixin` / bare `does`, not by a count: the split
+    /// ops are consecutive by construction, and a nested `but` inside an
+    /// element expression would open (and close) its own.
+    pub(crate) fn open_role_application_group(&mut self) {
+        self.open_role_group = Some(crate::value::next_instance_id() as i64);
+    }
+
+    /// Close any open application group, so the next composition mints a fresh
+    /// one. Called by the ordinary single-role `but`/`does` op.
+    pub(crate) fn close_role_application_group(&mut self) {
+        self.open_role_group = None;
     }
 }

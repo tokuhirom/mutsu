@@ -93,7 +93,7 @@ impl Interpreter {
             });
             if let Some(value) = value {
                 let pd = &mut resolved.to_mut()[i];
-                pd.make_literal(value);
+                pd.make_literal(crate::ast::Literal::from(value));
                 continue;
             }
             {
@@ -472,7 +472,7 @@ impl Interpreter {
                 .module
                 .import_target_package
                 .replace(role_name.to_string());
-            let mark = self.deferred_body_import_mark();
+            let mark = self.module.deferred_body_import_mark();
             let result = self.run_role_deferred_use_stmt(|this| match &op.chunk {
                 Some(chunk) => this.run_compiled_block_raw(&chunk.code, &chunk.fns),
                 None => this.run_block_raw(std::slice::from_ref(&op.raw)),
@@ -480,7 +480,7 @@ impl Interpreter {
             self.module.import_target_package = saved_target;
             self.set_current_package(saved_package);
             result?;
-            self.record_deferred_body_imports(role_name, mark);
+            self.module.record_deferred_body_imports(role_name, mark);
         }
         Ok(())
     }

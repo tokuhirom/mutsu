@@ -47,7 +47,7 @@ impl Interpreter {
         let saved_distribution = self.env.get_sym(distribution_key).cloned();
         let saved_routine_context = self.env.get_sym(routine_context_key).cloned();
         let distribution = self
-            .resolve_package_distribution(pkg.as_str())
+            .module.resolve_package_distribution(pkg.as_str())
             .unwrap_or(Value::NIL);
         self.env.insert_sym(package_key, Value::str(pkg.resolve()));
         self.env.insert_sym(distribution_key, distribution);
@@ -102,7 +102,7 @@ impl Interpreter {
             env.insert_sym(Self::regex_package_key(), Value::str(package.resolve()));
             env.insert_sym(
                 Self::regex_distribution_key(),
-                self.resolve_package_distribution(package.as_str())
+                self.module.resolve_package_distribution(package.as_str())
                     .unwrap_or(Value::NIL),
             );
         }
@@ -115,11 +115,11 @@ impl Interpreter {
         let saved_pending = std::mem::take(&mut self.coherence.pending_local_updates);
         let saved_in_code_block =
             std::mem::replace(&mut self.regex_state.in_regex_code_block, false);
-        let saved_readonly = self.take_readonly_state();
+        let saved_readonly = self.lexicals.take_readonly_state();
         let saved_sub_eval = std::mem::replace(&mut self.regex_state.in_regex_sub_eval, true);
         let result = f(self);
         self.regex_state.in_regex_sub_eval = saved_sub_eval;
-        self.restore_readonly_state(saved_readonly);
+        self.lexicals.restore_readonly_state(saved_readonly);
         self.regex_state.in_regex_code_block = saved_in_code_block;
         self.coherence.pending_local_updates = saved_pending;
         self.env = saved_env;
@@ -151,9 +151,9 @@ impl Interpreter {
         let saved_pending = std::mem::take(&mut self.coherence.pending_local_updates);
         let saved_in_code_block =
             std::mem::replace(&mut self.regex_state.in_regex_code_block, false);
-        let saved_readonly = self.take_readonly_state();
+        let saved_readonly = self.lexicals.take_readonly_state();
         let result = f(self);
-        self.restore_readonly_state(saved_readonly);
+        self.lexicals.restore_readonly_state(saved_readonly);
         self.regex_state.in_regex_code_block = saved_in_code_block;
         self.coherence.pending_local_updates = saved_pending;
         let closed = self.close_block_env_tier(save);

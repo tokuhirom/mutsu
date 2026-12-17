@@ -171,7 +171,7 @@ impl Interpreter {
         target: &Value,
         args: &[Value],
     ) -> Option<Value> {
-        let (Some(kernel), Some(body)) = (&plan.kernel, plan.slot_body.as_deref()) else {
+        let (Some(kernel), Some(body)) = (&plan.kernel, plan.kernel_body.as_deref()) else {
             return None;
         };
         if !(plan.lean

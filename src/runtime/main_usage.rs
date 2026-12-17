@@ -86,7 +86,7 @@ impl Interpreter {
                             .first()
                             .and_then(|pd| pd.literal_value.as_ref())
                             .is_some_and(|lit| {
-                                let lit = lit.clone();
+                                let lit = lit.to_value();
                                 self.usage_literal_accepts(&lit, first)
                             })
                     })
@@ -339,7 +339,7 @@ impl Interpreter {
             || pd
                 .literal_value
                 .as_ref()
-                .is_some_and(|lit| matches!(lit.view(), ValueView::Bool(true)))
+                .is_some_and(|lit| matches!(lit.view(), crate::ast::LitView::Bool(true)))
     }
 
     /// The sorted value names of the enum `type_name`, space-separated.

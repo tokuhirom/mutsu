@@ -128,13 +128,14 @@ impl Interpreter {
                 // EVAL's carrier has an import region even when this package
                 // block opened none. It is not part of the block's MY:: pad.
                 Some(
-                    self.import_scopes()
+                    self.module
+                        .import_scopes()
                         .len()
                         .checked_sub(skip as usize + 1)
                         .filter(|&i| {
-                            self.module
-                                .eval_unit_region
-                                .is_none_or(|unit| self.import_scopes()[i].region != Some(unit))
+                            self.module.eval_unit_region.is_none_or(|unit| {
+                                self.module.import_scopes()[i].region != Some(unit)
+                            })
                         }),
                 )
             }
@@ -149,7 +150,7 @@ impl Interpreter {
             if let Some(scope) = own_imports
                 && !scope.is_some_and(|i| {
                     self.env()
-                        .import_layer_binds(self.import_scopes()[i].import_layer, *key)
+                        .import_layer_binds(self.module.import_scopes()[i].import_layer, *key)
                 })
             {
                 continue;
@@ -179,7 +180,7 @@ impl Interpreter {
         // block (#13802).
         let merged_modules: Vec<Symbol> = match own_imports {
             None => self.modules_merged_in_view(),
-            Some(Some(scope)) => self.import_scopes()[scope]
+            Some(Some(scope)) => self.module.import_scopes()[scope]
                 .merged_modules
                 .iter()
                 .copied()
@@ -192,7 +193,7 @@ impl Interpreter {
                 self.add_visible_routines_to_pseudo_stash(&mut entries);
                 // Every scope still open sees what its imports bound only in
                 // their sets (an `EVAL`'s `sub EXPORT` hook routine).
-                for scope in (0..self.import_scopes().len()).rev() {
+                for scope in (0..self.module.import_scopes().len()).rev() {
                     self.add_scope_import_set_code(scope, &mut entries);
                 }
             }
@@ -208,7 +209,7 @@ impl Interpreter {
     /// `import_scopes()[scope]` filled bind, or Nil.
     // Cost: O(s), s = the scope's import sets.
     fn scope_hook_routine(&self, scope: usize, name: Symbol) -> Value {
-        let sets = &self.import_scopes()[scope].lexical_sets;
+        let sets = &self.module.import_scopes()[scope].lexical_sets;
         let chain: Vec<Symbol> = sets.iter().rev().copied().collect();
         match self.lexical_import_binding(&chain, name) {
             Some(crate::runtime::lexical_imports::LexicalImport::Code(value)) => value,
@@ -223,7 +224,7 @@ impl Interpreter {
     // Cost: O(a * p), a = routines that block imported, p = bare-name packages.
     fn add_scope_imported_routines(&self, scope: usize, entries: &mut ValueMap) {
         let packages = self.bare_name_packages_syms();
-        for &alias in &self.import_scopes()[scope].own_routine_imports {
+        for &alias in &self.module.import_scopes()[scope].own_routine_imports {
             let name = crate::qualified::unqualified_part(alias);
             if !packages
                 .iter()
@@ -252,8 +253,8 @@ impl Interpreter {
     /// sets are the record.
     // Cost: O(b), b = bindings in the scope's import sets.
     fn add_scope_import_set_code(&self, scope: usize, entries: &mut ValueMap) {
-        for set in self.import_scopes()[scope].lexical_sets.iter().rev() {
-            let Some(bindings) = self.module_lexical_import_set(*set) else {
+        for set in self.module.import_scopes()[scope].lexical_sets.iter().rev() {
+            let Some(bindings) = self.module.module_lexical_import_set(*set) else {
                 continue;
             };
             for (name, binding) in bindings.iter() {

@@ -314,7 +314,7 @@ impl Interpreter {
         }
         visit_opt(visitor, &self.types.trait_capture.value);
         visit_opt(visitor, &self.types.trait_capture.attr_value);
-        for value in self.our_table().values() {
+        for value in self.lexicals.our_table().values() {
             visitor.visit_value(value);
         }
         visitor.visit_value(&self.lexicals.our_var_pin);

@@ -21,9 +21,7 @@ pub(super) fn binding_result(decl: &SignatureDecl) -> Expr {
             param.type_constraint = var.per_var_type_constraint.clone();
             param.where_constraint = var.where_constraint.clone().map(Box::new);
             param.literal_value = match &var.literal_value {
-                Some(Expr::Literal(value) | Expr::LiteralSrc(value, _)) => {
-                    Some(value.clone().into_value())
-                }
+                Some(Expr::Literal(value) | Expr::LiteralSrc(value, _)) => Some(value.clone()),
                 _ => None,
             };
             if let Some(trait_kind) = var.param_trait {

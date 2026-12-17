@@ -11,7 +11,8 @@
 //! # Why the numeric lane answers what the general lane would
 //!
 //! A kernel takes this lane only when it has no `Str` constant and no `~`,
-//! and its last op is `+ - *`, `** k` or `.sqrt` ([`numeric_ops`]). In such
+//! and its last op is `+ - *`, `** k` or `.sqrt`, or it is a single numeric
+//! constant ([`numeric_ops`]). In such
 //! a kernel every value a read pushes is consumed by one of those ops: the
 //! final value is the last op's result, and every other value was popped by
 //! an op, all of which are numeric. On the general lane each of those ops
@@ -29,9 +30,14 @@ use super::*;
 
 /// Whether `ops` may run on the numeric lane: no `Str` constant, no `~`, and
 /// a numeric op last (see the module docs for why that makes every read an
-/// operand of a numeric op).
+/// operand of a numeric op). A kernel that is one numeric constant
+/// (`method m { 1 }`) qualifies too: it has no read, and its value is the
+/// constant on either lane (#14633).
 // Cost: O(n), n = ops; once per kernel.
 pub(super) fn numeric_ops(ops: &[KOp]) -> bool {
+    if matches!(ops, [KOp::Int(_) | KOp::Num(_)]) {
+        return true;
+    }
     ops.iter().all(|op| {
         matches!(
             op,
@@ -159,7 +165,8 @@ impl Interpreter {
                 | KOp::Pop
                 | KOp::JumpIfFalse(_)
                 | KOp::JumpIfTrue(_)
-                | KOp::Jump(_) => return None,
+                | KOp::Jump(_)
+                | KOp::New(..) => return None,
             }
         }
         Some(stack[0])

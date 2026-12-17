@@ -511,20 +511,6 @@ impl Interpreter {
         Err(RuntimeError::assignment_ro_value(result))
     }
 
-    /// Refuse assigning to a routine-call result that is the aggregate its
-    /// `is rw` tail handed back through a readonly binding (see
-    /// `Interpreter::readonly_rw_tail`): `sub w($p) is rw { $p }; w(%r) = 1`
-    /// must not store into `%r` (#11108). The identity check keeps a mark
-    /// left by some inner call from refusing an unrelated result.
-    // Cost: O(1).
-    pub(crate) fn refuse_readonly_rw_tail(&mut self, result: &Value) -> Result<(), RuntimeError> {
-        match self.lexicals.readonly_rw_tail.take() {
-            Some(tail) if crate::runtime::values_identical(&tail, result) => {
-                Err(RuntimeError::readonly_variable())
-            }
-            _ => Ok(()),
-        }
-    }
 
     /// A real `Array`/`Hash` IS a container, so `f(@a) = (7, 8)` for
     /// `sub f(\x) is raw { x }` is a *list assignment into it* — the same rule
@@ -862,7 +848,7 @@ impl Interpreter {
             self.in_lvalue_assignment = was_lvalue;
             let result = result?;
             if rw_capable {
-                self.refuse_readonly_rw_tail(&result)?;
+                self.lexicals.refuse_readonly_rw_tail(&result)?;
                 return self.assign_through_rw_result(result, value);
             }
             // Rakudo names the value the routine returned: `sub f { 10 }; f() = 3`
@@ -905,7 +891,7 @@ impl Interpreter {
                 self.in_lvalue_assignment = was_lvalue;
                 let result = result?;
                 if rw_capable {
-                    self.refuse_readonly_rw_tail(&result)?;
+                    self.lexicals.refuse_readonly_rw_tail(&result)?;
                     return self.assign_through_rw_result(result, value);
                 }
                 Err(RuntimeError::assignment_ro_value(result))
@@ -1180,5 +1166,22 @@ impl Interpreter {
             ));
         }
         Ok(args[1].clone())
+    }
+}
+
+impl crate::runtime::lexical_state::LexicalState {
+    /// Refuse assigning to a routine-call result that is the aggregate its
+    /// `is rw` tail handed back through a readonly binding (see
+    /// `Interpreter::readonly_rw_tail`): `sub w($p) is rw { $p }; w(%r) = 1`
+    /// must not store into `%r` (#11108). The identity check keeps a mark
+    /// left by some inner call from refusing an unrelated result.
+    // Cost: O(1).
+    pub(crate) fn refuse_readonly_rw_tail(&mut self, result: &Value) -> Result<(), RuntimeError> {
+        match self.readonly_rw_tail.take() {
+            Some(tail) if crate::runtime::values_identical(&tail, result) => {
+                Err(RuntimeError::readonly_variable())
+            }
+            _ => Ok(()),
+        }
     }
 }

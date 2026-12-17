@@ -191,7 +191,7 @@ impl Interpreter {
         parents: &[String],
         modifiers: ClassDeclModifiers<'_>,
     ) -> Result<Vec<String>, RuntimeError> {
-        self.clear_private_zeroarg_method_cache();
+        self.caches.clear_private_zeroarg_method_cache();
         self.clear_class_site_stamp(name);
         self.publish_same_named_outer_package(name);
         // Mark this as a user-declared class so its collected attribute list is
@@ -320,7 +320,7 @@ impl Interpreter {
         // `type_metadata` slot `.^set_rw` writes; a redeclaration without
         // `is rw` clears it (a stub keeps whatever the real body set).
         if class_is_rw {
-            self.type_metadata_mut(name.to_string())
+            self.types.type_metadata_mut(name.to_string())
                 .insert("rw".to_string(), Value::TRUE);
         } else if !is_stub_body
             && self

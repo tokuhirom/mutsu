@@ -697,7 +697,7 @@ impl Interpreter {
         // Return type
         let rt = return_type.unwrap_or_else(|| "Mu".to_string());
         let rt_value = method_def.routine_cell.return_type().unwrap_or_else(|| {
-            self.cached_meta_parameterized_type(&rt)
+            self.caches.cached_meta_parameterized_type(&rt)
                 .unwrap_or_else(|| Value::package(Symbol::intern(&rt)))
         });
         attrs.insert("returns".to_string(), rt_value.clone());

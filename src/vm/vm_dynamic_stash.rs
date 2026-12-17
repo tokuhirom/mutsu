@@ -223,7 +223,13 @@ impl Interpreter {
             .collect();
         // The file-scope `our` variables (`GLOBAL::<$x> = ...` among them),
         // which the `our` store keys by their bare spelling (`x`, `@a`).
-        let globals: Vec<Symbol> = self.our_table().global_names().iter().copied().collect();
+        let globals: Vec<Symbol> = self
+            .lexicals
+            .our_table()
+            .global_names()
+            .iter()
+            .copied()
+            .collect();
         for name in globals {
             let key = name.resolve();
             let (sigil, bare) = match key.chars().next() {
@@ -265,7 +271,7 @@ impl Interpreter {
         } else {
             format!("{sigil}*{bare}")
         };
-        let process = self.get_process_dynamic(&env_key);
+        let process = self.lexicals.get_process_dynamic(&env_key);
         // A frame's own `my $*x` wins; the env's mirror of the process value
         // is not a frame's.
         let from_process = match (&found, &process) {

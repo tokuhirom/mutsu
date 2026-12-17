@@ -104,6 +104,22 @@ impl From<Value> for Literal {
     }
 }
 
+/// A literal parameter's check against an argument (`multi f(0)`,
+/// `:('greet', $n)`): the value equality the literal's value has, without
+/// building that value for the common scalar kinds.
+impl PartialEq<Literal> for Value {
+    // Cost: O(1) for an Int, Bool or Nil literal; O(|text|) for a string;
+    // O(1) plus building the value for any other kind.
+    fn eq(&self, other: &Literal) -> bool {
+        match (&other.0, self.view()) {
+            (Repr::Int(a), ValueView::Int(b)) => *a == b,
+            (Repr::Str(a), ValueView::Str(_)) if let Some(b) = self.as_str() => **a == *b,
+            (Repr::Host(host), _) => self == host.value(),
+            _ => *self == other.to_value(),
+        }
+    }
+}
+
 impl From<Literal> for Value {
     #[inline]
     fn from(literal: Literal) -> Self {

@@ -38,7 +38,7 @@ impl Interpreter {
     }
 
     pub(crate) fn invalidate_fn_resolution(&mut self) {
-        self.clear_fn_resolution_memos();
+        self.caches.clear_fn_resolution_memos();
         crate::vm::vm_stats::record_fn_keys_base_invalidation(self.dispatch.fn_keys_by_base.len());
         self.clear_fn_keys_index();
         self.renew_fn_resolution_version();
@@ -55,7 +55,7 @@ impl Interpreter {
         &mut self,
         keys: impl IntoIterator<Item = Symbol>,
     ) {
-        self.clear_fn_resolution_memos();
+        self.caches.clear_fn_resolution_memos();
         let mut evicted = 0usize;
         for key in keys {
             if self.evict_fn_keys_base(key) {
@@ -66,32 +66,6 @@ impl Interpreter {
         self.renew_fn_resolution_version();
     }
 
-    fn clear_fn_resolution_memos(&mut self) {
-        // Drop the generation-tagged memos outright. Retiring them by version
-        // movement would not be enough here: the functions map may well be
-        // about to travel back to a version these entries are tagged with (a
-        // scope restore reinstalls a map this program has already run under),
-        // and the change being announced would then be undone for the caches
-        // but not for the interpreter -- a wrapped routine answering with its
-        // pre-wrap resolution. Emptying them has no such failure mode.
-        self.caches.fn_resolve_cache.clear();
-        self.caches.plain_fn_resolve_memo.clear();
-        self.caches.multi_compiled_key_cache.clear();
-        self.caches.multi_candidates_cache.clear();
-        self.caches.declared_fn_cache.clear();
-        self.caches.multi_fn_cache.clear();
-        self.caches.func_multi_resolve_cache.clear();
-        self.caches.func_multi_type_cacheable.clear();
-        self.caches.func_multi_argkey_cacheable.clear();
-        self.caches.multi_light_cache.clear();
-        self.caches.multi_plan_light_cache.clear();
-        self.caches.multi_plan_light_refused.clear();
-        self.caches.bare_multi_plan_cache.clear();
-        self.caches.core_infix_wins_cache.clear();
-        self.caches.light_call_cache.clear();
-        self.caches.pos_light_call_cache.clear();
-        self.caches.otf_call_cache.clear();
-    }
 
     #[track_caller]
     fn renew_fn_resolution_version(&mut self) {
@@ -104,7 +78,7 @@ impl Interpreter {
         // were holding. Keeping `fn_resolve_gen == functions_version()` as a
         // whole-program invariant is also what makes the mirror easy to reason
         // about: there is exactly one name for "which map is installed".
-        self.routines_mut().renew_functions_version();
+        self.types.routines_mut().renew_functions_version();
         self.sync_fn_resolve_gen();
     }
 
@@ -581,6 +555,21 @@ impl Interpreter {
         if self.module.no_module_packages_epoch.get() == epoch {
             return None;
         }
+        // The memo answers before the two lock reads below: an entry is only
+        // made once the tables are non-empty, and its epoch says they have not
+        // changed since. With a module loaded (`use Test`) every routine call
+        // used to pay both reads before reaching it (#7565).
+        let ambient = if def_file.is_none() {
+            Some(self.current_unit)
+        } else {
+            None
+        };
+        let memos = self.module.lexical_package_memo.get();
+        if let Some(memo) = memos.iter().flatten().find(|memo| {
+            memo.epoch == epoch && memo.def_file == def_file && memo.ambient_unit == ambient
+        }) {
+            return memo.package;
+        }
         if self.module.world.unit_module_packages.read().is_empty()
             && self.module.world.module_source_packages.read().is_empty()
         {
@@ -596,21 +585,10 @@ impl Interpreter {
         // does, which bumps the epoch (#15048). The unit the walk starts from is
         // a function of `def_file` alone, except for a frame with no file, which
         // starts from the running unit.
-        let ambient = if def_file.is_none() {
-            Some(self.current_unit)
-        } else {
-            None
-        };
-        let memos = self.module.lexical_package_memo.get();
-        if let Some(memo) = memos.iter().flatten().find(|memo| {
-            memo.epoch == epoch && memo.def_file == def_file && memo.ambient_unit == ambient
-        }) {
-            return memo.package;
-        }
         let start = def_file
             .map(|file| self.unit_of_source_sym(Some(file)))
             .unwrap_or(self.current_unit);
-        let package = self.lexical_package_walk(def_file, start);
+        let package = self.module.lexical_package_walk(def_file, start);
         self.module.lexical_package_memo.set([
             Some(crate::runtime::module_state::LexicalPackageMemo {
                 epoch,
@@ -634,23 +612,9 @@ impl Interpreter {
         {
             return None;
         }
-        self.lexical_package_walk(None, unit)
+        self.module.lexical_package_walk(None, unit)
     }
 
-    // Cost: O(u), u = EVAL unit parents between `start` and a module unit.
-    fn lexical_package_walk(&self, def_file: Option<Symbol>, start: Symbol) -> Option<Symbol> {
-        let mut unit = start;
-        loop {
-            if let Some(package) = self.module.world.unit_module_packages.read().get(&unit) {
-                return Some(*package);
-            }
-            let Some(parent) = crate::runtime::eval_unit_parent(unit) else {
-                break;
-            };
-            unit = parent;
-        }
-        def_file.and_then(|file| self.module.world.module_source_packages.read().get(&file).copied())
-    }
 
     /// The fixture record of the innermost routine frame that has one: the
     /// invocant, `?CLASS` and `?ROLE` of the running method call
@@ -1876,6 +1840,52 @@ impl crate::runtime::async_state::AsyncState {
         let id = self.next_invocation_id;
         self.next_invocation_id += 1;
         id
+    }
+}
+
+impl crate::runtime::resolution_caches::ResolutionCaches {
+    fn clear_fn_resolution_memos(&mut self) {
+        // Drop the generation-tagged memos outright. Retiring them by version
+        // movement would not be enough here: the functions map may well be
+        // about to travel back to a version these entries are tagged with (a
+        // scope restore reinstalls a map this program has already run under),
+        // and the change being announced would then be undone for the caches
+        // but not for the interpreter -- a wrapped routine answering with its
+        // pre-wrap resolution. Emptying them has no such failure mode.
+        self.fn_resolve_cache.clear();
+        self.plain_fn_resolve_memo.clear();
+        self.multi_compiled_key_cache.clear();
+        self.multi_candidates_cache.clear();
+        self.declared_fn_cache.clear();
+        self.multi_fn_cache.clear();
+        self.func_multi_resolve_cache.clear();
+        self.func_multi_type_cacheable.clear();
+        self.func_multi_argkey_cacheable.clear();
+        self.multi_light_cache.clear();
+        self.multi_plan_light_cache.clear();
+        self.multi_plan_light_refused.clear();
+        self.bare_multi_plan_cache.clear();
+        self.core_infix_wins_cache.clear();
+        self.light_call_cache.clear();
+        self.pos_light_call_cache.clear();
+        self.otf_call_cache.clear();
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    // Cost: O(u), u = EVAL unit parents between `start` and a module unit.
+    fn lexical_package_walk(&self, def_file: Option<Symbol>, start: Symbol) -> Option<Symbol> {
+        let mut unit = start;
+        loop {
+            if let Some(package) = self.world.unit_module_packages.read().get(&unit) {
+                return Some(*package);
+            }
+            let Some(parent) = crate::runtime::eval_unit_parent(unit) else {
+                break;
+            };
+            unit = parent;
+        }
+        def_file.and_then(|file| self.world.module_source_packages.read().get(&file).copied())
     }
 }
 

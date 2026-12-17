@@ -391,7 +391,7 @@ impl Interpreter {
         // argument by source name would bind the INVOCANT into the method's
         // first parameter. This call site supplies values, not source names.
         // Mirrors `try_rw_method_container_lvalue`.
-        let saved_sources = self.take_pending_call_arg_sources();
+        let saved_sources = self.dispatch.take_pending_call_arg_sources();
         // A `but`-mixed value runs the role's method through the mixin
         // dispatch, which takes the container from the arrival channel (the
         // generic entry does not look through a boxed `Mixin`).

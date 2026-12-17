@@ -120,7 +120,7 @@ impl Interpreter {
                 || self.types.user_declared_classes.contains(parent.as_str())
             {
                 if self.module.module_load_stack.is_empty() {
-                    self.release_foreign_provenance(parent.as_str());
+                    self.module.release_foreign_provenance(parent.as_str());
                 }
                 continue;
             }

@@ -288,6 +288,12 @@ impl Em<'_, '_> {
                 i += 1;
                 continue;
             }
+            if let Some(s) = super::vm_loop_kernel_elems::elems_call(self.code, i) {
+                let len = self.elems_len(s)?;
+                stack.push((len, K::Int));
+                i += 2;
+                continue;
+            }
             if let Some((inclusive, var, body_start, body_end, resume)) = nested_range(self.code, i)
             {
                 let (hi, _) = stack.pop()?;

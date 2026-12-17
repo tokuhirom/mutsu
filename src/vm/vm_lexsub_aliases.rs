@@ -202,7 +202,7 @@ impl Interpreter {
                 crate::runtime::cow_table_mut(&mut self.lexicals.lexsub_latest_cells)
                     .insert((sub, a.var), LexSubLatestCell { owner, cell });
             }
-            self.note_lexsub_alias(sub, a);
+            self.lexicals.note_lexsub_alias(sub, a);
         }
         self.record_lexsub_activation(plan, compiled_fns);
     }
@@ -259,22 +259,6 @@ impl Interpreter {
             .lexsub_latest_cells
             .get(&(frame.name, crate::symbol::wk::self_()))?;
         (entry.owner == (frame.package, frame.def_file)).then(|| entry.cell.clone())
-    }
-
-    /// Record in `lexsub_free_aliases` that `sub` reads `a.var` through
-    /// `a.alias`, once.
-    fn note_lexsub_alias(&mut self, sub: Symbol, a: &LexSubFreeAlias) {
-        let known = self
-            .lexicals
-            .lexsub_free_aliases
-            .get(&sub)
-            .is_some_and(|list| list.contains(&(a.var, a.alias)));
-        if !known {
-            crate::runtime::cow_table_mut(&mut self.lexicals.lexsub_free_aliases)
-                .entry(sub)
-                .or_default()
-                .push((a.var, a.alias));
-        }
     }
 
     /// The cell `a`'s free variable is bound to in the running (declaring)
@@ -384,16 +368,6 @@ impl Interpreter {
             .is_some_and(|alias| !alias.is_container_ref() && alias.same_binding(resolved))
     }
 
-    /// The alias local `name` resolves through while the running routine is a
-    /// routine-nested sub that declared one for it.
-    #[inline]
-    fn active_loop_param_shadows(&self, name: &str) -> bool {
-        self.topic_state
-            .active_loop_param_names
-            .iter()
-            .any(|params| params.contains(name))
-    }
-
     /// The env binding of the running routine-nested sub's alias for its free
     /// variable `name`: what [`Self::lexsub_alias_sym`] finds, read in the
     /// same env walk that found it rather than walked a second time. `name_sym`
@@ -406,7 +380,9 @@ impl Interpreter {
         name: &str,
         name_sym: Option<Symbol>,
     ) -> Option<&Value> {
-        if self.lexicals.lexsub_free_aliases.is_empty() || self.active_loop_param_shadows(name) {
+        if self.lexicals.lexsub_free_aliases.is_empty()
+            || self.topic_state.active_loop_param_shadows(name)
+        {
             return None;
         }
         let frame = self.routine_stack().last()?;
@@ -432,7 +408,7 @@ impl Interpreter {
         // candidate, even though the VM binds it by name rather than into a
         // compiled local slot. Do not let a sibling multi candidate's
         // free-variable alias bypass that shadowing binding.
-        if self.active_loop_param_shadows(name) {
+        if self.topic_state.active_loop_param_shadows(name) {
             return None;
         }
         let frame = self.routine_stack().last()?;
@@ -475,7 +451,7 @@ impl Interpreter {
         name: &str,
         name_sym: Option<Symbol>,
     ) -> Option<&Value> {
-        if self.active_loop_param_shadows(name) {
+        if self.topic_state.active_loop_param_shadows(name) {
             return None;
         }
         match self.lexsub_alias_binding(name, name_sym) {
@@ -521,7 +497,7 @@ impl Interpreter {
 
     /// Mutable counterpart of [`Self::lexsub_alias_slot`].
     pub(crate) fn lexsub_alias_slot_mut(&mut self, name: &str) -> Option<&mut Value> {
-        if self.active_loop_param_shadows(name) {
+        if self.topic_state.active_loop_param_shadows(name) {
             return None;
         }
         match self.lexsub_alias_sym(name) {
@@ -591,7 +567,7 @@ impl Interpreter {
         for a in &plan.lexsub_free_aliases {
             // The table is what marks a frame of the sub as one whose free
             // variables resolve here, on the write paths too.
-            self.note_lexsub_alias(plan.name, a);
+            self.lexicals.note_lexsub_alias(plan.name, a);
             let key = (plan.name, a.var);
             if self.lexicals.lexsub_latest_cells.contains_key(&key) {
                 continue;
@@ -641,5 +617,33 @@ impl Interpreter {
     // Cost: O(1).
     fn hoist_seeds_own_slot(&self, code: &CompiledCode, slot: usize) -> bool {
         code.is_fresh_local(slot) && self.locals.get(slot).is_some_and(Value::is_nil)
+    }
+}
+
+impl crate::runtime::topic_state::TopicState {
+    /// The alias local `name` resolves through while the running routine is a
+    /// routine-nested sub that declared one for it.
+    #[inline]
+    fn active_loop_param_shadows(&self, name: &str) -> bool {
+        self.active_loop_param_names
+            .iter()
+            .any(|params| params.contains(name))
+    }
+}
+
+impl crate::runtime::lexical_state::LexicalState {
+    /// Record in `lexsub_free_aliases` that `sub` reads `a.var` through
+    /// `a.alias`, once.
+    fn note_lexsub_alias(&mut self, sub: Symbol, a: &LexSubFreeAlias) {
+        let known = self
+            .lexsub_free_aliases
+            .get(&sub)
+            .is_some_and(|list| list.contains(&(a.var, a.alias)));
+        if !known {
+            crate::runtime::cow_table_mut(&mut self.lexsub_free_aliases)
+                .entry(sub)
+                .or_default()
+                .push((a.var, a.alias));
+        }
     }
 }

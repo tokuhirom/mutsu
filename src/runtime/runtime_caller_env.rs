@@ -270,7 +270,7 @@ impl Interpreter {
             // declaration in the program the walk is a guaranteed no-op over
             // every key of the caller's env (a whole lexical scope per return
             // once a method dispatch has flattened it), so skip it outright.
-            && !self.var_dynamic_flags_is_empty()
+            && !self.lexicals.var_dynamic_flags_is_empty()
         {
             // A key can be dynamic only by the `is dynamic` flag table or the
             // builtin `$*` list (`is_var_dynamic`). Every builtin and every
@@ -892,13 +892,17 @@ impl Interpreter {
         self.lexicals.var_bindings.get(name).map(|s| s.as_str())
     }
 
+
+}
+
+impl crate::runtime::lexical_state::LexicalState {
     /// Save and clear var_bindings, returning the saved state.
     pub(crate) fn take_var_bindings(&mut self) -> HashMap<String, String> {
-        std::mem::take(&mut self.lexicals.var_bindings)
+        std::mem::take(&mut self.var_bindings)
     }
 
     /// Restore previously saved var_bindings.
     pub(crate) fn restore_var_bindings(&mut self, bindings: HashMap<String, String>) {
-        self.lexicals.var_bindings = bindings;
+        self.var_bindings = bindings;
     }
 }
