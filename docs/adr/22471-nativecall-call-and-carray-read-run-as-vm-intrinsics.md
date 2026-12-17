@@ -132,6 +132,56 @@ pointers, strings), which return a `Proxy`, are not covered.
 - A kill switch, `MUTSU_NATIVECALL_INTRINSICS=0`, turns both intrinsics off, for bisecting and
   for the parity test.
 
+### D4. Why the intrinsics are equivalent, and where they step aside
+
+**What D1 replaces is only the closure's own control flow.** Everything that converts values
+lives in `nqp::nativecall`, which both paths call with the same `($!rettype, self, $args)`:
+`is rw` arguments and their write-back, `Pointer`/`CStruct`/`CUnion`/`CArray` arguments,
+callback arguments (once replaced by their `$!do`, as the closure does), return conversion and
+`Str` encoding (`is encoded`). Equivalence there holds by construction, not by a second copy of
+the marshalling. What D1 itself does is the closure's six steps, in order:
+
+| closure step | D1 |
+|---|---|
+| `self!setup unless nqp::unbox_i($!call)` | not run: D1 applies only when `$!call` is set, else the closure runs |
+| `@!list` of the capture, `nqp::elems` | the positional arguments of the call; a call with any named argument goes to the closure |
+| `self!arity-error(c)` on a count mismatch | calls the same private method, so the exception type and message are upstream's |
+| the `$!any-callbacks` loop | the same loop: each argument whose decont is a `Code` is replaced by its `$!do` |
+| `nqp::nativecall(...)` | the same Rust function the op runs |
+| return constraint | `Mu` skips it; otherwise `ACCEPTS` is called on `$!ret-constraint` and `X::TypeCheck::Return.new(:got, :expected).throw` is raised through the same class |
+
+**Late resolution.** `is native` library lookup, `is symbol`, mangling and the entry point are
+resolved in `!setup`, under its `$setup-lock`. D1 never runs before `!setup` has set `$!call`, so
+the first call of every routine (and every call after `$!call` is reset) takes upstream's path
+and its lock.
+
+**Threads.** After setup the closure takes no lock; it reads the role attributes and calls the
+FFI. D1 reads the same attributes at the same point of the call, so concurrent calls behave as
+they do upstream. D1 keeps no state of its own.
+
+**The guard is evaluated at the start of every call** and nothing is cached between calls:
+
+- a `.wrap` adds a wrap-chain entry, so the next call fails condition D1.1 and runs the chain;
+  an unwrap restores it;
+- a later `does` on the routine changes the routine value the call reads its role and attributes
+  from; if `Native` is no longer the pinned role's mixin, the call is general;
+- a re-`setup` or `nqp::nativecallrefresh` that clears `$!call` sends the next call to the closure;
+- a call already in progress finishes on the path it started on, as a running closure would.
+
+**Not misapplied to look-alikes.** The test is by origin, never by name or shape: the `$!do`
+body must be compiled from a file whose content hash equals the pin, and the `Native` role on the
+routine must be the role declared in that same file (its declaring source file, as ADR-18012
+amendment 2 checks candidates). Another module's role or closure named `Native` has another source
+file. A NativeCall edited in place, or a re-vendored one, changes the hash and turns D1 and D2
+off together until the review is redone.
+
+**D2 and user overrides.** D2 needs every candidate of the lexical `[ ]` family to come from the
+pinned file, so a user `postcircumfix:<[ ]>` candidate in scope makes the read general. It needs
+the receiver class's `AT-POS` resolution to land on the pinned `Types.rakumod` typed role, so a
+subclass with its own `AT-POS`, a role that supplies one, or a `.^add_method('AT-POS', ...)`
+makes the read general. The resolution check is answered by the method cache that the call would
+use anyway, so it moves with the same invalidation.
+
 ## 3. Consequences
 
 - **Expected gain.** A native call drops from ~133k to about the FFI's ~13k plus a routine call
@@ -142,10 +192,28 @@ pointers, strings), which return a `Proxy`, are not covered.
   text. The pin test (ADR-18012 amendment 2) and a second one for `Types.rakumod` fail on any
   edit, so re-vendoring forces a review of both closures in the same PR. Until the pins are
   updated, the general path runs: speed is lost, correctness is not.
-- **Parity test.** Each intrinsic gets a test that runs the same calls with the kill switch on
-  and off and compares results and exceptions: arity errors, callbacks, `--> Foo:D` return
-  constraints, a `.wrap`ped native routine, `nativecallrefresh`, a user `CArray` subclass with
-  its own `AT-POS`, and reads past the end.
+- **Parity test.** Each slice adds a `t/nativecall/` file that runs the same calls in-process
+  with the intrinsic and again in a subprocess with `MUTSU_NATIVECALL_INTRINSICS=0`, and compares
+  the results and the exception types and messages: arity errors, a callback argument, `is rw`
+  and `CStruct` arguments, a `Str` return, `--> Foo:D` return constraints that pass and fail, a
+  `.wrap`ped and then unwrapped routine, a routine that gains a role after its first call,
+  `nativecallrefresh`, concurrent calls from `start` blocks, a user `CArray` subclass with its own
+  `AT-POS`, a user `[ ]` candidate in scope, and reads past the end. In the slice's PR, every
+  `t/nativecall/` file and the bundled NativeCall suites (OpenSSL, DBIish, IO::Socket::SSL) run
+  with the switch on and off, and the NativeCall dists of the ecosystem ledger (Math::DistanceFunctions::Native,
+  Readline, MagickWand, Gnome::Gtk3, the REA native modules) are swept both ways; any difference
+  blocks the slice.
+- **Who gains.** Every NativeCall binding, per call: D1 removes ~110k of ~133k Ir per call,
+  whatever the C function does. In Raku-Application-Benchmarks (#21074), from the 12-15
+  callgrind table: Trie-creation-native spends 34.8% in the imported `[ ]` (D2), Find-clusters
+  makes one native call and up to three `CArray` stores per `euclidean-distance` (D1), and
+  Quantile-regression-fittings (2.0%) and Find-clusters (1.9%) also read through the `[ ]`. The
+  other ten scripts do not use NativeCall and gain nothing. On the ledger, the dists that call C
+  in loops (Readline, MagickWand, Gnome::*, DBIish's drivers, OpenSSL) gain in proportion to their
+  call counts; their load time is #18012's subject, not this one.
+- **Maintenance.** Roughly 300 lines of Rust for D1 and 150 for D2, plus the second pin. The
+  ongoing cost is a review of the two closures (about 40 lines of Raku) whenever `modules/Rakudo-Core`
+  is re-vendored, which the failing pin test announces in the same PR.
 - **No new interpreter state.** The intrinsics read attributes and the wrap chain where they
   live today. There is no cache to invalidate.
 
