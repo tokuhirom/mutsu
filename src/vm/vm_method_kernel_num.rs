@@ -165,7 +165,8 @@ impl Interpreter {
                 | KOp::Pop
                 | KOp::JumpIfFalse(_)
                 | KOp::JumpIfTrue(_)
-                | KOp::Jump(_) => return None,
+                | KOp::Jump(_)
+                | KOp::New(..) => return None,
             }
         }
         Some(stack[0])

@@ -211,7 +211,7 @@ impl Interpreter {
     fn direct_entry_ok(&self, site: &KernelSiteEntry, method: Symbol, arity: usize) -> bool {
         let plan = &site.plan;
         plan.kernel.is_some()
-            && plan.slot_body.is_some()
+            && plan.kernel_body.is_some()
             && plan.lean
             && !plan.private
             && !plan.container_params
@@ -275,7 +275,7 @@ impl Interpreter {
         operands: &[Value],
     ) -> Option<Value> {
         let plan = &site.plan;
-        let (Some(kernel), Some(body)) = (&plan.kernel, plan.slot_body.as_deref()) else {
+        let (Some(kernel), Some(body)) = (&plan.kernel, plan.kernel_body.as_deref()) else {
             return None;
         };
         let (target, args) = operands.split_first()?;
