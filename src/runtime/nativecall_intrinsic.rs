@@ -231,17 +231,15 @@ impl TypedCArrayRole {
     /// `\0<id>` or a parameterization's `[...]` after it).
     // Cost: O(|role|).
     fn of_role_name(role: &str) -> Option<Self> {
-        let rest = role.strip_prefix("NativeCall::Types::CArray::")?;
-        let (kind, rest) = if let Some(rest) = rest.strip_prefix("IntTypedCArray") {
-            (Self::Int, rest)
-        } else if let Some(rest) = rest.strip_prefix("UIntTypedCArray") {
-            (Self::UInt, rest)
-        } else if let Some(rest) = rest.strip_prefix("NumTypedCArray") {
-            (Self::Num, rest)
-        } else {
-            (Self::Object, rest.strip_prefix("TypedCArray")?)
-        };
-        matches!(rest.as_bytes().first(), None | Some(b'\0' | b'[')).then_some(kind)
+        if let Some(kind) = NativeRefKind::of_typed_carray_role(role) {
+            return Some(match kind {
+                NativeRefKind::Int => Self::Int,
+                NativeRefKind::UInt => Self::UInt,
+                NativeRefKind::Num => Self::Num,
+            });
+        }
+        let rest = role.strip_prefix("NativeCall::Types::CArray::TypedCArray")?;
+        matches!(rest.as_bytes().first(), None | Some(b'\0' | b'[')).then_some(Self::Object)
     }
 
     /// The native reference a read of this role's element answers; `None`
