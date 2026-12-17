@@ -54,6 +54,35 @@ pub(crate) fn topic_alias_unobservable(body: &[Stmt]) -> bool {
     true
 }
 
+/// Whether `body` names the hash variable `%name` anywhere, as a whole or
+/// through an element.
+// Cost: O(n), n = AST nodes of the body.
+pub(crate) fn body_names_hash(body: &[Stmt], name: &str) -> bool {
+    struct Names<'a> {
+        name: &'a str,
+        found: bool,
+    }
+    impl<'ast> Visit<'ast> for Names<'_> {
+        fn visit_expr(&mut self, expr: &'ast Expr) {
+            if let Expr::HashVar(n) = expr
+                && n == self.name
+            {
+                self.found = true;
+                return;
+            }
+            walk_expr(self, expr);
+        }
+    }
+    let mut names = Names { name, found: false };
+    for stmt in body {
+        names.visit_stmt(stmt);
+        if names.found {
+            return true;
+        }
+    }
+    false
+}
+
 /// Whether `body`, the statements of a `for ... -> $param` block, cannot
 /// observe how its parameter `$param` (`param` without its sigil) is bound:
 /// the topic's allow-list, and no write to the parameter itself (which is
