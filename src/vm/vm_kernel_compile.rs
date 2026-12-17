@@ -169,11 +169,22 @@ fn build(
     }
 
     let bail = b.create_block();
+    // An expression join (`?? !!`) takes the values its edges carry as block
+    // parameters (`Shape::join_depth`).
     let blocks: std::collections::BTreeMap<usize, Block> = shape
         .targets
         .iter()
-        .map(|t| (*t, b.create_block()))
+        .map(|t| {
+            let blk = b.create_block();
+            for _ in 0..shape.join_depth.get(t).copied().unwrap_or(0) {
+                b.append_block_param(blk, types::I64);
+            }
+            (*t, blk)
+        })
         .collect();
+    let block_args = |stack: &[ClValue]| -> Vec<cranelift_codegen::ir::BlockArg> {
+        stack.iter().map(|v| (*v).into()).collect()
+    };
 
     // Prologue: the depth bound and the safepoint countdown.
     let depth = b.ins().load(types::I32, mf, ctxp, CTX_DEPTH);
@@ -251,15 +262,18 @@ fn build(
     };
     let mut open = true;
     let mut pending_decl: Option<u32> = None;
-    for (i, op) in code.ops.iter().enumerate() {
+    let len = code.ops.len();
+    for (i, op) in code.ops.iter().enumerate().map(|(i, op)| (i, Some(op))).chain([(len, None)]) {
         if let Some(&blk) = blocks.get(&i) {
             if open {
-                b.ins().jump(blk, &[]);
+                let args = block_args(&stack);
+                b.ins().jump(blk, &args);
             }
             b.switch_to_block(blk);
-            stack.clear();
+            stack = b.block_params(blk).to_vec();
             open = true;
         }
+        let Some(op) = op else { break };
         if !open {
             continue;
         }
@@ -363,16 +377,19 @@ fn build(
                 let c = stack.pop()?;
                 let target = *blocks.get(&(*t as usize))?;
                 let next = b.create_block();
+                let args = block_args(&stack);
                 if matches!(op, OpCode::JumpIfFalse(_)) {
-                    b.ins().brif(c, next, &[], target, &[]);
+                    b.ins().brif(c, next, &[], target, &args);
                 } else {
-                    b.ins().brif(c, target, &[], next, &[]);
+                    b.ins().brif(c, target, &args, next, &[]);
                 }
                 b.switch_to_block(next);
             }
             OpCode::Jump(t) => {
                 let target = *blocks.get(&(*t as usize))?;
-                b.ins().jump(target, &[]);
+                let args = block_args(&stack);
+                b.ins().jump(target, &args);
+                stack.clear();
                 open = false;
             }
             OpCode::Return => {
