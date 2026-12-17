@@ -19,16 +19,14 @@
 //! restores the same value.
 
 use crate::rakuast::lower::{list_field, positional_leaf};
-use crate::rakuast::view::quoted_string;
-use crate::rakuast::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::rakuast::{RakuAstClass, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
-use crate::rakuast::{Item, ItemView};
-use crate::value::UniData;
+use crate::rakuast::ItemView;
 
 /// The processor naming the normalization `form` (`NFC` → `nfc`).
 // Cost: O(1).
-fn processor(form: &str) -> Option<&'static str> {
+pub(crate) fn processor(form: &str) -> Option<&'static str> {
     Some(match form {
         "NFC" => "nfc",
         "NFD" => "nfd",
@@ -38,25 +36,6 @@ fn processor(form: &str) -> Option<&'static str> {
     })
 }
 
-/// A normalized-quote literal as its `QuotedString`.
-// Cost: O(n), n = codepoints of the literal.
-pub(super) fn view_node(uni: &UniData) -> Result<RakuAstNode, ParseFailure> {
-    let Some(processor) = processor(&uni.form) else {
-        return Err(crate::rakuast::view::unsupported(&format!(
-            "literal {} value",
-            uni.form
-        )));
-    };
-    let mut quoted = quoted_string(Item::str(uni.text()));
-    quoted.fields.insert(
-        0,
-        RakuAstField {
-            name: Some("processors"),
-            value: RakuAstFieldValue::List(vec![Item::str_from(processor)]),
-        },
-    );
-    Ok(quoted)
-}
 
 /// A `QuotedString` whose only processor is a normalization form, over one
 /// literal segment, as the `Uni` literal; `None` for any other string.

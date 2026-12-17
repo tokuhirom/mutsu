@@ -8,7 +8,7 @@ use crate::rakuast::view::{
     leaf_field, name_from_identifier, node_field, quoted_string, regex_declaration_with_body,
     regex_node, signature, simple_type_node, unsupported, word_quote,
 };
-use crate::rakuast::{Item, RakuAstClass, RakuAstNode};
+use crate::rakuast::{Item, RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::regex_tree::RegexTree;
 use crate::scope::NameScope;
 use crate::value::{ItemValueExt, LiteralValueExt, RuntimeError, Value, ValueView};
@@ -85,7 +85,7 @@ fn view_value(names: &NameScope, v: &Value) -> Result<RakuAstNode, ParseFailure>
             fields: vec![leaf_field(None, Item::from_value(v))],
         }),
         // `q:nfc'…'` and its siblings: see `nf_quote`.
-        ValueView::Uni(uni) => super::nf_quote::view_node(uni),
+        ValueView::Uni(uni) => uni_node(uni),
         // `v6.d`, `v1.2.3+`.
         ValueView::Version { .. } => Ok(RakuAstNode {
             origin: Default::default(),
@@ -234,4 +234,24 @@ pub(crate) fn literal_carried(lit: &crate::ast::Literal) -> bool {
                 _ => true,
             }
         }
+}
+
+/// A normalized-quote literal as its `QuotedString`.
+// Cost: O(n), n = codepoints of the literal.
+fn uni_node(uni: &crate::value::UniData) -> Result<RakuAstNode, ParseFailure> {
+    let Some(processor) = crate::rakuast::nf_quote::processor(&uni.form) else {
+        return Err(crate::rakuast::view::unsupported(&format!(
+            "literal {} value",
+            uni.form
+        )));
+    };
+    let mut quoted = quoted_string(Item::str(uni.text()));
+    quoted.fields.insert(
+        0,
+        RakuAstField {
+            name: Some("processors"),
+            value: RakuAstFieldValue::List(vec![Item::str_from(processor)]),
+        },
+    );
+    Ok(quoted)
 }

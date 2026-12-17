@@ -1,7 +1,6 @@
 //! The value of a declaring signature binding.
 
 use crate::ast::{Expr, SignatureDecl};
-use crate::value::HostValueExt;
 
 /// Binding a declaring signature yields that signature, independently of
 /// the values it bound. Use the same materialization as signature literals.
@@ -39,9 +38,7 @@ pub(super) fn binding_result(decl: &SignatureDecl) -> Expr {
             param
         })
         .collect();
-    let info =
-        crate::value::signature::param_defs_to_sig_info(&params, decl.type_constraint.clone());
-    crate::ast::Expr::Host(crate::ast::HostValue::new(
-        crate::value::signature::make_signature_value(info, None),
-    ))
+    // With no runtime there is no `Signature` object to yield.
+    crate::parse_hooks::make_signature(&params, decl.type_constraint.clone())
+        .map_or(Expr::Literal(crate::ast::Literal::NIL), Expr::Host)
 }

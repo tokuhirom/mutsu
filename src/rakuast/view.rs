@@ -2164,7 +2164,7 @@ pub(super) fn package_header_fields(
         .into_iter()
         .collect();
     let name = name.resolve();
-    if !crate::value::is_internal_anon_type_name(&name) {
+    if !crate::anon_names::is_internal_anon_type_name(&name) {
         // A named `anon` package's registry name carries a site suffix.
         let name = name.split('\u{0}').next().unwrap_or_default();
         fields.push(node_field(Some("name"), name_from_identifier(name)));

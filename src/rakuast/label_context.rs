@@ -1,6 +1,5 @@
 //! Lexical label terms while lowering a constructed statement tree.
 
-use crate::value::ExprConstantExt;
 use std::cell::RefCell;
 
 use crate::ast::Expr;
@@ -29,13 +28,21 @@ pub(super) fn enter(name: Option<&str>) -> Result<Scope, ParseFailure> {
     };
     // A constructed tree has no source cursor. Parsed label terms already
     // carry their original Label value and retain its real source metadata.
-    let value = crate::value::label::make_label(name, "", 0, "", "");
+    // With no runtime there is no `Label` object; the name stands in.
+    let value = crate::parse_hooks::make_label(&crate::parse_hooks::LabelSite {
+        name,
+        file: "",
+        line: 0,
+        prematch: "",
+        postmatch: "",
+    })
+    .map_or_else(|| Item::str_from(name), Item::host);
     LABELS.with(|labels| {
         let mut labels = labels.borrow_mut();
         labels
             .try_reserve(1)
             .map_err(|_| ParseFailure::new("RakuAST label scope is too large"))?;
-        labels.push((Symbol::intern(name), Item::from(value)));
+        labels.push((Symbol::intern(name), value));
         Ok(Scope(true))
     })
 }
@@ -65,9 +72,17 @@ pub(super) fn expression_name(expr: &Expr) -> Option<String> {
         {
             Some(name.clone())
         }
-        Expr::Literal(_) | Expr::Host(_) => {
-            crate::value::label::label_name(&expr.constant_value()?)
-        }
+        Expr::Literal(lit) => label_name(&Item::Lit(lit.clone())),
+        Expr::Host(host) => label_name(&Item::host(host.clone())),
         _ => None,
     }
+}
+
+/// The name of the `Label` object `item` is, or `None` for anything else.
+// Cost: O(1) besides the host's attribute lookup.
+pub(super) fn label_name(item: &Item) -> Option<String> {
+    if item.class_name()? != crate::sym!("Label") {
+        return None;
+    }
+    Some(item.attr("name")?.to_string_value())
 }

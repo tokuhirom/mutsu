@@ -42,7 +42,6 @@ pub(crate) mod sink_call;
 pub(crate) mod type_queries;
 pub(crate) mod var_queries;
 pub(crate) mod pragma_statics;
-pub(crate) mod nf_quote;
 pub(crate) mod object_literal;
 pub(crate) mod begin_left;
 pub(crate) mod minted;

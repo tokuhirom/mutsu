@@ -12,7 +12,6 @@ use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, ParamDef, Stmt};
 use crate::ast_visit::Visit;
 use crate::rakuast::{Item, ItemView};
-use crate::value::RuntimeError;
 
 const ARRAY: u8 = 1;
 const HASH: u8 = 2;
@@ -125,10 +124,9 @@ pub(super) fn lower_statement_block(
                 .find(|name| name_bit(name) == 0 || declared & name_bit(name) != 0)
                 .map(String::as_str)
         }) {
-            return Err(RuntimeError::from_exception_value(
-                crate::method_signature_shared::placeholder_scope_error("block", name),
-            )
-            .into());
+            return Err(crate::ast::parse_failure::ParseFailure::typed(
+                crate::ast::compile_error::CompileError::placeholder_scope("block", name),
+            ));
         }
     }
     let bindings = [(ARRAY, "@_"), (HASH, "%_")]

@@ -5076,7 +5076,7 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
                     }
                 })
                 .ok_or_else(|| unsupported(node))?;
-            if crate::value::label::label_name(&value.to_value()).is_none() {
+            if super::label_context::label_name(&value).is_none() {
                 return Err(unsupported(node));
             }
             Ok(Expr::Literal(crate::ast::Literal::from(value)))

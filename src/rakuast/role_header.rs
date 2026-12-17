@@ -54,7 +54,7 @@ pub(super) fn construct(
 /// An anonymous source declaration already owns a globally unique name.
 // Cost: O(k), k = name length.
 pub(super) fn retain_name(fields: &mut Vec<super::RakuAstField>, name: crate::symbol::Symbol) {
-    if crate::value::is_internal_anon_type_name(name.as_str()) {
+    if crate::anon_names::is_internal_anon_type_name(name.as_str()) {
         fields.push(super::view::leaf_field(
             Some(DECLARATION_NAME),
             Item::str_from(name.as_str()),
@@ -74,7 +74,7 @@ pub(super) fn retained_name(node: &RakuAstNode) -> Result<Option<String>, ParseF
         return Ok(None);
     }
     let name = super::lower::leaf_str(node, DECLARATION_NAME)?;
-    if !crate::value::is_internal_anon_type_name(&name) {
+    if !crate::anon_names::is_internal_anon_type_name(&name) {
         return Err(super::lower::unsupported(node));
     }
     Ok(Some(name))

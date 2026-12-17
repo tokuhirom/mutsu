@@ -48,6 +48,7 @@ pub(crate) mod ctor_names;
 mod decl_origins;
 mod decl_shape_origins;
 pub(crate) mod model_hooks;
+pub(crate) mod nf_quote;
 pub(crate) mod visit_order;
 pub(crate) mod routine_stub;
 pub(crate) mod name_queries;
