@@ -17012,6 +17012,7 @@ impl CompiledFunction {
     /// interning it per call re-hashed the package string on the hottest
     /// dispatch path (ADR-0037 Slice 1 made all four call paths push a
     /// frame). Mirrors `CompiledCode::const_sym` / `param_name_syms`.
+    #[inline]
     pub fn package_sym(&self) -> Symbol {
         *self
             .package_sym_cache
@@ -17039,6 +17040,7 @@ impl CompiledFunction {
     /// The declaring source file as a `Symbol` (`None` = main script),
     /// interned once per compiled function — see [`Self::package_sym`] for
     /// why this is cached rather than interned per call.
+    #[inline]
     pub fn source_file_sym(&self) -> Option<Symbol> {
         *self.source_file_sym_cache.get_or_init(|| {
             self.source_file
