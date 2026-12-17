@@ -25,7 +25,7 @@ use crate::rakuast::{Item, ItemView};
 use crate::regex_tree::{RegexNode, RegexTree};
 use crate::symbol::Symbol;
 
-pub(super) fn unsupported(node: &RakuAstNode) -> ParseFailure {
+pub(crate) fn unsupported(node: &RakuAstNode) -> ParseFailure {
     ParseFailure::new(format!(
         "RakuAST: EVAL does not yet support lowering `{}`",
         node.class.printed_name()
@@ -2139,10 +2139,10 @@ fn lower_method(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFail
     crate::ast::does_target::mark_does_targets(&name, &mut param_defs, &body);
     // The routine a slang's action worked on at parse time is the method the
     // class installs (ADR-19903).
-    if let Some(stand_in) = super::minted::minted_stand_in(node) {
+    if let Some(stand_in) = crate::rakuast::model_hooks::minted_stand_in(node) {
         custom_traits.push((
-            super::minted::MINTED_ROUTINE_TRAIT.to_string(),
-            Some(crate::ast::Expr::Host(crate::ast::HostValue::new(stand_in))),
+            crate::rakuast::model_hooks::MINTED_ROUTINE_TRAIT.to_string(),
+            Some(crate::ast::Expr::Host(stand_in)),
         ));
     }
     Ok(Stmt::MethodDecl {
@@ -6283,7 +6283,7 @@ pub(super) fn bool_field(node: &RakuAstNode, name: &str) -> Result<bool, ParseFa
 }
 
 /// The value of a node's single positional (name-less) leaf field.
-pub(super) fn positional_leaf(node: &RakuAstNode) -> Result<Item, ParseFailure> {
+pub(crate) fn positional_leaf(node: &RakuAstNode) -> Result<Item, ParseFailure> {
     match node.fields.first() {
         Some(f) if f.name.is_none() => match &f.value {
             RakuAstFieldValue::Node(v) => Ok(v.clone()),
@@ -6341,7 +6341,7 @@ pub(super) fn child_node(fv: &RakuAstFieldValue) -> Result<&RakuAstNode, ParseFa
     Err(ParseFailure::new("RakuAST: EVAL expected a child node"))
 }
 
-pub(super) fn list_field<'a>(
+pub(crate) fn list_field<'a>(
     node: &'a RakuAstNode,
     name: &str,
 ) -> Result<&'a [Item], ParseFailure> {

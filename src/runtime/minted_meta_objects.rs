@@ -20,7 +20,8 @@
 //! registration of one program all run on its interpreter's thread.
 
 use super::*;
-use crate::rakuast::minted::{MINTED_ROUTINE_TRAIT, record, routine_cell_of};
+use crate::rakuast::model_hooks::MINTED_ROUTINE_TRAIT;
+use crate::rakuast_model::minted::{record, routine_cell_of};
 use crate::value::ExprConstantExt;
 
 /// Record `stand_in` as minted, when an in-process hook is running (see the

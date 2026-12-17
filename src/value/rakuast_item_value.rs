@@ -125,6 +125,7 @@ static ITEM_HOST: crate::rakuast::item::ItemHost = crate::rakuast::item::ItemHos
         _ => None,
     },
     fill_compunit: |pending, full| pending.to_value().rakuast_fill_compunit(&full.to_value()),
+    replace_node: |held, node| held.to_value().replace_rakuast_node(node),
     debug_name: |item| crate::value::type_name::unbox_debug_name(&item.to_value()).into_owned(),
 };
 

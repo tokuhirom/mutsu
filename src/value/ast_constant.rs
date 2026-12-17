@@ -41,9 +41,6 @@ impl StmtConstantExt for Stmt {
 /// The runtime side of [`Expr`] (ADR-21905 slice 8: the syntax crate
 /// cannot carry these inherent methods).
 pub(crate) trait ExprConstantExt: Sized {
-    /// Like [`Expr::constant_value`], also for a literal that keeps its source
-    /// spelling ([`Expr::LiteralSrc`]).
-    fn written_constant(&self) -> Option<Value>;
     /// The constant value of a source literal ([`Expr::Literal`]) or of a value
     /// the host put into the tree ([`Expr::Host`]), for readers that treat both
     /// as "a constant" (a parameter default rendered or bound as a value).
@@ -51,15 +48,6 @@ pub(crate) trait ExprConstantExt: Sized {
 }
 
 impl ExprConstantExt for Expr {
-    /// Like [`Expr::constant_value`], also for a literal that keeps its source
-    /// spelling ([`Expr::LiteralSrc`]).
-    #[inline]
-    fn written_constant(&self) -> Option<Value> {
-        match self {
-            Expr::LiteralSrc(lit, _) => Some(lit.to_value()),
-            other => other.constant_value(),
-        }
-    }
 
     /// The constant value of a source literal ([`Expr::Literal`]) or of a value
     /// the host put into the tree ([`Expr::Host`]), for readers that treat both

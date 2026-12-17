@@ -20,7 +20,6 @@ use crate::rakuast::Item;
 use crate::rakuast::ItemView;
 use crate::scope::NameScope;
 use crate::symbol::Symbol;
-use crate::value::HostValueExt;
 
 /// The fields of a `Stmt::ProtoDecl` the RakuAST node is built from.
 pub(super) struct ProtoDecl<'a> {
@@ -137,11 +136,11 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, Parse
     // The proto a slang's action worked on at parse time is the dispatcher
     // the class installs (ADR-19903, #19949), as for a method.
     if node.class == RakuAstClass::Method
-        && let Some(stand_in) = super::minted::minted_stand_in(node)
+        && let Some(stand_in) = crate::rakuast::model_hooks::minted_stand_in(node)
     {
         custom_traits.push((
-            super::minted::MINTED_ROUTINE_TRAIT.to_string(),
-            Some(crate::ast::Expr::Host(crate::ast::HostValue::new(stand_in))),
+            crate::rakuast::model_hooks::MINTED_ROUTINE_TRAIT.to_string(),
+            Some(crate::ast::Expr::Host(stand_in)),
         ));
     }
     // ProtoDecl has no rw/raw execution flags, matching the parser's proto

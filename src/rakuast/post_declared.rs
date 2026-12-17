@@ -41,7 +41,9 @@ pub(crate) fn check(stmts: &[Stmt], names: &NameScope) -> Result<(), ParseFailur
     match walk.found {
         Some(name) => {
             let message = format!("Illegally post-declared type:\n    {name} used at line 1");
-            Err(crate::value::RuntimeError::post_declared_type_symbols(&name, message).into())
+            Err(crate::ast::parse_failure::ParseFailure::typed(
+                crate::ast::compile_error::CompileError::post_declared_type_symbols(&name, message),
+            ))
         }
         None => Ok(()),
     }

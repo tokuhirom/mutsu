@@ -1092,7 +1092,7 @@ fn value_replay(
     // A routine it gives is the object it made, which the RakuAST
     // conversion carries as it is.
     if let Some(value) = value.constant_literal() {
-        crate::rakuast::begin_left::record(&value);
+        crate::rakuast::model_hooks::note_begin_left(&value);
     }
     if replay.is_empty() {
         return value;
@@ -1445,7 +1445,7 @@ pub(crate) fn begin_time_value(name: &str) -> Option<crate::ast::Literal> {
 // Cost: O(v * l), v = the unit's variables, l = the values left.
 fn note_left_values(left: &[(String, crate::ast::Literal)]) {
     for (_, value) in left {
-        crate::rakuast::begin_left::record(value);
+        crate::rakuast::model_hooks::note_begin_left(value);
     }
     UNIT_VARS.with(|vars| {
         for (var, value) in vars.borrow_mut().iter_mut() {

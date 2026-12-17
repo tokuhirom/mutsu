@@ -500,7 +500,7 @@ impl Compiler {
         if body.iter().any(|stmt| {
             matches!(stmt, Stmt::MethodDecl { custom_traits: traits, .. }
                 | Stmt::ProtoDecl { trait_args: traits, .. }
-                if traits.iter().any(|(name, _)| name == crate::rakuast::minted::MINTED_ROUTINE_TRAIT))
+                if traits.iter().any(|(name, _)| name == crate::rakuast::model_hooks::MINTED_ROUTINE_TRAIT))
         }) {
             super::compile_inputs::mark_uncacheable("a method adopting a parse-time meta-object");
         }

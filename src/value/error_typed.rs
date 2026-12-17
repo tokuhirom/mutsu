@@ -141,20 +141,6 @@ impl RuntimeError {
         Self::typed("X::Undeclared::Symbols", attrs)
     }
 
-    /// X::Undeclared::Symbols for an illegally post-declared type: a type used
-    /// before its textual declaration in the same compilation unit. Carries a
-    /// `post_types` hash `{ name => [line] }` (mirrors rakudo's `.post_types`).
-    pub(crate) fn post_declared_type_symbols(name: &str, message: impl Into<String>) -> Self {
-        let mut attrs = ValueMap::default();
-        attrs.insert("message".to_string(), Value::str(message.into()));
-        attrs.insert("symbol".to_string(), Value::str(name.to_string()));
-        let mut map = ValueMap::default();
-        map.insert(name.to_string(), Value::array(vec![Value::Int(1)]));
-        attrs.insert("post_types".to_string(), Value::hash(map));
-        Self::typed("X::Undeclared::Symbols", attrs)
-    }
-
-
     /// X::CompUnit::UnsatisfiedDependency listing the repositories searched,
     /// head first, one per line, as rakudo's message does.
     // Cost: O(r), r = the repositories listed.

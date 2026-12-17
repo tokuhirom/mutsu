@@ -5,8 +5,8 @@
 //! `proto` with a non-`{*}` body). Rakudo keeps such a value in a plain
 //! `RakuAST::Literal`; evaluating the node answers it.
 
-use super::view::{leaf_field, unsupported};
-use super::{RakuAstClass, RakuAstNode};
+use crate::rakuast::view::{leaf_field, unsupported};
+use crate::rakuast::{RakuAstClass, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::value::ItemValueExt;
 use crate::value::{Value, ValueView};
@@ -25,7 +25,7 @@ pub(super) fn view_node(v: &Value) -> Result<RakuAstNode, ParseFailure> {
         // So is a regex such a `BEGIN` left (#20558); one the parser folded
         // into a literal stays a conversion gap.
         ValueView::Regex(_) | ValueView::RegexWithAdverbs(_)
-            if super::begin_left::is_left_regex(v) =>
+            if crate::rakuast_model::begin_left::is_left_regex(v) =>
         {
             Ok(literal(v))
         }
@@ -44,6 +44,6 @@ fn literal(v: &Value) -> RakuAstNode {
     RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::Literal,
-        fields: vec![leaf_field(None, super::Item::from_value(v))],
+        fields: vec![leaf_field(None, crate::rakuast::Item::from_value(v))],
     }
 }

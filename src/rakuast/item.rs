@@ -307,6 +307,9 @@ pub(crate) struct ItemHost {
     /// Fill the pending `CompUnit` node `pending` with `full`'s fields, in
     /// place: every holder of the pending node sees the filled one.
     pub(crate) fill_compunit: fn(&Item, &Item) -> bool,
+    /// Replace the node `held` shares with `node`, in place: every holder of
+    /// it sees the new one.
+    pub(crate) replace_node: fn(&Item, RakuAstNode) -> bool,
 }
 
 /// The host's answers; `None` before the runtime installs them (a parse with
@@ -481,6 +484,13 @@ impl Item {
             Some(host) => (host.debug_name)(self),
             None => self.to_string_value(),
         }
+    }
+
+    /// Replace the node this item shares with `node`, in place, so every
+    /// holder sees it; `false` for a non-node or with no host.
+    // Cost: O(1) besides dropping the old node.
+    pub fn replace_node(&self, node: RakuAstNode) -> bool {
+        item_host().is_some_and(|host| (host.replace_node)(self, node))
     }
 
     /// Value equivalence (`eqv`).

@@ -11,6 +11,10 @@ use crate::value::HostValueExt;
 static HOOKS: crate::rakuast::model_hooks::ModelHooks = crate::rakuast::model_hooks::ModelHooks {
     declared_type: |node| declared_ahead::declared_type(node).map(crate::ast::HostValue::new),
     unit_var_rewrite: declared_ahead_vars::rewrite,
+    view_value_literal: literal_view::view_literal,
+    literal_carried: literal_view::literal_carried,
+    minted_stand_in: |node| minted::minted_stand_in(node).map(crate::ast::HostValue::new),
+    note_begin_left: begin_left::record,
 };
 
 /// Install the object model's answers to the frontend's questions.
@@ -38,3 +42,8 @@ pub(crate) mod sink_call;
 pub(crate) mod type_queries;
 pub(crate) mod var_queries;
 pub(crate) mod pragma_statics;
+pub(crate) mod nf_quote;
+pub(crate) mod object_literal;
+pub(crate) mod begin_left;
+pub(crate) mod minted;
+pub(crate) mod literal_view;

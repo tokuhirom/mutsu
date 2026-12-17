@@ -8,8 +8,6 @@ use crate::ast::parse_failure::ParseFailure;
 use crate::rakuast::Item;
 use crate::scope::NameScope;
 use crate::symbol::Symbol;
-use crate::value::ItemValueExt;
-use crate::value::LiteralValueExt;
 
 // Cost: O(n), n = nodes of the fallback expression.
 pub(super) fn view_node(
@@ -25,15 +23,14 @@ pub(super) fn view_node(
             node
         })),
         Expr::ShadowableTermKeyword { name, value } => {
-            let value = value.to_value();
-            Some(view_literal(names, &value).map(|mut node| {
+            Some(view_literal(names, value).map(|mut node| {
                 node.fields.push(leaf_field(
                     Some("shadowable-term-name"),
                     Item::str(name.resolve()),
                 ));
                 node.fields.push(leaf_field(
                     Some("shadowable-term-fallback"),
-                    Item::from_value(&value),
+                    Item::Lit(value.clone()),
                 ));
                 node
             }))

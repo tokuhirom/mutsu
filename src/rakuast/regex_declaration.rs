@@ -33,7 +33,7 @@ pub(super) fn view_node(
 
 /// [`view_node`] over an already converted body (the `{*}` of a proto).
 // Cost: O(p), p = size of the parameters.
-pub(super) fn with_body(
+pub(crate) fn with_body(
     names: &NameScope,
     class: RakuAstClass,
     name: Option<&str>,
@@ -85,7 +85,7 @@ pub(super) fn retain_source(node: &mut RakuAstNode, body: &[Stmt]) {
 }
 
 // Cost: O(s), s = declaration source length.
-pub(super) fn retain_value_source(node: &mut RakuAstNode, value: &Item) {
+pub(crate) fn retain_value_source(node: &mut RakuAstNode, value: &Item) {
     if let Some(source) = value
         .as_lit()
         .and_then(crate::ast::Literal::regex_declared_source)

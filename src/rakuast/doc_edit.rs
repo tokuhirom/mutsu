@@ -16,7 +16,6 @@
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode, origin};
 use crate::ast::parse_failure::ParseFailure;
 use crate::rakuast::{Item, ItemView};
-use crate::value::ItemValueExt;
 
 fn only(node: &RakuAstNode, class: RakuAstClass, method: &str) -> Result<(), ParseFailure> {
     if node.class == class {
@@ -155,7 +154,7 @@ pub(crate) fn markup_set_delimiter(
     if !matches!(text.view(), ItemView::Str(_)) {
         return Err(ParseFailure::new(format!(
             "This type cannot unbox to a native string: P6opaque, {}",
-            crate::value::type_name::unbox_debug_name(&text.to_value())
+            text.debug_name()
         )));
     }
     let value = RakuAstFieldValue::Node(text.clone());

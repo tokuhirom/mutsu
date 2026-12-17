@@ -6,8 +6,6 @@
 use crate::ast::parsed::{CompoundAssign, CompoundMeta, ParsedExpr, ParsedStmt};
 use crate::ast::{Expr, Stmt};
 use crate::ast_visit::Visit;
-use crate::value::ExprConstantExt;
-use crate::value::ValueView;
 
 /// Whether the node `stmt` itself (not its operands) is kept as the parser
 /// built it.
@@ -90,30 +88,9 @@ fn holds_nested_method(stmt: &Stmt) -> bool {
 // Cost: O(1) for the node itself (a regex: O(n), n = its nodes).
 pub(super) fn expr_carried(expr: &Expr) -> bool {
     match expr {
-        Expr::Literal(_) | Expr::Host(_) => {
-            let Some(v) = expr.constant_value() else {
-                return false;
-            };
-            match v.view() {
-                // The regex a `token`/`rule`/`regex` declaration holds: carried when it has
-                // no code, whose copy would keep the spelled parse's annotations.
-                ValueView::Regex(_) => {
-                    v.regex_source_tree()
-                        .is_some_and(|tree| tree.declaration_kind.is_some())
-                        // A regex a parse-time `BEGIN` left is the object itself
-                        // (#20558).
-                        || super::begin_left::is_left_regex(&(v))
-                }
-                ValueView::RegexWithAdverbs(_) if super::begin_left::is_left_regex(&(v)) => true,
-                // The live stand-in a declaration adopts (ADR-19903) is the object
-                // itself, not a parsed routine to read back; so is a routine a
-                // parse-time `BEGIN` left (ADR-20166).
-                ValueView::Sub(_) => super::minted::is_minted(&(v)) || super::begin_left::is_left(&(v)),
-                ValueView::RegexWithAdverbs(_) | ValueView::WeakSub(_) | ValueView::Instance { .. } => {
-                    false
-                }
-                _ => true,
-            }
+        Expr::Literal(lit) => super::model_hooks::literal_carried(lit),
+        Expr::Host(host) => {
+            super::model_hooks::literal_carried(&crate::ast::Literal::from_host(host.clone()))
         }
         // A desugaring's temporary (`__ANON_ARRAY__`) is the compiler's own
         // name, carried as the parser built it.

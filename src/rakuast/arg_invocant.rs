@@ -16,7 +16,6 @@
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode, node_accessor, origin};
 use crate::ast::parse_failure::ParseFailure;
 use crate::rakuast::{Item, ItemView};
-use crate::value::ItemValueExt;
 
 /// The hidden field holding an `ArgList`'s invocant.
 const INVOCANT: &str = "invocant";
@@ -137,7 +136,7 @@ pub(crate) fn set_arg_at_pos(
     let ItemView::Int(pos) = pos.view() else {
         return Err(ParseFailure::new(format!(
             "This type cannot unbox to a native integer: P6opaque, {}",
-            crate::value::type_name::unbox_debug_name(&pos.to_value())
+            pos.debug_name()
         )));
     };
     if !matches!(arg.view(), ItemView::RakuAst(_)) {

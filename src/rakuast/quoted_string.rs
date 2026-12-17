@@ -167,7 +167,7 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Expr, Parse
         // The count is not kept; one closed block is what the field records.
         return Ok(Expr::HeredocInterpolation(content.to_string(), 1));
     }
-    if let Some(literal) = super::nf_quote::lower(node) {
+    if let Some(literal) = crate::rakuast_model::nf_quote::lower(node) {
         return literal;
     }
     if node

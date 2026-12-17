@@ -38,6 +38,13 @@ impl Value {
             ErrAttr::Lit(lit) => lit.to_value(),
             ErrAttr::List(items) => Value::array(items.iter().map(Value::from_err_attr).collect()),
             ErrAttr::Error(err) => Value::from_compile_error(err),
+            ErrAttr::Hash(entries) => {
+                let mut map = ValueMap::default();
+                for (key, value) in entries {
+                    map.insert(key.clone(), Value::from_err_attr(value));
+                }
+                Value::hash(map)
+            }
         }
     }
 }

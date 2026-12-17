@@ -19,6 +19,8 @@ pub(crate) enum ErrAttr {
     List(Vec<ErrAttr>),
     /// A nested exception (`X::Comp::Group`'s `.panic` and its members).
     Error(Box<CompileError>),
+    /// A hash, in insertion order (`X::Undeclared::Symbols`'s `.post_types`).
+    Hash(Vec<(String, ErrAttr)>),
 }
 
 impl ErrAttr {

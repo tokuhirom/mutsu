@@ -54,6 +54,23 @@ impl CompileError {
         CompileError::typed("X::CompUnit::UnsatisfiedDependency", attrs, msg)
     }
 
+    /// `X::Undeclared::Symbols` for a type used before its declaration, with
+    /// the `post_types` hash `{ name => [line] }` rakudo's `.post_types` has.
+    // Cost: O(n), n = length of `name` and `message`.
+    pub(crate) fn post_declared_type_symbols(name: &str, message: String) -> Self {
+        let mut attrs = ErrAttrs::new();
+        attrs.insert("message", ErrAttr::str(message.clone()));
+        attrs.insert("symbol", ErrAttr::str_from(name));
+        attrs.insert(
+            "post_types",
+            ErrAttr::Hash(vec![(
+                name.to_string(),
+                ErrAttr::array(vec![ErrAttr::Lit(crate::ast::Literal::int(1))]),
+            )]),
+        );
+        CompileError::typed("X::Undeclared::Symbols", attrs, message)
+    }
+
     /// `X::Obsolete`: obsolete (Perl 5) syntax, naming the construct and its
     /// Raku spelling in `.old` / `.replacement`.
     // Cost: O(n), n = length of the two spellings.

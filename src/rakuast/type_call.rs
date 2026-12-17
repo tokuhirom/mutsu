@@ -157,7 +157,7 @@ pub(super) fn lower_coercion(names: &NameScope, node: &RakuAstNode) -> Result<Ex
 /// A package literal as the parser spells a type shadowed by a same-named sub:
 /// `foo(Any)` is the coercion type `foo()`; any other package is a simple type.
 // Cost: O(k), k = length of the name.
-pub(super) fn package_literal(names: &NameScope, name: &str) -> Result<RakuAstNode, ParseFailure> {
+pub(crate) fn package_literal(names: &NameScope, name: &str) -> Result<RakuAstNode, ParseFailure> {
     let base = name.strip_suffix("(Any)").filter(|base| {
         !base.is_empty()
             && base

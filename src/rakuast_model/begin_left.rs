@@ -33,7 +33,7 @@ pub(crate) fn record(literal: &crate::ast::Literal) {
         return;
     };
     let value = host.value().deref_container();
-    if let Some(cell) = super::minted::routine_cell_of(&value) {
+    if let Some(cell) = crate::rakuast_model::minted::routine_cell_of(&value) {
         LEFT.with(|left| left.borrow_mut().push(cell));
     }
     if let Some(pattern) = regex_pattern(&value) {
@@ -62,6 +62,6 @@ fn regex_pattern(value: &Value) -> Option<Arc<String>> {
 /// Whether `routine` is one a parse-time `BEGIN` on this thread left.
 // Cost: O(l), l = the routines left by this thread's parse-time `BEGIN`s.
 pub(crate) fn is_left(routine: &Value) -> bool {
-    super::minted::routine_cell_of(routine)
+    crate::rakuast_model::minted::routine_cell_of(routine)
         .is_some_and(|cell| LEFT.with(|left| left.borrow().iter().any(|l| l.same(&cell))))
 }

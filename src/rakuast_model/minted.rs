@@ -11,10 +11,6 @@ use crate::value::ItemValueExt;
 use crate::value::{Value, ValueView};
 use std::cell::RefCell;
 
-/// The internal trait lowering puts on a declaration whose node holds a minted
-/// stand-in; its argument is the stand-in routine. Internal traits (`__`) are
-/// never applied as user traits.
-pub(crate) const MINTED_ROUTINE_TRAIT: &str = "__mutsu_minted_routine";
 
 thread_local! {
     /// The cells of the stand-ins minted on this thread.
@@ -53,7 +49,7 @@ pub(crate) fn is_minted(routine: &Value) -> bool {
 /// declaration adopts.
 // Cost: O(m), m = stand-ins minted on this thread (one per declarator
 // production the program's slangs ran).
-pub(crate) fn minted_stand_in(node: &super::RakuAstNode) -> Option<Value> {
+pub(crate) fn minted_stand_in(node: &crate::rakuast::RakuAstNode) -> Option<Value> {
     let stand_in = node.origin.4.as_ref()?.to_value();
     let cell = routine_cell_of(&stand_in)?;
     MINTED
@@ -65,6 +61,6 @@ pub(crate) fn minted_stand_in(node: &super::RakuAstNode) -> Option<Value> {
 /// `item:sym<a>`): the name a slang's action reads from the stand-in at parse
 /// time (`$method.meta-object.name`), as rakudo's meta-object answers it.
 // Cost: O(n), n = size of the name node.
-pub(crate) fn declared_name(node: &super::RakuAstNode) -> Option<String> {
-    super::lower::call_name_str(node).ok()
+pub(crate) fn declared_name(node: &crate::rakuast::RakuAstNode) -> Option<String> {
+    crate::rakuast::lower::call_name_str(node).ok()
 }

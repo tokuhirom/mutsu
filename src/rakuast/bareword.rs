@@ -872,7 +872,7 @@ fn term_name(name: &str) -> RakuAstNode {
 }
 
 /// A bare simple type `Int` -> `Type::Simple(Name.from-identifier("Int"))`.
-pub(super) fn simple_type_node(t: &str) -> RakuAstNode {
+pub(crate) fn simple_type_node(t: &str) -> RakuAstNode {
     RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::TypeSimple,

@@ -2,7 +2,6 @@
 //! pushed the unit's scope nodes (`push-scope`) resolves a lexical name to, and
 //! the resolution `IMPL-BEGIN` / `IMPL-CHECK` give a node built at CHECK time.
 
-use crate::value::ItemValueExt;
 use std::collections::{HashMap, HashSet};
 
 use super::super::{RakuAstClass as C, RakuAstFieldValue, RakuAstNode};
@@ -165,5 +164,5 @@ pub(crate) fn resolve_node_in(
         .collect::<Vec<HashMap<String, Item>>>();
     let mut annotated = RakuAstNode::clone(held);
     annotate_in(&mut annotated, outer, imported, imported_type);
-    node.to_value().replace_rakuast_node(annotated);
+    node.replace_node(annotated);
 }

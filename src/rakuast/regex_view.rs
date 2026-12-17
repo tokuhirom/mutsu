@@ -11,7 +11,7 @@ use crate::scope::NameScope;
 /// node. The tree is deliberately separate from `RegexPattern`: the latter is
 /// an execution plan and has already lost source-level declaration and
 /// whitespace information by the time matching begins.
-pub(super) fn regex_node(names: &NameScope, node: &RegexNode) -> Result<RakuAstNode, ParseFailure> {
+pub(crate) fn regex_node(names: &NameScope, node: &RegexNode) -> Result<RakuAstNode, ParseFailure> {
     let (class, fields) = match node {
         RegexNode::Extension(extension) => {
             return super::regex_extension::view_node(names, extension);

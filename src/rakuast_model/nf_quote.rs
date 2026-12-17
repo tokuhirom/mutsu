@@ -18,9 +18,9 @@
 //! normalizes it again, which leaves a normalized text unchanged, and so
 //! restores the same value.
 
-use super::lower::{list_field, positional_leaf};
-use super::view::quoted_string;
-use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::rakuast::lower::{list_field, positional_leaf};
+use crate::rakuast::view::quoted_string;
+use crate::rakuast::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
 use crate::rakuast::{Item, ItemView};
@@ -42,7 +42,7 @@ fn processor(form: &str) -> Option<&'static str> {
 // Cost: O(n), n = codepoints of the literal.
 pub(super) fn view_node(uni: &UniData) -> Result<RakuAstNode, ParseFailure> {
     let Some(processor) = processor(&uni.form) else {
-        return Err(super::view::unsupported(&format!(
+        return Err(crate::rakuast::view::unsupported(&format!(
             "literal {} value",
             uni.form
         )));
@@ -61,7 +61,7 @@ pub(super) fn view_node(uni: &UniData) -> Result<RakuAstNode, ParseFailure> {
 /// A `QuotedString` whose only processor is a normalization form, over one
 /// literal segment, as the `Uni` literal; `None` for any other string.
 // Cost: O(n), n = length of the quoted text.
-pub(super) fn lower(node: &RakuAstNode) -> Option<Result<Expr, ParseFailure>> {
+pub(crate) fn lower(node: &RakuAstNode) -> Option<Result<Expr, ParseFailure>> {
     if node.class != RakuAstClass::QuotedString
         || !node.fields.iter().any(|f| f.name == Some("processors"))
     {
@@ -78,18 +78,18 @@ pub(super) fn lower(node: &RakuAstNode) -> Option<Result<Expr, ParseFailure>> {
     Some((|| {
         let segments = list_field(node, "segments")?;
         let [segment] = segments else {
-            return Err(super::lower::unsupported(node));
+            return Err(crate::rakuast::lower::unsupported(node));
         };
         let ItemView::RakuAst(segment) = segment.view() else {
-            return Err(super::lower::unsupported(node));
+            return Err(crate::rakuast::lower::unsupported(node));
         };
         if segment.class != RakuAstClass::StrLiteral {
-            return Err(super::lower::unsupported(node));
+            return Err(crate::rakuast::lower::unsupported(node));
         }
         let text = positional_leaf(segment)?;
         let ItemView::Str(text) = text.view() else {
-            return Err(super::lower::unsupported(node));
+            return Err(crate::rakuast::lower::unsupported(node));
         };
-        crate::parser::normalized_quote(adverb, text).ok_or_else(|| super::lower::unsupported(node))
+        crate::parser::normalized_quote(adverb, text).ok_or_else(|| crate::rakuast::lower::unsupported(node))
     })())
 }

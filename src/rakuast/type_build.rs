@@ -7,7 +7,6 @@ use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, Stmt};
 use crate::rakuast::Item;
 use crate::scope::NameScope;
-use crate::value::LiteralValueExt;
 
 pub(super) const MAX_TYPE_DEPTH: usize = 128;
 
@@ -54,7 +53,7 @@ pub(super) fn return_constraint_node(
     t: &str,
 ) -> Result<RakuAstNode, ParseFailure> {
     if let Some(value) =
-        crate::parser::numeric_literal_value(t).map(crate::ast::Literal::into_value)
+        crate::parser::numeric_literal_value(t)
     {
         return super::view::view_literal(names, &value);
     }

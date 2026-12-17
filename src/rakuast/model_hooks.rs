@@ -14,6 +14,53 @@ pub(crate) struct ModelHooks {
     /// A unit variable a package declared ahead closes over: the binding of
     /// the shared container and the assignment of the initializer (#17522).
     pub(crate) unit_var_rewrite: fn(&RakuAstNode) -> Option<(RakuAstNode, Option<RakuAstNode>)>,
+    /// The node of a literal value the frontend cannot spell by itself (a
+    /// rational, a regex, a signature, an object).
+    pub(crate) view_value_literal: fn(
+        &crate::scope::NameScope,
+        &crate::ast::Literal,
+    ) -> Result<RakuAstNode, crate::ast::parse_failure::ParseFailure>,
+    /// Whether finalization carries the literal `lit` as the parser built it
+    /// (`carried::expr_carried`): a value the conversion reads back is not.
+    pub(crate) literal_carried: fn(&crate::ast::Literal) -> bool,
+    /// The stand-in a routine node holds when a slang's action minted it at
+    /// parse time (ADR-19903): what the declaration adopts.
+    pub(crate) minted_stand_in: fn(&RakuAstNode) -> Option<HostValue>,
+    /// Note a value a parse-time `BEGIN` left in a variable (ADR-20166).
+    pub(crate) note_begin_left: fn(&crate::ast::Literal),
+}
+
+/// The internal trait lowering puts on a declaration whose node holds a
+/// minted stand-in; its argument is the stand-in routine. Internal traits
+/// (`__`) are never applied as user traits.
+pub(crate) const MINTED_ROUTINE_TRAIT: &str = "__mutsu_minted_routine";
+
+/// [`ModelHooks::literal_carried`]; a host literal is not carried with no
+/// object model, any other literal is.
+// Cost: O(1) for a plain literal; the object model's work otherwise.
+pub(crate) fn literal_carried(lit: &crate::ast::Literal) -> bool {
+    // A plain constant is carried; only a host object or a regex asks.
+    if lit.host().is_none() && !matches!(lit.view(), crate::ast::LitView::Regex { .. }) {
+        return true;
+    }
+    match hooks() {
+        Some(h) => (h.literal_carried)(lit),
+        None => lit.host().is_none(),
+    }
+}
+
+/// [`ModelHooks::minted_stand_in`].
+// Cost: the object model's lookup.
+pub(crate) fn minted_stand_in(node: &RakuAstNode) -> Option<HostValue> {
+    (hooks()?.minted_stand_in)(node)
+}
+
+/// [`ModelHooks::note_begin_left`].
+// Cost: O(1).
+pub(crate) fn note_begin_left(lit: &crate::ast::Literal) {
+    if let Some(h) = hooks() {
+        (h.note_begin_left)(lit);
+    }
 }
 
 static HOOKS: std::sync::OnceLock<&'static ModelHooks> = std::sync::OnceLock::new();
