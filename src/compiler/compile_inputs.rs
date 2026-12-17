@@ -294,17 +294,19 @@ pub(crate) fn note_block_imported_vars(module: &str, tags: &[String]) {
 
 /// The process environment the compiler reads once and keeps
 /// (`MUTSU_NO_SHADOW_SLOTS`, `MUTSU_CONST_FOLD`, `MUTSU_SLOT_READ_FILTER`,
-/// and `MUTSU_TRIR`, which decides whether routines get typed chunks), as one
+/// `MUTSU_TRIR`, which decides whether routines get typed chunks, and
+/// `MUTSU_GIVEN_FLATTEN`), as one
 /// string a cache entry is keyed on.
-// Cost: O(1) (four environment reads).
+// Cost: O(1) (five environment reads).
 pub(crate) fn environment_fingerprint() -> String {
     let var = |name: &str| std::env::var(name).unwrap_or_else(|_| "\u{0}".to_string());
     format!(
-        "{}|{}|{}|{}",
+        "{}|{}|{}|{}|{}",
         var("MUTSU_NO_SHADOW_SLOTS"),
         var("MUTSU_CONST_FOLD"),
         var("MUTSU_SLOT_READ_FILTER"),
-        var("MUTSU_TRIR")
+        var("MUTSU_TRIR"),
+        var("MUTSU_GIVEN_FLATTEN")
     )
 }
 
