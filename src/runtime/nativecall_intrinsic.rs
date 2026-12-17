@@ -212,6 +212,51 @@ fn subscript_family_is_pinned(dispatcher: &Value) -> bool {
     })
 }
 
+/// The `CArray` class of `NativeCall/Types.rakumod`.
+const CARRAY_CLASS: &str = "NativeCall::Types::CArray";
+
+/// The typed roles `CArray.^parameterize` mixes in (`NativeCall/Types.rakumod`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TypedCArrayRole {
+    Int,
+    UInt,
+    Num,
+    /// `TypedCArray`: `Str`, `Pointer`, `CStruct` and the other object REPRs.
+    Object,
+}
+
+impl TypedCArrayRole {
+    /// The role a composed method came from, by its declared name
+    /// (`NativeCall::Types::CArray::NumTypedCArray`, with a lexical role's
+    /// `\0<id>` or a parameterization's `[...]` after it).
+    // Cost: O(|role|).
+    fn of_role_name(role: &str) -> Option<Self> {
+        let rest = role.strip_prefix("NativeCall::Types::CArray::")?;
+        let (kind, rest) = if let Some(rest) = rest.strip_prefix("IntTypedCArray") {
+            (Self::Int, rest)
+        } else if let Some(rest) = rest.strip_prefix("UIntTypedCArray") {
+            (Self::UInt, rest)
+        } else if let Some(rest) = rest.strip_prefix("NumTypedCArray") {
+            (Self::Num, rest)
+        } else {
+            (Self::Object, rest.strip_prefix("TypedCArray")?)
+        };
+        matches!(rest.as_bytes().first(), None | Some(b'\0' | b'[')).then_some(kind)
+    }
+
+    /// The native reference a read of this role's element answers; `None`
+    /// for `TypedCArray`, whose `AT-POS` answers a `Proxy`.
+    // Cost: O(1).
+    fn read_kind(self) -> Option<NativeRefKind> {
+        match self {
+            Self::Int => Some(NativeRefKind::Int),
+            Self::UInt => Some(NativeRefKind::UInt),
+            Self::Num => Some(NativeRefKind::Num),
+            Self::Object => None,
+        }
+    }
+}
+
 impl Interpreter {
     /// ADR-22471 D2: `$c[$i]` for a typed `CArray` instance and an `Int`
     /// index, when the subscript resolves NativeCall's imported
@@ -241,7 +286,9 @@ impl Interpreter {
         let ValueView::Instance { class_name, .. } = target.view() else {
             return None;
         };
-        let kind = self.typed_carray_read_kind(class_name)?;
+        let kind = self
+            .typed_carray_role_of(class_name, crate::sym!("AT-POS"))?
+            .read_kind()?;
         let dispatcher = self.lexical_operator_dispatcher("postcircumfix:<[ ]>")?;
         if !subscript_family_is_pinned(dispatcher) {
             return None;
@@ -254,26 +301,101 @@ impl Interpreter {
         )
     }
 
-    /// Which typed `CArray` role's `AT-POS` the class `class` answers with,
-    /// when every `AT-POS` candidate it declares comes from one of the
-    /// pinned `Types.rakumod` typed roles.
-    // Cost: O(a), a = the class's `AT-POS` candidates.
-    fn typed_carray_read_kind(&self, class: Symbol) -> Option<NativeRefKind> {
-        let overloads = self.registry().user_method_overloads_sym(class, crate::sym!("AT-POS"))?;
+    /// Which typed `CArray` role of the pinned `Types.rakumod` the class
+    /// `class` takes every candidate of its own `method` from. `None` when the
+    /// class declares no such method, or any candidate comes from elsewhere.
+    // Cost: O(a), a = the class's candidates of `method`.
+    fn typed_carray_role_of(&self, class: Symbol, method: Symbol) -> Option<TypedCArrayRole> {
+        let overloads = self.registry().user_method_overloads_sym(class, method)?;
         let mut kind = None;
         for def in overloads.iter() {
-            let role = def.role_origin.as_deref()?;
-            let this = NativeRefKind::of_typed_carray_role(role)?;
+            let this = TypedCArrayRole::of_role_name(def.role_origin.as_deref()?)?;
             if kind.is_some_and(|k| k != this) {
                 return None;
             }
-            let file = def.source_file.as_deref()?;
-            if !is_pinned_nativecall_types_source(file) {
+            if !is_pinned_nativecall_types_source(def.source_file.as_deref()?) {
                 return None;
             }
             kind = Some(this);
         }
         kind
+    }
+
+    /// ADR-22471 amendment 1, D6: `.new` with no arguments on a typed
+    /// `CArray` parameterization (`CArray[num64]`), whose `new` resolves to
+    /// the pinned `CArray` class's own candidates: `new(::?CLASS:)` is
+    /// `nqp::create(self)`, which this runs. `None` for any other receiver,
+    /// including a subclass (another class) and a class that gained a `new`.
+    // Cost: O(m + a), m = the mixin class's MRO, a = candidates checked; plus
+    // the display-name probe of `mixin_class_of_type_object`.
+    pub(crate) fn try_carray_new_intrinsic(
+        &mut self,
+        receiver: &Value,
+    ) -> Option<Result<Value, RuntimeError>> {
+        if !nativecall_intrinsics_enabled() {
+            return None;
+        }
+        let ValueView::Mixin(inner, _) = receiver.view() else {
+            return None;
+        };
+        if !matches!(inner.view(), ValueView::Package(base) if base.as_str() == CARRAY_CLASS) {
+            return None;
+        }
+        let class = Symbol::intern(&self.mixin_class_of_type_object(receiver)?);
+        self.typed_carray_role_of(class, crate::sym!("AT-POS"))?;
+        let new = crate::sym!("new");
+        let mro = self.class_mro(class.as_str());
+        let owner = mro
+            .iter()
+            .copied()
+            .find(|cn| self.registry().user_method_overloads_sym(*cn, new).is_some())?;
+        if owner.as_str() != CARRAY_CLASS {
+            return None;
+        }
+        let pinned = self
+            .registry()
+            .user_method_overloads_sym(owner, new)?
+            .iter()
+            .all(|def| def.source_file.as_deref().is_some_and(is_pinned_nativecall_types_source));
+        if !pinned {
+            return None;
+        }
+        Some(self.nqp_create(receiver.clone()))
+    }
+
+    /// ADR-22471 amendment 1, D5: `$c[$i] = $v` on a typed `CArray`, when
+    /// the class's `ASSIGN-POS` is all one pinned typed role's and the value
+    /// is what that role's direct candidate takes. Runs the candidate's own
+    /// op (`nqp::bindpos_i`/`_u`/`_n`, or `nqp::bindpos` of the decont value
+    /// for `TypedCArray`) and answers what it answers. `None` leaves the
+    /// store to `ASSIGN-POS`: a coercion (`.Int`, `.Num`) or a type error is
+    /// upstream's.
+    // Cost: O(a) for the role check (a = `ASSIGN-POS` candidates), plus the op.
+    pub(crate) fn try_carray_store_intrinsic(
+        &mut self,
+        target: &Value,
+        index: &Value,
+        value: &Value,
+    ) -> Option<Result<Value, RuntimeError>> {
+        if !nativecall_intrinsics_enabled() {
+            return None;
+        }
+        let ValueView::Int(pos) = index.view() else {
+            return None;
+        };
+        let ValueView::Instance { class_name, .. } = target.view() else {
+            return None;
+        };
+        let role = self.typed_carray_role_of(class_name, crate::sym!("ASSIGN-POS"))?;
+        let value = value.deref_container();
+        let op = match (role, value.view()) {
+            (TypedCArrayRole::Int, ValueView::Int(_)) => "bindpos_i",
+            (TypedCArrayRole::UInt, ValueView::Int(v)) if v >= 0 => "bindpos_u",
+            (TypedCArrayRole::Num, ValueView::Num(_)) => "bindpos_n",
+            (TypedCArrayRole::Object, _) => "bindpos",
+            _ => return None,
+        };
+        Some(self.dispatch_nqp_op(op, &[target.clone(), Value::int(pos), value]))
     }
 }
 
