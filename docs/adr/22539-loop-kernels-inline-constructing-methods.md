@@ -1,6 +1,6 @@
 # ADR-22539: Loop kernels inline methods that construct an object, and calls on the result
 
-- **Status**: Proposed
+- **Status**: Accepted (2026-12-17, tokuhirom)
 - **Deciders**: tokuhirom, Claude
 - **Issue**: [#22539](https://github.com/tokuhirom/mutsu/issues/22539)
 - **Related**:
