@@ -88,7 +88,7 @@ impl Interpreter {
         {
             return None;
         }
-        (crate::rakuast::construct(
+        (crate::rakuast_model::construct::construct(
             &crate::scope::NameScope::default(),
             name,
             method.as_str(),

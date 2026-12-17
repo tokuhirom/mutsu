@@ -133,10 +133,10 @@ pub(super) fn parse_atoms(
                     // code's text (`E<lt<x>>`), as in rakudo's reader.
                     let (shown, list) = match content.split_once('|') {
                         Some((shown, list)) => {
-                            (shown, crate::rakuast_model::pod_entities::pairs_after_bar(list))
+                            (shown, crate::rakuast::pod_entities::pairs_after_bar(list))
                         }
                         None if content.contains(['<', '>', '«', '»']) => (content, Vec::new()),
-                        None => ("", crate::rakuast_model::pod_entities::pairs(content)),
+                        None => ("", crate::rakuast::pod_entities::pairs(content)),
                     };
                     at += 1 + opener.len() + end + closer.len();
                     atoms.push(Atom::Markup(Markup {

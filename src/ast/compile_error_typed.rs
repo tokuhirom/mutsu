@@ -45,6 +45,15 @@ impl CompileError {
         CompileError::typed(class_name, ErrAttrs::new(), message.into())
     }
 
+    /// `X::CompUnit::UnsatisfiedDependency`: no repository provides `module`.
+    // Cost: O(n), n = length of `module`.
+    pub(crate) fn unsatisfied_dependency(module: &str) -> Self {
+        let msg = format!("Could not find {module} in:\n    (module repositories)");
+        let mut attrs = ErrAttrs::new();
+        attrs.insert("specification", ErrAttr::str_from(module));
+        CompileError::typed("X::CompUnit::UnsatisfiedDependency", attrs, msg)
+    }
+
     /// `X::Obsolete`: obsolete (Perl 5) syntax, naming the construct and its
     /// Raku spelling in `.old` / `.replacement`.
     // Cost: O(n), n = length of the two spellings.

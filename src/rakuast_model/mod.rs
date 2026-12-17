@@ -4,6 +4,7 @@
 //! frontend moves to the syntax crate.
 pub(crate) mod declared_ahead;
 pub(crate) mod declared_ahead_vars;
+pub(crate) mod construct;
 
 use crate::value::HostValueExt;
 
@@ -35,11 +36,9 @@ pub(crate) mod operator_purity;
 pub(crate) mod origin_range;
 pub(crate) mod package_children;
 pub(crate) mod parameter_queries;
-pub(crate) mod pod_entities;
-pub(crate) mod pod_nested;
-pub(crate) mod pod_table;
 pub(crate) mod regex_interpolation_origins;
 pub(crate) mod sink_call;
 pub(crate) mod type_queries;
 pub(crate) mod var_queries;
 pub(crate) mod visit_order;
+pub(crate) mod pragma_statics;

@@ -88,6 +88,16 @@ impl ParseFailure {
         }
     }
 
+    /// A failure that is the typed exception `exception` (an `X::*`).
+    // Cost: O(n), n = attributes of the exception.
+    pub(crate) fn typed(exception: super::compile_error::CompileError) -> Self {
+        ParseFailure {
+            message: exception.message().into(),
+            exception: Some(Box::new(exception)),
+            ..Default::default()
+        }
+    }
+
     /// A failure with `message` of kind `code` at `line`/`column`.
     // Cost: O(1).
     pub(crate) fn with_location(

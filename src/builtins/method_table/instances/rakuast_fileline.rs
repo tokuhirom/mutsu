@@ -63,7 +63,7 @@ fn compunit_file(node: &RakuAstNode) -> Option<String> {
 /// The `original-file` of the source a node's origin points into.
 // Cost: O(1).
 fn origin_file(node: &RakuAstNode) -> Option<String> {
-    let origin = crate::rakuast::origin_value_of(node)?;
+    let origin = crate::value::ItemValueExt::to_value(&crate::rakuast::origin_item_of(node)?);
     let ValueView::Instance { attributes, .. } = origin.view() else {
         return None;
     };

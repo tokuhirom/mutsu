@@ -118,6 +118,8 @@ SYNTAX = [
     # The parse-time temp-name counter, and the native stack guard the parser
     # recurses under (ADR-21905 D9 has the crate provide it).
     "compile_session", "native_stack", "stack_budget",
+    # The thread's current unit file and the EVAL unit counter.
+    "unit_source_file",
 ]
 # lib.rs re-exports of modules outside SYNTAX, reachable as `crate::<Name>`.
 OUTSIDE_REEXPORTS = [

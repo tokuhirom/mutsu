@@ -67,9 +67,11 @@ pub(crate) mod nested_methods;
 mod package_trait_origins;
 mod parsed_view;
 pub(crate) mod pod_blocks;
+pub(crate) mod pod_entities;
+pub(crate) mod pod_nested;
+pub(crate) mod pod_table;
 pub(crate) mod pointy_bind;
 pub(crate) mod post_declared;
-mod pragma_statics;
 mod quote_nesting;
 mod regex_block_origins;
 mod regex_call_origins;
@@ -84,7 +86,6 @@ mod trait_is_constructor;
 pub(crate) mod unit_finish;
 pub(crate) mod why_doc;
 mod with_branch;
-use crate::value::ItemValueExt;
 use constructor_positional::single_positional_class;
 mod core_term_names;
 mod object_literal;
@@ -315,7 +316,6 @@ pub(crate) use subclass::{is_node_item, is_node_value};
 pub(crate) use thunk::modeled_thunks;
 
 use crate::ast::parse_failure::ParseFailure;
-use crate::value::{RuntimeError, Value, ValueView};
 
 /// A single RakuAST node: its class plus ordered fields. Immutable tree.
 #[derive(Debug, Clone, PartialEq)]
@@ -2351,7 +2351,9 @@ fn use_l10n_slang(module: &str) -> Result<crate::slang_link::SlangActivation, Pa
         // The loader takes every module it can resolve; one it cannot find
         // is rakudo's `X::CompUnit::UnsatisfiedDependency`.
         crate::compile_time_loader::LoadOutcome::NotTaken => {
-            return Err(RuntimeError::unsatisfied_dependency(module).into());
+            return Err(ParseFailure::typed(
+                crate::ast::compile_error::CompileError::unsatisfied_dependency(module),
+            ));
         }
     }
     crate::compile_time_loader::slang_activation(module, None).ok_or_else(|| {
@@ -2366,41 +2368,9 @@ pub fn node_gist(node: &RakuAstNode) -> String {
     render::render_node(node, 0)
 }
 
-/// Construction (Phase 4): build a `Item::RakuAst` from a `RakuAST::*.new(...)`
-/// / `.from-identifier(...)` call. Returns `Ok(None)` when the class/method is
-/// not a supported constructor yet (so normal dispatch handles it). Covers the
-/// single-positional-argument constructors such as literals, names, and
-/// return-type traits, plus the supported named-field constructors.
+/// [`crate::rakuast_model::construct::construct`] for its arguments as items.
 // Cost: O(n), n = arguments and contained list elements or identifier bytes.
-pub fn construct(
-    names: &NameScope,
-    class_name: &str,
-    method: &str,
-    args: &[Value],
-) -> Result<Option<Item>, ParseFailure> {
-    let read_named = crate::value::call_args::read_named_args(args);
-    let args = read_named.as_ref();
-    // An array element or a bound variable arrives as its `ContainerRef` cell
-    // (`Name.from-identifier(@parts.head)`); a node stores the value inside.
-    let read: Vec<Value>;
-    let args = if args
-        .iter()
-        .any(|arg| matches!(arg.view(), ValueView::ContainerRef(_)))
-    {
-        read = args.iter().map(Value::deref_container).collect();
-        &read[..]
-    } else {
-        args
-    };
-    if class_name == "RakuAST::Pragma"
-        && let Some(answer) = pragma_statics::call(method, args)
-    {
-        return Ok(Some(Item::from(answer)));
-    }
-    construct_values(names, class_name, method, &Item::from_values(args))
-}
-
-fn construct_values(
+pub(crate) fn construct_values(
     names: &NameScope,
     class_name: &str,
     method: &str,
@@ -4337,8 +4307,8 @@ pub(crate) fn origin_line_of(node: &RakuAstNode) -> Option<i64> {
 
 /// The `RakuAST::Origin` `node` carries, if it has one.
 // Cost: O(1).
-pub(crate) fn origin_value_of(node: &RakuAstNode) -> Option<Value> {
-    origin::origin_of(node).map(|origin| origin.to_value())
+pub(crate) fn origin_item_of(node: &RakuAstNode) -> Option<Item> {
+    origin::origin_of(node)
 }
 
 /// The lookup classes [`resolve`] gives a resolution (`is-resolved` and

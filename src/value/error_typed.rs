@@ -154,12 +154,6 @@ impl RuntimeError {
         Self::typed("X::Undeclared::Symbols", attrs)
     }
 
-    /// X::CompUnit::UnsatisfiedDependency - a required module could not be
-    /// found. Only for a caller with no repository chain at hand; one that has
-    /// it lists the chain ([`Self::unsatisfied_dependency_in`]).
-    pub(crate) fn unsatisfied_dependency(module: &str) -> Self {
-        Self::unsatisfied_dependency_in(module, &["(module repositories)".to_string()])
-    }
 
     /// X::CompUnit::UnsatisfiedDependency listing the repositories searched,
     /// head first, one per line, as rakudo's message does.

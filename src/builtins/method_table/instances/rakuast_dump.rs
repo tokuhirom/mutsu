@@ -9,7 +9,7 @@
 //! `is-block-statement`, `origin.is-key`, `visit-children`), so it is as
 //! exact as they are.
 
-use crate::rakuast::{RakuAstClass, RakuAstFieldValue, RakuAstNode, origin_value_of, unit_source};
+use crate::rakuast::{RakuAstClass, RakuAstFieldValue, RakuAstNode, origin_item_of, unit_source};
 use crate::value::node_accessor_value as node_accessor;
 use crate::value::{Value, ValueView};
 
@@ -85,7 +85,7 @@ fn declared_name(node: &RakuAstNode) -> Option<String> {
 /// Whether the node's origin is a statement-level (key) one.
 // Cost: O(1).
 fn origin_is_key(node: &RakuAstNode) -> bool {
-    let Some(origin) = origin_value_of(node) else {
+    let Some(origin) = origin_item_of(node).map(|o| crate::value::ItemValueExt::to_value(&o)) else {
         return false;
     };
     let ValueView::Instance { attributes, .. } = origin.view() else {
@@ -113,7 +113,7 @@ pub(crate) fn is_key(origin: &Value) -> bool {
 /// source text escaped and cut to 49 characters and `…`.
 // Cost: O(t), t = end offset of the origin.
 pub(crate) fn origin(node: &RakuAstNode) -> String {
-    let Some(origin) = origin_value_of(node) else {
+    let Some(origin) = origin_item_of(node).map(|o| crate::value::ItemValueExt::to_value(&o)) else {
         return String::new();
     };
     let ValueView::Instance { attributes, .. } = origin.view() else {

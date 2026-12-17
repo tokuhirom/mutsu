@@ -290,15 +290,15 @@ fn implicit_code(ws: &str, paragraph: Item) -> Item {
 fn table(node: &mut RakuAstNode, paragraphs: &[Item], out: &mut Vec<Item>) {
     let text: String = paragraphs.iter().map(Item::to_string_value).collect();
     let lines: Vec<&str> = text.lines().collect();
-    let Some(table) = crate::rakuast_model::pod_table::read(&lines) else {
+    let Some(table) = crate::rakuast::pod_table::read(&lines) else {
         return;
     };
     for part in table.parts {
         out.push(match part {
-            crate::rakuast_model::pod_table::TablePart::Row(row) => {
-                Item::rakuast(Box::new(crate::rakuast_model::pod_table::row_node(&row)))
+            crate::rakuast::pod_table::TablePart::Row(row) => {
+                Item::rakuast(Box::new(crate::rakuast::pod_table::row_node(&row)))
             }
-            crate::rakuast_model::pod_table::TablePart::Separator(text) => Item::str(text),
+            crate::rakuast::pod_table::TablePart::Separator(text) => Item::str(text),
         });
     }
     let configured = super::doc_block_edit::config_keys(node)
