@@ -457,3 +457,70 @@ impl TrChunk {
         }
     }
 }
+
+/// The package a TRIR body must resolve names in: the routine's own declaring
+/// package, exactly as `call_compiled_function_named_inner` establishes it for
+/// an untyped call.
+///
+/// A TRIR frame is not a `RoutineFrame`, so nothing else sets this. Without
+/// it, a body declared inside `module C` resolved `CallGen` callees and free
+/// variables against whatever package was current at the CALLER — which is
+/// `GLOBAL` for `C::call-mm(1)` — and a package-scoped `multi` was then not
+/// found at all. A routine-scoped mangled package (`Pkg::&sub/arity`, used for
+/// nested subs) is skipped for the same reason the untyped path skips it: it
+/// is not a package name.
+pub fn trir_body_package(cf: &crate::opcode::CompiledFunction) -> Option<Symbol> {
+    let sym = cf.package_sym();
+    (!crate::qualified::is_global_package(sym) && !cf.package_is_routine_scoped()).then_some(sym)
+}
+
+impl TrLink {
+    /// Link to `cf`, registered under `key`, when it has a chunk.
+    pub fn to(key: Symbol, cf: &crate::opcode::CompiledFunction) -> Option<Self> {
+        if let Some(chunk) = &cf.trir {
+            chunk.note_def_file(cf);
+        }
+        Some(TrLink {
+            key,
+            fingerprint: cf.fingerprint,
+            chunk: cf.trir.clone()?,
+            pkg: trir_body_package(cf),
+        })
+    }
+
+    /// Whether the table in hand still agrees with this link. A table that
+    /// holds the key under a different body means the routine has been
+    /// replaced since it was linked; a table that does not hold the key at
+    /// all (a module routine's nested-sub table) has nothing to say, and the
+    /// link stands.
+    #[inline]
+    pub fn current_in(&self, fns: &crate::opcode::CompiledFns) -> bool {
+        fns.get(&self.key)
+            .is_none_or(|cf| cf.fingerprint == self.fingerprint)
+    }
+}
+
+/// Where codepoint `v` leaves the tests that follow the copy loop headed at
+/// `h`: each is a [`TrOp::JumpCmpLC`] of `slot`, and all jump forward
+/// (`trir_compile::peephole_copy_loop::copy_path` checked both), so the walk ends.
+// Cost: O(t), t = tests walked.
+#[inline]
+pub fn copy_run_walk(ops: &[TrOp], h: usize, slot: u16, v: i64) -> usize {
+    let mut j = h + 1;
+    while let Some(TrOp::JumpCmpLC {
+        cmp,
+        on,
+        slot: s,
+        c,
+        target,
+    }) = ops.get(j)
+        && *s == slot
+    {
+        j = if cmp.eval(v, *c as i64) == *on {
+            *target as usize
+        } else {
+            j + 1
+        };
+    }
+    j
+}

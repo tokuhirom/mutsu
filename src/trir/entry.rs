@@ -13,7 +13,6 @@
 use super::exec::TrOutcome;
 use super::frame::TrFrame;
 use super::{TrChunk, TrKind};
-use crate::core_ext::TrLinkLinkExt;
 use crate::opcode::{CompiledCode, CompiledFns, CompiledFunction};
 use crate::runtime::Interpreter;
 use crate::symbol::Symbol;
@@ -33,21 +32,7 @@ enum RwTarget {
 /// its value for the duration of the call, and where it goes back.
 type RwPlan = ([(u16, RwTarget); 4], usize);
 
-/// The package a TRIR body must resolve names in: the routine's own declaring
-/// package, exactly as `call_compiled_function_named_inner` establishes it for
-/// an untyped call.
-///
-/// A TRIR frame is not a `RoutineFrame`, so nothing else sets this. Without
-/// it, a body declared inside `module C` resolved `CallGen` callees and free
-/// variables against whatever package was current at the CALLER — which is
-/// `GLOBAL` for `C::call-mm(1)` — and a package-scoped `multi` was then not
-/// found at all. A routine-scoped mangled package (`Pkg::&sub/arity`, used for
-/// nested subs) is skipped for the same reason the untyped path skips it: it
-/// is not a package name.
-pub(crate) fn trir_body_package(cf: &CompiledFunction) -> Option<Symbol> {
-    let sym = cf.package_sym();
-    (!crate::qualified::is_global_package(sym) && !cf.package_is_routine_scoped()).then_some(sym)
-}
+pub(crate) use crate::trir_ir::trir_body_package;
 
 impl Interpreter {
     /// Execute a compile-time-resolved TRIR call site (ADR-0110 §3.3).

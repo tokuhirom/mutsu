@@ -10,7 +10,7 @@ one before starting such a task.
 
 mutsu is a Rust implementation of a Raku (Perl 6) compatible interpreter:
 Source → **Parser** (`crates/mutsu-syntax/src/parser/`) → **RakuAST** frontend (`crates/mutsu-syntax/src/rakuast/`, finalized and lowered
-in place for every compilation unit, ADR-10723) → **Compiler** (`src/compiler/`) → **bytecode VM**
+in place for every compilation unit, ADR-10723) → **Compiler** (`crates/mutsu-compiler/src/compiler/`) → **bytecode VM**
 (`src/vm/`). `Value`, the bytecode (`opcode`), `Env`, the GC and the leaf tables below the compiler
 live in `crates/mutsu-core/src/` (ADR-22524); the code paths stay `crate::value::...` everywhere.
 
@@ -210,7 +210,8 @@ working tree, CI checks the pushed commit). It is then one job that runs
 the branch check (`scripts/dev branch-check`: lists every file the branch changes against its merge
 base with `origin/main`, and fails when one is back at an *older* `main` state — the shape of a stale
 tree committed on a newer `main`; read that list against what you meant to change; deleting a file
-`main` added recently on purpose needs a `Deletes: <path>` trailer in one of the branch's commits), then
+`main` added recently on purpose needs a `Deletes: <path>` trailer in one of the branch's commits, and
+returning a file to an older `main` state on purpose a `Restores: <path>` trailer), then
 `make checks` (the build-free static guards: `t/` layout, ratchets, self-tests — first, so they fail in
 seconds), `make lint`, `make test` and `make roast` against the current working tree and
 writes a structured `report.json` ([ADR-0126](docs/adr/0126-dev-job-runner-for-long-jobs-and-gates.md)).
@@ -305,8 +306,9 @@ scripts/dev stop <id>
   the GC and the name/key leaf modules (`symbol`, `qualified`, `meta_ns`, `str_scan`,
   `type_id`) never reference `crate::runtime` / `vm` / `compiler` / `builtins` / `trir` or
   `Interpreter` (#10779): move a pure helper down, or route an essential compile-time call
-  through a trait. `make check-layer-deps` is a shrinking ratchet over
-  `scripts/layer-deps-baseline.txt`.
+  through a trait. The crates enforce it: `mutsu-syntax`, `mutsu-core` and `mutsu-compiler`
+  (ADR-22524) cannot name the `mutsu` crate; the compiler reaches the runtime only through
+  `mutsu_core::compile_hooks`.
 - **No new fields on `Interpreter`.** New state goes into the subsystem type it belongs to
   ([ADR-10779](docs/adr/10779-interpreter-subsystems-and-upward-call-traits.md); the subsystems
   are the `SUBSYSTEMS` rules in `scripts/interp-field-matrix.py`), and a value passed from a

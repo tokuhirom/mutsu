@@ -94,7 +94,6 @@ mod unmerged_package_vars;
 /// the name filter that lets a failed package-chain walk cost one hash probe
 /// instead of one per tier per candidate. See the module.
 pub(crate) use package_keyed::{NameMap, PackageKeyed};
-pub(crate) use registration_class_decl::BUILTIN_PARENT_TYPES;
 pub(crate) use tolerance::approx_eq_f64;
 /// The compunit / package-block lexical stores (`unit_lexicals`,
 /// `package_lexicals`): see [`PackageKeyed`].
@@ -779,11 +778,10 @@ pub(crate) use self::output_sink::OutputSink;
 pub(crate) use self::regex_types::*;
 pub(crate) use self::registration_class::{ClassDeclModifiers, HoistedShell};
 
-/// Where the literal half of `CallSite::literal_native_args` starts.
-pub(crate) const LITERAL_MASK_SHIFT: u32 = 16;
 pub(crate) use self::registry::Registry;
 pub(crate) use self::scope_stack::ScopeStack;
 pub(crate) use self::tap_state::TapState;
+pub(crate) use crate::opcode::LITERAL_MASK_SHIFT;
 pub(crate) use crate::value::regex_caps::MatchTarget;
 pub(crate) use crate::value::regex_caps::{NamedCaptureMap, NamedSlot};
 

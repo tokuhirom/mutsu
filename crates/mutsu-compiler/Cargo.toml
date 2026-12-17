@@ -1,0 +1,13 @@
+[package]
+name = "mutsu-compiler"
+description = "The compiler of the mutsu Raku interpreter: AST to bytecode and TRIR (ADR-22524). An implementation detail of `mutsu`; its API is not stable."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+mutsu-core = { path = "../mutsu-core", version = "1.0.0" }
+mutsu-syntax = { path = "../mutsu-syntax", version = "1.0.0" }
+rustc-hash = "2.1.1"
+serde = { version = "1", features = ["derive", "rc"] }

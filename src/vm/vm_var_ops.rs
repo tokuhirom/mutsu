@@ -667,25 +667,7 @@ impl Interpreter {
     }
 
     pub(crate) fn term_symbol_from_name(name: &str) -> Option<&str> {
-        // A sigilless `my \term:<x>` is stored under its term key (ADR-12441).
-        let name = crate::runtime::term_names::term_spelling(name).unwrap_or(name);
-        let bytes = name.as_bytes();
-        if bytes.is_empty() {
-            return None;
-        }
-        let starts_like_term = if bytes[0] == b't' {
-            name.starts_with("term:<")
-        } else if bytes[0] == b'&' {
-            name.starts_with("&term:<")
-        } else {
-            false
-        };
-        if !starts_like_term {
-            return None;
-        }
-        name.strip_prefix("term:<")
-            .or_else(|| name.strip_prefix("&term:<"))
-            .and_then(|s| s.strip_suffix('>'))
+        crate::compile_shared::term_symbol_from_name(name)
     }
 }
 
