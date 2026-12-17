@@ -208,7 +208,12 @@ fn scan_ending(
                 })
                 .or_insert_with(|| a.to_vec());
         };
-    for (i, op) in ops.iter().enumerate().map(|(i, op)| (i, Some(op))).chain([(len, None)]) {
+    for (i, op) in ops
+        .iter()
+        .enumerate()
+        .map(|(i, op)| (i, Some(op)))
+        .chain([(len, None)])
+    {
         if targets.contains(&i) {
             // Falling through into a join is one more edge into it.
             if live {

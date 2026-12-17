@@ -263,7 +263,13 @@ fn build(
     let mut open = true;
     let mut pending_decl: Option<u32> = None;
     let len = code.ops.len();
-    for (i, op) in code.ops.iter().enumerate().map(|(i, op)| (i, Some(op))).chain([(len, None)]) {
+    for (i, op) in code
+        .ops
+        .iter()
+        .enumerate()
+        .map(|(i, op)| (i, Some(op)))
+        .chain([(len, None)])
+    {
         if let Some(&blk) = blocks.get(&i) {
             if open {
                 let args = block_args(&stack);
