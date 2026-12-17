@@ -25,6 +25,10 @@ const PLANS_MAGIC: &[u8; 4] = b"MTSP";
 
 // Cost: O(1) (a canonicalize and a hash of the path).
 fn plans_file(source_path: &Path) -> Option<PathBuf> {
+    // A built-in core module names no file to key a cache entry by.
+    if crate::bundle_paths::is_builtin(source_path) {
+        return None;
+    }
     let canonical = source_path.canonicalize().ok()?;
     let dir = cache_dir().ok()?;
     Some(dir.join(format!("{}.plans", path_hash(&canonical))))

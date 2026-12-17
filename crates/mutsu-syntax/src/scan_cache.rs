@@ -56,6 +56,10 @@ pub struct FileStamp {
 impl FileStamp {
     /// Stamp a file whose content the caller already has in memory.
     pub fn of_source(path: &Path, source: &str) -> Option<Self> {
+        // A built-in core module has no file to stamp.
+        if crate::bundle_paths::is_builtin(path) {
+            return None;
+        }
         Some(FileStamp {
             mtime_nanos: precomp::source_mtime_nanos(path)?,
             hash: precomp::content_hash(source.as_bytes()),
@@ -64,6 +68,10 @@ impl FileStamp {
 
     /// Stamp a file by reading it.
     pub fn of_path(path: &Path) -> Option<Self> {
+        // A built-in core module has no file to stamp.
+        if crate::bundle_paths::is_builtin(path) {
+            return None;
+        }
         Some(FileStamp {
             mtime_nanos: precomp::source_mtime_nanos(path)?,
             hash: precomp::source_content_hash(path)?,

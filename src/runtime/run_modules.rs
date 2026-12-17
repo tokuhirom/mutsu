@@ -108,7 +108,7 @@ impl Interpreter {
             [".rakumod", ".pm6", ".pm"]
                 .iter()
                 .map(|ext| base_path.join(format!("{base_name}{ext}")))
-                .find(|path| path.exists())
+                .find(|path| crate::bundle_paths::source_exists(path))
         })
     }
 
@@ -301,6 +301,20 @@ impl Interpreter {
     // Cost: O(c), c = links of `$*REPO`'s chain.
     pub(crate) fn parser_runtime_lib_paths(&self) -> Vec<String> {
         self.repo_chain_specs()
+    }
+
+    /// Give the parser this interpreter's module search paths before a parse:
+    /// the runtime's chain, then the bundled batteries (the discovered bundle,
+    /// expanded only when the parse resolves a module, or the pinned one).
+    // Cost: O(c + b), c = links of `$*REPO`'s chain, b = pinned bundle paths.
+    pub(crate) fn set_parser_lib_paths_for_parse(&self) {
+        let mut paths = self.parser_runtime_lib_paths();
+        if self.module.bundle_pinned {
+            paths.extend(self.module.bundled_lib_paths().iter().cloned());
+            crate::parser::set_parser_lib_paths(paths);
+        } else {
+            crate::parser::set_parser_lib_paths_with_bundle(paths);
+        }
     }
 
     /// Default install directory for a well-known repository name
@@ -514,7 +528,7 @@ impl Interpreter {
         // Raku code sees this file as `"path (Module)"` (#19244).
         crate::module_display_files::note(&source_path.to_string_lossy(), module);
         // Read source first so we can honor precompilation directives before cache lookup.
-        let code = fs::read_to_string(source_path).map_err(|err| {
+        let code = crate::bundle_paths::read_source(source_path).map_err(|err| {
             RuntimeError::new(format!("Failed to read module {}: {}", module, err))
         })?;
 
@@ -522,7 +536,9 @@ impl Interpreter {
         // deferral builtin is noted (`parser::parse_program`); note it here.
         crate::opcode::note_dispatcher_mention(&code);
         crate::parser::static_outer_latch::note_mention(&code);
-        let precomp_eligible = self.module_precomp_eligible(&code)
+        // A built-in core module has no file to key a cache entry by.
+        let precomp_eligible = !crate::bundle_paths::is_builtin(source_path)
+            && self.module_precomp_eligible(&code)
             && unit.is_none_or(super::module_bytecode::ModuleUnit::may_use_cache);
         let parse_session = unit.map(super::module_bytecode::ModuleUnit::parse_session);
 
@@ -549,7 +565,7 @@ impl Interpreter {
         }
 
         let preprocessed = Self::maybe_preprocess_roast_directives(&code);
-        crate::parser::set_parser_lib_paths_with_bundle(self.parser_runtime_lib_paths());
+        self.set_parser_lib_paths_for_parse();
         crate::parser::set_parser_program_path(self.io.program_path.clone());
         // `$?FILE` inside a module is the module's own file, not the script's.
         // Module parses nest (this module's `use` triggers another load), so
@@ -1080,7 +1096,7 @@ impl Interpreter {
             .and_then(super::module_bytecode::ModuleUnit::take_entry);
         let source_text = match &module_unit {
             Some(unit) => unit.source.clone(),
-            None => fs::read_to_string(&source_path).map_err(|err| {
+            None => crate::bundle_paths::read_source(&source_path).map_err(|err| {
                 RuntimeError::new(format!("Failed to read module {}: {}", module, err))
             })?,
         };
@@ -3001,5 +3017,13 @@ impl crate::runtime::module_state::ModuleState {
     pub(crate) fn bundled_lib_paths(&self) -> &Arc<Vec<String>> {
         self.bundled_lib_paths
             .get_or_init(crate::bundle_paths::shared)
+    }
+
+    /// Search `paths` as this interpreter's bundled batteries instead of the
+    /// discovered bundle, and have the parser search them too.
+    // Cost: O(1).
+    pub(crate) fn pin_bundled_lib_paths(&mut self, paths: Vec<String>) {
+        self.bundled_lib_paths = std::sync::OnceLock::from(Arc::new(paths));
+        self.bundle_pinned = true;
     }
 }

@@ -46,6 +46,7 @@ license.workspace = true
 # declares them by path: they run the `mutsu` binary. This package has none.
 autotests = false
 
+# The embedding API's own tests (ADR-22524 D9): they use only `mutsu::embed`.
 [features]
 # Empty: an embedder opts in to what it needs. The `mutsu` binary's features
 # are chosen by `crates/mutsu-cli` (native, jit, jemalloc).

@@ -1,0 +1,178 @@
+//! The embedding API (ADR-22524 D9), used the way a host uses it: only
+//! through `mutsu::embed`.
+
+use mutsu::embed::{ErrorKind, Raku, RakuValue, check};
+
+#[test]
+fn run_collects_output_and_keeps_state() {
+    let mut raku = Raku::builder().build();
+    let out = raku
+        .run("sub double($x) { $x * 2 }; say double(21)")
+        .unwrap();
+    assert_eq!(out.stdout, "42\n");
+    assert_eq!(out.exit_code, 0);
+    assert!(!out.exited);
+    // The second run sees the first one's declarations, and only its own output.
+    let out = raku.run("say double(4)").unwrap();
+    assert_eq!(out.stdout, "8\n");
+}
+
+#[test]
+fn stderr_is_collected_apart_from_stdout() {
+    let mut raku = Raku::builder().build();
+    let out = raku.run("say 1; note 'warn'").unwrap();
+    assert_eq!(out.stdout, "1\n");
+    assert_eq!(out.stderr, "warn\n");
+}
+
+#[test]
+fn call_converts_values_both_ways() {
+    let mut raku = Raku::builder().build();
+    raku.run(
+        "sub id($x) { $x }; sub pair-up(*@a) { %(a => @a.elems, b => @a.sum) }; \
+         sub third() { 1/3 }; sub big() { 2 ** 70 }",
+    )
+    .unwrap();
+    assert_eq!(
+        raku.call("id", &[RakuValue::Int(5)]).unwrap(),
+        RakuValue::Int(5)
+    );
+    assert_eq!(
+        raku.call("id", &[RakuValue::Str("hi".into())]).unwrap(),
+        RakuValue::Str("hi".into())
+    );
+    assert_eq!(
+        raku.call("id", &[RakuValue::Bool(true)]).unwrap(),
+        RakuValue::Bool(true)
+    );
+    assert_eq!(
+        raku.call("third", &[]).unwrap(),
+        RakuValue::Rat {
+            numerator: 1,
+            denominator: 3
+        }
+    );
+    assert_eq!(
+        raku.call("big", &[]).unwrap(),
+        RakuValue::BigInt("1180591620717411303424".into())
+    );
+    let RakuValue::Hash(h) = raku
+        .call("pair-up", &[RakuValue::Int(2), RakuValue::Int(3)])
+        .unwrap()
+    else {
+        panic!("a Hash");
+    };
+    assert_eq!(h.get("a"), Some(&RakuValue::Int(2)));
+    assert_eq!(h.get("b"), Some(&RakuValue::Int(5)));
+    assert_eq!(
+        raku.call(
+            "id",
+            &[RakuValue::List(vec![RakuValue::Int(1), RakuValue::Nil])]
+        )
+        .unwrap(),
+        RakuValue::List(vec![RakuValue::Int(1), RakuValue::Nil])
+    );
+}
+
+#[test]
+fn other_values_carry_their_type_and_raku() {
+    let mut raku = Raku::builder().build();
+    raku.run("sub ver() { v1.2 }").unwrap();
+    assert_eq!(
+        raku.call("ver", &[]).unwrap(),
+        RakuValue::Other {
+            type_name: "Version".into(),
+            raku: "v1.2".into()
+        }
+    );
+}
+
+#[test]
+fn errors_say_what_failed() {
+    let mut raku = Raku::builder().build();
+    let err = raku.run("say 'before'; die 'boom'").unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::Runtime);
+    assert_eq!(err.message(), "boom");
+    assert_eq!(err.output().stdout, "before\n");
+    let err = raku.run("say (1").unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::Compile);
+    // The interpreter is still usable.
+    assert_eq!(raku.run("say 3").unwrap().stdout, "3\n");
+}
+
+#[test]
+fn exit_ends_the_run_not_the_host() {
+    let mut raku = Raku::builder().build();
+    let out = raku.run("say 'a'; exit 3; say 'b'").unwrap();
+    assert_eq!(out.stdout, "a\n");
+    assert!(out.exited);
+    assert_eq!(out.exit_code, 3);
+    let out = raku.run("say 'again'").unwrap();
+    assert_eq!(out.stdout, "again\n");
+    assert!(!out.exited);
+}
+
+#[test]
+fn args_and_program_name() {
+    let mut raku = Raku::builder()
+        .args(["x", "y"])
+        .program_name("host.raku")
+        .build();
+    let out = raku
+        .run("say @*ARGS.join(','); say $*PROGRAM-NAME")
+        .unwrap();
+    assert_eq!(out.stdout, "x,y\nhost.raku\n");
+}
+
+#[test]
+fn a_raku_moved_to_another_thread_still_runs() {
+    let mut raku = Raku::builder().build();
+    raku.run("sub f { 7 }").unwrap();
+    let handle = std::thread::spawn(move || {
+        let out = raku.run("say f() + (^10).map(* * 2).sum").unwrap();
+        out.stdout
+    });
+    assert_eq!(handle.join().unwrap(), "97\n");
+}
+
+#[test]
+fn check_runs_nothing() {
+    let diags = check("BEGIN { die 'ran' }; say (1");
+    assert!(!diags.is_empty());
+    assert!(diags.iter().all(|d| !d.message.contains("ran")));
+}
+
+#[test]
+fn core_modules_are_built_in() {
+    let mut raku = Raku::builder().build();
+    let out = raku
+        .run("use Test; plan 1; ok 1, 'built in'; say &ok.file")
+        .unwrap();
+    assert!(
+        out.stdout
+            .starts_with("1..1\nok 1 - built in\nmutsu:core/Rakudo-Core/lib/Test.rakumod"),
+        "{}",
+        out.stdout
+    );
+    let out = raku.run("use NativeCall; say 'loaded'").unwrap();
+    assert_eq!(out.stdout, "loaded\n");
+}
+
+#[test]
+fn bundled_distributions_only_with_bundle_dir() {
+    let mut raku = Raku::builder().build();
+    let err = raku.run("use Base64; say 1").unwrap_err();
+    assert!(err.message().contains("Base64"), "{}", err.message());
+
+    // The workspace root's `modules/` (this file compiles into mutsu-cli's
+    // integration binary).
+    let modules = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../modules");
+    let mut raku = Raku::builder().bundle_dir(&modules).build();
+    let out = raku
+        .run("use Base64; say encode-base64('hi', :str); use Test; say &ok.file")
+        .unwrap();
+    assert_eq!(
+        out.stdout,
+        "aGk=\nmutsu:core/Rakudo-Core/lib/Test.rakumod (Test)\n"
+    );
+}

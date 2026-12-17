@@ -620,7 +620,7 @@ impl Interpreter {
         let _unit_text = crate::unit_source_text::UnitSourceTextGuard::enter(&preprocessed);
         crate::unit_source_text::set_cli_uses(std::mem::take(&mut self.module.cli_use_count));
         self.cur_source_line = 1;
-        crate::parser::set_parser_lib_paths_with_bundle(self.parser_runtime_lib_paths());
+        self.set_parser_lib_paths_for_parse();
         crate::parser::set_parser_program_path(self.io.program_path.clone());
         crate::parser::set_parser_preload_modules(self.module.preload_modules.clone());
         // `$?FILE` folds to the file of the compilation unit being parsed (see

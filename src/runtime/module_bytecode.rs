@@ -65,6 +65,10 @@ impl ModuleUnit {
     /// counters, as before).
     // Cost: O(n), n = source bytes (read and hashed once).
     pub(crate) fn claim(interp: &Interpreter, source_path: &std::path::Path) -> Option<Self> {
+        // A built-in core module has no file to key a cache entry by.
+        if crate::bundle_paths::is_builtin(source_path) {
+            return None;
+        }
         let source = std::fs::read_to_string(source_path).ok()?;
         if !interp.module_precomp_eligible(&source) {
             return None;
@@ -289,7 +293,7 @@ impl Interpreter {
         // a module whose export hook re-exports a `need`ed module's operators
         // would be scanned without them and cached that way for later parses.
         let saved_paths = crate::parser::parser_lib_paths_for_slang();
-        crate::parser::set_parser_lib_paths_with_bundle(self.parser_runtime_lib_paths());
+        self.set_parser_lib_paths_for_parse();
         let scans = crate::parser::canonical_export_scans(modules.into_iter().map(|module| {
             let path = self
                 .resolve_module_path(module)
