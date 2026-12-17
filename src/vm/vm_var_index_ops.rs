@@ -1424,9 +1424,7 @@ impl Interpreter {
         {
             // A typed `CArray` element read through NativeCall's imported
             // family, answered by the VM (ADR-22471 D2).
-            if is_positional
-                && let Some(elem) = self.try_carray_read_intrinsic(&target, &index)
-            {
+            if is_positional && let Some(elem) = self.try_carray_read_intrinsic(&target, &index) {
                 self.stack.push(elem?);
                 return Ok(());
             }
