@@ -97,3 +97,20 @@ say "zero-param=", (answer(), answer, nosig(), nosig).join(",");
 say "zero-param-big=", big();
 say "zero-param-zdiv=", (try { zdiv() }) // $!.^name;
 say "zero-param-loop=", [+] (^300).map({ answer() + nosig });
+
+# A body whose value is a `?? !!` expression: both branches carry their value
+# to the join (Raku++'s `fib` kernel). Nested and in an operand position, a
+# call result in a branch, an overflow inside a branch, and a branch value
+# that is a parameter read.
+sub tfib($n) { $n < 2 ?? $n !! tfib($n - 1) + tfib($n - 2) }
+sub tsign($n) { $n < 0 ?? -1 !! $n == 0 ?? 0 !! 1 }
+sub tplus($n) { 10 + ($n %% 2 ?? $n div 2 !! 3 * $n + 1) }
+sub tdown($n) { $n <= 0 ?? 0 !! tdown($n - 1) + 1 }
+sub tbig($n) { $n > 0 ?? $n * 9223372036854775807 !! 0 }
+sub tpick($a, $b) { $a < $b ?? $b !! $a }
+say "ternary-fib=", tfib(20);
+say "ternary-sign=", (tsign(-5), tsign(0), tsign(7)).join(",");
+say "ternary-operand=", (tplus(6), tplus(7)).join(",");
+say "ternary-depth=", tdown(3000);
+say "ternary-big=", (tbig(0), tbig(3)).join(",");
+say "ternary-pick=", (tpick(3, 9), tpick(9, 3)).join(",");

@@ -4,8 +4,10 @@
 //! compiled bytecode alone, by a closed op list: an op not matched in [`scan`]
 //! declines the routine, so a new opcode can only make kernels rarer, never
 //! wrong. The abstract stack holds machine integers and comparison results;
-//! control flow is statement-level (nothing on the stack at a join) and
-//! forward-only (a kernel has no loop, so it needs no back-edge poll).
+//! control flow is forward-only (a kernel has no loop, so it needs no
+//! back-edge poll). A join is either statement-level (nothing on the stack) or
+//! an expression join (`$c ?? $a !! $b`): every edge into it carries the same
+//! number of machine integers, which become the joined block's parameters.
 
 use super::vm_kernel_compile::MAX_KERNEL_PARAMS;
 use super::*;
@@ -83,6 +85,11 @@ pub(super) enum K {
 /// are definitely assigned, and the branch targets. `None` declines.
 pub(super) struct Shape {
     pub(super) targets: std::collections::BTreeSet<usize>,
+    /// Per branch target, how many machine integers every edge into it
+    /// carries on the stack (0 for a statement-level join). A target equal
+    /// to the op count is the end of the body: the value it carries is the
+    /// one that falls off the end.
+    pub(super) join_depth: std::collections::BTreeMap<usize, usize>,
     pub(super) self_name: Option<Symbol>,
     /// The value falling off the end is a comparison result (only admitted
     /// by [`scan_predicate`]).
@@ -149,7 +156,8 @@ fn scan_ending(
         if let OpCode::Jump(t) | OpCode::JumpIfFalse(t) | OpCode::JumpIfTrue(t) = op {
             let t = *t as usize;
             // Forward only: a kernel has no loops, so it needs no back-edge poll.
-            if t <= i || t >= len {
+            // `t == len` jumps to the end with the body's value (`?? !!`).
+            if t <= i || t > len {
                 return None;
             }
             targets.insert(t);
@@ -162,6 +170,29 @@ fn scan_ending(
     }
     // Per target: the assigned set flowing in along jumps (intersection).
     let mut incoming: std::collections::BTreeMap<usize, Vec<bool>> = Default::default();
+    // Per target: the stack every edge into it carries (all `K::Int`).
+    let mut join_stack: std::collections::BTreeMap<usize, Vec<K>> = Default::default();
+    // A value that crosses an expression join loses where it came from, so a
+    // routine with one never also tracks parameter cells (amendment A2).
+    let mut value_join = false;
+    let note_edge = |join_stack: &mut std::collections::BTreeMap<usize, Vec<K>>,
+                     value_join: &mut bool,
+                     t: usize,
+                     carried: &[K]|
+     -> Option<()> {
+        if carried.iter().any(|k| *k != K::Int) {
+            return None;
+        }
+        *value_join |= !carried.is_empty();
+        match join_stack.get(&t) {
+            Some(cur) if cur.as_slice() != carried => None,
+            Some(_) => Some(()),
+            None => {
+                join_stack.insert(t, carried.to_vec());
+                Some(())
+            }
+        }
+    };
     let mut stack: Vec<K> = Vec::new();
     let mut live = true;
     let mut self_name: Option<Symbol> = None;
@@ -177,11 +208,16 @@ fn scan_ending(
                 })
                 .or_insert_with(|| a.to_vec());
         };
-    for (i, op) in ops.iter().enumerate() {
+    for (i, op) in ops
+        .iter()
+        .enumerate()
+        .map(|(i, op)| (i, Some(op)))
+        .chain([(len, None)])
+    {
         if targets.contains(&i) {
-            // Statement-level control flow only: nothing on the stack at a join.
-            if live && !stack.is_empty() {
-                return None;
+            // Falling through into a join is one more edge into it.
+            if live {
+                note_edge(&mut join_stack, &mut value_join, i, &stack)?;
             }
             let mut a = incoming.get(&i).cloned();
             if live {
@@ -196,9 +232,10 @@ fn scan_ending(
                 });
             }
             assigned = a?;
-            stack.clear();
+            stack = join_stack.get(&i)?.clone();
             live = true;
         }
+        let Some(op) = op else { break };
         if !live {
             continue;
         }
@@ -254,15 +291,11 @@ fn scan_ending(
             }
             OpCode::JumpIfFalse(t) | OpCode::JumpIfTrue(t) => {
                 stack.pop()?;
-                if !stack.is_empty() {
-                    return None;
-                }
+                note_edge(&mut join_stack, &mut value_join, *t as usize, &stack)?;
                 merge(&mut incoming, *t as usize, &assigned);
             }
             OpCode::Jump(t) => {
-                if !stack.is_empty() {
-                    return None;
-                }
+                note_edge(&mut join_stack, &mut value_join, *t as usize, &stack)?;
                 merge(&mut incoming, *t as usize, &assigned);
                 live = false;
             }
@@ -322,13 +355,25 @@ fn scan_ending(
     if pending_decl.is_some() {
         return None;
     }
+    if value_join
+        && ops.iter().any(|op| {
+            matches!(
+                op,
+                OpCode::ReadonlyParamCell | OpCode::ReadonlyParamLocal(_)
+            )
+        })
+    {
+        return None;
+    }
     // Falling off the end returns the value on top of the stack.
     let result_bool = live && stack.len() == 1 && stack[0] == K::Bool;
     if live && (stack.len() != 1 || (stack[0] != K::Int && !(allow_bool && result_bool))) {
         return None;
     }
+    let join_depth = join_stack.iter().map(|(t, k)| (*t, k.len())).collect();
     Some(Shape {
         targets,
+        join_depth,
         self_name,
         result_bool,
     })
