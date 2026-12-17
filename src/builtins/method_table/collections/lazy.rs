@@ -5,6 +5,7 @@
 use super::{Handler, MethodRow, RowFlags};
 use crate::builtins::method_table::Named;
 use crate::builtins::methods_0arg::{is_infinite_range, is_value_lazy};
+use crate::core_ext::LazyListLazyPipeCtorsExt;
 use crate::runtime::Interpreter;
 use crate::value::{RuntimeError, Value, ValueView};
 

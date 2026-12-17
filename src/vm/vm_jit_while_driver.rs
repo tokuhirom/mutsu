@@ -223,7 +223,7 @@ fn while_driver_entry(
     match st.entry.load(Ordering::Acquire) {
         JIT_ENTRY_BAILOUT => WhileEntry::Never,
         0 => {
-            if !super::vm_jit::jit_enabled() {
+            if !crate::jit_flag::jit_enabled() {
                 return WhileEntry::Never;
             }
             if st.calls.fetch_add(1, Ordering::Relaxed) + 1 < super::vm_jit::jit_threshold() {

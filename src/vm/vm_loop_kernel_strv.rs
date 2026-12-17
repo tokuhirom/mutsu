@@ -33,6 +33,11 @@ pub(super) struct StrvTyped {
     /// The lanes of each inlined `Str` call's lane-producing ops
     /// (`ReadStr`, `Concat`), in program order, by the call's ip.
     pub(super) inline_lanes: BTreeMap<u32, Vec<u8>>,
+    /// The region has an `eq` / `ne` of `Str` values: the entry checks they
+    /// are the built-in operators.
+    pub(super) cmp: bool,
+    /// The `.chars` calls on lanes (the call's ip), vouched for at entry.
+    pub(super) chars_sites: Vec<u32>,
 }
 
 impl StrvTyped {
@@ -151,7 +156,7 @@ impl Walk<'_> {
                 self.t.strv.slot_lanes.get(s)?;
                 self.t.strv.written = true;
             }
-            _ => return Some(None),
+            _ => return self.strv_cmp_step(i, stack),
         }
         Some(Some(i + 1))
     }
@@ -263,7 +268,7 @@ impl Walk<'_> {
 impl Em<'_, '_> {
     /// One call of a `Str` lane helper `f` with `desc` and two words.
     // Cost: O(1) instructions.
-    fn strv_call(&mut self, f: usize, desc: i64, a: ClValue, b: ClValue) -> ClValue {
+    pub(super) fn strv_call(&mut self, f: usize, desc: i64, a: ClValue, b: ClValue) -> ClValue {
         let mf = MemFlagsData::trusted();
         let interp = self
             .b
@@ -448,7 +453,7 @@ impl Em<'_, '_> {
                     self.strv_call(kernel_strv_set as *const () as usize, desc, v, v);
                 }
             }
-            _ => return Some(None),
+            _ => return self.strv_cmp_emit(i, stack),
         }
         Some(Some(i + 1))
     }

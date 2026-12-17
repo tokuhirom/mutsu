@@ -111,8 +111,14 @@ impl Interpreter {
     }
 }
 
-impl DistinctState {
-    pub(crate) fn new(mode: DistinctMode, as_fn: Option<Value>, with_fn: Option<Value>) -> Self {
+/// `DistinctState` methods kept beside their callers: `DistinctState` lives in `mutsu-core`,
+/// and an inherent method has to live in its type's crate (ADR-22524 D2).
+pub(crate) trait DistinctStateUniqueSquishExt: Sized {
+    fn new(mode: DistinctMode, as_fn: Option<Value>, with_fn: Option<Value>) -> Self;
+}
+
+impl DistinctStateUniqueSquishExt for DistinctState {
+    fn new(mode: DistinctMode, as_fn: Option<Value>, with_fn: Option<Value>) -> Self {
         Self {
             mode,
             as_fn,

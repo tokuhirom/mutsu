@@ -14,6 +14,7 @@
 use super::nqp_attr::NqpAttrConv;
 use super::*;
 use crate::symbol::Symbol;
+use crate::core_ext::NqpAttrConvNqpAttrExt;
 
 /// The routine every native lexical reference FETCHes through.
 const LEXREF_FETCH: &str = "__mutsu_native_lexref_fetch";

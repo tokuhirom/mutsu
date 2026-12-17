@@ -1,6 +1,7 @@
 use super::*;
 use super::methods_string_subst_repl::SubstCaseTransforms;
 use crate::value::ValueView;
+use crate::core_ext::RegexCapturesRegexSpanFinishExt;
 
 impl Interpreter {
     /// Expand a `:nth`/`:st`/`:nd`/`:rd`/`:th` adverb argument into a list of

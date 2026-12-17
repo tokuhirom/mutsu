@@ -11,6 +11,7 @@
 //! been replaced takes the cold by-name fallback rather than the wrong body.
 
 use super::*;
+use crate::core_ext::TrLinkLinkExt;
 use crate::trir::TrCallSite;
 
 impl Compiler {

@@ -2,6 +2,7 @@ use super::*;
 use crate::ast::ControlFlowKind;
 use crate::ast_visit::{Visit, walk_expr, walk_stmt, walk_stmts};
 use crate::value::ValueView;
+use crate::core_ext::MapGrepPlanSlotSourceExt;
 
 impl Interpreter {
     /// Cost: O(e) matcher calls, e = elements of the invocant, eager on a finite

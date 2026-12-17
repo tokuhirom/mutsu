@@ -27,6 +27,7 @@ mod thread_reap {
 }
 pub(crate) use thread_reap::{reap_finished_threads, settle_threads_at_exit};
 mod unique_squish;
+pub(crate) use unique_squish::DistinctStateUniqueSquishExt;
 pub(crate) use unique_squish::distinct_adverbs;
 
 use super::*;

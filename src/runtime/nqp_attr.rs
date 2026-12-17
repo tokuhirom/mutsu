@@ -17,9 +17,15 @@ pub(crate) use crate::opcode_sites::{
 };
 
 
-impl NqpAttrName {
+/// `NqpAttrName` methods kept beside their callers: `NqpAttrName` lives in `mutsu-core`,
+/// and an inherent method has to live in its type's crate (ADR-22524 D2).
+pub(crate) trait NqpAttrNameNqpAttrExt: Sized {
+    fn new(name: &str) -> Self;
+}
+
+impl NqpAttrNameNqpAttrExt for NqpAttrName {
     // Cost: O(n), n = chars of the name; paid once per compiled site.
-    pub(crate) fn new(name: &str) -> Self {
+    fn new(name: &str) -> Self {
         let write = name
             .trim_start_matches(['$', '@', '%', '&'])
             .trim_start_matches(['!', '.']);
@@ -37,9 +43,18 @@ impl NqpAttrName {
 }
 
 
-impl NqpAttrConv {
+/// `NqpAttrConv` methods kept beside their callers: `NqpAttrConv` lives in `mutsu-core`,
+/// and an inherent method has to live in its type's crate (ADR-22524 D2).
+pub(crate) trait NqpAttrConvNqpAttrExt: Sized {
+    fn of_op(op: &str) -> Self;
+    fn read(self, value: Option<Value>) -> Value;
+    fn bind_op(self) -> &'static str;
+    fn bind(self, raw: Value) -> Value;
+}
+
+impl NqpAttrConvNqpAttrExt for NqpAttrConv {
     /// The form of op `op` (`getattr_i`, `bindattr`, ...).
-    pub(crate) fn of_op(op: &str) -> Self {
+    fn of_op(op: &str) -> Self {
         if op.ends_with("_i") {
             Self::Int
         } else if op.ends_with("_n") {
@@ -54,7 +69,7 @@ impl NqpAttrConv {
     /// What a read of this form hands back for the attribute value `value`
     /// (`None`: no such attribute): a native read answers its zero value.
     // Cost: O(1); the Str form adds O(n), n = chars of the value.
-    pub(crate) fn read(self, value: Option<Value>) -> Value {
+    fn read(self, value: Option<Value>) -> Value {
         match self {
             Self::Obj => value.unwrap_or(Value::NIL),
             Self::Int => Value::int(value.as_ref().map(to_int).unwrap_or(0)),
@@ -69,7 +84,7 @@ impl NqpAttrConv {
     }
 
     /// The bind op of this form, as an error message names it.
-    pub(crate) fn bind_op(self) -> &'static str {
+    fn bind_op(self) -> &'static str {
         match self {
             Self::Obj => "bindattr",
             Self::Int => "bindattr_i",
@@ -82,7 +97,7 @@ impl NqpAttrConv {
     /// `int`/`num`/`str` attribute holds a native value, and code that reads
     /// it back with `getattr_i` expects one.
     // Cost: O(1); the Str form adds O(n), n = chars of the value.
-    pub(crate) fn bind(self, raw: Value) -> Value {
+    fn bind(self, raw: Value) -> Value {
         match self {
             Self::Obj => raw,
             Self::Int => Value::int(to_int(&raw)),
@@ -94,12 +109,21 @@ impl NqpAttrConv {
 
 
 
-impl NqpAttrSite {
+/// `NqpAttrSite` methods kept beside their callers: `NqpAttrSite` lives in `mutsu-core`,
+/// and an inherent method has to live in its type's crate (ADR-22524 D2).
+pub(crate) trait NqpAttrSiteNqpAttrExt: Sized {
+    fn of_op(op: &str, argc: usize, name: &str) -> Option<Self>;
+    fn operands(self) -> usize;
+    fn op_name(self) -> &'static str;
+    fn run(self, obj: Value, val: Option<Value>) -> Result<Value, RuntimeError>;
+}
+
+impl NqpAttrSiteNqpAttrExt for NqpAttrSite {
     /// The site for op `op` called with `argc` operands whose third is the
     /// literal `name`. `None`: not an attribute op, or the operand count is
     /// not the op's, and the site keeps the generic dispatch.
     // Cost: O(n), n = chars of the name; paid once per compiled site.
-    pub(crate) fn of_op(op: &str, argc: usize, name: &str) -> Option<Self> {
+    fn of_op(op: &str, argc: usize, name: &str) -> Option<Self> {
         // A Match's `$!made` is the match's `.made`, which only the generic op
         // (with the interpreter at hand) writes (#16888).
         if name == "$!made" {
@@ -120,7 +144,7 @@ impl NqpAttrSite {
     }
 
     /// Operands the site leaves on the stack: the literal name is not one.
-    pub(crate) fn operands(self) -> usize {
+    fn operands(self) -> usize {
         match self.kind {
             NqpAttrSiteKind::Get => 2,
             NqpAttrSiteKind::Bind | NqpAttrSiteKind::BindInvres => 3,
@@ -128,7 +152,7 @@ impl NqpAttrSite {
     }
 
     /// The op's name, as `use fatal` and error messages spell it.
-    pub(crate) fn op_name(self) -> &'static str {
+    fn op_name(self) -> &'static str {
         match self.kind {
             NqpAttrSiteKind::Get => match self.conv {
                 NqpAttrConv::Obj => "getattr",
@@ -144,7 +168,7 @@ impl NqpAttrSite {
     /// Run the site on its operands (the literal name excluded): the answer of
     /// the generic op for every receiver.
     // Cost: O(1) for a plain instance; other receivers cost what the generic op does.
-    pub(crate) fn run(self, obj: Value, val: Option<Value>) -> Result<Value, RuntimeError> {
+    fn run(self, obj: Value, val: Option<Value>) -> Result<Value, RuntimeError> {
         match self.kind {
             NqpAttrSiteKind::Get => Ok(self
                 .conv
@@ -175,9 +199,15 @@ impl NqpAttrSite {
 }
 
 
-impl NqpAttrCSite {
+/// `NqpAttrCSite` methods kept beside their callers: `NqpAttrCSite` lives in `mutsu-core`,
+/// and an inherent method has to live in its type's crate (ADR-22524 D2).
+pub(crate) trait NqpAttrCSiteNqpAttrExt: Sized {
+    fn stack_operands(&self) -> usize;
+}
+
+impl NqpAttrCSiteNqpAttrExt for NqpAttrCSite {
     /// Operands on the stack when the op runs.
-    pub(crate) fn stack_operands(&self) -> usize {
+    fn stack_operands(&self) -> usize {
         self.site.operands() - usize::from(self.class.is_some())
     }
 }

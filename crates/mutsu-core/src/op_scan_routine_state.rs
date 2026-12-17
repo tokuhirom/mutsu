@@ -1,0 +1,125 @@
+//! Which chunks touch the routine-owned implicits (`$/`, `$0`, `$<name>`,
+//! `$!`): the compile-time facts behind `CompiledCode::uses_routine_state` /
+//! `sets_routine_state` (ADR-12529 phase 3, the `$/` and `$!` families).
+
+use crate::opcode::{CompiledCode, OpCode};
+use crate::value::{Value, ValueView};
+
+/// The methods that set their caller's `$/`, as rakudo's `Str.match`,
+/// `Str.subst`, `Str.subst-mutate` and `Grammar.parse` / `.subparse` /
+/// `.parsefile` do.
+const MATCH_SETTING_METHODS: &[&str] = &[
+    "match",
+    "subst",
+    "subst-mutate",
+    "parse",
+    "subparse",
+    "parsefile",
+];
+
+/// Whether a string constant names a routine-owned variable (`/`, `0`,
+/// `<name>`, `!`) or `make`, which reads and writes `$/`'s `.made`.
+fn names_routine_state(name: &str) -> bool {
+    name == "make" || crate::symbol::is_routine_scoped_implicit_var(name)
+}
+
+impl CompiledCode {
+    /// `(uses_routine_state, sets_routine_state)` for this chunk, see the fields.
+    /// Reads are answered from the constant pool: every by-name read of `$/`
+    /// or a capture view puts the name there, so the scan never misses one,
+    /// and a stray literal spelled the same only costs a frame root.
+    // Cost: O(ops + constants), once per chunk at finalization.
+    pub fn scan_routine_state(&self) -> (bool, bool) {
+        let sets_match = |idx: u32| -> bool {
+            matches!(self.constants.get(idx as usize).map(Value::view),
+                Some(ValueView::Str(s)) if MATCH_SETTING_METHODS.contains(&s.as_str()))
+        };
+        let sets = self.ops.iter().any(|op| match op {
+            OpCode::SmartMatchExpr {
+                rhs_pure_regex,
+                rhs_is_match_regex,
+                ..
+            } => *rhs_pure_regex || *rhs_is_match_regex,
+            OpCode::Subst { .. } | OpCode::NonDestructiveSubst { .. } => true,
+            // A `try` or `CATCH` sets `$!`.
+            OpCode::TryCatch { .. } => true,
+            OpCode::CallMethod { name_idx, .. } | OpCode::CallMethodMut { name_idx, .. } => {
+                sets_match(*name_idx)
+            }
+            _ => false,
+        });
+        let reads = !self.reads_no_names()
+            && self.constants.iter().any(|c| match c.view() {
+                ValueView::Str(s) => names_routine_state(s.as_str()),
+                _ => false,
+            });
+        // A block nested in this one shares this one's `$/` and `$!`, so its
+        // use is this chunk's too (a nested routine owns its own).
+        let nested = self
+            .closure_compiled_codes
+            .iter()
+            .any(|c| c.uses_routine_state && !c.is_routine);
+        (sets || reads || nested, sets)
+    }
+
+    /// Whether no op of this chunk reads a variable by name: every op is a
+    /// constant, slot, operator, jump or method-call op that names nothing
+    /// but a method, and no local slot is a routine-owned variable. Then a
+    /// string constant spelled like one (the literal `"0"` in `$!text ne
+    /// "0"`) is only a value, and the constant-pool scan does not apply.
+    // Cost: O(ops + locals).
+    fn reads_no_names(&self) -> bool {
+        self.locals
+            .iter()
+            .all(|name| !names_routine_state(name.as_str()))
+            && self.ops.iter().all(|op| match op {
+                OpCode::LoadConst(_)
+                | OpCode::LoadNil
+                | OpCode::LoadTrue
+                | OpCode::LoadFalse
+                | OpCode::GetLocal(_)
+                | OpCode::Add
+                | OpCode::Sub
+                | OpCode::Mul
+                | OpCode::Div
+                | OpCode::Pow
+                | OpCode::Mod
+                | OpCode::IntDiv
+                | OpCode::Negate
+                | OpCode::NumEq
+                | OpCode::NumNe
+                | OpCode::NumLt
+                | OpCode::NumLe
+                | OpCode::NumGt
+                | OpCode::NumGe
+                | OpCode::StrEq
+                | OpCode::StrNe
+                | OpCode::Concat
+                | OpCode::Itemize
+                | OpCode::DerefContainer
+                | OpCode::ContainerizePair
+                | OpCode::Return
+                | OpCode::Not
+                | OpCode::Dup
+                | OpCode::Pop
+                | OpCode::JumpIfFalse(_)
+                | OpCode::JumpIfTrue(_)
+                | OpCode::Jump(_) => true,
+                // Names only its method.
+                OpCode::CallMethod {
+                    modifier_idx: None,
+                    arg_sources_idx: None,
+                    ..
+                } => true,
+                // On a slot, not on a variable found by name.
+                OpCode::CallMethodMut {
+                    target_slot: Some(_),
+                    modifier_idx: None,
+                    arg_sources_idx: None,
+                    named_spec_idx: None,
+                    ..
+                } => true,
+                _ => false,
+            })
+    }
+}

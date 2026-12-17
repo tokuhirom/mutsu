@@ -82,7 +82,7 @@ raw pointer taken earlier, or a value moved into a closure captured by reference
 really is never read again in that scope, and build (`cargo build`) after applying a batch rather
 than trusting the diagnostic blindly.
 
-The 2026-09-20 baseline sample (`src/value/error_typed.rs`, 64 hits — the single hottest file)
+The 2026-09-20 baseline sample (`crates/mutsu-core/src/value/error_typed.rs`, 64 hits — the single hottest file)
 checked out as a real, repeated pattern: a `String` built with `format!()`, cloned once into an
 error-attributes map, and never used again — `Value::str(msg.clone())` should be
 `Value::str(msg)`. That is the shape most hits in this codebase have: build a message once, use

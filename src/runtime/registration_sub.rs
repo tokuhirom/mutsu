@@ -1606,7 +1606,10 @@ impl Interpreter {
             new_def.compiled = crate::ast::host_slot::HostSlot::new(std::sync::Arc::new(
                 crate::compiled_lazy::RoutineBody::adapted_to(
                     compiled.clone(),
-                    crate::compiled_lazy::AdaptInputs::of(&new_def),
+                    crate::compiled_lazy::AdaptInputs::of(
+                        &new_def,
+                        crate::runtime::named_fast_fill,
+                    ),
                 ),
             ));
         }

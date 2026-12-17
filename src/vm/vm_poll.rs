@@ -7,6 +7,8 @@
 
 use crate::gc::SafepointKind;
 use crate::opcode::CompiledCode;
+use crate::poll_state::{STATE_CODE_WATCH, STATE_GC, STATE_PROFILER, state};
+pub(crate) use crate::poll_state::{armed, code_watch_on, profiler_armed, set_code_watch};
 use crate::runtime::Interpreter;
 
 /// The site carried by a poll is the bytecode instruction pointer that caused
@@ -14,124 +16,6 @@ use crate::runtime::Interpreter;
 /// compact. Non-dispatch safepoints use zero until they have an instruction
 /// pointer of their own.
 pub(crate) type PollSite = u32;
-
-struct PollTriggers {
-    gc: bool,
-    profiler: bool,
-}
-
-/// Resolve the poll policy and arm the profiler, exactly once per process.
-///
-/// Nothing on the hot path calls this any more — [`state`] reads its result
-/// out of a relaxed byte instead — but the `OnceLock` stays as the thing that
-/// makes "exactly once" true, because arming the profiler has side effects
-/// (the tick thread, the per-thread buffers) that must happen once and only
-/// when armed.
-///
-/// The combined `armed` flag that used to live here is gone: [`armed`] is now
-/// `gc || profiler` read off the same byte, so there is no second copy of that
-/// disjunction to keep in step.
-fn triggers() -> &'static PollTriggers {
-    static TRIGGERS: std::sync::OnceLock<PollTriggers> = std::sync::OnceLock::new();
-    TRIGGERS.get_or_init(|| {
-        let gc = crate::gc::gc_safepoints_armed();
-        let profiler = profile_enabled();
-        if profiler {
-            // Everything the sampler allocates -- the tick thread, the
-            // per-thread buffers -- comes into existence here and nowhere
-            // else, so a disarmed run carries none of it (gate 1b).
-            crate::profile::arm();
-        }
-        PollTriggers { gc, profiler }
-    })
-}
-
-/// [`triggers`] as a single relaxed byte, so the dispatch loop does not resolve
-/// a `OnceLock` for a value that is fixed for the life of the process.
-///
-/// `vm_run_loop` asks [`armed`], then hands the same opcode to [`poll_code`],
-/// which asked the same `OnceLock` again one call later; `gc_safepoint_armed`
-/// then resolved a second one in `gc::safepoint`. Three derefs per executed
-/// opcode, and `OnceLock`'s state load plus branch is not free at that
-/// frequency (1.56% of a tight loop's instructions across all five holders).
-/// The byte is written once, by [`state`]'s cold resolver, from exactly the
-/// `triggers()` it would otherwise have read.
-///
-/// [`STATE_UNRESOLVED`] (zero, the initial value) is the conservative value:
-/// it sends the reader to the resolver, so a poll reached before the policy has
-/// ever been read behaves exactly as it did before.
-static STATE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(STATE_UNRESOLVED);
-const STATE_UNRESOLVED: u8 = 0;
-const STATE_RESOLVED: u8 = 1;
-const STATE_GC: u8 = 2;
-const STATE_PROFILER: u8 = 4;
-/// A BEGIN body is being recorded somewhere in the process (ADR-18012 S1):
-/// every dispatch-loop entry reports its code object to
-/// [`crate::runtime::begin_replay::watch`]. Set and cleared at run time, unlike
-/// the bits above.
-const STATE_CODE_WATCH: u8 = 8;
-
-#[inline(always)]
-fn state() -> u8 {
-    let s = STATE.load(std::sync::atomic::Ordering::Relaxed);
-    if s != STATE_UNRESOLVED {
-        return s;
-    }
-    resolve_state()
-}
-
-#[cold]
-fn resolve_state() -> u8 {
-    let t = triggers();
-    let mut s = STATE_RESOLVED;
-    if t.gc {
-        s |= STATE_GC;
-    }
-    if t.profiler {
-        s |= STATE_PROFILER;
-    }
-    // Only the first resolve stores: a racing one must not drop a
-    // `STATE_CODE_WATCH` bit set in between.
-    match STATE.compare_exchange(
-        STATE_UNRESOLVED,
-        s,
-        std::sync::atomic::Ordering::Relaxed,
-        std::sync::atomic::Ordering::Relaxed,
-    ) {
-        Ok(_) => s,
-        Err(current) => current,
-    }
-}
-
-/// Whether at least one poll consumer is armed.
-///
-/// This is the single cached gate used by the bytecode dispatch loops. With
-/// both consumers disabled, the loop does not enter [`poll`] at all.
-/// Whether a BEGIN body is being recorded somewhere in the process.
-// Cost: O(1).
-#[inline(always)]
-pub(crate) fn code_watch_on() -> bool {
-    state() & STATE_CODE_WATCH != 0
-}
-
-/// Turn the code-entry report on or off (ADR-18012 S1). The caller serializes
-/// these calls (`begin_replay::watch`).
-// Cost: O(1).
-pub(crate) fn set_code_watch(on: bool) {
-    // Resolve the other bits first: a resolve after this store would
-    // overwrite it.
-    let _ = state();
-    if on {
-        STATE.fetch_or(STATE_CODE_WATCH, std::sync::atomic::Ordering::SeqCst);
-    } else {
-        STATE.fetch_and(!STATE_CODE_WATCH, std::sync::atomic::Ordering::SeqCst);
-    }
-}
-
-#[inline(always)]
-pub(crate) fn armed() -> bool {
-    state() & (STATE_GC | STATE_PROFILER) != 0 || test_profiler_enabled()
-}
 
 /// Where a bytecode dispatch loop polls, read once at loop entry (the policy is
 /// fixed for the life of the process, so hoisting it costs nothing in
@@ -207,14 +91,6 @@ impl DispatchPolls {
     pub(crate) fn due_without_ops(self, backward: bool) -> bool {
         self.armed && !self.every_op && backward
     }
-}
-
-/// Whether the profiler consumer is armed.  JIT code generation uses this
-/// process-lifetime decision to select the location-carrying helper ABI, so a
-/// disarmed native backedge keeps the original one-argument helper shape.
-#[inline]
-pub(crate) fn profiler_armed() -> bool {
-    state() & STATE_PROFILER != 0 || test_profiler_enabled()
 }
 
 /// Run the consumers for one VM poll.
@@ -381,14 +257,8 @@ pub(crate) fn record_line(code: &CompiledCode, site: PollSite, interp: &Interpre
         #[cfg(feature = "alloc-stats")]
         crate::alloc_stats::set_current_line(here);
         crate::profile::record_line_at(code, here, interp.routine_stack().len());
-        crate::profile::sample_if_due(interp, here);
+        crate::profile::sample_if_due(interp.routine_stack(), here);
     }
-}
-
-/// Whether this run profiles at all, decided by the profiler's own option
-/// surface (`--profile`, or `MUTSU_PROFILE=1`): see `profile::options`.
-fn profile_enabled() -> bool {
-    crate::profile::options::armed()
 }
 
 /// The poll-network half of the profiler consumer that needs no interpreter:
@@ -405,13 +275,11 @@ fn profiler_poll(_kind: SafepointKind, _site: PollSite) {
     }
 }
 
+/// Arms the profiler consumer for this module's tests without the
+/// process-wide state byte.
 #[cfg(test)]
 static TEST_PROFILER_ARMED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
-
-#[cfg(test)]
-static TEST_POLLS: std::sync::Mutex<Vec<(SafepointKind, PollSite)>> =
-    std::sync::Mutex::new(Vec::new());
 
 #[cfg(test)]
 fn test_profiler_enabled() -> bool {
@@ -419,10 +287,14 @@ fn test_profiler_enabled() -> bool {
 }
 
 #[cfg(not(test))]
-#[inline]
+#[inline(always)]
 fn test_profiler_enabled() -> bool {
     false
 }
+
+#[cfg(test)]
+static TEST_POLLS: std::sync::Mutex<Vec<(SafepointKind, PollSite)>> =
+    std::sync::Mutex::new(Vec::new());
 
 #[cfg(all(test, feature = "jit"))]
 mod tests {

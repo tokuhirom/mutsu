@@ -119,6 +119,7 @@
 //! report.
 
 use super::super::*;
+use crate::core_ext::RegexCapturesRegexSpanFinishExt;
 
 /// `$!pos` of a cursor whose match failed. rakudo reports -3 (an NQP
 /// backtracking-state marker, not merely "negative"), and consumers test

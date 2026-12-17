@@ -294,6 +294,15 @@ impl Interpreter {
         if info.str_concat && !self.strv_concat_ok() {
             return Ok(LoopOutcome::Declined);
         }
+        // `eq` / `ne` and `.chars` over `Str` lanes are the built-in ones.
+        if info.str_cmp && !self.strv_cmp_ok() {
+            return Ok(LoopOutcome::Declined);
+        }
+        for &site_ip in info.str_chars_sites.iter() {
+            if !self.strv_chars_site_ok(code, site_ip as usize) {
+                return Ok(LoopOutcome::Declined);
+            }
+        }
         // A captured array's element read answers through the core subscript
         // only while these hold; each changes only when code runs, and a
         // kernel runs none, so they are asked once here (`vm_kernel_upvalue`).
@@ -567,6 +576,8 @@ impl Interpreter {
                         .map(|&(dip, slot)| (dip, slot, typed.virt_lanes[&slot].clone().into()))
                         .collect(),
                     str_concat: typed.strv.concat,
+                    str_cmp: typed.strv.cmp,
+                    str_chars_sites: typed.strv.chars_sites.clone().into_boxed_slice(),
                 }))
             });
         if compiled.is_some() {

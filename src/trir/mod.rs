@@ -53,6 +53,7 @@ mod index_scan;
 mod inline_exec;
 pub(crate) mod lazy_frames;
 mod link;
+pub(crate) use link::TrLinkLinkExt;
 pub(crate) mod outers;
 pub(crate) mod peephole;
 mod peephole_copy_loop;
@@ -66,15 +67,3 @@ pub(crate) use crate::trir_ir::*;
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
-
-/// The part of the precompilation cache key that inlining decides
-/// (ADR-8673 D2): a compiled chunk carries its inlined callees, so
-/// `MUTSU_TRIR_INLINE=0` must not be served a chunk compiled with inlining.
-// Cost: O(1).
-pub(crate) fn inline_cache_tag() -> &'static str {
-    if compile::inlining_enabled() {
-        ""
-    } else {
-        "+noinline"
-    }
-}

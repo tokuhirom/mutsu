@@ -36,6 +36,7 @@ use std::sync::Arc;
 use super::exec::TrOutcome;
 use super::frame::TrFrame;
 use super::{TrArg, TrChunk, TrInnerCall, TrKind};
+use crate::core_ext::TrForwardForwardExt;
 use crate::opcode::CompiledFns;
 use crate::runtime::Interpreter;
 use crate::symbol::Symbol;

@@ -1,5 +1,6 @@
 use super::*;
 use crate::builtins::split::{SplitOpts, SplitSink};
+use crate::core_ext::RegexCapturesRegexSpanFinishExt;
 
 impl Interpreter {
     // chr / ord / chrs / ords / unival / univals removed (Slice 6.3 / Category A
