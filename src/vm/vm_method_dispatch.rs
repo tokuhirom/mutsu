@@ -155,7 +155,18 @@ impl Interpreter {
         // This runs before the fast-path decision below: the fast binder reads
         // the attributes off `self`'s cell and must see the re-read fields too.
         self.seed_cstruct_fields_for_method(receiver_class_name, Some(&base));
-        let gate = self.method_fast_gate(method_def, cc, owner_class, &base, attributes, &args);
+        let gate = if skip_constraint_recheck {
+            self.method_fast_gate_with::<true>(
+                method_def,
+                cc,
+                owner_class,
+                &base,
+                attributes,
+                &args,
+            )
+        } else {
+            self.method_fast_gate(method_def, cc, owner_class, &base, attributes, &args)
+        };
         let MethodFastGate {
             can_skip_merge,
             has_attr_aliases,
