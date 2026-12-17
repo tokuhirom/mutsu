@@ -1,6 +1,6 @@
 # ADR-22515: A `given` with a `when`/`default` ladder runs as jumps
 
-- **Status**: Proposed
+- **Status**: Accepted (maintainer (via project chat, 2026-12-17); recorded in [#22516](https://github.com/tokuhirom/mutsu/pull/22516#issuecomment-7801484685); proposed 2026-12-17)
 - Date: 2026-12-17
 - Issue: [#22515](https://github.com/tokuhirom/mutsu/issues/22515)
 - Extends: [ADR-19875](19875-flatten-when-free-given-into-the-enclosing-range.md) (when-free
