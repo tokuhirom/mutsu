@@ -76,6 +76,9 @@ pub(super) struct LoopCtx {
     pub(super) obj_guard: super::vm_loop_kernel_obj::ObjGuard,
     /// The `Str` value lanes of the run (`vm_kernel_strv`, ADR-22513).
     pub(super) strv: super::vm_kernel_strv::StrLanes,
+    /// The inlined calls the kernel was compiled with, whose `Str`
+    /// constants a `~` reads (ADR-22513 D3).
+    pub(super) objs: *const crate::opcode::kernel_slot::ObjPrograms,
 }
 
 const CTX_POLL: i32 = 0;

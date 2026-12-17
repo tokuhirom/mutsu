@@ -63,7 +63,7 @@ impl StrLanes {
     /// that is the iteration's start value (D4), releasing the start value
     /// of an earlier iteration; any other replaced value is released.
     // Cost: O(1), plus the release of one value.
-    fn set(&mut self, lane: usize, v: Value) {
+    pub(super) fn set(&mut self, lane: usize, v: Value) {
         let old = std::mem::replace(&mut self.cur[lane], v);
         if lane < self.slots && self.stamp[lane] != self.iter {
             self.stamp[lane] = self.iter;
@@ -92,13 +92,28 @@ pub(super) enum StrOperand {
     Const = 1,
     /// A machine `Int`.
     Int = 2,
+    /// The `Str` constant `w & 0xffff` of the inlined call at index
+    /// `w >> 16` (ADR-22513 D3).
+    Inline = 3,
+    /// The attribute `w` names (`attr_word`) of a carried object, read in
+    /// place (ADR-22513 D3).
+    Attr = 4,
 }
 
 /// `kernel_strv_concat`'s descriptor: the destination lane and the two
 /// operands' kinds.
 // Cost: O(1).
 pub(super) fn concat_desc(dst: u8, a: StrOperand, b: StrOperand) -> i64 {
-    i64::from(dst) | (a as i64) << 8 | (b as i64) << 10
+    i64::from(dst) | (a as i64) << 8 | (b as i64) << 11
+}
+
+/// An `Attr` operand's word: the layout in the high 32 bits, then the
+/// object's local slot and the layout slot, 16 bits each. `None` when
+/// either does not fit.
+// Cost: O(1).
+pub(super) fn attr_word(slot: u32, layout: u32, attr: u32) -> Option<i64> {
+    let (slot, attr) = (u16::try_from(slot).ok()?, u16::try_from(attr).ok()?);
+    Some((u64::from(layout) << 32 | u64::from(slot) << 16 | u64::from(attr)) as i64)
 }
 
 /// `kernel_strv_set`'s descriptor: store lane `src` into slot lane `dst`,
@@ -108,8 +123,10 @@ pub(super) fn set_desc(dst: u8, src: u8, take: bool) -> i64 {
     i64::from(dst) | i64::from(src) << 8 | i64::from(take) << 16
 }
 
-/// A `~` operand, borrowed where it lives (a lane, a constant) or a
-/// machine `Int`: the join reads it without a reference count.
+/// A `~` operand, borrowed where it lives (a lane, a constant, an
+/// attribute) or a machine `Int`: the join reads it without a reference
+/// count.
+#[derive(Clone, Copy)]
 enum Operand<'a> {
     Int(i64),
     Val(&'a Value),
@@ -131,44 +148,94 @@ impl crate::builtins::str_prim::PlainPiece for Operand<'_> {
     }
 }
 
-/// The operand `w` of kind `tag`.
+/// The operand `w` of kind `tag`, other than an attribute.
 // Cost: O(1).
-fn operand<'a>(lanes: &'a StrLanes, code: &'a CompiledCode, tag: i64, w: i64) -> Operand<'a> {
+fn operand<'a>(
+    lanes: &'a StrLanes,
+    code: &'a CompiledCode,
+    objs: &'a crate::opcode::kernel_slot::ObjPrograms,
+    tag: i64,
+    w: i64,
+) -> Operand<'a> {
     match tag {
         0 => Operand::Val(&lanes.cur[w as usize]),
         1 => Operand::Val(&code.constants[w as usize]),
-        _ => Operand::Int(w),
+        2 => Operand::Int(w),
+        _ => Operand::Val(&objs.inlines[(w >> 16) as usize].strs[(w & 0xffff) as usize]),
     }
+}
+
+/// The two pieces joined (`str_prim`'s joiner).
+// Cost: O(m), m = the result's bytes.
+fn join(a: Operand<'_>, b: Operand<'_>) -> Value {
+    // Every piece is a plain `Str` or an `Int`, so the joiner answers.
+    crate::builtins::str_prim::Joiner::join_plain_pieces(&mut [a, b]).unwrap_or(Value::NIL)
 }
 
 /// `a ~ b` into lane `desc & 0xff`, joined as the plain-operand branch of
 /// `infix:<~>` joins plain `Str` and `Int` pieces (`str_prim`'s joiner, which a
 /// method kernel's `~` uses too): the typing pass admits only `Str` lanes,
-/// `Str` constants and machine `Int`s, and the entry checked that no user
-/// `infix:<~>` or `^find_method` could answer instead. Never declines.
+/// `Str` constants, machine `Int`s and at most one attribute of a carried
+/// object, and the entry checked that no user `infix:<~>` or `^find_method`
+/// could answer instead. Answers 0, or 1 (a decline: the iteration bails)
+/// when an attribute operand is no longer a plain `Str` or a generation or
+/// the spec gate epoch moved since the entry (as `loop_obj_read`).
 ///
 /// # Safety
-/// `ctx` is the live `LoopCtx` of the run that calls it, whose `code` is the
-/// code the kernel was compiled for; `desc` comes from [`concat_desc`] with
-/// lanes and constants the typing pass checked.
-// Cost: O(m), m = the result's bytes.
+/// `interp` is the live interpreter and `ctx` the live `LoopCtx` of the run
+/// that calls it, whose `code` is the code the kernel was compiled for, and
+/// its `objs` the programs the kernel was compiled with; `desc` comes from
+/// [`concat_desc`] with lanes, constants and attributes the typing pass
+/// checked.
+// Cost: O(m), m = the result's bytes; plus one attribute read under the
+// instance's read guard.
 pub(super) unsafe extern "C" fn kernel_strv_concat(
-    _interp: *mut Interpreter,
+    interp: *mut Interpreter,
     ctx: *mut LoopCtx,
     desc: u32,
     a: i64,
     b: i64,
 ) -> i64 {
-    // SAFETY: see the function's safety contract.
-    let (ctx, code) = unsafe { (&mut *ctx, &*(*ctx).code) };
+    // SAFETY: see the function's safety contract. The interpreter is only
+    // read here, and nothing else uses it during the native run.
+    let (interp, code, objs) = unsafe { (&*interp, &*(*ctx).code, &*(*ctx).objs) };
+    // SAFETY: as above; the run's context is not otherwise borrowed.
+    let ctx = unsafe { &mut *ctx };
     let desc = i64::from(desc);
-    let mut pieces = [
-        operand(&ctx.strv, code, (desc >> 8) & 3, a),
-        operand(&ctx.strv, code, (desc >> 10) & 3, b),
-    ];
-    // Every piece is a plain `Str` or an `Int`, so the joiner answers.
-    let joined =
-        crate::builtins::str_prim::Joiner::join_plain_pieces(&mut pieces).unwrap_or(Value::NIL);
+    let (ta, tb) = ((desc >> 8) & 7, (desc >> 11) & 7);
+    let attr = StrOperand::Attr as i64;
+    let joined = if ta != attr && tb != attr {
+        join(
+            operand(&ctx.strv, code, objs, ta, a),
+            operand(&ctx.strv, code, objs, tb, b),
+        )
+    } else {
+        use super::vm_loop_kernel_obj::{obj_attr_with, obj_guard_holds};
+        if !obj_guard_holds(interp, ctx.obj_guard) {
+            return 1;
+        }
+        let (w, other) = if ta == attr {
+            (a, operand(&ctx.strv, code, objs, tb, b))
+        } else {
+            (b, operand(&ctx.strv, code, objs, ta, a))
+        };
+        let (layout, slot, index) = ((w as u64 >> 32) as u32, (w >> 16) & 0xffff, w & 0xffff);
+        let Some(target) = interp.locals.get(slot as usize) else {
+            return 1;
+        };
+        let joined = obj_attr_with(target, layout, index as usize, |v| {
+            let v = Operand::Val(v.is_str_value().then_some(v)?);
+            Some(if ta == attr {
+                join(v, other)
+            } else {
+                join(other, v)
+            })
+        });
+        match joined {
+            Some(j) => j,
+            None => return 1,
+        }
+    };
     ctx.strv.set((desc & 0xff) as usize, joined);
     0
 }
@@ -195,6 +262,47 @@ pub(super) unsafe extern "C" fn kernel_strv_set(
     };
     lanes.set(dst, v);
     0
+}
+
+/// The `Str` read helper of an inlined call (ADR-22513 D3): the attribute
+/// `a` names (the layout in the high 32 bits, the layout slot in the low) of
+/// the carried object in local `slot`, read as the method kernel's `$!x`
+/// reads it, into lane `lane`. Declines when a generation or the spec gate
+/// epoch moved since the entry (as `loop_obj_read`), or the value is not a
+/// plain `Str`.
+///
+/// # Safety
+/// `interp` is the live interpreter and `ctx` the loop context the kernel
+/// entry passed in; `lane` is one the typing pass assigned.
+// Cost: O(1), one slot read under the instance's read guard.
+pub(super) unsafe extern "C" fn loop_obj_read_str(
+    interp: *mut Interpreter,
+    ctx: *mut LoopCtx,
+    slot: u32,
+    a: i64,
+    lane: i64,
+    _out: *mut u64,
+) -> u32 {
+    use super::vm_loop_kernel_obj::{
+        OBJ_READ_DECLINE, OBJ_READ_OK, obj_attr_value, obj_guard_holds,
+    };
+    // SAFETY: see the function's safety contract. The interpreter is only
+    // read here, and nothing else uses it during the native run.
+    let (interp, ctx) = unsafe { (&*interp, &mut *ctx) };
+    if !obj_guard_holds(interp, ctx.obj_guard) {
+        return OBJ_READ_DECLINE;
+    }
+    let Some(target) = interp.locals.get(slot as usize) else {
+        return OBJ_READ_DECLINE;
+    };
+    let (layout, index) = ((a as u64 >> 32) as u32, a as u32);
+    match obj_attr_value(target, layout, index as usize) {
+        Some(super::vm_method_kernel_value::KV::S(v)) if v.is_str_value() => {
+            ctx.strv.set(lane as usize, v);
+            OBJ_READ_OK
+        }
+        _ => OBJ_READ_DECLINE,
+    }
 }
 
 impl Interpreter {

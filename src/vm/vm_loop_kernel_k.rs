@@ -46,6 +46,14 @@ pub(super) enum K {
     /// D1): a `Str` value slot's lane or a `~` result's. Only a `~` or the
     /// store into a `Str` value slot consumes it.
     StrVal(u8),
+    /// The `Str` constant `i & 0xffff` of the inlined call at index `i >> 16`
+    /// of `ObjPrograms::inlines` (ADR-22513 D3): only that program's `~`
+    /// consumes it.
+    InlineStr(u32),
+    /// The `ReadStr` at op `i & 0xffff` of the inlined call at index
+    /// `i >> 16`, not read yet: the `~` that consumes it reads the attribute
+    /// in place (ADR-22513 D3).
+    StrAttr(u32),
 }
 
 impl K {
@@ -81,7 +89,9 @@ impl K {
             | K::Sunk
             | K::Ctor(_)
             | K::Virt(_)
-            | K::StrVal(_) => None,
+            | K::StrVal(_)
+            | K::InlineStr(_)
+            | K::StrAttr(_) => None,
         }
     }
 
@@ -107,5 +117,7 @@ pub(super) fn k_is_pending(k: &K) -> bool {
             | K::Ctor(_)
             | K::Virt(_)
             | K::StrVal(_)
+            | K::InlineStr(_)
+            | K::StrAttr(_)
     )
 }

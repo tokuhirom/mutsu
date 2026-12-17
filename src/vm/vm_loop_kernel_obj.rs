@@ -46,7 +46,7 @@ use crate::opcode::kernel_slot::{InlineOp, ObjInline, ObjVirt, SlotKind};
 /// A read helper's answer: the value is in `out`.
 pub(super) const OBJ_READ_OK: u32 = 0;
 /// A read helper's answer: the read declines, and the iteration bails.
-const OBJ_READ_DECLINE: u32 = 1;
+pub(super) const OBJ_READ_DECLINE: u32 = 1;
 
 /// The registry generations and spec gate epoch the entry resolved the
 /// inlined calls under, which every read re-checks.
@@ -123,7 +123,7 @@ impl Interpreter {
             (method, arity),
             method_generation,
         )?;
-        let (ops, result) = match action {
+        let (ops, result, strs) = match action {
             MethodSiteIcAction::Accessor(slot) => {
                 if arity != 0 || self.has_any_wrap_chains() {
                     return None;
@@ -139,7 +139,8 @@ impl Interpreter {
                     attr: accessor_lane_slot_index(entry) as u32,
                     num,
                 };
-                (vec![read], if num { SlotKind::Num } else { SlotKind::Int })
+                let kind = if num { SlotKind::Num } else { SlotKind::Int };
+                (vec![read], kind, Box::default())
             }
             MethodSiteIcAction::Plan { arg_keys, plan } => {
                 if !self.method_site_ic_plan_current(method, write_generation) {
@@ -147,7 +148,9 @@ impl Interpreter {
                 }
                 let (kernel, body) = Self::method_site_ic_kernel_of(arity, &arg_keys, &plan)?;
                 let (target, args) = operands.split_first()?;
-                if !kernel.numeric
+                // A numeric kernel, or one that joins `Str`s (ADR-22513 D3),
+                // whose result the program checks below.
+                if !(kernel.numeric || kernel.concats)
                     || kernel.disabled.load(std::sync::atomic::Ordering::Relaxed)
                     || !super::vm_method_kernel_run::kernels_on()
                     || self.any_routine_wrapped()
@@ -165,7 +168,11 @@ impl Interpreter {
                 {
                     return None;
                 }
-                self.obj_kernel_program(&kernel.ops, body, slots, &operands)?
+                let (ops, result) = self.obj_kernel_program(&kernel.ops, body, slots, &operands)?;
+                if !kernel.numeric && result != SlotKind::Str {
+                    return None;
+                }
+                (ops, result, kernel.strs.clone())
             }
             MethodSiteIcAction::Unplanned | MethodSiteIcAction::ProxyVar => return None,
         };
@@ -174,6 +181,7 @@ impl Interpreter {
             call_ip: shape.call_ip,
             ops: ops.into_boxed_slice(),
             result,
+            strs,
         })
     }
 
@@ -206,6 +214,18 @@ impl Interpreter {
                     let (layout, slot) = body
                         .attr_sites
                         .cached(body.attr_site_words(), idx as usize)?;
+                    // A plain `Str` is read into a `Str` lane (ADR-22513 D3).
+                    if let Some(KV::S(v)) = obj_attr_value(&operands[0], layout, slot)
+                        && v.is_str_value()
+                    {
+                        stack.push(SlotKind::Str);
+                        ops.push(InlineOp::ReadStr {
+                            slot: slots[0],
+                            layout,
+                            attr: slot as u32,
+                        });
+                        continue;
+                    }
                     let num = obj_attr_kind(&operands[0], layout, slot)?;
                     stack.push(num_kind(num));
                     InlineOp::Read {
@@ -243,6 +263,9 @@ impl Interpreter {
                 }
                 KOp::Add | KOp::Sub | KOp::Mul => {
                     let (y, x) = (stack.pop()?, stack.pop()?);
+                    if x == SlotKind::Str || y == SlotKind::Str {
+                        return None;
+                    }
                     stack.push(if (x, y) == (SlotKind::Int, SlotKind::Int) {
                         SlotKind::Int
                     } else {
@@ -263,13 +286,39 @@ impl Interpreter {
                     InlineOp::Pow(u32::try_from(k).ok()?)
                 }
                 KOp::Sqrt => {
-                    stack.pop()?;
+                    if stack.pop()? == SlotKind::Str {
+                        return None;
+                    }
                     stack.push(SlotKind::Num);
                     InlineOp::Sqrt
                 }
                 KOp::Negate => {
-                    stack.last()?;
+                    if !matches!(stack.last()?, SlotKind::Int | SlotKind::Num) {
+                        return None;
+                    }
                     InlineOp::Negate
+                }
+                KOp::Str(i) => {
+                    stack.push(SlotKind::Str);
+                    InlineOp::Str(u32::from(i))
+                }
+                // `~` of `Str`s and `Int`s, joined pairwise (a `Num` piece's
+                // formatting stays with the generic path, ADR-22513 D2).
+                KOp::ConcatN(n) => {
+                    let n = usize::from(n);
+                    let pieces = stack.split_off(stack.len().checked_sub(n)?);
+                    if n < 2
+                        || pieces
+                            .iter()
+                            .any(|k| !matches!(k, SlotKind::Str | SlotKind::Int))
+                    {
+                        return None;
+                    }
+                    stack.push(SlotKind::Str);
+                    for _ in 2..n {
+                        ops.push(InlineOp::Concat);
+                    }
+                    InlineOp::Concat
                 }
                 _ => return None,
             };
@@ -317,7 +366,21 @@ fn kv_kind(v: &KV) -> Option<bool> {
 /// The value the method kernel's `Attr` read gives for layout slot `slot` of
 /// `receiver`, whose layout must be `layout` (`kernel_attr_read`).
 // Cost: O(1), one slot read under the instance's read guard.
-fn obj_attr_value(receiver: &Value, layout: u32, slot: usize) -> Option<KV> {
+pub(super) fn obj_attr_value(receiver: &Value, layout: u32, slot: usize) -> Option<KV> {
+    obj_attr_with(receiver, layout, slot, KV::of)
+}
+
+/// `f` of the value in layout slot `slot` of `receiver`, whose layout must
+/// be `layout`, borrowed under the instance's read guard as the method
+/// kernel's `Attr` read finds it (`kernel_attr_read`). `f` must not touch
+/// the instance.
+// Cost: O(1) plus `f`.
+pub(super) fn obj_attr_with<R>(
+    receiver: &Value,
+    layout: u32,
+    slot: usize,
+    f: impl FnOnce(&Value) -> Option<R>,
+) -> Option<R> {
     let ValueView::Instance { attributes, .. } = receiver.view() else {
         return None;
     };
@@ -325,7 +388,7 @@ fn obj_attr_value(receiver: &Value, layout: u32, slot: usize) -> Option<KV> {
         if map.layout()?.id() != layout || map.has_undeclared() {
             return None;
         }
-        KV::of(map.slot_vivify(slot)?)
+        f(map.slot_vivify(slot)?)
     })
 }
 
@@ -333,6 +396,15 @@ fn obj_attr_value(receiver: &Value, layout: u32, slot: usize) -> Option<KV> {
 // Cost: O(1).
 fn obj_attr_kind(receiver: &Value, layout: u32, slot: usize) -> Option<bool> {
     kv_kind(&obj_attr_value(receiver, layout, slot)?)
+}
+
+/// Whether the registry generations and the spec gate epoch are still the
+/// ones the entry resolved the inlined calls under (`guard`).
+// Cost: O(1).
+pub(super) fn obj_guard_holds(interp: &Interpreter, guard: ObjGuard) -> bool {
+    interp.registry().method_generation == guard.method_generation
+        && interp.registry_write_generation() == guard.write_generation
+        && crate::spec_gate::epoch() == guard.spec_epoch
 }
 
 /// The read helper of an inlined call: the attribute `a` names (the layout in
@@ -356,10 +428,7 @@ pub(super) unsafe extern "C" fn loop_obj_read(
     // SAFETY: see the function's safety contract. The interpreter is only
     // read here, and nothing else uses it during the native run.
     let (interp, guard) = unsafe { (&*interp, (*ctx).obj_guard) };
-    if interp.registry().method_generation != guard.method_generation
-        || interp.registry_write_generation() != guard.write_generation
-        || crate::spec_gate::epoch() != guard.spec_epoch
-    {
+    if !obj_guard_holds(interp, guard) {
         return OBJ_READ_DECLINE;
     }
     let Some(target) = interp.locals.get(slot as usize) else {
