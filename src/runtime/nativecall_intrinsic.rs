@@ -152,7 +152,7 @@ impl Interpreter {
 
 /// The pinned `NativeCall/Types.rakumod` (ADR-22471 D2): the source of the
 /// typed `CArray` roles whose `AT-POS` the read intrinsic stands in for.
-/// Like [`PINNED_NATIVECALL_HASH`], the pin is a review: a changed file turns
+/// Like [`PINNED_NATIVECALL_HASH`](crate::runtime::begin_replay::native_trait::PINNED_NATIVECALL_HASH), the pin is a review: a changed file turns
 /// the intrinsic off until the roles' `AT-POS` is re-read and the pin updated.
 pub(crate) const PINNED_NATIVECALL_TYPES_HASH: u64 = 0xf03f_2caa_dbb4_4062;
 
