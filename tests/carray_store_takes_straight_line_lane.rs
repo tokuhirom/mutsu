@@ -9,6 +9,10 @@
 //! of ~25k instructions per element, and Sort::Fast's 1M-element fill went
 //! from ~6 s to ~24 s. Nothing failed; only the `straight_line` vm-stats count
 //! shows it.
+//!
+//! The typed store and read intrinsics (ADR-22471) answer these stores before
+//! any method runs, so the pins turn them off: the lane is what every store
+//! the intrinsics decline (a coercing value, an edited NativeCall) still takes.
 
 use std::process::Command;
 
@@ -17,6 +21,7 @@ fn straight_line_calls(src: &str) -> u64 {
         .arg("-e")
         .arg(src)
         .env("MUTSU_VM_STATS", "1")
+        .env("MUTSU_NATIVECALL_INTRINSICS", "0")
         .output()
         .expect("failed to spawn mutsu");
     let stdout = String::from_utf8_lossy(&out.stdout);
