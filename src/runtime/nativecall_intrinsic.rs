@@ -276,3 +276,21 @@ impl Interpreter {
         kind
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{PINNED_NATIVECALL_TYPES_HASH, fnv1a64};
+
+    /// The pin is a review, not a computation: when this fails, re-read the
+    /// typed roles' `AT-POS` against ADR-22471 D2 before updating it.
+    #[test]
+    fn the_types_pin_matches_the_shipped_file() {
+        let shipped = include_bytes!("../../modules/Rakudo-Core/lib/NativeCall/Types.rakumod");
+        assert_eq!(
+            fnv1a64(shipped),
+            PINNED_NATIVECALL_TYPES_HASH,
+            "NativeCall/Types.rakumod changed: review its typed CArray roles' AT-POS \
+             (ADR-22471 D2) and update PINNED_NATIVECALL_TYPES_HASH"
+        );
+    }
+}
