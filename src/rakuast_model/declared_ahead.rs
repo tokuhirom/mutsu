@@ -16,7 +16,7 @@
 //! The layout keeps offsets only, never nodes: a node's origin points back at
 //! the source, so a stored tree would be a reference cycle.
 
-use super::{Item, RakuAstClass, RakuAstFieldValue, RakuAstNode};
+use crate::rakuast::{Item, RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::value::ItemValueExt;
 use crate::value::{Value, ValueView};
 
@@ -44,7 +44,7 @@ pub(crate) fn is_package_class(class: RakuAstClass) -> bool {
 /// The unit source and `[from, to]` of a node's origin.
 // Cost: O(1).
 pub(super) fn origin_span(node: &RakuAstNode) -> Option<(Value, i64, i64)> {
-    let origin = super::origin::origin_of(node)?.to_value();
+    let origin = crate::rakuast::origin::origin_of(node)?.to_value();
     let ValueView::Instance { attributes, .. } = origin.view() else {
         return None;
     };
@@ -113,7 +113,7 @@ pub(crate) fn record_unit_layout(tree: &Value) {
                     continue;
                 };
                 if expression.class == RakuAstClass::VarDeclarationSimple {
-                    super::declared_ahead_vars::note_unit_var(&mut vars, expression);
+                    crate::rakuast_model::declared_ahead_vars::note_unit_var(&mut vars, expression);
                     continue;
                 }
                 if !is_package_class(expression.class) {
@@ -135,7 +135,7 @@ pub(crate) fn record_unit_layout(tree: &Value) {
     if let ValueView::Instance { attributes, .. } = source.view() {
         attributes.insert(LAYOUT_ATTR.to_string(), Value::array(rows));
         attributes.insert(
-            super::declared_ahead_vars::VARS_ATTR.to_string(),
+            crate::rakuast_model::declared_ahead_vars::VARS_ATTR.to_string(),
             Value::array(vars),
         );
     }
@@ -187,7 +187,7 @@ pub(crate) fn prelude_text(node: &RakuAstNode) -> Option<String> {
         return None;
     };
     let attrs = attributes.as_map();
-    let orig = attrs.get(super::unit_source::ORIG_ATTR)?.to_string_value();
+    let orig = attrs.get(crate::rakuast::unit_source::ORIG_ATTR)?.to_string_value();
     let layout = attrs.get(LAYOUT_ATTR)?.clone();
     drop(attrs);
     let rows = layout.as_list_items()?;
@@ -257,7 +257,7 @@ pub(crate) fn toplevel_packages(tree: &RakuAstNode) -> Vec<RakuAstNode> {
 /// an anonymous one.
 // Cost: O(n), n = length of the name.
 pub(crate) fn package_name(node: &RakuAstNode) -> Option<String> {
-    super::lower::call_name_str(node).ok()
+    crate::rakuast::lower::call_name_str(node).ok()
 }
 
 /// The first statement of the statement list `tree`.

@@ -9,7 +9,6 @@
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::rakuast::Item;
 use crate::rakuast::ItemView;
-use crate::value::ItemValueExt;
 
 /// The Pod source of the `Doc::Block` statements of the `StatementList` or
 /// block `node` (top level only); `None` when there are none or one is not
@@ -64,32 +63,15 @@ pub(crate) fn origin_pod_source(node: &RakuAstNode) -> Option<String> {
     if blocks == 0 {
         return None;
     }
-    let origin = super::origin::origin_of(node)?.to_value();
-    let crate::value::ValueView::Instance { attributes, .. } = origin.view() else {
-        return None;
-    };
-    let source = attributes.as_map().get("source")?.clone();
-    let crate::value::ValueView::Instance { attributes, .. } = source.view() else {
-        return None;
-    };
-    let orig = attributes
-        .as_map()
-        .get(super::unit_source::ORIG_ATTR)?
-        .clone();
-    Some(orig.to_string_value())
+    let source = super::origin::origin_of(node)?.attr("source")?;
+    Some(source.attr(super::unit_source::ORIG_ATTR)?.to_string_value())
 }
 
 /// The byte offset in `text` (the unit's source) where `node` begins, from the
 /// character offset its origin records; `None` when it has no origin.
 // Cost: O(n), n = size of `text`.
 pub(super) fn byte_offset_of_origin(node: &RakuAstNode, text: &str) -> Option<usize> {
-    let origin = super::origin::origin_of(node)?.to_value();
-    let crate::value::ValueView::Instance { attributes, .. } = origin.view() else {
-        return None;
-    };
-    let crate::value::ValueView::Int(from) = attributes.as_map().get("from")?.view() else {
-        return None;
-    };
+    let from = super::origin::origin_of(node)?.attr_int("from")?;
     let from = usize::try_from(from).ok()?;
     if text.is_ascii() && !text.contains('\r') {
         return Some(from.min(text.len()));

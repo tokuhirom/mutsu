@@ -437,14 +437,12 @@ fn finish_kept(names: &NameScope, stmt: Stmt) -> Result<Stmt, ParseFailure> {
 pub(super) fn lower_stmt_kept(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     // A package whose type its `meta-object` already declared is not declared
     // again: the statement is that type (ADR-17472).
-    if let Some(declared) = super::declared_ahead::declared_type(node) {
-        return Ok(Stmt::Expr(crate::ast::Expr::Host(
-            crate::ast::HostValue::new(declared),
-        )));
+    if let Some(declared) = super::model_hooks::declared_type(node) {
+        return Ok(Stmt::Expr(crate::ast::Expr::Host(declared)));
     }
     // A unit variable a package declared ahead closes over: bind the shared
     // container, then assign the initializer through it (#17522).
-    if let Some((bound, assign)) = super::declared_ahead_vars::rewrite(node) {
+    if let Some((bound, assign)) = super::model_hooks::unit_var_rewrite(node) {
         let mut stmts = vec![lower_stmt_inner(names, &bound)?];
         if let Some(assign) = assign {
             stmts.push(lower_stmt_inner(names, &assign)?);
@@ -3291,7 +3289,7 @@ fn variable_spelling(node: &RakuAstNode) -> Result<String, ParseFailure> {
 }
 
 /// The identifier string of a call node's `name` (a `Name`) child.
-pub(super) fn call_name_str(node: &RakuAstNode) -> Result<String, ParseFailure> {
+pub(crate) fn call_name_str(node: &RakuAstNode) -> Result<String, ParseFailure> {
     match name_parts::name_shape(named_child(node, "name")?) {
         Some(NameShape::Identifier(name)) => Ok(name),
         _ => Err(unsupported(node)),

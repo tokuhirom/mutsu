@@ -3,7 +3,7 @@
 
 use crate::value::ItemValueExt;
 use super::*;
-use crate::rakuast::declared_ahead;
+use crate::rakuast_model::declared_ahead;
 use crate::rakuast::{RakuAstField, RakuAstFieldValue, RakuAstNode};
 
 impl Interpreter {
@@ -39,13 +39,13 @@ impl Interpreter {
         let mut unit = unit.clone();
         // The unit's earlier lexicals, each bound to the container the unit's
         // own `EVAL` shares (#17522): the package's methods close over them.
-        for var in crate::rakuast::declared_ahead_vars::unit_vars_before(node) {
+        for var in crate::rakuast_model::declared_ahead_vars::unit_vars_before(node) {
             let decl = self.str_ast_with_paths(&format!("{} {};", var.scope, var.name), false)?;
-            let Some(statement) = crate::rakuast::declared_ahead::first_statement(&decl) else {
+            let Some(statement) = crate::rakuast_model::declared_ahead::first_statement(&decl) else {
                 continue;
             };
             let statement = match var.cell {
-                Some(cell) => crate::rakuast::declared_ahead_vars::bind_statement(&statement, cell),
+                Some(cell) => crate::rakuast_model::declared_ahead_vars::bind_statement(&statement, cell),
                 None => statement,
             };
             unit.fields.push(RakuAstField {

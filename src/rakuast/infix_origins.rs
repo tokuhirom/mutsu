@@ -14,8 +14,6 @@ use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::SrcSpan;
 use crate::rakuast::{Item, ItemView};
 use crate::scope::NameScope;
-use crate::value::ItemValueExt;
-use crate::value::ValueView;
 
 /// Place `node`, a node just converted, and its operator / name / argument
 /// parts, from the origins its children carry.
@@ -154,21 +152,14 @@ pub(super) fn derive(names: &NameScope, node: &mut RakuAstNode) {
 /// The byte range a node's origin covers.
 // Cost: O(1).
 pub(super) fn byte_range(node: &RakuAstNode) -> Option<(usize, usize)> {
-    let origin = node.origin.0.as_ref()?.to_value();
-    let ValueView::Instance { attributes, .. } = origin.view() else {
-        return None;
-    };
-    let map = attributes.as_map();
-    let at = |name: &str| match map.get(name)?.view() {
-        ValueView::Int(char) => super::unit_source::byte_of(char).map(|b| b as usize),
-        _ => None,
-    };
+    let origin = node.origin.0.as_ref()?;
+    let at = |name: &str| super::unit_source::byte_of(origin.attr_int(name)?).map(|b| b as usize);
     Some((at("from")?, at("to")?))
 }
 
 /// The node held in `node`'s field `name`.
 // Cost: O(f), f = fields of `node`.
-pub(super) fn child<'a>(node: &'a RakuAstNode, name: &str) -> Option<&'a RakuAstNode> {
+pub(crate) fn child<'a>(node: &'a RakuAstNode, name: &str) -> Option<&'a RakuAstNode> {
     node.fields.iter().find_map(|f| match &f.value {
         RakuAstFieldValue::Node(v) if f.name == Some(name) => match v.view() {
             ItemView::RakuAst(held) => Some(held),
@@ -202,7 +193,7 @@ pub(super) fn with_child(node: &mut RakuAstNode, name: &str, f: impl FnOnce(&mut
 /// The text of the first leaf field of `node` (an `Infix`'s operator, a
 /// `Name`'s identifier).
 // Cost: O(f), f = fields of `node`.
-pub(super) fn leaf_text(node: &RakuAstNode) -> Option<String> {
+pub(crate) fn leaf_text(node: &RakuAstNode) -> Option<String> {
     node.fields.iter().find_map(|f| match &f.value {
         RakuAstFieldValue::Node(v) => match v.view() {
             ItemView::Str(s) => Some(s.to_string()),

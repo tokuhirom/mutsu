@@ -524,7 +524,7 @@ fn meta_object_of(
     }
     // A package's meta-object is its type, declared ahead of `EVAL` when the
     // unit has not run yet (ADR-17472).
-    if crate::rakuast::declared_ahead::is_package_class(node.class) {
+    if crate::rakuast_model::declared_ahead::is_package_class(node.class) {
         return Some(interp.package_node_meta_object(node));
     }
     // A block's meta-object is its closure, as its `compile-time-value`.

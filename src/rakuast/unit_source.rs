@@ -9,12 +9,11 @@
 //! them into character offsets here.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::ast::SrcSpan;
 use crate::symbol::Symbol;
-use crate::value::{Value, ValueView};
+use super::Item;
 
 /// The attributes of an `Origin::Source` instance.
 pub(crate) const ORIG_ATTR: &str = "orig";
@@ -32,8 +31,9 @@ pub(crate) const KEY_ATTR: &str = "key";
 
 /// One unit's source as the conversion sees it.
 pub(super) struct UnitSource {
-    /// The shared `RakuAST::Origin::Source` instance.
-    source: Value,
+    /// The shared `RakuAST::Origin::Source` instance (none with no runtime
+    /// to make one).
+    source: Option<Item>,
     /// Character offset of the first character of each line, ascending.
     line_starts: Vec<i64>,
     /// Byte offset of each character, when the text is not pure ASCII (a byte
@@ -61,12 +61,8 @@ impl Scope {
     // Cost: O(n), n = length of `text`.
     pub(super) fn enter_file(text: &str, file: Option<&str>) -> Scope {
         let mut unit = UnitSource::new(text);
-        if let Some(file) = file
-            && let ValueView::Instance { attributes, .. } = unit.source.view()
-        {
-            let mut attrs = attributes.as_map().clone();
-            attrs.insert(ORIGINAL_FILE_ATTR.to_string(), Value::str_from(file));
-            unit.source = Value::make_instance(Symbol::intern("RakuAST::Origin::Source"), attrs);
+        if let Some(file) = file {
+            unit.source = source_instance(text, &unit.line_starts, Some(file));
         }
         let unit = Rc::new(unit);
         let previous = CURRENT.with(|c| c.replace(Some(unit)));
@@ -78,6 +74,23 @@ impl Drop for Scope {
     fn drop(&mut self) {
         CURRENT.with(|c| *c.borrow_mut() = self.previous.take());
     }
+}
+
+/// The unit's shared `RakuAST::Origin::Source` instance, named `file` when
+/// one is given; none with no runtime to make it.
+// Cost: O(l), l = lines of the unit.
+fn source_instance(text: &str, line_starts: &[i64], file: Option<&str>) -> Option<Item> {
+    let mut attrs = vec![
+        (ORIG_ATTR.to_string(), Item::str_from(text)),
+        (
+            LINE_STARTS_ATTR.to_string(),
+            Item::array(line_starts.iter().map(|n| Item::int(*n)).collect()),
+        ),
+    ];
+    if let Some(file) = file {
+        attrs.push((ORIGINAL_FILE_ATTR.to_string(), Item::str_from(file)));
+    }
+    Item::make_instance(Symbol::intern("RakuAST::Origin::Source"), attrs)
 }
 
 impl UnitSource {
@@ -111,14 +124,8 @@ impl UnitSource {
                 }
             }
         }
-        let mut attrs = HashMap::new();
-        attrs.insert(ORIG_ATTR.to_string(), Value::str_from(text));
-        attrs.insert(
-            LINE_STARTS_ATTR.to_string(),
-            Value::array(line_starts.iter().map(|n| Value::int(*n)).collect()),
-        );
         UnitSource {
-            source: Value::make_instance(Symbol::intern("RakuAST::Origin::Source"), attrs),
+            source: source_instance(text, &line_starts, None),
             line_starts,
             char_starts,
             chars,
@@ -151,11 +158,11 @@ impl UnitSource {
 /// origin) or without a recorded span, the range collapses to the start of the
 /// line, so the line stays right and nothing is invented.
 // Cost: O(1) for ASCII text, O(log n) otherwise, n = characters of the unit.
-pub(super) fn origin_value(line: i64, span: SrcSpan) -> Value {
+pub(super) fn origin_value(line: i64, span: SrcSpan) -> Option<Item> {
     let unit = CURRENT.with(|c| c.borrow().clone());
-    let mut attrs = HashMap::new();
-    attrs.insert(LINE_ATTR.to_string(), Value::int(line));
-    attrs.insert(KEY_ATTR.to_string(), Value::TRUE);
+    let mut attrs = Vec::with_capacity(5);
+    attrs.push((LINE_ATTR.to_string(), Item::int(line)));
+    attrs.push((KEY_ATTR.to_string(), Item::TRUE));
     match unit {
         Some(unit) => {
             let (from, to) = if span.is_some() {
@@ -164,30 +171,32 @@ pub(super) fn origin_value(line: i64, span: SrcSpan) -> Value {
                 let at = unit.line_start(line);
                 (at, at)
             };
-            attrs.insert("from".to_string(), Value::int(from));
-            attrs.insert("to".to_string(), Value::int(to));
-            attrs.insert("source".to_string(), unit.source.clone());
+            attrs.push(("from".to_string(), Item::int(from)));
+            attrs.push(("to".to_string(), Item::int(to)));
+            if let Some(source) = &unit.source {
+                attrs.push(("source".to_string(), source.clone()));
+            }
         }
         None => {
-            attrs.insert("from".to_string(), Value::int(line));
-            attrs.insert("to".to_string(), Value::int(line));
+            attrs.push(("from".to_string(), Item::int(line)));
+            attrs.push(("to".to_string(), Item::int(line)));
         }
     }
-    Value::make_instance(Symbol::intern("RakuAST::Origin"), attrs)
+    Item::make_instance(Symbol::intern("RakuAST::Origin"), attrs)
 }
 
 /// The `RakuAST::Origin` of a node below the statement level that occupies
 /// `span`, when the unit's source is known: such a node's origin is only ever
 /// read through `.origin`, and a round trip that has no source never asks.
 // Cost: O(log n), n = lines (plus characters for non-ASCII text) of the unit.
-pub(super) fn span_origin_value(span: SrcSpan) -> Option<Value> {
+pub(super) fn span_origin_value(span: SrcSpan) -> Option<Item> {
     span_origin(span, false)
 }
 
 /// [`span_origin_value`] that also says whether the origin is a key
 /// (statement-level) one.
 // Cost: O(log n), n = lines (plus characters for non-ASCII text) of the unit.
-pub(super) fn span_origin(span: SrcSpan, key: bool) -> Option<Value> {
+pub(super) fn span_origin(span: SrcSpan, key: bool) -> Option<Item> {
     if !span.is_some() {
         return None;
     }
@@ -195,18 +204,17 @@ pub(super) fn span_origin(span: SrcSpan, key: bool) -> Option<Value> {
     let from = unit.char_of(span.from);
     let to = unit.char_of(span.to);
     let line = unit.line_starts.partition_point(|&start| start <= from) as i64;
-    let mut attrs = HashMap::new();
-    attrs.insert(LINE_ATTR.to_string(), Value::int(line));
-    attrs.insert("from".to_string(), Value::int(from));
-    attrs.insert("to".to_string(), Value::int(to));
-    attrs.insert("source".to_string(), unit.source.clone());
-    if key {
-        attrs.insert(KEY_ATTR.to_string(), Value::TRUE);
+    let mut attrs = Vec::with_capacity(5);
+    attrs.push((LINE_ATTR.to_string(), Item::int(line)));
+    attrs.push(("from".to_string(), Item::int(from)));
+    attrs.push(("to".to_string(), Item::int(to)));
+    if let Some(source) = &unit.source {
+        attrs.push(("source".to_string(), source.clone()));
     }
-    Some(Value::make_instance(
-        Symbol::intern("RakuAST::Origin"),
-        attrs,
-    ))
+    if key {
+        attrs.push((KEY_ATTR.to_string(), Item::TRUE));
+    }
+    Item::make_instance(Symbol::intern("RakuAST::Origin"), attrs)
 }
 
 /// Call `f` with the text of the current unit's source that `span` occupies,

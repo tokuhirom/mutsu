@@ -38,14 +38,14 @@ pub(super) fn unsupported(what: &str) -> ParseFailure {
     ))
 }
 
-pub(super) fn node_field(name: Option<&'static str>, node: RakuAstNode) -> RakuAstField {
+pub(crate) fn node_field(name: Option<&'static str>, node: RakuAstNode) -> RakuAstField {
     RakuAstField {
         name,
         value: RakuAstFieldValue::Node(Item::rakuast(Box::new(node))),
     }
 }
 
-pub(super) fn leaf_field(name: Option<&'static str>, value: Item) -> RakuAstField {
+pub(crate) fn leaf_field(name: Option<&'static str>, value: Item) -> RakuAstField {
     RakuAstField {
         name,
         value: RakuAstFieldValue::Node(value),

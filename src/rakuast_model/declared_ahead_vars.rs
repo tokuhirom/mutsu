@@ -15,9 +15,9 @@
 //! types (`declared_ahead`), and a variable gets one only once some package
 //! of its unit has been declared ahead.
 
-use super::infix_origins::{child, leaf_text};
-use super::view::{leaf_field, node_field};
-use super::{Item, ItemView, RakuAstClass, RakuAstFieldValue, RakuAstNode};
+use crate::rakuast::infix_origins::{child, leaf_text};
+use crate::rakuast::view::{leaf_field, node_field};
+use crate::rakuast::{Item, ItemView, RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::value::ItemValueExt;
 use crate::value::{Value, ValueView};
 
@@ -56,7 +56,7 @@ pub(super) fn note_unit_var(rows: &mut Vec<Value>, decl: &RakuAstNode) {
     if scope != "my" && scope != "our" {
         return;
     }
-    let Some((_, from, _)) = super::declared_ahead::origin_span(decl) else {
+    let Some((_, from, _)) = crate::rakuast_model::declared_ahead::origin_span(decl) else {
         return;
     };
     rows.push(Value::array(vec![
@@ -78,7 +78,7 @@ pub(crate) struct UnitVar {
 /// each `my` with its shared container (made now if none yet).
 // Cost: O(v), v = top-level declarations of the unit.
 pub(crate) fn unit_vars_before(node: &RakuAstNode) -> Vec<UnitVar> {
-    let Some((source, at, _)) = super::declared_ahead::origin_span(node) else {
+    let Some((source, at, _)) = crate::rakuast_model::declared_ahead::origin_span(node) else {
         return Vec::new();
     };
     let ValueView::Instance { attributes, .. } = source.view() else {
@@ -139,7 +139,7 @@ fn fresh_container(name: &str) -> Value {
 /// its unit was declared ahead.
 // Cost: O(1) average (one hash probe).
 fn cell_of(decl: &RakuAstNode) -> Option<Value> {
-    let (source, from, _) = super::declared_ahead::origin_span(decl)?;
+    let (source, from, _) = crate::rakuast_model::declared_ahead::origin_span(decl)?;
     let ValueView::Instance { attributes, .. } = source.view() else {
         return None;
     };

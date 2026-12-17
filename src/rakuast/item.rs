@@ -285,6 +285,30 @@ pub(crate) struct ItemHost {
     pub(crate) from_host: fn(&HostValue) -> Item,
     /// A node, pair or list item as a host literal.
     pub(crate) to_literal: fn(&Item) -> Literal,
+    /// An attribute of a host object (`$!from` of a `RakuAST::Origin`).
+    pub(crate) attr: fn(&HostValue, &str) -> Option<Item>,
+    /// Set an attribute of a host object; `false` for a non-object.
+    pub(crate) set_attr: fn(&HostValue, &str, Item) -> bool,
+    /// The class a host object is an instance of.
+    pub(crate) class_name: fn(&HostValue) -> Option<Symbol>,
+    /// A new instance of `class` with `attrs` set.
+    pub(crate) make_instance: fn(Symbol, Vec<(String, Item)>) -> Item,
+    /// A new hash holding `entries`.
+    pub(crate) make_hash: fn(Vec<(String, Item)>) -> Item,
+    /// A host hash's entries, `None` for a non-hash.
+    pub(crate) hash_entries: fn(&HostValue) -> Option<Vec<(String, Item)>>,
+    /// The item's `.raku`.
+    pub(crate) raku: fn(&Item) -> String,
+    /// The item's name as a debug message shows it (`unbox_debug_name`).
+    pub(crate) debug_name: fn(&Item) -> String,
+}
+
+/// The host's answers; `None` before the runtime installs them (a parse with
+/// no runtime: the object-model questions then have no answer).
+// Cost: O(1).
+#[inline]
+fn item_host() -> Option<&'static ItemHost> {
+    ITEM_HOST.get().copied()
 }
 
 static ITEM_HOST: std::sync::OnceLock<&'static ItemHost> = std::sync::OnceLock::new();
@@ -361,6 +385,82 @@ impl Item {
                 Item::List(_) => "List".to_string(),
                 Item::Lit(_) => "Any".to_string(),
             },
+        }
+    }
+
+    /// The host object the item is, if it is one.
+    // Cost: O(1).
+    #[inline]
+    pub fn as_host(&self) -> Option<&HostValue> {
+        match self {
+            Item::Lit(Literal(Repr::Host(host))) => Some(host),
+            _ => None,
+        }
+    }
+
+    /// An attribute of the host object the item is (`from` of a
+    /// `RakuAST::Origin`); `None` for anything else.
+    // Cost: O(1) besides the host's lookup.
+    pub fn attr(&self, name: &str) -> Option<Item> {
+        (item_host()?.attr)(self.as_host()?, name)
+    }
+
+    /// An integer attribute of the host object the item is.
+    // Cost: O(1) besides the host's lookup.
+    pub fn attr_int(&self, name: &str) -> Option<i64> {
+        self.attr(name)?.as_int()
+    }
+
+    /// Set an attribute of the host object the item is; `false` when it is
+    /// not one.
+    // Cost: O(1) besides the host's store.
+    pub fn set_attr(&self, name: &str, value: Item) -> bool {
+        match (item_host(), self.as_host()) {
+            (Some(h), Some(host)) => (h.set_attr)(host, name, value),
+            _ => false,
+        }
+    }
+
+    /// The class of the host object the item is.
+    // Cost: O(1) besides the host's answer.
+    pub fn class_name(&self) -> Option<Symbol> {
+        (item_host()?.class_name)(self.as_host()?)
+    }
+
+    /// A new host object: an instance of `class` with `attrs` set. `None`
+    /// with no host installed.
+    // Cost: O(a), a = attributes, besides the host's work.
+    pub fn make_instance(class: Symbol, attrs: Vec<(String, Item)>) -> Option<Item> {
+        Some((item_host()?.make_instance)(class, attrs))
+    }
+
+    /// A new host hash holding `entries`; `None` with no host installed.
+    // Cost: O(e), e = entries, besides the host's work.
+    pub fn make_hash(entries: Vec<(String, Item)>) -> Option<Item> {
+        Some((item_host()?.make_hash)(entries))
+    }
+
+    /// The entries of the host hash the item is.
+    // Cost: O(e), e = entries.
+    pub fn hash_entries(&self) -> Option<Vec<(String, Item)>> {
+        (item_host()?.hash_entries)(self.as_host()?)
+    }
+
+    /// The item's `.raku`.
+    // Cost: the host's rendering.
+    pub fn raku(&self) -> String {
+        match item_host() {
+            Some(host) => (host.raku)(self),
+            None => self.to_string_value(),
+        }
+    }
+
+    /// The item's name as a debug message shows it.
+    // Cost: the host's rendering.
+    pub fn debug_name(&self) -> String {
+        match item_host() {
+            Some(host) => (host.debug_name)(self),
+            None => self.to_string_value(),
         }
     }
 

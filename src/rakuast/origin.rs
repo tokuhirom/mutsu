@@ -16,7 +16,6 @@
 //! node's constructor form: Rakudo's `.raku` shows no origin either.
 
 use crate::scope::NameScope;
-use crate::value::ItemValueExt;
 use std::cell::Cell;
 
 use super::{RakuAstField, RakuAstFieldValue, RakuAstNode};
@@ -83,7 +82,7 @@ pub(super) fn set(names: &NameScope, node: &mut RakuAstNode, line: i64, span: cr
         node.origin.0 = Some(Item::int(line));
         return;
     }
-    node.origin.0 = Some(Item::from(super::unit_source::origin_value(line, span)));
+    node.origin.0 = super::unit_source::origin_value(line, span);
     super::use_origins::module_name(names, node, span);
     if node.class == super::RakuAstClass::StatementWhenever {
         super::expr_block_origins::whenever(node, span);
@@ -142,32 +141,16 @@ fn line_in(value: &Item) -> Option<i64> {
     if let ItemView::Int(line) = value.view() {
         return Some(line);
     }
-    let value = value.to_value();
-    match value.view() {
-        crate::value::ValueView::Instance { attributes, .. } => {
-            match attributes
-                .as_map()
-                .get(super::unit_source::LINE_ATTR)?
-                .view()
-            {
-                crate::value::ValueView::Int(line) => Some(line),
-                _ => None,
-            }
-        }
-        _ => None,
-    }
+    value.attr_int(super::unit_source::LINE_ATTR)
 }
 
 /// `set-origin($origin)`: the node's origin becomes `$origin` (a
 /// `RakuAST::Origin`, or its type object, which reads as none), answered back.
 // Cost: O(1).
 pub(crate) fn set_origin(node: &mut RakuAstNode, origin: &Item) -> Result<Item, ParseFailure> {
-    let is_origin = match origin.to_value().view() {
-        crate::value::ValueView::Instance { class_name, .. } => {
-            class_name == crate::sym!("RakuAST::Origin")
-        }
-        crate::value::ValueView::Package(name) => name == crate::sym!("RakuAST::Origin"),
-        _ => false,
+    let is_origin = match origin.view() {
+        ItemView::Package(name) => name == crate::sym!("RakuAST::Origin"),
+        _ => origin.class_name() == Some(crate::sym!("RakuAST::Origin")),
     };
     if !is_origin {
         return Err(ParseFailure::new(format!(
@@ -182,7 +165,7 @@ pub(crate) fn set_origin(node: &mut RakuAstNode, origin: &Item) -> Result<Item, 
 
 /// The `RakuAST::Origin` a node carries, if it has one.
 // Cost: O(1).
-pub(super) fn origin_of(node: &RakuAstNode) -> Option<Item> {
+pub(crate) fn origin_of(node: &RakuAstNode) -> Option<Item> {
     node.origin.0.clone()
 }
 

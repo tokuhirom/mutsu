@@ -10,20 +10,11 @@
 use super::origin::set_span;
 use super::{RakuAstFieldValue, RakuAstNode};
 use crate::rakuast::{Item, ItemView};
-use crate::value::ItemValueExt;
-use crate::value::ValueView;
 
 /// The character offset an origin ends at.
 // Cost: O(1).
 fn origin_end(node: &RakuAstNode) -> Option<i64> {
-    let origin = node.origin.0.as_ref()?.to_value();
-    let ValueView::Instance { attributes, .. } = origin.view() else {
-        return None;
-    };
-    match attributes.as_map().get("to")?.view() {
-        ValueView::Int(to) => Some(to),
-        _ => None,
-    }
+    node.origin.0.as_ref()?.attr_int("to")
 }
 
 /// The end of an operand written inside parentheses: `span` is the

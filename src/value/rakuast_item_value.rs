@@ -82,11 +82,51 @@ static ITEM_HOST: crate::rakuast::item::ItemHost = crate::rakuast::item::ItemHos
         }
         _ => Item::Lit(Literal::from_host(host.clone())),
     },
+    attr: |host, name| match host.value().view() {
+        ValueView::Instance { attributes, .. } => {
+            attributes.as_map().get(name).map(Item::from_value)
+        }
+        _ => None,
+    },
+    set_attr: |host, name, value| match host.value().view() {
+        ValueView::Instance { attributes, .. } => {
+            attributes.insert(name.to_string(), value.to_value());
+            true
+        }
+        _ => false,
+    },
+    class_name: |host| match host.value().view() {
+        ValueView::Instance { class_name, .. } => Some(class_name),
+        _ => None,
+    },
+    make_instance: |class, attrs| {
+        let attrs: crate::value::AttrMap =
+            attrs.into_iter().map(|(k, v)| (k, v.to_value())).collect();
+        Item::from_value(Value::make_instance(class, attrs))
+    },
+    make_hash: |entries| {
+        let mut map = crate::value::ValueMap::default();
+        for (k, v) in entries {
+            map.insert(k, v.to_value());
+        }
+        Item::from_value(Value::hash_bare_values(crate::value::HashData::new(map)))
+    },
+    hash_entries: |host| match host.value().view() {
+        ValueView::Hash(map) => Some(
+            map.iter()
+                .map(|(k, v)| (k.to_string(), Item::from_value(v)))
+                .collect(),
+        ),
+        _ => None,
+    },
+    raku: |item| crate::value::raku_repr::raku_value(&item.to_value()),
+    debug_name: |item| crate::value::type_name::unbox_debug_name(&item.to_value()).into_owned(),
 };
 
 /// Install the runtime's answers about the objects a RakuAST tree holds.
 // Cost: O(1).
 pub(crate) fn install_item_host() {
+    crate::rakuast_model::install();
     crate::rakuast::item::install_item_host(&ITEM_HOST);
 }
 
