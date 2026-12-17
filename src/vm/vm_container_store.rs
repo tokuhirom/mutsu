@@ -3,6 +3,35 @@
 use super::*;
 
 impl Interpreter {
+    /// The element type check of a store into a typed `Array` / `Hash` that
+    /// an expression computed (`T.new.h<a> = v`, `f()[0] = v`), whose
+    /// declared element type `value_type` the container carries (#22483). The
+    /// container has no variable name here, so a refusal reads "in
+    /// assignment" unless the container carries a descriptor name, as
+    /// rakudo's anonymous `Hash[Int].new<a> = "x"` does. A coercion type is
+    /// left to the stores that coerce.
+    // Cost: O(1) plus the type check of `val` against `value_type`.
+    pub(super) fn check_computed_element_store(
+        &mut self,
+        value_type: Option<&str>,
+        descriptor_name: Option<&str>,
+        val: &Value,
+    ) -> Result<(), RuntimeError> {
+        let Some(ty) = value_type else {
+            return Ok(());
+        };
+        if matches!(ty, "" | "Any" | "Mu") || ty.ends_with(')') || val.is_nil() {
+            return Ok(());
+        }
+        if self.type_matches_value_checked(ty, val)? {
+            return Ok(());
+        }
+        Err(match descriptor_name {
+            Some(name) => self.type_check_element_failure(name, ty, val),
+            None => self.typecheck_assignment_failure(ty, val, None),
+        })
+    }
+
     /// [`Self::unit_scope_lexical_write`] for a `SetGlobal` store: a value
     /// written to a compunit lexical's cell from one of its routines goes by
     /// that cell's checks and custom descriptor first (ADR-20492, #21329), as a

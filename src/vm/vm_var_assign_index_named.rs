@@ -7186,6 +7186,13 @@ impl Interpreter {
                 } else {
                     idx.clone()
                 };
+                if bind_cell.is_none() {
+                    self.check_computed_element_store(
+                        arc.value_type.as_deref(),
+                        arc.descriptor_name.as_deref(),
+                        &val,
+                    )?;
+                }
                 // Interior mutation: write into the hash via raw pointer
                 // so the change is visible to all holders of the same Arc.
                 // In bind mode, store the shared cell at the key; otherwise the
@@ -7223,6 +7230,13 @@ impl Interpreter {
                 // Interior mutation: write into the array via raw pointer
                 // so the change is visible to all holders of the same Arc.
                 if let Ok(i) = key.parse::<usize>() {
+                    if bind_cell.is_none() && bind_source.is_none() {
+                        self.check_computed_element_store(
+                            arc.value_type.as_deref(),
+                            arc.descriptor_name.as_deref(),
+                            &val,
+                        )?;
+                    }
                     // SAFETY: aliased in-place mutation of a shared array so the
                     // change is visible to all holders of the same Arc; see
                     // `gc_contents_mut`.
