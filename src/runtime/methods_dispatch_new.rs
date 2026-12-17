@@ -1444,7 +1444,27 @@ impl Interpreter {
                 continue;
             }
             if attr.sigil == '%' {
-                attributes.insert(attr_name, Value::hash(ValueMap::default()));
+                // The container `bless` seeds (`seed_attr_value`): the declared
+                // value type and, for `has %!h{Mu}`, an object hash's key type
+                // (#22441, Algorithm::Dijkstra's `self.CREATE`).
+                let h = Value::hash(ValueMap::default());
+                let seed = match type_constraint {
+                    Some(tc) => {
+                        let tc = self.attribute_reported_constraint(class_name, &attr_name, &tc);
+                        let (value_type, key_type) =
+                            crate::runtime::types::split_object_hash_constraint(&tc);
+                        self.tag_container_metadata(
+                            h,
+                            super::ContainerTypeInfo {
+                                value_type: value_type.to_string(),
+                                key_type: key_type.map(str::to_string),
+                                declared_type: None,
+                            },
+                        )
+                    }
+                    None => h,
+                };
+                attributes.insert(attr_name, seed);
                 continue;
             }
             let val = match type_constraint.as_deref() {
