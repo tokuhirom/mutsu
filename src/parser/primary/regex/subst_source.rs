@@ -13,9 +13,9 @@ use super::adverbs::{
     MatchAdverbs, adverbs_need_value, apply_inline_match_adverbs, build_regex_with_adverbs,
     parse_match_adverbs,
 };
+use crate::ast::regex_lit::RegexLit;
 use crate::ast::{Expr, SubstThunk};
 use crate::regex_tree::{RegexAdverb, RegexTree};
-use crate::value::Value;
 
 /// The flags a substitution's adverbs set, as `Expr::Subst` carries them.
 pub(crate) struct SubstFlags {
@@ -215,9 +215,9 @@ pub(crate) fn parse_adverb_argument(source: &str) -> Option<Expr> {
 /// `adverbs`: the one the parser builds for `rx:i/.../` or `m:g/.../`. `None`
 /// for an adverb the parser does not take.
 // Cost: O(|body| + a), a = size of the adverbs.
-pub(crate) fn regex_execution_value(body: String, adverbs: &[RegexAdverb]) -> Option<Value> {
+pub(crate) fn regex_execution_value(body: String, adverbs: &[RegexAdverb]) -> Option<RegexLit> {
     if adverbs.is_empty() {
-        return Some(Value::regex(body));
+        return Some(RegexLit::plain(body));
     }
     let written = written_adverbs(adverbs);
     let (rest, parsed) = parse_match_adverbs(&written, "m").ok()?;
@@ -228,7 +228,7 @@ pub(crate) fn regex_execution_value(body: String, adverbs: &[RegexAdverb]) -> Op
     Some(if adverbs_need_value(&parsed) {
         build_regex_with_adverbs(pattern, &parsed)
     } else {
-        Value::regex(pattern)
+        RegexLit::plain(pattern)
     })
 }
 
@@ -257,7 +257,7 @@ pub(crate) fn match_adverb_exprs(adverbs: &[RegexAdverb]) -> Option<MatchAdverbE
 /// `:nth`/`:x`. `None` when the value alone is the whole match. Takes the
 /// dynamic expressions out of `adverbs`.
 // Cost: O(|nth| + |x|).
-pub(super) fn dynamic_match_expr(value: &Value, adverbs: &mut MatchAdverbs) -> Option<Expr> {
+pub(super) fn dynamic_match_expr(value: &RegexLit, adverbs: &mut MatchAdverbs) -> Option<Expr> {
     let nth_expr = adverbs.nth.as_deref().map(adverb_argument_expr);
     let x_expr = adverbs.repeat.as_deref().map(adverb_argument_expr);
     if adverbs.pos_expr.is_none()
@@ -279,7 +279,7 @@ pub(super) fn dynamic_match_expr(value: &Value, adverbs: &mut MatchAdverbs) -> O
 /// Build the source-level value of an `rx/.../` term. Even when its adverbs
 /// can be folded into inline pattern modifiers, retain the RegexWithAdverbs
 /// wrapper because `.gist` and `.raku` distinguish it from `/.../`.
-pub(crate) fn rx_execution_value(body: String, adverbs: &[RegexAdverb]) -> Option<Value> {
+pub(crate) fn rx_execution_value(body: String, adverbs: &[RegexAdverb]) -> Option<RegexLit> {
     if adverbs.is_empty() {
         return Some(build_regex_with_adverbs(
             body,

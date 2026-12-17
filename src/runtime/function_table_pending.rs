@@ -56,6 +56,58 @@ pub(crate) struct PendingRegistration {
     /// (`EXPORT::DEFAULT::name`, `Pkg::EXPORT::DEFAULT::name`, ...): the
     /// same base name as `key`, under other packages.
     pub(crate) alias_keys: Vec<Symbol>,
+    /// The signature type aliases an op resolved in its declaring scope when
+    /// it was deferred, by plan index: a replay runs outside that scope.
+    pub(crate) resolved_signatures: Vec<(u32, ResolvedSignature)>,
+}
+
+/// What the alias pass of a `RegisterSub` op (`vm_register_sub_ops`) resolved
+/// in the declaring scope.
+#[derive(Clone, Debug)]
+pub(crate) struct ResolvedSignature {
+    /// The signature's type spellings that name an alias, and their targets.
+    pub(crate) frame_aliases: Vec<(String, String)>,
+    /// The parameters with the aliases resolved, when any was.
+    pub(crate) param_defs: Option<Vec<crate::ast::ParamDef>>,
+    /// The return type with its alias resolved, when it named one.
+    pub(crate) return_type: Option<String>,
+}
+
+thread_local! {
+    /// The resolved signature of the op a replay is running (plan index and
+    /// mainline), handed to the op by [`with_replay_signature`].
+    static REPLAY_SIGNATURE: std::cell::RefCell<Option<(u32, usize, ResolvedSignature)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Run `f` (the replay of plan op `idx` of `code`) with `resolved` as the
+/// op's alias pass result.
+// Cost: O(1) plus `f`.
+pub(crate) fn with_replay_signature<R>(
+    idx: u32,
+    code: &CompiledCode,
+    resolved: Option<ResolvedSignature>,
+    f: impl FnOnce() -> R,
+) -> R {
+    let key = std::ptr::from_ref(code) as usize;
+    let saved = REPLAY_SIGNATURE.with(|cell| cell.replace(resolved.map(|r| (idx, key, r))));
+    let result = f();
+    REPLAY_SIGNATURE.with(|cell| *cell.borrow_mut() = saved);
+    result
+}
+
+/// The resolved signature a replay handed to plan op `idx` of `code`.
+// Cost: O(1).
+pub(crate) fn take_replay_signature(idx: u32, code: &CompiledCode) -> Option<ResolvedSignature> {
+    let key = std::ptr::from_ref(code) as usize;
+    REPLAY_SIGNATURE.with(|cell| {
+        let mut cell = cell.borrow_mut();
+        if cell.as_ref().is_some_and(|(i, k, _)| *i == idx && *k == key) {
+            cell.take().map(|(_, _, r)| r)
+        } else {
+            None
+        }
+    })
 }
 
 impl PendingRegistration {
@@ -298,6 +350,7 @@ impl FunctionTable {
             .find(|e| e.key == entry.key && Arc::ptr_eq(&e.code, &entry.code))
         {
             existing.ops.push(idx);
+            existing.resolved_signatures.extend(entry.resolved_signatures);
             return false;
         }
         entries.push(entry);

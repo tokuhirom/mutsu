@@ -1591,7 +1591,7 @@ pub(crate) enum Expr {
     /// untouched.
     ShadowableTermKeyword {
         name: crate::symbol::Symbol,
-        value: Value,
+        value: Literal,
     },
     /// A bare, paren-less, argument-less use of an imported routine's name
     /// (`t;`, `t.hi`) parsed in a compunit that `use`d a module exporting
@@ -1612,7 +1612,7 @@ pub(crate) enum Expr {
     /// RakuAST conversion. Execution still consumes `value` until the shared
     /// tree's lowering covers the whole regex grammar (ADR-0088).
     RegexLiteral {
-        value: Value,
+        value: regex_lit::RegexLit,
         tree: crate::regex_tree::RegexTree,
     },
     /// A literal whose original source text differs from the canonical
@@ -1673,11 +1673,11 @@ pub(crate) enum Expr {
     CodeVar(String),
     EnvIndex(String),
     /// m/pattern/ — match against $_ and return the result
-    MatchRegex(Value),
+    MatchRegex(regex_lit::RegexLit),
     /// A parser-created static m/pattern/ with its source-level tree retained
     /// for RakuAST conversion. Execution remains the existing match opcode.
     MatchRegexTree {
-        value: Value,
+        value: regex_lit::RegexLit,
         tree: crate::regex_tree::RegexTree,
     },
     /// `m:pos(EXPR)/pattern/` / `m:continue(EXPR)/pattern/` (and the `:p`/`:c`
@@ -1686,7 +1686,7 @@ pub(crate) enum Expr {
     /// patched with a freshly-evaluated `pos`/`continue` position at every
     /// match, since a plain `Value` constant cannot carry a live expression.
     MatchRegexDynamicAdverbs {
-        value: Value,
+        value: regex_lit::RegexLit,
         pos_expr: Option<Box<Expr>>,
         continue_expr: Option<Box<Expr>>,
         /// The `:nth` argument (`m:nth($n)/.../`, `m:2nd/.../`), evaluated at
@@ -3995,6 +3995,7 @@ pub(crate) mod lit_view;
 pub(crate) mod literal;
 pub(crate) mod origin_hash;
 pub mod parse_failure;
+pub(crate) mod regex_lit;
 pub(crate) use host_value::HostValue;
 pub(crate) use literal::{LitView, Literal};
 pub(crate) mod atomic_op;

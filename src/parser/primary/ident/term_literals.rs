@@ -351,7 +351,7 @@ fn shadowable_term(expr: Expr, kw: &'static str) -> Expr {
         Expr::Literal(value) if crate::parser::stmt::simple::term_keywords_shadowable() => {
             Expr::ShadowableTermKeyword {
                 name: Symbol::intern(kw),
-                value: value.into_value(),
+                value,
             }
         }
         other => other,

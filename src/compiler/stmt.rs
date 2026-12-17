@@ -163,13 +163,18 @@ impl Compiler {
         if !matches!(op, TokenKind::SmartMatch | TokenKind::BangTilde) {
             return false;
         }
-        let literal;
         let regex = match right.as_ref() {
             Expr::MatchRegex(v) => v,
-            Expr::Literal(v) => {
-                literal = v.to_value();
-                &literal
-            }
+            Expr::Literal(v) => match v.as_regex() {
+                Some(lit) => lit,
+                None => {
+                    return matches!(
+                        v.to_value().view(),
+                        ValueView::RegexWithAdverbs(a)
+                            if a.global || a.overlap || a.exhaustive || a.repeat.is_some()
+                    );
+                }
+            },
             Expr::RegexLiteral { value, .. } => value,
             Expr::MatchRegexTree { value, .. } => value,
             // `:x` is evaluated where the match runs, so its presence is in
@@ -180,11 +185,10 @@ impl Compiler {
             Expr::MatchRegexDynamicAdverbs { value, .. } => value,
             _ => return false,
         };
-        matches!(
-            regex.view(),
-            ValueView::RegexWithAdverbs(a)
-                if a.global || a.overlap || a.exhaustive || a.repeat.is_some()
-        )
+        // `:x` is never on a literal: it rides as an expression.
+        regex
+            .adverbs()
+            .is_some_and(|a| a.global || a.overlap || a.exhaustive)
     }
 
     /// Returns true if the expression contains a state variable declaration at
@@ -344,13 +348,10 @@ impl Compiler {
     pub(super) fn compile_condition_expr(&mut self, cond: &Expr) {
         match cond {
             Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Regex { .. }) => {
-                self.compile_expr(&Expr::MatchRegex(match cond {
-                    Expr::Literal(v) => crate::value::Value::from(v.clone()),
-                    _ => unreachable!(),
-                }));
+                self.compile_match_regex_topic(&lit.to_value(), false);
             }
             Expr::RegexLiteral { value, tree } | Expr::MatchRegexTree { value, tree } => {
-                let value = value.with_regex_source_tree(tree.clone());
+                let value = value.to_value_with_tree(tree);
                 self.compile_match_regex(&value);
             }
             other => self.compile_expr(other),

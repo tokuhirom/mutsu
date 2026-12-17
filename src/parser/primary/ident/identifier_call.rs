@@ -1456,7 +1456,7 @@ pub(crate) fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             if r.starts_with('{') {
                 let (r_body, pat) = parse_raw_braced_regex_body(r)?;
                 let value = anon_regex_value(input, r, r_body, &pat, kind, None)?;
-                return Ok((r_body, Expr::Literal(crate::ast::Literal::from(value))));
+                return Ok((r_body, Expr::Literal(crate::ast::Literal::regex_lit(value))));
             }
             if r.starts_with('(')
                 && let Ok((r, param_defs)) = parse_anon_regex_signature(r)
@@ -1464,7 +1464,7 @@ pub(crate) fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             {
                 let (r_body, pat) = parse_raw_braced_regex_body(r)?;
                 let value = anon_regex_value(input, r, r_body, &pat, kind, Some(param_defs))?;
-                return Ok((r_body, Expr::Literal(crate::ast::Literal::from(value))));
+                return Ok((r_body, Expr::Literal(crate::ast::Literal::regex_lit(value))));
             }
         }
         "gather" => {

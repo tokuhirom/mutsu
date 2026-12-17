@@ -1,7 +1,7 @@
 //! Anonymous regex declarators retain signatures, trees and written source.
+use crate::ast::regex_lit::RegexLit;
 use crate::parser::helpers::ws;
 use crate::parser::parse_result::{PError, PResult, parse_char};
-use crate::value::Value;
 
 /// The optional `<signature>` of an anonymous `token`/`regex`/`rule` term
 /// (`token ( Str:D $text! where { … } ) { … }`). Mirrors the named
@@ -32,7 +32,7 @@ pub(super) fn anon_regex_value(
     raw_body: &str,
     kind: crate::regex_tree::RegexDeclKind,
     params: Option<Vec<crate::ast::ParamDef>>,
-) -> Result<Value, PError> {
+) -> Result<RegexLit, PError> {
     use crate::parser::stmt::class::token_body::normalize_token_pattern;
     let body_source = source_prefix(body_region, after.len()).ok_or_else(|| {
         PError::fatal("Anonymous regex body lost its source boundary".to_string())
@@ -60,12 +60,12 @@ pub(super) fn anon_regex_value(
             tree.declaration_kind = Some(kind);
             tree
         });
-    let value = Value::anon_regex_code(finalize_anon_regex_pattern(raw_body, kind), params);
+    let value = RegexLit::anon_code(finalize_anon_regex_pattern(raw_body, kind), params);
     let value = match tree {
-        Some(tree) => value.with_regex_source_tree(tree),
+        Some(tree) => value.with_source_tree(tree),
         None => value,
     };
-    Ok(value.with_regex_declared_source(declaration_source))
+    Ok(value.with_declared_source(declaration_source))
 }
 
 /// `body` with each `$?LINE` inside a `{ ... }` code block replaced by the
