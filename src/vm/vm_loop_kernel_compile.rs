@@ -74,6 +74,8 @@ pub(super) struct LoopCtx {
     /// What the inlined calls on carried objects were resolved under, which
     /// each of their reads re-checks (`vm_loop_kernel_obj`, ADR-22416 D5).
     pub(super) obj_guard: super::vm_loop_kernel_obj::ObjGuard,
+    /// The `Str` value lanes of the run (`vm_kernel_strv`, ADR-22513).
+    pub(super) strv: super::vm_kernel_strv::StrLanes,
 }
 
 const CTX_POLL: i32 = 0;
@@ -96,7 +98,7 @@ extern "C" fn loop_poll(ctx: *mut LoopCtx) {
 
 fn ty(k: SlotKind) -> types::Type {
     match k {
-        SlotKind::Int | SlotKind::StrLen | SlotKind::Obj => types::I64,
+        SlotKind::Int | SlotKind::StrLen | SlotKind::Obj | SlotKind::Str => types::I64,
         SlotKind::Num => types::F64,
     }
 }
@@ -327,7 +329,13 @@ fn build(
         elem,
         objs: typed.objs.clone(),
         virt_vars,
+        strv: typed.strv.clone(),
     };
+    // Each iteration starts from the `Str` value slots' current values
+    // (ADR-22513 D4).
+    if typed.strv.written {
+        em.strv_commit();
+    }
     em.poll();
     let body_blk = em.b.create_block();
     match *shape {

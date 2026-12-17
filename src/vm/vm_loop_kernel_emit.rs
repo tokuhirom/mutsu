@@ -36,7 +36,8 @@ pub(super) fn clty(k: K) -> types::Type {
         | K::StrItem
         | K::Sunk
         | K::Ctor(_)
-        | K::Virt(_) => types::I64,
+        | K::Virt(_)
+        | K::StrVal(_) => types::I64,
     }
 }
 
@@ -71,6 +72,8 @@ pub(super) struct Em<'f, 'c> {
     pub(super) objs: crate::opcode::kernel_slot::ObjPrograms,
     /// The lanes of each scalar-replaced slot, in argument order.
     pub(super) virt_vars: BTreeMap<u32, Vec<(Variable, K)>>,
+    /// The `Str` lanes of the region (ADR-22513).
+    pub(super) strv: super::vm_loop_kernel_strv::StrvTyped,
 }
 
 impl Em<'_, '_> {
@@ -273,6 +276,10 @@ impl Em<'_, '_> {
                 continue;
             }
             if let Some(next) = self.obj_emit(i, &mut stack)? {
+                i = next;
+                continue;
+            }
+            if let Some(next) = self.strv_emit(i, &mut stack)? {
                 i = next;
                 continue;
             }

@@ -139,10 +139,8 @@ impl Joiner {
         for p in pieces.iter() {
             cap += match p.piece()? {
                 Piece::Int(_) => MAX_INT_CHARS,
-                Piece::Val(v) => match v.view() {
-                    crate::value::ValueView::Str(arc) => arc.byte_len(),
-                    _ => return None,
-                },
+                // A tag probe, not `view()`: only a `Str` joins.
+                Piece::Val(v) => v.as_str_body()?.byte_len(),
             };
         }
         // A result under `STRAND_MIN_BYTES` (`cap` bounds it) is built flat
@@ -380,15 +378,9 @@ fn inline_pieces<'a>(
                     len = end;
                 }
                 Piece::Val(v) => {
-                    // A tag probe first: `view()` would decode a lazy
-                    // `Match` just to refuse it.
-                    if !v.is_str_value() {
-                        return None;
-                    }
-                    let crate::value::ValueView::Str(arc) = v.view() else {
-                        return None;
-                    };
-                    let text = arc.as_str();
+                    // A tag probe: `view()` would decode a lazy `Match`
+                    // just to refuse it.
+                    let text = v.as_str_body()?.as_str();
                     let end = len.checked_add(text.len())?;
                     buf.get_mut(len..end)?.copy_from_slice(text.as_bytes());
                     len = end;
