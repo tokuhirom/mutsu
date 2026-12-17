@@ -294,7 +294,7 @@ registry's `new` row, so it does not touch the call-plan machinery of other meth
 
 ### Guards, pins and parity
 
-D5 and D6 use D2's pins (NativeCall for nothing here; `Types.rakumod` for both), are evaluated at
+D5 and D6 use D2's `Types.rakumod` pin, are evaluated at
 each call, are turned off by `MUTSU_NATIVECALL_INTRINSICS=0`, and keep the vendored files
 verbatim. Each slice adds a `t/nativecall/` test that compares results with raku and with the
 switch off: int/uint/num/Str stores, a store past the end (the array grows), a `Str` into an int
