@@ -4,9 +4,10 @@ use super::lower::{
     positional_leaf, unsupported,
 };
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, Stmt};
+use crate::rakuast::{Item, ItemView};
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
 
 const SOURCE_CLOSED_BLOCK_HEREDOC: &str = "source-closed-block-heredoc";
 
@@ -16,7 +17,7 @@ const SOURCE_CLOSED_BLOCK_HEREDOC: &str = "source-closed-block-heredoc";
 pub(super) fn view_closed_block_heredoc(
     names: &NameScope,
     content: &str,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let mut quoted =
         super::view::view_expr(names, &crate::parser::interpolate_heredoc_content(content)?)?;
     if quoted.class != RakuAstClass::QuotedString {
@@ -24,7 +25,7 @@ pub(super) fn view_closed_block_heredoc(
     }
     quoted.fields.push(super::view::leaf_field(
         Some(SOURCE_CLOSED_BLOCK_HEREDOC),
-        Value::str(content.to_string()),
+        Item::str(content.to_string()),
     ));
     Ok(quoted)
 }
@@ -35,14 +36,14 @@ pub(super) fn is_source_field(field: &RakuAstField) -> bool {
 }
 
 // Cost: O(n), n = quoted-string expression size.
-pub(super) fn view_format(names: &NameScope, args: &[Expr]) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn view_format(names: &NameScope, args: &[Expr]) -> Result<RakuAstNode, ParseFailure> {
     view_processed(names, args, "format")
 }
 
 /// A shell quote's command run (`qx/echo hi/`, the `exec` processor): the
 /// `QuotedString` of its command with `exec` first in its processors (#17950).
 // Cost: O(n), n = the command's node size.
-pub(super) fn view_exec(names: &NameScope, args: &[Expr]) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn view_exec(names: &NameScope, args: &[Expr]) -> Result<RakuAstNode, ParseFailure> {
     view_processed(names, args, "exec")
 }
 
@@ -52,7 +53,7 @@ fn view_processed(
     names: &NameScope,
     args: &[Expr],
     processor: &str,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let [string] = args else {
         return Err(super::view::unsupported("processed quote arguments"));
     };
@@ -68,13 +69,13 @@ fn view_processed(
         let RakuAstFieldValue::List(processors) = &mut field.value else {
             return Err(unsupported(&quoted));
         };
-        processors.insert(0, Value::str_from(processor));
+        processors.insert(0, Item::str_from(processor));
     } else {
         quoted.fields.insert(
             0,
             RakuAstField {
                 name: Some("processors"),
-                value: RakuAstFieldValue::List(vec![Value::str_from(processor)]),
+                value: RakuAstFieldValue::List(vec![Item::str_from(processor)]),
             },
         );
     }
@@ -88,21 +89,21 @@ fn view_processed(
 // Cost: O(p), p = processors of the node.
 pub(super) fn word_quote_content(
     node: &RakuAstNode,
-) -> Result<Option<(bool, bool, String)>, RuntimeError> {
+) -> Result<Option<(bool, bool, String)>, ParseFailure> {
     let Some((quotewords, val)) = words_processors(node)? else {
         return Ok(None);
     };
     let [segment] = list_field(node, "segments")? else {
         return Err(unsupported(node));
     };
-    let ValueView::RakuAst(segment) = segment.view() else {
+    let ItemView::RakuAst(segment) = segment.view() else {
         return Err(unsupported(node));
     };
     if segment.class != RakuAstClass::StrLiteral {
         return Err(unsupported(node));
     }
     match positional_leaf(segment)?.view() {
-        ValueView::Str(text) => Ok(Some((quotewords, val, text.to_string()))),
+        ItemView::Str(text) => Ok(Some((quotewords, val, text.to_string()))),
         _ => Err(unsupported(node)),
     }
 }
@@ -110,7 +111,7 @@ pub(super) fn word_quote_content(
 /// `(quotewords, val)` for a word quote's processors; `None` for a string
 /// without processors.
 // Cost: O(p), p = processors of the node.
-fn words_processors(node: &RakuAstNode) -> Result<Option<(bool, bool)>, RuntimeError> {
+fn words_processors(node: &RakuAstNode) -> Result<Option<(bool, bool)>, ParseFailure> {
     if !node.fields.iter().any(|f| f.name == Some("processors")) {
         return Ok(None);
     }
@@ -133,8 +134,8 @@ fn words_processors(node: &RakuAstNode) -> Result<Option<(bool, bool)>, RuntimeE
 // Cost: O(p), p = processors of the node.
 fn interpolating_words(
     node: &RakuAstNode,
-    segments: &[Value],
-) -> Result<Option<bool>, RuntimeError> {
+    segments: &[Item],
+) -> Result<Option<bool>, ParseFailure> {
     if !node.fields.iter().any(|f| f.name == Some("processors")) {
         return Ok(None);
     }
@@ -146,12 +147,12 @@ fn interpolating_words(
         _ => return Ok(None),
     };
     let one_literal = matches!(segments, [s]
-        if matches!(s.view(), ValueView::RakuAst(seg) if seg.class == RakuAstClass::StrLiteral));
+        if matches!(s.view(), ItemView::RakuAst(seg) if seg.class == RakuAstClass::StrLiteral));
     Ok((!one_literal).then_some(val))
 }
 
 // Cost: O(n), n = quoted-string node size.
-pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Expr, RuntimeError> {
+pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Expr, ParseFailure> {
     if let Some(field) = node
         .fields
         .iter()
@@ -160,7 +161,7 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Expr, Runti
         let RakuAstFieldValue::Node(content) = &field.value else {
             return Err(unsupported(node));
         };
-        let ValueView::Str(content) = content.view() else {
+        let ItemView::Str(content) = content.view() else {
             return Err(unsupported(node));
         };
         // The count is not kept; one closed block is what the field records.
@@ -175,7 +176,7 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Expr, Runti
         .any(|field| field.name == Some("processors"))
     {
         let processors = list_field(node, "processors")?;
-        let first = processors.first().and_then(Value::as_str);
+        let first = processors.first().and_then(Item::as_str);
         if matches!(first, Some("format" | "exec")) {
             let wrap = if first == Some("exec") {
                 crate::ast::quote_processing::exec
@@ -200,7 +201,7 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Expr, Runti
 }
 
 // Cost: O(n), n = segments and their expression sizes.
-fn lower_contents(names: &NameScope, node: &RakuAstNode) -> Result<Expr, RuntimeError> {
+fn lower_contents(names: &NameScope, node: &RakuAstNode) -> Result<Expr, ParseFailure> {
     let segments = list_field(node, "segments")?;
     if let Some(val) = interpolating_words(node, segments)? {
         return super::word_quote::lower(names, node, val);
@@ -237,7 +238,7 @@ fn lower_contents(names: &NameScope, node: &RakuAstNode) -> Result<Expr, Runtime
         });
     }
     if segments.len() == 1
-        && let ValueView::RakuAst(seg) = segments[0].view()
+        && let ItemView::RakuAst(seg) = segments[0].view()
         && seg.class == RakuAstClass::StrLiteral
     {
         return Ok(Expr::Literal(crate::ast::Literal::from(positional_leaf(
@@ -248,7 +249,7 @@ fn lower_contents(names: &NameScope, node: &RakuAstNode) -> Result<Expr, Runtime
     // lowered segments (`StrLiteral` runs and interpolated terms alike).
     let mut parts = Vec::with_capacity(segments.len());
     for s in segments {
-        let ValueView::RakuAst(seg) = s.view() else {
+        let ItemView::RakuAst(seg) = s.view() else {
             return Err(unsupported(node));
         };
         // An interpolated code block (`"a{ $x }b"`) is a `Block`

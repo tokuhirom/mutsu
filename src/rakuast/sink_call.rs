@@ -13,7 +13,7 @@
 //! The `Int` answers are rakudo's own types and are kept.
 
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode, hierarchy};
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// Classes (or roles) whose `needs-sink-call` is `False`.
 const FALSE_FOR: &[&str] = &[
@@ -38,7 +38,7 @@ const FALSE_FOR: &[&str] = &[
 fn first_node(node: &RakuAstNode) -> Option<&RakuAstNode> {
     match node.fields.first().map(|f| &f.value) {
         Some(RakuAstFieldValue::Node(v)) => match v.view() {
-            ValueView::RakuAst(inner) => Some(inner),
+            ItemView::RakuAst(inner) => Some(inner),
             _ => None,
         },
         _ => None,
@@ -48,36 +48,36 @@ fn first_node(node: &RakuAstNode) -> Option<&RakuAstNode> {
 /// `needs-sink-call` of the operator `op` an `ApplyInfix` applies: `Hyper` and
 /// `Reverse` answer for the operator they wrap.
 // Cost: O(d), d = nesting depth of meta operators.
-fn infix_answer(op: &RakuAstNode) -> Value {
+fn infix_answer(op: &RakuAstNode) -> Item {
     match op.class {
-        RakuAstClass::Assignment | RakuAstClass::MetaInfixAssign => Value::int(0),
+        RakuAstClass::Assignment | RakuAstClass::MetaInfixAssign => Item::int(0),
         RakuAstClass::MetaInfixHyper | RakuAstClass::MetaInfixReverse => {
-            first_node(op).map_or_else(|| Value::truth(true), infix_answer)
+            first_node(op).map_or_else(|| Item::truth(true), infix_answer)
         }
         _ if hierarchy::does(op.class.printed_name(), "RakuAST::Infix") == Some(true) => {
             let text = op.fields.first().and_then(|f| match &f.value {
                 RakuAstFieldValue::Node(v) => match v.view() {
-                    ValueView::Str(s) => Some(s.to_string()),
+                    ItemView::Str(s) => Some(s.to_string()),
                     _ => None,
                 },
                 _ => None,
             });
             match text.as_deref() {
-                Some(":=" | "~~" | "does") => Value::int(0),
-                Some("xx") => Value::int(1),
-                _ => Value::truth(true),
+                Some(":=" | "~~" | "does") => Item::int(0),
+                Some("xx") => Item::int(1),
+                _ => Item::truth(true),
             }
         }
-        _ => Value::truth(true),
+        _ => Item::truth(true),
     }
 }
 
 /// `needs-sink-call` of `node`.
 // Cost: O(d + k), d = depth of the class's MRO, k = number of overriding classes.
-pub(crate) fn needs_sink_call(node: &RakuAstNode) -> Value {
+pub(crate) fn needs_sink_call(node: &RakuAstNode) -> Item {
     let class = node.class.printed_name();
     if hierarchy::does(class, "RakuAST::Call::Name") == Some(true) {
-        return Value::int(1);
+        return Item::int(1);
     }
     if class == "RakuAST::ApplyInfix" {
         let infix = node.fields.iter().find_map(|f| match (&f.name, &f.value) {
@@ -85,15 +85,15 @@ pub(crate) fn needs_sink_call(node: &RakuAstNode) -> Value {
             _ => None,
         });
         return match infix.map(|v| v.view()) {
-            Some(ValueView::RakuAst(op)) => infix_answer(op),
-            _ => Value::truth(true),
+            Some(ItemView::RakuAst(op)) => infix_answer(op),
+            _ => Item::truth(true),
         };
     }
     if FALSE_FOR
         .iter()
         .any(|owner| hierarchy::does(class, owner) == Some(true))
     {
-        return Value::truth(false);
+        return Item::truth(false);
     }
-    Value::truth(true)
+    Item::truth(true)
 }

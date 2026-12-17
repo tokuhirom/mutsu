@@ -28,9 +28,10 @@ use super::view::{
     type_capture_node, type_captures_field, unsupported, view_expr,
 };
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, ParamDef, ParamTarget};
+use crate::rakuast::Item;
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value};
 
 /// The parts of a named parameter, read off the parser's alias chain.
 struct Flat<'a> {
@@ -44,7 +45,7 @@ struct Flat<'a> {
 }
 
 /// Follow `pd`'s alias chain down to the parameter it binds.
-fn flatten(pd: &ParamDef) -> Result<Flat<'_>, RuntimeError> {
+fn flatten(pd: &ParamDef) -> Result<Flat<'_>, ParseFailure> {
     let mut aliases = Vec::new();
     let mut levels = vec![pd];
     let mut cur = pd;
@@ -121,7 +122,7 @@ fn inner_level_is_plain(level: &ParamDef, is_target: bool) -> bool {
             || matches!(level.target, ParamTarget::Brackets | ParamTarget::Parens))
 }
 
-fn set_once<'a, T: ?Sized>(slot: &mut Option<&'a T>, value: &'a T) -> Result<(), RuntimeError> {
+fn set_once<'a, T: ?Sized>(slot: &mut Option<&'a T>, value: &'a T) -> Result<(), ParseFailure> {
     if slot.is_some() {
         return Err(unsupported("named alias with a property on two levels"));
     }
@@ -135,7 +136,7 @@ pub(super) fn named_parameter(
     names: &NameScope,
     pd: &ParamDef,
     type_setting: bool,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let flat = flatten(pd)?;
     if flat.names.is_empty() {
         return Err(unsupported("named alias without a name"));
@@ -165,7 +166,7 @@ pub(super) fn named_parameter(
     }
     fields.push(RakuAstField {
         name: Some("names"),
-        value: RakuAstFieldValue::List(flat.names.into_iter().map(Value::str).collect()),
+        value: RakuAstFieldValue::List(flat.names.into_iter().map(Item::str).collect()),
     });
     if let Some(name) = type_capture_name(pd) {
         fields.push(type_captures_field(type_capture_node(names, name)?));
@@ -178,7 +179,7 @@ pub(super) fn named_parameter(
                 class: RakuAstClass::ParameterTargetVar,
                 fields: vec![super::view::leaf_field(
                     Some("name"),
-                    Value::str(format!("{sigil}{desigil}")),
+                    Item::str(format!("{sigil}{desigil}")),
                 )],
             },
         ));
@@ -189,7 +190,7 @@ pub(super) fn named_parameter(
         Some(d) => fields.push(node_field(Some("default"), view_expr(names, d)?)),
         None if pd.required || pd.optional_marker => fields.push(RakuAstField {
             name: Some("optional"),
-            value: RakuAstFieldValue::Node(Value::truth(!pd.required)),
+            value: RakuAstFieldValue::Node(Item::truth(!pd.required)),
         }),
         None => {}
     }
@@ -223,7 +224,7 @@ pub(super) fn wrap_aliases(
     mut def: ParamDef,
     names: &[String],
     owner: &RakuAstNode,
-) -> Result<ParamDef, RuntimeError> {
+) -> Result<ParamDef, ParseFailure> {
     if is_anonymous_named(owner) {
         def.named = true;
         return Ok(def);

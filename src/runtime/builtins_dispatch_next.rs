@@ -941,13 +941,13 @@ impl Interpreter {
                                         "RakuAST subclass construction did not yield an instance",
                                     ));
                                 };
-                                attributes.set_rakuast_base(node);
+                                attributes.set_rakuast_base(node.to_value());
                                 Ok(instance)
                             },
                         ));
                     }
                     Ok(None) => {}
-                    Err(error) => return Some(Err(error)),
+                    Err(error) => return Some(Err(error.into())),
                 }
             }
             if let Some(res) = self.try_native_builtin_construct(*cn, args) {

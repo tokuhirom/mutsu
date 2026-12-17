@@ -9,7 +9,7 @@
 use super::infix_origins::byte_range;
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::SrcSpan;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// Put the Pod blocks that lie inside a block of a statement into that
 /// block's statement list.
@@ -60,36 +60,36 @@ fn place(node: &mut RakuAstNode, at: usize, end: usize, block: &RakuAstNode, sou
     }
     let Some(list) = node.fields.iter_mut().find_map(|f| match &mut f.value {
         RakuAstFieldValue::Node(v) => match v.view() {
-            ValueView::RakuAst(n) if n.class == RakuAstClass::StatementList => Some(v),
+            ItemView::RakuAst(n) if n.class == RakuAstClass::StatementList => Some(v),
             _ => None,
         },
         _ => None,
     }) else {
         return false;
     };
-    let ValueView::RakuAst(held) = list.view() else {
+    let ItemView::RakuAst(held) = list.view() else {
         return false;
     };
     let mut inner = RakuAstNode::clone(held);
     insert_in_list(&mut inner, at, end, block, source);
-    *list = Value::rakuast(Box::new(inner));
+    *list = Item::rakuast(Box::new(inner));
     true
 }
 
 // Cost: O(size of the subtree).
 fn place_in_value(
-    child: &mut Value,
+    child: &mut Item,
     at: usize,
     end: usize,
     block: &RakuAstNode,
     source: &str,
 ) -> bool {
-    let ValueView::RakuAst(held) = child.view() else {
+    let ItemView::RakuAst(held) = child.view() else {
         return false;
     };
     let mut node = RakuAstNode::clone(held);
     if place(&mut node, at, end, block, source) {
-        *child = Value::rakuast(Box::new(node));
+        *child = Item::rakuast(Box::new(node));
         true
     } else {
         false
@@ -129,9 +129,9 @@ fn outside_quotes(node: &RakuAstNode, at: usize) -> bool {
         }
         true
     }
-    fn child_ok(value: &Value, at: usize) -> bool {
+    fn child_ok(value: &Item, at: usize) -> bool {
         match value.view() {
-            ValueView::RakuAst(child) => walk(child, at),
+            ItemView::RakuAst(child) => walk(child, at),
             _ => true,
         }
     }
@@ -143,8 +143,8 @@ fn outside_quotes(node: &RakuAstNode, at: usize) -> bool {
 /// the heredoc's text.
 // Cost: O(n), n = nodes of the subtree.
 pub(super) fn heredoc_bodies(node: &RakuAstNode, out: &mut Vec<(usize, usize)>) {
-    let mut each = |value: &Value| {
-        if let ValueView::RakuAst(child) = value.view() {
+    let mut each = |value: &Item| {
+        if let ItemView::RakuAst(child) = value.view() {
             if node.class == RakuAstClass::Heredoc
                 && let Some(range) = byte_range(child)
             {
@@ -182,7 +182,7 @@ fn insert_in_list(
         let RakuAstFieldValue::Node(v) = &f.value else {
             return;
         };
-        let ValueView::RakuAst(child) = v.view() else {
+        let ItemView::RakuAst(child) = v.view() else {
             return;
         };
         let Some((from, to)) = byte_range(child) else {
@@ -216,7 +216,7 @@ fn insert_in_list(
         {
             fields.push(RakuAstField {
                 name: None,
-                value: RakuAstFieldValue::Node(Value::rakuast(Box::new(node))),
+                value: RakuAstFieldValue::Node(Item::rakuast(Box::new(node))),
             });
         }
         fields.push(f);
@@ -224,9 +224,9 @@ fn insert_in_list(
     if let Some(node) = pending.take() {
         fields.push(RakuAstField {
             name: None,
-            value: RakuAstFieldValue::Node(Value::rakuast(Box::new(node))),
+            value: RakuAstFieldValue::Node(Item::rakuast(Box::new(node))),
         });
     }
     list.fields = fields;
-    list.origin.0 = super::unit_source::span_origin_value(SrcSpan::new(low, high));
+    list.origin.0 = super::unit_source::span_origin_value(SrcSpan::new(low, high)).map(Item::from);
 }

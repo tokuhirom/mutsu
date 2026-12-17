@@ -17,9 +17,9 @@
 use super::lower::{infix_token, lower_expr, named_child, prefix_token};
 use super::{RakuAstClass, RakuAstNode};
 use crate::ast::Expr;
+use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
 use crate::token_kind::TokenKind;
-use crate::value::RuntimeError;
 
 /// One comparison of a chain: the node holding its `left` / `right` operands,
 /// its operator, and whether it is the negated form (`!before`).
@@ -81,7 +81,7 @@ fn node_of_link(node: &RakuAstNode) -> Option<&RakuAstNode> {
 pub(super) fn lower_chain(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<Option<Expr>, RuntimeError> {
+) -> Result<Option<Expr>, ParseFailure> {
     let mut links = Vec::new();
     let mut cursor = node;
     while let Some(l) = link(cursor) {

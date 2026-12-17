@@ -8,7 +8,7 @@
 //! statement long answers the `Int` `0`, not `False`.
 
 use super::{RakuAstField, RakuAstFieldValue, RakuAstNode};
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// Classes that do the `CompileTimeValue` role.
 const ROLE: &[&str] = &[
@@ -82,7 +82,7 @@ const ROLE: &[&str] = &[
 
 /// The child nodes of `node` that are its statements or segments (the hidden
 /// origin fields excluded).
-fn children(node: &RakuAstNode) -> Vec<Value> {
+fn children(node: &RakuAstNode) -> Vec<Item> {
     let mut out = Vec::new();
     for field in &node.fields {
         if super::origin::is_origin(field) {
@@ -93,7 +93,7 @@ fn children(node: &RakuAstNode) -> Vec<Value> {
     out
 }
 
-fn collect(field: &RakuAstField, out: &mut Vec<Value>) {
+fn collect(field: &RakuAstField, out: &mut Vec<Item>) {
     match &field.value {
         RakuAstFieldValue::Node(v) => out.push(v.clone()),
         RakuAstFieldValue::List(items) => out.extend(items.iter().cloned()),
@@ -101,26 +101,26 @@ fn collect(field: &RakuAstField, out: &mut Vec<Value>) {
     }
 }
 
-fn named_node(node: &RakuAstNode, name: &str) -> Option<Value> {
+fn named_node(node: &RakuAstNode, name: &str) -> Option<Item> {
     node.fields.iter().find_map(|f| match (&f.name, &f.value) {
         (Some(n), RakuAstFieldValue::Node(v)) if *n == name => Some(v.clone()),
         _ => None,
     })
 }
 
-fn of_value(value: &Value) -> Value {
+fn of_value(value: &Item) -> Item {
     match value.view() {
-        ValueView::RakuAst(node) => has_compile_time_value(node),
-        _ => Value::truth(false),
+        ItemView::RakuAst(node) => has_compile_time_value(node),
+        _ => Item::truth(false),
     }
 }
 
 /// `has-compile-time-value` of `node`.
 // Cost: O(n), n = size of the node's statement or segment children.
-pub(crate) fn has_compile_time_value(node: &RakuAstNode) -> Value {
+pub(crate) fn has_compile_time_value(node: &RakuAstNode) -> Item {
     let class = node.class.printed_name();
     if ROLE.contains(&class) {
-        return Value::truth(true);
+        return Item::truth(true);
     }
     match class {
         // Every segment a plain string.
@@ -135,15 +135,15 @@ pub(crate) fn has_compile_time_value(node: &RakuAstNode) -> Value {
                     out
                 })
                 .unwrap_or_default();
-            Value::truth(segments.iter().all(|s| {
-                matches!(s.view(), ValueView::RakuAst(n) if n.class.printed_name() == "RakuAST::StrLiteral")
+            Item::truth(segments.iter().all(|s| {
+                matches!(s.view(), ItemView::RakuAst(n) if n.class.printed_name() == "RakuAST::StrLiteral")
             }))
         }
         // Exactly one statement, whose answer it is; any other count is `0`.
         "RakuAST::StatementList" | "RakuAST::SemiList" | "RakuAST::StatementSequence" => {
             match children(node).as_slice() {
                 [only] => of_value(only),
-                _ => Value::int(0),
+                _ => Item::int(0),
             }
         }
         "RakuAST::Statement::Expression" => {
@@ -152,26 +152,26 @@ pub(crate) fn has_compile_time_value(node: &RakuAstNode) -> Value {
                 .iter()
                 .any(|f| matches!(f.name, Some("condition-modifier" | "loop-modifier")))
             {
-                return Value::int(0);
+                return Item::int(0);
             }
-            named_node(node, "expression").map_or_else(|| Value::truth(false), |e| of_value(&e))
+            named_node(node, "expression").map_or_else(|| Item::truth(false), |e| of_value(&e))
         }
         "RakuAST::Circumfix::Parentheses" => children(node)
             .first()
-            .map_or_else(|| Value::int(0), of_value),
+            .map_or_else(|| Item::int(0), of_value),
         // A setting term (`pi`, `True`) the unit resolved has its value at
         // compile time; rakudo answers the `Int` `1`. A hand-built one has
         // no resolution.
         "RakuAST::Term::Name" | "RakuAST::Term::Enum" => {
             if node.origin.2.is_some() {
-                Value::int(1)
+                Item::int(1)
             } else {
-                Value::truth(false)
+                Item::truth(false)
             }
         }
         "RakuAST::ColonPair::Value" => {
-            named_node(node, "value").map_or_else(|| Value::truth(false), |v| of_value(&v))
+            named_node(node, "value").map_or_else(|| Item::truth(false), |v| of_value(&v))
         }
-        _ => Value::truth(false),
+        _ => Item::truth(false),
     }
 }

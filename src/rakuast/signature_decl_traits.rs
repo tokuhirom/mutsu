@@ -13,23 +13,24 @@ use super::view::{leaf_field, node_field, statement_expression, view_expr};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::SrcSpan;
+use crate::ast::parse_failure::ParseFailure;
+use crate::rakuast::{Item, ItemView};
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
 
 /// Construct the same declaring signature shape produced by the parser.
 // Cost: O(a), a = number of constructor arguments (a fixed number of lookups).
-pub(super) fn construct(args: &[Value]) -> Result<Value, RuntimeError> {
+pub(super) fn construct(args: &[Item]) -> Result<Item, ParseFailure> {
     let ctor = "RakuAST::VarDeclaration::Signature.new";
     let signature = super::named_arg(args, "signature")
-        .ok_or_else(|| RuntimeError::new(format!("{ctor} requires `signature`")))?;
+        .ok_or_else(|| ParseFailure::new(format!("{ctor} requires `signature`")))?;
     super::require_rakuast_class(&signature, RakuAstClass::Signature, ctor)?;
     let mut fields = vec![RakuAstField {
         name: Some("signature"),
         value: RakuAstFieldValue::Node(signature),
     }];
     if let Some(scope) = super::named_arg(args, "scope") {
-        if !matches!(scope.view(), ValueView::Str(_)) {
-            return Err(RuntimeError::new(format!(
+        if !matches!(scope.view(), ItemView::Str(_)) {
+            return Err(ParseFailure::new(format!(
                 "{ctor} expects `scope` to be Str"
             )));
         }
@@ -43,10 +44,10 @@ pub(super) fn construct(args: &[Value]) -> Result<Value, RuntimeError> {
         });
     }
     if let Some(init) = super::named_arg(args, "initializer") {
-        if !matches!(init.view(), ValueView::RakuAst(n) if matches!(n.class,
+        if !matches!(init.view(), ItemView::RakuAst(n) if matches!(n.class,
             RakuAstClass::InitializerAssign | RakuAstClass::InitializerBind))
         {
-            return Err(RuntimeError::new(format!(
+            return Err(ParseFailure::new(format!(
                 "{ctor} expects an assignment or binding initializer"
             )));
         }
@@ -55,7 +56,7 @@ pub(super) fn construct(args: &[Value]) -> Result<Value, RuntimeError> {
             value: RakuAstFieldValue::Node(init),
         });
     }
-    Ok(Value::rakuast(Box::new(RakuAstNode {
+    Ok(Item::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::VarDeclarationSignature,
         fields,
@@ -68,7 +69,7 @@ pub(super) fn construct(args: &[Value]) -> Result<Value, RuntimeError> {
 pub(super) fn default_trait(
     names: &NameScope,
     default: &Expr,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let semilist = RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::SemiList,
@@ -93,7 +94,7 @@ pub(super) fn traits_field(traits: &[RakuAstNode]) -> RakuAstField {
         value: RakuAstFieldValue::List(
             traits
                 .iter()
-                .map(|t| Value::rakuast(Box::new(t.clone())))
+                .map(|t| Item::rakuast(Box::new(t.clone())))
                 .collect(),
         ),
     }
@@ -122,7 +123,7 @@ pub(super) fn with_declaration(target: &mut RakuAstNode, traits: &[RakuAstNode])
 pub(super) fn group_default(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<Option<Expr>, RuntimeError> {
+) -> Result<Option<Expr>, ParseFailure> {
     let Some(RakuAstFieldValue::List(traits)) = node
         .fields
         .iter()
@@ -132,7 +133,7 @@ pub(super) fn group_default(
         return Ok(None);
     };
     for value in traits {
-        let ValueView::RakuAst(trait_node) = value.view() else {
+        let ItemView::RakuAst(trait_node) = value.view() else {
             continue;
         };
         let is_default = trait_node.class == RakuAstClass::TraitIs
@@ -174,7 +175,7 @@ pub(super) fn place(
         return;
     };
     super::decl_origins::traits(names, node, &clauses);
-    let placed: Vec<Value> = match node.fields.iter().find(|f| f.name == Some("traits")) {
+    let placed: Vec<Item> = match node.fields.iter().find(|f| f.name == Some("traits")) {
         Some(RakuAstField {
             value: RakuAstFieldValue::List(traits),
             ..
@@ -193,7 +194,7 @@ pub(super) fn place(
             return;
         };
         for value in parameters.iter_mut() {
-            let ValueView::RakuAst(param) = value.view() else {
+            let ItemView::RakuAst(param) = value.view() else {
                 continue;
             };
             let mut param = RakuAstNode::clone(param);
@@ -211,7 +212,7 @@ pub(super) fn place(
                     }
                 });
             });
-            *value = Value::rakuast(Box::new(param));
+            *value = Item::rakuast(Box::new(param));
         }
     });
 }
@@ -229,12 +230,12 @@ pub(super) fn param_traits(param: &mut RakuAstNode, traits: &[(SrcSpan, SrcSpan)
         return;
     };
     for (value, &(whole, name)) in nodes.iter_mut().zip(traits) {
-        let ValueView::RakuAst(node) = value.view() else {
+        let ItemView::RakuAst(node) = value.view() else {
             continue;
         };
         let mut node = RakuAstNode::clone(node);
         super::origin::set_span(&mut node, whole);
         super::infix_origins::with_child(&mut node, "name", |n| super::origin::set_span(n, name));
-        *value = Value::rakuast(Box::new(node));
+        *value = Item::rakuast(Box::new(node));
     }
 }

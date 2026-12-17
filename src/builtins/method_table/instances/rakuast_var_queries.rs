@@ -11,7 +11,7 @@ fn desigilname(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
         ValueView::RakuAst(node) => crate::rakuast::var_queries::desigilname(node),
         _ => None,
     });
-    Ok(answer.unwrap_or(Value::NIL))
+    Ok((answer.unwrap_or(crate::rakuast::Item::from(Value::NIL))).to_value())
 }
 
 pub(super) static ROWS: &[MethodRow] = &[MethodRow {

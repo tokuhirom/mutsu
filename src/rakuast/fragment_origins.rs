@@ -11,8 +11,8 @@
 
 use super::{RakuAstFieldValue, RakuAstNode};
 use crate::ast::SrcSpan;
+use crate::rakuast::{Item, ItemView};
 use crate::scope::NameScope;
-use crate::value::{Value, ValueView};
 
 /// Give the statements held by `list` (the `SemiList` of a subscript), which
 /// were read from `text` starting at byte `at` of the unit, their ranges.
@@ -62,7 +62,7 @@ pub(super) fn expression(names: &NameScope, target: &mut RakuAstNode, text: &str
 // argument's text.
 pub(super) fn arguments(names: &NameScope, call: &mut RakuAstNode, inside: SrcSpan) {
     super::infix_origins::with_child(call, "args", |list| {
-        let items: Vec<&mut Value> = list
+        let items: Vec<&mut Item> = list
             .fields
             .iter_mut()
             .filter_map(|f| match &mut f.value {
@@ -99,10 +99,10 @@ pub(super) fn list_operands(names: &NameScope, node: &mut RakuAstNode) {
 /// `to`, that has no range: the text between its neighbours (or the ends),
 /// less the commas, is parsed on its own and its ranges copied over.
 // Cost: O(n), n = `to - from`, plus the parse of each unplaced item's text.
-fn comma_items(names: &NameScope, mut items: Vec<&mut Value>, from: usize, to: usize) {
+fn comma_items(names: &NameScope, mut items: Vec<&mut Item>, from: usize, to: usize) {
     use super::infix_origins::byte_range;
-    let range = |v: &Value| match v.view() {
-        ValueView::RakuAst(item) => byte_range(item),
+    let range = |v: &Item| match v.view() {
+        ItemView::RakuAst(item) => byte_range(item),
         _ => None,
     };
     let last = items.len().saturating_sub(1);
@@ -153,12 +153,12 @@ fn comma_items(names: &NameScope, mut items: Vec<&mut Value>, from: usize, to: u
         }
         // `written` is a slice of `text`: its offset there.
         let at = lo + (written.as_ptr() as usize - text.as_ptr() as usize);
-        let ValueView::RakuAst(item) = items[i].view() else {
+        let ItemView::RakuAst(item) = items[i].view() else {
             continue;
         };
         let mut item = RakuAstNode::clone(item);
         expression(names, &mut item, written, at);
-        *items[i] = Value::rakuast(Box::new(item));
+        *items[i] = Item::rakuast(Box::new(item));
     }
 }
 
@@ -202,11 +202,11 @@ fn copy_fields(target: &mut RakuAstNode, source: &RakuAstNode, top: bool) {
 }
 
 // Cost: O(n), n = nodes of the smaller tree.
-fn copy_value(target: &mut Value, source: &Value, top: bool) {
-    let (ValueView::RakuAst(t), ValueView::RakuAst(s)) = (target.view(), source.view()) else {
+fn copy_value(target: &mut Item, source: &Item, top: bool) {
+    let (ItemView::RakuAst(t), ItemView::RakuAst(s)) = (target.view(), source.view()) else {
         return;
     };
     let mut t = RakuAstNode::clone(t);
     copy(&mut t, s, top);
-    *target = Value::rakuast(Box::new(t));
+    *target = Item::rakuast(Box::new(t));
 }

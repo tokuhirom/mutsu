@@ -9,10 +9,11 @@ use super::lower::{lower_expr, named_child, named_child_or_positional, positiona
 use super::view::{leaf_field, node_field, view_expr};
 use super::{RakuAstClass, RakuAstNode};
 use crate::ast::Expr;
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::parsed::{HyperPrefix, ParsedExpr};
+use crate::rakuast::{Item, ItemView};
 use crate::scope::NameScope;
 use crate::symbol::Symbol;
-use crate::value::{RuntimeError, Value, ValueView};
 
 /// The routine the lowered hyper prefix calls.
 const HYPER_PREFIX: &str = "__mutsu_hyper_prefix";
@@ -55,11 +56,11 @@ pub(super) fn node(
     names: &NameScope,
     symbol: &str,
     operand: &Expr,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let prefix = RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::Prefix,
-        fields: vec![leaf_field(None, Value::str(symbol.to_string()))],
+        fields: vec![leaf_field(None, Item::str(symbol.to_string()))],
     };
     Ok(RakuAstNode {
         origin: Default::default(),
@@ -80,7 +81,7 @@ pub(super) fn node(
 
 /// The `ApplyPrefix` of a marked hyper slip (`|<< EXPR`): the parser's `|EXPR`.
 // Cost: O(n), n = size of the operand.
-pub(super) fn slip_node(names: &NameScope, slip: &Expr) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn slip_node(names: &NameScope, slip: &Expr) -> Result<RakuAstNode, ParseFailure> {
     match slip {
         Expr::Unary { expr, .. } => node(names, "|", expr),
         other => view_expr(names, other),
@@ -90,7 +91,7 @@ pub(super) fn slip_node(names: &NameScope, slip: &Expr) -> Result<RakuAstNode, R
 /// The `ApplyPostfix` of a marked hyper call (`@a».(args)`): the parser's
 /// `@a».CALL-ME(args)` as `MetaPostfix::Hyper(Call::Term(args))`.
 // Cost: O(n), n = size of the target and arguments.
-pub(super) fn call_term_node(names: &NameScope, call: &Expr) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn call_term_node(names: &NameScope, call: &Expr) -> Result<RakuAstNode, ParseFailure> {
     let Expr::HyperMethodCall {
         target,
         args,
@@ -122,7 +123,7 @@ pub(super) fn call_term_node(names: &NameScope, call: &Expr) -> Result<RakuAstNo
 /// The call for an `ApplyPrefix` over a `MetaPrefix::Hyper`, or `None` for any
 /// other prefix.
 // Cost: O(n), n = size of the operand.
-pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Option<Result<Expr, RuntimeError>> {
+pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Option<Result<Expr, ParseFailure>> {
     let prefix = named_child(node, "prefix").ok()?;
     if prefix.class != RakuAstClass::MetaPrefixHyper {
         return None;
@@ -130,7 +131,7 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Option<Result<Expr
     Some((|| {
         let op = named_child_or_positional(prefix)?;
         let symbol = match positional_leaf(op)?.view() {
-            ValueView::Str(s) if op.class == RakuAstClass::Prefix => s.to_string(),
+            ItemView::Str(s) if op.class == RakuAstClass::Prefix => s.to_string(),
             _ => return Err(super::lower::unsupported(prefix)),
         };
         // Only the prefixes the parser itself hypers have a runtime form.

@@ -7,7 +7,7 @@
 use super::infix_origins::{byte_range, child, with_child};
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::SrcSpan;
-use crate::value::ValueView;
+use crate::rakuast::ItemView;
 
 /// Place the unplaced `VarDeclaration::Simple` left operand of `node`, an
 /// `ApplyInfix` written from the declaration's scope, when it has no type or
@@ -26,7 +26,7 @@ pub(super) fn leading_declaration(node: &mut RakuAstNode) {
     let leaf = |name: &str| {
         left.fields.iter().find_map(|f| match &f.value {
             RakuAstFieldValue::Node(v) if f.name == Some(name) => match v.view() {
-                ValueView::Str(s) => Some(s.to_string()),
+                ItemView::Str(s) => Some(s.to_string()),
                 _ => None,
             },
             _ => None,

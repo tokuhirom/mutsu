@@ -10,7 +10,8 @@
 //! and `.raku` of a constructed node.
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::ast::parse_failure::ParseFailure;
+use crate::rakuast::{Item, ItemView};
 
 /// What one named argument holds.
 #[derive(Clone, Copy)]
@@ -346,7 +347,7 @@ pub(super) fn is_supported(class: RakuAstClass) -> bool {
 /// `CLASS.new(:name(...), ...)` for a class listed above, or `None` for any
 /// other class.
 // Cost: O(a + k), a = arguments, k = items of the list arguments.
-pub(super) fn construct(class_name: &str, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+pub(super) fn construct(class_name: &str, args: &[Item]) -> Option<Result<Item, ParseFailure>> {
     if let Some(built) = positional(class_name, args) {
         return Some(built);
     }
@@ -359,15 +360,15 @@ pub(super) fn construct(class_name: &str, args: &[Value]) -> Option<Result<Value
 /// `StatementSequence.new(|@statements)` and `Nqp.new($op, |@args)`, whose
 /// arguments are positional fields.
 // Cost: O(a), a = arguments.
-fn positional(class_name: &str, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+fn positional(class_name: &str, args: &[Item]) -> Option<Result<Item, ParseFailure>> {
     let node = |class, fields| {
-        Ok(Value::rakuast(Box::new(RakuAstNode {
+        Ok(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class,
             fields,
         })))
     };
-    let positional_fields = |args: &[Value]| -> Vec<RakuAstField> {
+    let positional_fields = |args: &[Item]| -> Vec<RakuAstField> {
         args.iter()
             .map(|value| RakuAstField {
                 name: None,
@@ -390,13 +391,13 @@ fn positional(class_name: &str, args: &[Value]) -> Option<Result<Value, RuntimeE
         }
         // `FakeSignature.new($signature, :$block)`.
         "RakuAST::FakeSignature" => {
-            let positional: Vec<Value> = args
+            let positional: Vec<Item> = args
                 .iter()
-                .filter(|a| !matches!(a.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
+                .filter(|a| !matches!(a.view(), ItemView::Pair(..)))
                 .cloned()
                 .collect();
             let [signature] = positional.as_slice() else {
-                return Some(Err(RuntimeError::new(
+                return Some(Err(ParseFailure::new(
                     "RakuAST::FakeSignature.new expects a signature",
                 )));
             };
@@ -412,19 +413,19 @@ fn positional(class_name: &str, args: &[Value]) -> Option<Result<Value, RuntimeE
         // `Regex::Nested.new($goal, $expr)`: two positional regexes.
         "RakuAST::Regex::Nested" => match args {
             [_, _] => node(RakuAstClass::RegexNested, positional_fields(args)),
-            _ => Err(RuntimeError::new(
+            _ => Err(ParseFailure::new(
                 "RakuAST::Regex::Nested.new expects a goal and an expression",
             )),
         },
         // `Var::NamedCapture.new($index, :$sigil, :@colonpairs)`.
         "RakuAST::Var::NamedCapture" => {
-            let positional: Vec<Value> = args
+            let positional: Vec<Item> = args
                 .iter()
-                .filter(|a| !matches!(a.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
+                .filter(|a| !matches!(a.view(), ItemView::Pair(..)))
                 .cloned()
                 .collect();
             let [index] = positional.as_slice() else {
-                return Some(Err(RuntimeError::new(
+                return Some(Err(ParseFailure::new(
                     "RakuAST::Var::NamedCapture.new expects an index",
                 )));
             };
@@ -460,7 +461,7 @@ fn positional(class_name: &str, args: &[Value]) -> Option<Result<Value, RuntimeE
                 _ => match super::named_arg(args, "name") {
                     Some(name) => name,
                     None => {
-                        return Some(Err(RuntimeError::new(
+                        return Some(Err(ParseFailure::new(
                             "RakuAST::Label.new expects the label's name",
                         )));
                     }
@@ -476,7 +477,7 @@ fn positional(class_name: &str, args: &[Value]) -> Option<Result<Value, RuntimeE
         }
         "RakuAST::Nqp" => match args.first() {
             Some(op) if op.as_str().is_some() => node(RakuAstClass::Nqp, positional_fields(args)),
-            _ => Err(RuntimeError::new(
+            _ => Err(ParseFailure::new(
                 "RakuAST::Nqp.new expects the operation name first",
             )),
         },
@@ -488,21 +489,17 @@ fn build(
     class_name: &str,
     class: RakuAstClass,
     schema: &[Arg],
-    args: &[Value],
-) -> Result<Value, RuntimeError> {
-    if args
-        .iter()
-        .any(|a| !matches!(a.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
-    {
-        return Err(RuntimeError::new(format!(
+    args: &[Item],
+) -> Result<Item, ParseFailure> {
+    if args.iter().any(|a| !matches!(a.view(), ItemView::Pair(..))) {
+        return Err(ParseFailure::new(format!(
             "{class_name}.new takes named arguments only"
         )));
     }
     // A name the class does not take is refused, as rakudo's bind does.
     for arg in args {
         let name = match arg.view() {
-            ValueView::Pair(key, _) => key.to_string(),
-            ValueView::ValuePair(key, _) => key.to_string_value(),
+            ItemView::Pair(key, _) => key.to_string_value(),
             _ => continue,
         };
         if !schema.iter().any(|(known, _, _)| *known == name)
@@ -510,7 +507,7 @@ fn build(
                 .iter()
                 .any(|(class, dropped)| *class == class_name && *dropped == name)
         {
-            return Err(RuntimeError::new(format!(
+            return Err(ParseFailure::new(format!(
                 "Unexpected named argument '{name}' passed"
             )));
         }
@@ -531,28 +528,24 @@ fn build(
         let value = match (given, missing) {
             (Some(value), _) => value,
             (None, Required) => {
-                return Err(RuntimeError::new(format!(
+                return Err(ParseFailure::new(format!(
                     "{class_name}.new requires a `{name}` argument"
                 )));
             }
             (None, Omit) => continue,
-            (None, DefaultStr(s)) => Value::str(s.to_string()),
-            (None, DefaultFalse) => Value::truth(false),
+            (None, DefaultStr(s)) => Item::str(s.to_string()),
+            (None, DefaultFalse) => Item::truth(false),
         };
         let value = match kind {
             Node => RakuAstFieldValue::Node(value),
-            Flag if value.truthy() => RakuAstFieldValue::Node(Value::truth(true)),
+            Flag if value.truthy() => RakuAstFieldValue::Node(Item::truth(true)),
             Flag => continue,
             List | Items => {
-                let one;
                 let items = match value.as_list_items() {
                     Some(items) => items,
-                    None if matches!(kind, Items) => {
-                        one = [value.clone()];
-                        &one[..]
-                    }
+                    None if matches!(kind, Items) => std::borrow::Cow::Owned(vec![value.clone()]),
                     None => {
-                        return Err(RuntimeError::new(format!(
+                        return Err(ParseFailure::new(format!(
                             "{class_name}.new expects `{name}` to be a list"
                         )));
                     }
@@ -560,12 +553,7 @@ fn build(
                 if items.is_empty() && matches!(missing, Omit) {
                     continue;
                 }
-                RakuAstFieldValue::List(
-                    items
-                        .iter()
-                        .map(|item| item.with_deref(|v| v.descalarize().clone()))
-                        .collect(),
-                )
+                RakuAstFieldValue::List(items.iter().map(Item::deref_container).collect())
             }
         };
         fields.push(RakuAstField {
@@ -581,7 +569,7 @@ fn build(
     {
         super::for_otherwise::keep(&mut fields, block)?;
     }
-    Ok(Value::rakuast(Box::new(RakuAstNode {
+    Ok(Item::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class,
         fields,
@@ -614,7 +602,7 @@ fn exclusive_flags(fields: &mut Vec<RakuAstField>) {
 
 /// Whether `value` is a `RakuAST::ArgList` with no arguments.
 // Cost: O(1).
-pub(super) fn is_empty_arg_list(value: &Value) -> bool {
-    matches!(value.view(), ValueView::RakuAst(node)
+pub(super) fn is_empty_arg_list(value: &Item) -> bool {
+    matches!(value.view(), ItemView::RakuAst(node)
         if node.class == RakuAstClass::ArgList && node.fields.is_empty())
 }

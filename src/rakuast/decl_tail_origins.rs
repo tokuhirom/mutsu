@@ -11,8 +11,9 @@
 use super::infix_origins::{byte_range, child, child_at, with_child};
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::SrcSpan;
+use crate::rakuast::Item;
+use crate::rakuast::ItemView;
 use crate::scope::NameScope;
-use crate::value::ValueView;
 
 /// Place the unplaced head that `node`, an infix or list-infix application
 /// with a range, starts with, and what it holds.
@@ -57,7 +58,7 @@ fn with_operand0(node: &mut RakuAstNode, f: impl FnOnce(&mut RakuAstNode)) {
     {
         let mut held = held.clone();
         f(&mut held);
-        *first = crate::value::Value::rakuast(Box::new(held));
+        *first = Item::rakuast(Box::new(held));
     }
 }
 
@@ -109,7 +110,7 @@ fn starts_as_written(head: &RakuAstNode, from: usize) -> bool {
                     .iter()
                     .find_map(|f| match &f.value {
                         RakuAstFieldValue::Node(v) if f.name == Some("scope") => match v.view() {
-                            ValueView::Str(s) => Some(s.to_string()),
+                            ItemView::Str(s) => Some(s.to_string()),
                             _ => None,
                         },
                         _ => None,

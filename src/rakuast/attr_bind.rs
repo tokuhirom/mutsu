@@ -14,7 +14,7 @@
 //! `Var::Lexical`'s `$!desigilname`) is left to the generic attribute path.
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode, fields};
-use crate::value::{Value, ValueView};
+use crate::rakuast::Item;
 
 /// The model field name an attribute name spells: `$!left` is `left`.
 // Cost: O(1).
@@ -44,7 +44,7 @@ fn is_positional_payload(node: &RakuAstNode, key: &str) -> bool {
 /// `nqp::getattr` of the attribute `attr` on `node`: its model field, or `None`
 /// when the attribute is not one of the class's model fields.
 // Cost: O(f + c), f = fields of the node, c = child values copied.
-pub(crate) fn get_attribute(node: &RakuAstNode, attr: &str) -> Option<Value> {
+pub(crate) fn get_attribute(node: &RakuAstNode, attr: &str) -> Option<Item> {
     let key = attribute_key(attr)?;
     let declared = node.fields.iter().any(|f| f.name == Some(key))
         || model_field(node.class, key).is_some()
@@ -66,7 +66,7 @@ fn constructor_name(class: RakuAstClass, key: &str) -> Option<&'static str> {
 /// `nqp::bindattr` of the attribute `attr` on `node` to `value`, in place:
 /// `false` when the attribute is not one of the class's model fields.
 // Cost: O(f + e), f = fields of the node, e = elements of a list value.
-pub(crate) fn bind_attribute(node: &mut RakuAstNode, attr: &str, value: Value) -> bool {
+pub(crate) fn bind_attribute(node: &mut RakuAstNode, attr: &str, value: Item) -> bool {
     let Some(key) = attribute_key(attr) else {
         return false;
     };
@@ -111,9 +111,9 @@ pub(crate) fn bind_attribute(node: &mut RakuAstNode, attr: &str, value: Value) -
 
 /// A bound value as a field: a list field holds the elements of a list value.
 // Cost: O(e), e = elements of a list value.
-fn field_value(value: Value, as_list: bool) -> RakuAstFieldValue {
-    if as_list && let ValueView::Array(items, _) = value.view() {
-        return RakuAstFieldValue::List(items.as_slice().to_vec());
+fn field_value(value: Item, as_list: bool) -> RakuAstFieldValue {
+    if as_list && let Some(items) = value.as_list_items() {
+        return RakuAstFieldValue::List(items.into_owned());
     }
     RakuAstFieldValue::Node(value)
 }

@@ -4,8 +4,8 @@
 use super::view::node_field;
 use super::{RakuAstClass, RakuAstNode};
 use crate::ast::Expr;
+use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::RuntimeError;
 
 /// `TERM .meth` (`Spelling::DottyInfixCall`): the method call's postfix
 /// application as rakudo's dotty infix,
@@ -14,7 +14,7 @@ use crate::value::RuntimeError;
 pub(super) fn continuation_call(
     names: &NameScope,
     call: &Expr,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let mut node = super::view::view_expr(names, call)?;
     if node.class != RakuAstClass::ApplyPostfix {
         return Ok(node);

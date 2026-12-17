@@ -14,7 +14,7 @@
 use super::view::node_field;
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::{EnumVariantForm, Expr};
-use crate::value::Value;
+use crate::rakuast::Item;
 
 /// The hidden field holding the implicit traits.
 const FIELD: &str = "implicit-traits";
@@ -42,7 +42,7 @@ pub(super) fn field(
         "StringyEnumeration"
     };
     let does = |role: &str| {
-        Value::rakuast(Box::new(RakuAstNode {
+        Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::TraitDoes,
             fields: vec![node_field(None, super::bareword::simple_type_node(role))],
@@ -97,7 +97,7 @@ pub(super) fn is_hidden(node: &RakuAstNode, field: &RakuAstField) -> bool {
 /// `.traits` of an enum with implicit traits: the written ones, then those.
 /// `None` for any other node or method.
 // Cost: O(t), t = traits.
-pub(super) fn accessor(node: &RakuAstNode, method: &str) -> Option<Value> {
+pub(super) fn accessor(node: &RakuAstNode, method: &str) -> Option<Item> {
     if node.class != RakuAstClass::TypeEnum || method != "traits" {
         return None;
     }
@@ -110,7 +110,7 @@ pub(super) fn accessor(node: &RakuAstNode, method: &str) -> Option<Value> {
     let implicit = list(FIELD)?;
     let mut traits = list("traits").unwrap_or_default();
     traits.extend(implicit);
-    Some(Value::array(traits))
+    Some(Item::array(traits))
 }
 
 /// `.clean-clone` of an enum: the declaration without its implicit traits,

@@ -9,8 +9,8 @@
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::ParamDef;
+use crate::rakuast::Item;
 use crate::scope::NameScope;
-use crate::value::Value;
 
 /// The kind of routine whose body a statement list is.
 #[derive(Clone, Copy)]
@@ -29,7 +29,7 @@ pub(crate) fn routine_scope_node(
     kind: RoutineKind,
     name: &str,
     params: Option<&[ParamDef]>,
-) -> Option<Value> {
+) -> Option<Item> {
     let class = match kind {
         RoutineKind::Sub => RakuAstClass::Sub,
         RoutineKind::Method => RakuAstClass::Method,
@@ -40,7 +40,7 @@ pub(crate) fn routine_scope_node(
     if !name.is_empty() {
         fields.push(RakuAstField {
             name: Some("name"),
-            value: RakuAstFieldValue::Node(Value::rakuast(Box::new(
+            value: RakuAstFieldValue::Node(Item::rakuast(Box::new(
                 super::view::name_from_identifier(name),
             ))),
         });
@@ -48,16 +48,16 @@ pub(crate) fn routine_scope_node(
     // Without a written signature rakudo's scope has none yet (the type object)
     // while the body is parsed, where a node built later shows an empty one.
     let signature = match params {
-        Some(params) => Value::rakuast(Box::new(
+        Some(params) => Item::rakuast(Box::new(
             super::routine_origins::anon_signature(&names, params, None).ok()?,
         )),
-        None => Value::package(crate::symbol::Symbol::intern("RakuAST::Signature")),
+        None => Item::package(crate::symbol::Symbol::intern("RakuAST::Signature")),
     };
     fields.push(RakuAstField {
         name: Some("signature"),
         value: RakuAstFieldValue::Node(signature),
     });
-    Some(Value::rakuast(Box::new(RakuAstNode {
+    Some(Item::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class,
         fields,

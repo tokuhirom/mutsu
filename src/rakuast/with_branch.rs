@@ -5,6 +5,7 @@
 use super::pointy_bind::{
     pointy_param_bind_decl, pointy_topic_bind, simple_pointy_bind, topicalize,
 };
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, GivenWithKind, ParamDef, Stmt};
 
 /// The then-branch of `with COND [-> PARAM] { BODY }`: the topicalization and
@@ -17,7 +18,7 @@ pub(crate) fn with_then_branch(
     param_name: &Option<String>,
     param_def: &Option<ParamDef>,
     body: Vec<Stmt>,
-) -> Result<Vec<Stmt>, crate::value::RuntimeError> {
+) -> Result<Vec<Stmt>, ParseFailure> {
     let cond_expr = cond_expr.clone();
     let tmp_var = tmp_var.clone();
     let param_name = param_name.clone();

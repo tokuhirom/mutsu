@@ -5,18 +5,19 @@
 //! or routine belongs to that one. Measured over nine shapes.
 
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::ast::parse_failure::ParseFailure;
+use crate::rakuast::{Item, ItemView};
 
 // Cost: O(n), n = size of the block's own body.
 pub(crate) fn declares_placeholder(node: &RakuAstNode) -> bool {
     node.fields.iter().any(|field| {
-        let values: Vec<&Value> = match &field.value {
+        let values: Vec<&Item> = match &field.value {
             RakuAstFieldValue::Node(v) => vec![v],
             RakuAstFieldValue::List(items) => items.iter().collect(),
             RakuAstFieldValue::Adverb(_) => Vec::new(),
         };
         values.into_iter().any(|v| match v.view() {
-            ValueView::RakuAst(child) => match child.class {
+            ItemView::RakuAst(child) => match child.class {
                 RakuAstClass::VarDeclarationPlaceholderPositional
                 | RakuAstClass::VarDeclarationPlaceholderNamed
                 | RakuAstClass::VarDeclarationPlaceholderSlurpyArray
@@ -36,21 +37,21 @@ pub(crate) fn declares_placeholder(node: &RakuAstNode) -> bool {
 
 /// `has-placeholder-parameters`.
 // Cost: O(n), n = size of the block's own body.
-pub(crate) fn has_placeholder_parameters(node: &RakuAstNode) -> Value {
-    Value::truth(declares_placeholder(node))
+pub(crate) fn has_placeholder_parameters(node: &RakuAstNode) -> Item {
+    Item::truth(declares_placeholder(node))
 }
 
 /// The placeholder declarations of the block's own body, in source order.
 // Cost: O(n), n = size of the block's own body.
 fn collect_placeholders<'a>(node: &'a RakuAstNode, out: &mut Vec<&'a RakuAstNode>) {
     for field in &node.fields {
-        let values: &[Value] = match &field.value {
+        let values: &[Item] = match &field.value {
             RakuAstFieldValue::Node(v) => std::slice::from_ref(v),
             RakuAstFieldValue::List(items) => items,
             RakuAstFieldValue::Adverb(_) => &[],
         };
         for value in values {
-            let ValueView::RakuAst(child) = value.view() else {
+            let ItemView::RakuAst(child) = value.view() else {
                 continue;
             };
             match child.class {
@@ -74,11 +75,11 @@ fn collect_placeholders<'a>(node: &'a RakuAstNode, out: &mut Vec<&'a RakuAstNode
 /// ones, then `@_` and `%_` as flattening slurpies; `Any` when the block has
 /// none.
 // Cost: O(n + p log p), n = size of the block's own body, p = placeholders.
-pub(crate) fn placeholder_signature(node: &RakuAstNode) -> Value {
+pub(crate) fn placeholder_signature(node: &RakuAstNode) -> Item {
     let mut found = Vec::new();
     collect_placeholders(node, &mut found);
     if found.is_empty() {
-        return Value::package(crate::symbol::Symbol::intern("Any"));
+        return Item::package(crate::symbol::Symbol::intern("Any"));
     }
     let mut positional: Vec<(char, String)> = Vec::new();
     let mut named: Vec<(char, String)> = Vec::new();
@@ -111,21 +112,21 @@ pub(crate) fn placeholder_signature(node: &RakuAstNode) -> Value {
         let var = RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::ParameterTargetVar,
-            fields: vec![field("name", RakuAstFieldValue::Node(Value::str(spelled)))],
+            fields: vec![field("name", RakuAstFieldValue::Node(Item::str(spelled)))],
         };
         field(
             "target",
-            RakuAstFieldValue::Node(Value::rakuast(Box::new(var))),
+            RakuAstFieldValue::Node(Item::rakuast(Box::new(var))),
         )
     };
     let parameter = |fields: Vec<super::RakuAstField>| {
-        Value::rakuast(Box::new(RakuAstNode {
+        Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::Parameter,
             fields,
         }))
     };
-    let not_optional = || field("optional", RakuAstFieldValue::Node(Value::truth(false)));
+    let not_optional = || field("optional", RakuAstFieldValue::Node(Item::truth(false)));
     let mut parameters = Vec::new();
     for (sigil, name) in positional {
         parameters.push(parameter(vec![
@@ -136,7 +137,7 @@ pub(crate) fn placeholder_signature(node: &RakuAstNode) -> Value {
     for (sigil, name) in named {
         let names = field(
             "names",
-            RakuAstFieldValue::List(vec![Value::str(name.clone())]),
+            RakuAstFieldValue::List(vec![Item::str(name.clone())]),
         );
         parameters.push(parameter(vec![
             names,
@@ -153,7 +154,7 @@ pub(crate) fn placeholder_signature(node: &RakuAstNode) -> Value {
             ]));
         }
     }
-    Value::rakuast(Box::new(RakuAstNode {
+    Item::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::Signature,
         fields: vec![field("parameters", RakuAstFieldValue::List(parameters))],
@@ -176,17 +177,17 @@ fn takes_a_body(class: RakuAstClass) -> bool {
 /// `replace-body($new-body)`: the node's `body` field becomes `$new-body`,
 /// which must be a `RakuAST::Blockoid`.
 // Cost: O(f), f = fields of the node.
-pub(crate) fn replace_body(node: &mut RakuAstNode, new_body: Value) -> Result<(), RuntimeError> {
+pub(crate) fn replace_body(node: &mut RakuAstNode, new_body: Item) -> Result<(), ParseFailure> {
     if !takes_a_body(node.class) {
-        return Err(RuntimeError::new(
+        return Err(ParseFailure::new(
             "replace-body is only available on RakuAST::Block",
         ));
     }
-    if !matches!(new_body.view(), ValueView::RakuAst(n) if n.class == RakuAstClass::Blockoid) {
-        return Err(RuntimeError::new(format!(
+    if !matches!(new_body.view(), ItemView::RakuAst(n) if n.class == RakuAstClass::Blockoid) {
+        return Err(ParseFailure::new(format!(
             "X::TypeCheck::Binding::Parameter: Type check failed in binding to parameter \
              '$new-body'; expected RakuAST::Blockoid but got {}",
-            crate::value::type_name::value_type_name(&new_body)
+            new_body.type_name()
         )));
     }
     let value = RakuAstFieldValue::Node(new_body);
@@ -205,8 +206,8 @@ pub(crate) fn replace_body(node: &mut RakuAstNode, new_body: Value) -> Result<()
 // Cost: O(f), f = fields of the node.
 pub(crate) fn replace_signature(
     node: &mut RakuAstNode,
-    new_signature: &Value,
-) -> Result<(), RuntimeError> {
+    new_signature: &Item,
+) -> Result<(), ParseFailure> {
     if !matches!(
         node.class,
         RakuAstClass::Sub
@@ -214,16 +215,15 @@ pub(crate) fn replace_signature(
             | RakuAstClass::Submethod
             | RakuAstClass::PointyBlock
     ) {
-        return Err(RuntimeError::new(
+        return Err(ParseFailure::new(
             "replace-signature is only available on RakuAST::Routine and RakuAST::PointyBlock",
         ));
     }
-    if !matches!(new_signature.view(), ValueView::RakuAst(n) if n.class == RakuAstClass::Signature)
-    {
-        return Err(RuntimeError::new(format!(
+    if !matches!(new_signature.view(), ItemView::RakuAst(n) if n.class == RakuAstClass::Signature) {
+        return Err(ParseFailure::new(format!(
             "X::TypeCheck::Binding::Parameter: Type check failed in binding to parameter \
              '$new-signature'; expected RakuAST::Signature but got {}",
-            crate::value::type_name::value_type_name(new_signature)
+            new_signature.type_name()
         )));
     }
     let value = RakuAstFieldValue::Node(new_signature.clone());
@@ -240,15 +240,15 @@ pub(crate) fn replace_signature(
 /// `replace-scope($scope)` on a declaration: the `scope` field becomes `$scope`
 /// (`'my'`, `'our'`, `'has'`, ...), written first as the constructor prints it.
 // Cost: O(f), f = fields of the node.
-pub(crate) fn replace_scope(node: &mut RakuAstNode, scope: &Value) -> Result<(), RuntimeError> {
+pub(crate) fn replace_scope(node: &mut RakuAstNode, scope: &Item) -> Result<(), ParseFailure> {
     let Some(text) = scope.as_str() else {
-        return Err(RuntimeError::new(format!(
+        return Err(ParseFailure::new(format!(
             "X::TypeCheck::Binding::Parameter: Type check failed in binding to parameter \
              '$scope'; expected Str but got {}",
-            crate::value::type_name::value_type_name(scope)
+            scope.type_name()
         )));
     };
-    let value = RakuAstFieldValue::Node(Value::str(text.to_string()));
+    let value = RakuAstFieldValue::Node(Item::str(text.to_string()));
     match node.fields.iter_mut().find(|f| f.name == Some("scope")) {
         Some(slot) => slot.value = value,
         None => node.fields.insert(
@@ -265,12 +265,12 @@ pub(crate) fn replace_scope(node: &mut RakuAstNode, scope: &Value) -> Result<(),
 /// `replace-name($name)` on a routine: the `name` field becomes `$name`, which
 /// must be a `RakuAST::Name`.
 // Cost: O(f), f = fields of the node.
-pub(crate) fn replace_name(node: &mut RakuAstNode, name: &Value) -> Result<(), RuntimeError> {
-    if !matches!(name.view(), ValueView::RakuAst(n) if n.class == RakuAstClass::Name) {
-        return Err(RuntimeError::new(format!(
+pub(crate) fn replace_name(node: &mut RakuAstNode, name: &Item) -> Result<(), ParseFailure> {
+    if !matches!(name.view(), ItemView::RakuAst(n) if n.class == RakuAstClass::Name) {
+        return Err(ParseFailure::new(format!(
             "X::TypeCheck::Binding::Parameter: Type check failed in binding to parameter \
              '$name'; expected RakuAST::Name but got {}",
-            crate::value::type_name::value_type_name(name)
+            name.type_name()
         )));
     }
     let value = RakuAstFieldValue::Node(name.clone());
@@ -299,9 +299,9 @@ pub(crate) fn set_implicit_topic(
     on: bool,
     required: bool,
     exception: bool,
-) -> Result<(), RuntimeError> {
+) -> Result<(), ParseFailure> {
     if !matches!(node.class, RakuAstClass::Block | RakuAstClass::PointyBlock) {
-        return Err(RuntimeError::new(
+        return Err(ParseFailure::new(
             "set-implicit-topic is only available on RakuAST::Block",
         ));
     }
@@ -338,7 +338,7 @@ pub(super) fn bare_block(mut node: RakuAstNode) -> RakuAstNode {
     if node.class == RakuAstClass::Block {
         node.fields.push(super::RakuAstField {
             name: Some(BARE_BLOCK),
-            value: RakuAstFieldValue::Node(Value::truth(true)),
+            value: RakuAstFieldValue::Node(Item::truth(true)),
         });
     }
     node
@@ -346,8 +346,8 @@ pub(super) fn bare_block(mut node: RakuAstNode) -> RakuAstNode {
 
 /// `bare-block`: whether the block is a statement of its own.
 // Cost: O(f), f = fields of the block.
-pub(crate) fn bare_block_flag(node: &RakuAstNode) -> Value {
-    Value::truth(node.fields.iter().any(|f| is_bare_marker(node, f)))
+pub(crate) fn bare_block_flag(node: &RakuAstNode) -> Item {
+    Item::truth(node.fields.iter().any(|f| is_bare_marker(node, f)))
 }
 
 /// The classes of the expressions of the top-level statements of the block
@@ -356,9 +356,9 @@ pub(crate) fn bare_block_flag(node: &RakuAstNode) -> Value {
 /// `BEGIN`, `CHECK`, `INIT`, `END` belong to the compilation unit.
 // Cost: O(s), s = top-level statements of the body.
 fn own_statement_classes(node: &RakuAstNode) -> Vec<RakuAstClass> {
-    fn node_of(value: &Value) -> Option<&RakuAstNode> {
+    fn node_of(value: &Item) -> Option<&RakuAstNode> {
         match value.view() {
-            ValueView::RakuAst(n) => Some(n),
+            ItemView::RakuAst(n) => Some(n),
             _ => None,
         }
     }
@@ -407,8 +407,8 @@ fn phaser_name(class: RakuAstClass) -> Option<&'static str> {
 
 /// `has-any-phasers`: the block's own body holds a phaser a block collects.
 // Cost: O(s), s = top-level statements of the body.
-pub(crate) fn has_any_phasers(node: &RakuAstNode) -> Value {
-    Value::truth(
+pub(crate) fn has_any_phasers(node: &RakuAstNode) -> Item {
+    Item::truth(
         own_statement_classes(node)
             .into_iter()
             .any(|class| phaser_name(class).is_some()),
@@ -417,8 +417,8 @@ pub(crate) fn has_any_phasers(node: &RakuAstNode) -> Value {
 
 /// `has-loop-phasers`: the block's own body holds `FIRST`, `NEXT` or `LAST`.
 // Cost: O(s), s = top-level statements of the body.
-pub(crate) fn has_loop_phasers(node: &RakuAstNode) -> Value {
-    Value::truth(
+pub(crate) fn has_loop_phasers(node: &RakuAstNode) -> Item {
+    Item::truth(
         own_statement_classes(node)
             .into_iter()
             .filter_map(phaser_name)
@@ -428,8 +428,8 @@ pub(crate) fn has_loop_phasers(node: &RakuAstNode) -> Value {
 
 /// `has-phaser($name)`: the block's own body holds that phaser.
 // Cost: O(s), s = top-level statements of the body.
-pub(crate) fn has_phaser(node: &RakuAstNode, name: &str) -> Value {
-    Value::truth(
+pub(crate) fn has_phaser(node: &RakuAstNode, name: &str) -> Item {
+    Item::truth(
         own_statement_classes(node)
             .into_iter()
             .filter_map(phaser_name)

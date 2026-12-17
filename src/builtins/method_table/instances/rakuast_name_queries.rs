@@ -16,7 +16,7 @@ macro_rules! name_queries {
                     ValueView::RakuAst(node) => crate::rakuast::name_queries::call(node, $method),
                     _ => None,
                 });
-                Ok(answer.unwrap_or(Value::NIL))
+                Ok((answer.unwrap_or(crate::rakuast::Item::from(Value::NIL))).to_value())
             }
         )*
 
@@ -58,7 +58,14 @@ fn qualified_with(target: &Value, args: &[Value]) -> Option<Result<Value, Runtim
     let ValueView::RakuAst(node) = base.view() else {
         return None;
     };
-    Some(crate::rakuast::name_queries::qualified_with(node, &args[0]))
+    Some(
+        crate::rakuast::name_queries::qualified_with(
+            node,
+            &crate::rakuast::Item::from_value(&args[0]),
+        )
+        .map(|i| i.to_value())
+        .map_err(crate::value::RuntimeError::from),
+    )
 }
 
 /// A row and its handler for one query that takes a colonpair key.
@@ -72,7 +79,7 @@ macro_rules! key_queries {
                     return None;
                 };
                 let key = args.first()?.to_string_value();
-                crate::rakuast::name_queries::call_with_key(node, $method, &key).map(Ok)
+                crate::rakuast::name_queries::call_with_key(node, $method, &key).map(|i| Ok(i.to_value()))
             }
         )*
 
@@ -115,7 +122,7 @@ macro_rules! part_queries {
                     }
                     _ => None,
                 });
-                Ok(answer.unwrap_or(Value::NIL))
+                Ok((answer.unwrap_or(crate::rakuast::Item::from(Value::NIL))).to_value())
             }
         )*
 

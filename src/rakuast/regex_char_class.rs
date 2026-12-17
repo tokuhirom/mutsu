@@ -6,8 +6,9 @@
 //! also takes `:characters`, the characters the escape denoted.
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
+use crate::rakuast::{Item, ItemView};
 use crate::regex_tree::{BackslashClass, CharClassAtom};
-use crate::value::{RuntimeError, Value, ValueView};
 
 /// Which `RakuAST::Regex::CharClass::*` class a node is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -144,7 +145,7 @@ impl RegexCharClassKind {
 fn truth_field(name: &'static str) -> RakuAstField {
     RakuAstField {
         name: Some(name),
-        value: RakuAstFieldValue::Node(Value::truth(true)),
+        value: RakuAstFieldValue::Node(Item::truth(true)),
     }
 }
 
@@ -168,7 +169,7 @@ pub(super) fn view_node(atom: &CharClassAtom) -> RakuAstNode {
     if let Some(characters) = characters {
         fields.push(RakuAstField {
             name: Some("characters"),
-            value: RakuAstFieldValue::Node(Value::str(characters.clone())),
+            value: RakuAstFieldValue::Node(Item::str(characters.clone())),
         });
     }
     RakuAstNode {
@@ -193,7 +194,7 @@ pub(super) fn lower(kind: RegexCharClassKind, node: &RakuAstNode) -> Option<Char
         K::Specified => {
             let characters = node.fields.iter().find_map(|f| match (&f.name, &f.value) {
                 (Some("characters"), RakuAstFieldValue::Node(v)) => match v.view() {
-                    ValueView::Str(s) => Some(s.to_string()),
+                    ItemView::Str(s) => Some(s.to_string()),
                     _ => None,
                 },
                 _ => None,
@@ -222,8 +223,8 @@ pub(super) fn lower(kind: RegexCharClassKind, node: &RakuAstNode) -> Option<Char
 pub(super) fn construct(
     class_name: &str,
     method: &str,
-    args: &[Value],
-) -> Option<Result<Value, RuntimeError>> {
+    args: &[Item],
+) -> Option<Result<Item, ParseFailure>> {
     if method != "new" {
         return None;
     }
@@ -233,10 +234,9 @@ pub(super) fn construct(
     let mut fields = Vec::new();
     for arg in args {
         let (key, value) = match arg.view() {
-            ValueView::Pair(k, v) => (k.as_str().to_string(), v.clone()),
-            ValueView::ValuePair(k, v) => (k.to_string_value(), v.clone()),
+            ItemView::Pair(k, v) => (k.to_string_value(), v.clone()),
             _ => {
-                return Some(Err(RuntimeError::new(format!(
+                return Some(Err(ParseFailure::new(format!(
                     "{class_name}.new takes only named arguments"
                 ))));
             }
@@ -249,10 +249,10 @@ pub(super) fn construct(
             }
             "characters" if kind == K::Specified => fields.push(RakuAstField {
                 name: Some("characters"),
-                value: RakuAstFieldValue::Node(Value::str(value.to_string_value())),
+                value: RakuAstFieldValue::Node(Item::str(value.to_string_value())),
             }),
             other => {
-                return Some(Err(RuntimeError::new(format!(
+                return Some(Err(ParseFailure::new(format!(
                     "{class_name}.new does not accept `{other}`"
                 ))));
             }
@@ -261,11 +261,11 @@ pub(super) fn construct(
     // Rakudo's order: `negated` before `characters`.
     fields.sort_by_key(|f| f.name != Some("negated"));
     if kind == K::Specified && !fields.iter().any(|f| f.name == Some("characters")) {
-        return Some(Err(RuntimeError::new(format!(
+        return Some(Err(ParseFailure::new(format!(
             "{class_name}.new requires `characters`"
         ))));
     }
-    Some(Ok(Value::rakuast(Box::new(RakuAstNode {
+    Some(Ok(Item::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::RegexCharClass(kind),
         fields,

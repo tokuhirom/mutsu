@@ -15,8 +15,8 @@
 use super::lower::{call_name_str, leaf_str};
 use super::name_parts::{self, NameShape};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
-use crate::value::Value;
-use crate::value::ValueView;
+use crate::rakuast::Item;
+use crate::rakuast::ItemView;
 
 /// The parser's decision that this call targets a user or imported routine.
 /// RakuAST's printed call has no field for that choice, but lowering must not
@@ -32,7 +32,7 @@ const SOURCE_BAREWORD: &str = "source-bareword";
 pub(super) fn bareword_field() -> RakuAstField {
     RakuAstField {
         name: Some(SOURCE_BAREWORD),
-        value: RakuAstFieldValue::Node(Value::TRUE),
+        value: RakuAstFieldValue::Node(Item::TRUE),
     }
 }
 
@@ -50,7 +50,7 @@ pub(super) fn is_bareword_field(field: &RakuAstField) -> bool {
 pub(super) fn user_call_field() -> RakuAstField {
     RakuAstField {
         name: Some(USER_CALL),
-        value: RakuAstFieldValue::Node(Value::TRUE),
+        value: RakuAstFieldValue::Node(Item::TRUE),
     }
 }
 
@@ -87,7 +87,7 @@ pub(super) fn declared_by(node: &RakuAstNode) -> Option<String> {
             let RakuAstFieldValue::Node(v) = &field.value else {
                 return None;
             };
-            let ValueView::RakuAst(name) = v.view() else {
+            let ItemView::RakuAst(name) = v.view() else {
                 return None;
             };
             match name_parts::name_shape(name) {

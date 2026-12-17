@@ -7,9 +7,10 @@
 //! quantified atom holds the `separator` and a `trailing-separator` flag.
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
+use crate::rakuast::{Item, ItemView};
 use crate::regex_tree::{QuantifierKind, RegexBacktrack, RegexNode, RegexQuantifier};
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
 
 const BACKTRACKS: [(RegexBacktrack, RakuAstClass); 3] = [
     (RegexBacktrack::Frugal, RakuAstClass::RegexBacktrackFrugal),
@@ -17,7 +18,7 @@ const BACKTRACKS: [(RegexBacktrack, RakuAstClass); 3] = [
     (RegexBacktrack::Ratchet, RakuAstClass::RegexBacktrackRatchet),
 ];
 
-fn field(name: &'static str, value: Value) -> RakuAstField {
+fn field(name: &'static str, value: Item) -> RakuAstField {
     RakuAstField {
         name: Some(name),
         value: RakuAstFieldValue::Node(value),
@@ -32,18 +33,18 @@ pub(super) fn view_node(
     atom: RakuAstNode,
     quantifier: &RegexQuantifier,
     separator: Option<RakuAstNode>,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let mut fields = vec![
-        field("atom", Value::rakuast(Box::new(atom))),
+        field("atom", Item::rakuast(Box::new(atom))),
         field(
             "quantifier",
-            Value::rakuast(Box::new(quantifier_node(names, quantifier)?)),
+            Item::rakuast(Box::new(quantifier_node(names, quantifier)?)),
         ),
     ];
     if let Some(separator) = separator {
-        fields.push(field("separator", Value::rakuast(Box::new(separator))));
+        fields.push(field("separator", Item::rakuast(Box::new(separator))));
         if quantifier.separator.as_ref().is_some_and(|s| s.trailing) {
-            fields.push(field("trailing-separator", Value::truth(true)));
+            fields.push(field("trailing-separator", Item::truth(true)));
         }
     }
     Ok(RakuAstNode {
@@ -57,7 +58,7 @@ pub(super) fn view_node(
 fn quantifier_node(
     names: &NameScope,
     quantifier: &RegexQuantifier,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let mut fields = Vec::new();
     let class = match &quantifier.kind {
         QuantifierKind::ZeroOrMore => RakuAstClass::RegexQuantifierZeroOrMore,
@@ -70,23 +71,23 @@ fn quantifier_node(
             excludes_max,
         } => {
             if let Some(min) = min {
-                fields.push(field("min", Value::int(*min as i64)));
+                fields.push(field("min", Item::int(*min as i64)));
             }
             if *excludes_min {
-                fields.push(field("excludes-min", Value::truth(true)));
+                fields.push(field("excludes-min", Item::truth(true)));
             }
             if let Some(max) = max {
-                fields.push(field("max", Value::int(*max as i64)));
+                fields.push(field("max", Item::int(*max as i64)));
             }
             if *excludes_max {
-                fields.push(field("excludes-max", Value::truth(true)));
+                fields.push(field("excludes-max", Item::truth(true)));
             }
             RakuAstClass::RegexQuantifierRange
         }
         QuantifierKind::Block(code) => {
             fields.push(field(
                 "block",
-                Value::rakuast(Box::new(super::view::block_node(names, &code.body)?)),
+                Item::rakuast(Box::new(super::view::block_node(names, &code.body)?)),
             ));
             fields.push(super::regex_code::source_field(&code.code));
             RakuAstClass::RegexQuantifierBlockRange
@@ -104,7 +105,7 @@ fn quantifier_node(
 
 /// The `Backtrack::*` type object for a modifier.
 // Cost: O(1).
-pub(super) fn backtrack_value(backtrack: RegexBacktrack) -> Value {
+pub(super) fn backtrack_value(backtrack: RegexBacktrack) -> Item {
     super::slurpy_marker_value(match backtrack {
         RegexBacktrack::Frugal => RakuAstClass::RegexBacktrackFrugal,
         RegexBacktrack::Greedy => RakuAstClass::RegexBacktrackGreedy,
@@ -112,7 +113,7 @@ pub(super) fn backtrack_value(backtrack: RegexBacktrack) -> Value {
     })
 }
 
-fn field_value<'a>(node: &'a RakuAstNode, name: &str) -> Option<&'a Value> {
+fn field_value<'a>(node: &'a RakuAstNode, name: &str) -> Option<&'a Item> {
     node.fields.iter().find_map(|f| match (&f.name, &f.value) {
         (Some(n), RakuAstFieldValue::Node(v)) if *n == name => Some(v),
         _ => None,
@@ -120,15 +121,15 @@ fn field_value<'a>(node: &'a RakuAstNode, name: &str) -> Option<&'a Value> {
 }
 
 fn flag(node: &RakuAstNode, name: &str) -> bool {
-    field_value(node, name).is_some_and(Value::truthy)
+    field_value(node, name).is_some_and(Item::truthy)
 }
 
 fn count(node: &RakuAstNode, name: &str) -> Result<Option<u64>, ()> {
     match field_value(node, name) {
         None => Ok(None),
         Some(value) => match value.view() {
-            ValueView::Package(_) => Ok(None),
-            ValueView::Int(n) if n >= 0 => Ok(Some(n as u64)),
+            ItemView::Package(_) => Ok(None),
+            ItemView::Int(n) if n >= 0 => Ok(Some(n as u64)),
             _ => Err(()),
         },
     }
@@ -136,10 +137,10 @@ fn count(node: &RakuAstNode, name: &str) -> Result<Option<u64>, ()> {
 
 /// The backtracking modifier a field names, by type object or by node.
 // Cost: O(1).
-pub(super) fn backtrack(value: &Value) -> Option<RegexBacktrack> {
+pub(super) fn backtrack(value: &Item) -> Option<RegexBacktrack> {
     let class = match value.view() {
-        ValueView::RakuAst(node) => node.class,
-        ValueView::Package(name) => super::class_from_name(&name.resolve())?,
+        ItemView::RakuAst(node) => node.class,
+        ItemView::Package(name) => super::class_from_name(&name.resolve())?,
         _ => return None,
     };
     BACKTRACKS
@@ -172,7 +173,7 @@ pub(super) fn lower_quantifier(names: &NameScope, node: &RakuAstNode) -> Option<
         }
         RakuAstClass::RegexQuantifierBlockRange => {
             let block = match field_value(node, "block")?.view() {
-                ValueView::RakuAst(block) => block,
+                ItemView::RakuAst(block) => block,
                 _ => return None,
             };
             QuantifierKind::Block(Box::new(crate::regex_tree::RegexCode {
@@ -184,7 +185,7 @@ pub(super) fn lower_quantifier(names: &NameScope, node: &RakuAstNode) -> Option<
     };
     let backtrack = match field_value(node, "backtrack") {
         None => None,
-        Some(value) if matches!(value.view(), ValueView::Package(name) if name.resolve() == "RakuAST::Regex::Backtrack") => {
+        Some(value) if matches!(value.view(), ItemView::Package(name) if name.resolve() == "RakuAST::Regex::Backtrack") => {
             None
         }
         Some(value) => Some(backtrack(value)?),
@@ -202,8 +203,8 @@ pub(super) fn trailing_separator(node: &RakuAstNode) -> bool {
     flag(node, "trailing-separator")
 }
 
-fn is_quantifier(value: &Value) -> bool {
-    matches!(value.view(), ValueView::RakuAst(node) if matches!(
+fn is_quantifier(value: &Item) -> bool {
+    matches!(value.view(), ItemView::RakuAst(node) if matches!(
         node.class,
         RakuAstClass::RegexQuantifierZeroOrMore
             | RakuAstClass::RegexQuantifierOneOrMore
@@ -213,12 +214,11 @@ fn is_quantifier(value: &Value) -> bool {
     ))
 }
 
-fn named(args: &[Value]) -> Result<Vec<(String, Value)>, RuntimeError> {
+fn named(args: &[Item]) -> Result<Vec<(String, Item)>, ParseFailure> {
     args.iter()
         .map(|arg| match arg.view() {
-            ValueView::Pair(k, v) => Ok((k.as_str().to_string(), v.clone())),
-            ValueView::ValuePair(k, v) => Ok((k.to_string_value(), v.clone())),
-            _ => Err(RuntimeError::new(
+            ItemView::Pair(k, v) => Ok((k.to_string_value(), v.clone())),
+            _ => Err(ParseFailure::new(
                 "RakuAST::Regex quantifier constructors take only named arguments",
             )),
         })
@@ -231,8 +231,8 @@ fn named(args: &[Value]) -> Result<Vec<(String, Value)>, RuntimeError> {
 pub(super) fn construct(
     class_name: &str,
     method: &str,
-    args: &[Value],
-) -> Option<Result<Value, RuntimeError>> {
+    args: &[Item],
+) -> Option<Result<Item, ParseFailure>> {
     if method != "new" {
         return None;
     }
@@ -251,8 +251,8 @@ pub(super) fn construct(
 fn construct_class(
     class: RakuAstClass,
     class_name: &str,
-    args: &[Value],
-) -> Result<Value, RuntimeError> {
+    args: &[Item],
+) -> Result<Item, ParseFailure> {
     let args = named(args)?;
     // Rakudo's field order, which the renderer follows.
     let order: &[&str] = match class {
@@ -274,11 +274,11 @@ fn construct_class(
             "atom" | "separator" => super::require_regex_node(value, class_name).is_ok(),
             "quantifier" => is_quantifier(value),
             "backtrack" => backtrack(value).is_some(),
-            "min" | "max" => matches!(value.view(), ValueView::Int(n) if n >= 0),
+            "min" | "max" => matches!(value.view(), ItemView::Int(n) if n >= 0),
             _ => true,
         };
         if !valid {
-            return Err(RuntimeError::new(format!(
+            return Err(ParseFailure::new(format!(
                 "{class_name}.new: `{name}` is not a valid value"
             )));
         }
@@ -286,7 +286,7 @@ fn construct_class(
             // A false flag is the default the renderer elides.
             "trailing-separator" | "excludes-min" | "excludes-max" => {
                 if value.truthy() {
-                    fields.push(field(name, Value::truth(true)));
+                    fields.push(field(name, Item::truth(true)));
                 }
             }
             "backtrack" => {
@@ -298,20 +298,20 @@ fn construct_class(
         }
     }
     if let Some((key, _)) = args.iter().find(|(key, _)| !order.contains(&key.as_str())) {
-        return Err(RuntimeError::new(format!(
+        return Err(ParseFailure::new(format!(
             "{class_name}.new does not accept `{key}`"
         )));
     }
     if class == RakuAstClass::RegexQuantifiedAtom {
         for required in ["atom", "quantifier"] {
             if !fields.iter().any(|f| f.name == Some(required)) {
-                return Err(RuntimeError::new(format!(
+                return Err(ParseFailure::new(format!(
                     "{class_name}.new requires `{required}`"
                 )));
             }
         }
     }
-    Ok(Value::rakuast(Box::new(RakuAstNode {
+    Ok(Item::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class,
         fields,

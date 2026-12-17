@@ -9,9 +9,10 @@ use super::view::{
     view_stmt,
 };
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{PhaserKind, Stmt};
+use crate::rakuast::Item;
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value};
 
 /// The declaration statement with its `will` phasers as its traits.
 // Cost: O(n), n = size of the declaration and the phaser bodies.
@@ -19,7 +20,7 @@ pub(super) fn view_node(
     names: &NameScope,
     decl: &Stmt,
     phasers: &[(PhaserKind, Vec<Stmt>)],
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let statement = view_stmt(names, decl)?.ok_or_else(|| unsupported("will trait"))?;
     let mut declaration = expression_of(&statement)
         .filter(|d| d.class == RakuAstClass::VarDeclarationSimple)
@@ -27,13 +28,13 @@ pub(super) fn view_node(
     let mut traits = Vec::with_capacity(phasers.len());
     for (kind, body) in phasers {
         let body = body.as_slice();
-        traits.push(Value::rakuast(Box::new(RakuAstNode {
+        traits.push(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::TraitWill,
             fields: vec![
                 leaf_field(
                     Some("phase"),
-                    Value::str_from(crate::ast::var_will::phase_name(kind)),
+                    Item::str_from(crate::ast::var_will::phase_name(kind)),
                 ),
                 node_field(Some("block"), signature_block_node(names, body)?),
             ],
@@ -57,7 +58,7 @@ type LoweredPhaser = (PhaserKind, Vec<Stmt>);
 pub(super) fn split(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<Option<(RakuAstNode, Vec<LoweredPhaser>)>, RuntimeError> {
+) -> Result<Option<(RakuAstNode, Vec<LoweredPhaser>)>, ParseFailure> {
     let Some(RakuAstField {
         value: RakuAstFieldValue::List(items),
         ..

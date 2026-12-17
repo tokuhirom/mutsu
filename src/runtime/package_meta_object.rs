@@ -49,14 +49,14 @@ impl Interpreter {
             };
             unit.fields.push(RakuAstField {
                 name: None,
-                value: RakuAstFieldValue::Node(statement),
+                value: RakuAstFieldValue::Node(crate::rakuast::Item::from(statement)),
             });
         }
         unit.fields.push(RakuAstField {
             name: None,
-            value: RakuAstFieldValue::Node(crate::rakuast::as_statement(&Value::rakuast(
+            value: RakuAstFieldValue::Node(crate::rakuast::as_statement(&crate::rakuast::Item::from_value(Value::rakuast(
                 Box::new(node.clone()),
-            ))),
+            )))),
         });
         let declared = self.eval_rakuast_node(&Value::rakuast(Box::new(unit)))?;
         declared_ahead::record_declared_type(node, &declared);

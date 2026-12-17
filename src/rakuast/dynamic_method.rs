@@ -26,8 +26,9 @@ use super::view::{
 };
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
+use crate::ast::parse_failure::ParseFailure;
+use crate::rakuast::{Item, ItemView};
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
 
 /// The `Call::TermAsMethod` / `Call::NameAsMethod` postfix of a dynamic call.
 // Cost: O(n), n = nodes of the name and arguments.
@@ -36,7 +37,7 @@ pub(super) fn postfix(
     name_expr: &Expr,
     args: &[Expr],
     modifier: Option<char>,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     postfix_of(names, name_expr, args, modifier, true)
 }
 
@@ -50,11 +51,11 @@ fn postfix_of(
     args: &[Expr],
     modifier: Option<char>,
     name_as_method: bool,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     if modifier == Some('^') {
         return Err(unsupported_expr("dynamic metamethod call"));
     }
-    let dispatch = modifier.map(|m| leaf_field(Some("dispatch"), Value::str(format!(".{m}"))));
+    let dispatch = modifier.map(|m| leaf_field(Some("dispatch"), Item::str(format!(".{m}"))));
     let mut fields = Vec::new();
     let class = match name_expr {
         // `.&f`: the routine named `f`, called with the invocant first.
@@ -119,7 +120,7 @@ fn postfix_of(
 pub(super) fn call_assign_postfix(
     names: &NameScope,
     call: &Expr,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     match call {
         Expr::DynamicMethodCall {
             name_expr,
@@ -147,7 +148,7 @@ pub(super) fn callee_postfix(
     names: &NameScope,
     callee: &Expr,
     args: &[Expr],
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     postfix_of(names, callee, args, None, false)
 }
 
@@ -158,7 +159,7 @@ pub(super) fn callee_postfix(
 pub(super) fn call_assign_initializer(
     names: &NameScope,
     call: &RakuAstNode,
-) -> Result<(String, Option<Expr>, Vec<Expr>), RuntimeError> {
+) -> Result<(String, Option<Expr>, Vec<Expr>), ParseFailure> {
     match call.class {
         RakuAstClass::CallMethod if dispatch_modifier(call)?.is_none() => {
             Ok((call_name_str(call)?, None, arg_exprs(names, call)?))
@@ -180,7 +181,7 @@ pub(super) fn view_node(
     name_expr: &Expr,
     args: &[Expr],
     modifier: Option<char>,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     Ok(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::ApplyPostfix,
@@ -199,7 +200,7 @@ pub(super) fn view_hyper(
     name_expr: &Expr,
     args: &[Expr],
     modifier: Option<char>,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let hyper = RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::MetaPostfixHyper,
@@ -227,7 +228,7 @@ pub(super) fn is_dynamic(postfix: &RakuAstNode) -> bool {
 }
 
 /// The name expression of a dynamic call node.
-fn name_expr(names: &NameScope, postfix: &RakuAstNode) -> Result<Expr, RuntimeError> {
+fn name_expr(names: &NameScope, postfix: &RakuAstNode) -> Result<Expr, ParseFailure> {
     match postfix.class {
         RakuAstClass::CallNameAsMethod => Ok(Expr::CodeVar(call_name_str(postfix)?)),
         RakuAstClass::CallBlockMethod => lower_expr(names, named_child(postfix, "block")?),
@@ -237,7 +238,7 @@ fn name_expr(names: &NameScope, postfix: &RakuAstNode) -> Result<Expr, RuntimeEr
             if callee.class == RakuAstClass::ContextualizerItem
                 && let Some(RakuAstFieldValue::Node(inner)) =
                     callee.fields.first().map(|f| &f.value)
-                && let ValueView::RakuAst(inner) = inner.view()
+                && let ItemView::RakuAst(inner) = inner.view()
             {
                 if inner.class == RakuAstClass::Block {
                     return lower_expr(names, inner);
@@ -246,7 +247,7 @@ fn name_expr(names: &NameScope, postfix: &RakuAstNode) -> Result<Expr, RuntimeEr
                 if inner.class == RakuAstClass::StatementSequence
                     && let [field] = inner.fields.as_slice()
                     && let RakuAstFieldValue::Node(statement) = &field.value
-                    && let ValueView::RakuAst(statement) = statement.view()
+                    && let ItemView::RakuAst(statement) = statement.view()
                     && statement.class == RakuAstClass::StatementExpression
                 {
                     let expression = named_child(statement, "expression")?;
@@ -259,14 +260,14 @@ fn name_expr(names: &NameScope, postfix: &RakuAstNode) -> Result<Expr, RuntimeEr
 }
 
 /// The modifier char of the `dispatch` field (`.?` -> `?`).
-fn modifier(postfix: &RakuAstNode) -> Result<Option<char>, RuntimeError> {
+fn modifier(postfix: &RakuAstNode) -> Result<Option<char>, ParseFailure> {
     let Some(field) = postfix.fields.iter().find(|f| f.name == Some("dispatch")) else {
         return Ok(None);
     };
     let super::RakuAstFieldValue::Node(v) = &field.value else {
         return Err(unsupported(postfix));
     };
-    let ValueView::Str(s) = v.view() else {
+    let ItemView::Str(s) = v.view() else {
         return Err(unsupported(postfix));
     };
     match s
@@ -278,7 +279,7 @@ fn modifier(postfix: &RakuAstNode) -> Result<Option<char>, RuntimeError> {
     }
 }
 
-fn args(names: &NameScope, postfix: &RakuAstNode) -> Result<Vec<Expr>, RuntimeError> {
+fn args(names: &NameScope, postfix: &RakuAstNode) -> Result<Vec<Expr>, ParseFailure> {
     match postfix.fields.iter().find(|f| f.name == Some("args")) {
         Some(_) => arg_list_exprs(names, named_child(postfix, "args")?),
         None => Ok(Vec::new()),
@@ -291,7 +292,7 @@ pub(super) fn lower(
     names: &NameScope,
     operand: Expr,
     postfix: &RakuAstNode,
-) -> Result<Expr, RuntimeError> {
+) -> Result<Expr, ParseFailure> {
     Ok(Expr::DynamicMethodCall {
         target: Box::new(operand),
         name_expr: Box::new(name_expr(names, postfix)?),
@@ -307,7 +308,7 @@ pub(super) fn lower_hyper(
     names: &NameScope,
     operand: Expr,
     postfix: &RakuAstNode,
-) -> Result<Expr, RuntimeError> {
+) -> Result<Expr, ParseFailure> {
     Ok(Expr::HyperMethodCallDynamic {
         target: Box::new(operand),
         name_expr: Box::new(name_expr(names, postfix)?),

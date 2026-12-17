@@ -5,7 +5,8 @@
 //! (cells apart by two spaces, or by `|` when it has dividers).
 
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
-use crate::value::{Value, ValueView};
+use crate::ast::parse_failure::ParseFailure;
+use crate::rakuast::{Item, ItemView};
 
 /// The text of a Doc node.
 // Cost: O(n), n = size of the subtree.
@@ -20,15 +21,15 @@ pub(super) fn text(node: &RakuAstNode) -> String {
 }
 
 // Cost: O(n), n = size of the item.
-fn item_text(item: &Value) -> String {
+fn item_text(item: &Item) -> String {
     match item.view() {
-        ValueView::Str(s) => s.to_string(),
-        ValueView::RakuAst(node) => text(node),
+        ItemView::Str(s) => s.to_string(),
+        ItemView::RakuAst(node) => text(node),
         _ => String::new(),
     }
 }
 
-fn field_items<'a>(node: &'a RakuAstNode, name: &str) -> &'a [Value] {
+fn field_items<'a>(node: &'a RakuAstNode, name: &str) -> &'a [Item] {
     node.fields
         .iter()
         .find(|f| f.name == Some(name))
@@ -45,7 +46,7 @@ fn field_str(node: &RakuAstNode, name: &str) -> Option<String> {
         .find(|f| f.name == Some(name))
         .and_then(|f| match &f.value {
             RakuAstFieldValue::Node(v) => match v.view() {
-                ValueView::Str(s) => Some(s.to_string()),
+                ItemView::Str(s) => Some(s.to_string()),
                 _ => None,
             },
             _ => None,
@@ -88,8 +89,7 @@ pub(super) fn markup_inner(node: &RakuAstNode) -> String {
     let pairs: Vec<String> = meta
         .iter()
         .filter_map(|m| match m.view() {
-            ValueView::Pair(key, _) => Some(key.to_string()),
-            ValueView::ValuePair(key, _) => Some(key.to_string_value()),
+            ItemView::Pair(key, _) => Some(key.to_string_value()),
             _ => None,
         })
         .collect();
@@ -118,8 +118,8 @@ fn row_text(node: &RakuAstNode) -> String {
 // Cost: O(n) plus `divider` per divider and line, n = size of the cells.
 pub(crate) fn legacy_row_text(
     node: &RakuAstNode,
-    divider: &mut dyn FnMut(&str) -> Result<String, crate::value::RuntimeError>,
-) -> Result<String, crate::value::RuntimeError> {
+    divider: &mut dyn FnMut(&str) -> Result<String, ParseFailure>,
+) -> Result<String, ParseFailure> {
     let cells: Vec<String> = field_items(node, "cells").iter().map(item_text).collect();
     let lines: Vec<Vec<&str>> = cells.iter().map(|c| c.split('\n').collect()).collect();
     let height = lines.iter().map(Vec::len).max().unwrap_or(0);

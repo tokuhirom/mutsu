@@ -16,7 +16,7 @@ pub(super) fn lower_conditional(
     names: &NameScope,
     node: &RakuAstNode,
     kind: ConditionalKind,
-) -> Result<Stmt, RuntimeError> {
+) -> Result<Stmt, ParseFailure> {
     super::super::conditional_lower::lower(read_conditional(names, node, kind)?)
 }
 
@@ -25,7 +25,7 @@ fn read_conditional(
     names: &NameScope,
     node: &RakuAstNode,
     kind: ConditionalKind,
-) -> Result<Conditional, RuntimeError> {
+) -> Result<Conditional, ParseFailure> {
     let block_name = match kind {
         ConditionalKind::If | ConditionalKind::With => "then",
         ConditionalKind::Unless | ConditionalKind::Without => "body",
@@ -51,7 +51,7 @@ fn read_conditional(
     };
     let mut clauses = Vec::with_capacity(items.len());
     for item in items {
-        let ValueView::RakuAst(clause) = item.view() else {
+        let ItemView::RakuAst(clause) = item.view() else {
             return Err(unsupported(node));
         };
         let kind = match clause.class {
@@ -96,13 +96,13 @@ fn read_block(
     names: &NameScope,
     block: &RakuAstNode,
     topic: bool,
-) -> Result<ParsedBlock, RuntimeError> {
+) -> Result<ParsedBlock, ParseFailure> {
     let params = if block.class != RakuAstClass::PointyBlock {
         BlockParams::None
     } else if topic {
         let mut defs = control_signature::params(names, block)?;
         if defs.len() > 1 {
-            return Err(RuntimeError::new(
+            return Err(ParseFailure::new(
                 "RakuAST: with-family pointy block requires one parameter",
             ));
         }
@@ -130,12 +130,12 @@ fn read_block(
 pub(super) fn lower_block_statement(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<Stmt, RuntimeError> {
+) -> Result<Stmt, ParseFailure> {
     super::super::conditional_lower::lower_parsed(names, read_block_statement(names, node)?)
 }
 
 // Cost: O(n), n = size of the statement.
-fn read_block_statement(names: &NameScope, node: &RakuAstNode) -> Result<ParsedStmt, RuntimeError> {
+fn read_block_statement(names: &NameScope, node: &RakuAstNode) -> Result<ParsedStmt, ParseFailure> {
     let body = || named_child(node, "body");
     Ok(match node.class {
         RakuAstClass::StatementGiven => ParsedStmt::Given {
@@ -199,13 +199,13 @@ fn read_block_statement(names: &NameScope, node: &RakuAstNode) -> Result<ParsedS
 /// A C-style loop's increment: a comma list of expressions runs them in turn,
 /// as the parser's `do` block of the written expressions does.
 // Cost: O(n), n = size of the increment.
-fn loop_increment(names: &NameScope, increment: &RakuAstNode) -> Result<Expr, RuntimeError> {
+fn loop_increment(names: &NameScope, increment: &RakuAstNode) -> Result<Expr, ParseFailure> {
     if increment.class == RakuAstClass::ApplyListInfix
-        && matches!(positional_leaf(named_child(increment, "infix")?)?.view(), ValueView::Str(op) if op.as_str() == ",")
+        && matches!(positional_leaf(named_child(increment, "infix")?)?.view(), ItemView::Str(op) if op == ",")
     {
         let mut statements = Vec::new();
         for operand in list_field(increment, "operands")? {
-            let ValueView::RakuAst(operand) = operand.view() else {
+            let ItemView::RakuAst(operand) = operand.view() else {
                 return Err(unsupported(increment));
             };
             statements.push(Stmt::Expr(lower_expr(names, operand)?));

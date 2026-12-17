@@ -9,8 +9,8 @@
 
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::SrcSpan;
+use crate::rakuast::{Item, ItemView};
 use crate::scope::NameScope;
-use crate::value::{Value, ValueView};
 
 /// Place `call`, a `Call::QuotedMethod` whose text runs from after `from` to
 /// the end of `span`: the call, its name and its arguments. `false` when the
@@ -54,7 +54,7 @@ pub(super) fn place(call: &mut RakuAstNode, from: usize, span: SrcSpan) -> bool 
         let RakuAstFieldValue::Node(held) = &mut field.value else {
             continue;
         };
-        let ValueView::RakuAst(part) = held.view() else {
+        let ItemView::RakuAst(part) = held.view() else {
             continue;
         };
         let mut part = RakuAstNode::clone(part);
@@ -69,7 +69,7 @@ pub(super) fn place(call: &mut RakuAstNode, from: usize, span: SrcSpan) -> bool 
             }
             _ => continue,
         }
-        *held = Value::rakuast(Box::new(part));
+        *held = Item::rakuast(Box::new(part));
     }
     true
 }

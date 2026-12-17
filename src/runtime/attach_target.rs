@@ -317,13 +317,13 @@ impl Interpreter {
                 let imported = |routine: &str| self.unit_routine_imported(routine);
                 let imported_type =
                     |name: &str| self.has_class(name) || self.slang_minted_type(name);
-                Some(Ok(crate::rakuast::resolve_lexical(
-                    &scopes,
+                Some(Ok((crate::rakuast::resolve_lexical(
+                    &crate::rakuast::Item::from_values(&scopes),
                     &name,
                     &imported,
                     &imported_type,
                 )
-                .unwrap_or(Value::NIL)))
+                .unwrap_or(crate::rakuast::Item::from(Value::NIL))).to_value()))
             }
             (RESOLVER_CLASS, _) => self.dispatch_begin_scope_method(method, args),
             _ => None,

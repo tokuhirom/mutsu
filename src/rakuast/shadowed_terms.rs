@@ -13,8 +13,9 @@ use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Stmt;
 use crate::ast::parsed::ParsedStmt;
 use crate::ast_visit::Visit;
+use crate::rakuast::Item;
+use crate::rakuast::ItemView;
 use crate::scope::{ListScope, ListStack, NameScope, UnitFacts, UnitGuard};
-use crate::value::ValueView;
 
 /// Opens a statement list's scope for the `True` / `False` it redeclares, which
 /// holds in its own block and what is nested in it, as in the parser.
@@ -251,10 +252,10 @@ fn walk(node: &RakuAstNode, in_decl: bool, found: &mut Found) {
         && let Ok(segments) = list_field(term, "segments")
     {
         for segment in segments {
-            if let ValueView::RakuAst(segment) = segment.view()
+            if let ItemView::RakuAst(segment) = segment.view()
                 && segment.class == RakuAstClass::StrLiteral
                 && let Ok(text) = positional_leaf(segment)
-                && let ValueView::Str(text) = text.view()
+                && let ItemView::Str(text) = text.view()
             {
                 found
                     .shadowed
@@ -321,10 +322,10 @@ fn walk(node: &RakuAstNode, in_decl: bool, found: &mut Found) {
     }
 }
 
-fn walk_value(v: &crate::value::Value, in_decl: bool, found: &mut Found) {
+fn walk_value(v: &Item, in_decl: bool, found: &mut Found) {
     match v.view() {
-        ValueView::RakuAst(child) => walk(child, in_decl, found),
-        ValueView::Str(s) if in_decl => {
+        ItemView::RakuAst(child) => walk(child, in_decl, found),
+        ItemView::Str(s) if in_decl => {
             found.shadowed.insert(s.to_string());
         }
         _ => {}

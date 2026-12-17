@@ -21,7 +21,7 @@
 
 use super::{RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::decl_doc::{DeclDoc, DocSlot};
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 const LEADING: &str = "declarator-docs-leading";
 const TRAILING: &str = "declarator-docs-trailing";
@@ -45,7 +45,7 @@ pub(super) fn attach(node: &mut RakuAstNode, doc: Option<&DeclDoc>) {
     }) {
         node.fields.push(RakuAstField {
             name: Some(ORIGIN),
-            value: RakuAstFieldValue::Node(origin),
+            value: RakuAstFieldValue::Node(Item::from(origin)),
         });
     }
     for (name, text, lines) in [
@@ -54,9 +54,9 @@ pub(super) fn attach(node: &mut RakuAstNode, doc: Option<&DeclDoc>) {
     ] {
         let Some(text) = text else { continue };
         let value = if lines.is_empty() {
-            RakuAstFieldValue::Node(Value::str(text.clone()))
+            RakuAstFieldValue::Node(Item::str(text.clone()))
         } else {
-            RakuAstFieldValue::List(lines.iter().map(|l| Value::str(l.clone())).collect())
+            RakuAstFieldValue::List(lines.iter().map(|l| Item::str(l.clone())).collect())
         };
         node.fields.push(RakuAstField {
             name: Some(name),
@@ -77,7 +77,7 @@ pub(crate) fn replace(node: &mut RakuAstNode, leading: Vec<String>, trailing: Ve
         }
         node.fields.push(RakuAstField {
             name: Some(name),
-            value: RakuAstFieldValue::List(lines.into_iter().map(Value::str).collect()),
+            value: RakuAstFieldValue::List(lines.into_iter().map(Item::str).collect()),
         });
     }
 }
@@ -91,7 +91,7 @@ pub(crate) fn clear(node: &mut RakuAstNode) {
 
 /// The origin of the comments `node` was documented by, if they were parsed.
 // Cost: O(f), f = fields of the node.
-pub(super) fn origin(node: &RakuAstNode) -> Option<Value> {
+pub(super) fn origin(node: &RakuAstNode) -> Option<Item> {
     node.fields.iter().find_map(|f| match (&f.name, &f.value) {
         (Some(ORIGIN), RakuAstFieldValue::Node(v)) => Some(v.clone()),
         _ => None,
@@ -104,7 +104,7 @@ pub(super) fn lines(node: &RakuAstNode, name: &str) -> Vec<String> {
     let Some(field) = node.fields.iter().find(|f| f.name == Some(name)) else {
         return Vec::new();
     };
-    let items: Vec<&Value> = match &field.value {
+    let items: Vec<&Item> = match &field.value {
         RakuAstFieldValue::Node(v) => vec![v],
         RakuAstFieldValue::List(items) => items.iter().collect(),
         RakuAstFieldValue::Adverb(_) => Vec::new(),
@@ -112,7 +112,7 @@ pub(super) fn lines(node: &RakuAstNode, name: &str) -> Vec<String> {
     items
         .into_iter()
         .filter_map(|v| match v.view() {
-            ValueView::Str(s) => Some(s.to_string()),
+            ItemView::Str(s) => Some(s.to_string()),
             _ => None,
         })
         .collect()
@@ -177,7 +177,7 @@ fn lines_of(node: &RakuAstNode, label: &str, key: &str) -> Vec<String> {
     }) else {
         return Vec::new();
     };
-    let ValueView::RakuAst(doc) = why.view() else {
+    let ItemView::RakuAst(doc) = why.view() else {
         return Vec::new();
     };
     doc.fields
@@ -189,7 +189,7 @@ fn lines_of(node: &RakuAstNode, label: &str, key: &str) -> Vec<String> {
             RakuAstFieldValue::Adverb(_) => Vec::new(),
         })
         .filter_map(|item| match item.view() {
-            ValueView::Str(s) => Some(s.to_string()),
+            ItemView::Str(s) => Some(s.to_string()),
             _ => None,
         })
         .collect()

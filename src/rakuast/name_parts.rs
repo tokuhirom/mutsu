@@ -8,14 +8,14 @@
 //! name may still hold the bare type object, which is accepted too.
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// Whether `value` is a `RakuAST::Name::Part`: a part node, or one of the
 /// empty-edge type objects.
-pub(crate) fn is_name_part(value: &Value) -> bool {
+pub(crate) fn is_name_part(value: &Item) -> bool {
     match value.view() {
-        ValueView::RakuAst(node) => is_name_part_class(node.class),
-        ValueView::Package(name) => is_empty_part_type_object(&name.resolve()),
+        ItemView::RakuAst(node) => is_name_part_class(node.class),
+        ItemView::Package(name) => is_empty_part_type_object(&name.resolve()),
         _ => false,
     }
 }
@@ -34,17 +34,17 @@ fn is_empty_part_type_object(name: &str) -> bool {
 }
 
 /// Whether a name part is an empty edge, as a type object or an instance.
-pub(super) fn is_empty_part(value: &Value) -> bool {
+pub(super) fn is_empty_part(value: &Item) -> bool {
     match value.view() {
-        ValueView::RakuAst(node) => matches!(node.class, RakuAstClass::NamePartEmptyEdge),
-        ValueView::Package(name) => is_empty_part_type_object(&name.resolve()),
+        ItemView::RakuAst(node) => matches!(node.class, RakuAstClass::NamePartEmptyEdge),
+        ItemView::Package(name) => is_empty_part_type_object(&name.resolve()),
         _ => false,
     }
 }
 
 /// The identifier of a `Name::Part::Simple`, or `None` for any other part.
-pub(super) fn part_identifier(value: &Value) -> Option<String> {
-    let ValueView::RakuAst(node) = value.view() else {
+pub(super) fn part_identifier(value: &Item) -> Option<String> {
+    let ItemView::RakuAst(node) = value.view() else {
         return None;
     };
     if node.class != RakuAstClass::NamePartSimple {
@@ -55,7 +55,7 @@ pub(super) fn part_identifier(value: &Value) -> Option<String> {
             name: None,
             value: RakuAstFieldValue::Node(v),
         }) => match v.view() {
-            ValueView::Str(s) if !s.is_empty() => Some(s.to_string()),
+            ItemView::Str(s) if !s.is_empty() => Some(s.to_string()),
             _ => None,
         },
         _ => None,
@@ -63,8 +63,8 @@ pub(super) fn part_identifier(value: &Value) -> Option<String> {
 }
 
 /// The leading `::` of a name: an `EmptyEdge` instance.
-pub(super) fn leading_empty() -> Value {
-    Value::rakuast(Box::new(RakuAstNode {
+pub(super) fn leading_empty() -> Item {
+    Item::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::NamePartEmptyEdge,
         fields: Vec::new(),
@@ -87,23 +87,23 @@ pub(super) fn anonymous_name() -> RakuAstNode {
 
 /// The trailing `::` of a stash lookup: an `EmptyEdge` instance too (rakudo
 /// 2026.11; 2026.09 stored the bare type object here).
-pub(super) fn trailing_empty() -> Value {
+pub(super) fn trailing_empty() -> Item {
     leading_empty()
 }
 
-pub(super) fn simple_part(name: &str) -> Value {
-    Value::rakuast(Box::new(RakuAstNode {
+pub(super) fn simple_part(name: &str) -> Item {
+    Item::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::NamePartSimple,
         fields: vec![RakuAstField {
             name: None,
-            value: RakuAstFieldValue::Node(Value::str(name.to_string())),
+            value: RakuAstFieldValue::Node(Item::str(name.to_string())),
         }],
     }))
 }
 
 /// A `RakuAST::Name` over an explicit part list.
-pub(crate) fn name_from_parts(parts: Vec<Value>) -> RakuAstNode {
+pub(crate) fn name_from_parts(parts: Vec<Item>) -> RakuAstNode {
     RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::Name,
@@ -130,7 +130,7 @@ pub(super) fn with_leading_empty(fields: &mut [RakuAstField]) {
     let RakuAstFieldValue::Node(value) = &field.value else {
         return;
     };
-    let ValueView::RakuAst(name) = value.view() else {
+    let ItemView::RakuAst(name) = value.view() else {
         return;
     };
     let mut parts = match name.fields.first() {
@@ -142,13 +142,13 @@ pub(super) fn with_leading_empty(fields: &mut [RakuAstField]) {
             name: None,
             value: RakuAstFieldValue::Node(v),
         }) => match v.view() {
-            ValueView::Str(s) => identifier_segments(&s).map(simple_part).collect(),
+            ItemView::Str(s) => identifier_segments(s).map(simple_part).collect(),
             _ => return,
         },
         _ => return,
     };
     parts.insert(0, leading_empty());
-    field.value = RakuAstFieldValue::Node(Value::rakuast(Box::new(name_from_parts(parts))));
+    field.value = RakuAstFieldValue::Node(Item::rakuast(Box::new(name_from_parts(parts))));
 }
 
 /// `::Array`, `::Int:D`: the view of a type term written after a leading
@@ -207,7 +207,7 @@ pub(super) fn qualified_name(name: &str) -> RakuAstNode {
 
 /// The simple parts of an indirect name's static tail (`"::A::B"` -> `A`,
 /// `B`); an empty tail has none.
-pub(super) fn tail_parts(tail: &str) -> impl Iterator<Item = Value> + '_ {
+pub(super) fn tail_parts(tail: &str) -> impl Iterator<Item = Item> + '_ {
     identifier_segments(tail)
         .filter(|seg| !seg.is_empty())
         .map(simple_part)
@@ -310,7 +310,7 @@ pub(super) fn operator_name(name: &str) -> Option<RakuAstNode> {
     let mut fields = if qualifiers.is_empty() {
         vec![super::view::leaf_field(
             None,
-            Value::str((*category).to_string()),
+            Item::str((*category).to_string()),
         )]
     } else {
         let parts = segments.iter().map(|seg| simple_part(seg)).collect();
@@ -363,7 +363,7 @@ pub(super) fn written_operator_name(
     let exprs = crate::parser::name_colonpair_exprs(&format!(":{pairs}"))?;
     let views = exprs
         .iter()
-        .map(|e| super::view::view_expr(names, e).map(|n| Value::rakuast(Box::new(n))))
+        .map(|e| super::view::view_expr(names, e).map(|n| Item::rakuast(Box::new(n))))
         .collect::<Result<Vec<_>, _>>()
         .ok()?;
     let field = node
@@ -406,10 +406,10 @@ pub(super) fn apply_method_name(
 /// `RakuAST::Name.new(@parts, :colonpairs)`: the shape [`operator_name`]
 /// builds, a lone simple part as the category leaf (#18441).
 // Cost: O(p + c), p = parts, c = colonpairs.
-pub(super) fn name_with_colonpairs(parts: Vec<Value>, colonpairs: Vec<Value>) -> RakuAstNode {
+pub(super) fn name_with_colonpairs(parts: Vec<Item>, colonpairs: Vec<Item>) -> RakuAstNode {
     let lone_simple = match parts.as_slice() {
         [part] => match part.view() {
-            ValueView::RakuAst(node) if node.class == RakuAstClass::NamePartSimple => {
+            ItemView::RakuAst(node) if node.class == RakuAstClass::NamePartSimple => {
                 super::infix_origins::leaf_text(node)
             }
             _ => None,
@@ -417,7 +417,7 @@ pub(super) fn name_with_colonpairs(parts: Vec<Value>, colonpairs: Vec<Value>) ->
         _ => None,
     };
     let head = match lone_simple {
-        Some(category) => super::view::leaf_field(None, Value::str(category)),
+        Some(category) => super::view::leaf_field(None, Item::str(category)),
         None => RakuAstField {
             name: Some("parts"),
             value: RakuAstFieldValue::List(parts),
@@ -439,7 +439,7 @@ pub(super) fn name_with_colonpairs(parts: Vec<Value>, colonpairs: Vec<Value>) ->
 fn operator_colonpairs(symbol: &str) -> RakuAstField {
     RakuAstField {
         name: Some("colonpairs"),
-        value: RakuAstFieldValue::List(vec![Value::rakuast(Box::new(super::view::word_quote(
+        value: RakuAstFieldValue::List(vec![Item::rakuast(Box::new(super::view::word_quote(
             symbol,
         )))]),
     }
@@ -476,7 +476,7 @@ pub(super) fn sym_name(name: &str) -> Option<RakuAstNode> {
         origin: Default::default(),
         class: RakuAstClass::ColonPairValue,
         fields: vec![
-            super::view::leaf_field(Some("key"), Value::str("sym".to_string())),
+            super::view::leaf_field(Some("key"), Item::str("sym".to_string())),
             super::view::node_field(
                 Some("value"),
                 super::view::word_quote_with(quotewords, true, text),
@@ -487,10 +487,10 @@ pub(super) fn sym_name(name: &str) -> Option<RakuAstNode> {
         origin: Default::default(),
         class: RakuAstClass::Name,
         fields: vec![
-            super::view::leaf_field(None, Value::str(stem.to_string())),
+            super::view::leaf_field(None, Item::str(stem.to_string())),
             RakuAstField {
                 name: Some("colonpairs"),
-                value: RakuAstFieldValue::List(vec![Value::rakuast(Box::new(pair))]),
+                value: RakuAstFieldValue::List(vec![Item::rakuast(Box::new(pair))]),
             },
         ],
     })
@@ -507,7 +507,7 @@ fn sym_suffix(node: &RakuAstNode) -> Option<String> {
     let [pair] = pairs.as_slice() else {
         return None;
     };
-    let ValueView::RakuAst(pair) = pair.view() else {
+    let ItemView::RakuAst(pair) = pair.view() else {
         return None;
     };
     if pair.class != RakuAstClass::ColonPairValue {
@@ -524,7 +524,7 @@ fn sym_suffix(node: &RakuAstNode) -> Option<String> {
     let RakuAstFieldValue::Node(value) = &value.value else {
         return None;
     };
-    let ValueView::RakuAst(value) = value.view() else {
+    let ItemView::RakuAst(value) = value.view() else {
         return None;
     };
     let text = quoted_text(value)?;
@@ -550,7 +550,7 @@ fn operator_symbol(node: &RakuAstNode) -> Option<String> {
     let [pair] = pairs.as_slice() else {
         return None;
     };
-    let ValueView::RakuAst(quoted) = pair.view() else {
+    let ItemView::RakuAst(quoted) = pair.view() else {
         return None;
     };
     // The parser trims the written symbol (`infix:<< foo >>` is `infix:<foo>`).
@@ -574,14 +574,14 @@ pub(super) fn quoted_text(quoted: &RakuAstNode) -> Option<String> {
     let [segment] = segments.as_slice() else {
         return None;
     };
-    let ValueView::RakuAst(segment) = segment.view() else {
+    let ItemView::RakuAst(segment) = segment.view() else {
         return None;
     };
     let RakuAstFieldValue::Node(text) = &segment.fields.first()?.value else {
         return None;
     };
     match text.view() {
-        ValueView::Str(s) => Some(s.to_string()),
+        ItemView::Str(s) => Some(s.to_string()),
         _ => None,
     }
 }
@@ -598,7 +598,7 @@ pub(super) fn package_and_expression(node: &RakuAstNode) -> Option<(String, &Rak
         return None;
     };
     let (last, package) = parts.split_last()?;
-    let ValueView::RakuAst(last) = last.view() else {
+    let ItemView::RakuAst(last) = last.view() else {
         return None;
     };
     if last.class != RakuAstClass::NamePartExpression || package.is_empty() {
@@ -607,7 +607,7 @@ pub(super) fn package_and_expression(node: &RakuAstNode) -> Option<(String, &Rak
     let RakuAstFieldValue::Node(key) = &last.fields.first()?.value else {
         return None;
     };
-    let ValueView::RakuAst(key) = key.view() else {
+    let ItemView::RakuAst(key) = key.view() else {
         return None;
     };
     let package = package
@@ -640,7 +640,7 @@ fn base_name_shape(node: &RakuAstNode) -> Option<NameShape<'_>> {
     let parts = match (&field.name, &field.value) {
         (None, RakuAstFieldValue::Node(v)) => {
             return match v.view() {
-                ValueView::Str(s) => Some(NameShape::Identifier(s.to_string())),
+                ItemView::Str(s) => Some(NameShape::Identifier(s.to_string())),
                 _ => None,
             };
         }
@@ -657,13 +657,13 @@ fn base_name_shape(node: &RakuAstNode) -> Option<NameShape<'_>> {
     };
     if leading
         && let Some((first, static_tail)) = middle.split_first()
-        && let ValueView::RakuAst(part) = first.view()
+        && let ItemView::RakuAst(part) = first.view()
         && part.class == RakuAstClass::NamePartExpression
     {
         let RakuAstFieldValue::Node(expr) = &part.fields.first()?.value else {
             return None;
         };
-        let ValueView::RakuAst(expr) = expr.view() else {
+        let ItemView::RakuAst(expr) = expr.view() else {
             return None;
         };
         let tail = static_tail

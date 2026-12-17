@@ -17,9 +17,10 @@
 use super::lower::{lower_regex_node, named_child};
 use super::view::{leaf_field, node_field, regex_node};
 use super::{RakuAstClass, RakuAstField, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
+use crate::rakuast::Item;
 use crate::regex_tree::{RegexExtension, RegexNode};
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value};
 
 /// The hidden field's name.
 const FIELD: &str = "source-alias";
@@ -34,7 +35,7 @@ pub(super) fn view_node(
     (name, sequential, array): (&str, bool, bool),
     gap: (&str, &str),
     regex: &RegexNode,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let (name, sequential) = (name.to_string(), sequential);
     let mut node = regex_node(
         names,
@@ -49,7 +50,7 @@ pub(super) fn view_node(
     for (field, text) in [(GAP_BEFORE, gap.0), (GAP_AFTER, gap.1)] {
         if !text.is_empty() {
             node.fields
-                .push(leaf_field(Some(field), Value::str(text.to_string())));
+                .push(leaf_field(Some(field), Item::str(text.to_string())));
         }
     }
     Ok(node)
@@ -60,7 +61,7 @@ pub(super) fn view_node(
 pub(super) fn view_spaced(
     names: &NameScope,
     alias: &RegexNode,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let RegexNode::Extension(RegexExtension::VariableAlias {
         name,
         sequential,
@@ -92,7 +93,7 @@ pub(super) fn is_source_field(node: &RakuAstNode, field: &RakuAstField) -> bool 
 pub(super) fn lower(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Option<Result<RegexNode, RuntimeError>> {
+) -> Option<Result<RegexNode, ParseFailure>> {
     if node.class != RakuAstClass::RegexInterpolation
         || !node.fields.iter().any(|field| field.name == Some(FIELD))
     {

@@ -9,7 +9,7 @@
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::SrcSpan;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// Nesting deeper than this stays one literal run.
 const MAX_DEPTH: usize = 64;
@@ -18,7 +18,7 @@ const MAX_DEPTH: usize = 64;
 /// quote (`quotewords` is `false`), literal runs around the nested quotes of
 /// its balanced `<...>` pairs.
 // Cost: O(n * d), n = length of `text`, d = nesting depth.
-pub(super) fn segments(quotewords: bool, text: &str, processors: &[Value]) -> Vec<Value> {
+pub(super) fn segments(quotewords: bool, text: &str, processors: &[Item]) -> Vec<Item> {
     if quotewords {
         return vec![literal(text)];
     }
@@ -26,7 +26,7 @@ pub(super) fn segments(quotewords: bool, text: &str, processors: &[Value]) -> Ve
 }
 
 // Cost: O(n * d), as `segments`.
-fn split(text: &str, processors: &[Value], depth: usize) -> Option<Vec<Value>> {
+fn split(text: &str, processors: &[Item], depth: usize) -> Option<Vec<Item>> {
     if depth >= MAX_DEPTH {
         return None;
     }
@@ -44,7 +44,7 @@ fn split(text: &str, processors: &[Value], depth: usize) -> Option<Vec<Value>> {
         out.push(literal(&text[run_start..=at]));
         let inner = &text[at + 1..close];
         let nested = split(inner, processors, depth + 1).unwrap_or_else(|| vec![literal(inner)]);
-        out.push(Value::rakuast(Box::new(quote(processors, nested))));
+        out.push(Item::rakuast(Box::new(quote(processors, nested))));
         run_start = close;
         found = true;
         while chars.peek().is_some_and(|(i, _)| *i <= close) {
@@ -80,7 +80,7 @@ fn matching_close(text: &str) -> Option<usize> {
 /// The text of a `words` quote whose segments are literal runs and nested
 /// quotes (as [`segments`] builds them); `None` for any other shape.
 // Cost: O(n), n = size of the segments.
-pub(super) fn joined(segments: &[Value]) -> Option<String> {
+pub(super) fn joined(segments: &[Item]) -> Option<String> {
     if segments.len() < 2 {
         return None;
     }
@@ -111,7 +111,7 @@ pub(super) fn place_origins(quote: &mut RakuAstNode, inner: SrcSpan) -> bool {
     }
     let mut at = inner.from as usize;
     for item in items {
-        let ValueView::RakuAst(node) = item.view() else {
+        let ItemView::RakuAst(node) = item.view() else {
             return false;
         };
         let mut node = RakuAstNode::clone(node);
@@ -139,16 +139,16 @@ pub(super) fn place_origins(quote: &mut RakuAstNode, inner: SrcSpan) -> bool {
         } else {
             super::origin::word_quote_inner(&mut node, span);
         }
-        *item = Value::rakuast(Box::new(node));
+        *item = Item::rakuast(Box::new(node));
         at += len;
     }
     at == inner.to as usize
 }
 
 // Cost: O(n), n = size of the segments.
-fn source_text(parts: &[Value]) -> Option<String> {
+fn source_text(parts: &[Item]) -> Option<String> {
     if let [only] = parts {
-        let ValueView::RakuAst(node) = only.view() else {
+        let ItemView::RakuAst(node) = only.view() else {
             return None;
         };
         return (node.class == RakuAstClass::StrLiteral)
@@ -159,12 +159,12 @@ fn source_text(parts: &[Value]) -> Option<String> {
 }
 
 // Cost: O(n), as `joined`.
-fn join_into(segments: &[Value], out: &mut String, depth: usize) -> Option<()> {
+fn join_into(segments: &[Item], out: &mut String, depth: usize) -> Option<()> {
     if depth >= MAX_DEPTH {
         return None;
     }
     for segment in segments {
-        let ValueView::RakuAst(node) = segment.view() else {
+        let ItemView::RakuAst(node) = segment.view() else {
             return None;
         };
         match node.class {
@@ -185,16 +185,16 @@ fn join_into(segments: &[Value], out: &mut String, depth: usize) -> Option<()> {
 }
 
 // Cost: O(n), n = length of `text`.
-fn literal(text: &str) -> Value {
-    Value::rakuast(Box::new(RakuAstNode {
+fn literal(text: &str) -> Item {
+    Item::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::StrLiteral,
-        fields: vec![super::view::leaf_field(None, Value::str(text.to_string()))],
+        fields: vec![super::view::leaf_field(None, Item::str(text.to_string()))],
     }))
 }
 
 // Cost: O(1) plus the moves.
-fn quote(processors: &[Value], segments: Vec<Value>) -> RakuAstNode {
+fn quote(processors: &[Item], segments: Vec<Item>) -> RakuAstNode {
     RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::QuotedString,

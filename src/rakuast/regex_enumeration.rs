@@ -11,26 +11,27 @@
 //! parenthesised expression.
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
+use crate::rakuast::{Item, ItemView};
 use crate::regex_tree::{CharClassElement, EnumerationElement, PropertyPredicate};
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
 
-fn named(name: &'static str, value: Value) -> RakuAstField {
+fn named(name: &'static str, value: Item) -> RakuAstField {
     RakuAstField {
         name: Some(name),
         value: RakuAstFieldValue::Node(value),
     }
 }
 
-fn positional(value: Value) -> RakuAstField {
+fn positional(value: Item) -> RakuAstField {
     RakuAstField {
         name: None,
         value: RakuAstFieldValue::Node(value),
     }
 }
 
-fn node(class: RakuAstClass, fields: Vec<RakuAstField>) -> Value {
-    Value::rakuast(Box::new(RakuAstNode {
+fn node(class: RakuAstClass, fields: Vec<RakuAstField>) -> Item {
+    Item::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class,
         fields,
@@ -42,7 +43,7 @@ fn node(class: RakuAstClass, fields: Vec<RakuAstField>) -> Value {
 pub(super) fn view_node(
     names: &NameScope,
     elements: &[CharClassElement],
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     Ok(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::RegexAssertionCharClass,
@@ -53,12 +54,12 @@ pub(super) fn view_node(
     })
 }
 
-fn view_element(names: &NameScope, element: &CharClassElement) -> Result<Value, RuntimeError> {
+fn view_element(names: &NameScope, element: &CharClassElement) -> Result<Item, ParseFailure> {
     Ok(match element {
         CharClassElement::Enumeration { negated, elements } => {
             let mut fields = Vec::new();
             if *negated {
-                fields.push(named("negated", Value::truth(true)));
+                fields.push(named("negated", Item::truth(true)));
             }
             fields.push(RakuAstField {
                 name: Some("elements"),
@@ -69,9 +70,9 @@ fn view_element(names: &NameScope, element: &CharClassElement) -> Result<Value, 
         CharClassElement::Rule { name, negated } => {
             let mut fields = Vec::new();
             if *negated {
-                fields.push(named("negated", Value::truth(true)));
+                fields.push(named("negated", Item::truth(true)));
             }
-            fields.push(named("name", Value::str(name.clone())));
+            fields.push(named("name", Item::str(name.clone())));
             node(RakuAstClass::RegexCharClassElementRule, fields)
         }
         CharClassElement::Property {
@@ -82,12 +83,12 @@ fn view_element(names: &NameScope, element: &CharClassElement) -> Result<Value, 
         } => {
             let mut fields = Vec::new();
             if *negated {
-                fields.push(named("negated", Value::truth(true)));
+                fields.push(named("negated", Item::truth(true)));
             }
             if *inverted {
-                fields.push(named("inverted", Value::truth(true)));
+                fields.push(named("inverted", Item::truth(true)));
             }
-            fields.push(named("property", Value::str(name.clone())));
+            fields.push(named("property", Item::str(name.clone())));
             if let Some(predicate) = predicate {
                 fields.push(named("predicate", view_predicate(names, predicate)?));
             }
@@ -98,9 +99,9 @@ fn view_element(names: &NameScope, element: &CharClassElement) -> Result<Value, 
 
 /// `<Latin>` as a words `QuotedString`, `(1)` as a parenthesised expression.
 // Cost: O(|predicate|).
-fn view_predicate(names: &NameScope, predicate: &PropertyPredicate) -> Result<Value, RuntimeError> {
+fn view_predicate(names: &NameScope, predicate: &PropertyPredicate) -> Result<Item, ParseFailure> {
     match predicate {
-        PropertyPredicate::Words(text) => Ok(Value::rakuast(Box::new(super::view::word_quote(
+        PropertyPredicate::Words(text) => Ok(Item::rakuast(Box::new(super::view::word_quote(
             text.trim(),
         )))),
         PropertyPredicate::Args(text) => {
@@ -112,38 +113,38 @@ fn view_predicate(names: &NameScope, predicate: &PropertyPredicate) -> Result<Va
             let semilist = RakuAstNode {
                 origin: Default::default(),
                 class: RakuAstClass::SemiList,
-                fields: vec![positional(Value::rakuast(Box::new(
+                fields: vec![positional(Item::rakuast(Box::new(
                     super::view::statement_expression(value),
                 )))],
             };
             Ok(node(
                 RakuAstClass::CircumfixParentheses,
-                vec![positional(Value::rakuast(Box::new(semilist)))],
+                vec![positional(Item::rakuast(Box::new(semilist)))],
             ))
         }
     }
 }
 
-fn view_entry(entry: &EnumerationElement) -> Value {
+fn view_entry(entry: &EnumerationElement) -> Item {
     match entry {
         EnumerationElement::Character(ch) => node(
             RakuAstClass::RegexCharClassEnumerationElementCharacter,
-            vec![positional(Value::str(ch.to_string()))],
+            vec![positional(Item::str(ch.to_string()))],
         ),
         EnumerationElement::Range(from, to) => node(
             RakuAstClass::RegexCharClassEnumerationElementRange,
             vec![
-                named("from", Value::int(*from as i64)),
-                named("to", Value::int(*to as i64)),
+                named("from", Item::int(*from as i64)),
+                named("to", Item::int(*to as i64)),
             ],
         ),
         EnumerationElement::Class(atom) => {
-            Value::rakuast(Box::new(super::regex_char_class::view_node(atom)))
+            Item::rakuast(Box::new(super::regex_char_class::view_node(atom)))
         }
     }
 }
 
-fn field<'a>(node: &'a RakuAstNode, name: Option<&str>) -> Option<&'a Value> {
+fn field<'a>(node: &'a RakuAstNode, name: Option<&str>) -> Option<&'a Item> {
     node.fields.iter().find_map(|f| match &f.value {
         RakuAstFieldValue::Node(v) if f.name == name => Some(v),
         _ => None,
@@ -151,12 +152,12 @@ fn field<'a>(node: &'a RakuAstNode, name: Option<&str>) -> Option<&'a Value> {
 }
 
 fn negated(node: &RakuAstNode) -> bool {
-    field(node, Some("negated")).is_some_and(Value::truthy)
+    field(node, Some("negated")).is_some_and(Item::truthy)
 }
 
-fn codepoint(value: Option<&Value>) -> Option<char> {
+fn codepoint(value: Option<&Item>) -> Option<char> {
     match value?.view() {
-        ValueView::Int(n) => u32::try_from(n).ok().and_then(char::from_u32),
+        ItemView::Int(n) => u32::try_from(n).ok().and_then(char::from_u32),
         _ => None,
     }
 }
@@ -170,7 +171,7 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Option<Vec<CharCla
         .iter()
         .map(|f| match &f.value {
             RakuAstFieldValue::Node(v) if f.name.is_none() => match v.view() {
-                ValueView::RakuAst(element) => lower_element(names, element),
+                ItemView::RakuAst(element) => lower_element(names, element),
                 _ => None,
             },
             _ => None,
@@ -191,7 +192,7 @@ fn lower_element(names: &NameScope, node: &RakuAstNode) -> Option<CharClassEleme
                     items
                         .iter()
                         .map(|item| match item.view() {
-                            ValueView::RakuAst(entry) => lower_entry(entry),
+                            ItemView::RakuAst(entry) => lower_entry(entry),
                             _ => None,
                         })
                         .collect::<Option<Vec<_>>>()
@@ -220,7 +221,7 @@ fn lower_element(names: &NameScope, node: &RakuAstNode) -> Option<CharClassEleme
             identifier.then(|| CharClassElement::Property {
                 name,
                 negated: negated(node),
-                inverted: field(node, Some("inverted")).is_some_and(Value::truthy),
+                inverted: field(node, Some("inverted")).is_some_and(Item::truthy),
                 predicate,
             })
         }
@@ -250,21 +251,20 @@ fn lower_entry(node: &RakuAstNode) -> Option<EnumerationElement> {
     }
 }
 
-fn pairs(args: &[Value]) -> (Vec<(String, Value)>, Vec<Value>) {
+fn pairs(args: &[Item]) -> (Vec<(String, Item)>, Vec<Item>) {
     let mut named = Vec::new();
     let mut positional = Vec::new();
     for arg in args {
         match arg.view() {
-            ValueView::Pair(k, v) => named.push((k.as_str().to_string(), v.clone())),
-            ValueView::ValuePair(k, v) => named.push((k.to_string_value(), v.clone())),
+            ItemView::Pair(k, v) => named.push((k.to_string_value(), v.clone())),
             _ => positional.push(arg.clone()),
         }
     }
     (named, positional)
 }
 
-fn is_class(value: &Value, accept: impl Fn(RakuAstClass) -> bool) -> bool {
-    matches!(value.view(), ValueView::RakuAst(node) if accept(node.class))
+fn is_class(value: &Item, accept: impl Fn(RakuAstClass) -> bool) -> bool {
+    matches!(value.view(), ItemView::RakuAst(node) if accept(node.class))
 }
 
 /// The `.new` constructors of the char-class assertion classes, or `None`
@@ -273,8 +273,8 @@ fn is_class(value: &Value, accept: impl Fn(RakuAstClass) -> bool) -> bool {
 pub(super) fn construct(
     class_name: &str,
     method: &str,
-    args: &[Value],
-) -> Option<Result<Value, RuntimeError>> {
+    args: &[Item],
+) -> Option<Result<Item, ParseFailure>> {
     if method != "new" {
         return None;
     }
@@ -294,7 +294,7 @@ pub(super) fn construct(
         _ => return None,
     };
     let (named_args, positional_args) = pairs(args);
-    let error = |what: &str| Some(Err(RuntimeError::new(format!("{class_name}.new {what}"))));
+    let error = |what: &str| Some(Err(ParseFailure::new(format!("{class_name}.new {what}"))));
     let mut fields = Vec::new();
     match class {
         RakuAstClass::RegexAssertionCharClass => {
@@ -319,7 +319,7 @@ pub(super) fn construct(
             let [value] = positional_args.as_slice() else {
                 return error("takes one character");
             };
-            fields.push(positional(Value::str(value.to_string_value())));
+            fields.push(positional(Item::str(value.to_string_value())));
         }
         _ => {
             if !positional_args.is_empty() {
@@ -346,13 +346,13 @@ pub(super) fn construct(
                 match name {
                     "negated" | "inverted" => {
                         if value.truthy() {
-                            fields.push(named(name, Value::truth(true)));
+                            fields.push(named(name, Item::truth(true)));
                         }
                     }
                     "elements" => fields.push(RakuAstField {
                         name: Some("elements"),
                         value: RakuAstFieldValue::List(match value.view() {
-                            ValueView::RakuAst(_) => vec![value.clone()],
+                            ItemView::RakuAst(_) => vec![value.clone()],
                             _ => match value.as_list_items() {
                                 Some(items) => items.to_vec(),
                                 None => return error("expects `elements` to be a list"),
@@ -360,7 +360,7 @@ pub(super) fn construct(
                         }),
                     }),
                     "name" | "property" => {
-                        fields.push(named(name, Value::str(value.to_string_value())))
+                        fields.push(named(name, Item::str(value.to_string_value())))
                     }
                     _ => fields.push(named(name, value.clone())),
                 }
@@ -372,8 +372,8 @@ pub(super) fn construct(
 
 /// A property's `predicate` node as the text written after its name.
 // Cost: O(|predicate|).
-fn lower_predicate(names: &NameScope, value: &Value) -> Option<PropertyPredicate> {
-    let ValueView::RakuAst(node) = value.view() else {
+fn lower_predicate(names: &NameScope, value: &Item) -> Option<PropertyPredicate> {
+    let ItemView::RakuAst(node) = value.view() else {
         return None;
     };
     match node.class {
@@ -385,7 +385,7 @@ fn lower_predicate(names: &NameScope, value: &Value) -> Option<PropertyPredicate
             let [only] = items.as_slice() else {
                 return None;
             };
-            let ValueView::RakuAst(segment) = only.view() else {
+            let ItemView::RakuAst(segment) = only.view() else {
                 return None;
             };
             Some(PropertyPredicate::Words(
@@ -395,7 +395,7 @@ fn lower_predicate(names: &NameScope, value: &Value) -> Option<PropertyPredicate
             ))
         }
         RakuAstClass::CircumfixParentheses => {
-            let ValueView::RakuAst(semilist) = field(node, None)?.view() else {
+            let ItemView::RakuAst(semilist) = field(node, None)?.view() else {
                 return None;
             };
             let [statement] = semilist.fields.as_slice() else {
@@ -404,7 +404,7 @@ fn lower_predicate(names: &NameScope, value: &Value) -> Option<PropertyPredicate
             let RakuAstFieldValue::Node(statement) = &statement.value else {
                 return None;
             };
-            let ValueView::RakuAst(statement) = statement.view() else {
+            let ItemView::RakuAst(statement) = statement.view() else {
                 return None;
             };
             let expression = super::lower::named_child(statement, "expression").ok()?;

@@ -1,24 +1,24 @@
 //! RakuAST model emitted by the 6.e `Formatter.AST` API.
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
-use crate::value::Value;
+use crate::rakuast::Item;
 
-fn node(class: RakuAstClass, fields: Vec<RakuAstField>) -> Value {
-    Value::rakuast(Box::new(RakuAstNode {
+fn node(class: RakuAstClass, fields: Vec<RakuAstField>) -> Item {
+    Item::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class,
         fields,
     }))
 }
 
-fn positional(value: Value) -> RakuAstField {
+fn positional(value: Item) -> RakuAstField {
     RakuAstField {
         name: None,
         value: RakuAstFieldValue::Node(value),
     }
 }
 
-fn named(name: &'static str, value: Value) -> RakuAstField {
+fn named(name: &'static str, value: Item) -> RakuAstField {
     RakuAstField {
         name: Some(name),
         value: RakuAstFieldValue::Node(value),
@@ -31,23 +31,23 @@ fn named(name: &'static str, value: Value) -> RakuAstField {
 /// same observable contract with an equivalent general block:
 /// `-> *@args { sprintf($format, @args) }`. It is a genuine, lowerable
 /// RakuAST tree rather than a marker node, so callers can inspect or `EVAL` it.
-pub fn formatter_ast(format: &str) -> Value {
+pub fn formatter_ast(format: &str) -> Item {
     let name = |identifier: &str| {
         node(
             RakuAstClass::Name,
-            vec![positional(Value::str(identifier.to_string()))],
+            vec![positional(Item::str(identifier.to_string()))],
         )
     };
     let variable = |variable_name: &str| {
         node(
             RakuAstClass::VarLexical,
-            vec![positional(Value::str(variable_name.to_string()))],
+            vec![positional(Item::str(variable_name.to_string()))],
         )
     };
 
     let target = node(
         RakuAstClass::ParameterTargetVar,
-        vec![named("name", Value::str("@args".to_string()))],
+        vec![named("name", Item::str("@args".to_string()))],
     );
     // The type object, not a node of that class -- see `slurpy_marker_value`.
     let slurpy = super::slurpy_marker_value(RakuAstClass::ParameterSlurpyFlattened);
@@ -74,7 +74,7 @@ pub fn formatter_ast(format: &str) -> Value {
                     vec![
                         positional(node(
                             RakuAstClass::StrLiteral,
-                            vec![positional(Value::str(format.to_string()))],
+                            vec![positional(Item::str(format.to_string()))],
                         )),
                         positional(variable("@args")),
                     ],

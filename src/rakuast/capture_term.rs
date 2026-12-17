@@ -8,8 +8,8 @@ use super::lower::{arg_list_exprs, lower_expr, named_child_or_positional};
 use super::view::{arg_list, node_field, view_expr};
 use super::{RakuAstClass, RakuAstNode};
 use crate::ast::Expr;
+use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::RuntimeError;
 
 /// An [`Expr::CaptureLiteral`] as its `Term::Capture` node.
 // Cost: O(n), n = nodes of the items.
@@ -17,7 +17,7 @@ pub(super) fn view_node(
     names: &NameScope,
     items: &[Expr],
     parenthesized: bool,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let source = match items {
         [item] if !parenthesized => view_expr(names, item)?,
         _ => arg_list(names, items)?,
@@ -31,7 +31,7 @@ pub(super) fn view_node(
 
 /// A `Term::Capture` node as the parser's [`Expr::CaptureLiteral`].
 // Cost: O(n), n = nodes of the source.
-pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Expr, RuntimeError> {
+pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Expr, ParseFailure> {
     let source = named_child_or_positional(node)?;
     if source.class == RakuAstClass::ArgList {
         return Ok(Expr::CaptureLiteral(arg_list_exprs(names, source)?, true));

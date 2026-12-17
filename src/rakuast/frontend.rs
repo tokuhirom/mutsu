@@ -17,10 +17,10 @@
 //! to the parser's own tree: a fallback would count a file as round-tripping when
 //! it does not.
 
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, Stmt};
 use crate::ast_visit::{Visit, VisitMut};
 use crate::scope::NameScope;
-use crate::value::RuntimeError;
 
 /// A short name of the frontend level, part of the precompilation cache key: a
 /// module cached under one level is never read under another.
@@ -35,7 +35,7 @@ pub(crate) fn cache_tag() -> &'static str {
 /// are applied. An executing unit reaches this function without spellings;
 /// a retained source-syntax copy keeps them for `$*CU`.
 // Cost: O(n), n = size of the unit.
-pub(crate) fn finish_unit(stmts: Vec<Stmt>) -> Result<Vec<Stmt>, RuntimeError> {
+pub(crate) fn finish_unit(stmts: Vec<Stmt>) -> Result<Vec<Stmt>, ParseFailure> {
     finish_unit_in(&NameScope::default(), stmts).map_err(refusal)
 }
 
@@ -128,7 +128,7 @@ pub(crate) fn strip_execution_spellings(stmts: &mut Vec<Stmt>) {
 pub(crate) fn finish_composed_unit(
     stmts: Vec<Stmt>,
     operators: &[String],
-) -> Result<Vec<Stmt>, RuntimeError> {
+) -> Result<Vec<Stmt>, ParseFailure> {
     finish_unit_in(&lower_scope(operators), stmts).map_err(refusal)
 }
 
@@ -136,11 +136,11 @@ pub(crate) fn finish_composed_unit(
 /// already carries an exception is the unit's own compile-time failure (a
 /// deferred `X::Obsolete`, which rakudo throws while compiling), not a gap in
 /// the conversion, and passes through unchanged.
-fn refusal(err: RuntimeError) -> RuntimeError {
+fn refusal(err: ParseFailure) -> ParseFailure {
     if err.exception.is_some() {
         return err;
     }
-    RuntimeError::new(format!(
+    ParseFailure::new(format!(
         "MUTSU_RAKUAST: this compilation unit does not round-trip through RakuAST: {}",
         err.message
     ))
@@ -152,7 +152,7 @@ fn refusal(err: RuntimeError) -> RuntimeError {
 pub(crate) fn finish_unit_in(
     names: &NameScope,
     stmts: Vec<Stmt>,
-) -> Result<Vec<Stmt>, RuntimeError> {
+) -> Result<Vec<Stmt>, ParseFailure> {
     let mut stmts = stmts;
     // A slang's overrides of core actions see the parsed unit before it is
     // finalized (ADR-15762 slice 3).
@@ -179,7 +179,7 @@ pub(crate) fn finish_unit_in(
 pub(crate) fn finish_eval_unit(
     stmts: &[Stmt],
     names: NameScope,
-) -> Result<Vec<Stmt>, RuntimeError> {
+) -> Result<Vec<Stmt>, ParseFailure> {
     finish_unit_in(&names, stmts.to_vec()).map_err(refusal)
 }
 

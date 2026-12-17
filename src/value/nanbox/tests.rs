@@ -574,7 +574,7 @@ pub(super) fn every_variant_samples() -> Vec<ValueRepr> {
             class: crate::rakuast::RakuAstClass::IntLiteral,
             fields: vec![crate::rakuast::RakuAstField {
                 name: None,
-                value: crate::rakuast::RakuAstFieldValue::Node(Value::int(42)),
+                value: crate::rakuast::RakuAstFieldValue::Node(crate::rakuast::Item::int(42)),
             }],
         })),
         ValueRepr::Proxy {

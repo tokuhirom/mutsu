@@ -8,10 +8,11 @@ use super::type_build::return_constraint_node;
 use super::view::{blockoid, signature};
 use super::view::{leaf_field, node_field, unsupported};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::routine_trait::{ParentKind, RoutineTrait, TraitArgument};
 use crate::ast::{Expr, ParamDef, Stmt};
+use crate::rakuast::{Item, ItemView};
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
 
 const SOURCE_SIGNATURE_ALTERNATES: &str = "source-signature-alternates";
 const SOURCE_SUPERSEDE: &str = "source-supersede";
@@ -26,12 +27,12 @@ pub(super) fn mark_legacy_sub_forms(
     node: &mut RakuAstNode,
     alternates: &[(Vec<String>, Vec<ParamDef>)],
     supersede: bool,
-) -> Result<(), RuntimeError> {
+) -> Result<(), ParseFailure> {
     if !alternates.is_empty() {
         let signatures = alternates
             .iter()
             .map(|(_, defs)| {
-                signature(names, defs, true, None).map(|sig| Value::rakuast(Box::new(sig)))
+                signature(names, defs, true, None).map(|sig| Item::rakuast(Box::new(sig)))
             })
             .collect::<Result<Vec<_>, _>>()?;
         node.fields.push(RakuAstField {
@@ -41,7 +42,7 @@ pub(super) fn mark_legacy_sub_forms(
     }
     if supersede {
         node.fields
-            .push(leaf_field(Some(SOURCE_SUPERSEDE), Value::TRUE));
+            .push(leaf_field(Some(SOURCE_SUPERSEDE), Item::TRUE));
     }
     Ok(())
 }
@@ -49,14 +50,14 @@ pub(super) fn mark_legacy_sub_forms(
 /// The hidden source field for a package's superseded built-in HOW.
 // Cost: O(1).
 pub(super) fn package_supersede_field() -> RakuAstField {
-    leaf_field(Some(SOURCE_SUPERSEDE), Value::TRUE)
+    leaf_field(Some(SOURCE_SUPERSEDE), Item::TRUE)
 }
 
 // Cost: O(p), p = parameters in alternate signatures.
 pub(super) fn lower_alternates(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<SignatureAlternates, RuntimeError> {
+) -> Result<SignatureAlternates, ParseFailure> {
     let Some(field) = node
         .fields
         .iter()
@@ -70,7 +71,7 @@ pub(super) fn lower_alternates(
     signatures
         .iter()
         .map(|value| {
-            let ValueView::RakuAst(signature) = value.view() else {
+            let ItemView::RakuAst(signature) = value.view() else {
                 return Err(unsupported("alternate signature metadata"));
             };
             if signature.class != RakuAstClass::Signature {
@@ -103,7 +104,7 @@ pub(super) fn is_legacy_source_field(field: &RakuAstField) -> bool {
 pub(super) fn trait_node(
     names: &NameScope,
     item: &RoutineTrait,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     Ok(match item {
         RoutineTrait::Is { name, argument } => {
             let argument = match argument {
@@ -187,11 +188,11 @@ pub(super) fn trait_node(
 /// written in front of its block, in written order. A class with no record
 /// wrote none.
 // Cost: O(t + a), t = written traits, a = size of their arguments.
-pub(super) fn header_traits(names: &NameScope, body: &[Stmt]) -> Result<Vec<Value>, RuntimeError> {
+pub(super) fn header_traits(names: &NameScope, body: &[Stmt]) -> Result<Vec<Item>, ParseFailure> {
     crate::ast::routine_trait::get(body)
         .unwrap_or_default()
         .iter()
-        .map(|item| trait_node(names, item).map(|node| Value::rakuast(Box::new(node))))
+        .map(|item| trait_node(names, item).map(|node| Item::rakuast(Box::new(node))))
         .collect()
 }
 
@@ -200,7 +201,7 @@ pub(super) fn apply(
     names: &NameScope,
     node: &mut RakuAstNode,
     body: &[Stmt],
-) -> Result<bool, RuntimeError> {
+) -> Result<bool, ParseFailure> {
     // A method's implicit invocant parameter is typed by the enclosing package.
     node.origin.3 = names.enclosing_package().map(String::into_boxed_str);
     let Some(traits) = crate::ast::routine_trait::get(body) else {
@@ -208,7 +209,7 @@ pub(super) fn apply(
     };
     let mut nodes = Vec::with_capacity(traits.len());
     for item in traits {
-        nodes.push(Value::rakuast(Box::new(trait_node(names, item)?)));
+        nodes.push(Item::rakuast(Box::new(trait_node(names, item)?)));
     }
     node.fields.retain(|field| field.name != Some("traits"));
     let at = node
@@ -233,19 +234,19 @@ pub(super) fn apply(
             .iter_mut()
             .find(|field| field.name == Some("signature"))
         && let RakuAstFieldValue::Node(value) = &mut field.value
-        && let ValueView::RakuAst(signature) = value.view()
+        && let ItemView::RakuAst(signature) = value.view()
     {
         let mut signature = signature.clone();
         signature
             .fields
             .retain(|field| field.name != Some("returns"));
-        *value = Value::rakuast(Box::new(signature));
+        *value = Item::rakuast(Box::new(signature));
     }
     node.fields.retain(|field| {
         if field.name != Some("signature") { return true }
         match &field.value {
             RakuAstFieldValue::Node(value) => match value.view() {
-                ValueView::RakuAst(signature) => !signature.fields.iter().all(|field| {
+                ItemView::RakuAst(signature) => !signature.fields.iter().all(|field| {
                     field.name == Some("parameters") && matches!(&field.value, RakuAstFieldValue::List(values) if values.is_empty())
                 }),
                 _ => true,
@@ -284,13 +285,13 @@ pub(super) fn retain(
     names: &NameScope,
     node: &RakuAstNode,
     body: &mut Vec<Stmt>,
-) -> Result<(), RuntimeError> {
+) -> Result<(), ParseFailure> {
     if !node.fields.iter().any(|field| field.name == Some("traits")) {
         return Ok(());
     }
     let mut traits = Vec::new();
     for item in list_field(node, "traits")? {
-        let ValueView::RakuAst(item) = item.view() else {
+        let ItemView::RakuAst(item) = item.view() else {
             return Err(super::lower::unsupported(node));
         };
         let source = match item.class {
@@ -317,12 +318,12 @@ pub(super) fn retain(
                     }
                 } else {
                     let name = positional_leaf(named_child(item, "name")?)?;
-                    let ValueView::Str(name) = name.view() else {
+                    let ItemView::Str(name) = name.view() else {
                         return Err(super::lower::unsupported(node));
                     };
                     let argument = match named_child(item, "argument") {
                         Err(_) => None,
-                        Ok(argument) if name.as_str() == "export" => {
+                        Ok(argument) if name == "export" => {
                             let tags = super::routine_traits::export_tags(argument)?
                                 .ok_or_else(|| super::lower::unsupported(node))?;
                             Some(TraitArgument::ExportTags(tags))
@@ -332,11 +333,11 @@ pub(super) fn retain(
                             let [segment] = segments else {
                                 return Err(super::lower::unsupported(node));
                             };
-                            let ValueView::RakuAst(segment) = segment.view() else {
+                            let ItemView::RakuAst(segment) = segment.view() else {
                                 return Err(super::lower::unsupported(node));
                             };
                             let value = positional_leaf(segment)?;
-                            let ValueView::Str(text) = value.view() else {
+                            let ItemView::Str(text) = value.view() else {
                                 return Err(super::lower::unsupported(node));
                             };
                             Some(TraitArgument::Words(text.to_string()))
@@ -370,7 +371,7 @@ pub(super) fn routine_node(
     param_defs: &[ParamDef],
     body: &[Stmt],
     returns: Option<&str>,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let _underscore_scope = super::underscore_bindings::Scope::parameters(param_defs);
     let name_node = name_parts::operator_or_identifier(name);
     let mut fields = vec![node_field(Some("name"), name_node)];

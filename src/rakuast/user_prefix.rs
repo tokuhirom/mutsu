@@ -5,9 +5,10 @@
 use super::view::{arg_list, leaf_field, name_from_identifier, node_field, unsupported, view_expr};
 use super::{RakuAstClass, RakuAstNode};
 use crate::ast::Expr;
+use crate::ast::parse_failure::ParseFailure;
+use crate::rakuast::Item;
 use crate::scope::NameScope;
 use crate::symbol::Symbol;
-use crate::value::{RuntimeError, Value};
 
 /// The operator symbol of a routine name `prefix:<SYMBOL>`.
 // Cost: O(k), k = name length.
@@ -33,7 +34,7 @@ pub(super) fn view(
     names: &NameScope,
     name: &str,
     args: &[Expr],
-) -> Option<Result<RakuAstNode, RuntimeError>> {
+) -> Option<Result<RakuAstNode, ParseFailure>> {
     let symbol = prefix_symbol(name)?;
     let [operand] = args else {
         return None;
@@ -47,7 +48,7 @@ pub(super) fn view(
                 RakuAstNode {
                     origin: Default::default(),
                     class: RakuAstClass::Prefix,
-                    fields: vec![leaf_field(None, Value::str(symbol.to_string()))],
+                    fields: vec![leaf_field(None, Item::str(symbol.to_string()))],
                 },
             ),
             node_field(Some("operand"), operand),
@@ -83,7 +84,7 @@ pub(crate) fn user_prefix_overrides_core(name: &str) -> bool {
 pub(super) fn view_core_override(
     names: &NameScope,
     call: &Expr,
-) -> Option<Result<RakuAstNode, RuntimeError>> {
+) -> Option<Result<RakuAstNode, ParseFailure>> {
     let Expr::Call { name, args, .. } = call else {
         return None;
     };
@@ -99,7 +100,7 @@ pub(super) fn view_core_override(
         let mut prefix = RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::Prefix,
-            fields: vec![leaf_field(None, Value::str(symbol))],
+            fields: vec![leaf_field(None, Item::str(symbol))],
         };
         prefix.origin.3 = Some(USER_PREFIX_MARK.into());
         RakuAstNode {
@@ -130,7 +131,7 @@ pub(super) fn is_user_override(prefix: &RakuAstNode) -> bool {
 pub(super) fn view_spelled_core(
     names: &NameScope,
     call: &Expr,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     view_core_override(names, call).unwrap_or_else(|| view_expr(names, call))
 }
 
@@ -140,7 +141,7 @@ pub(super) fn view_spelled_core(
 pub(super) fn view_prefix_call(
     names: &NameScope,
     expr: &Expr,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let Expr::Unary { op, expr, .. } = expr else {
         return Err(unsupported("prefix call spelling without its prefix"));
     };

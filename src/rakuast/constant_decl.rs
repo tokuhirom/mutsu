@@ -5,9 +5,10 @@ use super::view::{
 };
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::spelled::Spelling;
+use crate::rakuast::Item;
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value};
 
 /// `constant X = 5` -> `VarDeclaration::Constant(name => "X", initializer =>
 /// Initializer::Assign(...))`. Measured against rakudo 2026.07: the `name` is a
@@ -24,8 +25,8 @@ pub(super) fn view_node(
     constant: crate::ast::ConstantSigil,
     custom_traits: &[(String, Option<Expr>)],
     type_constraint: &Option<String>,
-    (is_our, export_trait): (bool, Option<Value>),
-) -> Result<Option<RakuAstNode>, RuntimeError> {
+    (is_our, export_trait): (bool, Option<Item>),
+) -> Result<Option<RakuAstNode>, ParseFailure> {
     let sigil = constant.as_str();
     // rakudo's `name` carries the sigil (`"@a"`, `"$x"`). The parser keeps
     // it in the name for `@` / `%` / `&` and strips a `$`.
@@ -45,12 +46,12 @@ pub(super) fn view_node(
     // The package-scoped default (`constant X`) prints no scope; `my constant`
     // does. mutsu records the default as `is_our`.
     if !is_our {
-        fields.push(leaf_field(Some("scope"), Value::str_from("my")));
+        fields.push(leaf_field(Some("scope"), Item::str_from("my")));
     }
     if let Some(type_name) = type_constraint {
         fields.push(node_field(Some("type"), build_type_node(names, type_name)?));
     }
-    fields.push(leaf_field(Some("name"), Value::str(name)));
+    fields.push(leaf_field(Some("name"), Item::str(name)));
     // `constant X is export = …`: the trait sits between the name and the
     // initializer (measured on rakudo 2026.09).
     if let Some(export) = export_trait {

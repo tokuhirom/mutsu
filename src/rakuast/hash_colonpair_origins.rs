@@ -9,8 +9,8 @@
 use super::infix_origins::{byte_range, leaf_text};
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::SrcSpan;
+use crate::rakuast::{Item, ItemView};
 use crate::scope::NameScope;
-use crate::value::{Value, ValueView};
 
 /// Place the colonpairs of `composer`, a `Circumfix::HashComposer` with a
 /// range, then its comma list from them.
@@ -30,7 +30,7 @@ pub(super) fn derive(names: &NameScope, composer: &mut RakuAstNode) {
     let RakuAstFieldValue::Node(held) = &mut field.value else {
         return;
     };
-    let ValueView::RakuAst(contents) = held.view() else {
+    let ItemView::RakuAst(contents) = held.view() else {
         return;
     };
     let mut contents = RakuAstNode::clone(contents);
@@ -39,7 +39,7 @@ pub(super) fn derive(names: &NameScope, composer: &mut RakuAstNode) {
     if listed {
         super::infix_origins::derive(names, &mut contents);
     }
-    *held = Value::rakuast(Box::new(contents));
+    *held = Item::rakuast(Box::new(contents));
 }
 
 /// `:cat2{:sub2[2, 3]}`: a colonpair's hash composer value, placed only
@@ -117,7 +117,7 @@ pub(super) fn infix_adverbs(node: &mut RakuAstNode) {
     let mut end = right_end;
     let mut placed = Vec::with_capacity(pairs.len());
     for pair in pairs.iter() {
-        let ValueView::RakuAst(pair) = pair.view() else {
+        let ItemView::RakuAst(pair) = pair.view() else {
             return;
         };
         let Some(span) = super::unit_source::with_text_from(end, |text| {
@@ -132,7 +132,7 @@ pub(super) fn infix_adverbs(node: &mut RakuAstNode) {
         let mut pair = RakuAstNode::clone(pair);
         super::origin::set_span(&mut pair, span);
         super::operator_origins::derive(&mut pair);
-        placed.push(Value::rakuast(Box::new(pair)));
+        placed.push(Item::rakuast(Box::new(pair)));
         end = span.to as usize;
     }
     *pairs = placed;
@@ -161,14 +161,14 @@ fn place_contents(
             return;
         };
         for operand in operands.iter_mut() {
-            let ValueView::RakuAst(entry) = operand.view() else {
+            let ItemView::RakuAst(entry) = operand.view() else {
                 return;
             };
             let mut entry = RakuAstNode::clone(entry);
             let Some(end) = place_entry(names, &mut entry, text, from, at) else {
                 return;
             };
-            *operand = Value::rakuast(Box::new(entry));
+            *operand = Item::rakuast(Box::new(entry));
             let rest = &text[end..];
             let Some(after) = rest.trim_start().strip_prefix(',') else {
                 break;

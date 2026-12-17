@@ -11,15 +11,16 @@ use super::lower::{lower_expr, named_child, unsupported};
 use super::view::{leaf_field, node_field, parenthesized_expression, view_expr};
 use super::{RakuAstClass, RakuAstNode};
 use crate::ast::Expr;
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::spelled::Spelling;
+use crate::rakuast::{Item, ItemView};
 use crate::scope::NameScope;
 use crate::symbol::Symbol;
-use crate::value::{RuntimeError, Value, ValueView};
 
 /// The `Term::RadixNumber` of a marked `UNBASE(radix, value)` call; any other
 /// marked shape renders as the call it wraps.
 // Cost: O(n), n = size of the value.
-pub(super) fn view_node(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn view_node(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFailure> {
     if let Expr::Call { name, args, .. } = expr
         && name.resolve() == "UNBASE"
         && let [Expr::Literal(radix), value] = args.as_slice()
@@ -29,8 +30,8 @@ pub(super) fn view_node(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, R
             origin: Default::default(),
             class: RakuAstClass::TermRadixNumber,
             fields: vec![
-                leaf_field(Some("radix"), Value::int(radix)),
-                leaf_field(Some("multi-part"), Value::FALSE),
+                leaf_field(Some("radix"), Item::int(radix)),
+                leaf_field(Some("multi-part"), Item::FALSE),
                 node_field(Some("value"), parenthesized_expression(names, value)?),
             ],
         });
@@ -42,14 +43,14 @@ pub(super) fn view_node(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, R
 /// `UNBASE(radix, value)`. A value that is not one parenthesized expression is
 /// refused.
 // Cost: O(n), n = size of the value.
-pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Expr, RuntimeError> {
+pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Expr, ParseFailure> {
     let radix = node
         .fields
         .iter()
         .find(|f| f.name == Some("radix"))
         .and_then(|f| match &f.value {
             super::RakuAstFieldValue::Node(v) => match v.view() {
-                ValueView::Int(radix) if (2..=36).contains(&radix) => Some(radix),
+                ItemView::Int(radix) if (2..=36).contains(&radix) => Some(radix),
                 _ => None,
             },
             _ => None,

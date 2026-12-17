@@ -8,7 +8,7 @@
 use super::name_parts::{NameShape, name_shape};
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::SrcSpan;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// Place the module `Name` of `statement`, a `Statement::Use`, `Need` or
 /// `Import` occupying `span`.
@@ -40,7 +40,7 @@ pub(super) fn module_name(
         },
         _ => return,
     };
-    let ValueView::RakuAst(name) = held.view() else {
+    let ItemView::RakuAst(name) = held.view() else {
         return;
     };
     let Some(NameShape::Identifier(module)) = name_shape(name) else {
@@ -60,7 +60,7 @@ pub(super) fn module_name(
     if let Some(at) = at.filter(|at| at.is_some()) {
         let mut name = RakuAstNode::clone(name);
         super::origin::set_span(&mut name, at);
-        *held = Value::rakuast(Box::new(name));
+        *held = Item::rakuast(Box::new(name));
         arguments(
             names,
             statement,

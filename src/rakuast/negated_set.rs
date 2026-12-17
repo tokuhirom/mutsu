@@ -4,15 +4,15 @@
 
 use super::RakuAstNode;
 use crate::ast::Expr;
+use crate::rakuast::ItemView;
 use crate::token_kind::{NOT_THREADED, TokenKind};
-use crate::value::ValueView;
 
 /// The positive relation of an `Infix` written as a precomposed negated set
 /// glyph (`∉` -> `(elem)`), or `None` for any other infix.
 // Cost: O(1).
 pub(super) fn glyph_relation(infix: &RakuAstNode) -> Option<TokenKind> {
     let name = super::lower::positional_leaf(infix).ok()?;
-    let ValueView::Str(text) = name.view() else {
+    let ItemView::Str(text) = name.view() else {
         return None;
     };
     let mut chars = text.chars();

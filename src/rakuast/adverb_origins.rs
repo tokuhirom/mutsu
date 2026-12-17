@@ -10,7 +10,7 @@
 
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::SrcSpan;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// One adverb as written: its range, whether it is negated, and its name.
 pub(super) struct Adverb {
@@ -93,7 +93,7 @@ pub(super) fn place(subscript: &mut RakuAstNode, adverbs: &[Adverb]) {
         .iter()
         .zip(adverbs)
         .all(|(item, adverb)| match item.view() {
-            ValueView::RakuAst(pair) => {
+            ItemView::RakuAst(pair) => {
                 let class = if adverb.value.is_some() {
                     RakuAstClass::ColonPairValue
                 } else if adverb.negated {
@@ -110,7 +110,7 @@ pub(super) fn place(subscript: &mut RakuAstNode, adverbs: &[Adverb]) {
         return;
     }
     for (item, adverb) in items.iter_mut().zip(adverbs) {
-        if let ValueView::RakuAst(pair) = item.view() {
+        if let ItemView::RakuAst(pair) = item.view() {
             let mut pair = RakuAstNode::clone(pair);
             super::origin::set_span(&mut pair, adverb.at);
             if let Some(parens) = adverb.value {
@@ -121,7 +121,7 @@ pub(super) fn place(subscript: &mut RakuAstNode, adverbs: &[Adverb]) {
                     }
                 });
             }
-            *item = Value::rakuast(Box::new(pair));
+            *item = Item::rakuast(Box::new(pair));
         }
     }
 }

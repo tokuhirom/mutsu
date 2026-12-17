@@ -2,26 +2,27 @@
 
 use super::view::*;
 use super::*;
+use crate::ast::parse_failure::ParseFailure;
+use crate::rakuast::Item;
 use crate::regex_tree::{RegexExtension, RegexModifierKind, RegexNode};
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value};
 
 /// Convert the source-level regex tree to the corresponding RakuAST regex
 /// node. The tree is deliberately separate from `RegexPattern`: the latter is
 /// an execution plan and has already lost source-level declaration and
 /// whitespace information by the time matching begins.
-pub(super) fn regex_node(names: &NameScope, node: &RegexNode) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn regex_node(names: &NameScope, node: &RegexNode) -> Result<RakuAstNode, ParseFailure> {
     let (class, fields) = match node {
         RegexNode::Extension(extension) => {
             return super::regex_extension::view_node(names, extension);
         }
         RegexNode::Literal(text) => (
             RakuAstClass::RegexLiteral,
-            vec![leaf_field(None, Value::str(text.clone()))],
+            vec![leaf_field(None, Item::str(text.clone()))],
         ),
         RegexNode::Quote(text) => (
             RakuAstClass::RegexQuote,
-            vec![node_field(None, quoted_string(Value::str(text.clone())))],
+            vec![node_field(None, quoted_string(Item::str(text.clone())))],
         ),
         RegexNode::Sequence(nodes) => (
             RakuAstClass::RegexSequence,
@@ -58,12 +59,12 @@ pub(super) fn regex_node(names: &NameScope, node: &RegexNode) -> Result<RakuAstN
             hash,
             regex,
         } => {
-            let mut fields = vec![leaf_field(Some("name"), Value::str(name.clone()))];
+            let mut fields = vec![leaf_field(Some("name"), Item::str(name.clone()))];
             if *array {
-                fields.push(leaf_field(Some("array"), Value::truth(true)));
+                fields.push(leaf_field(Some("array"), Item::truth(true)));
             }
             if *hash {
-                fields.push(leaf_field(Some("hash"), Value::truth(true)));
+                fields.push(leaf_field(Some("hash"), Item::truth(true)));
             }
             fields.push(node_field(Some("regex"), regex_node(names, regex)?));
             (RakuAstClass::RegexNamedCapture, fields)
@@ -88,7 +89,7 @@ pub(super) fn regex_node(names: &NameScope, node: &RegexNode) -> Result<RakuAstN
                 fields.push(node_field(Some("args"), regex_arg_list(names, args)?));
             }
             if *capturing {
-                fields.push(leaf_field(Some("capturing"), Value::truth(true)));
+                fields.push(leaf_field(Some("capturing"), Item::truth(true)));
             }
             (
                 if args.is_some() && sym.is_none() {
@@ -118,7 +119,7 @@ pub(super) fn regex_node(names: &NameScope, node: &RegexNode) -> Result<RakuAstN
                 assertion_fields.push(node_field(Some("args"), regex_arg_list(names, args)?));
             }
             if *capturing {
-                assertion_fields.push(leaf_field(Some("capturing"), Value::truth(true)));
+                assertion_fields.push(leaf_field(Some("capturing"), Item::truth(true)));
             }
             let assertion = RakuAstNode {
                 origin: Default::default(),
@@ -132,7 +133,7 @@ pub(super) fn regex_node(names: &NameScope, node: &RegexNode) -> Result<RakuAstN
             (
                 RakuAstClass::RegexAssertionAlias,
                 vec![
-                    leaf_field(Some("name"), Value::str(alias.clone())),
+                    leaf_field(Some("name"), Item::str(alias.clone())),
                     node_field(Some("assertion"), assertion),
                 ],
             )
@@ -149,12 +150,12 @@ pub(super) fn regex_node(names: &NameScope, node: &RegexNode) -> Result<RakuAstN
                 fields: vec![
                     node_field(Some("name"), name_from_identifier(keyword)),
                     node_field(Some("regex-arg"), regex_node(names, assertion)?),
-                    leaf_field(Some("capturing"), Value::truth(true)),
+                    leaf_field(Some("capturing"), Item::truth(true)),
                 ],
             };
             let mut fields = Vec::new();
             if *negated {
-                fields.push(leaf_field(Some("negated"), Value::truth(true)));
+                fields.push(leaf_field(Some("negated"), Item::truth(true)));
             }
             fields.push(node_field(Some("assertion"), named_assertion));
             (RakuAstClass::RegexAssertionLookahead, fields)
@@ -164,13 +165,13 @@ pub(super) fn regex_node(names: &NameScope, node: &RegexNode) -> Result<RakuAstN
                 origin: Default::default(),
                 class: RakuAstClass::RegexAssertionInterpolatedVar,
                 fields: vec![
-                    leaf_field(Some("sequential"), Value::truth(false)),
+                    leaf_field(Some("sequential"), Item::truth(false)),
                     node_field(Some("var"), var_lexical("@", name)),
                 ],
             };
             let mut fields = Vec::new();
             if *negated {
-                fields.push(leaf_field(Some("negated"), Value::truth(true)));
+                fields.push(leaf_field(Some("negated"), Item::truth(true)));
             }
             fields.push(node_field(Some("assertion"), interpolated));
             (RakuAstClass::RegexAssertionLookahead, fields)
@@ -187,11 +188,11 @@ pub(super) fn regex_node(names: &NameScope, node: &RegexNode) -> Result<RakuAstN
             };
             let name = name_parts::name_from_parts(vec![
                 name_parts::leading_empty(),
-                Value::rakuast(Box::new(part)),
+                Item::rakuast(Box::new(part)),
             ]);
             let mut fields = vec![node_field(Some("name"), name)];
             if *capturing {
-                fields.push(leaf_field(Some("capturing"), Value::truth(true)));
+                fields.push(leaf_field(Some("capturing"), Item::truth(true)));
             }
             (RakuAstClass::RegexAssertionNamed, fields)
         }
@@ -218,7 +219,7 @@ pub(super) fn regex_node(names: &NameScope, node: &RegexNode) -> Result<RakuAstN
         } => {
             let mut fields = Vec::new();
             if *negated {
-                fields.push(leaf_field(Some("negated"), Value::truth(true)));
+                fields.push(leaf_field(Some("negated"), Item::truth(true)));
             }
             fields.push(node_field(Some("block"), block_node(names, body)?));
             fields.push(super::regex_code::source_field(code));
@@ -239,7 +240,7 @@ pub(super) fn regex_node(names: &NameScope, node: &RegexNode) -> Result<RakuAstN
             RakuAstClass::RegexAssertionInterpolatedBlock,
             vec![
                 node_field(Some("block"), block_node(names, body)?),
-                leaf_field(Some("sequential"), Value::truth(*sequential)),
+                leaf_field(Some("sequential"), Item::truth(*sequential)),
                 super::regex_code::source_field(code),
             ],
         ),
@@ -254,14 +255,14 @@ pub(super) fn regex_node(names: &NameScope, node: &RegexNode) -> Result<RakuAstN
                 vec![
                     node_field(Some("name"), name_from_identifier(keyword)),
                     node_field(Some("regex-arg"), regex_node(names, assertion)?),
-                    leaf_field(Some("capturing"), Value::truth(*capturing)),
+                    leaf_field(Some("capturing"), Item::truth(*capturing)),
                 ],
             )
         }
         RegexNode::Interpolation { name, sequential } => (
             RakuAstClass::RegexInterpolation,
             vec![
-                leaf_field(Some("sequential"), Value::truth(*sequential)),
+                leaf_field(Some("sequential"), Item::truth(*sequential)),
                 node_field(Some("var"), var_lexical("$", name)),
             ],
         ),
@@ -272,14 +273,14 @@ pub(super) fn regex_node(names: &NameScope, node: &RegexNode) -> Result<RakuAstN
         } => (
             RakuAstClass::RegexAssertionInterpolatedVar,
             vec![
-                leaf_field(Some("sequential"), Value::truth(*sequential)),
+                leaf_field(Some("sequential"), Item::truth(*sequential)),
                 node_field(Some("var"), var_lexical(&sigil.to_string(), name)),
             ],
         ),
         RegexNode::ArrayInterpolation { name, sequential } => (
             RakuAstClass::RegexInterpolation,
             vec![
-                leaf_field(Some("sequential"), Value::truth(*sequential)),
+                leaf_field(Some("sequential"), Item::truth(*sequential)),
                 node_field(Some("var"), var_lexical("@", name)),
             ],
         ),
@@ -331,11 +332,11 @@ pub(super) fn regex_node(names: &NameScope, node: &RegexNode) -> Result<RakuAstN
             if *long {
                 fields.push(leaf_field(
                     Some("modifier"),
-                    Value::str(kind.spellings().1.to_string()),
+                    Item::str(kind.spellings().1.to_string()),
                 ));
             }
             if *negated {
-                fields.push(leaf_field(Some("negated"), Value::truth(true)));
+                fields.push(leaf_field(Some("negated"), Item::truth(true)));
             }
             (class, fields)
         }

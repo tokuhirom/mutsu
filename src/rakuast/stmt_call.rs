@@ -9,8 +9,8 @@
 use super::view::{call_args_as_exprs, call_name, is_injected_named_arg, view_expr};
 use super::{RakuAstClass, RakuAstNode};
 use crate::ast::CallArg;
+use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::RuntimeError;
 
 /// The call to `name` with `args`; `listop` when it was written without
 /// parentheses.
@@ -20,7 +20,7 @@ pub(super) fn call(
     name: &str,
     args: &[CallArg],
     listop: bool,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let mut list = RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::ArgList,

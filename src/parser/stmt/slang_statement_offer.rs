@@ -73,7 +73,7 @@ pub(super) fn offer_statement(
     let declarations = offered
         .merges
         .iter()
-        .map(|(name, value)| declare(name, value))
+        .map(|(name, value)| declare(name, &value.to_value()))
         .collect();
     Ok((offered.replacement.unwrap_or(stmt), declarations))
 }

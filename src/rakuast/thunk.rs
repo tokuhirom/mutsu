@@ -13,7 +13,8 @@
 //! has none, so it is still primed from its shape.
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
-use crate::value::{Value, ValueView};
+use crate::ast::parse_failure::ParseFailure;
+use crate::rakuast::{Item, ItemView};
 
 /// The hidden field's name.
 const FIELD: &str = "thunk";
@@ -35,7 +36,7 @@ pub(super) fn is_marker(field: &RakuAstField) -> bool {
 fn mark_block(mut node: RakuAstNode) -> RakuAstNode {
     node.fields.push(RakuAstField {
         name: Some(BLOCK_FIELD),
-        value: RakuAstFieldValue::Node(Value::truth(true)),
+        value: RakuAstFieldValue::Node(Item::truth(true)),
     });
     node
 }
@@ -81,8 +82,8 @@ pub(super) fn mark(mut node: RakuAstNode, source: Option<&str>) -> RakuAstNode {
         node.fields.push(RakuAstField {
             name: Some(FIELD),
             value: RakuAstFieldValue::Node(match source {
-                Some(text) => Value::str(text.to_string()),
-                None => Value::truth(true),
+                Some(text) => Item::str(text.to_string()),
+                None => Item::truth(true),
             }),
         });
     }
@@ -92,9 +93,9 @@ pub(super) fn mark(mut node: RakuAstNode, source: Option<&str>) -> RakuAstNode {
 /// [`mark`] applied to a viewed scope body, with the scope's recorded source.
 // Cost: O(f), f = fields of the node.
 pub(super) fn mark_of(
-    node: Result<RakuAstNode, crate::value::RuntimeError>,
+    node: Result<RakuAstNode, ParseFailure>,
     source: &Option<String>,
-) -> Result<RakuAstNode, crate::value::RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     node.map(|node| mark(node, source.as_deref()))
 }
 
@@ -106,7 +107,7 @@ pub(super) fn source(node: &RakuAstNode) -> Option<String> {
         .find(|f| is_prime_marker(f))
         .and_then(|f| match &f.value {
             RakuAstFieldValue::Node(value) => match value.view() {
-                crate::value::ValueView::Str(text) => Some(text.to_string()),
+                ItemView::Str(text) => Some(text.to_string()),
                 _ => None,
             },
             _ => None,
@@ -123,7 +124,7 @@ pub(super) fn is_thunk(node: &RakuAstNode) -> bool {
 /// records the exact curry boundary, including boundaries that parentheses
 /// remove from the public tree. A nested marked expression owns its own thunk.
 // Cost: O(n), n = nodes within the marked expression.
-pub(crate) fn modeled_thunks(node: &RakuAstNode) -> Vec<Value> {
+pub(crate) fn modeled_thunks(node: &RakuAstNode) -> Vec<Item> {
     if !is_thunk(node) {
         return if has_block_thunk(node) {
             vec![thunk_value(
@@ -142,13 +143,13 @@ pub(crate) fn modeled_thunks(node: &RakuAstNode) -> Vec<Value> {
             arguments += 1;
         }
         for field in &current.fields {
-            let values: &[Value] = match &field.value {
+            let values: &[Item] = match &field.value {
                 RakuAstFieldValue::Node(value) => std::slice::from_ref(value),
                 RakuAstFieldValue::List(values) => values,
                 RakuAstFieldValue::Adverb(_) => continue,
             };
             for value in values {
-                if let ValueView::RakuAst(child) = value.view()
+                if let ItemView::RakuAst(child) = value.view()
                     && !is_thunk(child)
                 {
                     stack.push(child);
@@ -165,17 +166,17 @@ pub(crate) fn modeled_thunks(node: &RakuAstNode) -> Vec<Value> {
 
 /// A modeled thunk with its public kind and details.
 // Cost: O(d), d = length of `details`.
-fn thunk_value(class: RakuAstClass, kind: &str, details: String) -> Value {
-    Value::rakuast(Box::new(RakuAstNode {
+fn thunk_value(class: RakuAstClass, kind: &str, details: String) -> Item {
+    Item::rakuast(Box::new(RakuAstNode {
         class,
         fields: vec![
             RakuAstField {
                 name: Some("kind"),
-                value: RakuAstFieldValue::Node(Value::str(kind.to_string())),
+                value: RakuAstFieldValue::Node(Item::str(kind.to_string())),
             },
             RakuAstField {
                 name: Some("details"),
-                value: RakuAstFieldValue::Node(Value::str(details)),
+                value: RakuAstFieldValue::Node(Item::str(details)),
             },
         ],
         origin: Default::default(),

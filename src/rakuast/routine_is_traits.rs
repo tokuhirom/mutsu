@@ -3,8 +3,9 @@ use super::lower::{named_child, named_child_or_positional, positional_leaf};
 use super::routine_traits::export_tags;
 use super::{RakuAstClass, RakuAstNode};
 use crate::ast::Expr;
+use crate::ast::parse_failure::ParseFailure;
+use crate::rakuast::ItemView;
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, ValueView};
 const DEFAULT_TAG: &str = "DEFAULT";
 
 /// The flag-valued `is` traits a routine can carry.
@@ -31,18 +32,18 @@ impl IsTraits {
         &mut self,
         names: &NameScope,
         t: &RakuAstNode,
-    ) -> Result<bool, RuntimeError> {
+    ) -> Result<bool, ParseFailure> {
         let Ok(name_node) = named_child(t, "name") else {
             // `Trait::Is(type => TYPE)` is a user type trait, lowered through
             // the routine's custom-trait path.
             return Ok(false);
         };
         let name = positional_leaf(name_node)?;
-        let ValueView::Str(name) = name.view() else {
+        let ItemView::Str(name) = name.view() else {
             return Ok(false);
         };
         let argument = named_child(t, "argument").ok();
-        match (name.as_str(), argument) {
+        match (name, argument) {
             ("assoc", Some(argument)) if t.fields.len() == 2 => {
                 let Some(value) = assoc_value(names, argument)? else {
                     return Ok(false);
@@ -103,7 +104,7 @@ fn is_operator_reference(reference: &str) -> bool {
 }
 
 /// The word of an `is assoc<word>` argument (`QuotedString(<words val>)`).
-fn assoc_value(names: &NameScope, argument: &RakuAstNode) -> Result<Option<String>, RuntimeError> {
+fn assoc_value(names: &NameScope, argument: &RakuAstNode) -> Result<Option<String>, ParseFailure> {
     if argument.class == RakuAstClass::CircumfixParentheses {
         return Ok(
             match super::attribute::lower_paren_argument(names, argument, argument)? {
@@ -118,11 +119,11 @@ fn assoc_value(names: &NameScope, argument: &RakuAstNode) -> Result<Option<Strin
     let [segment] = super::lower::list_field(argument, "segments")? else {
         return Ok(None);
     };
-    let ValueView::RakuAst(segment) = segment.view() else {
+    let ItemView::RakuAst(segment) = segment.view() else {
         return Ok(None);
     };
     match positional_leaf(segment)?.view() {
-        ValueView::Str(word) if !word.is_empty() && !word.contains(char::is_whitespace) => {
+        ItemView::Str(word) if !word.is_empty() && !word.contains(char::is_whitespace) => {
             Ok(Some(word.to_string()))
         }
         _ => Ok(None),
@@ -133,7 +134,7 @@ fn assoc_value(names: &NameScope, argument: &RakuAstNode) -> Result<Option<Strin
 fn precedence_reference(
     names: &NameScope,
     argument: &RakuAstNode,
-) -> Result<Option<String>, RuntimeError> {
+) -> Result<Option<String>, ParseFailure> {
     if argument.class == RakuAstClass::QuotedString {
         return assoc_value(names, argument);
     }
@@ -149,8 +150,8 @@ fn precedence_reference(
         return Ok(None);
     }
     match positional_leaf(variable)?.view() {
-        ValueView::Str(reference) => {
-            let reference = canonical_operator_reference(&reference);
+        ItemView::Str(reference) => {
+            let reference = canonical_operator_reference(reference);
             Ok(is_operator_reference(&reference).then_some(reference))
         }
         _ => Ok(None),

@@ -85,6 +85,17 @@ pub(crate) trait HostObject: Any + Send + Sync + fmt::Debug {
     fn is_nil(&self) -> bool {
         false
     }
+
+    /// The object's truthiness (`so`).
+    fn truthy(&self) -> bool {
+        true
+    }
+
+    /// Whether the object equals `other`, as the host's value equality
+    /// answers it. The default is identity.
+    fn host_eq(&self, other: &dyn HostObject) -> bool {
+        std::ptr::addr_eq(self as *const Self, other as *const dyn HostObject)
+    }
 }
 
 /// A name a [`HostObject`] carries (see [`HostObject::host_name`]).
@@ -97,7 +108,7 @@ pub(crate) enum HostName {
 
 /// A runtime value the host placed in an AST. See the module documentation.
 #[derive(Clone)]
-pub(crate) struct HostValue(Arc<dyn HostObject>);
+pub struct HostValue(Arc<dyn HostObject>);
 
 impl HostValue {
     /// Wraps a host object.

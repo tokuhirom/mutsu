@@ -11,7 +11,7 @@
 use super::infix_origins::{byte_range, with_child};
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::SrcSpan;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// Give the parts of `node`, a `Type::Parameterized` written at `span`, the
 /// ranges Rakudo gives them. A part that already has a range keeps it, except
@@ -44,7 +44,7 @@ pub(super) fn parameterized(node: &mut RakuAstNode, span: SrcSpan) {
     let RakuAstFieldValue::Node(held) = &mut field.value else {
         return;
     };
-    let ValueView::RakuAst(args) = held.view() else {
+    let ItemView::RakuAst(args) = held.view() else {
         return;
     };
     let mut args = RakuAstNode::clone(args);
@@ -59,7 +59,7 @@ pub(super) fn parameterized(node: &mut RakuAstNode, span: SrcSpan) {
         let RakuAstFieldValue::Node(value) = &mut arg.value else {
             continue;
         };
-        let ValueView::RakuAst(inner) = value.view() else {
+        let ItemView::RakuAst(inner) = value.view() else {
             continue;
         };
         let mut inner = RakuAstNode::clone(inner);
@@ -67,9 +67,9 @@ pub(super) fn parameterized(node: &mut RakuAstNode, span: SrcSpan) {
         if byte_range(&inner).is_none() {
             super::routine_origins::type_origin(&mut inner, arg_span);
         }
-        *value = Value::rakuast(Box::new(inner));
+        *value = Item::rakuast(Box::new(inner));
     }
-    *held = Value::rakuast(Box::new(args));
+    *held = Item::rakuast(Box::new(args));
 }
 
 /// Where the parts of a written application sit, as offsets into its text.
@@ -135,12 +135,12 @@ fn with_first(node: &mut RakuAstNode, f: impl FnOnce(&mut RakuAstNode)) {
     let RakuAstFieldValue::Node(held) = &mut field.value else {
         return;
     };
-    let ValueView::RakuAst(inner) = held.view() else {
+    let ItemView::RakuAst(inner) = held.view() else {
         return;
     };
     let mut inner = RakuAstNode::clone(inner);
     f(&mut inner);
-    *held = Value::rakuast(Box::new(inner));
+    *held = Item::rakuast(Box::new(inner));
 }
 
 /// `:16($n)` placed at its range: the `Circumfix::Parentheses` it holds runs
@@ -164,7 +164,7 @@ pub(super) fn radix_parentheses(node: &mut RakuAstNode) {
         let RakuAstFieldValue::Node(held) = &mut field.value else {
             continue;
         };
-        let ValueView::RakuAst(inner) = held.view() else {
+        let ItemView::RakuAst(inner) = held.view() else {
             continue;
         };
         if inner.class != RakuAstClass::CircumfixParentheses {
@@ -173,7 +173,7 @@ pub(super) fn radix_parentheses(node: &mut RakuAstNode) {
         let mut inner = RakuAstNode::clone(inner);
         super::origin::set_span(&mut inner, SrcSpan::new(open, to));
         super::list_origins::circumfix(&mut inner);
-        *held = Value::rakuast(Box::new(inner));
+        *held = Item::rakuast(Box::new(inner));
     }
 }
 

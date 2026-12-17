@@ -10,10 +10,12 @@
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::parsed::{ParsedExpr, WordItem, WordList, WordSource, WordsAtom};
+use crate::rakuast::Item;
 use crate::scope::NameScope;
 use crate::symbol::Symbol;
-use crate::value::{RuntimeError, Value};
+use crate::value::Value;
 
 /// The `List` a word quote evaluates to.
 ///
@@ -87,7 +89,7 @@ fn lower_glued_atom(string: Expr, allomorphic: bool) -> Expr {
                 if let Expr::Literal(lit) = &part
                     && let Some(text) = lit.as_str()
                 {
-                    Expr::Literal(crate::ast::Literal::from(Value::scalar(Value::pair(
+                    Expr::Literal(crate::ast::Literal::hosted(Value::scalar(Value::pair(
                         QW_LITERAL.to_string(),
                         Value::str(text.to_string()),
                     ))))
@@ -154,7 +156,7 @@ pub(super) fn lower_word_quote(quotewords: bool, val: bool, text: &str) -> Expr 
 
 /// The `QuotedString` of a word quote as written.
 // Cost: O(n), n = length of the quote's text.
-pub(super) fn list_node(names: &NameScope, list: &WordList) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn list_node(names: &NameScope, list: &WordList) -> Result<RakuAstNode, ParseFailure> {
     match &list.source {
         WordSource::Plain { quotewords, text } => {
             Ok(super::view::word_quote_with(*quotewords, list.val, text))
@@ -171,7 +173,7 @@ pub(super) fn list_node(names: &NameScope, list: &WordList) -> Result<RakuAstNod
 /// (`processors => ("words",)`, or `<words val>`) over its interpolation
 /// segments.
 // Cost: O(n), n = size of the string.
-pub(super) fn atom_node(names: &NameScope, atom: &WordsAtom) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn atom_node(names: &NameScope, atom: &WordsAtom) -> Result<RakuAstNode, ParseFailure> {
     let items = match &atom.string {
         Expr::StringInterpolation(items) => items.as_slice(),
         other => std::slice::from_ref(other),
@@ -179,14 +181,14 @@ pub(super) fn atom_node(names: &NameScope, atom: &WordsAtom) -> Result<RakuAstNo
     let segments = items
         .iter()
         .map(|item| {
-            Ok(Value::rakuast(Box::new(super::view::interp_segment(
+            Ok(Item::rakuast(Box::new(super::view::interp_segment(
                 names, item,
             )?)))
         })
-        .collect::<Result<Vec<_>, RuntimeError>>()?;
-    let mut processors = vec![Value::str("words".to_string())];
+        .collect::<Result<Vec<_>, ParseFailure>>()?;
+    let mut processors = vec![Item::str("words".to_string())];
     if atom.allomorphic {
-        processors.push(Value::str("val".to_string()));
+        processors.push(Item::str("val".to_string()));
     }
     Ok(RakuAstNode {
         origin: Default::default(),

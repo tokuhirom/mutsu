@@ -21,7 +21,7 @@
 
 use super::view::{leaf_field, node_field};
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 fn plain(class: RakuAstClass, fields: Vec<super::RakuAstField>) -> RakuAstNode {
     RakuAstNode {
@@ -33,28 +33,28 @@ fn plain(class: RakuAstClass, fields: Vec<super::RakuAstField>) -> RakuAstNode {
 
 /// A `Method::Initializer` whose body holds `statement` (none: empty).
 // Cost: O(1).
-fn thunk(statement: Option<RakuAstNode>) -> Value {
+fn thunk(statement: Option<RakuAstNode>) -> Item {
     let mu = plain(
         RakuAstClass::TypeSimple,
         vec![node_field(None, super::view::name_from_identifier("Mu"))],
     );
     let topic = plain(
         RakuAstClass::ParameterTargetVar,
-        vec![leaf_field(Some("name"), Value::str_from("$_"))],
+        vec![leaf_field(Some("name"), Item::str_from("$_"))],
     );
     let parameter = plain(
         RakuAstClass::Parameter,
         vec![
             node_field(Some("type"), mu),
             node_field(Some("target"), topic),
-            leaf_field(Some("optional"), Value::FALSE),
+            leaf_field(Some("optional"), Item::FALSE),
         ],
     );
     let signature = plain(
         RakuAstClass::Signature,
         vec![super::RakuAstField {
             name: Some("parameters"),
-            value: RakuAstFieldValue::List(vec![Value::rakuast(Box::new(parameter))]),
+            value: RakuAstFieldValue::List(vec![Item::rakuast(Box::new(parameter))]),
         }],
     );
     let list = plain(
@@ -62,7 +62,7 @@ fn thunk(statement: Option<RakuAstNode>) -> Value {
         statement.map(|s| node_field(None, s)).into_iter().collect(),
     );
     let body = plain(RakuAstClass::Blockoid, vec![node_field(None, list)]);
-    Value::rakuast(Box::new(plain(
+    Item::rakuast(Box::new(plain(
         RakuAstClass::MethodInitializer,
         vec![
             node_field(Some("signature"), signature),
@@ -75,8 +75,8 @@ fn thunk(statement: Option<RakuAstNode>) -> Value {
 /// value itself when it is a literal, else the thunk computing it (`call` for
 /// a `.=` default, whose call is the body as it is; any other is returned).
 // Cost: O(1).
-pub(super) fn will_build_value(value: Value, call: bool) -> Value {
-    let ValueView::RakuAst(node) = value.view() else {
+pub(super) fn will_build_value(value: Item, call: bool) -> Item {
+    let ItemView::RakuAst(node) = value.view() else {
         return value;
     };
     if super::attribute_decl::literal_default(node) {
@@ -106,7 +106,7 @@ fn held_thunk(node: &RakuAstNode) -> Option<&RakuAstNode> {
         return None;
     };
     items.iter().find_map(|item| match item.view() {
-        ValueView::RakuAst(t) if t.class == RakuAstClass::TraitWillBuild => {
+        ItemView::RakuAst(t) if t.class == RakuAstClass::TraitWillBuild => {
             super::infix_origins::child_at(t, 0)
                 .filter(|held| held.class == RakuAstClass::MethodInitializer)
         }
@@ -126,7 +126,7 @@ pub(crate) fn is_thunked(node: &RakuAstNode) -> bool {
 /// the declaration visits after its fields. Its invocant is typed by the
 /// package the declaration recorded (`origin.3`).
 // Cost: O(1).
-fn class_accessor(node: &RakuAstNode) -> Option<Value> {
+fn class_accessor(node: &RakuAstNode) -> Option<Item> {
     let package = node.origin.3.as_ref()?;
     let scope = super::decl_origins::leaf(node, "scope");
     if node.class != RakuAstClass::VarDeclarationSimple
@@ -139,7 +139,7 @@ fn class_accessor(node: &RakuAstNode) -> Option<Value> {
     let sigil = super::decl_origins::leaf(node, "sigil")?;
     let var = plain(
         RakuAstClass::VarLexical,
-        vec![leaf_field(None, Value::str(format!("{sigil}.{desigil}")))],
+        vec![leaf_field(None, Item::str(format!("{sigil}.{desigil}")))],
     );
     let list = plain(
         RakuAstClass::StatementList,
@@ -156,14 +156,14 @@ fn class_accessor(node: &RakuAstNode) -> Option<Value> {
         ],
     );
     accessor.origin.3 = Some(package.clone());
-    Some(Value::rakuast(Box::new(accessor)))
+    Some(Item::rakuast(Box::new(accessor)))
 }
 
 /// `has $.x = 5`: the empty thunk a declaration with a literal default visits
 /// right after its `initializer`, and `my $.q`: the class accessor it visits
 /// last (the `children` of `node` are `out`).
 // Cost: O(t + c), t = traits of `node`, c = its children.
-pub(crate) fn insert_visit(node: &RakuAstNode, out: &mut Vec<Value>) {
+pub(crate) fn insert_visit(node: &RakuAstNode, out: &mut Vec<Item>) {
     if let Some(accessor) = class_accessor(node) {
         out.push(accessor);
         return;
@@ -177,14 +177,14 @@ pub(crate) fn insert_visit(node: &RakuAstNode, out: &mut Vec<Value>) {
     let has_will_build = node.fields.iter().any(|f| {
         f.name == Some("traits")
             && matches!(&f.value, RakuAstFieldValue::List(items) if items.iter().any(|t|
-                matches!(t.view(), ValueView::RakuAst(t) if t.class == RakuAstClass::TraitWillBuild)))
+                matches!(t.view(), ItemView::RakuAst(t) if t.class == RakuAstClass::TraitWillBuild)))
     });
     let initializer = super::infix_origins::child(node, "initializer");
     let Some(initializer) = initializer.filter(|_| has_will_build) else {
         return;
     };
     let at = out.iter().position(|child| {
-        matches!(child.view(), ValueView::RakuAst(c) if std::ptr::eq(c, initializer) || *c == *initializer)
+        matches!(child.view(), ItemView::RakuAst(c) if std::ptr::eq(c, initializer) || *c == *initializer)
     });
     if let Some(at) = at {
         out.insert(at + 1, thunk(None));
@@ -222,11 +222,11 @@ pub(super) fn with_thunk_expression(node: &mut RakuAstNode, f: impl FnOnce(&mut 
         return;
     };
     let Some(value) = traits.iter_mut().find(
-        |v| matches!(v.view(), ValueView::RakuAst(t) if t.class == RakuAstClass::TraitWillBuild),
+        |v| matches!(v.view(), ItemView::RakuAst(t) if t.class == RakuAstClass::TraitWillBuild),
     ) else {
         return;
     };
-    let ValueView::RakuAst(trait_node) = value.view() else {
+    let ItemView::RakuAst(trait_node) = value.view() else {
         return;
     };
     let mut trait_node = RakuAstNode::clone(trait_node);
@@ -235,5 +235,5 @@ pub(super) fn with_thunk_expression(node: &mut RakuAstNode, f: impl FnOnce(&mut 
             body_expression(held, f);
         }
     });
-    *value = Value::rakuast(Box::new(trait_node));
+    *value = Item::rakuast(Box::new(trait_node));
 }

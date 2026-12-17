@@ -22,8 +22,9 @@ use atoms::{Atom, paragraph_node, parse_atoms};
 use super::infix_origins::byte_range;
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::{SrcSpan, Stmt};
+use crate::rakuast::Item;
+use crate::rakuast::ItemView;
 use crate::scope::NameScope;
-use crate::value::Value;
 
 /// The block types whose paragraphs are not plain text.
 const SPECIAL: &[&str] = &[
@@ -646,7 +647,7 @@ fn expression(lines: &Lines, text: &str, at: Option<usize>) -> Option<RakuAstNod
     let RakuAstFieldValue::Node(statement) = &field.value else {
         return None;
     };
-    let crate::value::ValueView::RakuAst(statement) = statement.view() else {
+    let ItemView::RakuAst(statement) = statement.view() else {
         return None;
     };
     super::infix_origins::child(statement, "expression").cloned()
@@ -806,29 +807,29 @@ impl Block {
     /// The `Doc::Block` node, with the origins of the block and its parts.
     // Cost: O(size of the block).
     fn node(&self) -> RakuAstNode {
-        let field = |name: &'static str, value: Value| RakuAstField {
+        let field = |name: &'static str, value: Item| RakuAstField {
             name: Some(name),
             value: RakuAstFieldValue::Node(value),
         };
         let mut fields = Vec::new();
         if let Some(margin) = &self.margin {
-            fields.push(field("margin", Value::str(margin.clone())));
+            fields.push(field("margin", Item::str(margin.clone())));
         }
-        fields.push(field("type", Value::str(self.kind.clone())));
+        fields.push(field("type", Item::str(self.kind.clone())));
         if let Some(level) = self.level {
-            fields.push(field("level", Value::int(level)));
+            fields.push(field("level", Item::int(level)));
         }
         match self.form {
-            Form::Abbreviated => fields.push(field("abbreviated", Value::TRUE)),
-            Form::For => fields.push(field("for", Value::TRUE)),
-            Form::Directive => fields.push(field("directive", Value::TRUE)),
+            Form::Abbreviated => fields.push(field("abbreviated", Item::TRUE)),
+            Form::For => fields.push(field("for", Item::TRUE)),
+            Form::Directive => fields.push(field("directive", Item::TRUE)),
             Form::Delimited => {}
         }
         if !self.config.is_empty() {
             let pairs = self
                 .config
                 .iter()
-                .map(|(key, node)| Value::pair(key.clone(), Value::rakuast(Box::new(node.clone()))))
+                .map(|(key, node)| Item::pair(key.clone(), Item::rakuast(Box::new(node.clone()))))
                 .collect();
             fields.push(RakuAstField {
                 name: Some("config"),
@@ -840,10 +841,10 @@ impl Block {
                 .parts
                 .iter()
                 .map(|part| match part {
-                    Part::Text(text) => Value::str(text.clone()),
-                    Part::Para(atoms) => Value::rakuast(Box::new(paragraph_node(atoms))),
-                    Part::Block(block) => Value::rakuast(Box::new(block.node())),
-                    Part::Row(row) => Value::rakuast(Box::new(super::pod_table::row_node(row))),
+                    Part::Text(text) => Item::str(text.clone()),
+                    Part::Para(atoms) => Item::rakuast(Box::new(paragraph_node(atoms))),
+                    Part::Block(block) => Item::rakuast(Box::new(block.node())),
+                    Part::Row(row) => Item::rakuast(Box::new(super::pod_table::row_node(row))),
                 })
                 .collect();
             fields.push(RakuAstField {
@@ -953,7 +954,7 @@ pub(super) fn insert(names: &NameScope, list: &mut RakuAstNode, source: &str, st
         let RakuAstFieldValue::Node(v) = &f.value else {
             return;
         };
-        let crate::value::ValueView::RakuAst(child) = v.view() else {
+        let ItemView::RakuAst(child) = v.view() else {
             return;
         };
         let Some((from, to)) = byte_range(child) else {
@@ -977,7 +978,7 @@ pub(super) fn insert(names: &NameScope, list: &mut RakuAstNode, source: &str, st
             while let Some((_, node)) = pending.next_if(|(at, _)| *at < start) {
                 fields.push(RakuAstField {
                     name: None,
-                    value: RakuAstFieldValue::Node(Value::rakuast(Box::new(node))),
+                    value: RakuAstFieldValue::Node(Item::rakuast(Box::new(node))),
                 });
             }
         }
@@ -986,7 +987,7 @@ pub(super) fn insert(names: &NameScope, list: &mut RakuAstNode, source: &str, st
     for (_, node) in pending {
         fields.push(RakuAstField {
             name: None,
-            value: RakuAstFieldValue::Node(Value::rakuast(Box::new(node))),
+            value: RakuAstFieldValue::Node(Item::rakuast(Box::new(node))),
         });
     }
     list.fields = fields;

@@ -12,6 +12,7 @@
 use super::infix_origins::{byte_range, with_child, with_child_at};
 use super::{RakuAstClass, RakuAstNode};
 use crate::ast::SrcSpan;
+use crate::rakuast::ItemView;
 
 /// Place the block parts of `node`, a node just converted.
 // Cost: O(n + s), n = length of the block's source, s = its statements.
@@ -117,7 +118,7 @@ fn statement_operand(node: &mut RakuAstNode) {
         }
         let operand = statement.fields.first().and_then(|f| match &f.value {
             super::RakuAstFieldValue::Node(v) => match v.view() {
-                crate::value::ValueView::RakuAst(inner) => inner.origin.0.clone(),
+                ItemView::RakuAst(inner) => inner.origin.0.clone(),
                 _ => None,
             },
             _ => None,

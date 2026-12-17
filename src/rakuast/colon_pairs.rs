@@ -9,8 +9,9 @@
 use super::view::{node_field, view_expr};
 use super::{RakuAstClass, RakuAstNode};
 use crate::ast::Expr;
+use crate::ast::parse_failure::ParseFailure;
+use crate::rakuast::Item;
 use crate::scope::NameScope;
-use crate::value::RuntimeError;
 
 /// The node of a term the parser runs as another shape but spelled one of
 /// the written forms `.DEPARSE` keeps (#14845): a sigiled named capture, a
@@ -19,7 +20,7 @@ use crate::value::RuntimeError;
 pub(super) fn view_written(
     names: &NameScope,
     spelled: &crate::ast::spelled::Spelled,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     use crate::ast::spelled::Spelling;
     let expr = &spelled.expr;
     match spelled.spelling {
@@ -50,7 +51,7 @@ pub(super) fn statement_form(expr: &Expr) -> &Expr {
 
 /// The `ColonPairs` of a marked run of colonpairs.
 // Cost: O(n), n = size of the pairs.
-pub(super) fn view_node(names: &NameScope, run: &Expr) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn view_node(names: &NameScope, run: &Expr) -> Result<RakuAstNode, ParseFailure> {
     let Expr::ArrayLiteral(pairs) = run else {
         return view_expr(names, run);
     };
@@ -73,7 +74,7 @@ pub(super) fn sections_pair(
     names: &NameScope,
     key: &str,
     value: &Expr,
-) -> Result<Option<RakuAstNode>, RuntimeError> {
+) -> Result<Option<RakuAstNode>, ParseFailure> {
     let Expr::Spelled(spelled) = value else {
         return Ok(None);
     };
@@ -88,7 +89,7 @@ pub(super) fn sections_pair(
         origin: Default::default(),
         class: RakuAstClass::ColonPairValue,
         fields: vec![
-            super::view::leaf_field(Some("key"), crate::value::Value::str(key.to_string())),
+            super::view::leaf_field(Some("key"), Item::str(key.to_string())),
             node_field(Some("value"), parentheses),
         ],
     }))

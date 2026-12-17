@@ -3,8 +3,9 @@
 use super::view::{build_type_node, leaf_field, node_field, unsupported};
 use super::{RakuAstClass as C, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Stmt;
+use crate::ast::parse_failure::ParseFailure;
+use crate::rakuast::{Item, ItemView};
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
 
 const ATTRIBUTES: &str = "attribute-group-members";
 
@@ -15,7 +16,7 @@ const ATTRIBUTES: &str = "attribute-group-members";
 pub(super) fn to_signature(
     names: &NameScope,
     attributes: &[Stmt],
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let mut parameters = Vec::with_capacity(attributes.len());
     let mut members = Vec::with_capacity(attributes.len());
     let mut common_type: Option<&str> = None;
@@ -49,21 +50,21 @@ pub(super) fn to_signature(
         let target = RakuAstNode {
             origin: Default::default(),
             class: C::ParameterTargetVar,
-            fields: vec![leaf_field(Some("name"), Value::str(spelling))],
+            fields: vec![leaf_field(Some("name"), Item::str(spelling))],
         };
-        parameters.push(Value::rakuast(Box::new(RakuAstNode {
+        parameters.push(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: C::Parameter,
             fields: vec![
                 node_field(Some("target"), target),
-                leaf_field(Some("optional"), Value::truth(false)),
+                leaf_field(Some("optional"), Item::truth(false)),
             ],
         })));
         let Some(member) = super::attribute_decl::view_node(names, attribute)? else {
             return Err(unsupported("grouped attribute declaration"));
         };
         let expression = super::lower::named_child(&member, "expression")?;
-        members.push(Value::rakuast(Box::new(expression.clone())));
+        members.push(Item::rakuast(Box::new(expression.clone())));
     }
 
     let mut signature_fields = vec![RakuAstField {
@@ -81,7 +82,7 @@ pub(super) fn to_signature(
             fields: signature_fields,
         },
     )];
-    fields.push(leaf_field(Some("scope"), Value::str("has".to_string())));
+    fields.push(leaf_field(Some("scope"), Item::str("has".to_string())));
     if let Some(ty) = common_type {
         fields.push(node_field(Some("type"), build_type_node(names, ty)?));
     }
@@ -105,7 +106,7 @@ pub(super) fn to_signature(
 pub(super) fn view_colon(
     names: &NameScope,
     attributes: &[Stmt],
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let Some(visible) = attributes.last() else {
         return Err(unsupported("empty attribute colon argument list"));
     };
@@ -113,7 +114,7 @@ pub(super) fn view_colon(
     let mut members = Vec::with_capacity(attributes.len());
     for attribute in attributes {
         let member = member_statement(names, attribute)?;
-        members.push(Value::rakuast(Box::new(
+        members.push(Item::rakuast(Box::new(
             super::lower::named_child(&member, "expression")?.clone(),
         )));
     }
@@ -127,7 +128,7 @@ pub(super) fn view_colon(
     let RakuAstFieldValue::Node(value) = &field.value else {
         return Err(unsupported("attribute colon argument list"));
     };
-    let ValueView::RakuAst(declaration) = value.view() else {
+    let ItemView::RakuAst(declaration) = value.view() else {
         return Err(unsupported("attribute colon argument list"));
     };
     let mut declaration = declaration.clone();
@@ -135,13 +136,13 @@ pub(super) fn view_colon(
         name: Some(ATTRIBUTES),
         value: RakuAstFieldValue::List(members),
     });
-    field.value = RakuAstFieldValue::Node(Value::rakuast(Box::new(declaration)));
+    field.value = RakuAstFieldValue::Node(Item::rakuast(Box::new(declaration)));
     Ok(statement)
 }
 
 /// The statement a member of a colon argument list is: a plain `has`, or one
 /// that carries statement modifiers.
-fn member_statement(names: &NameScope, member: &Stmt) -> Result<RakuAstNode, RuntimeError> {
+fn member_statement(names: &NameScope, member: &Stmt) -> Result<RakuAstNode, ParseFailure> {
     match member {
         Stmt::HasDecl { .. } => super::attribute_decl::view_node(names, member)?,
         _ => super::view::view_stmt(names, member)?,
@@ -152,7 +153,7 @@ fn member_statement(names: &NameScope, member: &Stmt) -> Result<RakuAstNode, Run
 /// Lower the hidden members back through the parser's shared class-body
 /// expansion, retaining traits and attribute-specific runtime behavior.
 // Cost: O(a), a = total size of attribute declarations and their expressions.
-pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
+pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     let Some(field) = node
         .fields
         .iter()
@@ -167,7 +168,7 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, Runti
     };
     let mut attributes = Vec::with_capacity(members.len());
     for member in members {
-        let ValueView::RakuAst(member) = member.view() else {
+        let ItemView::RakuAst(member) = member.view() else {
             return Err(unsupported("grouped attribute metadata"));
         };
         attributes.push(super::attribute_decl::lower(names, member)?);
@@ -180,7 +181,7 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, Runti
 
 /// Lower an attribute declaration and its hidden colon-argument declarations.
 // Cost: O(a), a = total size of declarations and expressions in the colon argument list.
-pub(super) fn lower_colon(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
+pub(super) fn lower_colon(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     let Some(field) = node
         .fields
         .iter()
@@ -193,7 +194,7 @@ pub(super) fn lower_colon(names: &NameScope, node: &RakuAstNode) -> Result<Stmt,
     };
     let mut attributes = Vec::with_capacity(members.len());
     for member in members {
-        let ValueView::RakuAst(member) = member.view() else {
+        let ItemView::RakuAst(member) = member.view() else {
             return Err(unsupported("attribute colon metadata"));
         };
         attributes.push(super::attribute_decl::lower(names, member)?);

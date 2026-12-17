@@ -10,17 +10,17 @@
 //! the renderer and the lowering.
 
 use super::{RakuAstClass as C, RakuAstField, RakuAstFieldValue, RakuAstNode};
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
-fn plain(class: C, fields: Vec<RakuAstField>) -> Value {
-    Value::rakuast(Box::new(RakuAstNode {
+fn plain(class: C, fields: Vec<RakuAstField>) -> Item {
+    Item::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class,
         fields,
     }))
 }
 
-fn unnamed(value: Value) -> RakuAstField {
+fn unnamed(value: Item) -> RakuAstField {
     RakuAstField {
         name: None,
         value: RakuAstFieldValue::Node(value),
@@ -31,7 +31,7 @@ fn unnamed(value: Value) -> RakuAstField {
 fn held(field: &RakuAstField) -> Option<&RakuAstNode> {
     match &field.value {
         RakuAstFieldValue::Node(v) => match v.view() {
-            ValueView::RakuAst(n) => Some(n),
+            ItemView::RakuAst(n) => Some(n),
             _ => None,
         },
         _ => None,
@@ -84,9 +84,9 @@ fn edit_statements(
     let mut blockoid = RakuAstNode::clone(held(&body.fields[at])?);
     let mut list = RakuAstNode::clone(held(&blockoid.fields[inner])?);
     edit(&mut list.fields);
-    blockoid.fields[inner].value = RakuAstFieldValue::Node(Value::rakuast(Box::new(list)));
+    blockoid.fields[inner].value = RakuAstFieldValue::Node(Item::rakuast(Box::new(list)));
     let mut out = RakuAstNode::clone(body);
-    out.fields[at].value = RakuAstFieldValue::Node(Value::rakuast(Box::new(blockoid)));
+    out.fields[at].value = RakuAstFieldValue::Node(Item::rakuast(Box::new(blockoid)));
     Some(out)
 }
 
@@ -98,8 +98,8 @@ pub(super) fn add(body: RakuAstNode) -> RakuAstNode {
         if statements.first().is_some_and(is_resolve_instantiations) {
             return;
         }
-        let nqp = |op: &str, args: Vec<Value>| {
-            let mut fields = vec![unnamed(Value::str(op.to_string()))];
+        let nqp = |op: &str, args: Vec<Item>| {
+            let mut fields = vec![unnamed(Item::str(op.to_string()))];
             fields.extend(args.into_iter().map(unnamed));
             plain(C::Nqp, fields)
         };

@@ -12,7 +12,8 @@
 //!   block, and the junction `any(False, False)` for a block of any other type.
 
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
-use crate::value::{JunctionKind, Value, ValueView};
+use crate::rakuast::{Item, ItemView};
+use crate::value::{JunctionKind, Value};
 
 fn type_of(node: &RakuAstNode) -> String {
     node.fields
@@ -27,9 +28,9 @@ fn type_of(node: &RakuAstNode) -> String {
 
 /// The name of the type object `allowed-markup` answers for `node`.
 // Cost: O(f), f = fields of the node.
-pub(crate) fn allowed_markup(node: &RakuAstNode) -> Value {
+pub(crate) fn allowed_markup(node: &RakuAstNode) -> Item {
     let verbatim = matches!(type_of(node).as_str(), "code" | "implicit-code" | "defn");
-    Value::package(crate::symbol::Symbol::intern(if verbatim {
+    Item::package(crate::symbol::Symbol::intern(if verbatim {
         "RakuAST::Doc::Block::NOK"
     } else {
         "RakuAST::Doc::Block::OK"
@@ -38,12 +39,12 @@ pub(crate) fn allowed_markup(node: &RakuAstNode) -> Value {
 
 /// `visual-table`.
 // Cost: O(f + p), f = fields of the node, p = paragraphs.
-pub(crate) fn visual_table(node: &RakuAstNode) -> Value {
+pub(crate) fn visual_table(node: &RakuAstNode) -> Item {
     if node.class != RakuAstClass::DocBlock || type_of(node) != "table" {
-        return Value::junction(
+        return Item::from(Value::junction(
             JunctionKind::Any,
             vec![Value::truth(false), Value::truth(false)],
-        );
+        ));
     }
     let rows = node
         .fields
@@ -52,10 +53,10 @@ pub(crate) fn visual_table(node: &RakuAstNode) -> Value {
         .is_some_and(|f| {
             match &f.value {
             RakuAstFieldValue::List(items) => items.iter().any(|p| {
-                matches!(p.view(), ValueView::RakuAst(n) if n.class == RakuAstClass::DocLegacyRow)
+                matches!(p.view(), ItemView::RakuAst(n) if n.class == RakuAstClass::DocLegacyRow)
             }),
             _ => false,
         }
         });
-    Value::truth(rows)
+    Item::truth(rows)
 }

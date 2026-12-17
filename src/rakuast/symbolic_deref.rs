@@ -21,11 +21,12 @@ use super::name_parts::{self, NameShape};
 use super::view::{leaf_field, node_field, view_expr};
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
+use crate::ast::parse_failure::ParseFailure;
+use crate::rakuast::{Item, ItemView};
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
 
 /// The `Name(Part::EmptyEdge, Part::Expression(EXPR))` of a dynamic lookup.
-pub(super) fn indirect_name(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn indirect_name(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFailure> {
     let part = RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::NamePartExpression,
@@ -33,7 +34,7 @@ pub(super) fn indirect_name(names: &NameScope, expr: &Expr) -> Result<RakuAstNod
     };
     Ok(name_parts::name_from_parts(vec![
         name_parts::leading_empty(),
-        Value::rakuast(Box::new(part)),
+        Item::rakuast(Box::new(part)),
     ]))
 }
 
@@ -43,13 +44,13 @@ pub(super) fn view_node(
     names: &NameScope,
     sigil: &str,
     expr: &Expr,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     Ok(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::VarPackage,
         fields: vec![
             node_field(Some("name"), indirect_name(names, expr)?),
-            leaf_field(Some("sigil"), Value::str(sigil.to_string())),
+            leaf_field(Some("sigil"), Item::str(sigil.to_string())),
         ],
     })
 }
@@ -62,7 +63,7 @@ pub(super) fn view_indirect_tail(
     names: &NameScope,
     deref: &Expr,
     tail: &[Box<str>],
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let Expr::SymbolicDeref { sigil, expr } = deref else {
         return view_expr(names, deref);
     };
@@ -81,7 +82,7 @@ pub(super) fn view_indirect_tail(
     }
     let mut parts = vec![
         name_parts::leading_empty(),
-        Value::rakuast(Box::new(RakuAstNode {
+        Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::NamePartExpression,
             fields: vec![node_field(None, view_expr(names, base)?)],
@@ -93,7 +94,7 @@ pub(super) fn view_indirect_tail(
         class: RakuAstClass::VarPackage,
         fields: vec![
             node_field(Some("name"), name_parts::name_from_parts(parts)),
-            leaf_field(Some("sigil"), Value::str(sigil.to_string())),
+            leaf_field(Some("sigil"), Item::str(sigil.to_string())),
         ],
     })
 }
@@ -105,14 +106,14 @@ pub(super) fn view_indirect_code(
     package: &Expr,
     name: &str,
     caller: bool,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let mut parts = Vec::with_capacity(3);
     parts.push(if caller {
         name_parts::simple_part("CALLER")
     } else {
         name_parts::leading_empty()
     });
-    parts.push(Value::rakuast(Box::new(RakuAstNode {
+    parts.push(Item::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::NamePartExpression,
         fields: vec![node_field(None, view_expr(names, package)?)],
@@ -123,7 +124,7 @@ pub(super) fn view_indirect_code(
         class: RakuAstClass::VarPackage,
         fields: vec![
             node_field(Some("name"), name_parts::name_from_parts(parts)),
-            leaf_field(Some("sigil"), Value::str("&".to_string())),
+            leaf_field(Some("sigil"), Item::str("&".to_string())),
         ],
     })
 }
@@ -133,7 +134,7 @@ pub(super) fn view_indirect_code(
 pub(super) fn lower_indirect_code(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Option<Result<Expr, RuntimeError>> {
+) -> Option<Result<Expr, ParseFailure>> {
     if node.class != RakuAstClass::VarPackage
         || super::lower::leaf_str(node, "sigil").ok()?.as_str() != "&"
     {
@@ -147,8 +148,8 @@ pub(super) fn lower_indirect_code(
         return None;
     };
     let caller = match first.view() {
-        ValueView::RakuAst(part) if matches!(part.class, RakuAstClass::NamePartEmptyEdge) => false,
-        ValueView::RakuAst(part)
+        ItemView::RakuAst(part) if matches!(part.class, RakuAstClass::NamePartEmptyEdge) => false,
+        ItemView::RakuAst(part)
             if part.class == RakuAstClass::NamePartSimple
                 && name_parts::part_identifier(first).as_deref() == Some("CALLER") =>
         {
@@ -156,7 +157,7 @@ pub(super) fn lower_indirect_code(
         }
         _ => return None,
     };
-    let ValueView::RakuAst(middle) = middle.view() else {
+    let ItemView::RakuAst(middle) = middle.view() else {
         return None;
     };
     if middle.class != RakuAstClass::NamePartExpression {
@@ -165,7 +166,7 @@ pub(super) fn lower_indirect_code(
     let RakuAstFieldValue::Node(package) = &middle.fields.first()?.value else {
         return None;
     };
-    let ValueView::RakuAst(package) = package.view() else {
+    let ItemView::RakuAst(package) = package.view() else {
         return None;
     };
     let name = name_parts::part_identifier(last)?;
@@ -206,7 +207,7 @@ fn plain_indirect(name: &RakuAstNode) -> Option<&RakuAstNode> {
 /// A `Var::Package` over a dynamic name as the parser's [`Expr::SymbolicDeref`],
 /// or `None` when `node` is not one.
 // Cost: O(n), n = nodes of the name expression.
-pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Option<Result<Expr, RuntimeError>> {
+pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Option<Result<Expr, ParseFailure>> {
     if node.class != RakuAstClass::VarPackage {
         return None;
     }
@@ -238,7 +239,7 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Option<Result<Expr
 pub(super) fn lower_assign(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<Option<Expr>, RuntimeError> {
+) -> Result<Option<Expr>, ParseFailure> {
     let left = named_child(node, "left")?;
     let value = || lower_expr(names, named_child(node, "right")?).map(Box::new);
     match left.class {
@@ -298,11 +299,11 @@ fn view_package_indirect(
     names: &NameScope,
     package: &str,
     key: &Expr,
-) -> Result<RakuAstNode, RuntimeError> {
-    let mut parts: Vec<Value> = name_parts::identifier_segments(package)
+) -> Result<RakuAstNode, ParseFailure> {
+    let mut parts: Vec<Item> = name_parts::identifier_segments(package)
         .map(name_parts::simple_part)
         .collect();
-    parts.push(Value::rakuast(Box::new(RakuAstNode {
+    parts.push(Item::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::NamePartExpression,
         fields: vec![node_field(None, view_expr(names, key)?)],
@@ -346,7 +347,7 @@ pub(super) fn package_indirect(node: &RakuAstNode) -> Option<(String, &RakuAstNo
 pub(super) fn lower_package_indirect(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Option<Result<Expr, RuntimeError>> {
+) -> Option<Result<Expr, ParseFailure>> {
     let (package, key) = package_indirect(node)?;
     Some(lower_expr(names, key).map(|key| Expr::SymbolicDeref {
         sigil: String::new(),
@@ -369,7 +370,7 @@ pub(super) fn lower_package_indirect(
 pub(super) fn lower_declarator_name(
     names: &NameScope,
     name: &RakuAstNode,
-) -> Result<Option<(String, Expr)>, RuntimeError> {
+) -> Result<Option<(String, Expr)>, ParseFailure> {
     let Some(NameShape::Indirect {
         expr,
         tail,
@@ -403,7 +404,7 @@ pub(super) fn replace_declarator_name(
     names: &NameScope,
     node: &mut RakuAstNode,
     name_expr: Option<&Expr>,
-) -> Result<(), RuntimeError> {
+) -> Result<(), ParseFailure> {
     if let Some(expr) = name_expr {
         let field = node_field(Some("name"), indirect_name(names, expr)?);
         match node.fields.iter_mut().find(|f| f.name == Some("name")) {
@@ -419,22 +420,22 @@ pub(super) fn replace_declarator_name(
 pub(super) fn view_spelled(
     names: &NameScope,
     spelling: &crate::ast::spelled::Spelling,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     use crate::ast::spelled::Spelling;
     match spelling {
         Spelling::PackageIndirect { package, key } => view_package_indirect(names, package, key),
         Spelling::IndirectParts(parts) => view_indirect_parts(names, parts),
-        _ => Err(RuntimeError::new("RakuAST: not a symbolic lookup spelling")),
+        _ => Err(ParseFailure::new("RakuAST: not a symbolic lookup spelling")),
     }
 }
 
 /// `::($a)::($b)` (`Spelling::IndirectParts`) as
 /// `Term::Name(Name(EmptyEdge, Part::Expression($a), Part::Expression($b)))`.
 // Cost: O(n), n = nodes of the parts.
-fn view_indirect_parts(names: &NameScope, parts: &[Expr]) -> Result<RakuAstNode, RuntimeError> {
+fn view_indirect_parts(names: &NameScope, parts: &[Expr]) -> Result<RakuAstNode, ParseFailure> {
     let mut name = vec![name_parts::leading_empty()];
     for part in parts {
-        name.push(Value::rakuast(Box::new(RakuAstNode {
+        name.push(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::NamePartExpression,
             fields: vec![node_field(None, view_expr(names, part)?)],
@@ -454,7 +455,7 @@ fn view_indirect_parts(names: &NameScope, parts: &[Expr]) -> Result<RakuAstNode,
 pub(super) fn lower_indirect_parts(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Option<Result<Expr, RuntimeError>> {
+) -> Option<Result<Expr, ParseFailure>> {
     if node.class != RakuAstClass::TermName {
         return None;
     }
@@ -470,10 +471,10 @@ pub(super) fn lower_indirect_parts(
     let exprs = rest
         .iter()
         .map(|part| match part.view() {
-            ValueView::RakuAst(part) if part.class == RakuAstClass::NamePartExpression => {
+            ItemView::RakuAst(part) if part.class == RakuAstClass::NamePartExpression => {
                 match &part.fields.first()?.value {
                     super::RakuAstFieldValue::Node(expr) => match expr.view() {
-                        ValueView::RakuAst(expr) => Some(expr),
+                        ItemView::RakuAst(expr) => Some(expr),
                         _ => None,
                     },
                     _ => None,

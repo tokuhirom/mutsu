@@ -485,8 +485,7 @@ pub(crate) fn name_colonpair_exprs(source: &str) -> Option<Vec<crate::ast::Expr>
 #[cfg(test)]
 pub(crate) use stmt::simple::RECOGNIZED_PRODUCTION_OVERRIDES;
 pub(crate) use stmt::simple::{
-    COMP_LANG_CLASS, LANG_ACTIVATIONS_ATTR, SlangUseSpec, decode_slang_activations,
-    set_slang_preseed,
+    COMP_LANG_CLASS, LANG_ACTIVATIONS_ATTR, SlangUseSpec, set_slang_preseed,
 };
 pub(crate) use stmt::simple::{apply_slang_overrides, set_l10n_preseed, slang_modes};
 
@@ -1870,7 +1869,7 @@ pub(crate) fn parse_program_recovering(
     match crate::rakuast::frontend::finish_unit(stmts) {
         Ok(lowered) => (lowered, finish_content, errors),
         Err(refusal) => {
-            errors.push(refusal.into());
+            errors.push(refusal);
             (Vec::new(), finish_content, errors)
         }
     }

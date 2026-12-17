@@ -4,6 +4,7 @@
 //! `conditional_lower` is the one caller.
 
 use super::pointy_bind::simple_pointy_bind;
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, ParamDef, Stmt, WithBlockKind};
 use crate::token_kind::TokenKind;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -91,7 +92,7 @@ pub(crate) fn is_if_bind_arg_tmp(name: &str) -> bool {
 pub(crate) fn if_pointy_clause(
     param_defs: Vec<ParamDef>,
     then_branch: Vec<Stmt>,
-) -> Result<(Option<String>, Vec<Stmt>), crate::value::RuntimeError> {
+) -> Result<(Option<String>, Vec<Stmt>), ParseFailure> {
     if param_defs.is_empty() {
         return Ok((None, then_branch));
     }
@@ -226,7 +227,7 @@ fn binding_var_read(source_binding: &str) -> Expr {
 fn lower_else_binding(
     source_binding: &str,
     else_clause: ElseClause,
-) -> Result<Vec<Stmt>, crate::value::RuntimeError> {
+) -> Result<Vec<Stmt>, ParseFailure> {
     Ok(expand_else_binding(source_binding, else_clause))
 }
 
@@ -280,7 +281,7 @@ fn expand_else_binding(source_binding: &str, else_clause: ElseClause) -> Vec<Stm
 pub(crate) fn lower_if_chain(
     mut clauses: Vec<IfChainClause>,
     else_clause: Option<ElseClause>,
-) -> Result<Stmt, crate::value::RuntimeError> {
+) -> Result<Stmt, ParseFailure> {
     let mut else_branch = if let Some(else_clause) = else_clause {
         let mut body = lower_else_clause(&mut clauses, else_clause)?;
         // An explicit `else {}` with an empty body should evaluate to Nil,
@@ -307,13 +308,13 @@ pub(crate) fn lower_if_chain(
 
     else_branch
         .pop()
-        .ok_or_else(|| crate::value::RuntimeError::new("if chain must have at least one clause"))
+        .ok_or_else(|| ParseFailure::new("if chain must have at least one clause"))
 }
 
 fn lower_else_clause(
     clauses: &mut [IfChainClause],
     else_clause: ElseClause,
-) -> Result<Vec<Stmt>, crate::value::RuntimeError> {
+) -> Result<Vec<Stmt>, ParseFailure> {
     if else_clause.binding_params.is_none() {
         return Ok(else_clause.body);
     }
@@ -336,7 +337,7 @@ pub(crate) fn unless_clause(
     cond: Expr,
     binding_params: Option<Vec<ParamDef>>,
     body: Vec<Stmt>,
-) -> Result<Stmt, crate::value::RuntimeError> {
+) -> Result<Stmt, ParseFailure> {
     expand_unless_clause(cond, binding_params, body)
 }
 
@@ -344,7 +345,7 @@ fn expand_unless_clause(
     cond: Expr,
     binding_params: Option<Vec<ParamDef>>,
     body: Vec<Stmt>,
-) -> Result<Stmt, crate::value::RuntimeError> {
+) -> Result<Stmt, ParseFailure> {
     // `unless COND -> $x { BODY }` binds the condition's OWN value (rakudo:
     // `unless 0 -> $_ { $_.say }` prints `0`, not the negation). Lower it as
     // the *else* branch of an un-negated `if`, which is exactly the machinery

@@ -8,9 +8,11 @@ use crate::scope::NameScope;
 use std::cell::Cell;
 
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, ParamDef, Stmt};
 use crate::ast_visit::Visit;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::rakuast::{Item, ItemView};
+use crate::value::RuntimeError;
 
 const ARRAY: u8 = 1;
 const HASH: u8 = 2;
@@ -102,7 +104,7 @@ fn name_bit(name: &str) -> u8 {
 pub(super) fn lower_statement_block(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<Stmt, RuntimeError> {
+) -> Result<Stmt, ParseFailure> {
     let mut body = super::lower::lower_block(names, node)?;
     let mut declared = declarations(super::lower::named_child(node, "body")?, 0)?;
     if IN_METHOD.get() {
@@ -125,7 +127,8 @@ pub(super) fn lower_statement_block(
         }) {
             return Err(RuntimeError::from_exception_value(
                 crate::method_signature_shared::placeholder_scope_error("block", name),
-            ));
+            )
+            .into());
         }
     }
     let bindings = [(ARRAY, "@_"), (HASH, "%_")]
@@ -166,7 +169,7 @@ pub(super) fn declares_placeholder(array: bool) -> bool {
 /// an unbound placeholder declaration binds a fresh parameter. A method already
 /// supplies an implicit named slurpy, so its unresolved hash reads capture it.
 // Cost: O(n), n = nodes in the block's own placeholder scope.
-pub(super) fn lower_block_value(node: &RakuAstNode, body: Vec<Stmt>) -> Result<Expr, RuntimeError> {
+pub(super) fn lower_block_value(node: &RakuAstNode, body: Vec<Stmt>) -> Result<Expr, ParseFailure> {
     let mut declarations = declarations(super::lower::named_child(node, "body")?, 0)?;
     if IN_METHOD.get() {
         declarations &= !HASH;
@@ -186,10 +189,10 @@ pub(super) fn lower_block_value(node: &RakuAstNode, body: Vec<Stmt>) -> Result<E
 }
 
 // Cost: O(n), n = nodes before nested placeholder-scope boundaries; depth bounded by the stack (128 unguarded).
-fn declarations(node: &RakuAstNode, depth: usize) -> Result<u8, RuntimeError> {
+fn declarations(node: &RakuAstNode, depth: usize) -> Result<u8, ParseFailure> {
     crate::grow_and_reenter!(declarations(node, depth));
     if super::nesting::exceeded(depth, 128) {
-        return Err(RuntimeError::new(
+        return Err(ParseFailure::new(
             "RakuAST: placeholder declaration nesting limit exceeded".to_string(),
         ));
     }
@@ -227,9 +230,9 @@ fn declarations(node: &RakuAstNode, depth: usize) -> Result<u8, RuntimeError> {
 }
 
 // Cost: O(n), n = nodes in the child subtree before placeholder-scope boundaries.
-fn child_declarations(value: &Value, depth: usize) -> Result<u8, RuntimeError> {
+fn child_declarations(value: &Item, depth: usize) -> Result<u8, ParseFailure> {
     match value.view() {
-        ValueView::RakuAst(node) => declarations(node, depth),
+        ItemView::RakuAst(node) => declarations(node, depth),
         _ => Ok(0),
     }
 }

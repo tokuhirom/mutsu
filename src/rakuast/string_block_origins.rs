@@ -3,7 +3,7 @@
 
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::SrcSpan;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// The range of a `{ ... }` block written at `cursor`, its `Blockoid`'s and
 /// `StatementList`'s, and its statements' (from their expressions). Quoted
@@ -53,7 +53,7 @@ fn mark_statement_keys(list: &mut RakuAstNode) {
         let RakuAstFieldValue::Node(held) = &mut field.value else {
             continue;
         };
-        let ValueView::RakuAst(statement) = held.view() else {
+        let ItemView::RakuAst(statement) = held.view() else {
             continue;
         };
         if statement.class != RakuAstClass::StatementExpression {
@@ -63,7 +63,8 @@ fn mark_statement_keys(list: &mut RakuAstNode) {
             continue;
         };
         let mut statement = RakuAstNode::clone(statement);
-        statement.origin.0 = super::unit_source::span_origin(SrcSpan::new(from, to), true);
-        *held = Value::rakuast(Box::new(statement));
+        statement.origin.0 =
+            super::unit_source::span_origin(SrcSpan::new(from, to), true).map(Item::from);
+        *held = Item::rakuast(Box::new(statement));
     }
 }

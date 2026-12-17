@@ -2,6 +2,7 @@
 //! lists them (the constructor's order, which a node keeps its fields in).
 
 use super::{RakuAstClass, RakuAstField, RakuAstNode};
+use crate::rakuast::Item;
 
 /// Move the fields of `node` that Rakudo visits out of their listed order:
 /// a declaration visits its initializer before its `shape` (`my @a[3] =
@@ -53,9 +54,9 @@ pub(crate) fn reorder(node: &RakuAstNode, fields: &mut Vec<&RakuAstField>) {
 /// `my @a of Int`: a declaration with no type of its own takes its `of`
 /// trait's, which Rakudo answers as `.type` and visits first.
 // Cost: O(t), t = traits of `node`.
-pub(crate) fn of_trait_type(node: &RakuAstNode) -> Option<crate::value::Value> {
+pub(crate) fn of_trait_type(node: &RakuAstNode) -> Option<Item> {
     use super::RakuAstFieldValue;
-    use crate::value::ValueView;
+    use crate::rakuast::ItemView;
     if node.class != RakuAstClass::VarDeclarationSimple
         || node.fields.iter().any(|f| f.name == Some("type"))
     {
@@ -66,7 +67,7 @@ pub(crate) fn of_trait_type(node: &RakuAstNode) -> Option<crate::value::Value> {
         return None;
     };
     traits.iter().find_map(|t| match t.view() {
-        ValueView::RakuAst(t) if t.class == RakuAstClass::TraitOf => {
+        ItemView::RakuAst(t) if t.class == RakuAstClass::TraitOf => {
             match &t.fields.first()?.value {
                 RakuAstFieldValue::Node(ty) => Some(ty.clone()),
                 _ => None,
@@ -80,14 +81,16 @@ pub(crate) fn of_trait_type(node: &RakuAstNode) -> Option<crate::value::Value> {
 /// clause as the clause, the type, the initializer, the type again, then the
 /// rest (its traits). `None` for any other node.
 // Cost: O(f), f = fields of `node`.
-pub(crate) fn where_declaration(node: &RakuAstNode) -> Option<Vec<crate::value::Value>> {
+pub(crate) fn where_declaration(node: &RakuAstNode) -> Option<Vec<Item>> {
     use super::RakuAstFieldValue;
     if node.class != RakuAstClass::VarDeclarationSimple {
         return None;
     }
     let field = |name: &str| {
         node.fields.iter().find_map(|f| match &f.value {
-            RakuAstFieldValue::Node(v) if f.name == Some(name) && super::is_node_value(v) => {
+            RakuAstFieldValue::Node(v)
+                if f.name == Some(name) && super::subclass::is_node_item(v) =>
+            {
                 Some(v.clone())
             }
             _ => None,
@@ -107,10 +110,13 @@ pub(crate) fn where_declaration(node: &RakuAstNode) -> Option<Vec<crate::value::
             continue;
         }
         match &f.value {
-            RakuAstFieldValue::Node(v) if super::is_node_value(v) => out.push(v.clone()),
-            RakuAstFieldValue::List(items) => {
-                out.extend(items.iter().filter(|v| super::is_node_value(v)).cloned())
-            }
+            RakuAstFieldValue::Node(v) if super::subclass::is_node_item(v) => out.push(v.clone()),
+            RakuAstFieldValue::List(items) => out.extend(
+                items
+                    .iter()
+                    .filter(|v| super::subclass::is_node_item(v))
+                    .cloned(),
+            ),
             _ => {}
         }
     }

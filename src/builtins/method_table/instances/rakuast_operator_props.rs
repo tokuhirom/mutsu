@@ -13,7 +13,7 @@ fn properties(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
         ValueView::RakuAst(node) => operator_props::properties(node),
         _ => None,
     });
-    Ok(answer.unwrap_or(Value::NIL))
+    Ok((answer.unwrap_or(crate::rakuast::Item::from(Value::NIL))).to_value())
 }
 
 // Cost: O(d log n), d = nesting of metaoperators, n = built-in operator count.
@@ -22,7 +22,7 @@ fn reducer_name(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> 
         ValueView::RakuAst(node) => operator_props::reducer_name(node),
         _ => None,
     });
-    Ok(answer.unwrap_or(Value::NIL))
+    Ok((answer.unwrap_or(crate::rakuast::Item::from(Value::NIL))).to_value())
 }
 
 macro_rules! row {

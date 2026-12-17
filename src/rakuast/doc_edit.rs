@@ -14,13 +14,14 @@
 //!   codes spelled out, then the meta).
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode, origin};
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::ast::parse_failure::ParseFailure;
+use crate::rakuast::{Item, ItemView};
 
-fn only(node: &RakuAstNode, class: RakuAstClass, method: &str) -> Result<(), RuntimeError> {
+fn only(node: &RakuAstNode, class: RakuAstClass, method: &str) -> Result<(), ParseFailure> {
     if node.class == class {
         Ok(())
     } else {
-        Err(RuntimeError::new(format!(
+        Err(ParseFailure::new(format!(
             "{method} is only available on {}",
             class.printed_name()
         )))
@@ -29,15 +30,15 @@ fn only(node: &RakuAstNode, class: RakuAstClass, method: &str) -> Result<(), Run
 
 /// `Paragraph.from-string($text)`.
 // Cost: O(1).
-pub(crate) fn from_string(args: &[Value]) -> Result<Value, RuntimeError> {
+pub(crate) fn from_string(args: &[Item]) -> Result<Item, ParseFailure> {
     match args {
         [text] if let Some(text) = text.as_str() => paragraph_from_text(text),
-        [other] => Err(RuntimeError::new(format!(
+        [other] => Err(ParseFailure::new(format!(
             "X::TypeCheck::Binding::Parameter: Type check failed in binding to parameter \
              '$text'; expected Str but got {}",
-            crate::value::type_name::value_type_name(other)
+            other.type_name()
         ))),
-        _ => Err(RuntimeError::new(format!(
+        _ => Err(ParseFailure::new(format!(
             "Too few positionals passed; expected 2 arguments but got {}",
             args.len() + 1
         ))),
@@ -48,25 +49,25 @@ pub(crate) fn from_string(args: &[Value]) -> Result<Value, RuntimeError> {
 /// itself when it holds none (rakudo's `Paragraph.from-string`). A code
 /// whose closer never comes dies as on rakudo (#19040).
 // Cost: O(n), n = length of the text.
-pub(crate) fn paragraph_from_text(text: &str) -> Result<Value, RuntimeError> {
+pub(crate) fn paragraph_from_text(text: &str) -> Result<Item, ParseFailure> {
     match super::pod_blocks::cell_paragraph(text) {
-        Ok(Some(node)) => Ok(Value::rakuast(Box::new(node))),
-        Ok(None) => Ok(Value::str(text.to_string())),
+        Ok(Some(node)) => Ok(Item::rakuast(Box::new(node))),
+        Ok(None) => Ok(Item::str(text.to_string())),
         // A code whose closer never comes dies as on rakudo (#19040).
-        Err(why) => Err(RuntimeError::new(why.message())),
+        Err(why) => Err(ParseFailure::new(why.message())),
     }
 }
 
 /// `Paragraph.leading-whitespace`.
 // Cost: O(w), w = the leading whitespace.
-pub(crate) fn leading_whitespace(node: &RakuAstNode) -> Value {
+pub(crate) fn leading_whitespace(node: &RakuAstNode) -> Item {
     let first = node
         .fields
         .iter()
         .find(|f| f.name.is_none() && !origin::is_origin(f));
     let text = match first.map(|f| &f.value) {
         Some(RakuAstFieldValue::Node(v)) => match v.view() {
-            ValueView::Str(s) => s.to_string(),
+            ItemView::Str(s) => s.to_string(),
             _ => String::new(),
         },
         _ => String::new(),
@@ -75,15 +76,15 @@ pub(crate) fn leading_whitespace(node: &RakuAstNode) -> Value {
         .char_indices()
         .find(|(_, c)| !c.is_whitespace())
         .map_or(text.len(), |(i, _)| i);
-    Value::str(text[..end].to_string())
+    Item::str(text[..end].to_string())
 }
 
 /// `Paragraph.add-atom($atom)`.
 // Cost: O(1) amortized.
 pub(crate) fn paragraph_add_atom(
     node: &mut RakuAstNode,
-    atom: &Value,
-) -> Result<Value, RuntimeError> {
+    atom: &Item,
+) -> Result<Item, ParseFailure> {
     only(node, RakuAstClass::DocParagraph, "add-atom")?;
     node.fields.push(RakuAstField {
         name: None,
@@ -93,7 +94,7 @@ pub(crate) fn paragraph_add_atom(
 }
 
 // Cost: O(f), f = fields of the node.
-fn list_mut<'a>(node: &'a mut RakuAstNode, name: &'static str) -> &'a mut Vec<Value> {
+fn list_mut<'a>(node: &'a mut RakuAstNode, name: &'static str) -> &'a mut Vec<Item> {
     let at = node
         .fields
         .iter()
@@ -112,10 +113,10 @@ fn list_mut<'a>(node: &'a mut RakuAstNode, name: &'static str) -> &'a mut Vec<Va
 }
 
 /// A list argument as its items; a lone value is a list of one.
-fn items_of(value: &Value) -> Vec<Value> {
+fn items_of(value: &Item) -> Vec<Item> {
     value
         .as_list_items()
-        .map_or_else(|| vec![value.clone()], <[Value]>::to_vec)
+        .map_or_else(|| vec![value.clone()], std::borrow::Cow::into_owned)
 }
 
 /// `Markup.add-atom($atom)` / `Markup.add-meta($item)`.
@@ -123,8 +124,8 @@ fn items_of(value: &Value) -> Vec<Value> {
 pub(crate) fn markup_add(
     node: &mut RakuAstNode,
     field: &'static str,
-    item: &Value,
-) -> Result<Value, RuntimeError> {
+    item: &Item,
+) -> Result<Item, ParseFailure> {
     only(node, RakuAstClass::DocMarkup, "add-atom/add-meta")?;
     list_mut(node, field).push(item.clone());
     Ok(item.clone())
@@ -135,11 +136,11 @@ pub(crate) fn markup_add(
 pub(crate) fn markup_set_list(
     node: &mut RakuAstNode,
     field: &'static str,
-    value: &Value,
-) -> Result<Value, RuntimeError> {
+    value: &Item,
+) -> Result<Item, ParseFailure> {
     only(node, RakuAstClass::DocMarkup, "set-atoms/set-meta")?;
     *list_mut(node, field) = items_of(value);
-    Ok(Value::NIL)
+    Ok(Item::NIL)
 }
 
 /// `Markup.set-opener($text)` / `Markup.set-closer($text)`.
@@ -147,13 +148,13 @@ pub(crate) fn markup_set_list(
 pub(crate) fn markup_set_delimiter(
     node: &mut RakuAstNode,
     field: &'static str,
-    text: &Value,
-) -> Result<Value, RuntimeError> {
+    text: &Item,
+) -> Result<Item, ParseFailure> {
     only(node, RakuAstClass::DocMarkup, "set-opener/set-closer")?;
-    if !matches!(text.view(), ValueView::Str(_)) {
-        return Err(RuntimeError::new(format!(
+    if !matches!(text.view(), ItemView::Str(_)) {
+        return Err(ParseFailure::new(format!(
             "This type cannot unbox to a native string: P6opaque, {}",
-            crate::value::type_name::unbox_debug_name(text)
+            crate::value::type_name::unbox_debug_name(&text.to_value())
         )));
     }
     let value = RakuAstFieldValue::Node(text.clone());
@@ -164,19 +165,19 @@ pub(crate) fn markup_set_delimiter(
             value,
         }),
     }
-    Ok(Value::NIL)
+    Ok(Item::NIL)
 }
 
 /// `Markup.flatten`.
 // Cost: O(n), n = size of the code.
-pub(crate) fn flatten(node: &RakuAstNode) -> Value {
-    Value::str(super::doc_str::markup_inner(node))
+pub(crate) fn flatten(node: &RakuAstNode) -> Item {
+    Item::str(super::doc_str::markup_inner(node))
 }
 
 fn str_field(node: &RakuAstNode, name: &str) -> Option<String> {
     node.fields.iter().find_map(|f| match (&f.name, &f.value) {
         (Some(n), RakuAstFieldValue::Node(v)) if *n == name => match v.view() {
-            ValueView::Str(s) => Some(s.to_string()),
+            ItemView::Str(s) => Some(s.to_string()),
             _ => None,
         },
         _ => None,
@@ -193,10 +194,10 @@ const META_CHECKED: &str = "ADEFLMPX";
 /// do not exist for a hand-built node, so the node is left alone and only the
 /// answer is rakudo's (measured over A-Z, `a` and the empty letter).
 // Cost: O(f), f = fields of the node.
-pub(crate) fn check_meta(node: &RakuAstNode) -> Value {
+pub(crate) fn check_meta(node: &RakuAstNode) -> Item {
     let letter = str_field(node, "letter").unwrap_or_default();
     match letter.chars().next() {
-        Some(c) if letter.len() == 1 && META_CHECKED.contains(c) => Value::NIL,
-        _ => Value::slip(Vec::new()),
+        Some(c) if letter.len() == 1 && META_CHECKED.contains(c) => Item::NIL,
+        _ => Item::from(crate::ast::Literal::empty_slip()),
     }
 }

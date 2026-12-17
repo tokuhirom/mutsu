@@ -12,9 +12,10 @@ use super::lower::{
 };
 use super::view::{leaf_field, node_field, word_quote};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, IndexSpelling};
+use crate::rakuast::Item;
 use crate::regex_tree::SubruleArgs;
-use crate::value::{RuntimeError, Value};
 
 /// The `colonpairs` field of the assertion name for arguments that are exactly
 /// one `sym<text>` adverb, or `None` for any other arguments.
@@ -25,20 +26,20 @@ pub(super) fn name_colonpairs(args: &SubruleArgs) -> Option<RakuAstField> {
         origin: Default::default(),
         class: RakuAstClass::ColonPairValue,
         fields: vec![
-            leaf_field(Some("key"), Value::str("sym".to_string())),
+            leaf_field(Some("key"), Item::str("sym".to_string())),
             node_field(Some("value"), word_quote(&text)),
         ],
     };
     Some(RakuAstField {
         name: Some("colonpairs"),
-        value: RakuAstFieldValue::List(vec![Value::rakuast(Box::new(pair))]),
+        value: RakuAstFieldValue::List(vec![Item::rakuast(Box::new(pair))]),
     })
 }
 
 /// The arguments a name's `sym<text>` colonpair stands for, or `None` for a
 /// name without colonpairs. The inverse of [`name_colonpairs`].
 // Cost: O(k), k = length of the adverb text.
-pub(super) fn args_from_name(name: &RakuAstNode) -> Result<Option<SubruleArgs>, RuntimeError> {
+pub(super) fn args_from_name(name: &RakuAstNode) -> Result<Option<SubruleArgs>, ParseFailure> {
     if !name.fields.iter().any(|f| f.name == Some("colonpairs"))
         || true_colonpair_suffix(name)?.is_some()
     {
@@ -97,13 +98,13 @@ pub(super) fn split_true_colonpairs(name: &str) -> Option<(&str, Vec<&str>)> {
 /// The `colonpairs` field for the `ColonPair::True` keys of
 /// [`split_true_colonpairs`].
 // Cost: O(k), k = keys.
-pub(super) fn true_colonpairs(keys: &[&str]) -> Vec<Value> {
+pub(super) fn true_colonpairs(keys: &[&str]) -> Vec<Item> {
     keys.iter()
         .map(|key| {
-            Value::rakuast(Box::new(RakuAstNode {
+            Item::rakuast(Box::new(RakuAstNode {
                 origin: Default::default(),
                 class: RakuAstClass::ColonPairTrue,
-                fields: vec![leaf_field(None, Value::str((*key).to_string()))],
+                fields: vec![leaf_field(None, Item::str((*key).to_string()))],
             }))
         })
         .collect()
@@ -113,7 +114,7 @@ pub(super) fn true_colonpairs(keys: &[&str]) -> Vec<Value> {
 /// inverse of [`split_true_colonpairs`]), or `None` when the name has no
 /// colonpairs or any colonpair that is not a bare `ColonPair::True`.
 // Cost: O(k), k = colonpairs.
-pub(super) fn true_colonpair_suffix(name: &RakuAstNode) -> Result<Option<String>, RuntimeError> {
+pub(super) fn true_colonpair_suffix(name: &RakuAstNode) -> Result<Option<String>, ParseFailure> {
     if !name.fields.iter().any(|f| f.name == Some("colonpairs")) {
         return Ok(None);
     }

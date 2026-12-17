@@ -10,7 +10,7 @@
 
 use super::super::{RakuAstClass as C, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use super::Scopes;
-use crate::value::{Value, ValueView};
+use crate::rakuast::Item;
 
 impl Scopes<'_> {
     /// [`Self::find`] that skips the declaration of a `multi` whose body is
@@ -18,7 +18,7 @@ impl Scopes<'_> {
     /// installs the derived proto after the candidate's body is parsed, so the
     /// body's own `+` is the outer scope's operator.
     // Cost: O(d * h), d = scope depth, h = enclosing hidden multis (small).
-    pub(super) fn find_visible(&self, name: &str) -> Option<&Value> {
+    pub(super) fn find_visible(&self, name: &str) -> Option<&Item> {
         self.scopes
             .iter()
             .enumerate()
@@ -62,7 +62,7 @@ pub(super) fn enter_routine(node: &RakuAstNode, scopes: &mut Scopes) -> Option<(
 /// innermost scope: an outer scope's declaration, or the setting's routine or
 /// operator. `None` when neither has one.
 // Cost: O(d), d = scope depth.
-pub(super) fn outer_resolution(name: &str, key: &str, scopes: &Scopes) -> Option<Value> {
+pub(super) fn outer_resolution(name: &str, key: &str, scopes: &Scopes) -> Option<Item> {
     let depth = scopes.scopes.len();
     if let Some(outer) = scopes.scopes[..depth.saturating_sub(1)]
         .iter()
@@ -82,44 +82,42 @@ pub(super) fn outer_resolution(name: &str, key: &str, scopes: &Scopes) -> Option
 /// what builds it at CHECK time in its metadata: the outer resolution
 /// (`outer`, or Nil), then the scope's candidates ([`attach_candidates`]).
 // Cost: O(k), k = length of the name.
-pub(super) fn derived_family(key: &str, outer: Option<Value>) -> Value {
+pub(super) fn derived_family(key: &str, outer: Option<Item>) -> Item {
     let mut node = RakuAstNode {
         origin: Default::default(),
         class: C::VarDeclarationImplicitConstant,
         fields: vec![RakuAstField {
             name: Some("name"),
-            value: RakuAstFieldValue::Node(Value::str(key.to_string())),
+            value: RakuAstFieldValue::Node(Item::str(key.to_string())),
         }],
     };
-    node.origin.2 = Some(Value::array(vec![outer.unwrap_or(Value::NIL)]));
-    Value::rakuast(Box::new(node))
+    node.origin.2 = Some(Item::array(vec![outer.unwrap_or(Item::NIL)]));
+    Item::rakuast(Box::new(node))
 }
 
 /// `derived` (a [`derived_family`] node) with the scope's candidates `found`
 /// after its outer resolution; `None` for any other node.
 // Cost: O(c), c = candidates.
-pub(super) fn attach_candidates(derived: &RakuAstNode, found: &[Value]) -> Option<Value> {
+pub(super) fn attach_candidates(derived: &RakuAstNode, found: &[Item]) -> Option<Item> {
     let (outer, _) = family_parts(derived)?;
     let mut with_candidates = RakuAstNode::clone(derived);
     let mut parts = Vec::with_capacity(found.len() + 1);
     parts.push(outer);
     parts.extend_from_slice(found);
-    with_candidates.origin.2 = Some(Value::array(parts));
-    Some(Value::rakuast(Box::new(with_candidates)))
+    with_candidates.origin.2 = Some(Item::array(parts));
+    Some(Item::rakuast(Box::new(with_candidates)))
 }
 
 /// The outer resolution and the scope's candidates a [`derived_family`] node
 /// carries; `None` for any other node.
 // Cost: O(c), c = candidates copied.
-pub(crate) fn family_parts(node: &RakuAstNode) -> Option<(Value, Vec<Value>)> {
+pub(crate) fn family_parts(node: &RakuAstNode) -> Option<(Item, Vec<Item>)> {
     if node.class != C::VarDeclarationImplicitConstant
         || node.fields.iter().any(|f| f.name == Some("value"))
     {
         return None;
     }
-    let ValueView::Array(items, _) = node.origin.2.as_ref()?.view() else {
-        return None;
-    };
-    let (outer, candidates) = items.as_slice().split_first()?;
+    let items = node.origin.2.as_ref()?.as_list_items()?;
+    let (outer, candidates) = items.split_first()?;
     Some((outer.clone(), candidates.to_vec()))
 }

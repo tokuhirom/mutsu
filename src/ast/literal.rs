@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 /// A constant in the AST. See the module documentation.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub(crate) struct Literal(pub(crate) Repr);
+pub struct Literal(pub(crate) Repr);
 
 /// What a [`Literal`] holds. Only `ast` and the host's conversion
 /// (`value/literal_value.rs`) look inside.

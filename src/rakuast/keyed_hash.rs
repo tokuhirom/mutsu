@@ -21,9 +21,10 @@ use super::view::{
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::keyed_hash::join;
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::var_marks::VarMarks;
+use crate::rakuast::{Item, ItemView};
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
 
 /// The hidden source spelling retained on an inline anonymous subset key.
 const INLINE_SUBSET_SOURCE: &str = "__mutsu_hash_subset_source";
@@ -37,7 +38,7 @@ fn subset_source(node: &RakuAstNode) -> Option<String> {
     let super::RakuAstFieldValue::Node(value) = &field.value else {
         return None;
     };
-    let ValueView::Str(source) = value.view() else {
+    let ItemView::Str(source) = value.view() else {
         return None;
     };
     Some(source.to_string())
@@ -66,7 +67,7 @@ pub(super) fn insert_shape(
     names: &NameScope,
     decl: &mut RakuAstNode,
     key: &str,
-) -> Result<(), RuntimeError> {
+) -> Result<(), ParseFailure> {
     let shape = RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::SemiList,
@@ -77,7 +78,7 @@ pub(super) fn insert_shape(
                     statement_expression(build_type_node(names, key)?),
                 ))
             })
-            .collect::<Result<Vec<_>, RuntimeError>>()?,
+            .collect::<Result<Vec<_>, ParseFailure>>()?,
     };
     let at = decl
         .fields
@@ -96,7 +97,7 @@ pub(super) fn insert_subset_shape(
     decl: &mut RakuAstNode,
     expression: &Expr,
     source: &str,
-) -> Result<(), RuntimeError> {
+) -> Result<(), ParseFailure> {
     let mut subset = view_expr(names, expression)?;
     if subset.class != RakuAstClass::TypeSubset {
         return Err(unsupported_source("inline subset hash key type"));
@@ -126,7 +127,7 @@ pub(super) fn insert_subset_shape(
         super::name_parts::leading_empty(),
         super::name_parts::leading_empty(),
     ]);
-    let name = Value::rakuast(Box::new(name));
+    let name = Item::rakuast(Box::new(name));
     let name_field = subset
         .fields
         .iter_mut()
@@ -135,7 +136,7 @@ pub(super) fn insert_subset_shape(
     name_field.value = super::RakuAstFieldValue::Node(name);
     subset.fields.push(super::RakuAstField {
         name: Some(INLINE_SUBSET_SOURCE),
-        value: super::RakuAstFieldValue::Node(Value::str(source.to_string())),
+        value: super::RakuAstFieldValue::Node(Item::str(source.to_string())),
     });
     let shape = RakuAstNode {
         origin: Default::default(),
@@ -157,7 +158,7 @@ pub(super) fn insert_dimensions(
     names: &NameScope,
     decl: &mut RakuAstNode,
     dims: &[crate::ast::Expr],
-) -> Result<(), RuntimeError> {
+) -> Result<(), ParseFailure> {
     let statements = dims
         .iter()
         .map(|dim| {
@@ -166,7 +167,7 @@ pub(super) fn insert_dimensions(
                 statement_expression(super::view::view_expr(names, dim)?),
             ))
         })
-        .collect::<Result<Vec<_>, RuntimeError>>()?;
+        .collect::<Result<Vec<_>, ParseFailure>>()?;
     let shape = RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::SemiList,
@@ -192,7 +193,7 @@ pub(super) fn lower(
     sigil: &str,
     type_constraint: Option<String>,
     marks: &mut VarMarks,
-) -> Result<Option<String>, RuntimeError> {
+) -> Result<Option<String>, ParseFailure> {
     let Some(key) = lower_key_type(names, node, sigil)? else {
         return Ok(type_constraint);
     };
@@ -206,7 +207,7 @@ pub(super) fn lower_key_type(
     names: &NameScope,
     node: &RakuAstNode,
     sigil: &str,
-) -> Result<Option<String>, RuntimeError> {
+) -> Result<Option<String>, ParseFailure> {
     let Some(field) = node.fields.iter().find(|f| f.name == Some("shape")) else {
         return Ok(None);
     };
@@ -217,7 +218,7 @@ pub(super) fn lower_key_type(
     let RakuAstFieldValue::Node(shape) = &field.value else {
         return Err(unsupported(node));
     };
-    let super::ValueView::RakuAst(shape) = shape.view() else {
+    let crate::rakuast::ItemView::RakuAst(shape) = shape.view() else {
         return Err(unsupported(node));
     };
     if sigil != "%" || shape.class != RakuAstClass::SemiList || shape.fields.is_empty() {
@@ -251,7 +252,7 @@ pub(super) fn lower_dimensions(
     names: &NameScope,
     node: &RakuAstNode,
     sigil: &str,
-) -> Result<Option<Vec<Expr>>, RuntimeError> {
+) -> Result<Option<Vec<Expr>>, ParseFailure> {
     if sigil != "@" {
         return Ok(None);
     }
@@ -261,7 +262,7 @@ pub(super) fn lower_dimensions(
     let RakuAstFieldValue::Node(shape) = &field.value else {
         return Err(unsupported(node));
     };
-    let super::ValueView::RakuAst(shape) = shape.view() else {
+    let crate::rakuast::ItemView::RakuAst(shape) = shape.view() else {
         return Err(unsupported(node));
     };
     if shape.class != RakuAstClass::SemiList || shape.fields.is_empty() {
@@ -272,7 +273,7 @@ pub(super) fn lower_dimensions(
         let RakuAstFieldValue::Node(statement) = &field.value else {
             return Err(unsupported(node));
         };
-        let super::ValueView::RakuAst(statement) = statement.view() else {
+        let crate::rakuast::ItemView::RakuAst(statement) = statement.view() else {
             return Err(unsupported(node));
         };
         if statement.class != RakuAstClass::StatementExpression {

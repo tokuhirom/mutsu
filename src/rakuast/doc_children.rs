@@ -8,7 +8,7 @@
 //! variable, a parameter) last. The `Doc::Declarator` itself has no children.
 
 use super::{RakuAstClass as C, RakuAstField, RakuAstNode, why_doc};
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// Whether `field` is the `WHEREFORE` of a `Doc::Declarator`, which
 /// `visit-children` does not follow (it is the documented node itself).
@@ -17,20 +17,20 @@ pub(crate) fn is_wherefore(node: &RakuAstNode, field: &RakuAstField) -> bool {
     node.class == C::DocDeclarator && field.name == Some("WHEREFORE")
 }
 
-fn class_of(value: &Value) -> Option<C> {
+fn class_of(value: &Item) -> Option<C> {
     match value.view() {
-        ValueView::RakuAst(node) => Some(node.class),
+        ItemView::RakuAst(node) => Some(node.class),
         _ => None,
     }
 }
 
-fn is_trait(value: &Value) -> bool {
+fn is_trait(value: &Item) -> bool {
     class_of(value).is_some_and(|c| c.printed_name().starts_with("RakuAST::Trait::"))
 }
 
 /// Put the documentation of `node`, if it has any, among its `children`.
 // Cost: O(c + f + l), c = children, f = fields of the node, l = lines of docs.
-pub(crate) fn insert(node: &RakuAstNode, children: &mut Vec<Value>) {
+pub(crate) fn insert(node: &RakuAstNode, children: &mut Vec<Item>) {
     if node.class == C::DocDeclarator {
         return;
     }

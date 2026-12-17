@@ -12,8 +12,9 @@ use super::lower::{
 };
 use super::view::{leaf_field, node_field, view_expr};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
+use crate::rakuast::{Item, ItemView};
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
 
 /// If `op` is an assignment meta-operator (`+=`, `~=`, `min=`, ...), return the
 /// base operator. Comparison/identity operators that merely *end* in `=` are
@@ -52,13 +53,13 @@ pub(super) fn hyper_infix(
     right: &Expr,
     dwim_left: bool,
     dwim_right: bool,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let compound_base = assignment_metaop_base(op);
     let mut hyper_fields = Vec::with_capacity(3);
     if dwim_left {
         hyper_fields.push(RakuAstField {
             name: Some("dwim-left"),
-            value: RakuAstFieldValue::Node(Value::truth(true)),
+            value: RakuAstFieldValue::Node(Item::truth(true)),
         });
     }
     hyper_fields.push(node_field(
@@ -78,7 +79,7 @@ pub(super) fn hyper_infix(
                 class: RakuAstClass::Infix,
                 fields: vec![leaf_field(
                     None,
-                    Value::str(compound_base.unwrap_or(op).to_string()),
+                    Item::str(compound_base.unwrap_or(op).to_string()),
                 )],
             }
         },
@@ -86,7 +87,7 @@ pub(super) fn hyper_infix(
     if dwim_right {
         hyper_fields.push(RakuAstField {
             name: Some("dwim-right"),
-            value: RakuAstFieldValue::Node(Value::truth(true)),
+            value: RakuAstFieldValue::Node(Item::truth(true)),
         });
     }
     let hyper = RakuAstNode {
@@ -121,7 +122,7 @@ pub(super) fn hyper_infix(
 pub(super) fn lower_assign_hyper(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Option<Result<Expr, RuntimeError>> {
+) -> Option<Result<Expr, ParseFailure>> {
     let assign = named_child(node, "infix")
         .ok()
         .filter(|i| i.class == RakuAstClass::MetaInfixAssign)?;
@@ -133,7 +134,7 @@ pub(super) fn lower_assign_hyper(
         .filter(|i| i.class == RakuAstClass::Infix)?;
     Some((|| {
         let base = positional_leaf(infix)?;
-        let ValueView::Str(base) = base.view() else {
+        let ItemView::Str(base) = base.view() else {
             return Err(unsupported(node));
         };
         let base = base.to_string();

@@ -13,11 +13,11 @@
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::SrcSpan;
-use crate::value::Value;
+use crate::rakuast::Item;
 
 /// The origins of the empty nodes a node's absent fields stand for.
 #[derive(Debug, Clone, Default)]
-pub struct EmptyOrigins(Option<Box<[(&'static str, Value)]>>);
+pub struct EmptyOrigins(Option<Box<[(&'static str, Item)]>>);
 
 impl EmptyOrigins {
     /// Whether no absent field has an origin.
@@ -27,7 +27,7 @@ impl EmptyOrigins {
     }
 
     // Cost: O(e), e = empty fields with an origin (at most two).
-    fn get(&self, field: &str) -> Option<&Value> {
+    fn get(&self, field: &str) -> Option<&Item> {
         self.0
             .as_deref()?
             .iter()
@@ -80,7 +80,7 @@ pub(crate) fn stays_undefined(node: &RakuAstNode, field: &str) -> bool {
 /// The empty `class` node `node`'s absent field `field` stands for, with the
 /// origin the parse gave it.
 // Cost: O(e), e = empty fields with an origin.
-pub(super) fn empty_node(node: &RakuAstNode, field: &str, class: RakuAstClass) -> Value {
+pub(super) fn empty_node(node: &RakuAstNode, field: &str, class: RakuAstClass) -> Item {
     // The signature rakudo fills in has an initialized, empty parameter list
     // (`parameters-initialized` is True, `.raku` shows `parameters => ()`).
     let fields = if class == RakuAstClass::Signature {
@@ -91,7 +91,7 @@ pub(super) fn empty_node(node: &RakuAstNode, field: &str, class: RakuAstClass) -
     } else {
         Vec::new()
     };
-    Value::rakuast(Box::new(RakuAstNode {
+    Item::rakuast(Box::new(RakuAstNode {
         class,
         fields,
         origin: super::NodeOrigin(
@@ -118,7 +118,7 @@ pub(super) fn set_span(node: &mut RakuAstNode, field: &'static str, span: SrcSpa
     };
     let empty = &mut node.origin.1.0;
     let mut kept = empty.take().map(Vec::from).unwrap_or_default();
-    kept.push((field, origin));
+    kept.push((field, Item::from(origin)));
     *empty = Some(kept.into_boxed_slice());
 }
 

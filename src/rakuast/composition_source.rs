@@ -5,16 +5,16 @@
 
 use super::RakuAstNode;
 use super::view::{unsupported, view_expr};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, Stmt};
 use crate::scope::NameScope;
-use crate::value::RuntimeError;
 
 // Cost: O(n), n = nodes in the two composition operands.
 pub(super) fn view_node(
     names: &NameScope,
     source: &Expr,
     executable: &Expr,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let Expr::Binary {
         left,
         op,

@@ -4,9 +4,10 @@
 use super::lower::named_child;
 use super::view::{build_type_node, leaf_field, name_from_identifier, node_field, unsupported};
 use super::{RakuAstClass as C, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, SignatureVar};
+use crate::rakuast::Item;
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value};
 
 fn node(class: C, fields: Vec<RakuAstField>) -> RakuAstNode {
     RakuAstNode {
@@ -36,7 +37,7 @@ fn constraint() -> RakuAstNode {
                                     None,
                                     node(
                                         C::VarLexical,
-                                        vec![leaf_field(None, Value::str_from("$_"))],
+                                        vec![leaf_field(None, Item::str_from("$_"))],
                                     ),
                                 )],
                             ),
@@ -84,11 +85,11 @@ fn constraint() -> RakuAstNode {
 }
 
 // Cost: O(s), s = size of the literal value.
-pub(super) fn view_node(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn view_node(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFailure> {
     let (Expr::Literal(value) | Expr::LiteralSrc(value, _)) = expr else {
         return Err(unsupported("nonconstant signature literal postconstraint"));
     };
-    let type_name = super::literal_parameter::value_type(&(value.to_value()))
+    let type_name = super::literal_parameter::value_type(&Item::from(value.clone()))
         .ok_or_else(|| unsupported("signature literal postconstraint value"))?;
     Ok(node(
         C::Parameter,
@@ -98,18 +99,18 @@ pub(super) fn view_node(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, R
                 Some("target"),
                 node(
                     C::ParameterTargetVar,
-                    vec![leaf_field(Some("name"), Value::str_from("$"))],
+                    vec![leaf_field(Some("name"), Item::str_from("$"))],
                 ),
             ),
-            leaf_field(Some("optional"), Value::truth(false)),
+            leaf_field(Some("optional"), Item::truth(false)),
             node_field(Some("where"), constraint()),
-            leaf_field(Some("value"), value.clone().into_value()),
+            leaf_field(Some("value"), Item::from(value.clone())),
         ],
     ))
 }
 
 // Cost: O(s), s = size of the parameter tree.
-pub(super) fn lower(names: &NameScope, param: &RakuAstNode) -> Result<SignatureVar, RuntimeError> {
+pub(super) fn lower(names: &NameScope, param: &RakuAstNode) -> Result<SignatureVar, ParseFailure> {
     if let Ok(target) = named_child(param, "target")
         && (target.class != C::ParameterTargetVar || super::lower::leaf_str(target, "name")? != "$")
     {
@@ -137,7 +138,7 @@ pub(super) fn lower(names: &NameScope, param: &RakuAstNode) -> Result<SignatureV
     // Only the generated value constraint can be replaced by the common
     // signature-declaration expansion. Reject other constraints explicitly.
     if let Ok(written) = named_child(param, "where")
-        && !Value::rakuast(Box::new(written.clone())).eqv(&Value::rakuast(Box::new(constraint())))
+        && !Item::rakuast(Box::new(written.clone())).eqv(&Item::rakuast(Box::new(constraint())))
     {
         return Err(super::lower::unsupported(param));
     }

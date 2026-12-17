@@ -4,9 +4,10 @@
 //! `Stmt::SubDecl` / `Stmt::MethodDecl` / `Stmt::ClassDecl` / `Stmt::RoleDecl`.
 
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::parsed::{BlockSpans, RoutineSpans, TraitSpans, TypeDeclSpans};
 use crate::ast::{ParamDef, Stmt};
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// Give the parts of `node` (a `Sub`, `Method` or `Submethod` built from
 /// `params`) the origins in `spans`.
@@ -66,7 +67,7 @@ pub(super) fn anon_signature(
     names: &crate::scope::NameScope,
     params: &[ParamDef],
     returns: Option<&str>,
-) -> Result<RakuAstNode, crate::value::RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let mut signature = super::view::signature(names, params, true, returns)?;
     parameters(&mut signature, params);
     // The signature runs from the first parameter to the end of the last.
@@ -110,7 +111,7 @@ fn list_origins(node: &mut RakuAstNode, field: &str, spans: &[TraitSpans]) {
         return;
     }
     for (value, at) in nodes.iter_mut().zip(spans) {
-        let ValueView::RakuAst(trait_node) = value.view() else {
+        let ItemView::RakuAst(trait_node) = value.view() else {
             continue;
         };
         let mut trait_node = RakuAstNode::clone(trait_node);
@@ -123,7 +124,7 @@ fn list_origins(node: &mut RakuAstNode, field: &str, spans: &[TraitSpans]) {
             super::package_trait_origins::handles_term(&mut trait_node, at.whole);
         }
         trait_argument(&mut trait_node, at);
-        *value = Value::rakuast(Box::new(trait_node));
+        *value = Item::rakuast(Box::new(trait_node));
     }
 }
 
@@ -251,7 +252,7 @@ fn type_decl_origins(statement: &mut RakuAstNode, spans: &TypeDeclSpans) {
             return;
         };
         for value in traits.iter_mut() {
-            let ValueView::RakuAst(node) = value.view() else {
+            let ItemView::RakuAst(node) = value.view() else {
                 continue;
             };
             let at = match node.class {
@@ -264,7 +265,7 @@ fn type_decl_origins(statement: &mut RakuAstNode, spans: &TypeDeclSpans) {
             if let Some(first) = node.fields.first_mut() {
                 with_value(&mut first.value, |named| type_origin(named, at.name));
             }
-            *value = Value::rakuast(Box::new(node));
+            *value = Item::rakuast(Box::new(node));
         }
     });
 }
@@ -302,7 +303,7 @@ pub(super) fn parameters(signature: &mut RakuAstNode, params: &[ParamDef]) {
         return;
     }
     for (value, param) in nodes.iter_mut().zip(params) {
-        let ValueView::RakuAst(node) = value.view() else {
+        let ItemView::RakuAst(node) = value.view() else {
             continue;
         };
         let mut node = RakuAstNode::clone(node);
@@ -317,7 +318,7 @@ pub(super) fn parameters(signature: &mut RakuAstNode, params: &[ParamDef]) {
         if let Some(inner) = &param.sub_signature {
             sub_signature(&mut node, inner);
         }
-        *value = Value::rakuast(Box::new(node));
+        *value = Item::rakuast(Box::new(node));
     }
 }
 
@@ -367,7 +368,7 @@ pub(super) fn for_pointy_block(
     names: &crate::scope::NameScope,
     params: &[ParamDef],
     body: &[crate::ast::Stmt],
-) -> Result<RakuAstNode, crate::value::RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let mut block = super::view::pointy_block(names, params, body, None)?;
     place_signature(&mut block, params);
     Ok(block)
@@ -483,12 +484,12 @@ fn with_value(value: &mut RakuAstFieldValue, f: impl FnOnce(&mut RakuAstNode)) {
     let RakuAstFieldValue::Node(held) = value else {
         return;
     };
-    let ValueView::RakuAst(node) = held.view() else {
+    let ItemView::RakuAst(node) = held.view() else {
         return;
     };
     let mut node = RakuAstNode::clone(node);
     f(&mut node);
-    *held = Value::rakuast(Box::new(node));
+    *held = Item::rakuast(Box::new(node));
 }
 
 /// Whether a `for` block's parameters are `default-rw` (`<->`). The parser's

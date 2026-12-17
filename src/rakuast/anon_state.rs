@@ -12,8 +12,8 @@ use std::cell::RefCell;
 
 use super::lower::{leaf_str, unsupported};
 use super::{RakuAstClass, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, Stmt};
-use crate::value::RuntimeError;
 
 struct Frame {
     is_routine_body: bool,
@@ -108,7 +108,7 @@ pub(super) fn is_anonymous(node: &RakuAstNode) -> bool {
 /// Whether an anonymous declaration is the `state` default of a bare `$`
 /// rather than a declared `my $` (no `scope`, rakudo's default).
 // Cost: O(f), f = fields of the node.
-fn is_my(node: &RakuAstNode) -> Result<bool, RuntimeError> {
+fn is_my(node: &RakuAstNode) -> Result<bool, ParseFailure> {
     if node.fields.iter().all(|f| f.name != Some("scope")) {
         return Ok(true);
     }
@@ -122,7 +122,7 @@ fn is_my(node: &RakuAstNode) -> Result<bool, RuntimeError> {
 /// Whether a node needs an explicit declaration rather than a fresh bare-sigil
 /// state cell. Initializers and type constraints are lowered once by the shared
 /// variable-declaration lowering.
-fn parts(node: &RakuAstNode) -> Result<(String, bool), RuntimeError> {
+fn parts(node: &RakuAstNode) -> Result<(String, bool), ParseFailure> {
     is_my(node)?;
     Ok((
         leaf_str(node, "sigil")?,
@@ -134,7 +134,7 @@ fn parts(node: &RakuAstNode) -> Result<(String, bool), RuntimeError> {
 
 /// An anonymous variable in expression position: `$++`, `@.push`, `state $ = 0`.
 // Cost: O(n), n = size of the initializer.
-pub(super) fn lower_term(names: &NameScope, node: &RakuAstNode) -> Result<Expr, RuntimeError> {
+pub(super) fn lower_term(names: &NameScope, node: &RakuAstNode) -> Result<Expr, ParseFailure> {
     let (sigil, explicit) = parts(node)?;
     if is_my(node)? || explicit {
         return Ok(Expr::DoStmt(Box::new(
@@ -151,7 +151,7 @@ pub(super) fn lower_term(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
 
 /// An anonymous variable as a statement of its own: `state $ = 0;`.
 // Cost: O(n), n = size of the initializer.
-pub(super) fn lower_statement(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
+pub(super) fn lower_statement(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     let (_, explicit) = parts(node)?;
     if is_my(node)? || explicit {
         super::lower::lower_var_decl(names, node)
@@ -162,7 +162,7 @@ pub(super) fn lower_statement(names: &NameScope, node: &RakuAstNode) -> Result<S
 
 /// The name an assignment to an anonymous scalar (`$ = 5`) writes.
 // Cost: O(depth).
-pub(super) fn assign_target(node: &RakuAstNode) -> Result<String, RuntimeError> {
+pub(super) fn assign_target(node: &RakuAstNode) -> Result<String, ParseFailure> {
     if is_my(node)? {
         return Err(unsupported(node));
     }

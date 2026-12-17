@@ -3,9 +3,10 @@
 use super::bareword::simple_type_node;
 use super::view::{node_field, unsupported};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode, name_parts};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, Stmt};
+use crate::rakuast::Item;
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value};
 
 pub(super) const MAX_TYPE_DEPTH: usize = 128;
 
@@ -24,7 +25,7 @@ pub(super) fn is_simple_type(t: &str) -> bool {
     }
 }
 
-pub(super) fn build_type_node(names: &NameScope, t: &str) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn build_type_node(names: &NameScope, t: &str) -> Result<RakuAstNode, ParseFailure> {
     build_type_node_at(names, t, 0)
 }
 
@@ -33,7 +34,7 @@ pub(super) fn build_type_node(names: &NameScope, t: &str) -> Result<RakuAstNode,
 pub(super) fn declaration_type_node(
     names: &NameScope,
     t: &str,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     if let Some(name) = crate::qualified::type_capture_name(t)
         && !name.is_empty()
         && name
@@ -50,14 +51,14 @@ pub(super) fn declaration_type_node(
 pub(super) fn return_constraint_node(
     names: &NameScope,
     t: &str,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     if let Some(value) =
         crate::parser::numeric_literal_value(t).map(crate::ast::Literal::into_value)
     {
         return super::view::view_literal(names, &value);
     }
     if let Some(text) = string_literal_value(t) {
-        return Ok(super::view::quoted_string(Value::str(text)));
+        return Ok(super::view::quoted_string(Item::str(text)));
     }
     build_type_node(names, t)
 }
@@ -111,7 +112,7 @@ pub(super) fn build_type_node_at(
     names: &NameScope,
     t: &str,
     depth: usize,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     if depth >= MAX_TYPE_DEPTH {
         return Err(unsupported("type composition exceeds 128 levels"));
     }
@@ -136,7 +137,7 @@ pub(super) fn build_type_node_at(
                 ),
                 RakuAstField {
                     name: Some("definite"),
-                    value: RakuAstFieldValue::Node(Value::truth(t.ends_with(":D"))),
+                    value: RakuAstFieldValue::Node(Item::truth(t.ends_with(":D"))),
                 },
             ],
         });
@@ -171,7 +172,7 @@ pub(super) fn build_type_node_at(
 /// Locate the last outer application, skipping nested arguments and quotes.
 /// Apostrophes inside an identifier remain name characters.
 // Cost: O(n), n = spelling length; nesting is bounded at MAX_TYPE_DEPTH.
-pub(super) fn application_open(t: &str) -> Result<Option<(usize, char)>, RuntimeError> {
+pub(super) fn application_open(t: &str) -> Result<Option<(usize, char)>, ParseFailure> {
     let mut stack = Vec::new();
     let mut quote = None;
     let mut escaped = false;

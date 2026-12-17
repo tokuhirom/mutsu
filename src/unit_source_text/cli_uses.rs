@@ -23,14 +23,17 @@ pub(crate) fn strip_cli_uses(full: Value) -> Value {
             .and_then(|i| units.get(i))
             .map_or(0, |unit| unit.cli_uses)
     });
-    let Some((stripped, uses)) = crate::rakuast::cli_uses::split_leading_uses(&full, count) else {
+    let Some((stripped, uses)) = crate::rakuast::cli_uses::split_leading_uses(
+        &crate::rakuast::Item::from_value(&full),
+        count,
+    ) else {
         return full;
     };
     UNITS.with(|units| {
         let mut units = units.borrow_mut();
         if let Some(unit) = active_index(&units).and_then(|i| units.get_mut(i)) {
-            unit.cli_use_statements = uses;
+            unit.cli_use_statements = crate::rakuast::Item::to_values(&uses);
         }
     });
-    stripped
+    stripped.to_value()
 }

@@ -7,7 +7,8 @@
 //! any other block leaves `$=pod` as it was, as before.
 
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
-use crate::value::ValueView;
+use crate::rakuast::Item;
+use crate::rakuast::ItemView;
 
 /// The Pod source of the `Doc::Block` statements of the `StatementList` or
 /// block `node` (top level only); `None` when there are none or one is not
@@ -25,7 +26,7 @@ pub(crate) fn pod_source(node: &RakuAstNode) -> Option<String> {
         let RakuAstFieldValue::Node(value) = &field.value else {
             continue;
         };
-        let ValueView::RakuAst(child) = value.view() else {
+        let ItemView::RakuAst(child) = value.view() else {
             continue;
         };
         if child.class == RakuAstClass::DocBlock {
@@ -52,7 +53,7 @@ pub(crate) fn origin_pod_source(node: &RakuAstNode) -> Option<String> {
         let RakuAstFieldValue::Node(value) = &field.value else {
             continue;
         };
-        if let ValueView::RakuAst(child) = value.view()
+        if let ItemView::RakuAst(child) = value.view()
             && child.class == RakuAstClass::DocBlock
         {
             super::origin::origin_of(child)?;
@@ -62,12 +63,12 @@ pub(crate) fn origin_pod_source(node: &RakuAstNode) -> Option<String> {
     if blocks == 0 {
         return None;
     }
-    let origin = super::origin::origin_of(node)?;
-    let ValueView::Instance { attributes, .. } = origin.view() else {
+    let origin = super::origin::origin_of(node)?.to_value();
+    let crate::value::ValueView::Instance { attributes, .. } = origin.view() else {
         return None;
     };
     let source = attributes.as_map().get("source")?.clone();
-    let ValueView::Instance { attributes, .. } = source.view() else {
+    let crate::value::ValueView::Instance { attributes, .. } = source.view() else {
         return None;
     };
     let orig = attributes
@@ -81,11 +82,11 @@ pub(crate) fn origin_pod_source(node: &RakuAstNode) -> Option<String> {
 /// character offset its origin records; `None` when it has no origin.
 // Cost: O(n), n = size of `text`.
 pub(super) fn byte_offset_of_origin(node: &RakuAstNode, text: &str) -> Option<usize> {
-    let origin = super::origin::origin_of(node)?;
-    let ValueView::Instance { attributes, .. } = origin.view() else {
+    let origin = super::origin::origin_of(node)?.to_value();
+    let crate::value::ValueView::Instance { attributes, .. } = origin.view() else {
         return None;
     };
-    let ValueView::Int(from) = attributes.as_map().get("from")?.view() else {
+    let crate::value::ValueView::Int(from) = attributes.as_map().get("from")?.view() else {
         return None;
     };
     let from = usize::try_from(from).ok()?;
@@ -106,15 +107,15 @@ fn str_field(node: &RakuAstNode, name: &str) -> Option<String> {
         .find(|f| f.name == Some(name))
         .and_then(|f| match &f.value {
             RakuAstFieldValue::Node(v) => match v.view() {
-                ValueView::Str(s) => Some(s.to_string()),
-                ValueView::Int(i) => Some(i.to_string()),
+                ItemView::Str(s) => Some(s.to_string()),
+                ItemView::Int(i) => Some(i.to_string()),
                 _ => None,
             },
             _ => None,
         })
 }
 
-fn field_items<'a>(node: &'a RakuAstNode, name: &str) -> &'a [crate::value::Value] {
+fn field_items<'a>(node: &'a RakuAstNode, name: &str) -> &'a [Item] {
     node.fields
         .iter()
         .find(|f| f.name == Some(name))
@@ -143,7 +144,7 @@ pub(super) fn block_source(node: &RakuAstNode) -> Option<String> {
         Some(level) => format!("{kind}{level}"),
         None => kind.clone(),
     };
-    let items: &[crate::value::Value] = node
+    let items: &[Item] = node
         .fields
         .iter()
         .find(|f| f.name == Some("paragraphs"))
@@ -158,14 +159,14 @@ pub(super) fn block_source(node: &RakuAstNode) -> Option<String> {
     for item in items {
         match item.view() {
             // A table's separators are lines of their own.
-            ValueView::Str(s) if table => {
-                body.push_str(&s);
+            ItemView::Str(s) if table => {
+                body.push_str(s);
                 if !s.ends_with('\n') {
                     body.push('\n');
                 }
             }
-            ValueView::Str(s) => body.push_str(&paragraph(&s)),
-            ValueView::RakuAst(inner) => match inner.class {
+            ItemView::Str(s) => body.push_str(&paragraph(s)),
+            ItemView::RakuAst(inner) => match inner.class {
                 RakuAstClass::DocBlock => body.push_str(&block_source(inner)?),
                 RakuAstClass::DocLegacyRow if table => body.push_str(&super::doc_str::text(inner)),
                 RakuAstClass::DocParagraph => {
@@ -179,10 +180,10 @@ pub(super) fn block_source(node: &RakuAstNode) -> Option<String> {
     let source = if flag(node, "directive") {
         // `=config head1 :numbered`: the configured type is its only paragraph.
         let [only] = items else { return None };
-        let ValueView::Str(target) = only.view() else {
+        let ItemView::Str(target) = only.view() else {
             return None;
         };
-        format!("=config {}{pairs}\n", target.as_str())
+        format!("=config {}{pairs}\n", target)
     } else if flag(node, "abbreviated") {
         // `=head1 text`: the first line follows the name.
         let first = body.trim_end_matches('\n');
@@ -223,7 +224,7 @@ fn config_source(node: &RakuAstNode) -> Option<String> {
         return Some(out);
     };
     // A hand-built block may hold one pair directly, or a list of them.
-    let pairs: Vec<crate::value::Value> = match &field.value {
+    let pairs: Vec<Item> = match &field.value {
         RakuAstFieldValue::List(items) => items.clone(),
         RakuAstFieldValue::Node(v) => match v.as_list_items() {
             Some(items) => items.to_vec(),
@@ -233,11 +234,10 @@ fn config_source(node: &RakuAstNode) -> Option<String> {
     };
     for pair in &pairs {
         let (key, value) = match pair.view() {
-            ValueView::Pair(key, value) => (key.to_string(), value.clone()),
-            ValueView::ValuePair(key, value) => (key.to_string_value(), value.clone()),
+            ItemView::Pair(key, value) => (key.to_string_value(), value.clone()),
             _ => return None,
         };
-        let ValueView::RakuAst(mut value) = value.view() else {
+        let ItemView::RakuAst(mut value) = value.view() else {
             return None;
         };
         // `:n(3)` is a parenthesised statement holding the literal.
@@ -249,7 +249,7 @@ fn config_source(node: &RakuAstNode) -> Option<String> {
         ) {
             let inner = value.fields.iter().find_map(|f| match &f.value {
                 RakuAstFieldValue::Node(v) if !super::origin::is_origin(f) => match v.view() {
-                    ValueView::RakuAst(n) => Some(n),
+                    ItemView::RakuAst(n) => Some(n),
                     _ => None,
                 },
                 _ => None,
@@ -262,7 +262,7 @@ fn config_source(node: &RakuAstNode) -> Option<String> {
             let [segment] = field_items(value, "segments") else {
                 return None;
             };
-            let ValueView::RakuAst(literal) = segment.view() else {
+            let ItemView::RakuAst(literal) = segment.view() else {
                 return None;
             };
             if literal.class != RakuAstClass::StrLiteral || flag(value, "processors") {
@@ -283,17 +283,17 @@ fn config_source(node: &RakuAstNode) -> Option<String> {
             return None;
         }
         match (value.class, leaf.view()) {
-            (RakuAstClass::TermEnum, ValueView::Str(word)) if &**word == "True" => {
+            (RakuAstClass::TermEnum, ItemView::Str("True")) => {
                 out.push_str(&format!(" :{key}"));
             }
-            (RakuAstClass::TermEnum, ValueView::Str(word)) if &**word == "False" => {
+            (RakuAstClass::TermEnum, ItemView::Str("False")) => {
                 out.push_str(&format!(" :!{key}"));
             }
-            (RakuAstClass::IntLiteral, ValueView::Int(n)) => out.push_str(&format!(" :{key}({n})")),
-            (RakuAstClass::StrLiteral, ValueView::Str(text))
+            (RakuAstClass::IntLiteral, ItemView::Int(n)) => out.push_str(&format!(" :{key}({n})")),
+            (RakuAstClass::StrLiteral, ItemView::Str(text))
                 if !text.contains(['\'', '\\', '\n']) =>
             {
-                out.push_str(&format!(" :{key}('{}')", **text));
+                out.push_str(&format!(" :{key}('{}')", text));
             }
             _ => return None,
         }

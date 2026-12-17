@@ -11,14 +11,15 @@
 use super::view::{postfix_node, view_expr};
 use super::{RakuAstClass, RakuAstNode};
 use crate::ast::Expr;
+use crate::ast::parse_failure::ParseFailure;
+use crate::rakuast::ItemView;
 use crate::scope::NameScope;
 use crate::token_kind::TokenKind;
-use crate::value::{RuntimeError, ValueView};
 
 /// The `Term::TopicCall` of a marked `.++` / `.--` or `.&...` call; any other marked shape
 /// renders as the expression it wraps.
 // Cost: O(1).
-pub(super) fn view_node(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn view_node(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFailure> {
     match expr {
         Expr::PostfixOp { op, expr: operand }
             if matches!(op, TokenKind::PlusPlus | TokenKind::MinusMinus)
@@ -69,14 +70,14 @@ pub(super) fn view_node(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, R
 /// `Term::TopicCall(Postfix("++"))` back to `$_++` (and `--`): the parser's
 /// postfix application on the topic. Another postfix is refused.
 // Cost: O(1).
-pub(super) fn lower(postfix: &RakuAstNode) -> Result<Expr, RuntimeError> {
+pub(super) fn lower(postfix: &RakuAstNode) -> Result<Expr, ParseFailure> {
     let operator = postfix
         .fields
         .iter()
         .find(|f| f.name == Some("operator"))
         .and_then(|f| match &f.value {
             super::RakuAstFieldValue::Node(v) => match v.view() {
-                ValueView::Str(s) => Some(s.to_string()),
+                ItemView::Str(s) => Some(s.to_string()),
                 _ => None,
             },
             _ => None,

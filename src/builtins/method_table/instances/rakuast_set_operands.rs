@@ -39,7 +39,7 @@ fn set_operands(target: &Value, args: &[Value]) -> Result<Value, RuntimeError> {
     }
     let mut updated = crate::rakuast::RakuAstNode::clone(node);
     for (name, operand) in fields.iter().zip(operands.iter()) {
-        let value = RakuAstFieldValue::Node(operand.clone());
+        let value = RakuAstFieldValue::Node(crate::rakuast::Item::from(operand.clone()));
         match updated.fields.iter_mut().find(|f| f.name == Some(*name)) {
             Some(slot) => slot.value = value,
             None => updated.fields.insert(

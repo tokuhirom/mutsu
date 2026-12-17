@@ -38,12 +38,12 @@ fn resolved_constant_value(target: &Value, _args: &[Value]) -> Result<Value, Run
             }),
         _ => None,
     });
-    Ok(value.unwrap_or(Value::NIL))
+    Ok((value.unwrap_or(crate::rakuast::Item::from(Value::NIL))).to_value())
 }
 
 // Cost: O(f), f = fields of the node.
 fn named_field(target: &Value, field: &str) -> Option<Value> {
-    native_node(target).and_then(|base| match base.view() {
+    (native_node(target).and_then(|base| match base.view() {
         ValueView::RakuAst(node) => {
             node.fields
                 .iter()
@@ -54,7 +54,8 @@ fn named_field(target: &Value, field: &str) -> Option<Value> {
                 })
         }
         _ => None,
-    })
+    }))
+    .map(|i| i.to_value())
 }
 
 /// A field of a `Declaration::Import` built by `.new` (a RakuAST node), `None`

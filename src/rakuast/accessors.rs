@@ -3,11 +3,11 @@
 use super::*;
 
 // Cost: O(f + c + b), f = fields inspected, c = child values copied, b = text bytes produced. Rakudo: O(c + b) -- see #16130.
-pub fn node_accessor(node: &RakuAstNode, method: &str) -> Option<Value> {
+pub fn node_accessor(node: &RakuAstNode, method: &str) -> Option<Item> {
     if method == "sunk"
         && super::hierarchy::does(node.class.printed_name(), "RakuAST::Sinkable") == Some(true)
     {
-        return Some(Value::truth(node.origin.5));
+        return Some(Item::truth(node.origin.5));
     }
     if let Some(child) = regex_extension::nested_accessor(node, method) {
         return Some(child);
@@ -22,9 +22,8 @@ pub fn node_accessor(node: &RakuAstNode, method: &str) -> Option<Value> {
     }
     if method == "origin" {
         return Some(
-            origin::origin_of(node).unwrap_or_else(|| {
-                Value::package(crate::symbol::Symbol::intern("RakuAST::Origin"))
-            }),
+            origin::origin_of(node)
+                .unwrap_or_else(|| Item::package(crate::symbol::Symbol::intern("RakuAST::Origin"))),
         );
     }
     // A lookup's resolution, added by [`resolve`] to the unit tree `$*CU`
@@ -37,7 +36,7 @@ pub fn node_accessor(node: &RakuAstNode, method: &str) -> Option<Value> {
         && node.class == RakuAstClass::Parameter
         && let Some(field) = node.fields.iter().find(|f| f.name == Some("target"))
         && let RakuAstFieldValue::Node(target) = &field.value
-        && let ValueView::RakuAst(held) = target.view()
+        && let ItemView::RakuAst(held) = target.view()
         && held.class == RakuAstClass::ParameterTargetVar
         && held.origin.2.is_none()
     {
@@ -68,7 +67,7 @@ pub fn node_accessor(node: &RakuAstNode, method: &str) -> Option<Value> {
         }
         // `Nqp.args` is an `ArgList` node (the deparser prints it as the call's
         // parenthesised arguments), not a plain list of the operands.
-        return Some(Value::rakuast(Box::new(super::RakuAstNode {
+        return Some(Item::rakuast(Box::new(super::RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::ArgList,
             fields: positional.cloned().collect(),
@@ -81,17 +80,17 @@ pub fn node_accessor(node: &RakuAstNode, method: &str) -> Option<Value> {
         && super::hierarchy::isa(node.class.printed_name(), "RakuAST::Statement::Loop")
             == Some(true)
     {
-        return Some(Value::truth(node.origin.6));
+        return Some(Item::truth(node.origin.6));
     }
     if method == "is-block-statement" {
         match node.class {
             // A statement ends where its block does, or at a semicolon.
             RakuAstClass::StatementExpression
             | RakuAstClass::StatementFor
-            | RakuAstClass::StatementLoop => return Some(Value::truth(node.origin.6)),
+            | RakuAstClass::StatementLoop => return Some(Item::truth(node.origin.6)),
             // A block is a block statement when it is a statement itself.
             RakuAstClass::Block | RakuAstClass::PointyBlock => {
-                return Some(Value::truth(node.origin.2.as_ref().is_some_and(|mark| {
+                return Some(Item::truth(node.origin.2.as_ref().is_some_and(|mark| {
                     mark.truthy() && mark.to_string_value() != "immediate"
                 })));
             }
@@ -105,14 +104,14 @@ pub fn node_accessor(node: &RakuAstNode, method: &str) -> Option<Value> {
             .2
             .as_ref()
             .is_some_and(|mark| mark.to_string_value() == "immediate");
-        return Some(Value::int(i64::from(immediate)));
+        return Some(Item::int(i64::from(immediate)));
     }
     if method == "name" && node.class == RakuAstClass::WhateverCodeArgument {
         return Some(
             node.origin
                 .2
                 .clone()
-                .unwrap_or_else(|| Value::str("_whatever_arg_1".to_string())),
+                .unwrap_or_else(|| Item::str("_whatever_arg_1".to_string())),
         );
     }
     if method == "return-type" && node.class == RakuAstClass::VarAttribute {
@@ -120,7 +119,7 @@ pub fn node_accessor(node: &RakuAstNode, method: &str) -> Option<Value> {
             node.origin
                 .2
                 .clone()
-                .unwrap_or_else(|| Value::package(crate::symbol::Symbol::intern("Mu"))),
+                .unwrap_or_else(|| Item::package(crate::symbol::Symbol::intern("Mu"))),
         );
     }
     // A variable of an anonymous subset keeps its `where` on that subset.
@@ -129,7 +128,7 @@ pub fn node_accessor(node: &RakuAstNode, method: &str) -> Option<Value> {
         && !node.fields.iter().any(|f| f.name == Some("where"))
         && let Some(field) = node.fields.iter().find(|f| f.name == Some("type"))
         && let RakuAstFieldValue::Node(ty) = &field.value
-        && let ValueView::RakuAst(ty) = ty.view()
+        && let ItemView::RakuAst(ty) = ty.view()
         && ty.class == RakuAstClass::TypeSubset
     {
         return node_accessor(ty, "where");
@@ -147,7 +146,7 @@ pub fn node_accessor(node: &RakuAstNode, method: &str) -> Option<Value> {
     // TODO: the parameter node does not carry a `&c:(...)` constraint yet, so
     // such a parameter answers the type object too (see #17501's follow-ups).
     if method == "signature-constraint" && node.class == RakuAstClass::Parameter {
-        return Some(Value::package(crate::symbol::Symbol::intern(
+        return Some(Item::package(crate::symbol::Symbol::intern(
             "RakuAST::Signature",
         )));
     }
@@ -160,13 +159,13 @@ pub fn node_accessor(node: &RakuAstNode, method: &str) -> Option<Value> {
         match method {
             // A package declaration keeps its qualified name there, not a resolution.
             "is-resolved" => {
-                return Some(Value::truth(
+                return Some(Item::truth(
                     (node.origin.2.is_some() && resolve::package_qualified_name(node).is_none())
                         || resolve::late_resolution(node).is_some(),
                 ));
             }
             "resolution" if resolve::package_qualified_name(node).is_some() => {
-                return Some(Value::NIL);
+                return Some(Item::NIL);
             }
             "resolution" => {
                 return Some(
@@ -174,7 +173,7 @@ pub fn node_accessor(node: &RakuAstNode, method: &str) -> Option<Value> {
                         .2
                         .clone()
                         .or_else(|| resolve::late_resolution(node))
-                        .unwrap_or(Value::NIL),
+                        .unwrap_or(Item::NIL),
                 );
             }
             _ => {}
@@ -196,7 +195,7 @@ pub fn node_accessor(node: &RakuAstNode, method: &str) -> Option<Value> {
     // This inherited Block capability defaults to false and is not one of
     // the class's local model fields reported by reflection.
     if node.class == RakuAstClass::Block && method == "may-have-signature" {
-        return Some(Value::truth(false));
+        return Some(Item::truth(false));
     }
     // `code-statements` (undocumented in rakudo; `static::CLI`'s analysis
     // reads it, #15608) answers the same statements as `statements` for every
@@ -225,10 +224,10 @@ pub fn node_accessor(node: &RakuAstNode, method: &str) -> Option<Value> {
             .map(|f| field_to_value(&f.value))
             .filter(|v| {
                 !(code_only
-                    && matches!(v.view(), ValueView::RakuAst(n) if n.class == RakuAstClass::DocBlock))
+                    && matches!(v.view(), ItemView::RakuAst(n) if n.class == RakuAstClass::DocBlock))
             })
             .collect();
-        return Some(Value::array(items));
+        return Some(Item::array(items));
     }
     // Positional-leaf accessors: a node whose positional field is its payload
     // exposes it under a class-specific name (`IntLiteral.value`,
@@ -250,7 +249,7 @@ pub fn node_accessor(node: &RakuAstNode, method: &str) -> Option<Value> {
             .filter(|f| f.name.is_none())
             .map(|f| field_to_value(&f.value))
             .collect();
-        return Some(Value::array(items));
+        return Some(Item::array(items));
     }
     // The named-field loop above runs first, so a class with a named field of
     // the same name (e.g. `Call::Name.name`) is unaffected.
@@ -265,10 +264,10 @@ pub fn node_accessor(node: &RakuAstNode, method: &str) -> Option<Value> {
         && node.class.is_simple_variable()
         && let Some(f) = node.fields.first()
         && let RakuAstFieldValue::Node(v) = &f.value
-        && let ValueView::Str(s) = v.view()
+        && let ItemView::Str(s) = v.view()
         && let Some(sigil) = s.chars().next()
     {
-        return Some(Value::str(sigil.to_string()));
+        return Some(Item::str(sigil.to_string()));
     }
     // `VarDeclaration::Simple.name`: the full spelling, sigil, twigil and
     // `desigilname` together (`$x`, `$*x`, `@!a`), as rakudo derives it.
@@ -284,7 +283,7 @@ pub fn node_accessor(node: &RakuAstNode, method: &str) -> Option<Value> {
         && let Some(name_parts::NameShape::Identifier(desigil)) = name_parts::name_shape(desigil)
     {
         let twigil = lower::leaf_str(node, "twigil").unwrap_or_default();
-        return Some(Value::str(format!("{sigil}{twigil}{desigil}")));
+        return Some(Item::str(format!("{sigil}{twigil}{desigil}")));
     }
     // `Name.from-identifier("a")` stores one identifier leaf; `.parts` answers
     // the one `Name::Part::Simple` it denotes (rakudo does not split on `::`).
@@ -294,9 +293,9 @@ pub fn node_accessor(node: &RakuAstNode, method: &str) -> Option<Value> {
             name: None,
             value: RakuAstFieldValue::Node(v),
         }) = node.fields.first()
-        && let ValueView::Str(s) = v.view()
+        && let ItemView::Str(s) = v.view()
     {
-        return Some(Value::array(vec![name_parts::simple_part(&s)]));
+        return Some(Item::array(vec![name_parts::simple_part(s)]));
     }
     // A name without any part (the `without-first-part` of a one-part name)
     // spells as the empty string.
@@ -307,7 +306,7 @@ pub fn node_accessor(node: &RakuAstNode, method: &str) -> Option<Value> {
             Some(RakuAstFieldValue::List(parts)) if parts.is_empty()
         )
     {
-        return Some(Value::str(String::new()));
+        return Some(Item::str(String::new()));
     }
     // `Name.canonicalize` of an extended name (`today:foo<g h>`): the
     // identifier and each colonpair as rakudo canonicalizes it (`:k`, `:!k`,
@@ -319,33 +318,33 @@ pub fn node_accessor(node: &RakuAstNode, method: &str) -> Option<Value> {
     {
         // `:a(1, 2)` is `:a<1 2>`, as the compiler evaluates it (#18612).
         let canonical = crate::adverb_name::literal_canonical(&canonical).unwrap_or(canonical);
-        return Some(Value::str(canonical));
+        return Some(Item::str(canonical));
     }
     // `::($x)::Foo`: an indirect part spelled as its source (#18976).
     if method == "canonicalize"
         && node.class == RakuAstClass::Name
         && let Some(canonical) = super::name_queries::indirect_canonical(node)
     {
-        return Some(Value::str(canonical));
+        return Some(Item::str(canonical));
     }
     // `Name.canonicalize`: the `::`-joined spelling of a static identifier name.
     if method == "canonicalize"
         && let Some(name_parts::NameShape::Identifier(s)) = name_parts::name_shape(node)
     {
-        return Some(Value::str(s));
+        return Some(Item::str(s));
     }
     // A stash name keeps its trailing `::` (`EXPORT::DEFAULT::`); the bare
     // `::` has no identifier part and spells as the empty string, as in rakudo.
     if method == "canonicalize"
         && let Some(name_parts::NameShape::Stash(s)) = name_parts::name_shape(node)
     {
-        return Some(Value::str(if s == "::" { String::new() } else { s }));
+        return Some(Item::str(if s == "::" { String::new() } else { s }));
     }
     // A resolution's copy of a routine reads its body from the declaration.
     if method == "body"
         && super::routine_stub::is_stub(node)
         && let Some(body) = crate::unit_source_text::with_active_cu(|cu| {
-            super::routine_stub::declaration_field(cu, node, "body")
+            super::routine_stub::declaration_field(&Item::from_value(cu), node, "body")
         })
     {
         return Some(body);
@@ -361,7 +360,7 @@ pub fn node_accessor(node: &RakuAstNode, method: &str) -> Option<Value> {
         .find(|(name, _)| *name == method)?;
     match absent {
         fields::Absent::EmptyNode(_) if empty_fields::stays_undefined(node, name) => Some(
-            Value::package(crate::symbol::Symbol::intern("RakuAST::Signature")),
+            Item::package(crate::symbol::Symbol::intern("RakuAST::Signature")),
         ),
         fields::Absent::EmptyNode(class) => Some(empty_fields::empty_node(node, name, *class)),
         _ => absent.value(),

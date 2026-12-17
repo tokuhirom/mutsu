@@ -8,7 +8,7 @@ use super::super::{RakuAstClass as C, RakuAstFieldValue, RakuAstNode};
 use std::collections::HashMap;
 
 use super::{Scopes, opens_scope};
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// Whether `class` is a regex declaration a `<name>` assertion resolves to.
 // Cost: O(1).
@@ -26,7 +26,7 @@ pub(super) fn rule_name(node: &RakuAstNode) -> Option<String> {
     let RakuAstFieldValue::Node(name) = &field.value else {
         return None;
     };
-    let ValueView::RakuAst(name) = name.view() else {
+    let ItemView::RakuAst(name) = name.view() else {
         return None;
     };
     match super::super::name_parts::name_shape(name) {
@@ -50,13 +50,13 @@ pub(super) fn record(node: &mut RakuAstNode, scopes: &Scopes) {
     };
     let mut lookup = lookup_node(&name);
     lookup.origin.2 = scopes.find(&format!("&{name}")).cloned();
-    node.origin.2 = Some(Value::rakuast(Box::new(lookup)));
+    node.origin.2 = Some(Item::rakuast(Box::new(lookup)));
 }
 
 /// What `get-implicit-lookups` answers on `node`: its recorded lookup, or
 /// `None` when `node` is no named assertion.
 // Cost: O(1).
-pub(in crate::rakuast) fn implicit_lookups(node: &RakuAstNode) -> Option<Value> {
+pub(in crate::rakuast) fn implicit_lookups(node: &RakuAstNode) -> Option<Item> {
     if !matches!(
         node.class,
         C::RegexAssertionNamed | C::RegexAssertionNamedArgs
@@ -68,8 +68,8 @@ pub(in crate::rakuast) fn implicit_lookups(node: &RakuAstNode) -> Option<Value> 
         .origin
         .2
         .clone()
-        .or_else(|| rule_name(node).map(|name| Value::rakuast(Box::new(lookup_node(&name)))));
-    Some(Value::array(lookup.into_iter().collect()))
+        .or_else(|| rule_name(node).map(|name| Item::rakuast(Box::new(lookup_node(&name)))));
+    Some(Item::array(lookup.into_iter().collect()))
 }
 
 /// The unresolved `Var::Lexical` `&name` a `<name>` assertion looks up.
@@ -78,7 +78,7 @@ fn lookup_node(name: &str) -> RakuAstNode {
     RakuAstNode {
         origin: Default::default(),
         class: C::VarLexical,
-        fields: vec![leaf_field(None, Value::str(format!("&{name}")))],
+        fields: vec![leaf_field(None, Item::str(format!("&{name}")))],
     }
 }
 
@@ -93,10 +93,10 @@ pub(in crate::rakuast) fn annotate_assertions(node: &mut RakuAstNode) {
 
 /// The `&name` of each regex declaration `node`'s own scope makes.
 // Cost: O(size of the scope's own statements).
-fn regex_declarations(node: &RakuAstNode) -> HashMap<String, Value> {
+fn regex_declarations(node: &RakuAstNode) -> HashMap<String, Item> {
     let mut found = HashMap::new();
-    let visit = |child: &Value, found: &mut HashMap<String, Value>| {
-        let ValueView::RakuAst(held) = child.view() else {
+    let visit = |child: &Item, found: &mut HashMap<String, Item>| {
+        let ItemView::RakuAst(held) = child.view() else {
             return;
         };
         if is_regex_declaration(held.class)
@@ -104,7 +104,7 @@ fn regex_declarations(node: &RakuAstNode) -> HashMap<String, Value> {
         {
             found.insert(
                 format!("&{name}"),
-                Value::rakuast(Box::new(RakuAstNode::clone(held))),
+                Item::rakuast(Box::new(RakuAstNode::clone(held))),
             );
         }
         if !opens_scope(held.class) {
@@ -122,24 +122,24 @@ fn regex_declarations(node: &RakuAstNode) -> HashMap<String, Value> {
 }
 
 // Cost: O(n * d), n = nodes under `node`, d = scope depth.
-fn walk_assertions(node: &mut RakuAstNode, scopes: &mut Vec<HashMap<String, Value>>) {
+fn walk_assertions(node: &mut RakuAstNode, scopes: &mut Vec<HashMap<String, Item>>) {
     let opened = opens_scope(node.class);
     if opened {
         scopes.push(regex_declarations(node));
     }
     for field in &mut node.fields {
-        let children: &mut [Value] = match &mut field.value {
+        let children: &mut [Item] = match &mut field.value {
             RakuAstFieldValue::Node(child) => std::slice::from_mut(child),
             RakuAstFieldValue::List(items) => items.as_mut_slice(),
             RakuAstFieldValue::Adverb(_) => &mut [],
         };
         for child in children {
-            let ValueView::RakuAst(held) = child.view() else {
+            let ItemView::RakuAst(held) = child.view() else {
                 continue;
             };
             let mut owned = RakuAstNode::clone(held);
             walk_assertions(&mut owned, scopes);
-            *child = Value::rakuast(Box::new(owned));
+            *child = Item::rakuast(Box::new(owned));
         }
     }
     if opened {
@@ -157,7 +157,7 @@ fn walk_assertions(node: &mut RakuAstNode, scopes: &mut Vec<HashMap<String, Valu
             .rev()
             .find_map(|scope| scope.get(&lexical))
             .cloned();
-        node.origin.2 = Some(Value::rakuast(Box::new(lookup)));
+        node.origin.2 = Some(Item::rakuast(Box::new(lookup)));
     }
 }
 
@@ -167,14 +167,14 @@ fn walk_assertions(node: &mut RakuAstNode, scopes: &mut Vec<HashMap<String, Valu
 /// matches `<name>` as the lexical rule (a `.AST` of
 /// `my regex pair { a a }; /<?pair> a/`). `None` when it resolved none.
 // Cost: O(n), n = nodes of the regex.
-pub(crate) fn regex_with_declarations(regex: &Value) -> Option<Value> {
-    let mut declarations: Vec<(String, Value)> = Vec::new();
+pub(crate) fn regex_with_declarations(regex: &Item) -> Option<Item> {
+    let mut declarations: Vec<(String, Item)> = Vec::new();
     collect_declarations(regex, &mut declarations);
     if declarations.is_empty() {
         return None;
     }
-    let statement = |node: &Value| {
-        Value::rakuast(Box::new(RakuAstNode {
+    let statement = |node: &Item| {
+        Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: C::StatementExpression,
             fields: vec![super::super::RakuAstField {
@@ -183,12 +183,12 @@ pub(crate) fn regex_with_declarations(regex: &Value) -> Option<Value> {
             }],
         }))
     };
-    let mut statements: Vec<Value> = declarations
+    let mut statements: Vec<Item> = declarations
         .iter()
         .map(|(_, decl)| statement(decl))
         .collect();
     statements.push(statement(regex));
-    Some(Value::rakuast(Box::new(RakuAstNode {
+    Some(Item::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class: C::StatementList,
         fields: statements
@@ -202,17 +202,17 @@ pub(crate) fn regex_with_declarations(regex: &Value) -> Option<Value> {
 }
 
 // Cost: O(n), n = nodes under `value`.
-fn collect_declarations(value: &Value, out: &mut Vec<(String, Value)>) {
-    let ValueView::RakuAst(node) = value.view() else {
+fn collect_declarations(value: &Item, out: &mut Vec<(String, Item)>) {
+    let ItemView::RakuAst(node) = value.view() else {
         return;
     };
     if matches!(
         node.class,
         C::RegexAssertionNamed | C::RegexAssertionNamedArgs
     ) && let Some(lookup) = &node.origin.2
-        && let ValueView::RakuAst(lookup) = lookup.view()
+        && let ItemView::RakuAst(lookup) = lookup.view()
         && let Some(declaration) = &lookup.origin.2
-        && let ValueView::RakuAst(decl) = declaration.view()
+        && let ItemView::RakuAst(decl) = declaration.view()
         && is_regex_declaration(decl.class)
         && let Some(name) = rule_name(decl)
         && !out.iter().any(|(seen, _)| *seen == name)

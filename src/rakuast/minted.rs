@@ -53,7 +53,7 @@ pub(crate) fn is_minted(routine: &Value) -> bool {
 // Cost: O(m), m = stand-ins minted on this thread (one per declarator
 // production the program's slangs ran).
 pub(crate) fn minted_stand_in(node: &super::RakuAstNode) -> Option<Value> {
-    let stand_in = node.origin.4.clone()?;
+    let stand_in = node.origin.4.as_ref()?.to_value();
     let cell = routine_cell_of(&stand_in)?;
     MINTED
         .with(|minted| minted.borrow().iter().any(|m| m.same(&cell)))

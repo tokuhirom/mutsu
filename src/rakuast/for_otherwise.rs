@@ -5,7 +5,8 @@
 //! lives in a hidden field that no walk, render or lowering reads.
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::ast::parse_failure::ParseFailure;
+use crate::rakuast::{Item, ItemView};
 
 /// The hidden field holding the block.
 const FIELD: &str = "otherwise";
@@ -16,13 +17,13 @@ pub(super) fn is_hidden(node: &RakuAstNode, field: &RakuAstField) -> bool {
     node.class == RakuAstClass::StatementFor && field.name == Some(FIELD)
 }
 
-fn block_type() -> Value {
-    Value::package(crate::symbol::Symbol::intern("RakuAST::Block"))
+fn block_type() -> Item {
+    Item::package(crate::symbol::Symbol::intern("RakuAST::Block"))
 }
 
 /// `otherwise`: the stored block, else the `RakuAST::Block` type object.
 // Cost: O(f), f = fields of the node.
-pub(crate) fn otherwise(node: &RakuAstNode) -> Value {
+pub(crate) fn otherwise(node: &RakuAstNode) -> Item {
     node.fields
         .iter()
         .find_map(|f| match (&f.name, &f.value) {
@@ -35,29 +36,29 @@ pub(crate) fn otherwise(node: &RakuAstNode) -> Value {
 /// Check that `value` is a `Block` (or a subclass, or its type object), as the
 /// `RakuAST::Block $otherwise` parameter does.
 // Cost: O(1).
-fn check(value: &Value) -> Result<(), RuntimeError> {
+fn check(value: &Item) -> Result<(), ParseFailure> {
     let ok = match value.view() {
-        ValueView::RakuAst(node) => {
+        ItemView::RakuAst(node) => {
             matches!(node.class, RakuAstClass::Block | RakuAstClass::PointyBlock)
         }
-        ValueView::Package(name) => name == crate::sym!("RakuAST::Block"),
+        ItemView::Package(name) => name == crate::sym!("RakuAST::Block"),
         _ => false,
     };
     if ok {
         return Ok(());
     }
-    Err(RuntimeError::new(format!(
+    Err(ParseFailure::new(format!(
         "X::TypeCheck::Binding::Parameter: Type check failed in binding to parameter \
          '$otherwise'; expected RakuAST::Block but got {}",
-        crate::value::type_name::value_type_name(value)
+        value.type_name()
     )))
 }
 
 /// Store the `otherwise` block of a constructor call.
 // Cost: O(1).
-pub(super) fn keep(fields: &mut Vec<RakuAstField>, block: Value) -> Result<(), RuntimeError> {
+pub(super) fn keep(fields: &mut Vec<RakuAstField>, block: Item) -> Result<(), ParseFailure> {
     check(&block)?;
-    if matches!(block.view(), ValueView::RakuAst(_)) {
+    if matches!(block.view(), ItemView::RakuAst(_)) {
         fields.push(RakuAstField {
             name: Some(FIELD),
             value: RakuAstFieldValue::Node(block),
@@ -71,20 +72,20 @@ pub(super) fn keep(fields: &mut Vec<RakuAstField>, block: Value) -> Result<(), R
 // Cost: O(f), f = fields of the node.
 pub(crate) fn replace_otherwise(
     node: &mut RakuAstNode,
-    block: &Value,
-) -> Result<Value, RuntimeError> {
+    block: &Item,
+) -> Result<Item, ParseFailure> {
     if node.class != RakuAstClass::StatementFor {
-        return Err(RuntimeError::new(
+        return Err(ParseFailure::new(
             "replace-otherwise is only available on RakuAST::Statement::For",
         ));
     }
     check(block)?;
     node.fields.retain(|f| f.name != Some(FIELD));
-    if matches!(block.view(), ValueView::RakuAst(_)) {
+    if matches!(block.view(), ItemView::RakuAst(_)) {
         node.fields.push(RakuAstField {
             name: Some(FIELD),
             value: RakuAstFieldValue::Node(block.clone()),
         });
     }
-    Ok(Value::NIL)
+    Ok(Item::NIL)
 }

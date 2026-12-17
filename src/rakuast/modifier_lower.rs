@@ -10,15 +10,15 @@
 //! `S`. The condition modifier applies first: `S if C for L` loops over
 //! `S if C`.
 
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::parsed::{Modified, ModifierKind, StatementModifier};
 use crate::ast::{Expr, ForMode, GivenWithKind, ParamDef, Stmt};
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
-use crate::value::RuntimeError;
 
 /// Lower a statement with its modifiers.
 // Cost: O(n), n = size of the statement and its modifiers' operands.
-pub(crate) fn lower(node: Modified) -> Result<Stmt, RuntimeError> {
+pub(crate) fn lower(node: Modified) -> Result<Stmt, ParseFailure> {
     let Modified {
         stmt,
         condition,
@@ -71,7 +71,7 @@ fn is_attribute_declaration(stmt: &Stmt) -> bool {
 
 /// `S if C`, `S unless C`, `S when M`, `S with T`, `S without T`.
 // Cost: O(n), n = size of `stmt` and the operand.
-fn condition_modifier(modifier: StatementModifier, stmt: Stmt) -> Result<Stmt, RuntimeError> {
+fn condition_modifier(modifier: StatementModifier, stmt: Stmt) -> Result<Stmt, ParseFailure> {
     let StatementModifier { kind, expr, .. } = modifier;
     // An attribute is composed with its class, so a modifier cannot gate it:
     // the declaration stays and the modifier only evaluates its operand.
@@ -130,7 +130,7 @@ fn condition_modifier(modifier: StatementModifier, stmt: Stmt) -> Result<Stmt, R
 
 /// `S with T` is `given T { if .defined { S } }` (`!.defined` for `without`).
 // Cost: O(n), n = size of `stmt` and the topic.
-fn with_modifier(is_without: bool, topic: Expr, stmt: Stmt) -> Result<Stmt, RuntimeError> {
+fn with_modifier(is_without: bool, topic: Expr, stmt: Stmt) -> Result<Stmt, ParseFailure> {
     let is_expression = matches!(stmt, Stmt::Expr(_));
     // A pointy block takes the tested value as its argument.
     let stmt = if is_pointy_block(&stmt) {

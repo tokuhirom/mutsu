@@ -22,6 +22,19 @@ impl HostObject for Value {
         self
     }
 
+    // Cost: O(1), or the value's own truthiness check.
+    fn truthy(&self) -> bool {
+        Value::truthy(self)
+    }
+
+    // Cost: the value equality's.
+    fn host_eq(&self, other: &dyn HostObject) -> bool {
+        other
+            .as_any()
+            .downcast_ref::<Value>()
+            .is_some_and(|other| self == other)
+    }
+
     // Cost: O(1).
     fn lit_view(&self) -> LitView<'_> {
         lit_view_of(self)
@@ -136,6 +149,7 @@ static CODEC: HostValueCodec = HostValueCodec { encode, decode };
 #[inline]
 pub(crate) fn install_codec() {
     install_host_value_codec(&CODEC);
+    super::rakuast_item_value::install_item_host();
 }
 
 /// A Scalar container as `cell` describes it.
@@ -157,6 +171,7 @@ fn host_scalar_cell(cell: &ScalarCell<'_>) -> HostValue {
 
 static FACTORY: HostFactory = HostFactory {
     scalar_cell: host_scalar_cell,
+    comp_lang: super::slang_lang_value::comp_lang_object,
 };
 
 /// Install what the parser asks the host to make (`ast::host_factory`), and

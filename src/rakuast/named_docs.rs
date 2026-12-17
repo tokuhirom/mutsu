@@ -11,7 +11,7 @@
 
 use super::{RakuAstClass as C, RakuAstFieldValue, RakuAstNode};
 use crate::decl_doc::DocComment;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 use std::collections::HashMap;
 
 /// Whether rakudo's declarator docs can sit on a node of `class`.
@@ -75,11 +75,11 @@ fn walk(node: &mut RakuAstNode, docs: &HashMap<usize, DocComment>) {
 }
 
 // Cost: O(size of the subtree).
-fn visit(child: &mut Value, docs: &HashMap<usize, DocComment>) {
-    let ValueView::RakuAst(held) = child.view() else {
+fn visit(child: &mut Item, docs: &HashMap<usize, DocComment>) {
+    let ItemView::RakuAst(held) = child.view() else {
         return;
     };
     let mut node = RakuAstNode::clone(held);
     walk(&mut node, docs);
-    *child = Value::rakuast(Box::new(node));
+    *child = Item::rakuast(Box::new(node));
 }

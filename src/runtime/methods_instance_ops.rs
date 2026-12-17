@@ -2001,7 +2001,7 @@ impl Interpreter {
                 if type_name.starts_with("RakuAST::")
                     && let Some(node) = crate::rakuast::construct(&crate::scope::NameScope::default(), &type_name, method, &args)?
                 {
-                    return Ok(node);
+                    return Ok(node.to_value());
                 }
                 // A field read on an `is repr('CStruct')` handle: the instance
                 // carries the C pointer, so resolve the name against the

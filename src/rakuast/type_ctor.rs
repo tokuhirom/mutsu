@@ -17,9 +17,10 @@
 
 use super::require_rakuast_type;
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode, named_arg};
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::ast::parse_failure::ParseFailure;
+use crate::rakuast::{Item, ItemView};
 
-fn field(name: &'static str, value: Value) -> RakuAstField {
+fn field(name: &'static str, value: Item) -> RakuAstField {
     RakuAstField {
         name: Some(name),
         value: RakuAstFieldValue::Node(value),
@@ -28,7 +29,7 @@ fn field(name: &'static str, value: Value) -> RakuAstField {
 
 /// The `.new` of one of the four classes, or `None` for any other class.
 // Cost: O(1) -- a fixed number of named-argument lookups.
-pub(super) fn construct(class_name: &str, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+pub(super) fn construct(class_name: &str, args: &[Item]) -> Option<Result<Item, ParseFailure>> {
     let class = match class_name {
         "RakuAST::Type::Definedness" => RakuAstClass::TypeDefinedness,
         "RakuAST::Type::AnyDefinedness" => RakuAstClass::TypeAnyDefinedness,
@@ -39,18 +40,18 @@ pub(super) fn construct(class_name: &str, args: &[Value]) -> Option<Result<Value
     Some(build(class, class_name, args))
 }
 
-fn build(class: RakuAstClass, class_name: &str, args: &[Value]) -> Result<Value, RuntimeError> {
+fn build(class: RakuAstClass, class_name: &str, args: &[Item]) -> Result<Item, ParseFailure> {
     let ctor = format!("{class_name}.new");
     let base = named_arg(args, "base-type")
-        .ok_or_else(|| RuntimeError::new(format!("{ctor} requires `base-type`")))?;
+        .ok_or_else(|| ParseFailure::new(format!("{ctor} requires `base-type`")))?;
     require_rakuast_type(&base, &ctor)?;
     let mut fields = vec![field("base-type", base)];
     match class {
         RakuAstClass::TypeDefinedness => {
             let definite = named_arg(args, "definite")
-                .ok_or_else(|| RuntimeError::new(format!("{ctor} requires `definite`")))?;
-            if !matches!(definite.view(), ValueView::Bool(_)) {
-                return Err(RuntimeError::new(format!(
+                .ok_or_else(|| ParseFailure::new(format!("{ctor} requires `definite`")))?;
+            if !matches!(definite.view(), ItemView::Bool(_)) {
+                return Err(ParseFailure::new(format!(
                     "{ctor} expects `definite` to be Bool"
                 )));
             }
@@ -65,9 +66,9 @@ fn build(class: RakuAstClass, class_name: &str, args: &[Value]) -> Result<Value,
         RakuAstClass::TypeParameterized => {
             if let Some(args) = named_arg(args, "args") {
                 match args.view() {
-                    ValueView::RakuAst(node) if node.class == RakuAstClass::ArgList => {}
+                    ItemView::RakuAst(node) if node.class == RakuAstClass::ArgList => {}
                     _ => {
-                        return Err(RuntimeError::new(format!(
+                        return Err(ParseFailure::new(format!(
                             "{ctor} expects `args` to be a RakuAST::ArgList"
                         )));
                     }
@@ -77,7 +78,7 @@ fn build(class: RakuAstClass, class_name: &str, args: &[Value]) -> Result<Value,
         }
         _ => {}
     }
-    Ok(Value::rakuast(Box::new(RakuAstNode {
+    Ok(Item::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class,
         fields,

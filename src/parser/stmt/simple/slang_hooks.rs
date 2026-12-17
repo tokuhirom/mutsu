@@ -435,8 +435,9 @@ fn serve_back_call(
     // whose override resets `$*IN_REGEX_ASSERTION` (see `infix_stopper`).
     let stopper = dynamics.in_regex_assertion && !matches!(rule, "statementlist" | "statement");
     let _stopper = crate::parser::infix_stopper::enter(text, stopper);
-    crate::rakuast::slang_bridge::parse_production(rule, text)
-        .map(|found| found.map(|(len, node)| (input[..start + len].chars().count(), node)))
+    crate::rakuast::slang_bridge::parse_production(rule, text).map(|found| {
+        found.map(|(len, node)| (input[..start + len].chars().count(), node.to_value()))
+    })
 }
 
 /// The statement list at `input` as the slang's `statementlist` wrapper parses it
@@ -479,7 +480,9 @@ pub(in crate::parser) fn statementlist_wrapper(
     );
     match answer {
         Ok(None) => None,
-        Ok(Some((end, node))) => match crate::rakuast::slang_bridge::lower_statements(&node) {
+        Ok(Some((end, node))) => match crate::rakuast::slang_bridge::lower_statements(
+            &crate::rakuast::Item::from_value(node),
+        ) {
             Ok(stmts) => Some(Ok((&input[byte_offset(input, end)..], stmts))),
             Err(e) => fail(e.message.to_string()),
         },
@@ -613,7 +616,7 @@ pub(in crate::parser) fn statement_control_hook(input: &str) -> Option<PResult<'
         input,
     )?;
     Some(found.and_then(|(rest, node)| {
-        crate::rakuast::slang_bridge::lower_statement(&node)
+        crate::rakuast::slang_bridge::lower_statement(&crate::rakuast::Item::from_value(node))
             .map(|stmt| (rest, stmt))
             .map_err(|e| PError::fatal_at(e.message.to_string(), input))
     }))
@@ -670,7 +673,7 @@ pub(super) fn has_routine_declarator_hooks() -> bool {
 pub(super) fn routine_declarator_hook(input: &str) -> Option<PResult<'_, Stmt>> {
     let found = run_category(&["routine-declarator"], input)?;
     Some(found.and_then(|(rest, node)| {
-        crate::rakuast::slang_bridge::lower_statement(&node)
+        crate::rakuast::slang_bridge::lower_statement(&crate::rakuast::Item::from_value(node))
             .map(|stmt| (rest, stmt))
             .map_err(|e| PError::fatal_at(e.message.to_string(), input))
     }))
@@ -694,7 +697,7 @@ pub(in crate::parser) fn term_hook(input: &str) -> Option<PResult<'_, Expr>> {
         input,
     )?;
     Some(found.and_then(|(rest, node)| {
-        crate::rakuast::slang_bridge::lower_expression(&node)
+        crate::rakuast::slang_bridge::lower_expression(&crate::rakuast::Item::from_value(node))
             .map(|expr| (rest, expr))
             .map_err(|e| PError::fatal_at(e.message.to_string(), input))
     }))

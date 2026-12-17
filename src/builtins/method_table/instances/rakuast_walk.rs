@@ -197,11 +197,13 @@ fn literal_of(interp: &mut Interpreter, base: &Value) -> Option<Value> {
     if let ValueView::RakuAst(node) = base.view() {
         match lit::list_shape(node) {
             ListShape::Items(items) => {
-                let values: Option<Vec<Value>> =
-                    items.iter().map(|item| literal_of(interp, item)).collect();
+                let values: Option<Vec<Value>> = items
+                    .iter()
+                    .map(|item| literal_of(interp, &item.to_value()))
+                    .collect();
                 return Some(Value::array(values?));
             }
-            ListShape::Single(inner) => return literal_of(interp, &inner),
+            ListShape::Single(inner) => return literal_of(interp, &inner.to_value()),
             ListShape::Other => {}
         }
         // A hash composer of fat arrows literalizes entry by entry, so a value
@@ -209,7 +211,7 @@ fn literal_of(interp: &mut Interpreter, base: &Value) -> Option<Value> {
         if let Some(entries) = lit::hash_composer_entries(node) {
             let mut map = crate::value::ValueMap::default();
             for (key, value_node) in entries {
-                map.insert(key, literal_of(interp, &value_node)?);
+                map.insert(key, literal_of(interp, &value_node.to_value())?);
             }
             return crate::builtins::map_hash_coerce::to_map(Value::hash(map)).ok();
         }

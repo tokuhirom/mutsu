@@ -37,10 +37,16 @@ fn processors(node: &RakuAstNode) -> Vec<String> {
         .find(|f| f.name == Some("processors"))
         .map(|f| &f.value)
     {
-        Some(RakuAstFieldValue::List(items)) => items.iter().map(Value::to_string_value).collect(),
-        Some(RakuAstFieldValue::Node(value)) => match value.view() {
-            ValueView::Array(items, _) => items.iter().map(Value::to_string_value).collect(),
-            _ => vec![value.to_string_value()],
+        Some(RakuAstFieldValue::List(items)) => items
+            .iter()
+            .map(crate::rakuast::Item::to_string_value)
+            .collect(),
+        Some(RakuAstFieldValue::Node(value)) => match value.as_list_items() {
+            Some(items) => items
+                .iter()
+                .map(crate::rakuast::Item::to_string_value)
+                .collect(),
+            None => vec![value.to_string_value()],
         },
         _ => Vec::new(),
     }
@@ -55,10 +61,10 @@ fn segments(node: &RakuAstNode) -> Vec<Value> {
         .find(|f| f.name == Some("segments"))
         .map(|f| &f.value)
     {
-        Some(RakuAstFieldValue::List(items)) => items.clone(),
-        Some(RakuAstFieldValue::Node(value)) => match value.view() {
-            ValueView::Array(items, _) => items.as_slice().to_vec(),
-            _ => vec![value.clone()],
+        Some(RakuAstFieldValue::List(items)) => crate::rakuast::Item::to_values(items),
+        Some(RakuAstFieldValue::Node(value)) => match value.as_list_items() {
+            Some(items) => crate::rakuast::Item::to_values(&items),
+            None => vec![value.to_value()],
         },
         _ => Vec::new(),
     }
@@ -89,7 +95,7 @@ fn quoted_atom(segment: &Value) -> Option<String> {
         RakuAstFieldValue::Node(value) if f.name.is_none() => Some(value.clone()),
         _ => None,
     })?;
-    let ValueView::RakuAst(inner) = inner.view() else {
+    let crate::rakuast::ItemView::RakuAst(inner) = inner.view() else {
         return None;
     };
     match literal_value(inner, false)?.view() {

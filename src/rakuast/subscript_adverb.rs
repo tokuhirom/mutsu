@@ -23,9 +23,10 @@ use super::view::{
 };
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::subscript_adverb;
+use crate::rakuast::{Item, ItemView};
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
 
 mod hyperslice;
 
@@ -34,7 +35,7 @@ mod hyperslice;
 pub(super) fn view_hyper_slice(
     names: &NameScope,
     expr: &Expr,
-) -> Option<Result<RakuAstNode, RuntimeError>> {
+) -> Option<Result<RakuAstNode, ParseFailure>> {
     let Expr::HyperSlice { target, adverb } = expr else {
         return None;
     };
@@ -43,7 +44,7 @@ pub(super) fn view_hyper_slice(
         class: RakuAstClass::ColonPairTrue,
         fields: vec![leaf_field(
             None,
-            Value::str(hyperslice::name(*adverb).to_string()),
+            Item::str(hyperslice::name(*adverb).to_string()),
         )],
     };
     Some(subscript_dims_node(
@@ -52,7 +53,7 @@ pub(super) fn view_hyper_slice(
         &[Expr::HyperWhatever],
         false,
         None,
-        vec![Value::rakuast(Box::new(pair))],
+        vec![Item::rakuast(Box::new(pair))],
     ))
 }
 
@@ -63,10 +64,10 @@ pub(super) fn postcircumfix_node(
     names: &NameScope,
     subscript: &Expr,
     pairs: &[Expr],
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let colonpairs = pairs
         .iter()
-        .map(|pair| view_expr(names, pair).map(|node| Value::rakuast(Box::new(node))))
+        .map(|pair| view_expr(names, pair).map(|node| Item::rakuast(Box::new(node))))
         .collect::<Result<Vec<_>, _>>()?;
     match subscript {
         Expr::Index {
@@ -168,7 +169,7 @@ pub(super) fn lower(
     names: &NameScope,
     subscript: Expr,
     postfix: &RakuAstNode,
-) -> Result<Expr, RuntimeError> {
+) -> Result<Expr, ParseFailure> {
     let Ok(colonpairs) = list_field(postfix, "colonpairs") else {
         return Ok(subscript);
     };
@@ -178,7 +179,7 @@ pub(super) fn lower(
     let adverbs = colonpairs
         .iter()
         .map(|pair| {
-            let ValueView::RakuAst(node) = pair.view() else {
+            let ItemView::RakuAst(node) = pair.view() else {
                 return Err(unsupported(postfix));
             };
             if !matches!(
@@ -214,7 +215,7 @@ pub(super) fn lower(
 /// `subscript` and the values of `pairs` are already lowered; each pair is the
 /// colonpair expression the source spells (`key => value`).
 // Cost: O(a), a = adverbs.
-pub(super) fn lower_parsed(subscript: Expr, pairs: Vec<Expr>) -> Result<Expr, RuntimeError> {
+pub(super) fn lower_parsed(subscript: Expr, pairs: Vec<Expr>) -> Result<Expr, ParseFailure> {
     let mut adverbs = Vec::with_capacity(pairs.len());
     for pair in pairs {
         let Expr::Binary {
@@ -224,18 +225,18 @@ pub(super) fn lower_parsed(subscript: Expr, pairs: Vec<Expr>) -> Result<Expr, Ru
             ..
         } = pair
         else {
-            return Err(RuntimeError::new("subscript adverb: not a colonpair"));
+            return Err(ParseFailure::new("subscript adverb: not a colonpair"));
         };
         let Expr::Literal(key) = *left else {
-            return Err(RuntimeError::new("subscript adverb: the key is not a name"));
+            return Err(ParseFailure::new("subscript adverb: the key is not a name"));
         };
         let crate::ast::LitView::Str(key) = key.view() else {
-            return Err(RuntimeError::new("subscript adverb: the key is not a name"));
+            return Err(ParseFailure::new("subscript adverb: the key is not a name"));
         };
         adverbs.push((key.to_string(), *right));
     }
     apply_adverbs(subscript, &adverbs)
-        .ok_or_else(|| RuntimeError::new("subscript adverb: unsupported combination"))
+        .ok_or_else(|| ParseFailure::new("subscript adverb: unsupported combination"))
 }
 
 /// `subscript` with the builtin or user adverbs `adverbs` (key, value) applied:
@@ -320,7 +321,7 @@ fn apply_adverbs(subscript: Expr, adverbs: &[(String, Expr)]) -> Option<Expr> {
 /// assignee => …)` and its `HashIndex` / `LiteralHashIndex` siblings; `None`
 /// for any other constructor.
 // Cost: O(a), a = colonpairs.
-pub(super) fn construct(class_name: &str, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+pub(super) fn construct(class_name: &str, args: &[Item]) -> Option<Result<Item, ParseFailure>> {
     let class = match class_name {
         "RakuAST::Postcircumfix::ArrayIndex" => RakuAstClass::PostcircumfixArrayIndex,
         "RakuAST::Postcircumfix::HashIndex" => RakuAstClass::PostcircumfixHashIndex,
@@ -330,7 +331,7 @@ pub(super) fn construct(class_name: &str, args: &[Value]) -> Option<Result<Value
     let constructor = format!("{class_name}.new");
     let build = || {
         let index = super::named_arg(args, "index")
-            .ok_or_else(|| RuntimeError::new(format!("{constructor} requires `index`")))?;
+            .ok_or_else(|| ParseFailure::new(format!("{constructor} requires `index`")))?;
         super::require_any_rakuast(&index, &constructor, "index")?;
         let mut fields = vec![RakuAstField {
             name: Some("index"),
@@ -339,12 +340,12 @@ pub(super) fn construct(class_name: &str, args: &[Value]) -> Option<Result<Value
         if let Some(colonpairs) = super::named_arg(args, "colonpairs") {
             let colonpairs = colonpairs
                 .as_list_items()
-                .map(<[Value]>::to_vec)
+                .map(std::borrow::Cow::into_owned)
                 .ok_or_else(|| {
-                    RuntimeError::new(format!("{constructor} expects `colonpairs` to be a list"))
+                    ParseFailure::new(format!("{constructor} expects `colonpairs` to be a list"))
                 })?;
             for pair in &colonpairs {
-                let is_colonpair = matches!(pair.view(), ValueView::RakuAst(node) if matches!(
+                let is_colonpair = matches!(pair.view(), ItemView::RakuAst(node) if matches!(
                     node.class,
                     RakuAstClass::ColonPairTrue
                         | RakuAstClass::ColonPairFalse
@@ -352,7 +353,7 @@ pub(super) fn construct(class_name: &str, args: &[Value]) -> Option<Result<Value
                         | RakuAstClass::ColonPairVariable
                 ));
                 if !is_colonpair {
-                    return Err(RuntimeError::new(format!(
+                    return Err(ParseFailure::new(format!(
                         "{constructor} expects `colonpairs` to hold RakuAST::ColonPair nodes"
                     )));
                 }
@@ -371,7 +372,7 @@ pub(super) fn construct(class_name: &str, args: &[Value]) -> Option<Result<Value
                 value: RakuAstFieldValue::Node(assignee),
             });
         }
-        Ok(Value::rakuast(Box::new(RakuAstNode {
+        Ok(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class,
             fields,
@@ -389,7 +390,7 @@ pub(super) fn leads_with_exists(postfix: &RakuAstNode) -> bool {
     let Some(first) = colonpairs.first() else {
         return false;
     };
-    let ValueView::RakuAst(node) = first.view() else {
+    let ItemView::RakuAst(node) = first.view() else {
         return false;
     };
     matches!(
@@ -397,6 +398,6 @@ pub(super) fn leads_with_exists(postfix: &RakuAstNode) -> bool {
         RakuAstClass::ColonPairTrue | RakuAstClass::ColonPairFalse
     ) && matches!(
         node.fields.first().map(|f| &f.value),
-        Some(RakuAstFieldValue::Node(key)) if matches!(key.view(), ValueView::Str(k) if k.as_str() == "exists")
+        Some(RakuAstFieldValue::Node(key)) if matches!(key.view(), ItemView::Str(k) if k == "exists")
     )
 }

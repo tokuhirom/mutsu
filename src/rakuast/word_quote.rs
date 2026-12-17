@@ -14,10 +14,11 @@ use super::lower::{
 };
 use super::view::{interp_segment, node_field, view_expr};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, Stmt};
 use crate::parser::QuoteWordsPart;
+use crate::rakuast::{Item, ItemView};
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
 
 /// The node for the interpolating `quotewords` quote written as `text`.
 // Cost: O(n), n = length of `text`.
@@ -27,7 +28,7 @@ pub(super) fn view_node(
     text: &str,
     delimiter: Option<char>,
     interpolates: bool,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     view_nested(names, val, text, delimiter, interpolates, 0)
 }
 
@@ -38,7 +39,7 @@ fn view_nested(
     delimiter: Option<char>,
     interpolates: bool,
     depth: usize,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     if depth >= 128 {
         return Err(super::view::unsupported(
             "a word quote nested beyond 128 levels",
@@ -51,21 +52,21 @@ fn view_nested(
         match part {
             QuoteWordsPart::Text(Expr::StringInterpolation(items)) => {
                 for item in items {
-                    segments.push(Value::rakuast(Box::new(interp_segment(names, item)?)));
+                    segments.push(Item::rakuast(Box::new(interp_segment(names, item)?)));
                 }
             }
             QuoteWordsPart::Text(expr) => {
-                segments.push(Value::rakuast(Box::new(interp_segment(names, expr)?)));
+                segments.push(Item::rakuast(Box::new(interp_segment(names, expr)?)));
             }
             QuoteWordsPart::Atom(expr) => {
-                segments.push(Value::rakuast(Box::new(RakuAstNode {
+                segments.push(Item::rakuast(Box::new(RakuAstNode {
                     origin: Default::default(),
                     class: RakuAstClass::QuoteWordsAtom,
                     fields: vec![node_field(None, view_expr(names, expr)?)],
                 })));
             }
             QuoteWordsPart::Nested(inner) => {
-                segments.push(Value::rakuast(Box::new(view_nested(
+                segments.push(Item::rakuast(Box::new(view_nested(
                     names,
                     val,
                     inner,
@@ -76,9 +77,9 @@ fn view_nested(
             }
         }
     }
-    let mut processors = vec![Value::str("quotewords".to_string())];
+    let mut processors = vec![Item::str("quotewords".to_string())];
     if val {
-        processors.push(Value::str("val".to_string()));
+        processors.push(Item::str("val".to_string()));
     }
     Ok(RakuAstNode {
         origin: Default::default(),
@@ -99,7 +100,7 @@ fn view_nested(
 /// The interpolating `words` string a `WordsAtom` spells: `Some(val)` for a
 /// `words` quote whose segments are not one literal run.
 // Cost: O(p), p = processors of the node.
-pub(super) fn interpolating_plain_words(node: &RakuAstNode, segments: &[Value]) -> Option<bool> {
+pub(super) fn interpolating_plain_words(node: &RakuAstNode, segments: &[Item]) -> Option<bool> {
     let processors = list_field(node, "processors").ok()?;
     let names: Vec<_> = processors.iter().filter_map(|p| p.as_str()).collect();
     let val = match names.as_slice() {
@@ -108,7 +109,7 @@ pub(super) fn interpolating_plain_words(node: &RakuAstNode, segments: &[Value]) 
         _ => return None,
     };
     let one_literal = matches!(segments, [s]
-        if matches!(s.view(), ValueView::RakuAst(seg) if seg.class == RakuAstClass::StrLiteral));
+        if matches!(s.view(), ItemView::RakuAst(seg) if seg.class == RakuAstClass::StrLiteral));
     (!one_literal).then_some(val)
 }
 
@@ -120,7 +121,7 @@ pub(super) fn lower(
     names: &NameScope,
     node: &RakuAstNode,
     val: bool,
-) -> Result<Expr, RuntimeError> {
+) -> Result<Expr, ParseFailure> {
     Ok(super::word_list::lower_quotewords(
         val,
         lower_parts(names, node, val, 0)?,
@@ -132,7 +133,7 @@ fn lower_parts(
     node: &RakuAstNode,
     val: bool,
     depth: usize,
-) -> Result<Vec<(bool, Expr)>, RuntimeError> {
+) -> Result<Vec<(bool, Expr)>, ParseFailure> {
     if depth >= 128 {
         return Err(unsupported(node));
     }
@@ -147,16 +148,16 @@ fn lower_parts(
         current.clear();
     };
     for segment in list_field(node, "segments")? {
-        let ValueView::RakuAst(seg) = segment.view() else {
+        let ItemView::RakuAst(seg) = segment.view() else {
             return Err(unsupported(node));
         };
         match seg.class {
             RakuAstClass::StrLiteral => {
                 let leaf = positional_leaf(seg)?;
-                let ValueView::Str(text) = leaf.view() else {
+                let ItemView::Str(text) = leaf.view() else {
                     return Err(unsupported(seg));
                 };
-                let mut rest: &str = &text;
+                let mut rest: &str = text;
                 while !rest.is_empty() {
                     let ws = rest.starts_with(char::is_whitespace);
                     let end = rest

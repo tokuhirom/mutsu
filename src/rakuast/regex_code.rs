@@ -16,7 +16,7 @@
 //! `.raku` shows no source text either.
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// The hidden field's name.
 const FIELD: &str = "source";
@@ -26,7 +26,7 @@ const FIELD: &str = "source";
 pub(super) fn source_field(code: &str) -> RakuAstField {
     RakuAstField {
         name: Some(FIELD),
-        value: RakuAstFieldValue::Node(Value::str(code.to_string())),
+        value: RakuAstFieldValue::Node(Item::str(code.to_string())),
     }
 }
 
@@ -55,7 +55,7 @@ pub(super) fn source_of(node: &RakuAstNode) -> String {
         .find(|f| is_source(node, f))
         .and_then(|f| match &f.value {
             RakuAstFieldValue::Node(v) => match v.view() {
-                ValueView::Str(s) => Some(s.to_string()),
+                ItemView::Str(s) => Some(s.to_string()),
                 _ => None,
             },
             _ => None,
@@ -94,7 +94,7 @@ fn first_compiler_line(node: &RakuAstNode) -> Option<i64> {
     if node.class == RakuAstClass::VarCompilerLine {
         return match node.fields.first().map(|f| &f.value) {
             Some(RakuAstFieldValue::Node(v)) => match v.view() {
-                ValueView::Int(line) => Some(line),
+                ItemView::Int(line) => Some(line),
                 _ => None,
             },
             _ => None,

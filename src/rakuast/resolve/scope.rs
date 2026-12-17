@@ -6,14 +6,14 @@ use std::collections::{HashMap, HashSet};
 
 use super::super::{RakuAstClass as C, RakuAstFieldValue, RakuAstNode};
 use super::{Scopes, declared_variable, external, external_setting, hoist, opens_scope, walk};
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// The declarations a scope node makes in its own scope (not in the scopes
 /// nested in it): its subs and packages, and its variables and parameters,
 /// each by the name it declares (`$x`, `&f`, `Pkg`). What a resolver that
 /// pushed `scope` finds there (`RakuAST::Resolver.resolve-lexical`, #17501).
 // Cost: O(size of the scope's own statements, not counting nested scopes).
-fn scope_declarations(scope: &RakuAstNode) -> HashMap<String, Value> {
+fn scope_declarations(scope: &RakuAstNode) -> HashMap<String, Item> {
     let noop = |_: &str| false;
     let mut scopes = Scopes {
         scopes: vec![HashMap::new()],
@@ -40,8 +40,8 @@ fn scope_declarations(scope: &RakuAstNode) -> HashMap<String, Value> {
 /// declared by `hoist`, which the unit's own resolution shares.)
 // Cost: O(size of the subtree, not counting nested scopes).
 fn declare_variables(node: &RakuAstNode, scopes: &mut Scopes) {
-    let mut visit = |child: &Value| {
-        let ValueView::RakuAst(held) = child.view() else {
+    let mut visit = |child: &Item| {
+        let ItemView::RakuAst(held) = child.view() else {
             return;
         };
         if matches!(held.class, C::VarDeclarationSimple | C::ParameterTargetVar)
@@ -68,7 +68,7 @@ fn declare_variables(node: &RakuAstNode, scopes: &mut Scopes) {
 // Cost: as [`annotate`], plus the declarations of `outer`.
 fn annotate_in(
     node: &mut RakuAstNode,
-    outer: Vec<HashMap<String, Value>>,
+    outer: Vec<HashMap<String, Item>>,
     imported: &dyn Fn(&str) -> bool,
     imported_type: &dyn Fn(&str) -> bool,
 ) {
@@ -100,7 +100,7 @@ fn resolve_outside_scopes(
     name: &str,
     imported: &dyn Fn(&str) -> bool,
     imported_type: &dyn Fn(&str) -> bool,
-) -> Option<Value> {
+) -> Option<Item> {
     if matches!(name, "$_" | "$/" | "$!") {
         return external("RakuAST::VarDeclaration::Implicit::Special", name);
     }
@@ -128,13 +128,13 @@ fn resolve_outside_scopes(
 /// import or the setting's. `None` when nothing declares it.
 // Cost: O(s * k), s = pushed scopes, k = size of a scope's own statements.
 pub(crate) fn resolve_lexical(
-    scopes: &[Value],
+    scopes: &[Item],
     name: &str,
     imported: &dyn Fn(&str) -> bool,
     imported_type: &dyn Fn(&str) -> bool,
-) -> Option<Value> {
+) -> Option<Item> {
     for scope in scopes.iter().rev() {
-        if let ValueView::RakuAst(node) = scope.view()
+        if let ItemView::RakuAst(node) = scope.view()
             && let Some(found) = scope_declarations(node).remove(name)
         {
             return Some(found);
@@ -147,22 +147,22 @@ pub(crate) fn resolve_lexical(
 /// lookups of `node` against the declarations of `scopes`, in place.
 // Cost: O(n * d) plus the declarations of `scopes`, n = nodes of `node`.
 pub(crate) fn resolve_node_in(
-    node: &Value,
-    scopes: &[Value],
+    node: &Item,
+    scopes: &[Item],
     imported: &dyn Fn(&str) -> bool,
     imported_type: &dyn Fn(&str) -> bool,
 ) {
-    let ValueView::RakuAst(held) = node.view() else {
+    let ItemView::RakuAst(held) = node.view() else {
         return;
     };
     let outer = scopes
         .iter()
         .filter_map(|scope| match scope.view() {
-            ValueView::RakuAst(scope) => Some(scope_declarations(scope)),
+            ItemView::RakuAst(scope) => Some(scope_declarations(scope)),
             _ => None,
         })
-        .collect::<Vec<HashMap<String, Value>>>();
+        .collect::<Vec<HashMap<String, Item>>>();
     let mut annotated = RakuAstNode::clone(held);
     annotate_in(&mut annotated, outer, imported, imported_type);
-    node.replace_rakuast_node(annotated);
+    node.to_value().replace_rakuast_node(annotated);
 }

@@ -6,7 +6,7 @@
 //! `return-type` (the `Mu` type object: none is declared).
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
-use crate::value::Value;
+use crate::rakuast::Item;
 
 // Cost: O(f), f = fields of the node.
 fn field<'a>(node: &'a RakuAstNode, name: &str) -> Option<&'a RakuAstFieldValue> {
@@ -17,7 +17,7 @@ fn field<'a>(node: &'a RakuAstNode, name: &str) -> Option<&'a RakuAstFieldValue>
 }
 
 // Cost: O(f), f = fields of the node.
-fn node_value(node: &RakuAstNode, name: &str) -> Option<Value> {
+fn node_value(node: &RakuAstNode, name: &str) -> Option<Item> {
     match field(node, name)? {
         RakuAstFieldValue::Node(v) => Some(v.clone()),
         _ => None,
@@ -26,17 +26,17 @@ fn node_value(node: &RakuAstNode, name: &str) -> Option<Value> {
 
 /// `operator`: the `infix`, `prefix` or `postfix` node.
 // Cost: O(f), f = fields of the node.
-pub(crate) fn operator(node: &RakuAstNode) -> Value {
+pub(crate) fn operator(node: &RakuAstNode) -> Item {
     ["infix", "prefix", "postfix"]
         .iter()
         .find_map(|name| node_value(node, name))
-        .unwrap_or(Value::NIL)
+        .unwrap_or(Item::NIL)
 }
 
 /// `operands`: the operands, in the order they were written.
 // Cost: O(f + a), f = fields of the node, a = operands.
-pub(crate) fn operands(node: &RakuAstNode) -> Value {
-    let items: Vec<Value> = if let Some(RakuAstFieldValue::List(args)) = field(node, "operands") {
+pub(crate) fn operands(node: &RakuAstNode) -> Item {
+    let items: Vec<Item> = if let Some(RakuAstFieldValue::List(args)) = field(node, "operands") {
         args.clone()
     } else if let Some(operand) = node_value(node, "operand") {
         vec![operand]
@@ -46,12 +46,12 @@ pub(crate) fn operands(node: &RakuAstNode) -> Value {
             .filter_map(|name| node_value(node, name))
             .collect()
     };
-    Value::array(items)
+    Item::array(items)
 }
 
 /// `args` (`ApplyInfix` only): the operands as a `RakuAST::ArgList`.
 // Cost: O(f), f = fields of the node.
-pub(crate) fn args(node: &RakuAstNode) -> Value {
+pub(crate) fn args(node: &RakuAstNode) -> Item {
     let fields = ["left", "right"]
         .iter()
         .filter_map(|name| node_value(node, name))
@@ -60,7 +60,7 @@ pub(crate) fn args(node: &RakuAstNode) -> Value {
             value: RakuAstFieldValue::Node(value),
         })
         .collect();
-    Value::rakuast(Box::new(RakuAstNode {
+    Item::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::ArgList,
         fields,
@@ -69,6 +69,6 @@ pub(crate) fn args(node: &RakuAstNode) -> Value {
 
 /// `return-type`: no type is declared, so `Mu`.
 // Cost: O(1).
-pub(crate) fn return_type(_node: &RakuAstNode) -> Value {
-    Value::package(crate::symbol::Symbol::intern("Mu"))
+pub(crate) fn return_type(_node: &RakuAstNode) -> Item {
+    Item::package(crate::symbol::Symbol::intern("Mu"))
 }

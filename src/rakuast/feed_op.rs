@@ -14,8 +14,9 @@ use super::lower::{list_field, lower_expr, positional_leaf, rakuast_node_of, uns
 use super::view::{node_field, unsupported as unsupported_expr, view_expr};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
+use crate::ast::parse_failure::ParseFailure;
+use crate::rakuast::{Item, ItemView};
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
 
 // Cost: O(1), apart from the parenthesization wrappers of the operand.
 fn valid_sink(sink: &Expr) -> bool {
@@ -76,7 +77,7 @@ pub(super) fn view_node(
     sink: &Expr,
     append: bool,
     left_is_source: bool,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     if append {
         return Err(unsupported_expr("append feed operator"));
     }
@@ -93,14 +94,14 @@ pub(super) fn view_node(
                 "feed sink must be a routine call or appendable variable",
             ));
         }
-        nodes.push(Value::rakuast(Box::new(view_expr(names, operand)?)));
+        nodes.push(Item::rakuast(Box::new(view_expr(names, operand)?)));
     }
     let feed = RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::Feed,
         fields: vec![super::view::leaf_field(
             None,
-            Value::str(if left_is_source { "==>" } else { "<==" }.to_string()),
+            Item::str(if left_is_source { "==>" } else { "<==" }.to_string()),
         )],
     };
     Ok(RakuAstNode {
@@ -119,7 +120,7 @@ pub(super) fn view_node(
 /// A feed chain node as the parser's [`Expr::Feed`] nesting, or `None` when
 /// `node` is not one.
 // Cost: O(n), n = nodes of the operands.
-pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Option<Result<Expr, RuntimeError>> {
+pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Option<Result<Expr, ParseFailure>> {
     if node.class != RakuAstClass::ApplyListInfix {
         return None;
     }
@@ -130,9 +131,9 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Option<Result<Expr
     Some(fold(names, node, infix))
 }
 
-fn fold(names: &NameScope, node: &RakuAstNode, infix: &RakuAstNode) -> Result<Expr, RuntimeError> {
+fn fold(names: &NameScope, node: &RakuAstNode, infix: &RakuAstNode) -> Result<Expr, ParseFailure> {
     let leaf = positional_leaf(infix)?;
-    let ValueView::Str(op) = leaf.view() else {
+    let ItemView::Str(op) = leaf.view() else {
         return Err(unsupported(node));
     };
     let to_right = match op.to_string().as_str() {

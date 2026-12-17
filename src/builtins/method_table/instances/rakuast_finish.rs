@@ -11,7 +11,7 @@ fn finish_content(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError
         ValueView::RakuAst(node) => Some(crate::rakuast::unit_finish::read(node)),
         _ => None,
     });
-    Ok(answer.unwrap_or(Value::NIL))
+    Ok((answer.unwrap_or(crate::rakuast::Item::from(Value::NIL))).to_value())
 }
 
 pub(super) static ROWS: &[MethodRow] = &[MethodRow {

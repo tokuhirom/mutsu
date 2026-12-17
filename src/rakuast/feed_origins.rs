@@ -6,7 +6,7 @@
 use super::infix_origins::{byte_range, child, leaf_text};
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::SrcSpan;
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// Place the unplaced declaration `node`, a placed leftward feed
 /// (`ApplyListInfix` with a `<==` / `<<==` `Feed`), starts with: from the
@@ -30,8 +30,8 @@ pub(super) fn declaration_sink(node: &mut RakuAstNode) {
     }) else {
         return;
     };
-    let second = match operands.get(1).map(Value::view) {
-        Some(ValueView::RakuAst(second)) => byte_range(second),
+    let second = match operands.get(1).map(Item::view) {
+        Some(ItemView::RakuAst(second)) => byte_range(second),
         _ => None,
     };
     let Some((next, _)) = second else {
@@ -40,7 +40,7 @@ pub(super) fn declaration_sink(node: &mut RakuAstNode) {
     let Some(first) = operands.first_mut() else {
         return;
     };
-    let ValueView::RakuAst(declaration) = first.view() else {
+    let ItemView::RakuAst(declaration) = first.view() else {
         return;
     };
     if declaration.class != RakuAstClass::VarDeclarationSimple
@@ -60,5 +60,5 @@ pub(super) fn declaration_sink(node: &mut RakuAstNode) {
     };
     let mut declaration = RakuAstNode::clone(declaration);
     super::origin::set_span(&mut declaration, SrcSpan::new(from, end));
-    *first = Value::rakuast(Box::new(declaration));
+    *first = Item::rakuast(Box::new(declaration));
 }

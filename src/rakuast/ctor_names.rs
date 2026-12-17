@@ -6,7 +6,8 @@
 //! `Unexpected named argument 'x' passed`. A class without a row (`Mu.new`
 //! takes `*%attrinit`) accepts any name.
 
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::ast::parse_failure::ParseFailure;
+use crate::rakuast::{Item, ItemView};
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
@@ -29,7 +30,7 @@ const EXTENSIONS: &[(&str, &str)] = &[("RakuAST::Regex::NamedCapture", "hash")];
 /// Refuse the first named argument `class.new` does not declare.
 // Cost: O(a * n), a = arguments, n = named parameters of the class; the first
 // RakuAST constructor call builds the table once, O(r), r = rows in the file.
-pub(super) fn check_new(class_name: &str, args: &[Value]) -> Result<(), RuntimeError> {
+pub(super) fn check_new(class_name: &str, args: &[Item]) -> Result<(), ParseFailure> {
     if !class_name.starts_with("RakuAST::") || !args.iter().any(is_named) {
         return Ok(());
     }
@@ -38,8 +39,7 @@ pub(super) fn check_new(class_name: &str, args: &[Value]) -> Result<(), RuntimeE
     };
     for arg in args {
         let name = match arg.view() {
-            ValueView::Pair(key, _) => key.to_string(),
-            ValueView::ValuePair(key, _) => key.to_string_value(),
+            ItemView::Pair(key, _) => key.to_string_value(),
             _ => continue,
         };
         if !declared.contains(&name.as_str())
@@ -47,7 +47,7 @@ pub(super) fn check_new(class_name: &str, args: &[Value]) -> Result<(), RuntimeE
                 .iter()
                 .any(|(class, extra)| *class == class_name && *extra == name)
         {
-            return Err(RuntimeError::new(format!(
+            return Err(ParseFailure::new(format!(
                 "Unexpected named argument '{name}' passed"
             )));
         }
@@ -55,8 +55,8 @@ pub(super) fn check_new(class_name: &str, args: &[Value]) -> Result<(), RuntimeE
     Ok(())
 }
 
-fn is_named(arg: &Value) -> bool {
-    matches!(arg.view(), ValueView::Pair(..) | ValueView::ValuePair(..))
+fn is_named(arg: &Item) -> bool {
+    matches!(arg.view(), ItemView::Pair(..))
 }
 
 /// Whether `class_name.new` declares the named parameter `name`.

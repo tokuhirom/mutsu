@@ -179,7 +179,7 @@ fn slang_use_arg_of(value: &Value) -> Option<SlangUseArg> {
             source,
         });
     }
-    SlangUseArg::from_literal(value)
+    SlangUseArg::from_value(value)
 }
 
 /// The activation key of a `use`'s literal argument list (`None`: no

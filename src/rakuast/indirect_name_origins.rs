@@ -2,7 +2,8 @@
 //! Stage 2, #15780): the `Name` spans the term's whole text.
 
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
-use crate::value::ValueView;
+use crate::rakuast::Item;
+use crate::rakuast::ItemView;
 
 /// Place `name`, the `Name` of a term written at `span`, when it holds a
 /// `Name::Part::Expression` and the text spells all of its parts: `::(...)`,
@@ -10,7 +11,7 @@ use crate::value::ValueView;
 /// an indirect one.
 // Cost: O(p + n), p = parts of the name, n = length of the term's text.
 pub(super) fn place(name: &mut RakuAstNode, span: crate::ast::SrcSpan) -> bool {
-    let parts: Vec<&crate::value::Value> = name
+    let parts: Vec<&Item> = name
         .fields
         .iter()
         .filter(|f| f.name == Some("parts"))
@@ -19,8 +20,8 @@ pub(super) fn place(name: &mut RakuAstNode, span: crate::ast::SrcSpan) -> bool {
             _ => &[],
         })
         .collect();
-    let class = |v: &crate::value::Value| match v.view() {
-        ValueView::RakuAst(part) => Some(part.class),
+    let class = |v: &Item| match v.view() {
+        ItemView::RakuAst(part) => Some(part.class),
         _ => None,
     };
     if !parts
@@ -138,7 +139,7 @@ pub(super) fn operator_quote(name: &mut RakuAstNode, span: crate::ast::SrcSpan) 
     let [quote] = items.as_mut_slice() else {
         return;
     };
-    let ValueView::RakuAst(node) = quote.view() else {
+    let ItemView::RakuAst(node) = quote.view() else {
         return;
     };
     if node.class != RakuAstClass::QuotedString || node.origin.0.is_some() {
@@ -160,7 +161,7 @@ pub(super) fn operator_quote(name: &mut RakuAstNode, span: crate::ast::SrcSpan) 
         &mut node,
         crate::ast::SrcSpan::new(from + open, from + close + 1),
     );
-    *quote = crate::value::Value::rakuast(Box::new(node));
+    *quote = Item::rakuast(Box::new(node));
 }
 
 /// `prefix:<!>`: how an operator's `Name` (its category, then its symbol as
@@ -175,7 +176,7 @@ pub(super) fn written_operator(name: &RakuAstNode) -> Option<String> {
     let [quote] = items.as_slice() else {
         return None;
     };
-    let ValueView::RakuAst(quote) = quote.view() else {
+    let ItemView::RakuAst(quote) = quote.view() else {
         return None;
     };
     let symbol = super::name_parts::quoted_text(quote)?;
@@ -247,7 +248,7 @@ pub(super) fn package_spelling(name: &RakuAstNode) -> Option<String> {
         })
         .collect();
     let (last, simple) = parts.split_last()?;
-    if !matches!(last.view(), ValueView::RakuAst(p) if p.class == RakuAstClass::NamePartEmptyEdge)
+    if !matches!(last.view(), ItemView::RakuAst(p) if p.class == RakuAstClass::NamePartEmptyEdge)
         || simple.is_empty()
     {
         return None;
@@ -255,7 +256,7 @@ pub(super) fn package_spelling(name: &RakuAstNode) -> Option<String> {
     let words = simple
         .iter()
         .map(|p| match p.view() {
-            ValueView::RakuAst(part) if part.class == RakuAstClass::NamePartSimple => {
+            ItemView::RakuAst(part) if part.class == RakuAstClass::NamePartSimple => {
                 super::name_parts::part_identifier(p)
             }
             _ => None,

@@ -4,6 +4,7 @@
 //! parser keeps the declaration as `ParsedStmt::SignatureDecl`, which lowers
 //! through [`signature_decl`], and `.AST` renders the node.
 
+use crate::ast::parse_failure::ParseFailure;
 mod bind_arity;
 mod binding_result;
 mod named;
@@ -25,7 +26,7 @@ use staged_paths::{staged_container, staged_element, target_paths};
 /// the declaration itself. `settle` (the parser's finalizer) lowers it once nothing else will. The
 /// size check is the only way the lowering fails, so it runs here.
 // Cost: O(n), n = nodes of the declaration.
-pub(crate) fn pending(decl: SignatureDecl) -> Result<Stmt, crate::value::RuntimeError> {
+pub(crate) fn pending(decl: SignatureDecl) -> Result<Stmt, ParseFailure> {
     crate::parser::check_signature(&decl)?;
     Ok(Stmt::Ast(Box::new(ParsedStmt::SignatureDecl(Box::new(
         decl,
@@ -35,7 +36,7 @@ pub(crate) fn pending(decl: SignatureDecl) -> Result<Stmt, crate::value::Runtime
 /// A statement from [`pending`] lowered to its expansion, whatever the parse
 /// keeps. Any other statement is returned as is.
 // Cost: O(n), n = size of the declaration.
-pub(crate) fn lower_pending(stmt: Stmt) -> Result<Stmt, crate::value::RuntimeError> {
+pub(crate) fn lower_pending(stmt: Stmt) -> Result<Stmt, ParseFailure> {
     match stmt {
         Stmt::Ast(node) if matches!(node.as_ref(), ParsedStmt::SignatureDecl(_)) => {
             let ParsedStmt::SignatureDecl(decl) = *node else {
@@ -48,7 +49,7 @@ pub(crate) fn lower_pending(stmt: Stmt) -> Result<Stmt, crate::value::RuntimeErr
 }
 
 /// The whole expansion of `decl`.
-pub(crate) fn signature_decl(decl: SignatureDecl) -> Result<Stmt, crate::value::RuntimeError> {
+pub(crate) fn signature_decl(decl: SignatureDecl) -> Result<Stmt, ParseFailure> {
     crate::parser::check_signature(&decl)?;
     Ok(match &decl.init {
         None => crate::ast::signature_decl::group_declaration(expand_bare(&decl)),
@@ -63,9 +64,7 @@ pub(crate) fn signature_decl(decl: SignatureDecl) -> Result<Stmt, crate::value::
 /// The statements of an initialized declaration and the expression its block
 /// yields. The caller appends the expression (a parser may first fold a
 /// trailing word-logical into it).
-pub(crate) fn expand_with_rhs(
-    decl: &SignatureDecl,
-) -> Result<(Vec<Stmt>, Expr), crate::value::RuntimeError> {
+pub(crate) fn expand_with_rhs(decl: &SignatureDecl) -> Result<(Vec<Stmt>, Expr), ParseFailure> {
     crate::parser::check_signature(decl)?;
     if decl.vars.iter().any(|var| var.is_named)
         && let Some(init) = &decl.init

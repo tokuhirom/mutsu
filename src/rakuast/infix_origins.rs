@@ -12,8 +12,9 @@
 
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::SrcSpan;
+use crate::rakuast::{Item, ItemView};
 use crate::scope::NameScope;
-use crate::value::{Value, ValueView};
+use crate::value::ValueView;
 
 /// Place `node`, a node just converted, and its operator / name / argument
 /// parts, from the origins its children carry.
@@ -152,7 +153,7 @@ pub(super) fn derive(names: &NameScope, node: &mut RakuAstNode) {
 /// The byte range a node's origin covers.
 // Cost: O(1).
 pub(super) fn byte_range(node: &RakuAstNode) -> Option<(usize, usize)> {
-    let origin = node.origin.0.as_ref()?;
+    let origin = node.origin.0.as_ref()?.to_value();
     let ValueView::Instance { attributes, .. } = origin.view() else {
         return None;
     };
@@ -169,7 +170,7 @@ pub(super) fn byte_range(node: &RakuAstNode) -> Option<(usize, usize)> {
 pub(super) fn child<'a>(node: &'a RakuAstNode, name: &str) -> Option<&'a RakuAstNode> {
     node.fields.iter().find_map(|f| match &f.value {
         RakuAstFieldValue::Node(v) if f.name == Some(name) => match v.view() {
-            ValueView::RakuAst(held) => Some(held),
+            ItemView::RakuAst(held) => Some(held),
             _ => None,
         },
         _ => None,
@@ -189,12 +190,12 @@ pub(super) fn with_child(node: &mut RakuAstNode, name: &str, f: impl FnOnce(&mut
     let RakuAstFieldValue::Node(held) = &mut field.value else {
         return;
     };
-    let ValueView::RakuAst(inner) = held.view() else {
+    let ItemView::RakuAst(inner) = held.view() else {
         return;
     };
     let mut inner = RakuAstNode::clone(inner);
     f(&mut inner);
-    *held = Value::rakuast(Box::new(inner));
+    *held = Item::rakuast(Box::new(inner));
 }
 
 /// The text of the first leaf field of `node` (an `Infix`'s operator, a
@@ -203,7 +204,7 @@ pub(super) fn with_child(node: &mut RakuAstNode, name: &str, f: impl FnOnce(&mut
 pub(super) fn leaf_text(node: &RakuAstNode) -> Option<String> {
     node.fields.iter().find_map(|f| match &f.value {
         RakuAstFieldValue::Node(v) => match v.view() {
-            ValueView::Str(s) => Some(s.to_string()),
+            ItemView::Str(s) => Some(s.to_string()),
             _ => None,
         },
         _ => None,
@@ -215,7 +216,7 @@ pub(super) fn leaf_text(node: &RakuAstNode) -> Option<String> {
 pub(super) fn child_at(node: &RakuAstNode, index: usize) -> Option<&RakuAstNode> {
     match &node.fields.get(index)?.value {
         RakuAstFieldValue::Node(v) => match v.view() {
-            ValueView::RakuAst(held) => Some(held),
+            ItemView::RakuAst(held) => Some(held),
             _ => None,
         },
         _ => None,
@@ -347,7 +348,7 @@ fn leading_variable(node: &mut RakuAstNode) {
         // `% = a => 1`: an anonymous variable is its sigil.
         RakuAstClass::VarDeclarationAnonymous => left.fields.iter().find_map(|f| match &f.value {
             RakuAstFieldValue::Node(v) if f.name == Some("sigil") => match v.view() {
-                ValueView::Str(s) => Some(s.to_string()),
+                ItemView::Str(s) => Some(s.to_string()),
                 _ => None,
             },
             _ => None,
@@ -396,12 +397,12 @@ pub(super) fn with_child_at(
     let RakuAstFieldValue::Node(held) = &mut field.value else {
         return;
     };
-    let ValueView::RakuAst(inner) = held.view() else {
+    let ItemView::RakuAst(inner) = held.view() else {
         return;
     };
     let mut inner = RakuAstNode::clone(inner);
     f(&mut inner);
-    *held = Value::rakuast(Box::new(inner));
+    *held = Item::rakuast(Box::new(inner));
 }
 
 /// `my $x = EXPR` / `my $x := EXPR`: the `Initializer` runs from its `=` /
@@ -458,6 +459,6 @@ pub(super) fn set_leaf_text(node: &mut RakuAstNode, text: &str) {
         .iter_mut()
         .find(|f| matches!(&f.value, RakuAstFieldValue::Node(v) if v.as_str().is_some()))
     {
-        field.value = RakuAstFieldValue::Node(Value::str(text.to_string()));
+        field.value = RakuAstFieldValue::Node(Item::str(text.to_string()));
     }
 }

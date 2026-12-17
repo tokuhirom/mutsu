@@ -17,7 +17,7 @@
 
 use super::infix_origins::{child, leaf_text};
 use super::view::{leaf_field, node_field};
-use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
+use super::{Item, ItemView, RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::value::{Value, ValueView};
 
 /// The `[name, from]` rows of a unit's top-level `my`/`our` declarations.
@@ -31,7 +31,7 @@ fn scope_and_name(decl: &RakuAstNode) -> Option<(String, String)> {
     let leaf = |name: &str| {
         decl.fields.iter().find_map(|f| match &f.value {
             RakuAstFieldValue::Node(v) if f.name == Some(name) => match v.view() {
-                ValueView::Str(s) => Some(s.to_string()),
+                ItemView::Str(s) => Some(s.to_string()),
                 _ => None,
             },
             _ => None,
@@ -159,7 +159,7 @@ pub(crate) fn bound_to(decl: &RakuAstNode, cell: Value) -> RakuAstNode {
     let literal = RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::Literal,
-        fields: vec![leaf_field(None, cell)],
+        fields: vec![leaf_field(None, Item::from_value(&cell))],
     };
     bound.fields.push(node_field(
         Some("initializer"),
@@ -186,7 +186,7 @@ pub(super) fn rewrite(decl: &RakuAstNode) -> Option<(RakuAstNode, Option<RakuAst
         .filter(|init| init.class == RakuAstClass::InitializerAssign)
         .and_then(|init| match &init.fields.first()?.value {
             RakuAstFieldValue::Node(v) => match v.view() {
-                ValueView::RakuAst(expr) => Some(expr.clone()),
+                ItemView::RakuAst(expr) => Some(expr.clone()),
                 _ => None,
             },
             _ => None,
@@ -200,7 +200,7 @@ pub(super) fn rewrite(decl: &RakuAstNode) -> Option<(RakuAstNode, Option<RakuAst
                     RakuAstNode {
                         origin: Default::default(),
                         class: RakuAstClass::VarLexical,
-                        fields: vec![leaf_field(None, Value::str(name.clone()))],
+                        fields: vec![leaf_field(None, Item::str(name.clone()))],
                     },
                 ),
                 node_field(
@@ -208,7 +208,7 @@ pub(super) fn rewrite(decl: &RakuAstNode) -> Option<(RakuAstNode, Option<RakuAst
                     RakuAstNode {
                         origin: Default::default(),
                         class: RakuAstClass::Infix,
-                        fields: vec![leaf_field(None, Value::str("=".to_string()))],
+                        fields: vec![leaf_field(None, Item::str("=".to_string()))],
                     },
                 ),
                 node_field(Some("right"), expr),
@@ -221,7 +221,7 @@ pub(super) fn rewrite(decl: &RakuAstNode) -> Option<(RakuAstNode, Option<RakuAst
 /// its declaration bound to `cell`.
 // Cost: O(f), f = the node's fields.
 pub(crate) fn bind_statement(statement: &Value, cell: Value) -> Value {
-    let Some(stmt) = super::declared_ahead::node_of(statement) else {
+    let ValueView::RakuAst(stmt) = statement.view() else {
         return statement.clone();
     };
     let mut stmt = stmt.clone();
@@ -230,10 +230,10 @@ pub(crate) fn bind_statement(statement: &Value, cell: Value) -> Value {
             continue;
         }
         if let RakuAstFieldValue::Node(v) = &field.value
-            && let ValueView::RakuAst(decl) = v.view()
+            && let ItemView::RakuAst(decl) = v.view()
         {
             field.value =
-                RakuAstFieldValue::Node(Value::rakuast(Box::new(bound_to(decl, cell.clone()))));
+                RakuAstFieldValue::Node(Item::rakuast(Box::new(bound_to(decl, cell.clone()))));
         }
     }
     Value::rakuast(Box::new(stmt))

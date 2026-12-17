@@ -3,11 +3,12 @@
 use std::cell::RefCell;
 
 use crate::ast::Expr;
+use crate::ast::parse_failure::ParseFailure;
+use crate::rakuast::Item;
 use crate::symbol::Symbol;
-use crate::value::{RuntimeError, Value};
 
 thread_local! {
-    static LABELS: RefCell<Vec<(Symbol, Value)>> = const { RefCell::new(Vec::new()) };
+    static LABELS: RefCell<Vec<(Symbol, Item)>> = const { RefCell::new(Vec::new()) };
 }
 
 pub(super) struct Scope(bool);
@@ -21,7 +22,7 @@ impl Drop for Scope {
 }
 
 // Cost: O(n), n = label name length.
-pub(super) fn enter(name: Option<&str>) -> Result<Scope, RuntimeError> {
+pub(super) fn enter(name: Option<&str>) -> Result<Scope, ParseFailure> {
     let Some(name) = name else {
         return Ok(Scope(false));
     };
@@ -32,14 +33,14 @@ pub(super) fn enter(name: Option<&str>) -> Result<Scope, RuntimeError> {
         let mut labels = labels.borrow_mut();
         labels
             .try_reserve(1)
-            .map_err(|_| RuntimeError::new("RakuAST label scope is too large"))?;
-        labels.push((Symbol::intern(name), value));
+            .map_err(|_| ParseFailure::new("RakuAST label scope is too large"))?;
+        labels.push((Symbol::intern(name), Item::from(value)));
         Ok(Scope(true))
     })
 }
 
 // Cost: O(n + d), n = name length, d = labelled statement nesting depth.
-pub(super) fn lookup(name: &str) -> Option<Value> {
+pub(super) fn lookup(name: &str) -> Option<Item> {
     let name = Symbol::intern(name);
     LABELS.with(|labels| {
         labels

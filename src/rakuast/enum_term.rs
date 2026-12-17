@@ -23,10 +23,11 @@ use super::view::{
     leaf_field, node_field, plain_infix, quoted_string, statement_expression, view_expr,
 };
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{EnumVariantForm, Expr};
 use crate::parser::enum_variants_from_body;
+use crate::rakuast::{Item, ItemView};
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
 
 type Variants = Vec<(String, Option<Expr>)>;
 
@@ -40,7 +41,7 @@ pub(super) fn enum_term_node(
     names: &NameScope,
     variants: &[(String, Option<Expr>)],
     form: &EnumVariantForm,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     match form {
         EnumVariantForm::Words => word_term(names, variants, "words"),
         EnumVariantForm::WrittenWords(raw) => Ok(RakuAstNode {
@@ -50,8 +51,8 @@ pub(super) fn enum_term_node(
                 RakuAstField {
                     name: Some("processors"),
                     value: RakuAstFieldValue::List(vec![
-                        Value::str_from("words"),
-                        Value::str_from("val"),
+                        Item::str_from("words"),
+                        Item::str_from("val"),
                     ]),
                 },
                 RakuAstField {
@@ -126,13 +127,13 @@ pub(super) fn term_origins(names: &NameScope, node: &mut RakuAstNode) {
                     .find(|f| f.name == Some("segments"))
                     .map(|f| &mut f.value)
                     && let [only] = segments.as_mut_slice()
-                    && let ValueView::RakuAst(literal) = only.view()
+                    && let ItemView::RakuAst(literal) = only.view()
                     && literal.class == RakuAstClass::StrLiteral
                     && super::infix_origins::leaf_text(literal).as_deref() == Some(inner)
                 {
                     let mut literal = RakuAstNode::clone(literal);
                     super::origin::set_span(&mut literal, literal_at);
-                    *only = Value::rakuast(Box::new(literal));
+                    *only = Item::rakuast(Box::new(literal));
                 }
             }
             _ => {}
@@ -168,7 +169,7 @@ fn of_type(node: &mut RakuAstNode, from: usize, to: usize) {
 }
 
 /// A computed body is the parenthesized term itself.
-fn computed_term(names: &NameScope, body: &Expr) -> Result<RakuAstNode, RuntimeError> {
+fn computed_term(names: &NameScope, body: &Expr) -> Result<RakuAstNode, ParseFailure> {
     let node = view_expr(names, body)?;
     if node.class == RakuAstClass::CircumfixParentheses {
         return Ok(node);
@@ -197,7 +198,7 @@ fn word_term(
     names: &NameScope,
     variants: &[(String, Option<Expr>)],
     processor: &'static str,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let mut segments = Vec::new();
     let mut text = String::new();
     for (i, (name, value)) in variants.iter().enumerate() {
@@ -220,11 +221,11 @@ fn word_term(
             origin: Default::default(),
             class: RakuAstClass::ColonPairValue,
             fields: vec![
-                leaf_field(Some("key"), Value::str(name.clone())),
+                leaf_field(Some("key"), Item::str(name.clone())),
                 node_field(Some("value"), view_expr(names, value)?),
             ],
         };
-        segments.push(Value::rakuast(Box::new(RakuAstNode {
+        segments.push(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::QuoteWordsAtom,
             fields: vec![node_field(None, pair)],
@@ -240,8 +241,8 @@ fn word_term(
             RakuAstField {
                 name: Some("processors"),
                 value: RakuAstFieldValue::List(vec![
-                    Value::str(processor.to_string()),
-                    Value::str("val".to_string()),
+                    Item::str(processor.to_string()),
+                    Item::str("val".to_string()),
                 ]),
             },
             RakuAstField {
@@ -252,11 +253,11 @@ fn word_term(
     })
 }
 
-fn str_literal(text: String) -> Value {
-    Value::rakuast(Box::new(RakuAstNode {
+fn str_literal(text: String) -> Item {
+    Item::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::StrLiteral,
-        fields: vec![leaf_field(None, Value::str(text))],
+        fields: vec![leaf_field(None, Item::str(text))],
     }))
 }
 
@@ -264,7 +265,7 @@ fn str_literal(text: String) -> Value {
 fn pair_list_term(
     names: &NameScope,
     variants: &[(String, Option<Expr>)],
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     if variants.is_empty() {
         return Ok(RakuAstNode {
             origin: Default::default(),
@@ -286,21 +287,21 @@ fn pair_list_term(
                 Some(value) => view_expr(names, value)?,
                 // A bare `'name'` element: the parser keeps no value for it.
                 None => {
-                    return Ok(Value::rakuast(Box::new(quoted_string(Value::str(
+                    return Ok(Item::rakuast(Box::new(quoted_string(Item::str(
                         name.clone(),
                     )))));
                 }
             };
-            Ok(Value::rakuast(Box::new(RakuAstNode {
+            Ok(Item::rakuast(Box::new(RakuAstNode {
                 origin: Default::default(),
                 class: RakuAstClass::FatArrow,
                 fields: vec![
-                    leaf_field(Some("key"), Value::str(name.clone())),
+                    leaf_field(Some("key"), Item::str(name.clone())),
                     node_field(Some("value"), value),
                 ],
             })))
         })
-        .collect::<Result<Vec<_>, RuntimeError>>()?;
+        .collect::<Result<Vec<_>, ParseFailure>>()?;
     let list = RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::ApplyListInfix,
@@ -318,7 +319,7 @@ fn pair_list_term(
 /// The term of a `<< >>` / `« »` body, read again from its written text so
 /// the spacing and the colonpair atoms are the ones the source had.
 // Cost: O(n), n = length of the text.
-fn written_quote_words(names: &NameScope, text: &str) -> Result<RakuAstNode, RuntimeError> {
+fn written_quote_words(names: &NameScope, text: &str) -> Result<RakuAstNode, ParseFailure> {
     let expr = crate::parser::term_expr(text)
         .ok_or_else(|| super::view::unsupported("an enum's quote-words body"))?;
     view_expr(names, &expr)
@@ -331,12 +332,12 @@ fn written_pairs_term(
     names: &NameScope,
     variants: &[(String, Option<Expr>)],
     forms: &[crate::ast::BinaryForm],
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let operands = variants
         .iter()
         .zip(forms)
         .map(|((name, value), form)| {
-            written_pair(names, name, value, *form).map(|n| Value::rakuast(Box::new(n)))
+            written_pair(names, name, value, *form).map(|n| Item::rakuast(Box::new(n)))
         })
         .collect::<Result<Vec<_>, _>>()?;
     let list = RakuAstNode {
@@ -361,10 +362,10 @@ fn written_pair(
     name: &str,
     value: &Option<Expr>,
     form: crate::ast::BinaryForm,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let value = match (value, form) {
         (None, crate::ast::BinaryForm::Infix) => {
-            return Ok(quoted_string(Value::str(name.to_string())));
+            return Ok(quoted_string(Item::str(name.to_string())));
         }
         (Some(value), _) => value.clone(),
         (None, _) => Expr::Literal(crate::ast::Literal::TRUE),
@@ -383,7 +384,7 @@ fn written_pair(
 pub(super) fn lower_enum_term(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<(Variants, EnumVariantForm), RuntimeError> {
+) -> Result<(Variants, EnumVariantForm), ParseFailure> {
     let term = named_child(node, "term")?;
     match term.class {
         RakuAstClass::QuotedString => lower_word_term(names, term),
@@ -404,7 +405,7 @@ pub(super) fn lower_enum_term(
 fn lower_word_term(
     names: &NameScope,
     term: &RakuAstNode,
-) -> Result<(Variants, EnumVariantForm), RuntimeError> {
+) -> Result<(Variants, EnumVariantForm), ParseFailure> {
     let processors = list_field(term, "processors")?;
     let processor_names: Vec<_> = processors.iter().filter_map(|p| p.as_str()).collect();
     let form = match processor_names.as_slice() {
@@ -415,13 +416,13 @@ fn lower_word_term(
     let mut variants = Vec::new();
     let mut written = None;
     for segment in list_field(term, "segments")? {
-        let ValueView::RakuAst(segment) = segment.view() else {
+        let ItemView::RakuAst(segment) = segment.view() else {
             return Err(unsupported(term));
         };
         match segment.class {
             RakuAstClass::StrLiteral => {
                 let text = positional_leaf(segment)?;
-                let ValueView::Str(text) = text.view() else {
+                let ItemView::Str(text) = text.view() else {
                     return Err(unsupported(term));
                 };
                 if variants.is_empty() {
@@ -449,7 +450,7 @@ fn lower_atom_pair(
     names: &NameScope,
     term: &RakuAstNode,
     atom: &RakuAstNode,
-) -> Result<(String, Option<Expr>), RuntimeError> {
+) -> Result<(String, Option<Expr>), ParseFailure> {
     let [field] = atom.fields.as_slice() else {
         return Err(unsupported(term));
     };
@@ -461,7 +462,7 @@ fn lower_atom_pair(
             Ok((key, Some(value)))
         }
         RakuAstClass::ColonPairTrue => match positional_leaf(pair)?.view() {
-            ValueView::Str(key) => Ok((key.to_string(), None)),
+            ItemView::Str(key) => Ok((key.to_string(), None)),
             _ => Err(unsupported(term)),
         },
         _ => Err(unsupported(term)),

@@ -10,8 +10,8 @@ use super::lower::{lower_signature_parameters, named_child};
 use super::view::{node_field, signature};
 use super::{RakuAstField, RakuAstNode};
 use crate::ast::ParamDef;
+use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::RuntimeError;
 
 const CONSTRAINT: &str = "code-signature";
 
@@ -21,7 +21,7 @@ pub(super) fn attach_constraint(
     node: &mut RakuAstNode,
     def: &ParamDef,
     type_setting: bool,
-) -> Result<(), RuntimeError> {
+) -> Result<(), ParseFailure> {
     if let Some((params, returns)) = &def.code_signature
         && def.sub_signature.is_none()
     {
@@ -38,7 +38,7 @@ pub(super) fn attach_constraint(
 pub(super) fn lower_pointy(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<crate::ast::Expr, RuntimeError> {
+) -> Result<crate::ast::Expr, ParseFailure> {
     use super::lower::{lower_block, signature_positional_params};
     use crate::ast::Expr;
     let (params, mut param_defs) = signature_positional_params(names, node)?;
@@ -128,7 +128,7 @@ pub(super) fn lower_constraint(
     names: &NameScope,
     node: &RakuAstNode,
     def: &mut ParamDef,
-) -> Result<(), RuntimeError> {
+) -> Result<(), ParseFailure> {
     let constraint = if node
         .fields
         .iter()
@@ -167,7 +167,7 @@ pub(super) fn bare_capture_type(
     names: &NameScope,
     def: &ParamDef,
     type_setting: bool,
-) -> Result<Option<RakuAstNode>, RuntimeError> {
+) -> Result<Option<RakuAstNode>, ParseFailure> {
     // A `::T` spelled as the type constraint itself (`type_capture` unset) is
     // the capture, not a nominal type.
     match def.type_constraint.as_deref() {

@@ -3,7 +3,7 @@
 use super::*;
 
 // Cost: O(n), n = constructor arguments and traits.
-pub(super) fn construct(class_name: &str, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+pub(super) fn construct(class_name: &str, args: &[Item]) -> Option<Result<Item, ParseFailure>> {
     let class = match class_name {
         "RakuAST::Sub" => RakuAstClass::Sub,
         "RakuAST::Method" => RakuAstClass::Method,
@@ -13,13 +13,13 @@ pub(super) fn construct(class_name: &str, args: &[Value]) -> Option<Result<Value
     Some(build(class, args))
 }
 
-fn build(class: RakuAstClass, args: &[Value]) -> Result<Value, RuntimeError> {
+fn build(class: RakuAstClass, args: &[Item]) -> Result<Item, ParseFailure> {
     let constructor = format!("{}.new", class.printed_name());
     let mut fields = Vec::new();
     for key in ["scope", "multiness"] {
         if let Some(value) = named_arg(args, key) {
-            if !matches!(value.view(), ValueView::Str(_)) {
-                return Err(RuntimeError::new(format!(
+            if !matches!(value.view(), ItemView::Str(_)) {
+                return Err(ParseFailure::new(format!(
                     "{constructor} expects `{key}` to be Str"
                 )));
             }
@@ -32,8 +32,8 @@ fn build(class: RakuAstClass, args: &[Value]) -> Result<Value, RuntimeError> {
     if class != RakuAstClass::Sub
         && let Some(value) = named_arg(args, "private")
     {
-        if !matches!(value.view(), ValueView::Bool(_)) {
-            return Err(RuntimeError::new(format!(
+        if !matches!(value.view(), ItemView::Bool(_)) {
+            return Err(ParseFailure::new(format!(
                 "{constructor} expects `private` to be Bool"
             )));
         }
@@ -56,15 +56,15 @@ fn build(class: RakuAstClass, args: &[Value]) -> Result<Value, RuntimeError> {
     if let Some(value) = named_arg(args, "traits") {
         let traits = value
             .as_list_items()
-            .map(<[Value]>::to_vec)
+            .map(std::borrow::Cow::into_owned)
             .ok_or_else(|| {
-                RuntimeError::new(format!("{constructor} expects `traits` to be a list"))
+                ParseFailure::new(format!("{constructor} expects `traits` to be a list"))
             })?;
         for value in &traits {
-            if !matches!(value.view(), ValueView::RakuAst(node)
+            if !matches!(value.view(), ItemView::RakuAst(node)
                 if super::type_object_does(node.class.printed_name(), "RakuAST::Trait"))
             {
-                return Err(RuntimeError::new(format!(
+                return Err(ParseFailure::new(format!(
                     "{constructor} expects trait nodes"
                 )));
             }
@@ -76,14 +76,14 @@ fn build(class: RakuAstClass, args: &[Value]) -> Result<Value, RuntimeError> {
     }
     let body = named_arg(args, "body").unwrap_or_else(empty_blockoid);
     // A proto's `{*}` body is a bare `OnlyStar`.
-    if !matches!(body.view(), ValueView::RakuAst(node) if node.class == RakuAstClass::OnlyStar) {
+    if !matches!(body.view(), ItemView::RakuAst(node) if node.class == RakuAstClass::OnlyStar) {
         require_rakuast_class(&body, RakuAstClass::Blockoid, &constructor)?;
     }
     fields.push(RakuAstField {
         name: Some("body"),
         value: RakuAstFieldValue::Node(body),
     });
-    Ok(Value::rakuast(Box::new(RakuAstNode {
+    Ok(Item::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class,
         fields,

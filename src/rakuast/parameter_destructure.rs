@@ -4,9 +4,10 @@ use super::view::{
     build_type_node, leaf_field, node_field, signature, type_setting_any, unsupported,
 };
 use super::{RakuAstClass, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{ParamDef, ParamTarget};
+use crate::rakuast::Item;
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value};
 
 /// An anonymous destructuring parameter, `[$a, $b]` or `($a, $b)`: rakudo's
 /// `Parameter` with no target, holding the `sub-signature`; the bracket form
@@ -19,7 +20,7 @@ pub(super) fn anonymous_destructuring(
     names: &NameScope,
     pd: &ParamDef,
     type_setting: bool,
-) -> Result<Option<RakuAstNode>, RuntimeError> {
+) -> Result<Option<RakuAstNode>, ParseFailure> {
     let is_array = match pd.target {
         ParamTarget::Brackets => true,
         ParamTarget::Parens => false,
@@ -40,7 +41,7 @@ pub(super) fn anonymous_destructuring(
     let mut sub = signature(names, sub_params, type_setting, None)?;
     if is_array && !pd.onearg && !pd.slurpy {
         sub.fields
-            .push(leaf_field(Some("is-array"), Value::truth(true)));
+            .push(leaf_field(Some("is-array"), Item::truth(true)));
     }
     let mut fields = Vec::with_capacity(6);
     // `Pair (…)` / `Positional […]` carry the written type.
@@ -69,7 +70,7 @@ pub(super) fn anonymous_destructuring(
             super::slurpy_marker_value(marker),
         ));
     } else {
-        fields.push(leaf_field(Some("optional"), Value::truth(false)));
+        fields.push(leaf_field(Some("optional"), Item::truth(false)));
     }
     if let Some(where_constraint) = &pd.where_constraint {
         fields.push(node_field(

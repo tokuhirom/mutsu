@@ -6,7 +6,7 @@
 //! call as the term, and the lowering turns the term back into the call.
 
 use super::{RakuAstClass, RakuAstNode};
-use crate::value::Value;
+use crate::rakuast::Item;
 
 /// The `Term::Named` a bare, argument-less call to `term:<NAME>` stands for.
 // Cost: O(n), n = length of `name`.
@@ -15,7 +15,7 @@ pub(super) fn view(name: &str) -> Option<RakuAstNode> {
     Some(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::TermNamed,
-        fields: vec![super::view::leaf_field(None, Value::str(term.to_string()))],
+        fields: vec![super::view::leaf_field(None, Item::str(term.to_string()))],
     })
 }
 

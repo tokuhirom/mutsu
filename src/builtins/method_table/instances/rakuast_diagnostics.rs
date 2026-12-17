@@ -11,7 +11,7 @@ fn sorries(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
     if is_comp_unit(target) {
         return Ok(Value::array(crate::unit_diagnostics::peek().0));
     }
-    Ok(read(target, |n| diagnostics::list(n, false)))
+    Ok(read(target, |n| (diagnostics::list(n, false)).to_value()))
 }
 
 // Cost: O(f + p), f = fields of the node, p = problems held.
@@ -19,7 +19,7 @@ fn worries(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
     if is_comp_unit(target) {
         return Ok(Value::array(crate::unit_diagnostics::peek().1));
     }
-    Ok(read(target, |n| diagnostics::list(n, true)))
+    Ok(read(target, |n| (diagnostics::list(n, true)).to_value()))
 }
 
 // Cost: O(f).
@@ -55,7 +55,9 @@ fn add_sorry(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeErro
         crate::unit_diagnostics::add(&args[0], false);
         return Some(Ok(Value::NIL));
     }
-    target.rakuast_edit(|node| Ok(diagnostics::add(node, false, &args[0])))
+    target.rakuast_edit(|node| {
+        Ok((diagnostics::add(node, false, &crate::rakuast::Item::from_value(&args[0]))).to_value())
+    })
 }
 
 // Cost: O(f + p).
@@ -64,17 +66,19 @@ fn add_worry(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeErro
         crate::unit_diagnostics::add(&args[0], true);
         return Some(Ok(Value::NIL));
     }
-    target.rakuast_edit(|node| Ok(diagnostics::add(node, true, &args[0])))
+    target.rakuast_edit(|node| {
+        Ok((diagnostics::add(node, true, &crate::rakuast::Item::from_value(&args[0]))).to_value())
+    })
 }
 
 // Cost: O(f).
 fn clear_worries(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
-    target.rakuast_edit(|node| Ok(diagnostics::clear_worries(node)))
+    target.rakuast_edit(|node| Ok((diagnostics::clear_worries(node)).to_value()))
 }
 
 // Cost: O(f + p).
 fn promote(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
-    target.rakuast_edit(|node| Ok(diagnostics::promote(node)))
+    target.rakuast_edit(|node| Ok((diagnostics::promote(node)).to_value()))
 }
 
 const fn unit_query(

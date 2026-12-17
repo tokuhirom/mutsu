@@ -19,9 +19,9 @@
 use super::lower::{lower_expr, named_child_or_positional, unsupported};
 use super::view::{node_field, statement_expression, view_expr};
 use super::{RakuAstClass, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{ContextKind, Expr, Stmt};
 use crate::scope::NameScope;
-use crate::value::RuntimeError;
 
 fn class_of(kind: ContextKind) -> RakuAstClass {
     match kind {
@@ -38,7 +38,7 @@ pub(super) fn view_node(
     names: &NameScope,
     kind: ContextKind,
     inner: &Expr,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     // `{ a => 1, %h }`: `Circumfix::HashComposer` holds the comma list of its
     // elements itself, not a statement sequence (#18079).
     if kind == ContextKind::HashComposer {
@@ -79,7 +79,7 @@ pub(super) fn view_node(
 pub(super) fn view_segment(
     names: &NameScope,
     contents: &Expr,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     Ok(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::ContextualizerItem,
@@ -96,7 +96,7 @@ pub(super) fn view_segment(
 pub(super) fn lower_segment(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<Option<Expr>, RuntimeError> {
+) -> Result<Option<Expr>, ParseFailure> {
     let target = named_child_or_positional(node)?;
     if target.class != RakuAstClass::StatementSequence {
         return Ok(None);
@@ -118,7 +118,7 @@ pub(super) fn lower_segment(
 pub(super) fn view_statements(
     names: &NameScope,
     stmts: &[Stmt],
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let fields = super::view::block_statements(names, stmts)?
         .into_iter()
         .map(|statement| node_field(None, statement))
@@ -152,7 +152,7 @@ pub(super) fn lower(
     names: &NameScope,
     node: &RakuAstNode,
     kind: ContextKind,
-) -> Result<Expr, RuntimeError> {
+) -> Result<Expr, ParseFailure> {
     if kind == ContextKind::Hash
         && let Ok(hash) = super::hash_literal::lower_contextualizer(names, node)
     {
@@ -266,7 +266,7 @@ pub(super) fn lower(
 /// An [`Expr::Itemize`] (`$@a`, `$%h`, `$[1, 2]`) as `Contextualizer::Item`
 /// over the term itself, which holds no `StatementSequence`.
 // Cost: O(n), n = nodes of the term.
-pub(super) fn view_itemize(names: &NameScope, inner: &Expr) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn view_itemize(names: &NameScope, inner: &Expr) -> Result<RakuAstNode, ParseFailure> {
     if !matches!(
         inner,
         Expr::ArrayVar(_) | Expr::HashVar(_) | Expr::BracketArray(..)
@@ -284,7 +284,7 @@ pub(super) fn view_itemize(names: &NameScope, inner: &Expr) -> Result<RakuAstNod
 /// `$[1, 2]`) as `Contextualizer::Item` over the composer, which holds no
 /// `StatementSequence`; the parser spells it as an `.item` call.
 // Cost: O(n), n = nodes of the composer.
-pub(super) fn view_item_call(names: &NameScope, inner: &Expr) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn view_item_call(names: &NameScope, inner: &Expr) -> Result<RakuAstNode, ParseFailure> {
     Ok(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::ContextualizerItem,
@@ -298,7 +298,7 @@ pub(super) fn view_item_call(names: &NameScope, inner: &Expr) -> Result<RakuAstN
 /// rebuild the re-reading contextualizer instead of an explicit `.list` call,
 /// which consumes a `Seq` (#9930).
 // Cost: O(n), n = nodes of the term.
-pub(super) fn view_list_call(names: &NameScope, inner: &Expr) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn view_list_call(names: &NameScope, inner: &Expr) -> Result<RakuAstNode, ParseFailure> {
     // `@$x`: the parser keeps the scalar as `Grouped` (so the subscript-assign
     // lvalue path treats it like `@($x)`), but rakudo's node holds the bare
     // variable, not a `Circumfix::Parentheses`.
@@ -316,7 +316,7 @@ pub(super) fn view_list_call(names: &NameScope, inner: &Expr) -> Result<RakuAstN
 /// The hash contextualizer of a scalar (`%$h`), which the parser spells as a
 /// sugared `.hash` call, as `Contextualizer::Hash` over the variable itself.
 // Cost: O(n), n = nodes of the term.
-pub(super) fn view_hash_call(names: &NameScope, inner: &Expr) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn view_hash_call(names: &NameScope, inner: &Expr) -> Result<RakuAstNode, ParseFailure> {
     Ok(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::ContextualizerHash,
@@ -331,7 +331,7 @@ pub(super) fn view_sugar_call(
     names: &NameScope,
     method: &str,
     target: &Expr,
-) -> Option<Result<RakuAstNode, RuntimeError>> {
+) -> Option<Result<RakuAstNode, ParseFailure>> {
     match (method, target) {
         (_, Expr::Var(topic)) if topic == "_" => None,
         ("item", _) => Some(view_item_call(names, target)),

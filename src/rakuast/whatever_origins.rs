@@ -5,6 +5,7 @@
 
 use super::{RakuAstClass, RakuAstNode};
 use crate::ast::SrcSpan;
+use crate::rakuast::{Item, ItemView};
 
 /// A byte range of the source, when known.
 type Range = Option<(usize, usize)>;
@@ -76,17 +77,13 @@ pub(super) fn operand_ranges(
 /// byte ranges of its `operands`: the first at the application's start, the
 /// last at its end, when the text there is a `*`.
 // Cost: O(k), k = operands.
-pub(super) fn list_operand_ranges(
-    node: &RakuAstNode,
-    operands: &[crate::value::Value],
-    ranges: &mut [Range],
-) {
+pub(super) fn list_operand_ranges(node: &RakuAstNode, operands: &[Item], ranges: &mut [Range]) {
     let Some((from, to)) = super::infix_origins::byte_range(node) else {
         return;
     };
     let priming = |i: usize| {
         operands.get(i).is_some_and(|v| match v.view() {
-            crate::value::ValueView::RakuAst(o) => o.class == RakuAstClass::WhateverCodeArgument,
+            ItemView::RakuAst(o) => o.class == RakuAstClass::WhateverCodeArgument,
             _ => false,
         })
     };

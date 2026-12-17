@@ -6,7 +6,11 @@ use crate::value::{RuntimeError, Value};
 
 // Cost: O(1).
 fn set_origin(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
-    target.rakuast_edit(|node| crate::rakuast::origin::set_origin(node, &args[0]))
+    target.rakuast_edit(|node| {
+        crate::rakuast::origin::set_origin(node, &crate::rakuast::Item::from_value(&args[0]))
+            .map(|i| i.to_value())
+            .map_err(crate::value::RuntimeError::from)
+    })
 }
 
 pub(super) static ROWS: &[MethodRow] = &[MethodRow {

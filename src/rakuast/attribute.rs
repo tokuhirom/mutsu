@@ -35,9 +35,10 @@ use super::view::{name_from_identifier, node_field, unsupported, view_expr};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::attr_trait::AttrTrait;
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast_visit::VisitMut;
+use crate::rakuast::{Item, ItemView};
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
 use argument::trait_argument;
 pub(super) use argument::{lower_paren_argument, paren_argument};
 
@@ -72,12 +73,12 @@ pub(super) struct AttributeTraits {
     pub(super) of_type: Option<String>,
 }
 
-fn trait_is(name: &str, argument: Option<RakuAstNode>) -> Value {
+fn trait_is(name: &str, argument: Option<RakuAstNode>) -> Item {
     let mut fields = vec![node_field(Some("name"), name_from_identifier(name))];
     if let Some(argument) = argument {
         fields.push(node_field(Some("argument"), argument));
     }
-    Value::rakuast(Box::new(RakuAstNode {
+    Item::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::TraitIs,
         fields,
@@ -87,7 +88,7 @@ fn trait_is(name: &str, argument: Option<RakuAstNode>) -> Value {
 impl AttributeTraits {
     /// The `Trait::*` nodes of the written traits, in written order.
     // Cost: O(t + a), t = traits, a = size of their arguments.
-    fn items(&self, names: &NameScope) -> Result<Vec<Value>, RuntimeError> {
+    fn items(&self, names: &NameScope) -> Result<Vec<Item>, ParseFailure> {
         let mut custom = self.unknown_traits.iter();
         let mut handles = self.handles_terms.iter();
         let mut items = Vec::with_capacity(self.order.len());
@@ -140,7 +141,7 @@ impl AttributeTraits {
                         .is_type
                         .as_deref()
                         .ok_or_else(|| unsupported("attribute `is TYPE` without a type"))?;
-                    Value::rakuast(Box::new(RakuAstNode {
+                    Item::rakuast(Box::new(RakuAstNode {
                         origin: Default::default(),
                         class: RakuAstClass::TraitIs,
                         fields: vec![node_field(
@@ -162,7 +163,7 @@ impl AttributeTraits {
                                 trait_is(name, Some(trait_argument(names, argument)?))
                             }
                         },
-                        "does" => Value::rakuast(Box::new(RakuAstNode {
+                        "does" => Item::rakuast(Box::new(RakuAstNode {
                             origin: Default::default(),
                             class: RakuAstClass::TraitDoes,
                             fields: vec![node_field(None, super::bareword::simple_type_node(name))],
@@ -174,13 +175,13 @@ impl AttributeTraits {
                                 is_rw: false,
                                 is_raw: false,
                                 ..
-                            }) => Value::rakuast(Box::new(RakuAstNode {
+                            }) => Item::rakuast(Box::new(RakuAstNode {
                                 origin: Default::default(),
                                 class: RakuAstClass::TraitWill,
                                 fields: vec![
                                     super::view::leaf_field(
                                         Some("phase"),
-                                        Value::str_from(name.as_str()),
+                                        Item::str_from(name.as_str()),
                                     ),
                                     node_field(
                                         Some("block"),
@@ -201,7 +202,7 @@ impl AttributeTraits {
                     let term = handles
                         .next()
                         .ok_or_else(|| unsupported("attribute `handles` spelling not kept"))?;
-                    Value::rakuast(Box::new(RakuAstNode {
+                    Item::rakuast(Box::new(RakuAstNode {
                         origin: Default::default(),
                         class: RakuAstClass::TraitHandles,
                         fields: vec![node_field(None, view_handles_term(names, term)?)],
@@ -217,7 +218,7 @@ impl AttributeTraits {
 /// Bare identifiers in a `handles(...)` list name delegated methods, so their
 /// term value is the method name string rather than a lexical bareword.
 // Cost: O(e), e = size of the handles term.
-fn view_handles_term(names: &NameScope, term: &Expr) -> Result<RakuAstNode, RuntimeError> {
+fn view_handles_term(names: &NameScope, term: &Expr) -> Result<RakuAstNode, ParseFailure> {
     struct MethodNames;
     impl VisitMut for MethodNames {
         fn visit_expr_mut(&mut self, expr: &mut Expr) {
@@ -250,7 +251,7 @@ pub(super) fn add_traits(
     names: &NameScope,
     decl: &mut RakuAstNode,
     traits: &AttributeTraits,
-) -> Result<(), RuntimeError> {
+) -> Result<(), ParseFailure> {
     let mut items = traits.items(names)?;
     if items.is_empty() {
         return Ok(());
@@ -294,7 +295,7 @@ fn string_argument(argument: &Expr) -> Option<String> {
 pub(super) fn lower_traits(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<AttributeTraits, RuntimeError> {
+) -> Result<AttributeTraits, ParseFailure> {
     let refuse = || super::lower::unsupported(node);
     let mut traits = AttributeTraits::default();
     let Some(field) = node.fields.iter().find(|f| f.name == Some("traits")) else {
@@ -308,7 +309,7 @@ pub(super) fn lower_traits(
     // attribute the parser keeps it as a custom trait.
     let is_aggregate = matches!(super::lower::leaf_str(node, "sigil")?.as_str(), "@" | "%");
     for item in items {
-        let ValueView::RakuAst(t) = item.view() else {
+        let ItemView::RakuAst(t) = item.view() else {
             return Err(refuse());
         };
         match t.class {
@@ -366,7 +367,7 @@ fn lower_trait_is(
     t: &RakuAstNode,
     is_aggregate: bool,
     traits: &mut AttributeTraits,
-) -> Result<(), RuntimeError> {
+) -> Result<(), ParseFailure> {
     let refuse = || super::lower::unsupported(node);
     // `is TYPE`.
     if let [field] = t.fields.as_slice()
@@ -390,7 +391,7 @@ fn lower_trait_is(
         return Ok(());
     }
     let name_leaf = positional_leaf(named_child(t, "name")?)?;
-    let ValueView::Str(name) = name_leaf.view() else {
+    let ItemView::Str(name) = name_leaf.view() else {
         return Err(refuse());
     };
     let name = name.to_string();
@@ -515,7 +516,7 @@ fn is_bind_adverb(argument: &Expr) -> bool {
 /// none to hide.
 // Cost: O(f + t), f = fields of `decl`, t = its traits.
 pub(super) fn without_implicit_traits(decl: &RakuAstNode) -> Option<RakuAstNode> {
-    let is_will_build = |v: &Value| matches!(v.view(), ValueView::RakuAst(t) if t.class == RakuAstClass::TraitWillBuild);
+    let is_will_build = |v: &Item| matches!(v.view(), ItemView::RakuAst(t) if t.class == RakuAstClass::TraitWillBuild);
     let traits = decl.fields.iter().find(|f| f.name == Some("traits"))?;
     let RakuAstFieldValue::List(items) = &traits.value else {
         return None;

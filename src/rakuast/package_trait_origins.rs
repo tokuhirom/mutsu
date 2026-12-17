@@ -13,8 +13,8 @@
 
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::SrcSpan;
+use crate::rakuast::{Item, ItemView};
 use crate::scope::NameScope;
-use crate::value::{Value, ValueView};
 
 /// One `is NAME` / `does NAME` / `hides NAME` clause of a header.
 struct Clause {
@@ -48,7 +48,7 @@ pub(super) fn apply(names: &NameScope, decl: &mut RakuAstNode, header: SrcSpan) 
     let keys: Vec<Option<(RakuAstClass, String)>> = traits
         .iter()
         .map(|value| match value.view() {
-            ValueView::RakuAst(node) => trait_key(node),
+            ItemView::RakuAst(node) => trait_key(node),
             _ => None,
         })
         .collect();
@@ -69,25 +69,25 @@ pub(super) fn apply(names: &NameScope, decl: &mut RakuAstNode, header: SrcSpan) 
         }
         let k = keys[..i].iter().filter(|k| same(k)).count();
         let clause = written[k];
-        let ValueView::RakuAst(node) = value.view() else {
+        let ItemView::RakuAst(node) = value.view() else {
             continue;
         };
         let mut node = RakuAstNode::clone(node);
         super::origin::set_span(&mut node, clause.whole);
         if let Some(first) = node.fields.first_mut()
             && let RakuAstFieldValue::Node(held) = &mut first.value
-            && let ValueView::RakuAst(named) = held.view()
+            && let ItemView::RakuAst(named) = held.view()
         {
             let mut named = RakuAstNode::clone(named);
             super::routine_origins::type_origin(&mut named, clause.name_at);
-            *held = Value::rakuast(Box::new(named));
+            *held = Item::rakuast(Box::new(named));
         }
         if let Some(parens) = clause.argument {
             super::infix_origins::with_child(&mut node, "argument", |argument| {
                 parenthesized_argument(names, argument, parens)
             });
         }
-        *value = Value::rakuast(Box::new(node));
+        *value = Item::rakuast(Box::new(node));
     }
 }
 
@@ -109,7 +109,7 @@ fn trait_key(node: &RakuAstNode) -> Option<(RakuAstClass, String)> {
     let RakuAstFieldValue::Node(held) = &node.fields[0].value else {
         return None;
     };
-    let ValueView::RakuAst(named) = held.view() else {
+    let ItemView::RakuAst(named) = held.view() else {
         return None;
     };
     let name = match named.class {
@@ -210,7 +210,7 @@ pub(super) fn block_from_first_trait(decl: &mut RakuAstNode, block: SrcSpan, hea
         .find(|f| f.name == Some("traits"))
         .and_then(|f| match &f.value {
             RakuAstFieldValue::List(traits) => traits.first().and_then(|v| match v.view() {
-                ValueView::RakuAst(node) => super::infix_origins::byte_range(node),
+                ItemView::RakuAst(node) => super::infix_origins::byte_range(node),
                 _ => None,
             }),
             _ => None,
@@ -261,7 +261,7 @@ pub(super) fn name_adverbs(name: &mut RakuAstNode, at: usize) -> usize {
     };
     let mut cursor = at;
     for value in pairs.iter_mut() {
-        let ValueView::RakuAst(pair) = value.view() else {
+        let ItemView::RakuAst(pair) = value.view() else {
             return at;
         };
         if pair.class != RakuAstClass::ColonPairValue {
@@ -292,7 +292,7 @@ pub(super) fn name_adverbs(name: &mut RakuAstNode, at: usize) -> usize {
             super::origin::set_span(quote, SrcSpan::new(cursor + open - 1, end));
             super::origin::word_quote_inner(quote, SrcSpan::new(cursor + open, end - 1));
         });
-        *value = Value::rakuast(Box::new(pair));
+        *value = Item::rakuast(Box::new(pair));
         cursor = end;
     }
     cursor

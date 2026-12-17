@@ -6,6 +6,7 @@
 
 use super::{RakuAstClass, RakuAstNode};
 use crate::ast::SrcSpan;
+use crate::rakuast::{Item, ItemView};
 
 /// Give the body of `node`, an anonymous routine written at `span`, its
 /// ranges, when it has none yet.
@@ -37,11 +38,11 @@ pub(super) fn place(node: &mut RakuAstNode, span: SrcSpan) {
         if list.1 > 0
             && let Some(field) = blockoid.fields.first_mut()
             && let super::RakuAstFieldValue::Node(held) = &mut field.value
-            && let crate::value::ValueView::RakuAst(inner) = held.view()
+            && let ItemView::RakuAst(inner) = held.view()
         {
             let mut statements = RakuAstNode::clone(inner);
             super::origin::set_span(&mut statements, SrcSpan::new(list.0, list.1));
-            *held = crate::value::Value::rakuast(Box::new(statements));
+            *held = Item::rakuast(Box::new(statements));
         }
     });
 }
@@ -60,7 +61,7 @@ fn statements_range(list: &RakuAstNode) -> Option<(usize, usize)> {
         })
         .flatten()
         .map(|v| match v.view() {
-            crate::value::ValueView::RakuAst(n) => super::infix_origins::byte_range(n),
+            ItemView::RakuAst(n) => super::infix_origins::byte_range(n),
             _ => None,
         })
         .collect::<Option<_>>()?;

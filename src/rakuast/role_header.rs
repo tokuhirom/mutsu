@@ -2,7 +2,8 @@
 
 use super::RakuAstField;
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::ast::parse_failure::ParseFailure;
+use crate::rakuast::{Item, ItemView};
 
 const DECLARATION_NAME: &str = "role-declaration-name";
 
@@ -12,21 +13,21 @@ const DECLARATION_NAME: &str = "role-declaration-name";
 pub(super) fn construct(
     class_name: &str,
     method: &str,
-    args: &[Value],
-) -> Option<Result<Value, RuntimeError>> {
+    args: &[Item],
+) -> Option<Result<Item, ParseFailure>> {
     if (class_name, method) != ("RakuAST::Statement::Also", "new") {
         return None;
     }
     let mut traits = Vec::new();
     for arg in args {
         match arg.view() {
-            ValueView::Pair(key, value) if key.as_str() == "traits" => {
+            ItemView::Pair(key, value) if key.as_str() == Some("traits") => {
                 traits = match value.view() {
-                    ValueView::RakuAst(_) => vec![value.clone()],
+                    ItemView::RakuAst(_) => vec![value.clone()],
                     _ => match value.as_list_items() {
                         Some(items) => items.to_vec(),
                         None => {
-                            return Some(Err(RuntimeError::new(
+                            return Some(Err(ParseFailure::new(
                                 "RakuAST::Statement::Also.new expects `traits` to be a list",
                             )));
                         }
@@ -34,13 +35,13 @@ pub(super) fn construct(
                 };
             }
             _ => {
-                return Some(Err(RuntimeError::new(
+                return Some(Err(ParseFailure::new(
                     "RakuAST::Statement::Also.new takes only `traits`",
                 )));
             }
         }
     }
-    Some(Ok(Value::rakuast(Box::new(RakuAstNode {
+    Some(Ok(Item::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::StatementAlso,
         fields: vec![RakuAstField {
@@ -56,7 +57,7 @@ pub(super) fn retain_name(fields: &mut Vec<super::RakuAstField>, name: crate::sy
     if crate::value::is_internal_anon_type_name(name.as_str()) {
         fields.push(super::view::leaf_field(
             Some(DECLARATION_NAME),
-            Value::str_from(name.as_str()),
+            Item::str_from(name.as_str()),
         ));
     }
 }
@@ -68,7 +69,7 @@ pub(super) fn is_source_field(field: &super::RakuAstField) -> bool {
 
 /// Constructed nodes have no source name and still allocate a fresh one.
 // Cost: O(f + k), f = field count, k = name length.
-pub(super) fn retained_name(node: &RakuAstNode) -> Result<Option<String>, RuntimeError> {
+pub(super) fn retained_name(node: &RakuAstNode) -> Result<Option<String>, ParseFailure> {
     if !node.fields.iter().any(is_source_field) {
         return Ok(None);
     }

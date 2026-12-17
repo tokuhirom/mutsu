@@ -34,9 +34,10 @@
 use super::lower::{named_child, named_child_or_positional, positional_leaf};
 use super::view::{leaf_field, name_from_identifier, node_field, statement_expression};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, Stmt};
+use crate::rakuast::{Item, ItemView};
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
 
 /// The tag a bare `is export` exports under.
 const DEFAULT_TAG: &str = "DEFAULT";
@@ -61,7 +62,7 @@ pub(super) fn trait_is_type(
     names: &NameScope,
     name: &str,
     argument: Option<RakuAstNode>,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let mut fields = vec![node_field(
         Some("type"),
         super::type_build::build_type_node(names, name)?,
@@ -85,11 +86,11 @@ pub(super) fn is_type_trait_name(name: &str) -> bool {
             || name.chars().next().is_some_and(char::is_uppercase))
 }
 
-fn colon_pair_true(tag: &str) -> Value {
-    Value::rakuast(Box::new(RakuAstNode {
+fn colon_pair_true(tag: &str) -> Item {
+    Item::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::ColonPairTrue,
-        fields: vec![leaf_field(None, Value::str(tag.to_string()))],
+        fields: vec![leaf_field(None, Item::str(tag.to_string()))],
     }))
 }
 
@@ -104,7 +105,7 @@ pub(super) fn export_argument(tags: &[String]) -> Option<RakuAstNode> {
 pub(super) fn explicit_export_argument(tags: &[String]) -> Option<RakuAstNode> {
     let expression = match tags {
         [only] => match colon_pair_true(only).view() {
-            ValueView::RakuAst(node) => (*node).clone(),
+            ItemView::RakuAst(node) => (*node).clone(),
             _ => unreachable!("colon_pair_true builds a node"),
         },
         _ => RakuAstNode {
@@ -116,7 +117,7 @@ pub(super) fn explicit_export_argument(tags: &[String]) -> Option<RakuAstNode> {
                     RakuAstNode {
                         origin: Default::default(),
                         class: RakuAstClass::Infix,
-                        fields: vec![leaf_field(None, Value::str_from(","))],
+                        fields: vec![leaf_field(None, Item::str_from(","))],
                     },
                 ),
                 RakuAstField {
@@ -142,7 +143,7 @@ pub(super) fn explicit_export_argument(tags: &[String]) -> Option<RakuAstNode> {
 
 /// The tags of an `is export(…)` argument, or `None` for a shape other than
 /// `:TAG` colonpairs.
-pub(super) fn export_tags(argument: &RakuAstNode) -> Result<Option<Vec<String>>, RuntimeError> {
+pub(super) fn export_tags(argument: &RakuAstNode) -> Result<Option<Vec<String>>, ParseFailure> {
     if argument.class != RakuAstClass::CircumfixParentheses {
         return Ok(None);
     }
@@ -164,7 +165,7 @@ pub(super) fn export_tags(argument: &RakuAstNode) -> Result<Option<Vec<String>>,
             };
             let mut pairs = Vec::with_capacity(items.len());
             for item in items {
-                let ValueView::RakuAst(node) = item.view() else {
+                let ItemView::RakuAst(node) = item.view() else {
                     return Ok(None);
                 };
                 pairs.push(node);
@@ -179,7 +180,7 @@ pub(super) fn export_tags(argument: &RakuAstNode) -> Result<Option<Vec<String>>,
             return Ok(None);
         }
         match positional_leaf(pair)?.view() {
-            ValueView::Str(tag) => tags.push(tag.to_string()),
+            ItemView::Str(tag) => tags.push(tag.to_string()),
             _ => return Ok(None),
         }
     }
@@ -198,12 +199,12 @@ pub(super) fn add_flags(
     let only = spans.is_some_and(|s| s.only);
     if private {
         node.fields
-            .insert(0, leaf_field(Some("private"), Value::truth(true)));
+            .insert(0, leaf_field(Some("private"), Item::truth(true)));
     }
     if multi || only {
         let word = if multi { "multi" } else { "only" };
         node.fields
-            .insert(0, leaf_field(Some("multiness"), Value::str_from(word)));
+            .insert(0, leaf_field(Some("multiness"), Item::str_from(word)));
     }
 }
 
@@ -259,7 +260,7 @@ pub(super) fn lower_custom(
     names: &NameScope,
     owner: &RakuAstNode,
     t: &RakuAstNode,
-) -> Result<Option<(String, Option<Expr>)>, RuntimeError> {
+) -> Result<Option<(String, Option<Expr>)>, ParseFailure> {
     let type_name = named_child(t, "type")
         .ok()
         .map(|type_node| super::type_lower::type_constraint(names, owner, type_node))
@@ -269,7 +270,7 @@ pub(super) fn lower_custom(
         type_name
     } else {
         let name = positional_leaf(named_child(t, "name")?)?;
-        let ValueView::Str(name) = name.view() else {
+        let ItemView::Str(name) = name.view() else {
             return Ok(None);
         };
         name.to_string()
@@ -345,7 +346,7 @@ fn lower_argument(
     names: &NameScope,
     owner: &RakuAstNode,
     argument: &RakuAstNode,
-) -> Result<Expr, RuntimeError> {
+) -> Result<Expr, ParseFailure> {
     if argument.class == RakuAstClass::QuotedString {
         super::lower::lower_expr(names, argument)
     } else {

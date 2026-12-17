@@ -17,8 +17,9 @@ use super::lower::{child_node, lower_expr, named_child, positional_leaf, unsuppo
 use super::view::{node_field, plain_infix, view_expr};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
+use crate::ast::parse_failure::ParseFailure;
+use crate::rakuast::{Item, ItemView};
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
 
 /// The metaoperator class a reduction operator's first letter names, and the
 /// operator it wraps (`Z+` -> Zip over `+`), or `None` for a plain infix.
@@ -53,7 +54,7 @@ fn meta_letter(class: RakuAstClass) -> Option<char> {
 
 /// The `Term::Reduce` node of `[op] expr`.
 // Cost: O(n), n = nodes of the reduced list.
-pub(super) fn view(names: &NameScope, op: &str, expr: &Expr) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn view(names: &NameScope, op: &str, expr: &Expr) -> Result<RakuAstNode, ParseFailure> {
     let (triangle, infix_op) = match op.strip_prefix('\\') {
         Some(stripped) => (true, stripped),
         None => (false, op),
@@ -81,7 +82,7 @@ pub(super) fn view(names: &NameScope, op: &str, expr: &Expr) -> Result<RakuAstNo
         fields: vec![
             RakuAstField {
                 name: Some("triangle"),
-                value: RakuAstFieldValue::Node(Value::truth(triangle)),
+                value: RakuAstFieldValue::Node(Item::truth(triangle)),
             },
             node_field(Some("infix"), infix),
             node_field(Some("args"), arglist),
@@ -91,11 +92,11 @@ pub(super) fn view(names: &NameScope, op: &str, expr: &Expr) -> Result<RakuAstNo
 
 /// `Term::Reduce` back to `Expr::Reduction`.
 // Cost: O(n), n = nodes of the node.
-pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Expr, RuntimeError> {
+pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Expr, ParseFailure> {
     let infix = named_child(node, "infix")?;
-    let base = |inner: &RakuAstNode| -> Result<String, RuntimeError> {
+    let base = |inner: &RakuAstNode| -> Result<String, ParseFailure> {
         match positional_leaf(inner)?.view() {
-            ValueView::Str(s) => Ok(s.to_string()),
+            ItemView::Str(s) => Ok(s.to_string()),
             _ => Err(unsupported(node)),
         }
     };
@@ -105,7 +106,7 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Expr, Runti
             let letter = meta_letter(class).ok_or_else(|| unsupported(node))?;
             let inner = match infix.fields.first().map(|f| &f.value) {
                 Some(RakuAstFieldValue::Node(v)) => match v.view() {
-                    ValueView::RakuAst(inner) if inner.class == RakuAstClass::Infix => inner,
+                    ItemView::RakuAst(inner) if inner.class == RakuAstClass::Infix => inner,
                     _ => return Err(unsupported(node)),
                 },
                 _ => return Err(unsupported(node)),

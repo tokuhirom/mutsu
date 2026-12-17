@@ -1,10 +1,11 @@
 //! Regex declaration nodes and their parser-owned reflection provenance.
 use super::view::{leaf_field, name_from_identifier, node_field, regex_node, signature};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, ParamDef, Stmt};
+use crate::rakuast::Item;
 use crate::regex_tree::RegexTree;
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value};
 
 /// `[my|our] token NAME(SIG) { … }`: scope precedes the method-style signature
 /// and body; the default `has` scope is omitted.
@@ -16,8 +17,8 @@ pub(super) fn view_node(
     tree: &RegexTree,
     placement: (Option<&str>, Option<&str>),
     param_defs: &[ParamDef],
-    export_trait: Option<Value>,
-) -> Result<RakuAstNode, RuntimeError> {
+    export_trait: Option<Item>,
+) -> Result<RakuAstNode, ParseFailure> {
     let _underscore_scope = super::underscore_bindings::Scope::parameters(param_defs);
     with_body(
         names,
@@ -39,15 +40,15 @@ pub(super) fn with_body(
     placement: (Option<&str>, Option<&str>),
     param_defs: &[ParamDef],
     body: RakuAstNode,
-    traits: Vec<Value>,
-) -> Result<RakuAstNode, RuntimeError> {
+    traits: Vec<Item>,
+) -> Result<RakuAstNode, ParseFailure> {
     let (scope, multiness) = placement;
     let mut fields = Vec::with_capacity(6);
     if let Some(scope) = scope {
-        fields.push(leaf_field(Some("scope"), Value::str_from(scope)));
+        fields.push(leaf_field(Some("scope"), Item::str_from(scope)));
     }
     if let Some(multiness) = multiness {
-        fields.push(leaf_field(Some("multiness"), Value::str_from(multiness)));
+        fields.push(leaf_field(Some("multiness"), Item::str_from(multiness)));
     }
     if let Some(name) = name {
         fields.push(node_field(Some("name"), name_from_identifier(name)));
@@ -79,15 +80,18 @@ const SOURCE: &str = "declaration-source";
 // Cost: O(s), s = declaration source length.
 pub(super) fn retain_source(node: &mut RakuAstNode, body: &[Stmt]) {
     if let [Stmt::Expr(Expr::Literal(value))] = body {
-        retain_value_source(node, &(value.to_value()));
+        retain_value_source(node, &Item::from(value.clone()));
     }
 }
 
 // Cost: O(s), s = declaration source length.
-pub(super) fn retain_value_source(node: &mut RakuAstNode, value: &Value) {
-    if let Some(source) = value.regex_declared_source() {
+pub(super) fn retain_value_source(node: &mut RakuAstNode, value: &Item) {
+    if let Some(source) = value
+        .as_lit()
+        .and_then(crate::ast::Literal::regex_declared_source)
+    {
         node.fields
-            .push(leaf_field(Some(SOURCE), Value::str(source.to_string())));
+            .push(leaf_field(Some(SOURCE), Item::str(source.to_string())));
     }
 }
 
@@ -101,7 +105,7 @@ pub(super) fn is_source_field(field: &RakuAstField) -> bool {
 pub(super) fn restore_source(
     node: &RakuAstNode,
     value: crate::ast::regex_lit::RegexLit,
-) -> Result<crate::ast::regex_lit::RegexLit, RuntimeError> {
+) -> Result<crate::ast::regex_lit::RegexLit, ParseFailure> {
     if !node.fields.iter().any(is_source_field) {
         return Ok(value);
     }
@@ -112,7 +116,7 @@ pub(super) fn restore_source(
 /// The `scope` a `token`/`regex`/`rule` declaration was written with: `my`,
 /// `our` or none.
 // Cost: O(1).
-pub(super) fn scope(is_my: bool, is_our: bool) -> Result<Option<&'static str>, RuntimeError> {
+pub(super) fn scope(is_my: bool, is_our: bool) -> Result<Option<&'static str>, ParseFailure> {
     match (is_my, is_our) {
         (false, false) => Ok(None),
         (true, false) => Ok(Some("my")),

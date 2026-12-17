@@ -4,25 +4,24 @@
 //! `QuotedString` or a `QuoteWordsAtom` is a `Str`.
 
 use super::{RakuAstNode, node_accessor};
-use crate::value::Value;
+use crate::rakuast::Item;
 
 /// `Literal.return-type`: the type object of the node's value.
 // Cost: O(1).
-pub(crate) fn literal_return_type(node: &RakuAstNode) -> Value {
-    let name = node_accessor(node, "value").map_or("Mu", |value| {
-        crate::value::type_name::value_type_name(&value)
-    });
-    Value::package(crate::symbol::Symbol::intern(name))
+pub(crate) fn literal_return_type(node: &RakuAstNode) -> Item {
+    let name =
+        node_accessor(node, "value").map_or_else(|| "Mu".to_string(), |value| value.type_name());
+    Item::package(crate::symbol::Symbol::intern(&name))
 }
 
 /// `QuotedString.return-type` / `QuoteWordsAtom.return-type`: `Str`.
 // Cost: O(1).
-pub(crate) fn string_return_type() -> Value {
-    Value::package(crate::symbol::Symbol::intern("Str"))
+pub(crate) fn string_return_type() -> Item {
+    Item::package(crate::symbol::Symbol::intern("Str"))
 }
 
 /// `Literal.compile-time-value`: the value the literal holds.
 // Cost: O(1).
-pub(crate) fn literal_compile_time_value(node: &RakuAstNode) -> Value {
-    node_accessor(node, "value").unwrap_or(Value::NIL)
+pub(crate) fn literal_compile_time_value(node: &RakuAstNode) -> Item {
+    node_accessor(node, "value").unwrap_or(Item::NIL)
 }

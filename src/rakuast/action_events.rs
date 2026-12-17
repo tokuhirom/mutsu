@@ -7,7 +7,7 @@
 //! with the character range it covers, in the order the grammar finishes them.
 
 use super::{RakuAstClass as C, RakuAstField, RakuAstFieldValue, RakuAstNode, origin_range};
-use crate::value::{Value, ValueView};
+use crate::rakuast::{Item, ItemView};
 
 /// One production to report.
 pub(crate) struct Event {
@@ -27,10 +27,10 @@ const MAX_DEPTH: usize = 4096;
 /// the inner before the outer.
 // Cost: O(n + c log c), n = nodes of the tree, c = events.
 pub(crate) fn collect(
-    tree: &Value,
+    tree: &Item,
     source: &str,
     comments: &[(i64, i64)],
-    children: &dyn Fn(&RakuAstNode) -> Vec<Value>,
+    children: &dyn Fn(&RakuAstNode) -> Vec<Item>,
 ) -> Vec<Event> {
     let mut events = Vec::new();
     walk(tree, 0, children, &mut events);
@@ -57,12 +57,12 @@ pub(crate) fn collect(
 
 // Cost: O(size of the subtree).
 fn walk(
-    value: &Value,
+    value: &Item,
     depth: usize,
-    children: &dyn Fn(&RakuAstNode) -> Vec<Value>,
+    children: &dyn Fn(&RakuAstNode) -> Vec<Item>,
     out: &mut Vec<Event>,
 ) {
-    let ValueView::RakuAst(node) = value.view() else {
+    let ItemView::RakuAst(node) = value.view() else {
         return;
     };
     if depth > MAX_DEPTH {
@@ -99,7 +99,7 @@ fn module_name(node: &RakuAstNode) -> Option<String> {
     }
     let name = node.fields.iter().find_map(|f| match (&f.name, &f.value) {
         (Some("module-name"), RakuAstFieldValue::Node(v)) => match v.view() {
-            ValueView::RakuAst(n) => Some(n.clone()),
+            ItemView::RakuAst(n) => Some(n.clone()),
             _ => None,
         },
         _ => None,
@@ -108,7 +108,7 @@ fn module_name(node: &RakuAstNode) -> Option<String> {
     for RakuAstField { value, .. } in &name.fields {
         match value {
             RakuAstFieldValue::Node(v) => match v.view() {
-                ValueView::Str(s) => parts.push(s.to_string()),
+                ItemView::Str(s) => parts.push(s.to_string()),
                 _ => parts.push(super::name_parts::part_identifier(v)?),
             },
             RakuAstFieldValue::List(values) => {

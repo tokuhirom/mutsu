@@ -8,7 +8,8 @@
 //! ...). Nodes among the paragraphs are kept as they are (#18981).
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::ast::parse_failure::ParseFailure;
+use crate::rakuast::{Item, ItemView};
 
 /// The types whose paragraphs hold implicit code blocks.
 const IMPLICIT: &[&str] = &[
@@ -17,15 +18,12 @@ const IMPLICIT: &[&str] = &[
 
 /// `Doc::Block.from-paragraphs(:@paragraphs, *%_)`.
 // Cost: O(a + n), a = arguments, n = size of the paragraphs.
-pub(crate) fn from_paragraphs(args: &[Value]) -> Result<Value, RuntimeError> {
+pub(crate) fn from_paragraphs(args: &[Item]) -> Result<Item, ParseFailure> {
     let mut raw = Vec::new();
     let mut rest = Vec::with_capacity(args.len());
     for arg in args {
         match arg.view() {
-            ValueView::Pair(key, value) if key == "paragraphs" => {
-                raw = items(value);
-            }
-            ValueView::ValuePair(key, value) if key.to_string_value() == "paragraphs" => {
+            ItemView::Pair(key, value) if key.as_str() == Some("paragraphs") => {
                 raw = items(value);
             }
             _ => rest.push(arg.clone()),
@@ -33,11 +31,11 @@ pub(crate) fn from_paragraphs(args: &[Value]) -> Result<Value, RuntimeError> {
     }
     let block =
         super::named_ctor::construct("RakuAST::Doc::Block", &rest).unwrap_or_else(|| {
-            Err(RuntimeError::new(
+            Err(ParseFailure::new(
                 "RakuAST::Doc::Block.new is not available",
             ))
         })?;
-    let ValueView::RakuAst(node) = block.view() else {
+    let ItemView::RakuAst(node) = block.view() else {
         return Ok(block);
     };
     let mut node = (*node).clone();
@@ -60,9 +58,9 @@ pub(crate) fn from_paragraphs(args: &[Value]) -> Result<Value, RuntimeError> {
                             Some((lemma, body)) => (lemma.to_string(), Some(body.to_string())),
                             None => (text.to_string(), None),
                         };
-                        out.push(Value::str(lemma));
+                        out.push(Item::str(lemma));
                         if let Some(body) = body {
-                            rest_parts.push(Value::str(body));
+                            rest_parts.push(Item::str(body));
                         }
                     }
                     None => out.push(first),
@@ -82,25 +80,20 @@ pub(crate) fn from_paragraphs(args: &[Value]) -> Result<Value, RuntimeError> {
     for paragraph in out {
         super::doc_block_edit::add_paragraph(&mut node, &paragraph)?;
     }
-    Ok(Value::rakuast(Box::new(node)))
+    Ok(Item::rakuast(Box::new(node)))
 }
 
 /// The items of a list argument, or the argument itself.
 // Cost: O(n), n = items.
-fn items(value: &Value) -> Vec<Value> {
+fn items(value: &Item) -> Vec<Item> {
     value.as_list_items().map_or_else(
         || vec![value.clone()],
-        |items| {
-            items
-                .iter()
-                .map(|i| i.with_deref(|v| v.descalarize().clone()))
-                .collect()
-        },
+        |items| items.iter().map(|i| i.deref_container()).collect(),
     )
 }
 
 // Cost: O(1).
-fn is_str(value: &Value) -> bool {
+fn is_str(value: &Item) -> bool {
     value.as_str().is_some()
 }
 
@@ -137,14 +130,14 @@ fn after_chars(line: &str, n: usize) -> &str {
 /// width of leading whitespace; a blank line becomes `"\n"`; a line with too
 /// little whitespace dies, as rakudo does.
 // Cost: O(n), n = size of the paragraphs.
-fn marginalize(margin: &str, raw: Vec<Value>) -> Result<Vec<Value>, RuntimeError> {
+fn marginalize(margin: &str, raw: Vec<Item>) -> Result<Vec<Item>, ParseFailure> {
     let width = margin.chars().count();
     if width == 0 {
         return Ok(raw);
     }
     raw.into_iter()
         .map(|paragraph| {
-            if matches!(paragraph.view(), ValueView::RakuAst(_)) {
+            if matches!(paragraph.view(), ItemView::RakuAst(_)) {
                 return Ok(paragraph);
             }
             let text = paragraph.to_string_value();
@@ -155,20 +148,20 @@ fn marginalize(margin: &str, raw: Vec<Value>) -> Result<Vec<Value>, RuntimeError
                 } else if line.chars().all(char::is_whitespace) {
                     out.push('\n');
                 } else {
-                    return Err(RuntimeError::new(format!(
+                    return Err(ParseFailure::new(format!(
                         "'{}'\n    does not have enough whitespace to allow for a margin of {width} positions",
                         line.strip_suffix('\n').unwrap_or(line)
                     )));
                 }
             }
-            Ok(Value::str(out))
+            Ok(Item::str(out))
         })
         .collect()
 }
 
 /// `Paragraph.from-string($text)` of a string paragraph; a node stays.
 // Cost: O(n), n = length of the text.
-fn from_string_value(paragraph: &Value) -> Result<Value, RuntimeError> {
+fn from_string_value(paragraph: &Item) -> Result<Item, ParseFailure> {
     match paragraph.as_str() {
         Some(text) => super::doc_edit::paragraph_from_text(text),
         None => Ok(paragraph.clone()),
@@ -177,14 +170,14 @@ fn from_string_value(paragraph: &Value) -> Result<Value, RuntimeError> {
 
 /// The leading whitespace of a node paragraph (`""` when it has none).
 // Cost: O(w + d), w = the whitespace, d = depth of the first paragraph.
-fn node_leading_ws(paragraph: &Value) -> String {
+fn node_leading_ws(paragraph: &Item) -> String {
     let ws = match paragraph.view() {
-        ValueView::RakuAst(node) => match node.class {
+        ItemView::RakuAst(node) => match node.class {
             RakuAstClass::DocBlock => super::doc_block_edit::leading_whitespace(node),
             RakuAstClass::DocParagraph => super::doc_edit::leading_whitespace(node),
             _ => return String::new(),
         },
-        ValueView::Str(_) => return leading_ws(&paragraph.to_string_value()).to_string(),
+        ItemView::Str(_) => return leading_ws(&paragraph.to_string_value()).to_string(),
         _ => return String::new(),
     };
     ws.as_str().map(str::to_string).unwrap_or_default()
@@ -193,25 +186,25 @@ fn node_leading_ws(paragraph: &Value) -> String {
 /// `!interpret-implicit-code-blocks(@paragraphs)`: lines indented deeper than
 /// the text around them become `implicit-code` blocks, the rest paragraphs.
 // Cost: O(n), n = size of the paragraphs.
-fn implicit_code_blocks(paragraphs: &[Value], out: &mut Vec<Value>) -> Result<(), RuntimeError> {
+fn implicit_code_blocks(paragraphs: &[Item], out: &mut Vec<Item>) -> Result<(), ParseFailure> {
     let mut ws = String::new();
     let mut offset = 0usize;
     let mut lines: Vec<String> = Vec::new();
     let mut codes: Vec<String> = Vec::new();
-    let add_lines = |lines: &mut Vec<String>, out: &mut Vec<Value>| {
+    let add_lines = |lines: &mut Vec<String>, out: &mut Vec<Item>| {
         if !lines.is_empty() {
             out.push(super::doc_edit::paragraph_from_text(&lines.concat())?);
             lines.clear();
         }
-        Ok::<(), RuntimeError>(())
+        Ok::<(), ParseFailure>(())
     };
-    let add_codes = |codes: &mut Vec<String>, ws: &str, out: &mut Vec<Value>| {
+    let add_codes = |codes: &mut Vec<String>, ws: &str, out: &mut Vec<Item>| {
         if !codes.is_empty() {
             let paragraph = super::doc_edit::paragraph_from_text(&codes.concat())?;
             out.push(implicit_code(ws, paragraph));
             codes.clear();
         }
-        Ok::<(), RuntimeError>(())
+        Ok::<(), ParseFailure>(())
     };
     for paragraph in paragraphs {
         let Some(text) = paragraph.as_str() else {
@@ -269,21 +262,21 @@ fn implicit_code_blocks(paragraphs: &[Value], out: &mut Vec<Value>) -> Result<()
 
 /// `Doc::Block.new(:margin($ws), :type<implicit-code>, :paragraphs(...))`.
 // Cost: O(1).
-fn implicit_code(ws: &str, paragraph: Value) -> Value {
-    let leaf = |name: &'static str, value: Value| RakuAstField {
+fn implicit_code(ws: &str, paragraph: Item) -> Item {
+    let leaf = |name: &'static str, value: Item| RakuAstField {
         name: Some(name),
         value: RakuAstFieldValue::Node(value),
     };
     let mut fields = Vec::with_capacity(3);
     if !ws.is_empty() {
-        fields.push(leaf("margin", Value::str(ws.to_string())));
+        fields.push(leaf("margin", Item::str(ws.to_string())));
     }
-    fields.push(leaf("type", Value::str("implicit-code".to_string())));
+    fields.push(leaf("type", Item::str("implicit-code".to_string())));
     fields.push(RakuAstField {
         name: Some("paragraphs"),
         value: RakuAstFieldValue::List(vec![paragraph]),
     });
-    Value::rakuast(Box::new(RakuAstNode {
+    Item::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::DocBlock,
         fields,
@@ -294,8 +287,8 @@ fn implicit_code(ws: &str, paragraph: Value) -> Value {
 /// paragraphs spell, and `:header-row(0)` when the legacy heuristic finds a
 /// header and none was configured.
 // Cost: O(n), n = size of the paragraphs.
-fn table(node: &mut RakuAstNode, paragraphs: &[Value], out: &mut Vec<Value>) {
-    let text: String = paragraphs.iter().map(Value::to_string_value).collect();
+fn table(node: &mut RakuAstNode, paragraphs: &[Item], out: &mut Vec<Item>) {
+    let text: String = paragraphs.iter().map(Item::to_string_value).collect();
     let lines: Vec<&str> = text.lines().collect();
     let Some(table) = super::pod_table::read(&lines) else {
         return;
@@ -303,24 +296,24 @@ fn table(node: &mut RakuAstNode, paragraphs: &[Value], out: &mut Vec<Value>) {
     for part in table.parts {
         out.push(match part {
             super::pod_table::TablePart::Row(row) => {
-                Value::rakuast(Box::new(super::pod_table::row_node(&row)))
+                Item::rakuast(Box::new(super::pod_table::row_node(&row)))
             }
-            super::pod_table::TablePart::Separator(text) => Value::str(text),
+            super::pod_table::TablePart::Separator(text) => Item::str(text),
         });
     }
     let configured = super::doc_block_edit::config_keys(node)
         .as_list_items()
         .is_some_and(|keys| keys.iter().any(|k| k.as_str() == Some("header-row")));
     if table.header_row && !configured {
-        let zero = Value::rakuast(Box::new(RakuAstNode {
+        let zero = Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::IntLiteral,
             fields: vec![RakuAstField {
                 name: None,
-                value: RakuAstFieldValue::Node(Value::int(0)),
+                value: RakuAstFieldValue::Node(Item::int(0)),
             }],
         }));
-        let key = Value::str("header-row".to_string());
+        let key = Item::str("header-row".to_string());
         // `add-config` refuses only a non-block or a non-Str key.
         let _ = super::doc_block_edit::add_config(node, &key, &zero);
     }

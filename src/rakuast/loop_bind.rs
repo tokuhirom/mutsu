@@ -1,6 +1,7 @@
 //! The pointy parameter of a `while` / `until` / `repeat` loop: the loop
 //! expansion `rakuast::lower` runs over a written `PointyBlock`.
 
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, ParamDef, Stmt};
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
@@ -16,7 +17,7 @@ pub(crate) fn loop_pointy_clause(
     body: Vec<Stmt>,
     is_until: bool,
     label: Option<String>,
-) -> Result<Stmt, crate::value::RuntimeError> {
+) -> Result<Stmt, ParseFailure> {
     Ok(expand_loop(
         cond,
         defs.and_then(|mut defs| defs.pop()),

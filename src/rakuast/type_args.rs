@@ -4,8 +4,9 @@ use super::type_build::{MAX_TYPE_DEPTH, application_open, build_type_node_at};
 use super::view::{is_simple_type, node_field, unsupported, view_expr};
 use super::{RakuAstClass, RakuAstNode};
 use crate::ast::Expr;
+use crate::ast::parse_failure::ParseFailure;
+use crate::rakuast::Item;
 use crate::scope::NameScope;
-use crate::value::RuntimeError;
 
 /// Yield comma-separated arguments without splitting inside brackets or quotes.
 struct ArgSources<'a> {
@@ -80,7 +81,7 @@ fn is_type_spelling(source: &str) -> bool {
 /// A colonpair argument (`:coerce(&f)`, `:!flag`) of a type application that
 /// only survives as source text: parse it as the expression it is.
 // Cost: O(n), n = argument spelling length.
-fn colonpair_argument(names: &NameScope, source: &str) -> Result<RakuAstNode, RuntimeError> {
+fn colonpair_argument(names: &NameScope, source: &str) -> Result<RakuAstNode, ParseFailure> {
     let (statements, _) = crate::parser::parse_program(source)?;
     let mut expressions = statements
         .iter()
@@ -97,7 +98,7 @@ pub(super) fn parameterized_type_node(
     names: &NameScope,
     spelling: &str,
     parsed: Option<&[Expr]>,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     parameterized_type_node_at(names, spelling, parsed, 0)
 }
 
@@ -106,7 +107,7 @@ pub(super) fn parameterized_type_node_at(
     spelling: &str,
     parsed: Option<&[Expr]>,
     depth: usize,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     if depth >= MAX_TYPE_DEPTH {
         return Err(unsupported("type composition exceeds 128 levels"));
     }
@@ -167,7 +168,7 @@ pub(super) fn parameterized_type_node_at(
             {
                 super::view::view_literal(names, &value)?
             } else if let Some(value) = super::type_build::string_literal_value(source) {
-                super::view::quoted_string(crate::value::Value::str(value))
+                super::view::quoted_string(Item::str(value))
             } else if source.starts_with(':') {
                 colonpair_argument(names, source)?
             } else {

@@ -87,13 +87,15 @@ impl Interpreter {
         {
             return None;
         }
-        crate::rakuast::construct(
+        (crate::rakuast::construct(
             &crate::scope::NameScope::default(),
             name,
             method.as_str(),
             args,
         )
-        .transpose()
+        .map_err(RuntimeError::from)
+        .transpose())
+        .map(|r| r.map(|i| i.to_value()))
     }
 
     /// Use the shared default constructor for named arguments or for

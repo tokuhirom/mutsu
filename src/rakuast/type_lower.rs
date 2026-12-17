@@ -13,8 +13,9 @@ use super::lower::{
 use super::name_parts::{self, NameShape};
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
+use crate::ast::parse_failure::ParseFailure;
+use crate::rakuast::ItemView;
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, ValueView};
 
 /// Return-value literals retain their expression form instead of becoming names.
 // Cost: O(n), n = constraint spelling length.
@@ -22,7 +23,7 @@ pub(super) fn return_constraint(
     names: &NameScope,
     owner: &RakuAstNode,
     node: &RakuAstNode,
-) -> Result<String, RuntimeError> {
+) -> Result<String, ParseFailure> {
     match node.class {
         RakuAstClass::IntLiteral | RakuAstClass::NumLiteral | RakuAstClass::RatLiteral => {
             regex_subrule_argument_source(names, node)
@@ -59,7 +60,7 @@ pub(super) fn type_constraint(
     names: &NameScope,
     owner: &RakuAstNode,
     type_node: &RakuAstNode,
-) -> Result<String, RuntimeError> {
+) -> Result<String, ParseFailure> {
     type_constraint_at(names, owner, type_node, 0)
 }
 
@@ -70,7 +71,7 @@ pub(super) fn parent_type_constraint(
     names: &NameScope,
     owner: &RakuAstNode,
     node: &RakuAstNode,
-) -> Result<String, RuntimeError> {
+) -> Result<String, ParseFailure> {
     let name = type_constraint(names, owner, node)?;
     let mut base = node;
     for _ in 0..super::type_build::MAX_TYPE_DEPTH {
@@ -91,9 +92,9 @@ fn type_constraint_at(
     owner: &RakuAstNode,
     type_node: &RakuAstNode,
     depth: usize,
-) -> Result<String, RuntimeError> {
+) -> Result<String, ParseFailure> {
     if depth >= super::type_build::MAX_TYPE_DEPTH {
-        return Err(RuntimeError::new(
+        return Err(ParseFailure::new(
             "RakuAST: type composition exceeds 128 levels",
         ));
     }
@@ -135,7 +136,7 @@ fn type_constraint_at(
                     let RakuAstFieldValue::Node(value) = &constraint.value else {
                         return Err(unsupported(owner));
                     };
-                    let ValueView::RakuAst(constraint) = value.view() else {
+                    let ItemView::RakuAst(constraint) = value.view() else {
                         return Err(unsupported(owner));
                     };
                     type_constraint_at(names, owner, constraint, depth + 1)?
@@ -160,7 +161,7 @@ fn type_constraint_at(
                 let RakuAstFieldValue::Node(value) = &field.value else {
                     return Err(unsupported(owner));
                 };
-                let ValueView::RakuAst(arg) = value.view() else {
+                let ItemView::RakuAst(arg) = value.view() else {
                     return Err(unsupported(owner));
                 };
                 if field.name.is_some() {
@@ -189,7 +190,7 @@ pub(super) fn type_application_args(
     names: &NameScope,
     owner: &RakuAstNode,
     type_node: &RakuAstNode,
-) -> Result<Option<Vec<Expr>>, RuntimeError> {
+) -> Result<Option<Vec<Expr>>, ParseFailure> {
     if type_node.class != RakuAstClass::TypeParameterized {
         return Ok(None);
     }
@@ -208,7 +209,7 @@ pub(super) fn type_application_args(
             let RakuAstFieldValue::Node(value) = &field.value else {
                 return Err(unsupported(owner));
             };
-            let ValueView::RakuAst(node) = value.view() else {
+            let ItemView::RakuAst(node) = value.view() else {
                 return Err(unsupported(owner));
             };
             if node.class == RakuAstClass::TypeSimple {
@@ -229,7 +230,7 @@ fn argument_type_constraint(
     names: &NameScope,
     owner: &RakuAstNode,
     node: &RakuAstNode,
-) -> Result<String, RuntimeError> {
+) -> Result<String, ParseFailure> {
     argument_type_constraint_at(names, owner, node, 0)
 }
 
@@ -238,7 +239,7 @@ fn argument_type_constraint_at(
     owner: &RakuAstNode,
     node: &RakuAstNode,
     depth: usize,
-) -> Result<String, RuntimeError> {
+) -> Result<String, ParseFailure> {
     let name = type_constraint_at(names, owner, node, depth)?;
     if node.class == RakuAstClass::TypeSimple
         && name_parts::has_leading_empty(named_child_or_positional(node)?)
@@ -255,7 +256,7 @@ fn composed_base(
     owner: &RakuAstNode,
     type_node: &RakuAstNode,
     depth: usize,
-) -> Result<String, RuntimeError> {
+) -> Result<String, ParseFailure> {
     let base = named_child(type_node, "base-type")?;
     type_constraint_at(names, owner, base, depth)
 }
@@ -266,7 +267,7 @@ fn named_bool(node: &RakuAstNode, name: &str) -> Option<bool> {
         return None;
     };
     match value.view() {
-        ValueView::Bool(b) => Some(b),
+        ItemView::Bool(b) => Some(b),
         _ => None,
     }
 }

@@ -7,7 +7,9 @@
 //! on rakudo 2026.11, where every predicate answers a Bool (#18976).
 
 use super::{RakuAstClass, RakuAstNode, node_accessor};
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::ast::parse_failure::ParseFailure;
+use crate::rakuast::{Item, ItemView};
+use crate::value::ValueView;
 
 /// The pseudo-package names rakudo's `Name::Part::Simple.is-pseudo-package`
 /// accepts (`GLOBAL`, `PROCESS` and `PARENT` are not among them).
@@ -35,16 +37,16 @@ enum Part {
 }
 
 // Cost: O(f), f = fields of the part.
-fn classify(part: &Value) -> Part {
+fn classify(part: &Item) -> Part {
     match part.view() {
-        ValueView::RakuAst(n) => match n.class {
+        ItemView::RakuAst(n) => match n.class {
             RakuAstClass::NamePartSimple => node_accessor(n, "name")
                 .and_then(|v| v.as_str().map(str::to_string))
                 .map_or(Part::Other, Part::Simple),
             RakuAstClass::NamePartEmptyEdge => Part::Empty,
             _ => Part::Other,
         },
-        ValueView::Package(name) if name.with_str(|n| n == "RakuAST::Name::Part::EmptyEdge") => {
+        ItemView::Package(name) if name.with_str(|n| n == "RakuAST::Name::Part::EmptyEdge") => {
             Part::Empty
         }
         _ => Part::Other,
@@ -52,24 +54,24 @@ fn classify(part: &Value) -> Part {
 }
 
 // Cost: O(p), p = parts of the name.
-fn parts(node: &RakuAstNode) -> Vec<Value> {
+fn parts(node: &RakuAstNode) -> Vec<Item> {
     node_accessor(node, "parts")
-        .and_then(|v| v.as_list_items().map(<[Value]>::to_vec))
+        .and_then(|v| v.as_list_items().map(std::borrow::Cow::into_owned))
         .unwrap_or_default()
 }
 
 /// The answer to `method` on the `Name` `node`, `None` for a method this
 /// module does not answer.
 // Cost: O(p), p = parts of the name.
-pub(crate) fn call(node: &RakuAstNode, method: &str) -> Option<Value> {
+pub(crate) fn call(node: &RakuAstNode, method: &str) -> Option<Item> {
     let parts = parts(node);
     let kinds: Vec<Part> = parts.iter().map(classify).collect();
     let all_empty = !kinds.is_empty() && kinds.iter().all(|k| matches!(k, Part::Empty));
-    let flag = |b: bool| Some(Value::truth(b));
+    let flag = |b: bool| Some(Item::truth(b));
     let first_simple = |wanted: &dyn Fn(&str) -> bool| matches!(kinds.first(), Some(Part::Simple(name)) if wanted(name));
     match method {
         "is-identifier" => flag(kinds.len() == 1 && matches!(kinds[0], Part::Simple(_))),
-        "is-simple" => Some(Value::truth(
+        "is-simple" => Some(Item::truth(
             kinds.iter().all(|k| matches!(k, Part::Simple(_))),
         )),
         "is-multi-part" => flag(kinds.len() > 1 && !all_empty),
@@ -79,15 +81,15 @@ pub(crate) fn call(node: &RakuAstNode, method: &str) -> Option<Value> {
         "is-installable" => flag(!all_empty),
         // `::Foo`, `::($x)`: a name that starts with `::` searches packages.
         "is-package-search" => flag(parts.first().is_some_and(is_empty_edge)),
-        "has-colonpairs" => Some(Value::truth(
+        "has-colonpairs" => Some(Item::truth(
             node_accessor(node, "colonpairs")
                 .and_then(|v| v.as_list_items().map(|items| !items.is_empty()))
                 .unwrap_or(false),
         )),
         // The identifier of a one-part simple name, else the empty string.
         "simple-identifier" => match kinds.as_slice() {
-            [Part::Simple(name)] => Some(Value::str(name.clone())),
-            _ => Some(Value::str(String::new())),
+            [Part::Simple(name)] => Some(Item::str(name.clone())),
+            _ => Some(Item::str(String::new())),
         },
         // `Foo::` is `Foo`: the trailing `::` of a package lookup left off,
         // the colonpairs kept.
@@ -115,9 +117,9 @@ pub(crate) fn call(node: &RakuAstNode, method: &str) -> Option<Value> {
 // Cost: O(p + t), p = parts, t = length of the expressions' source.
 pub(crate) fn indirect_canonical(node: &RakuAstNode) -> Option<String> {
     let parts = parts(node);
-    let has_expression = parts.iter().any(|p| {
-        matches!(p.view(), ValueView::RakuAst(n) if n.class == RakuAstClass::NamePartExpression)
-    });
+    let has_expression = parts.iter().any(
+        |p| matches!(p.view(), ItemView::RakuAst(n) if n.class == RakuAstClass::NamePartExpression),
+    );
     if !has_expression {
         return None;
     }
@@ -130,7 +132,7 @@ pub(crate) fn indirect_canonical(node: &RakuAstNode) -> Option<String> {
             Part::Simple(name) => name,
             Part::Empty => String::new(),
             Part::Other => {
-                let ValueView::RakuAst(n) = part.view() else {
+                let ItemView::RakuAst(n) = part.view() else {
                     return None;
                 };
                 let expr = super::infix_origins::child_at(n, 0)?;
@@ -144,7 +146,7 @@ pub(crate) fn indirect_canonical(node: &RakuAstNode) -> Option<String> {
 /// The source text `node`'s origin covers.
 // Cost: O(t), t = end offset of the origin.
 fn origin_text(node: &RakuAstNode) -> Option<String> {
-    let origin = node.origin.0.as_ref()?;
+    let origin = node.origin.0.as_ref()?.to_value();
     let ValueView::Instance { attributes, .. } = origin.view() else {
         return None;
     };
@@ -171,26 +173,26 @@ fn origin_text(node: &RakuAstNode) -> Option<String> {
 
 /// Whether `part` is the `EmptyEdge` a leading or trailing `::` makes.
 // Cost: O(1).
-fn is_empty_edge(part: &Value) -> bool {
+fn is_empty_edge(part: &Item) -> bool {
     match part.view() {
-        ValueView::RakuAst(n) => n.class == RakuAstClass::NamePartEmptyEdge,
-        ValueView::Package(name) => name.with_str(|n| n == "RakuAST::Name::Part::EmptyEdge"),
+        ItemView::RakuAst(n) => n.class == RakuAstClass::NamePartEmptyEdge,
+        ItemView::Package(name) => name.with_str(|n| n == "RakuAST::Name::Part::EmptyEdge"),
         _ => false,
     }
 }
 
 /// The colonpairs of the `Name` `node`.
 // Cost: O(c), c = colonpairs.
-fn colonpairs(node: &RakuAstNode) -> Vec<Value> {
+fn colonpairs(node: &RakuAstNode) -> Vec<Item> {
     node_accessor(node, "colonpairs")
-        .and_then(|v| v.as_list_items().map(<[Value]>::to_vec))
+        .and_then(|v| v.as_list_items().map(std::borrow::Cow::into_owned))
         .unwrap_or_default()
 }
 
 /// The key of the colonpair `pair` (`ver` of `:ver<1.1>`).
 // Cost: O(f), f = fields of the pair.
-fn pair_key(pair: &Value) -> Option<String> {
-    let ValueView::RakuAst(node) = pair.view() else {
+fn pair_key(pair: &Item) -> Option<String> {
+    let ItemView::RakuAst(node) = pair.view() else {
         return None;
     };
     node_accessor(node, "key").and_then(|v| v.as_str().map(str::to_string))
@@ -199,12 +201,12 @@ fn pair_key(pair: &Value) -> Option<String> {
 /// `has-colonpair($key)` / `first-colonpair($key)` / `without-colonpair($key)`
 /// on the `Name` `node`, `None` for any other method.
 // Cost: O(c + p), c = colonpairs, p = parts.
-pub(crate) fn call_with_key(node: &RakuAstNode, method: &str, key: &str) -> Option<Value> {
+pub(crate) fn call_with_key(node: &RakuAstNode, method: &str, key: &str) -> Option<Item> {
     let pairs = colonpairs(node);
-    let matches = |pair: &Value| pair_key(pair).as_deref() == Some(key);
+    let matches = |pair: &Item| pair_key(pair).as_deref() == Some(key);
     match method {
-        "has-colonpair" => Some(Value::truth(pairs.iter().any(matches))),
-        "first-colonpair" => Some(pairs.into_iter().find(matches).unwrap_or(Value::NIL)),
+        "has-colonpair" => Some(Item::truth(pairs.iter().any(matches))),
+        "first-colonpair" => Some(pairs.into_iter().find(matches).unwrap_or(Item::NIL)),
         "without-colonpair" => {
             let kept = pairs.into_iter().filter(|p| !matches(p)).collect();
             Some(with_colonpairs(parts(node), kept))
@@ -215,7 +217,7 @@ pub(crate) fn call_with_key(node: &RakuAstNode, method: &str, key: &str) -> Opti
 
 /// A name over `parts` with the colonpairs `pairs`.
 // Cost: O(p + c).
-fn with_colonpairs(parts: Vec<Value>, pairs: Vec<Value>) -> Value {
+fn with_colonpairs(parts: Vec<Item>, pairs: Vec<Item>) -> Item {
     let mut name = super::name_parts::name_from_parts(parts);
     if !pairs.is_empty() {
         name.fields.push(super::RakuAstField {
@@ -223,49 +225,49 @@ fn with_colonpairs(parts: Vec<Value>, pairs: Vec<Value>) -> Value {
             value: super::RakuAstFieldValue::List(pairs),
         });
     }
-    Value::rakuast(Box::new(name))
+    Item::rakuast(Box::new(name))
 }
 
 /// `name` / `is-empty` / `is-pseudo-package` of a `Name::Part::*` node (#18977):
 /// a simple part's identifier, an edge's empty string, an expression part's
 /// compile-time value. `None` for any other node or method.
 // Cost: O(f), f = fields of the part.
-pub(crate) fn part_call(node: &RakuAstNode, method: &str) -> Option<Value> {
+pub(crate) fn part_call(node: &RakuAstNode, method: &str) -> Option<Item> {
     match (node.class, method) {
-        (RakuAstClass::NamePartSimple, "is-empty") => Some(Value::truth(
+        (RakuAstClass::NamePartSimple, "is-empty") => Some(Item::truth(
             node_accessor(node, "name")
                 .and_then(|v| v.as_str().map(str::is_empty))
                 .unwrap_or(true),
         )),
-        (RakuAstClass::NamePartSimple, "is-pseudo-package") => Some(Value::truth(
+        (RakuAstClass::NamePartSimple, "is-pseudo-package") => Some(Item::truth(
             node_accessor(node, "name")
                 .and_then(|v| v.as_str().map(|n| PSEUDO_PACKAGES.contains(&n)))
                 .unwrap_or(false),
         )),
-        (RakuAstClass::NamePartEmptyEdge, "name") => Some(Value::str(String::new())),
-        (RakuAstClass::NamePartEmptyEdge, "is-empty") => Some(Value::truth(true)),
-        (RakuAstClass::NamePartEmptyEdge, "is-pseudo-package") => Some(Value::truth(false)),
-        (RakuAstClass::NamePartExpression, "is-empty") => Some(Value::truth(false)),
+        (RakuAstClass::NamePartEmptyEdge, "name") => Some(Item::str(String::new())),
+        (RakuAstClass::NamePartEmptyEdge, "is-empty") => Some(Item::truth(true)),
+        (RakuAstClass::NamePartEmptyEdge, "is-pseudo-package") => Some(Item::truth(false)),
+        (RakuAstClass::NamePartExpression, "is-empty") => Some(Item::truth(false)),
         // The value of the literal the part holds (`::("foo")` is `foo`).
         (RakuAstClass::NamePartExpression, "name") => {
             let expr = super::infix_origins::child_at(node, 0)?;
-            Some(node_accessor(expr, "value").unwrap_or(Value::NIL))
+            Some(node_accessor(expr, "value").unwrap_or(Item::NIL))
         }
         _ => None,
     }
 }
 
 // Cost: O(p), p = parts.
-fn name_value(parts: Vec<Value>) -> Value {
-    Value::rakuast(Box::new(super::name_parts::name_from_parts(parts)))
+fn name_value(parts: Vec<Item>) -> Item {
+    Item::rakuast(Box::new(super::name_parts::name_from_parts(parts)))
 }
 
 /// `qualified-with($target)`: a name over the parts of `$target` followed by
 /// this name's own, except that a name that starts with `GLOBAL` is already
 /// absolute and answers its parts without that first one.
 // Cost: O(p + q), p, q = parts of this name and of the target.
-pub(crate) fn qualified_with(node: &RakuAstNode, target: &Value) -> Result<Value, RuntimeError> {
-    let ValueView::RakuAst(target_node) = target.view() else {
+pub(crate) fn qualified_with(node: &RakuAstNode, target: &Item) -> Result<Item, ParseFailure> {
+    let ItemView::RakuAst(target_node) = target.view() else {
         return Err(not_a_name(target));
     };
     if target_node.class != RakuAstClass::Name {
@@ -281,10 +283,10 @@ pub(crate) fn qualified_with(node: &RakuAstNode, target: &Value) -> Result<Value
     Ok(name_value(all))
 }
 
-fn not_a_name(target: &Value) -> RuntimeError {
-    RuntimeError::new(format!(
+fn not_a_name(target: &Item) -> ParseFailure {
+    ParseFailure::new(format!(
         "X::TypeCheck::Binding::Parameter: Type check failed in binding to parameter \
          '$target'; expected RakuAST::Name but got {}",
-        crate::value::type_name::value_type_name(target)
+        target.type_name()
     ))
 }

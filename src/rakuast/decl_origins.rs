@@ -13,9 +13,9 @@
 use super::infix_origins::{byte_range, child, child_at, with_child};
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::SrcSpan;
+use crate::rakuast::{Item, ItemView};
 use crate::scope::NameScope;
 use crate::source_comments::trivia_len;
-use crate::value::{Value, ValueView};
 
 /// The scope keywords a declaration may start with.
 const SCOPES: [&str; 6] = ["my", "our", "has", "HAS", "state", "anon"];
@@ -333,15 +333,15 @@ pub(super) fn traits(names: &NameScope, node: &mut RakuAstNode, at: &[TraitAt]) 
     let implicit = nodes
         .iter()
         .rev()
-        .take_while(|v| {
-            matches!(v.view(), ValueView::RakuAst(t) if t.class == RakuAstClass::TraitWillBuild)
-        })
+        .take_while(
+            |v| matches!(v.view(), ItemView::RakuAst(t) if t.class == RakuAstClass::TraitWillBuild),
+        )
         .count();
     if nodes.len() - implicit != at.len() {
         return;
     }
     for (value, clause) in nodes.iter_mut().zip(at) {
-        let ValueView::RakuAst(trait_node) = value.view() else {
+        let ItemView::RakuAst(trait_node) = value.view() else {
             return;
         };
         // `handles q[aie]`: the term, parsed again from its text.
@@ -360,7 +360,7 @@ pub(super) fn traits(names: &NameScope, node: &mut RakuAstNode, at: &[TraitAt]) 
             super::infix_origins::with_child_at(&mut trait_node, 0, |term| {
                 super::fragment_origins::expression(names, term, &text, from)
             });
-            *value = Value::rakuast(Box::new(trait_node));
+            *value = Item::rakuast(Box::new(trait_node));
             continue;
         }
         // `my @a of Int` / `my @a does R`: a `Trait::Of` / `Trait::Does`
@@ -397,7 +397,7 @@ pub(super) fn traits(names: &NameScope, node: &mut RakuAstNode, at: &[TraitAt]) 
             super::infix_origins::with_child_at(&mut trait_node, 0, |ty| {
                 type_origin(ty, (clause.name.0, clause.name.1, clause.name.1))
             });
-            *value = Value::rakuast(Box::new(trait_node));
+            *value = Item::rakuast(Box::new(trait_node));
             continue;
         }
         if trait_node.class != RakuAstClass::TraitIs {
@@ -429,7 +429,7 @@ pub(super) fn traits(names: &NameScope, node: &mut RakuAstNode, at: &[TraitAt]) 
             with_child(&mut trait_node, "type", |ty| {
                 type_origin(ty, (clause.name.0, clause.name.1, clause.name.1))
             });
-            *value = Value::rakuast(Box::new(trait_node));
+            *value = Item::rakuast(Box::new(trait_node));
             continue;
         }
         let name_ok = child(trait_node, "name")
@@ -460,7 +460,7 @@ pub(super) fn traits(names: &NameScope, node: &mut RakuAstNode, at: &[TraitAt]) 
                 }
             });
         }
-        *value = Value::rakuast(Box::new(trait_node));
+        *value = Item::rakuast(Box::new(trait_node));
     }
 }
 
@@ -469,7 +469,7 @@ pub(super) fn traits(names: &NameScope, node: &mut RakuAstNode, at: &[TraitAt]) 
 pub(super) fn leaf(node: &RakuAstNode, name: &str) -> Option<String> {
     node.fields.iter().find_map(|f| match &f.value {
         RakuAstFieldValue::Node(v) if f.name == Some(name) => match v.view() {
-            ValueView::Str(s) => Some(s.to_string()),
+            ItemView::Str(s) => Some(s.to_string()),
             _ => None,
         },
         _ => None,

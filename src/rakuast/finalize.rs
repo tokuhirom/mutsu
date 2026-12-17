@@ -14,10 +14,10 @@
 use crate::scope::NameScope;
 use std::cell::Cell;
 
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::parsed::{Assign, ParsedExpr, ParsedStmt};
 use crate::ast::{Expr, Stmt};
 use crate::ast_visit::VisitMut;
-use crate::value::RuntimeError;
 
 use super::carried;
 
@@ -139,7 +139,7 @@ impl<'s> UnitFinalizer<'s> {
     /// unit, put through the passes that need it whole.
     // Cost: O(n), n = size of the unit.
     #[inline]
-    pub(super) fn finish(mut self, stmts: &mut [Stmt]) -> Result<(), RuntimeError> {
+    pub(super) fn finish(mut self, stmts: &mut [Stmt]) -> Result<(), ParseFailure> {
         // The unit's own list is closed.
         drop(self._top_scope);
         if let Some(err) = self.finalize.failed.take() {
@@ -164,7 +164,7 @@ fn declares_routine(stmt: &Stmt) -> bool {
 /// first.
 struct Finalize<'s> {
     names: &'s NameScope,
-    failed: Option<RuntimeError>,
+    failed: Option<ParseFailure>,
     /// The line of the last `SetLine` of the list being finalized.
     line: Option<i64>,
     /// Per enclosing list, the terms it declares at a later statement that
@@ -242,7 +242,7 @@ impl Finalize<'_> {
                 match super::hyper_prefix::lower_hyper_prefix(&prefix.symbol, prefix.operand) {
                     Some(lowered) => lowered,
                     None => {
-                        self.fail(RuntimeError::new(format!(
+                        self.fail(ParseFailure::new(format!(
                             "hyper prefix `{}` has no lowering",
                             prefix.symbol
                         )));
@@ -284,7 +284,7 @@ impl Finalize<'_> {
         }
     }
 
-    fn fail(&mut self, err: RuntimeError) {
+    fn fail(&mut self, err: ParseFailure) {
         self.failed.get_or_insert(err);
     }
 
@@ -469,7 +469,7 @@ impl VisitMut for Finalize<'_> {
                 super::shadowed_terms::is_value_term(self.names, name)
             }) {
                 Ok(lowered) => *expr = lowered,
-                Err(err) => self.fail(RuntimeError::new(format!("{err:?}"))),
+                Err(err) => self.fail(ParseFailure::new(format!("{err:?}"))),
             }
             return;
         }
@@ -600,7 +600,7 @@ impl VisitMut for Finalize<'_> {
                 super::shadowed_terms::is_value_term(self.names, name)
             }) {
                 Ok(lowered) => *stmt = lowered,
-                Err(err) => self.fail(RuntimeError::new(format!("{err:?}"))),
+                Err(err) => self.fail(ParseFailure::new(format!("{err:?}"))),
             }
             return;
         }
@@ -747,17 +747,19 @@ fn names_setting_item(name: &str) -> bool {
 
 /// Rakudo's compile-time answer to a bareword nothing declares.
 // Cost: O(k), k = length of the name.
-fn undeclared_routine(name: &str, line: i64) -> RuntimeError {
-    let mut err = RuntimeError::undeclared_routine_symbols(
+fn undeclared_routine(name: &str, line: i64) -> ParseFailure {
+    let mut err = crate::value::RuntimeError::undeclared_routine_symbols(
         name,
         format!("Undeclared routine:\n    {name} used at line {line}"),
         Vec::new(),
     );
-    err.set_code(Some(crate::value::RuntimeErrorCode::ParseGeneric));
+    err.set_code(Some(
+        crate::ast::parse_failure::RuntimeErrorCode::ParseGeneric,
+    ));
     if line > 0 {
         err.set_line(Some(line as usize));
     }
-    err
+    err.into()
 }
 
 /// The short names of the types a unit declares, wherever.

@@ -1,0 +1,111 @@
+//! The runtime side of a RakuAST field [`Item`]: the `Value` an item stands
+//! for, and the item a `Value` becomes when the object model stores it in a
+//! tree (ADR-21905 slice 7). A node is shared both ways, so the in-place
+//! builders of the model write through the node every holder sees.
+
+use crate::ast::literal::Literal;
+use crate::rakuast::Item;
+use crate::value::{Value, ValueView};
+
+impl Item {
+    /// The item a runtime value becomes in a tree.
+    // Cost: O(1) for a node or a scalar; O(n) for a pair or list of n items.
+    pub(crate) fn from_value(value: impl std::borrow::Borrow<Value>) -> Item {
+        let value = value.borrow();
+        match value.view() {
+            ValueView::RakuAst(_) => match value.rakuast_arc() {
+                Some(node) => Item::Node(node),
+                None => Item::Lit(Literal::hosted(value.clone())),
+            },
+            ValueView::Pair(key, inner) => Item::pair(key.to_string(), Item::from_value(inner)),
+            ValueView::ValuePair(key, inner) => {
+                Item::pair_of(Item::from_value(key), Item::from_value(inner))
+            }
+            // The literal kinds a tree spells itself, so the syntax side reads
+            // them as such (`RakuAST::Literal.from-value(42+i)`).
+            ValueView::Complex(re, im) => Item::Lit(Literal::complex(re, im)),
+            ValueView::BigInt(n) => Item::Lit(Literal::bigint((**n).clone())),
+            ValueView::Version { .. } => Item::Lit(Literal::version(&value.to_string_value())),
+            _ => Item::Lit(Literal::from(value.clone())),
+        }
+    }
+
+    /// The items runtime values become.
+    // Cost: O(n), n = values.
+    pub(crate) fn from_values(values: &[Value]) -> Vec<Item> {
+        values.iter().map(Item::from_value).collect()
+    }
+
+    /// The runtime value the item stands for.
+    // Cost: O(1) for a node or a scalar; O(n) for a pair or list of n items.
+    pub(crate) fn to_value(&self) -> Value {
+        match self {
+            Item::Node(node) => Value::rakuast_shared(node.clone()),
+            Item::Lit(lit) => lit.to_value(),
+            Item::Pair(pair) => match pair.0.as_str() {
+                Some(key) => Value::pair(key.to_string(), pair.1.to_value()),
+                None => Value::value_pair(pair.0.to_value(), pair.1.to_value()),
+            },
+            Item::List(items) => Value::array(items.iter().map(Item::to_value).collect()),
+        }
+    }
+
+    /// The runtime values items stand for.
+    // Cost: O(n), n = items.
+    pub(crate) fn to_values(items: &[Item]) -> Vec<Value> {
+        items.iter().map(Item::to_value).collect()
+    }
+}
+
+static ITEM_HOST: crate::rakuast::item::ItemHost = crate::rakuast::item::ItemHost {
+    to_string: |item| item.to_value().to_string_value(),
+    list_items: |host| host.value().as_list_items().map(Item::from_values),
+    deref: |host| Item::from_value(host.value().with_deref(|v| v.descalarize().clone())),
+    deitemize: |host| Item::from_value(host.value().clone().deitemize_element()),
+    eqv: |a, b| a.to_value().eqv(&b.to_value()),
+    type_name: |item| crate::value::type_name::value_type_name(&item.to_value()).to_string(),
+    to_literal: |item| Literal::hosted(item.to_value()),
+    from_host: |host| match host.value().view() {
+        ValueView::RakuAst(_) | ValueView::Pair(..) | ValueView::ValuePair(..) => {
+            Item::from_value(host.value())
+        }
+        _ => Item::Lit(Literal::from_host(host.clone())),
+    },
+};
+
+/// Install the runtime's answers about the objects a RakuAST tree holds.
+// Cost: O(1).
+pub(crate) fn install_item_host() {
+    crate::rakuast::item::install_item_host(&ITEM_HOST);
+}
+
+impl From<&Value> for Item {
+    #[inline]
+    fn from(value: &Value) -> Self {
+        Item::from_value(value)
+    }
+}
+
+impl From<Value> for Item {
+    #[inline]
+    fn from(value: Value) -> Self {
+        Item::from_value(&value)
+    }
+}
+
+impl From<&Item> for Value {
+    #[inline]
+    fn from(item: &Item) -> Self {
+        item.to_value()
+    }
+}
+
+/// [`crate::rakuast::node_accessor`] answered as the runtime value a caller
+/// hands on.
+// Cost: the accessor's, plus O(1) for the conversion of a node or a scalar.
+pub(crate) fn node_accessor_value(
+    node: &crate::rakuast::RakuAstNode,
+    method: &str,
+) -> Option<Value> {
+    crate::rakuast::node_accessor(node, method).map(|item| item.to_value())
+}

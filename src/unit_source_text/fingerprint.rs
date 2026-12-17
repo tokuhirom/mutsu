@@ -26,11 +26,11 @@ fn fingerprint_value(value: &Value, hasher: &mut impl std::hash::Hasher) {
             for field in &node.fields {
                 field.name.hash(hasher);
                 match &field.value {
-                    RakuAstFieldValue::Node(child) => fingerprint_value(child, hasher),
+                    RakuAstFieldValue::Node(child) => fingerprint_value(&child.to_value(), hasher),
                     RakuAstFieldValue::List(items) => {
                         items.len().hash(hasher);
                         for item in items {
-                            fingerprint_value(item, hasher);
+                            fingerprint_value(&item.to_value(), hasher);
                         }
                     }
                     RakuAstFieldValue::Adverb(name) => name.hash(hasher),
