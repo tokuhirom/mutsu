@@ -32,6 +32,10 @@ The rules:
   changed (status, failing files or first failures).
 - An open issue whose distribution is now green, excluded, or no longer in the
   ledger is closed with a comment.
+- A failing distribution whose issue was closed after the measured mutsu commit
+  was made is not filed again: the fix that closed it is newer than the binary
+  this sweep ran, so the failure says nothing yet. The next sweep files it if a
+  binary that has the fix still fails.
 
 Triage of a filed issue: fix it in mutsu, or, when the failure is not mutsu's
 (the distribution's own bug, a dependency on rakudo internals), record it in
@@ -157,20 +161,36 @@ def title(kind: str, record: dict) -> str:
 # ---------------------------------------------------------------- the plan
 
 def plan(kind: str, current: dict[str, dict], measured: set[str], issues: list[dict],
-         run_url: str = "", max_new: int = 20) -> list[tuple]:
+         run_url: str = "", max_new: int = 20, closed: list[dict] = (),
+         commit_time=lambda sha: None) -> list[tuple]:
     """What to do: `[("create", dist, title, body) | ("comment", number, body)
-    | ("close", number, body)]`, given the failing records, every distribution
-    the ledger measured, and the open `eco-sweep` issues (`number`, `body`)."""
+    | ("close", number, body) | ("skip", dist, number)]`, given the failing
+    records, every distribution the ledger measured, the open `eco-sweep`
+    issues (`number`, `body`), the recently closed ones (also `closed_at`), and
+    `commit_time(sha)`, the ISO-8601 UTC time of a mutsu commit or None."""
     open_by_dist: dict[str, dict] = {}
     for issue in issues:
         m = MARKER.search(issue.get("body") or "")
         if m and m.group(1) == kind:
             open_by_dist.setdefault(m.group(2), issue)
+    last_closed: dict[str, dict] = {}
+    for issue in closed:
+        m = MARKER.search(issue.get("body") or "")
+        if m and m.group(1) == kind and issue.get("closed_at"):
+            prev = last_closed.get(m.group(2))
+            if prev is None or issue["closed_at"] > prev["closed_at"]:
+                last_closed[m.group(2)] = issue
     actions = []
     new = 0
     for dist, record in sorted(current.items(), key=lambda kv: kv[0].lower()):
         issue = open_by_dist.get(dist)
         if issue is None:
+            fixed = last_closed.get(dist)
+            if fixed is not None:
+                built = commit_time((record.get("measured") or {}).get("mutsu_commit") or "")
+                if built and fixed["closed_at"] > built:
+                    actions.append(("skip", dist, fixed["number"]))
+                    continue
             if new < max_new:
                 actions.append(("create", dist, title(kind, record),
                                 issue_body(kind, record, run_url)))
@@ -224,6 +244,30 @@ def open_issues(repo: str) -> list[dict]:
     return out
 
 
+def closed_issues(repo: str) -> list[dict]:
+    """The most recently closed `eco-sweep` issues (one page is enough: only an
+    issue closed after the sweep's binary was built matters)."""
+    batch = gh(f"repos/{repo}/issues?labels={LABEL}&state=closed"
+               "&sort=updated&direction=desc&per_page=100")
+    return [i for i in batch if "pull_request" not in i]
+
+
+def commit_timer(repo: str):
+    """`sha -> committer date (ISO-8601 UTC)`, or None when GitHub does not know it."""
+    cache: dict[str, str | None] = {}
+
+    def at(sha: str) -> str | None:
+        if not sha:
+            return None
+        if sha not in cache:
+            try:
+                cache[sha] = gh(f"repos/{repo}/commits/{sha}")["commit"]["committer"]["date"]
+            except (RuntimeError, KeyError, TypeError):
+                cache[sha] = None
+        return cache[sha]
+    return at
+
+
 def apply(repo: str, actions: list[tuple]) -> None:
     try:
         gh(f"repos/{repo}/labels", "-X", "POST", body={
@@ -237,6 +281,9 @@ def apply(repo: str, actions: list[tuple]) -> None:
             issue = gh(f"repos/{repo}/issues", "-X", "POST",
                        body={"title": t, "body": body, "labels": LABELS})
             print(f"filed #{issue['number']} {t}")
+        elif action[0] == "skip":
+            _, dist, number = action
+            print(f"not refiling {dist}: #{number} was closed after this binary was built")
         elif action[0] == "comment":
             _, number, body = action
             gh(f"repos/{repo}/issues/{number}/comments", "-X", "POST", body={"body": body})
@@ -273,7 +320,8 @@ def main() -> int:
     measured = {r["dist"] for r in records
                 if not eco.is_excluded(exclude, r.get("dist"), r.get("version"))}
     actions = plan(args.kind, current, measured, open_issues(args.repo),
-                   args.run_url, args.max_new)
+                   args.run_url, args.max_new, closed_issues(args.repo),
+                   commit_timer(args.repo))
     print(f"{args.kind}: {len(current)} failing distribution(s); "
           + ", ".join(f"{n} {k}" for k, n in
                       sorted(_count(a[0] for a in actions).items())) or "nothing to do")
@@ -343,6 +391,19 @@ def _self_test() -> int:
 
     acts = plan("fez", cur, set(cur), [], max_new=1)
     check("--max-new caps the new issues", len([a for a in acts if a[0] == "create"]) == 1)
+
+    closed = [{"number": 9, "closed_at": "2026-12-17T01:21:31Z",
+               "body": issue_body("fez", rec("B", "partial"), "")},
+              {"number": 8, "closed_at": "2026-12-17T01:00:00Z",
+               "body": issue_body("fez", rec("C", "partial"), "")}]
+    built = {"abc": "2026-12-17T01:10:00Z"}.get
+    acts = plan("fez", cur, set(cur), [], closed=closed, commit_time=built)
+    check("an issue closed after the binary was built is not refiled",
+          ("skip", "B", 9) in acts and not any(a[:2] == ("create", "B") for a in acts))
+    check("an issue closed before the binary was built is refiled",
+          any(a[:2] == ("create", "C") for a in acts))
+    acts = plan("fez", cur, set(cur), [], closed=closed)
+    check("an unknown commit time refiles", any(a[:2] == ("create", "B") for a in acts))
 
     blocked = {"dist": "L", "version": "1", "status": "blocked_load",
                "load": {"L": "Could not find Foo", "M": "ok"}}
