@@ -63,7 +63,7 @@ pub(crate) fn is_pinned_nativecall_source(path: Symbol) -> bool {
 
 /// The source file a code value was compiled from.
 // Cost: O(1).
-fn code_source_file(value: &Value) -> Option<Symbol> {
+pub(crate) fn code_source_file(value: &Value) -> Option<Symbol> {
     let inner = match value.view() {
         ValueView::Mixin(inner, _) => inner.as_ref().clone(),
         _ => value.clone(),
