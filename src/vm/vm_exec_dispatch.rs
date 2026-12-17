@@ -5984,6 +5984,11 @@ impl Interpreter {
                     )?;
                 }
             }
+            // Cost: O(1) plus the smartmatch (its cost depends on the matcher).
+            OpCode::WhenTest { slot, matcher_kind } => {
+                self.exec_when_test_op(code, *slot, *matcher_kind)?;
+                *ip += 1;
+            }
             // Cost: O(1) plus the smartmatch (its cost depends on the matcher) and the body.
             OpCode::When {
                 body_end,
