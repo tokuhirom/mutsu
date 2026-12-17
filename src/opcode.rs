@@ -9433,6 +9433,23 @@ impl CompiledCode {
             .chain(walk.into_iter().flatten())
     }
 
+    /// Whether any sub-declaration plan of this chunk has a static view
+    /// (`CompiledSubDeclPlan::static_view_slots`). `true` when unsure (plans
+    /// were added after the answer was cached), so callers fall back to the
+    /// name lookup.
+    // Cost: O(1) expected; O(p), p = plans, on the first call.
+    #[inline]
+    pub(crate) fn may_declare_static_view_routine(&self) -> bool {
+        !self.sub_decl_plans.is_empty()
+            && self
+                .sub_decl_name_index
+                .any_static_view(self.sub_decl_plans.len(), || {
+                    self.sub_decl_plans
+                        .iter()
+                        .any(|p| !p.static_view_slots.is_empty())
+                })
+    }
+
     /// Whether sub-declaration plan `plan_idx` is a frame-lexical routine
     /// (ADR-0113).
     pub(crate) fn is_frame_lexical_sub_plan(&self, plan_idx: u32) -> bool {
@@ -9626,6 +9643,53 @@ impl CompiledCode {
                 }
             }
         }
+    }
+
+    /// The scalar source variables op `op_idx` binds an element to by name:
+    /// the names in the source list an `IndexBindValue` takes from the
+    /// `LoadConst` before it, and the argument sources of a `BIND-POS` /
+    /// `BIND-KEY` call. Aggregates and element sources (`\0idx\0`) are left
+    /// out: the bind resolves those through other paths.
+    // Cost: O(s), s = the op's sources.
+    fn element_bind_source_names(&self, op_idx: usize, op: &OpCode) -> Vec<String> {
+        let sources_idx = match op {
+            OpCode::IndexBindValue => match op_idx.checked_sub(1).map(|i| &self.ops[i]) {
+                Some(OpCode::LoadConst(idx)) => Some(*idx),
+                _ => None,
+            },
+            OpCode::CallMethod {
+                name_idx,
+                arg_sources_idx: Some(sources),
+                ..
+            }
+            | OpCode::CallMethodMut {
+                name_idx,
+                arg_sources_idx: Some(sources),
+                ..
+            } if matches!(
+                self.constants.get(*name_idx as usize).map(Value::view),
+                Some(ValueView::Str(method)) if method.starts_with("BIND-")
+            ) =>
+            {
+                Some(*sources)
+            }
+            _ => None,
+        };
+        let Some(ValueView::Array(items, ..)) = sources_idx
+            .and_then(|idx| self.constants.get(idx as usize))
+            .map(Value::view)
+        else {
+            return Vec::new();
+        };
+        items
+            .iter()
+            .filter_map(|item| match item.view() {
+                ValueView::Str(name) => Some(name.to_string()),
+                ValueView::Pair(name, _) => Some(name.clone()),
+                _ => None,
+            })
+            .filter(|name| !name.contains('\0') && !name.starts_with(['@', '%', '&']))
+            .collect()
     }
 
     /// Mark the slots the ops in `start..end` declare: a `my`/`our`
@@ -11592,6 +11656,18 @@ impl CompiledCode {
             {
                 self.needs_env_sync[slot] = true;
             }
+            // The source variables of an element `:=` (`@d[0] := $n`,
+            // `%d.BIND-KEY(k, $n)`): the store shares the source's container
+            // by looking its name up in the env (`bind_key_source_cell`, the
+            // `promote_bind_source_cell` sites), and promotes a fresh cell when
+            // the env holds none. A source whose slot alone holds its cell
+            // (`my $n := @a[$i]` seated env-free) was promoted away from that
+            // cell, detaching `$n` from `@a[$i]` (#22443).
+            for name in self.element_bind_source_names(op_idx, op) {
+                if let Some(&slot) = locals_map.get(name.as_str()) {
+                    self.needs_env_sync[slot] = true;
+                }
+            }
             // An op that resolves a `@`/`%` container by name to store into it
             // or call a method on it (`@x.push`, `%h{$k} = v`, `@a[$i]++`)
             // reads that name from env (#12526). Only aggregates: a scalar
@@ -12922,13 +12998,19 @@ impl CompiledCode {
     /// In particular, a `use` inside `EVAL` installs exported routines in the
     /// EVAL scope, and a returned closure must retain only the imports its
     /// bytecode can actually call after that scope is restored.
-    pub(crate) fn bare_callee_names(&self) -> std::collections::HashSet<Symbol> {
-        let mut names = std::collections::HashSet::new();
-        self.collect_bare_callee_names(&mut names);
-        names
+    // Cost: O(1) after the first call on this chunk, which is O(o), o = ops
+    // of this chunk and its nested closure chunks.
+    pub(crate) fn bare_callee_names(&self) -> &[Symbol] {
+        self.sub_decl_name_index.bare_callees(|| {
+            let mut names = rustc_hash::FxHashSet::default();
+            self.collect_bare_callee_names(&mut names);
+            let mut names: Vec<Symbol> = names.into_iter().collect();
+            names.sort_unstable_by_key(|s| s.id());
+            names.into_boxed_slice()
+        })
     }
 
-    fn collect_bare_callee_names(&self, names: &mut std::collections::HashSet<Symbol>) {
+    fn collect_bare_callee_names(&self, names: &mut rustc_hash::FxHashSet<Symbol>) {
         for op in &self.ops {
             if let Some(idx) = Self::op_callee_name_const_idx(op)
                 && let Some(ValueView::Str(_)) = self.constants.get(idx as usize).map(Value::view)
