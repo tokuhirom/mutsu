@@ -313,7 +313,7 @@ impl ReadonlyFrameGuard {
     /// Opens a readonly scope (via `enter_readonly_frame`) and returns a
     /// guard that closes it (via `replay_readonly_undo`) on drop.
     pub(crate) fn new(interp: &mut Interpreter) -> Self {
-        let mark = interp.enter_readonly_frame();
+        let mark = interp.lexicals.enter_readonly_frame();
         ReadonlyFrameGuard {
             vars_cell: &*interp.lexicals.readonly_vars
                 as *const std::cell::RefCell<crate::runtime::ReadonlySet>,

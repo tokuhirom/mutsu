@@ -47,7 +47,7 @@ impl Interpreter {
             // `OUR::<Name> := ...` in a module body stores under the package
             // in `our_vars`, which a module read from inside another frame
             // (`my package EXPORT { Mod::Name }`) only sees there.
-            || self.our_table().keys().any(|k| k.starts_with(&prefix))
+            || self.lexicals.our_table().keys().any(|k| k.starts_with(&prefix))
             || self
                 .registry()
                 .classes

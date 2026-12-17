@@ -1353,7 +1353,7 @@ impl Interpreter {
         // will generate closure-instance-specific keys automatically).
         for (slot, key) in &cc.state_locals {
             let scoped_key = self.scoped_state_key(*key);
-            if let Some(val) = self.get_state_var(scoped_key) {
+            if let Some(val) = self.lexicals.get_state_var(scoped_key) {
                 self.locals[*slot] = val.clone();
             }
         }

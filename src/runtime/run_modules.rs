@@ -1551,7 +1551,7 @@ impl Interpreter {
             // name, and the body runs in the loader's env: the mark is the
             // module's own and goes with the load, or the loader's `my $x`
             // of the same name is refused its assignment.
-            let readonly_mark = self.enter_readonly_frame();
+            let readonly_mark = self.lexicals.enter_readonly_frame();
             let result = match self.establish_pod_variables_from_stmts_in(
                 &module_source,
                 facts.pod_ranges.as_ref(),
@@ -1588,7 +1588,7 @@ impl Interpreter {
             {
                 self.finish_rule_plans(session);
             }
-            self.exit_readonly_frame(readonly_mark);
+            self.lexicals.exit_readonly_frame(readonly_mark);
             self.module.import_target_package = saved_import_target;
             // The importer's tables come back, but the module's named docs are
             // kept under its unit: its declarations outlive the load, and so
@@ -1840,7 +1840,7 @@ impl Interpreter {
                     })
                     .collect();
                 for (key, value) in own_lexical_types {
-                    self.unit_lexicals_write(|t| {
+                    self.lexicals.unit_lexicals_write(|t| {
                         t.entry(unit.to_string()).or_default().insert(key, value);
                     });
                 }
@@ -1880,7 +1880,7 @@ impl Interpreter {
                         } else {
                             value.clone().into_container_ref()
                         };
-                        self.unit_lexicals_write(|t| {
+                        self.lexicals.unit_lexicals_write(|t| {
                             t.entry(unit.to_string())
                                 .or_default()
                                 .insert(name.clone(), cell);
@@ -1955,7 +1955,7 @@ impl Interpreter {
                     } else {
                         value.into_container_ref()
                     };
-                    self.unit_lexicals_write(|t| {
+                    self.lexicals.unit_lexicals_write(|t| {
                         t.entry(unit.to_string()).or_default().insert(name, cell);
                     });
                 }
@@ -1983,7 +1983,7 @@ impl Interpreter {
                         self.mark_fresh_cell_declared_untyped(&cell, name);
                         cell
                     };
-                    self.unit_lexicals_write(|t| {
+                    self.lexicals.unit_lexicals_write(|t| {
                         t.entry(unit.to_string())
                             .or_default()
                             .insert(name.clone(), cell);
@@ -2012,7 +2012,7 @@ impl Interpreter {
                 } else {
                     pod.into_container_ref()
                 };
-                self.unit_lexicals_write(|t| {
+                self.lexicals.unit_lexicals_write(|t| {
                     t.entry(unit.to_string())
                         .or_default()
                         .insert("=pod".to_string(), cell);
@@ -2028,7 +2028,7 @@ impl Interpreter {
                 } else {
                     finish.into_container_ref()
                 };
-                self.unit_lexicals_write(|t| {
+                self.lexicals.unit_lexicals_write(|t| {
                     t.entry(unit.to_string())
                         .or_default()
                         .insert("=finish".to_string(), cell);

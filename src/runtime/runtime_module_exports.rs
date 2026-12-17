@@ -802,7 +802,7 @@ impl Interpreter {
                 .get(module)
                 .and_then(|e| e.get(name))
                 .cloned();
-            let our_value = self.our_table().get(qualified.as_str()).cloned();
+            let our_value = self.lexicals.our_table().get(qualified.as_str()).cloned();
             let module_scope_lexicals_r = self.module.world.module_scope_lexicals.read();
             return qualified_binding
                 .filter(|v| !is_type_self_binding(v))
@@ -912,8 +912,8 @@ impl Interpreter {
             // module load restores their lexical env entries after the first
             // import, so a later tagged re-import must read the durable
             // package store as well (e.g. Math::Trig's code aliases).
-            .or_else(|| self.our_table().get(&qualified).cloned())
-            .or_else(|| self.our_table().get(name).cloned())
+            .or_else(|| self.lexicals.our_table().get(&qualified).cloned())
+            .or_else(|| self.lexicals.our_table().get(name).cloned())
             // Code variables use the routine registry as an additional
             // durable store.  This matters for `our &alias = &routine`: the
             // module's lexical `env` entry is restored after its first load,

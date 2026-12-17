@@ -73,7 +73,7 @@ impl Interpreter {
         // flattened) must not shadow it, as it must not for a method (see
         // `inject_class_body_statics`). The previous bindings are handed back
         // for `leave_routine_package` to restore.
-        let statics = if self.class_has_package_lexicals(&cf.package) {
+        let statics = if self.lexicals.class_has_package_lexicals(&cf.package) {
             let mut shadowed = Vec::new();
             self.inject_class_body_statics_saving(&cf.package, &mut shadowed);
             Some(shadowed.into_boxed_slice())

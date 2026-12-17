@@ -293,7 +293,7 @@ impl Interpreter {
                     // this class (`my %lookup = ::?CLASS.^attributes` in the
                     // body), whose `my` statics are recorded under the class,
                     // as for the role's methods composed into it.
-                    let role_sym = if self.class_has_package_lexicals(&cn) {
+                    let role_sym = if self.lexicals.class_has_package_lexicals(&cn) {
                         class_name
                     } else {
                         Symbol::intern(role_name)

@@ -1496,7 +1496,7 @@ impl Interpreter {
                 }
             }
         }
-        self.inherit_frame_lexical_for_body(stmts, &mut code, &mut fns);
+        self.lexicals.inherit_frame_lexical_for_body(stmts, &mut code, &mut fns);
         (code, fns)
     }
 
@@ -1540,7 +1540,7 @@ impl Interpreter {
         compiler.enter_role_body();
         let _unit_file = crate::unit_source_file::UnitSourceFileGuard::enter(compile_unit);
         let (mut code, mut fns) = compiler.compile(stmts);
-        self.inherit_frame_lexical_for_body(stmts, &mut code, &mut fns);
+        self.lexicals.inherit_frame_lexical_for_body(stmts, &mut code, &mut fns);
         self.run_compiled_block_raw(&code, &fns)
     }
 

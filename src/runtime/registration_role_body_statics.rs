@@ -56,7 +56,7 @@ impl Interpreter {
                     marks.insert(name.clone());
                 }
             });
-            self.package_lexicals_write(|table| {
+            self.lexicals.package_lexicals_write(|table| {
                 let store = table.entry(role_name.to_string()).or_default();
                 for (name, value) in statics {
                     store.insert(name, value);
@@ -135,7 +135,7 @@ impl Interpreter {
         if filled.is_empty() {
             return;
         }
-        self.package_lexicals_write(|table| {
+        self.lexicals.package_lexicals_write(|table| {
             let Some(store) = table.get_mut(class) else {
                 return;
             };

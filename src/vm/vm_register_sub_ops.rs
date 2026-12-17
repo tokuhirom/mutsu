@@ -1191,7 +1191,7 @@ impl Interpreter {
                         self.locals[slot_idx] = cell.clone();
                         self.env_mut().insert(name.clone(), cell.clone());
                     }
-                    self.unit_lexicals_write(|table| {
+                    self.lexicals.unit_lexicals_write(|table| {
                         table
                             .entry(unit_key.clone())
                             .or_default()

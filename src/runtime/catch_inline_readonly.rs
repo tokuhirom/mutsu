@@ -11,7 +11,7 @@ impl Interpreter {
     /// parameter made the handler's own `my $reason = .reason` read-only (Red's
     /// `red-compile`). The marks are rebuilt by undoing, on a copy, every
     /// journal entry made since the region was entered; the caller restores
-    /// the live state with [`Self::restore_readonly_state`] after the handler.
+    /// the live state with [`crate::runtime::lexical_state::LexicalState::restore_readonly_state`] after the handler.
     ///
     /// `None` when nothing was journaled since the region was entered (a throw
     /// in the installing frame, or through calls that marked nothing).
@@ -24,7 +24,7 @@ impl Interpreter {
         if self.lexicals.readonly_undo.borrow().len() <= installing_journal {
             return None;
         }
-        let saved = self.take_readonly_state();
+        let saved = self.lexicals.take_readonly_state();
         let mut vars = saved.vars.clone();
         for entry in saved.undo[installing_journal..].iter().rev() {
             match entry {

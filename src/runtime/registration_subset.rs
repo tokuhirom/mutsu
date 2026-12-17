@@ -228,7 +228,7 @@ impl Interpreter {
                 // The spelling still names the package subset once the scope
                 // exits, so it must not be suppressed then: only the env
                 // binding goes (#21848).
-                self.register_lexical_binding_only(name);
+                self.lexicals.register_lexical_binding_only(name);
             } else {
                 self.register_lexical_class(name.to_string());
             }

@@ -133,7 +133,7 @@ impl Interpreter {
             caller_code: self.current_code,
             call_capture: None,
             saved_cur_line: self.cur_source_line,
-            readonly_mark: self.enter_readonly_frame(),
+            readonly_mark: self.lexicals.enter_readonly_frame(),
             saved_locals_base: Some(self.locals.push_frame(0)),
             saved_spill: self.take_call_frame_spill(),
             saved_stack_depth: self.stack.len(),
@@ -165,7 +165,7 @@ impl Interpreter {
             caller_code: self.current_code,
             call_capture: None,
             saved_cur_line: self.cur_source_line,
-            readonly_mark: self.enter_readonly_frame(),
+            readonly_mark: self.lexicals.enter_readonly_frame(),
             saved_locals_base: Some(self.locals.push_frame(0)),
             saved_spill: self.take_call_frame_spill(),
             saved_stack_depth: self.stack.len(),
@@ -220,7 +220,7 @@ impl Interpreter {
                 .active_loop_rw_param_names
                 .pop_frame(caller);
         }
-        self.exit_readonly_frame(frame.readonly_mark);
+        self.lexicals.exit_readonly_frame(frame.readonly_mark);
         self.restore_call_frame_spill(frame.saved_spill.take());
         frame
     }
@@ -915,7 +915,8 @@ impl Interpreter {
         if let Some(ValueView::ContainerRef(arc)) = self.lexsub_alias_slot(name).map(Value::view) {
             return Some(crate::gc::Gc::clone(&arc));
         }
-        if self.lexicals.unit_lexicals.read().is_empty() || !self.unit_lexicals_may_hold(name, None)
+        if self.lexicals.unit_lexicals.read().is_empty()
+            || !self.lexicals.unit_lexicals_may_hold(name, None)
         {
             return None;
         }
@@ -1131,7 +1132,7 @@ impl Interpreter {
         if self.lexicals.unit_lexicals.read().is_empty() || name.is_empty() {
             return None;
         }
-        if !self.unit_lexicals_may_hold(name, name_sym) {
+        if !self.lexicals.unit_lexicals_may_hold(name, name_sym) {
             return None;
         }
         // An enclosing routine's own binding shadows the file-scope one.
@@ -1230,24 +1231,6 @@ impl Interpreter {
             }
         }
         None
-    }
-
-    /// Whether the unit-lexical store can answer `name` at all: an
-    /// unqualified name is looked up under its own spelling in some bucket
-    /// (the mainline capture, a package-less file's bucket, or a package
-    /// chain), so a name no bucket holds resolves to nothing there. Asked
-    /// before the frame and package-chain work, which a free-variable read of
-    /// an ordinary name (a `for` parameter, a closure's captured scalar) paid
-    /// on every read in a module routine (#17429). A qualified name is looked
-    /// up under its bare part, so it always may.
-    // Cost: O(1) expected (one name-filter probe, rebuilt once after a
-    // store mutation).
-    pub(super) fn unit_lexicals_may_hold(&self, name: &str, name_sym: Option<Symbol>) -> bool {
-        let qualified = match name_sym {
-            Some(sym) => crate::qualified::is_qualified(sym),
-            None => crate::qualified::is_qualified_str(name),
-        };
-        qualified || self.lexicals.unit_lexicals.read().contains_name(name)
     }
 
     /// The packages a free-variable read probes the unit-lexical store
@@ -1638,13 +1621,14 @@ impl Interpreter {
         }
         // TRIR's free-variable cache may hold the old plain value
         // (`package_lexicals_write` moves its generation).
-        self.package_lexicals_write(|table| match table.get_value_mut(cur, name) {
-            Some(slot) => {
-                *slot = val.clone();
-                true
-            }
-            None => false,
-        })
+        self.lexicals
+            .package_lexicals_write(|table| match table.get_value_mut(cur, name) {
+                Some(slot) => {
+                    *slot = val.clone();
+                    true
+                }
+                None => false,
+            })
     }
 
     /// Strip pseudo-package qualifiers (GLOBAL::, OUR::, MY::) from a
@@ -2617,7 +2601,7 @@ impl Interpreter {
             if self.locals[i].is_nil() && !self.env().contains_key(name) {
                 continue;
             }
-            if !self.dynamic_local_slot_is_live(code, i, name) {
+            if !self.lexicals.dynamic_local_slot_is_live(code, i, name) {
                 continue;
             }
             let publish = code.needs_env_sync.get(i).copied().unwrap_or(true);
@@ -2626,45 +2610,6 @@ impl Interpreter {
             self.set_env_with_main_alias(name, self.locals[i].clone());
             self.threads.suppress_shared_publish = saved_suppress;
         }
-    }
-
-    /// Whether local slot `i` (named `name`) is safe to publish into `env` by
-    /// bare name right now. Only a *dynamic* (`*`-twigil) local needs the
-    /// check: such a name can be shared, within one `CompiledCode`, by an
-    /// OUTER occurrence that never gets a local slot at all (a top-level `my
-    /// $*OUT = ...` compiles straight to `SetGlobal`) and an UNRELATED,
-    /// textually-later, block-scoped occurrence that does (`{ my $*OUT = ...
-    /// }` gets its own `SetLocalDecl` slot). Both share one flat name in
-    /// `code.locals`, so a bare-name presence check alone (`env().contains_key
-    /// (name)`) cannot tell them apart: it is satisfied as soon as the OUTER
-    /// occurrence runs, even though the block-scoped slot's OWN declaration
-    /// has not executed yet and still holds whatever `env` held for that name
-    /// at this frame's entry (`run_inner`/`run_reuse` seed local slots from
-    /// the ambient env). Publishing that stale seed clobbers the outer
-    /// occurrence's fresh write (#8652).
-    ///
-    /// `self.lexicals.block_declared_vars` (the currently OPEN block scopes of this
-    /// call, see `exec_set_var_dynamic_op`'s "declared within this block
-    /// scope" bookkeeping) is the precise signal: a dynamic local's own
-    /// declaration inserts its symbol there when it runs, and the block exit
-    /// that owns it pops the frame again. So this slot is live exactly when
-    /// its symbol is still findable in one of those open frames.
-    pub(super) fn dynamic_local_slot_is_live(
-        &self,
-        code: &CompiledCode,
-        i: usize,
-        name: &str,
-    ) -> bool {
-        if !name.starts_with('*') {
-            return true;
-        }
-        let Some(sym) = code.locals_sym.get(i).copied() else {
-            return true;
-        };
-        self.lexicals
-            .block_declared_vars
-            .iter()
-            .any(|set| set.contains(&sym))
     }
 
     /// Publish the local slots named in `names` (env-key spellings: `x` for
@@ -2740,7 +2685,7 @@ impl Interpreter {
         if self.is_readonly(name) {
             return;
         }
-        if !self.dynamic_local_slot_is_live(code, i, name) {
+        if !self.lexicals.dynamic_local_slot_is_live(code, i, name) {
             return;
         }
         self.set_env_with_main_alias(name, self.locals[i].clone());
@@ -3592,5 +3537,63 @@ impl crate::runtime::slot_coherence::SlotCoherence {
                     .map(|v| (name.clone(), v.clone()))
             })
             .collect()
+    }
+}
+
+impl crate::runtime::lexical_state::LexicalState {
+    /// Whether the unit-lexical store can answer `name` at all: an
+    /// unqualified name is looked up under its own spelling in some bucket
+    /// (the mainline capture, a package-less file's bucket, or a package
+    /// chain), so a name no bucket holds resolves to nothing there. Asked
+    /// before the frame and package-chain work, which a free-variable read of
+    /// an ordinary name (a `for` parameter, a closure's captured scalar) paid
+    /// on every read in a module routine (#17429). A qualified name is looked
+    /// up under its bare part, so it always may.
+    // Cost: O(1) expected (one name-filter probe, rebuilt once after a
+    // store mutation).
+    pub(super) fn unit_lexicals_may_hold(&self, name: &str, name_sym: Option<Symbol>) -> bool {
+        let qualified = match name_sym {
+            Some(sym) => crate::qualified::is_qualified(sym),
+            None => crate::qualified::is_qualified_str(name),
+        };
+        qualified || self.unit_lexicals.read().contains_name(name)
+    }
+
+    /// Whether local slot `i` (named `name`) is safe to publish into `env` by
+    /// bare name right now. Only a *dynamic* (`*`-twigil) local needs the
+    /// check: such a name can be shared, within one `CompiledCode`, by an
+    /// OUTER occurrence that never gets a local slot at all (a top-level `my
+    /// $*OUT = ...` compiles straight to `SetGlobal`) and an UNRELATED,
+    /// textually-later, block-scoped occurrence that does (`{ my $*OUT = ...
+    /// }` gets its own `SetLocalDecl` slot). Both share one flat name in
+    /// `code.locals`, so a bare-name presence check alone (`env().contains_key
+    /// (name)`) cannot tell them apart: it is satisfied as soon as the OUTER
+    /// occurrence runs, even though the block-scoped slot's OWN declaration
+    /// has not executed yet and still holds whatever `env` held for that name
+    /// at this frame's entry (`run_inner`/`run_reuse` seed local slots from
+    /// the ambient env). Publishing that stale seed clobbers the outer
+    /// occurrence's fresh write (#8652).
+    ///
+    /// `self.block_declared_vars` (the currently OPEN block scopes of this
+    /// call, see `exec_set_var_dynamic_op`'s "declared within this block
+    /// scope" bookkeeping) is the precise signal: a dynamic local's own
+    /// declaration inserts its symbol there when it runs, and the block exit
+    /// that owns it pops the frame again. So this slot is live exactly when
+    /// its symbol is still findable in one of those open frames.
+    pub(super) fn dynamic_local_slot_is_live(
+        &self,
+        code: &CompiledCode,
+        i: usize,
+        name: &str,
+    ) -> bool {
+        if !name.starts_with('*') {
+            return true;
+        }
+        let Some(sym) = code.locals_sym.get(i).copied() else {
+            return true;
+        };
+        self.block_declared_vars
+            .iter()
+            .any(|set| set.contains(&sym))
     }
 }

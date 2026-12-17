@@ -664,7 +664,7 @@ impl Interpreter {
                 // compiler's `X::Dynamic::Postdeclaration` check already exempt.
                 if !self.env().contains_key(name)
                     && !self.is_var_dynamic(name)
-                    && !self.process_dynamics_contains(name)
+                    && !self.lexicals.process_dynamics_contains(name)
                     && !runtime::utils::is_builtin_dynamic_var(name)
                 {
                     let display = if name.starts_with(['@', '%', '&']) {

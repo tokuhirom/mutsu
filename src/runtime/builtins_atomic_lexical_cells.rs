@@ -257,7 +257,7 @@ impl Interpreter {
             return None;
         }
         let container = cur.into_container_ref();
-        self.package_lexicals_write(|table| {
+        self.lexicals.package_lexicals_write(|table| {
             table
                 .get_mut(&pkg)
                 .map(|store| store.insert(bare.to_string(), container.clone()))

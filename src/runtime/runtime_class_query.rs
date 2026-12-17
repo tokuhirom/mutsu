@@ -405,19 +405,6 @@ impl Interpreter {
         parents.is_some_and(|ps| ps.iter().any(|p| self.class_inherits_array(p)))
     }
 
-    /// Check if a class has scoped subs declared in its body.
-    /// True if `class_name` has recorded class-body `my` lexicals (statics)
-    /// stored in `package_lexicals` by `register_class_decl`. A method reading
-    /// such a static (`class C { my $x = ...; method m { $x } }`) resolves it
-    /// via `package_scope_lexical`, which is gated on `current_package` being the
-    /// class — so method dispatch must set `current_package` to the class when
-    /// this returns true (mirrors the `has_class_scoped_subs` gate).
-    pub(crate) fn class_has_package_lexicals(&self, class_name: &str) -> bool {
-        self.lexicals
-            .class_body_static_names.read()
-            .get(class_name)
-            .is_some_and(|m| !m.is_empty())
-    }
 
     /// Inject `class_name`'s recorded class-body `my` statics into the current
     /// (method) env so every read path — the GetGlobal opcode AND the many direct
@@ -499,7 +486,7 @@ impl Interpreter {
             }
             _ => return,
         }
-        for (k, v) in self.class_body_static_meta_lanes(class_name) {
+        for (k, v) in self.lexicals.class_body_static_meta_lanes(class_name) {
             out.push((Symbol::intern(&k), v));
         }
         for lane in self.class_body_static_stale_lanes(class_name) {
@@ -508,24 +495,6 @@ impl Interpreter {
         }
     }
 
-    /// The env metadata lanes of `class_name`'s `@`/`%` statics recorded when
-    /// its body was left (`leave_class_body_static_type`): each static's
-    /// declared element and key type, re-injected with the statics so the
-    /// class's methods check their stores against their own declarations.
-    // Cost: O(t), t = typed statics of `class_name`.
-    pub(crate) fn class_body_static_meta_lanes(&self, class_name: &str) -> Vec<(String, Value)> {
-        self.lexicals
-            .class_body_static_types.read()
-            .get(class_name)
-            .map(|types| {
-                types
-                    .iter()
-                    .filter(|(k, _)| k.starts_with("__mutsu_"))
-                    .map(|(k, v)| (k.clone(), Value::str(v.clone())))
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
 
     /// The env metadata lanes of `class_name`'s `@`/`%` statics that carry NO
     /// recorded declaration (an untyped `my %seen`, or `{Any}`): a lane of the
@@ -831,5 +800,38 @@ impl crate::runtime::type_state::TypeState {
             std::sync::atomic::Ordering::Relaxed,
         );
         crate::runtime::routine_tables::RoutinesWriteGuard::new(&self.routines)
+    }
+}
+
+impl crate::runtime::lexical_state::LexicalState {
+    /// Check if a class has scoped subs declared in its body.
+    /// True if `class_name` has recorded class-body `my` lexicals (statics)
+    /// stored in `package_lexicals` by `register_class_decl`. A method reading
+    /// such a static (`class C { my $x = ...; method m { $x } }`) resolves it
+    /// via `package_scope_lexical`, which is gated on `current_package` being the
+    /// class — so method dispatch must set `current_package` to the class when
+    /// this returns true (mirrors the `has_class_scoped_subs` gate).
+    pub(crate) fn class_has_package_lexicals(&self, class_name: &str) -> bool {
+        self.class_body_static_names.read()
+            .get(class_name)
+            .is_some_and(|m| !m.is_empty())
+    }
+
+    /// The env metadata lanes of `class_name`'s `@`/`%` statics recorded when
+    /// its body was left (`leave_class_body_static_type`): each static's
+    /// declared element and key type, re-injected with the statics so the
+    /// class's methods check their stores against their own declarations.
+    // Cost: O(t), t = typed statics of `class_name`.
+    pub(crate) fn class_body_static_meta_lanes(&self, class_name: &str) -> Vec<(String, Value)> {
+        self.class_body_static_types.read()
+            .get(class_name)
+            .map(|types| {
+                types
+                    .iter()
+                    .filter(|(k, _)| k.starts_with("__mutsu_"))
+                    .map(|(k, v)| (k.clone(), Value::str(v.clone())))
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 }

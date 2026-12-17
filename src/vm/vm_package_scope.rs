@@ -82,7 +82,7 @@ impl Interpreter {
         // declaration there and an assignment here), which recorded their
         // lanes for the package. The assignment checks against that record,
         // so put the package's own lanes back for the body (#15247).
-        for (key, value) in self.class_body_static_meta_lanes(&name) {
+        for (key, value) in self.lexicals.class_body_static_meta_lanes(&name) {
             let lane = Symbol::intern(&key);
             if body_lanes.contains(&lane) {
                 self.env_mut().insert_sym(lane, value);
@@ -297,7 +297,7 @@ impl Interpreter {
         }
         drop(writes);
         if !package_lexicals.is_empty() {
-            self.package_lexicals_write(|table| {
+            self.lexicals.package_lexicals_write(|table| {
                 let store = table.entry(name).or_default();
                 for (bare, v) in package_lexicals {
                     store.insert(bare, v);

@@ -186,7 +186,7 @@ impl Interpreter {
                 // has it, but `process_dynamics` outlives every frame
                 // (#8682). Also last resort — a live `env`/dynamic-scope
                 // binding for the same name always wins.
-                .or_else(|| self.get_process_dynamic(name))
+                .or_else(|| self.lexicals.get_process_dynamic(name))
                 .map(Ok)
                 .unwrap_or_else(|| {
                     if name.starts_with('^') {

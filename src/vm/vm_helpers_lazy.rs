@@ -1186,7 +1186,7 @@ impl Interpreter {
         let caller_code = self.current_code;
         // The body runs under its OWN readonly context, not the consumer
         // frame's (see take_readonly_state).
-        let saved_readonly = self.take_readonly_state();
+        let saved_readonly = self.lexicals.take_readonly_state();
         // A `samewith` in the body means the routine the gather was WRITTEN in,
         // not whichever routine is forcing it now — re-push the context the
         // gather captured at creation.
@@ -1232,7 +1232,7 @@ impl Interpreter {
             e.set_return_target_callable_id(Some(id));
         }
         self.pop_captured_samewith_context(pushed_samewith);
-        self.restore_readonly_state(saved_readonly);
+        self.lexicals.restore_readonly_state(saved_readonly);
         self.reconcile_caller_after_lazy_force(caller_code);
         // A full force read the source to its end (#17908).
         if r.is_ok() {

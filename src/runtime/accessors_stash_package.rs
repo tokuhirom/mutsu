@@ -283,7 +283,7 @@ impl Interpreter {
                 // its store key also spells (#20913).
                 let is_term = !effective_key.starts_with(['$', '@', '%', '&', '*', '\\'])
                     && [key.as_str(), effective_key].iter().any(|k| {
-                        Symbol::lookup(k).is_some_and(|sym| self.our_table().is_term_key(sym))
+                        Symbol::lookup(k).is_some_and(|sym| self.lexicals.our_table().is_term_key(sym))
                     });
                 let stash_key = if is_term {
                     effective_key.to_string()
@@ -391,7 +391,7 @@ impl Interpreter {
         // in the env only of the frame that declared it; read from a routine,
         // the store is where it lives (#18835).
         if pkg_is_global {
-            let table = self.our_table();
+            let table = self.lexicals.our_table();
             for (key, val) in table.iter() {
                 if let Some(stash_key) = self.root_our_stash_key(key, val) {
                     symbols.entry(stash_key).or_insert_with(|| val.clone());
@@ -407,7 +407,7 @@ impl Interpreter {
                 // store directly, not through `get_our_var`, which redirects a
                 // package this running unit did not merge to the empty store
                 // a qualified `$ModA::x` read uses (#17054).
-                let Some(val) = self.our_table().get(key).cloned() else {
+                let Some(val) = self.lexicals.our_table().get(key).cloned() else {
                     continue;
                 };
                 match self.our_var_stash_member(key, &package_name) {

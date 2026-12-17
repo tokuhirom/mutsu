@@ -39,7 +39,7 @@ impl Interpreter {
         let result = if Self::calls_through_call_me(&callable) {
             self.lexicals.readonly_rw_tail = None;
             let result = self.vm_call_on_value(callable, args, Some(compiled_fns))?;
-            self.refuse_readonly_rw_tail(&result)?;
+            self.lexicals.refuse_readonly_rw_tail(&result)?;
             self.assign_through_rw_result(result, value)?
         } else {
             self.assign_callable_lvalue_with_values(callable, args, value)?

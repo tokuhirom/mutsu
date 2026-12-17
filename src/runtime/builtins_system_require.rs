@@ -759,7 +759,7 @@ impl Interpreter {
                 .or_else(|| {
                     let global =
                         crate::qualified::qualified(crate::symbol::wk::global_package(), Symbol::intern(bare));
-                    self.our_table()
+                    self.lexicals.our_table()
                         .get(global.as_str())
                         .cloned()
                         .or_else(|| self.env.get_sym(global).cloned())
