@@ -9,8 +9,6 @@
 use crate::rakuast::{RakuAstClass, RakuAstNode, node_accessor};
 use crate::ast::parse_failure::ParseFailure;
 use crate::rakuast::{Item, ItemView};
-use crate::value::ItemValueExt;
-use crate::value::ValueView;
 
 /// The pseudo-package names rakudo's `Name::Part::Simple.is-pseudo-package`
 /// accepts (`GLOBAL`, `PROCESS` and `PARENT` are not among them).
@@ -147,22 +145,11 @@ pub(crate) fn indirect_canonical(node: &RakuAstNode) -> Option<String> {
 /// The source text `node`'s origin covers.
 // Cost: O(t), t = end offset of the origin.
 fn origin_text(node: &RakuAstNode) -> Option<String> {
-    let origin = node.origin.0.as_ref()?.to_value();
-    let ValueView::Instance { attributes, .. } = origin.view() else {
-        return None;
-    };
-    let map = attributes.as_map();
-    let (ValueView::Int(from), ValueView::Int(to)) =
-        (map.get("from")?.view(), map.get("to")?.view())
-    else {
-        return None;
-    };
-    let ValueView::Instance { attributes, .. } = map.get("source")?.view() else {
-        return None;
-    };
-    let orig = attributes
-        .as_map()
-        .get(crate::rakuast::unit_source::ORIG_ATTR)?
+    let origin = node.origin.0.as_ref()?;
+    let (from, to) = (origin.attr_int("from")?, origin.attr_int("to")?);
+    let orig = origin
+        .attr("source")?
+        .attr(crate::rakuast::unit_source::ORIG_ATTR)?
         .to_string_value();
     Some(
         orig.chars()

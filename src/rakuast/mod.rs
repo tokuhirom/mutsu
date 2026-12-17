@@ -204,7 +204,7 @@ mod named_ctor;
 mod named_param;
 mod negated_set;
 mod nested_words;
-mod nesting;
+pub(crate) mod nesting;
 mod operator_origins;
 pub(crate) mod origin;
 mod package_header;
@@ -313,7 +313,7 @@ pub use item::{Item, ItemView};
 pub use lower::lower;
 pub(crate) use name_parts::is_name_part;
 pub use subclass::gist as subclass_gist;
-pub(crate) use subclass::{is_node_item, is_node_value};
+pub(crate) use subclass::is_node_item;
 pub(crate) use thunk::modeled_thunks;
 
 use crate::ast::parse_failure::ParseFailure;

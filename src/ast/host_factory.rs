@@ -31,6 +31,9 @@ pub(crate) struct HostFactory {
     /// What an unsupplied optional parameter binds (its type object, or an
     /// empty `@`/`%` container).
     pub(crate) missing_param_value: fn(&super::ParamDef) -> HostValue,
+    /// A pair in a `$` container (`$(key => value)`), which list context
+    /// does not flatten nor a call read as a named argument.
+    pub(crate) itemized_pair: fn(&str, Literal) -> HostValue,
 }
 
 static HOST_FACTORY: OnceLock<&'static HostFactory> = OnceLock::new();
@@ -91,4 +94,14 @@ pub(crate) fn with_typed_scalar<T>(
 pub(crate) fn missing_param_value(param: &super::ParamDef) -> Option<HostValue> {
     let factory = HOST_FACTORY.get()?;
     Some((factory.missing_param_value)(param))
+}
+
+/// The itemized pair `$(key => value)` as a literal; the bare pair with no
+/// host.
+// Cost: O(|key|) besides the host's work.
+pub(crate) fn itemized_pair(key: &str, value: Literal) -> Literal {
+    match HOST_FACTORY.get() {
+        Some(factory) => Literal::from_host((factory.itemized_pair)(key, value)),
+        None => Literal::pair(key.to_string(), value),
+    }
 }

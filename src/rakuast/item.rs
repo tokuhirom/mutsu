@@ -314,6 +314,32 @@ pub(crate) struct ItemHost {
     pub(crate) replace_node: fn(&Item, RakuAstNode) -> bool,
     /// The RakuAST node a host value is, seeing through `but` mixins.
     pub(crate) host_node: fn(&HostValue) -> Option<&RakuAstNode>,
+    /// Whether a host value is a RakuAST node (a user subclass of a node
+    /// class included).
+    pub(crate) host_is_node: fn(&HostValue) -> bool,
+    /// A host node value normalized for lowering (`subclass::normalize_for_lower`):
+    /// a user subclass instance becomes its native base node; `None` when
+    /// nothing changes.
+    pub(crate) normalize_host:
+        fn(&HostValue, usize) -> Result<Option<Item>, crate::ast::parse_failure::ParseFailure>,
+}
+
+/// [`ItemHost::normalize_host`]; unchanged with no host.
+// Cost: O(n), n = nodes of the value's tree.
+pub(crate) fn normalize_host(
+    host: &HostValue,
+    depth: usize,
+) -> Result<Option<Item>, crate::ast::parse_failure::ParseFailure> {
+    match item_host() {
+        Some(h) => (h.normalize_host)(host, depth),
+        None => Ok(None),
+    }
+}
+
+/// [`ItemHost::host_is_node`]; `false` with no host.
+// Cost: O(1) besides the host's check.
+pub(crate) fn host_is_node(host: &HostValue) -> bool {
+    item_host().is_some_and(|h| (h.host_is_node)(host))
 }
 
 /// The host's answers; `None` before the runtime installs them (a parse with

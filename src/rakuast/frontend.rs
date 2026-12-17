@@ -21,7 +21,6 @@ use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, Stmt};
 use crate::ast_visit::{Visit, VisitMut};
 use crate::scope::NameScope;
-use crate::value::LiteralValueExt;
 
 /// A short name of the frontend level, part of the precompilation cache key: a
 /// module cached under one level is never read under another.
@@ -67,14 +66,17 @@ pub(crate) fn strip_execution_spellings(stmts: &mut Vec<Stmt>) {
 
     struct Strip;
     impl Strip {
-        fn regex_value(&mut self, value: &mut crate::value::Value) {
-            if let Some(tree) = value.regex_source_tree() {
-                // Regex values carry a second, shared copy of their source
-                // tree. Finalization can read that copy before the reachable
-                // AST tree, so both executable copies need the same stripping.
-                let mut tree = tree.clone();
+        fn regex_value(&mut self, literal: &mut crate::ast::Literal) {
+            // Regex values carry a second, shared copy of their source
+            // tree. Finalization can read that copy before the reachable
+            // AST tree, so both executable copies need the same stripping.
+            if let Some(host) = literal.host()
+                && let Some(hooks) = super::model_hooks::hooks()
+                && let Some(tree) = (hooks.host_regex_tree)(host)
+            {
+                let mut tree = (*tree).clone();
                 crate::ast_visit::walk_regex_tree_mut(self, &mut tree);
-                *value = value.with_regex_source_tree(tree);
+                *literal = (hooks.with_host_regex_tree)(host, tree);
             }
         }
         fn regex_lit(&mut self, lit: &mut crate::ast::regex_lit::RegexLit) {
@@ -104,10 +106,8 @@ pub(crate) fn strip_execution_spellings(stmts: &mut Vec<Stmt>) {
                         let mut lit = lit.clone();
                         self.regex_lit(&mut lit);
                         *literal = crate::ast::Literal::regex_lit(lit);
-                    } else if literal.host().is_some() {
-                        let mut value = literal.to_value();
-                        self.regex_value(&mut value);
-                        *literal = crate::ast::Literal::from(value);
+                    } else {
+                        self.regex_value(literal);
                     }
                 }
                 Expr::MatchRegex(value)

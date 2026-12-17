@@ -136,6 +136,10 @@ static ITEM_HOST: crate::rakuast::item::ItemHost = crate::rakuast::item::ItemHos
     fill_compunit: |pending, full| pending.to_value().rakuast_fill_compunit(&full.to_value()),
     replace_node: |held, node| held.to_value().replace_rakuast_node(node),
     host_node: |host| value_node_of(host.value()),
+    host_is_node: |host| is_node_value(host.value()),
+    normalize_host: |host, depth| {
+        Ok(normalize_child_value(host.value(), depth)?.map(|v| Item::from_value(&v)))
+    },
     debug_name: |item| crate::value::type_name::unbox_debug_name(&item.to_value()).into_owned(),
 };
 
@@ -184,5 +188,45 @@ fn value_node_of(v: &Value) -> Option<&crate::rakuast::RakuAstNode> {
         ValueView::RakuAst(node) => Some(node),
         ValueView::Mixin(inner, _) => value_node_of(inner),
         _ => None,
+    }
+}
+
+/// Whether `value` is a RakuAST node: a node, a user subclass of a node
+/// class, or either with a role mixed in.
+// Cost: O(d), d = depth of nested mixins.
+pub(crate) fn is_node_value(value: &Value) -> bool {
+    let mut current = value;
+    loop {
+        match current.view() {
+            ValueView::RakuAst(_) => return true,
+            ValueView::Instance { attributes, .. } => return attributes.rakuast_base().is_some(),
+            ValueView::Mixin(inner, _) => current = inner,
+            _ => return false,
+        }
+    }
+}
+
+fn normalize_child_value(value: &Value, depth: usize) -> Result<Option<Value>, crate::ast::parse_failure::ParseFailure> {
+    crate::grow_and_reenter!(normalize_child_value(value, depth));
+    if crate::rakuast::nesting::exceeded(depth, 512) {
+        return Err(crate::ast::parse_failure::ParseFailure::new(
+            crate::native_stack::DEEP_RECURSION_MESSAGE,
+        ));
+    }
+    match value.view() {
+        ValueView::Instance { attributes, .. } => {
+            let Some(base) = attributes.rakuast_base() else {
+                return Ok(None);
+            };
+            Ok(Some(
+                normalize_child_value(&base, depth + 1)?.unwrap_or(base),
+            ))
+        }
+        ValueView::RakuAst(node) => {
+            Ok(crate::rakuast::subclass::normalize_for_lower(node, depth + 1)?.map(|node| Value::rakuast(Box::new(node))))
+        }
+        ValueView::Mixin(inner, mixins) => Ok(normalize_child_value(inner, depth + 1)?
+            .map(|inner| Value::mixin_with_state(inner, (**mixins).clone()))),
+        _ => Ok(None),
     }
 }

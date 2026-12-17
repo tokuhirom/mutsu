@@ -2,9 +2,6 @@
 
 use super::{Item, RakuAstFieldValue, RakuAstNode, render};
 use crate::ast::parse_failure::ParseFailure;
-use crate::value::HostValueExt;
-use crate::value::ItemValueExt;
-use crate::value::{Value, ValueView};
 
 /// Render a node inherited by a user subclass under that subclass's name.
 // Cost: O(n), n = constructor text length.
@@ -21,32 +18,27 @@ pub(super) fn gist_at(class_name: &str, node: &RakuAstNode, indent: usize) -> St
     }
 }
 
-/// [`is_node_value`] for a field item.
-// Cost: O(1).
+/// Whether a field item is a RakuAST node: a node, or a host object that is
+/// one (a user subclass of a node class, a node with a role mixed in).
+// Cost: O(1) besides the host's check.
 pub(crate) fn is_node_item(item: &Item) -> bool {
     match item {
         Item::Node(_) => true,
-        Item::Lit(lit) => lit.host().is_some_and(|host| is_node_value(host.value())),
+        Item::Lit(lit) => lit.host().is_some_and(|host| item_is_node(host)),
         _ => false,
     }
 }
 
-pub(crate) fn is_node_value(value: &Value) -> bool {
-    let mut current = value;
-    loop {
-        match current.view() {
-            ValueView::RakuAst(_) => return true,
-            ValueView::Instance { attributes, .. } => return attributes.rakuast_base().is_some(),
-            ValueView::Mixin(inner, _) => current = inner,
-            _ => return false,
-        }
-    }
+/// [`super::item::ItemHost::host_is_node`]; `false` with no host.
+// Cost: O(1) besides the host's check.
+fn item_is_node(host: &crate::ast::HostValue) -> bool {
+    super::item::host_is_node(host)
 }
 
 /// Replace a user subclass in a child slot with the native node its parent
 /// constructor built. Only ancestors of such a slot are cloned; ordinary ASTs
 /// stay borrowed throughout lowering.
-pub(super) fn normalize_for_lower(
+pub(crate) fn normalize_for_lower(
     node: &RakuAstNode,
     depth: usize,
 ) -> Result<Option<RakuAstNode>, ParseFailure> {
@@ -82,41 +74,16 @@ pub(super) fn normalize_for_lower(
     Ok(normalized)
 }
 
-/// A field item normalized as [`normalize_child_value`] normalizes a value.
+/// A field item normalized for lowering: a user subclass of a node class
+/// becomes the native node its parent constructor built.
 // Cost: O(n), n = nodes of the item's tree.
 fn normalize_child_item(item: &Item, depth: usize) -> Result<Option<Item>, ParseFailure> {
     match item {
         Item::Node(node) => {
             Ok(normalize_for_lower(node, depth + 1)?.map(|node| Item::rakuast(Box::new(node))))
         }
-        Item::Lit(lit) if let Some(host) = lit.host() => {
-            Ok(normalize_child_value(host.value(), depth)?.map(|v| Item::from_value(&v)))
-        }
+        Item::Lit(lit) if let Some(host) = lit.host() => super::item::normalize_host(host, depth),
         _ => Ok(None),
     }
 }
 
-fn normalize_child_value(value: &Value, depth: usize) -> Result<Option<Value>, ParseFailure> {
-    crate::grow_and_reenter!(normalize_child_value(value, depth));
-    if super::nesting::exceeded(depth, 512) {
-        return Err(ParseFailure::new(
-            crate::native_stack::DEEP_RECURSION_MESSAGE,
-        ));
-    }
-    match value.view() {
-        ValueView::Instance { attributes, .. } => {
-            let Some(base) = attributes.rakuast_base() else {
-                return Ok(None);
-            };
-            Ok(Some(
-                normalize_child_value(&base, depth + 1)?.unwrap_or(base),
-            ))
-        }
-        ValueView::RakuAst(node) => {
-            Ok(normalize_for_lower(node, depth + 1)?.map(|node| Value::rakuast(Box::new(node))))
-        }
-        ValueView::Mixin(inner, mixins) => Ok(normalize_child_value(inner, depth + 1)?
-            .map(|inner| Value::mixin_with_state(inner, (**mixins).clone()))),
-        _ => Ok(None),
-    }
-}

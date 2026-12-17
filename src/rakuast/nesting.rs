@@ -6,7 +6,7 @@
 /// not refused by an arbitrary counter; a thread without one keeps
 /// `unguarded_limit`.
 // Cost: O(1).
-pub(super) fn exceeded(depth: usize, unguarded_limit: usize) -> bool {
+pub(crate) fn exceeded(depth: usize, unguarded_limit: usize) -> bool {
     if crate::native_stack::stack_floor_armed() {
         crate::native_stack::headroom_exhausted()
     } else {

@@ -15,8 +15,6 @@ use crate::ast::parsed::{ParsedExpr, WordItem, WordList, WordSource, WordsAtom};
 use crate::rakuast::Item;
 use crate::scope::NameScope;
 use crate::symbol::Symbol;
-use crate::value::LiteralValueExt;
-use crate::value::Value;
 
 /// The `List` a word quote evaluates to.
 ///
@@ -90,10 +88,10 @@ fn lower_glued_atom(string: Expr, allomorphic: bool) -> Expr {
                 if let Expr::Literal(lit) = &part
                     && let Some(text) = lit.as_str()
                 {
-                    Expr::Literal(crate::ast::Literal::hosted(Value::scalar(Value::pair(
-                        QW_LITERAL.to_string(),
-                        Value::str(text.to_string()),
-                    ))))
+                    Expr::Literal(crate::ast::host_factory::itemized_pair(
+                        QW_LITERAL,
+                        crate::ast::Literal::str_from(text),
+                    ))
                 } else {
                     part
                 }

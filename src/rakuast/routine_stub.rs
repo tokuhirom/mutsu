@@ -12,8 +12,6 @@
 
 use crate::rakuast::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::rakuast::{Item, ItemView};
-use crate::value::ItemValueExt;
-use crate::value::ValueView;
 
 /// Whether `node` is a resolution's body-less copy of a routine declaration.
 // Cost: O(f), f = fields of the node.
@@ -26,16 +24,8 @@ pub(crate) fn is_stub(node: &RakuAstNode) -> bool {
 /// The `from`/`to` offsets of a node's origin.
 // Cost: O(1).
 fn span(node: &RakuAstNode) -> Option<(i64, i64)> {
-    let origin = node.origin.0.as_ref()?.to_value();
-    let ValueView::Instance { attributes, .. } = origin.view() else {
-        return None;
-    };
-    let map = attributes.as_map();
-    let offset = |name: &str| match map.get(name)?.view() {
-        ValueView::Int(n) => Some(n),
-        _ => None,
-    };
-    Some((offset("from")?, offset("to")?))
+    let origin = node.origin.0.as_ref()?;
+    Some((origin.attr_int("from")?, origin.attr_int("to")?))
 }
 
 /// The `field` of the declaration in `root` that `stub` copies.

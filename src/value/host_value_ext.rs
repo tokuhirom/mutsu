@@ -178,6 +178,9 @@ static FACTORY: HostFactory = HostFactory {
     missing_param_value: |param| {
         HostValue::new(crate::runtime::Interpreter::missing_optional_param_value(param))
     },
+    itemized_pair: |key, value| {
+        HostValue::new(Value::scalar(Value::pair(key.to_string(), value.into_value())))
+    },
 };
 
 /// Install what the parser asks the host to make (`ast::host_factory`), and
