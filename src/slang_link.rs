@@ -3,7 +3,8 @@
 //! productions through nested calls on the parse's thread (ADR-17558 §2.8).
 //! A leaf module -- the parser names it, the runtime's `slang_host` answers.
 
-use crate::value::Value;
+use crate::ast::HostValue;
+use crate::rakuast::Item;
 
 /// Where the statement an action override is offered sits: its end (a
 /// character offset of the hook's source; `start` is the hook's own) and the
@@ -27,7 +28,7 @@ pub(crate) struct BackCallDynamics {
 
 /// `Ok(Some((end, node)))`: the production matched up to character offset `end`
 /// and built `node`. `Ok(None)`: no match. `Err`: a failure to report.
-pub(crate) type HostAnswer = Result<Option<(usize, Value)>, String>;
+pub(crate) type HostAnswer = Result<Option<(usize, Item)>, String>;
 
 /// The parser's end of a slang host.
 pub(crate) struct SlangHost {
@@ -40,8 +41,8 @@ enum HostLink {
     /// nested calls on this thread (ADR-17558 §2.8, slice 4b), composing the
     /// slang's own grammar and actions roles.
     InProcess {
-        grammar_roles: Vec<Value>,
-        action_roles: Vec<Value>,
+        grammar_roles: Vec<HostValue>,
+        action_roles: Vec<HostValue>,
     },
     /// No host: the re-parse that builds a unit's `$*CU` answers each call
     /// with what the unit's own parse was answered (`crate::slang_replay`).
@@ -53,12 +54,12 @@ pub(crate) struct HookRequest {
     pub(crate) rule: String,
     pub(crate) source: String,
     pub(crate) start: usize,
-    pub(crate) node: Option<Value>,
-    pub(crate) block: Option<Value>,
+    pub(crate) node: Option<Item>,
+    pub(crate) block: Option<Item>,
     pub(crate) span: Option<ActionSpan>,
     /// The slang's grammar and actions roles, for a host that serves more than
     /// one slang.
-    pub(crate) roles: (Vec<Value>, Vec<Value>),
+    pub(crate) roles: (Vec<HostValue>, Vec<HostValue>),
     /// The package the production stands in (`GLOBAL` at the top level), for
     /// the resolver of the host: an action binds into the unit's own packages
     /// there (ADR-19903).
@@ -71,7 +72,7 @@ pub(crate) type BackCall<'a> = dyn FnMut(&str, usize, BackCallDynamics) -> HostA
 /// The host on the program interpreter, which loaded the slang module at
 /// parse time: its hooks run through the parse's compile-time loader.
 // Cost: O(1).
-pub(crate) fn in_process(grammar_roles: Vec<Value>, action_roles: Vec<Value>) -> SlangHost {
+pub(crate) fn in_process(grammar_roles: Vec<HostValue>, action_roles: Vec<HostValue>) -> SlangHost {
     SlangHost {
         link: HostLink::InProcess {
             grammar_roles,
@@ -104,7 +105,7 @@ impl SlangHost {
         rule: &str,
         source: &str,
         unit: Option<(&str, usize)>,
-        block: Option<Value>,
+        block: Option<Item>,
         back_call: &mut dyn FnMut(&str, usize, BackCallDynamics) -> HostAnswer,
     ) -> HostAnswer {
         let (text, start) = unit.unwrap_or((source, 0));
@@ -126,7 +127,7 @@ impl SlangHost {
         rule: &str,
         text: &str,
         start: usize,
-        block: Option<Value>,
+        block: Option<Item>,
         back_call: &mut dyn FnMut(&str, usize, BackCallDynamics) -> HostAnswer,
     ) -> HostAnswer {
         // The parser sends code-point offsets, the engine's own unit. The host
@@ -186,9 +187,9 @@ impl SlangHost {
     pub(crate) fn run_action(
         &self,
         rule: &str,
-        node: Value,
+        node: Item,
         source: &str,
-    ) -> Result<Value, String> {
+    ) -> Result<Item, String> {
         self.run_action_at(rule, node, source, 0, None)
     }
 
@@ -199,13 +200,13 @@ impl SlangHost {
     pub(crate) fn run_action_at(
         &self,
         rule: &str,
-        node: Value,
+        node: Item,
         source: &str,
         start: usize,
         span: Option<ActionSpan>,
-    ) -> Result<Value, String> {
+    ) -> Result<Item, String> {
         use crate::slang_replay::{action_key, record_answer, recording_target, replayed_answer};
-        let as_answer = |found: &Result<Value, String>| -> HostAnswer {
+        let as_answer = |found: &Result<Item, String>| -> HostAnswer {
             found.clone().map(|node| Some((start, node)))
         };
         if matches!(self.link, HostLink::Replay) {
@@ -230,11 +231,11 @@ impl SlangHost {
     fn run_action_live(
         &self,
         rule: &str,
-        node: Value,
+        node: Item,
         source: &str,
         start: usize,
         span: Option<ActionSpan>,
-    ) -> Result<Value, String> {
+    ) -> Result<Item, String> {
         match &self.link {
             HostLink::Replay => Err("a replay host answers in `run_action_at`".to_string()),
             HostLink::InProcess {

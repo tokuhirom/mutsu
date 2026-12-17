@@ -16,7 +16,6 @@
 
 use crate::ast::{AssignOp, Expr, Stmt};
 use crate::symbol::Symbol;
-use crate::value::HostValueExt;
 
 /// Bind one destructure target, assigning unless the target must be declared.
 pub(crate) fn bind_stmt(name: String, expr: Expr) -> Stmt {
@@ -445,9 +444,8 @@ pub(crate) fn destructure_binds(
                     None => {
                         let mut marked = sub.clone();
                         marked.mark_block_param();
-                        Expr::Host(crate::ast::HostValue::new(
-                            crate::runtime::Interpreter::missing_optional_param_value(&marked),
-                        ))
+                        crate::ast::host_factory::missing_param_value(&marked)
+                            .map_or(Expr::Literal(crate::ast::Literal::NIL), Expr::Host)
                     }
                 };
                 Expr::Ternary {

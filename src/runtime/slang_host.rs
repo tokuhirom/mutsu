@@ -86,8 +86,9 @@ impl Interpreter {
             ));
         }
         HOOK_DEPTH.with(|d| d.set(depth + 1));
+        let roles = (host_values(&request.roles.0), host_values(&request.roles.1));
         let answer = self
-            .compose_slang_host(&request.roles)
+            .compose_slang_host(&roles)
             .and_then(|()| self.run_slang_hook(request));
         HOOK_DEPTH.with(|d| d.set(depth));
         answer
@@ -144,8 +145,8 @@ impl Interpreter {
         } = request;
         let (rule, source) = (rule.as_str(), source.as_str());
         let run = self.slang_host_entry()?;
-        let grammar_roles = Value::array(roles.0.clone());
-        let action_roles = Value::array(roles.1.clone());
+        let grammar_roles = Value::array(host_values(&roles.0));
+        let action_roles = Value::array(host_values(&roles.1));
         let answer = self
             .call_sub_value(
                 run,
@@ -164,10 +165,10 @@ impl Interpreter {
                         ),
                     ];
                     if let Some(node) = node {
-                        args.push(Value::pair("node".to_string(), node));
+                        args.push(Value::pair("node".to_string(), node.to_value()));
                     }
                     if let Some(block) = block {
-                        args.push(Value::pair("block".to_string(), block));
+                        args.push(Value::pair("block".to_string(), block.to_value()));
                     }
                     // The host's resolver binds into the unit's own packages
                     // (ADR-19903).
@@ -213,14 +214,14 @@ impl Interpreter {
         };
         // A lexeme token answers where it ends, not a node.
         if crate::parser::slang_lexeme_rule(rule) {
-            return Ok(Some((end as usize, Value::NIL)));
+            return Ok(Some((end as usize, crate::rakuast::Item::Lit(crate::ast::Literal::NIL))));
         }
         if !matches!(node.view(), ValueView::RakuAst(_)) {
             return Err(format!(
                 "slang production '{rule}' produced no RakuAST node (its action must attach one)"
             ));
         }
-        Ok(Some((end as usize, node)))
+        Ok(Some((end as usize, crate::rakuast::Item::from_value(&node))))
     }
 
     /// `$grammar.HOW.find_method($grammar, 'statementlist')` on a slang grammar
@@ -301,7 +302,7 @@ impl Interpreter {
                 if let ValueView::Instance { attributes, .. } = cursor.view() {
                     attributes.insert("str", Value::str(matched));
                     // The match's own nodes: an action may edit them in place.
-                    attributes.insert("ast", (crate::rakuast_model::fresh_copy::fresh_copy(&crate::rakuast::Item::from_value(node))).to_value());
+                    attributes.insert("ast", (crate::rakuast_model::fresh_copy::fresh_copy(&node)).to_value());
                 }
                 Ok(cursor)
             }
@@ -324,4 +325,11 @@ impl Interpreter {
         self.in_process_back_call(rule, pos, dynamics)
             .ok_or_else(|| RuntimeError::new("a slang shim ran outside a slang production"))
     }
+}
+
+/// The runtime values of a slang's roles.
+// Cost: O(r), r = roles.
+fn host_values(roles: &[crate::ast::HostValue]) -> Vec<Value> {
+    use crate::value::HostValueExt;
+    roles.iter().map(|role| role.value().clone()).collect()
 }

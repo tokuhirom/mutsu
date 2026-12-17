@@ -28,6 +28,9 @@ pub(crate) struct HostFactory {
     /// The language object `$?LANG` is where these slang activations are in
     /// force (`parser::stmt::simple::slang_lang`).
     pub(crate) comp_lang: fn(&[crate::slang_link::SlangUseSpec]) -> HostValue,
+    /// What an unsupplied optional parameter binds (its type object, or an
+    /// empty `@`/`%` container).
+    pub(crate) missing_param_value: fn(&super::ParamDef) -> HostValue,
 }
 
 static HOST_FACTORY: OnceLock<&'static HostFactory> = OnceLock::new();
@@ -80,4 +83,12 @@ pub(crate) fn with_typed_scalar<T>(
         value: type_object.clone(),
         default: Some(type_object),
     })
+}
+
+/// What the unsupplied optional parameter `param` binds, or `None` with no
+/// host.
+// Cost: O(1) besides the host's work.
+pub(crate) fn missing_param_value(param: &super::ParamDef) -> Option<HostValue> {
+    let factory = HOST_FACTORY.get()?;
+    Some((factory.missing_param_value)(param))
 }

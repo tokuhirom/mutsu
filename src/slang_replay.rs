@@ -21,8 +21,6 @@ use crate::compile_time_loader::LoadedExport;
 use crate::slang_link::{
     HostAnswer, SlangActivation, SlangDeclarator, SlangRuleOverride, SlangUseArg,
 };
-use crate::value::ItemValueExt;
-use crate::value::Value;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -147,13 +145,18 @@ pub(crate) fn hook_key(rule: &str, text: &str, start: usize) -> AnswerKey {
 /// The key of the action override `rule` over `node`, at character offset
 /// `start` of `source`.
 // Cost: O(n + m), n = length of `source`, m = size of `node`.
-pub(crate) fn action_key(rule: &str, node: &Value, source: &str, start: usize) -> AnswerKey {
+pub(crate) fn action_key(
+    rule: &str,
+    node: &crate::rakuast::Item,
+    source: &str,
+    start: usize,
+) -> AnswerKey {
     AnswerKey {
         action: true,
         rule: rule.to_string(),
         text: text_hash(source),
         start,
-        node: crate::unit_source_text::tree_fingerprint(&crate::rakuast::Item::from_value(node)),
+        node: crate::unit_source_text::tree_fingerprint(node),
     }
 }
 

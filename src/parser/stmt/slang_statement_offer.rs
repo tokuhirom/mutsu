@@ -11,8 +11,6 @@
 
 use super::super::memo::MemoKey;
 use crate::ast::Stmt;
-use crate::value::HostValueExt;
-use crate::value::ItemValueExt;
 use rustc_hash::FxHashMap as HashMap;
 use std::cell::RefCell;
 
@@ -75,7 +73,7 @@ pub(super) fn offer_statement(
     let declarations = offered
         .merges
         .iter()
-        .map(|(name, value)| declare(name, &value.to_value()))
+        .map(|(name, value)| declare(name, crate::ast::Literal::from(value)))
         .collect();
     Ok((offered.replacement.unwrap_or(stmt), declarations))
 }
@@ -85,7 +83,7 @@ pub(super) fn offer_statement(
 /// scope, which a later bareword `name` calls; any other name a sigilless
 /// term. The declaration is a constant whose value the action computed.
 // Cost: O(1).
-fn declare(name: &str, value: &crate::value::Value) -> Stmt {
+fn declare(name: &str, value: crate::ast::Literal) -> Stmt {
     // A merge makes the unit uncacheable: a cache hit would not run the
     // action that declares it (ADR-21813 §2.5).
     crate::compile_time_loader::note_uncacheable_parse_effect();
@@ -98,7 +96,10 @@ fn declare(name: &str, value: &crate::value::Value) -> Stmt {
     Stmt::VarDecl {
         name: name.to_string(),
         anonymous: false,
-        expr: crate::ast::Expr::Host(crate::ast::HostValue::new(value.clone())),
+        expr: match value.host() {
+            Some(host) => crate::ast::Expr::Host(host.clone()),
+            None => crate::ast::Expr::Literal(value),
+        },
         type_constraint: None,
         is_state: false,
         is_our: false,

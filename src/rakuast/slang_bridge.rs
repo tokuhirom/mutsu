@@ -7,7 +7,6 @@ use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, Stmt};
 use crate::rakuast::{Item, ItemView};
 use crate::scope::NameScope;
-use crate::value::ItemValueExt;
 
 /// Parse the core production `rule` at the start of `text`: its length in bytes
 /// and its RakuAST node, `None` when it does not match there, or an error when
@@ -532,9 +531,9 @@ fn apply_statement_action(rule: &str, stmt: &Stmt) -> Result<Stmt, ParseFailure>
             "slang action {rule}: the statement has no node"
         )));
     };
-    let attached = crate::parser::run_slang_action(rule, core.to_value(), "")
+    let attached = crate::parser::run_slang_action(rule, core.clone(), "")
         .map_err(|e| ParseFailure::new(format!("slang action {rule}: {e}")))?;
-    lower_statement(&Item::from(attached))
+    lower_statement(&attached)
 }
 
 /// The slang's `numish` override over the numeric literal `expr`, read by the
@@ -550,9 +549,9 @@ fn apply_action(rule: &str, expr: &Expr, source: &str) -> Result<Expr, ParseFail
     let names = NameScope::default();
     let node = super::view::view_expr(&names, expr)?;
     let core = Item::rakuast(Box::new(node));
-    let attached = crate::parser::run_slang_action(rule, core.to_value(), source)
+    let attached = crate::parser::run_slang_action(rule, core, source)
         .map_err(|e| ParseFailure::new(format!("slang action {rule}: {e}")))?;
-    lower_expression(&Item::from(attached))
+    lower_expression(&attached)
 }
 
 #[cfg(test)]

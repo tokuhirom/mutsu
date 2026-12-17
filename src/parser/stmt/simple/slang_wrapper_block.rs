@@ -9,12 +9,11 @@
 
 use crate::ast::ParamDef;
 use crate::rakuast::slang_block_scope::{RoutineKind, routine_scope_node};
-use crate::value::ItemValueExt;
-use crate::value::Value;
+use crate::rakuast::Item;
 use std::cell::RefCell;
 
 thread_local! {
-    static ROUTINE_BODY: RefCell<Option<Value>> = const { RefCell::new(None) };
+    static ROUTINE_BODY: RefCell<Option<Item>> = const { RefCell::new(None) };
 }
 
 /// Clears an announcement no list took when the body's parse ends, however it
@@ -39,7 +38,7 @@ pub(in crate::parser) fn announce_routine_body(
 ) -> RoutineBodyGuard {
     if super::slang_hooks::statementlist_wrapped() {
         let node = routine_scope_node(kind, name, params);
-        ROUTINE_BODY.with(|b| *b.borrow_mut() = node.map(|i| i.to_value()));
+        ROUTINE_BODY.with(|b| *b.borrow_mut() = node);
     }
     RoutineBodyGuard
 }
@@ -47,7 +46,7 @@ pub(in crate::parser) fn announce_routine_body(
 /// The routine announced for the list being entered, if any; clears it so the
 /// lists nested in the body do not see it.
 // Cost: O(1).
-pub(in crate::parser) fn take_routine_body() -> Option<Value> {
+pub(in crate::parser) fn take_routine_body() -> Option<Item> {
     ROUTINE_BODY.with(|b| b.borrow_mut().take())
 }
 

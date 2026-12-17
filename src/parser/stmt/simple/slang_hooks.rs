@@ -10,8 +10,7 @@
 
 use super::*;
 use crate::slang_link::SlangHost;
-use crate::value::ItemValueExt;
-use crate::value::Value;
+use crate::rakuast::Item;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -48,7 +47,7 @@ pub(in crate::parser) struct SlangHooks {
 
 /// What one hook attempt at a position answered: the length of the text left
 /// after the production and its node, `None` when no candidate matched.
-type HookMemoEntry = Option<(usize, Value)>;
+type HookMemoEntry = Option<(usize, Item)>;
 
 thread_local! {
     static HOOKS: RefCell<SlangHooks> = RefCell::new(SlangHooks::default());
@@ -245,7 +244,7 @@ pub(crate) fn slang_overrides_action(rule: &str) -> bool {
 
 /// Run the slang's override of the core action `rule` over `node`.
 // Cost: the slang's own action.
-pub(crate) fn run_slang_action(rule: &str, node: Value, source: &str) -> Result<Value, String> {
+pub(crate) fn run_slang_action(rule: &str, node: Item, source: &str) -> Result<Item, String> {
     let host = HOOKS
         .with(|h| h.borrow().host.clone())
         .ok_or_else(|| "no slang host is running".to_string())?;
@@ -257,11 +256,11 @@ pub(crate) fn run_slang_action(rule: &str, node: Value, source: &str) -> Result<
 // Cost: the slang's own action, plus O(n) to send `source`.
 pub(crate) fn run_slang_action_at(
     rule: &str,
-    node: Value,
+    node: Item,
     source: &str,
     start: usize,
     span: crate::slang_link::ActionSpan,
-) -> Result<Value, String> {
+) -> Result<Item, String> {
     let host = HOOKS
         .with(|h| h.borrow().host.clone())
         .ok_or_else(|| "no slang host is running".to_string())?;
@@ -437,7 +436,7 @@ fn serve_back_call(
     let stopper = dynamics.in_regex_assertion && !matches!(rule, "statementlist" | "statement");
     let _stopper = crate::parser::infix_stopper::enter(text, stopper);
     crate::rakuast::slang_bridge::parse_production(rule, text).map(|found| {
-        found.map(|(len, node)| (input[..start + len].chars().count(), node.to_value()))
+        found.map(|(len, node)| (input[..start + len].chars().count(), node))
     })
 }
 
@@ -482,7 +481,7 @@ pub(in crate::parser) fn statementlist_wrapper(
     match answer {
         Ok(None) => None,
         Ok(Some((end, node))) => match crate::rakuast::slang_bridge::lower_statements(
-            &crate::rakuast::Item::from_value(node),
+            &node,
         ) {
             Ok(stmts) => Some(Ok((&input[byte_offset(input, end)..], stmts))),
             Err(e) => fail(e.message.to_string()),
@@ -511,7 +510,7 @@ pub(in crate::parser) fn take_wrapper_back_call() -> bool {
 pub(super) fn run_category<'a>(
     category: &[&str],
     input: &'a str,
-) -> Option<Result<(&'a str, Value), PError>> {
+) -> Option<Result<(&'a str, Item), PError>> {
     // With no hook registered (no slang in force) there is no candidate to
     // run: answer before hashing the position for the memo, which every
     // statement and term position of an ordinary unit would otherwise pay.
@@ -556,7 +555,7 @@ pub(super) fn run_category<'a>(
 fn run_category_uncached<'a>(
     category: &[&str],
     input: &'a str,
-) -> Option<Result<(&'a str, Value), PError>> {
+) -> Option<Result<(&'a str, Item), PError>> {
     let (rules, host) = HOOKS.with(|h| {
         let hooks = h.borrow();
         if hooks.rules.is_empty() {
@@ -617,7 +616,7 @@ pub(in crate::parser) fn statement_control_hook(input: &str) -> Option<PResult<'
         input,
     )?;
     Some(found.and_then(|(rest, node)| {
-        crate::rakuast::slang_bridge::lower_statement(&crate::rakuast::Item::from_value(node))
+        crate::rakuast::slang_bridge::lower_statement(&node)
             .map(|stmt| (rest, stmt))
             .map_err(|e| PError::fatal_at(e.message.to_string(), input))
     }))
@@ -674,7 +673,7 @@ pub(super) fn has_routine_declarator_hooks() -> bool {
 pub(super) fn routine_declarator_hook(input: &str) -> Option<PResult<'_, Stmt>> {
     let found = run_category(&["routine-declarator"], input)?;
     Some(found.and_then(|(rest, node)| {
-        crate::rakuast::slang_bridge::lower_statement(&crate::rakuast::Item::from_value(node))
+        crate::rakuast::slang_bridge::lower_statement(&node)
             .map(|stmt| (rest, stmt))
             .map_err(|e| PError::fatal_at(e.message.to_string(), input))
     }))
@@ -698,7 +697,7 @@ pub(in crate::parser) fn term_hook(input: &str) -> Option<PResult<'_, Expr>> {
         input,
     )?;
     Some(found.and_then(|(rest, node)| {
-        crate::rakuast::slang_bridge::lower_expression(&crate::rakuast::Item::from_value(node))
+        crate::rakuast::slang_bridge::lower_expression(&node)
             .map(|expr| (rest, expr))
             .map_err(|e| PError::fatal_at(e.message.to_string(), input))
     }))
