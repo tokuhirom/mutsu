@@ -6,7 +6,7 @@
 - **Issue**: [#20336](https://github.com/tokuhirom/mutsu/issues/20336)
 - **Related**: [ADR-22524](22524-evaluator-split-from-core-and-compiler-crates.md) D8/D9
   (`mutsu::embed`, the only semver surface), [ADR-22566](22566-evaluator-split-prims-and-vm-crates.md)
-  (the crate layering this sits on), [ADR-20842](20842-crate-layout-library-and-thin-outer-crates.md)
+  (a later crate split, not yet started; does not affect this ADR), [ADR-20842](20842-crate-layout-library-and-thin-outer-crates.md)
   (thin outer crates)
 
 ## 1. Context
@@ -38,17 +38,17 @@ What exists today:
 
 `mutsu-capi` builds `libmutsu` as a `cdylib` (`.so` / `.dylib` / `.dll`) and a `staticlib`. It
 depends on `mutsu` **through `mutsu::embed` and nothing else**, the same rule an outside
-embedder follows. This places it beside `mutsu-cli`, `mutsu-wasm` and `mutsu-lsp` above the top
-crate of ADR-22566 D1:
+embedder follows. With today's crate layout, `mutsu` is the top library crate, and
+`mutsu-capi` sits beside `mutsu-cli`, `mutsu-wasm` and `mutsu-lsp` outside it:
 
 ```
-mutsu-core ← mutsu-compiler … ← mutsu-runtime ← mutsu-vm ← mutsu (embed)
-                                                              ↑
-                                      mutsu-cli / mutsu-wasm / mutsu-lsp / mutsu-capi
+mutsu-core ← mutsu-syntax / mutsu-compiler … ← mutsu (embed)
+                                                  ↑
+                          mutsu-cli / mutsu-wasm / mutsu-lsp / mutsu-capi
 ```
 
-It therefore does not move when ADR-22566 splits the evaluator: its only import path is
-`mutsu::embed`, which D1 of that ADR keeps stable. It is a workspace member, but not a default
+If the evaluator is later split further (ADR-22566, accepted but deferred), this crate is not
+affected: its only import path is `mutsu::embed`. It is a workspace member, but not a default
 member: `cargo build -p mutsu-capi` builds it, and CI builds and tests it. It is not published
 to crates.io. Its product is the library and the header, not a Rust API.
 
@@ -209,7 +209,7 @@ The C ABI is then a mechanical wrapper. No ABI function reaches past `mutsu::emb
   Node `ffi`) without Rust in the host's toolchain. #20336 can be served by a Wolfram
   package written outside this repository.
 - The ABI is a second stable surface beside `mutsu::embed`. Because it wraps only `embed`, the
-  evaluator's internals (ADR-22566's slices) stay free to move. A change the ABI cannot express
+  evaluator's internals (including any later crate split) stay free to move. A change the ABI cannot express
   additively bumps `MUTSU_ABI_VERSION`.
 - Copying values out costs O(size of the result) per call. This is the same as `embed`, and
   acceptable for a scripting boundary.
