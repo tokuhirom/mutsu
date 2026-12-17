@@ -6,10 +6,10 @@
 //! green. These pin the other half: which shapes are admitted, what the chunk
 //! for the ADR's own `nom-ws` looks like, and which shapes must decline.
 
-use super::compile::TrirCompiler;
 use super::{TrChunk, TrOp};
 use crate::ast::Stmt;
 use crate::symbol::Symbol;
+use crate::trir_compile::TrirCompiler;
 
 /// Compile the first `sub` declaration in `src` to TRIR, or `None`.
 fn chunk_of(src: &str) -> Option<TrChunk> {
@@ -37,7 +37,7 @@ fn first_sub_chunk(stmts: &[Stmt]) -> Option<Option<TrChunk>> {
                     params,
                     return_type.as_deref(),
                     body,
-                    super::compile::TrirScope::default(),
+                    crate::trir_compile::TrirScope::default(),
                 ));
             }
             Stmt::ClassDecl { body, .. } => {

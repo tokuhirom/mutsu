@@ -32,22 +32,7 @@ impl Interpreter {
 
     /// Check if a name is a known pseudo-package (MY, OUTER, CORE, etc.)
     pub(crate) fn is_pseudo_package_name(name: &str) -> bool {
-        matches!(
-            name,
-            "SETTING"
-                | "CALLER"
-                | "CALLERS"
-                | "OUTER"
-                | "OUTERS"
-                | "CORE"
-                | "GLOBAL"
-                | "MY"
-                | "OUR"
-                | "DYNAMIC"
-                | "UNIT"
-                | "LEXICAL"
-                | "CLIENT"
-        )
+        crate::compile_shared::is_pseudo_package_name(name)
     }
 
     pub(crate) fn snapshot_routine_registry(&self) -> RoutineRegistrySnapshot {

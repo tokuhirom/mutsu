@@ -1,7 +1,7 @@
 //! Tier 0 of ADR-0110 §3.4: the switch-dispatched execution of a
 //! [`TrChunk`].
 //!
-//! Every operand kind here was proved by [`super::compile`], so an arm is a
+//! Every operand kind here was proved by [`mutsu_compiler::trir_compile`], so an arm is a
 //! handful of instructions: no `view_kind`, no `Symbol`, no `Env`, no
 //! per-instruction line/stat/trace bookkeeping. That is the whole claim of
 //! the ADR — mutsu already emits about the right NUMBER of operations and
@@ -31,7 +31,7 @@ pub(crate) enum TrOutcome {
     /// This is NOT a fallback arm inside the instruction set: it is a bail,
     /// and the compiler only ever places a bail-capable op where re-running
     /// the routine from the beginning is equivalent to never having started
-    /// it (see [`super::compile`]'s `effectful` tracking).
+    /// it (see [`mutsu_compiler::trir_compile`]'s `effectful` tracking).
     Bail,
 }
 

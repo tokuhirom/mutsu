@@ -246,42 +246,11 @@ fn vivify_cell(
     }
 }
 
-/// Whether a method of this name appends elements to its receiver at either
-/// end (`push`, `append`, `unshift`, `prepend`): its arguments are stored as
-/// elements (so a native receiver wraps them to its element width first), an
-/// undefined receiver vivifies into an `Array`, and a receiver held by an
-/// instance's storage answers the updated instance. The VM's call-method ops
-/// ask this instead of naming the four methods (ADR-21132 D6).
-// Cost: O(1), a short name compare.
-pub(crate) fn appends_elements(name: &str) -> bool {
-    matches!(name, "push" | "append" | "unshift" | "prepend")
-}
+pub(crate) use crate::compile_shared::appends_elements;
 
-/// Whether a method of this name autovivifies an undefined receiver (the rows
-/// above): the subscript receiver producer hands such a call the element's
-/// location even when the element does not exist yet (ADR-13823).
-// Cost: O(1), a short name compare.
-pub(crate) fn vivifies_undefined_receiver(name: &str) -> bool {
-    appends_elements(name) || vivifies_as_hash(name)
-}
+pub(crate) use crate::compile_shared::vivifies_undefined_receiver;
 
-/// Whether an undefined receiver of a method of this name vivifies as a
-/// `Hash` (the key stores, `ASSIGN-KEY` / `BIND-KEY`) rather than as an
-/// `Array` (the push family).
-// Cost: O(1), a short name compare.
-pub(crate) fn vivifies_as_hash(name: &str) -> bool {
-    matches!(name, "ASSIGN-KEY" | "BIND-KEY")
-}
-
-/// Whether a method of this name may write its receiver's *binding*: one of
-/// `Any`'s rows above, which on an undefined receiver vivifies the binding
-/// (or refuses a read-only one with the assignment's error). A receiver whose
-/// binding is a `for` parameter's slot only (#19625) takes such a call through
-/// the by-name binding instead (`for_topic_alias::param_alias_unobservable`).
-// Cost: O(1), a short name compare.
-pub(crate) fn writes_undefined_receiver_binding(name: &str) -> bool {
-    vivifies_undefined_receiver(name) || name == "ASSIGN-POS"
-}
+pub(crate) use crate::compile_shared::vivifies_as_hash;
 
 /// The type a name holds when it is bound straight to a type object, with no
 /// container to vivify: a sigilless name (`my \s = Any`), the bare type word

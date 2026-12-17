@@ -227,7 +227,7 @@ impl Interpreter {
             if (0..128).contains(&v) && ascii >> v & 1 == 1 {
                 push
             } else {
-                super::peephole_copy_loop::copy_run_walk(ops, ip, slot, v)
+                crate::trir_ir::copy_run_walk(ops, ip, slot, v)
             }
         };
         // Two `Uni`s, a non-empty source, and a wrap that leaves every u32

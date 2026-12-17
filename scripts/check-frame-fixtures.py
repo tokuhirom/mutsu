@@ -43,7 +43,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src"
 # `Value`, `Env` and the GC live in `crates/mutsu-core` (ADR-22524).
-SRCS = (SRC, ROOT / "crates" / "mutsu-core" / "src")
+SRCS = (SRC, ROOT / "crates" / "mutsu-core" / "src", ROOT / "crates" / "mutsu-compiler" / "src")
 BASELINE_DIR = ROOT / "scripts" / "frame-fixtures.d"
 LAYERS = ("runtime", "vm", "builtins", "value", "gc", "jit")
 ROOT_FILES = ("env.rs", "symbol.rs", "interpreter.rs")

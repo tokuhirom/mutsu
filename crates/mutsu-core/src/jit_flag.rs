@@ -60,3 +60,14 @@ fn jit_enabled_from_env() -> bool {
         }
     }
 }
+
+/// Process-wide, monotonic count of user-declared infix operator
+/// registrations (`sub infix:<+> ...` and module-exported infix ops). The
+/// Tier B inline `Add` fast path (vm_jit_tier_b.rs) loads this word and
+/// requires it to be zero: a per-interpreter `user_declared_infix_ops` set
+/// can only be non-empty after some registration bumped this counter, so
+/// zero proves no override exists anywhere and nonzero conservatively routes
+/// every inline fast path through the helper (which re-checks precisely).
+/// Never decremented — save/restore sites that shrink a set leave the
+/// counter high, which only costs speed, never correctness.
+pub static USER_INFIX_DECLS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);

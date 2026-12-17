@@ -191,14 +191,7 @@ fn subst_mutate(
     Ok(ret)
 }
 
-/// Whether a method of this name binds its invocant `is rw` to replace the
-/// value it holds (`Str.subst-mutate`): a receiver that is a subscript or an
-/// `is rw` accessor is then compiled as the element's or attribute's location,
-/// so the row can store the new value through it (ADR-13823's producers).
-// Cost: O(1), one name compare.
-pub(crate) fn writes_receiver_value(name: &str) -> bool {
-    name == "subst-mutate"
-}
+pub(crate) use crate::compile_shared::writes_receiver_value;
 
 /// `$s.substr-rw(...)` outside an assignment: hand back the same write-through
 /// `Proxy` the sub form `substr-rw($s, ...)` returns, so a bound

@@ -1,0 +1,2298 @@
+use super::*;
+use crate::compiled_operator::ReductionSpec;
+use crate::value::HostValueExt;
+use crate::value::LiteralValueExt;
+use crate::value::RegexLitValueExt;
+
+impl Compiler {
+    /// Lower a call to the assignment/bind operator used as a function
+    /// (`infix:<=>(lvalue, val)` / `infix:<:=>(lvalue, val)`) into an ordinary
+    /// assignment expression targeting `lvalue`.
+    fn lower_infix_assign_call(opname: &str, target: Expr, value: Expr) -> Expr {
+        let is_bind = opname == "infix:<:=>";
+        let target = match target {
+            Expr::Grouped(inner) => *inner,
+            other => other,
+        };
+        match target {
+            Expr::Var(name) => Expr::AssignExpr {
+                name,
+                expr: Box::new(value),
+                is_bind,
+            },
+            Expr::ArrayVar(name) => Expr::AssignExpr {
+                name: format!("@{}", name),
+                expr: Box::new(value),
+                is_bind,
+            },
+            Expr::HashVar(name) => Expr::AssignExpr {
+                name: format!("%{}", name),
+                expr: Box::new(value),
+                is_bind,
+            },
+            Expr::Index {
+                target,
+                index,
+                is_positional,
+                ..
+            } => Expr::IndexAssign {
+                target,
+                index,
+                value: Box::new(value),
+                is_positional,
+                spelling: Default::default(),
+            },
+            // Any other lvalue shape: fall back to the generic named-sub lvalue
+            // assignment helper (mirrors the parser's `assign_to_target_expr`).
+            other => crate::lvalue_call::assign_callable(other, Vec::new(), value),
+        }
+    }
+
+    pub(super) fn compile_expr(&mut self, expr: &Expr) {
+        self.expr_depth += 1;
+        // In a `try` block or under `use fatal`, a call's Failure result is
+        // thrown (rakudo's FATALIZE, #18624), unless the call is the operand
+        // of a truth or definedness test (`compiler::fatalize`).
+        let exempt_mark = self.fatalize_exempt.len();
+        let fatalize = if self.fatalize_active() {
+            let exempt = self.take_fatalize_exempt(expr);
+            self.note_fatalize_exempt_operand(expr);
+            !exempt && Self::is_fatalizable_call(expr)
+        } else {
+            false
+        };
+        self.compile_expr_inner(expr);
+        // A call compiled through a rewritten copy of itself was already
+        // fatalized by the inner compile.
+        if fatalize && !matches!(self.code.ops.last(), Some(OpCode::FatalizeCallResult)) {
+            self.code.emit(OpCode::FatalizeCallResult);
+        }
+        // The operand exemption this expression recorded ends with it.
+        self.fatalize_exempt
+            .truncate(exempt_mark.min(self.fatalize_exempt.len()));
+        self.expr_depth -= 1;
+    }
+
+    fn compile_expr_inner(&mut self, expr: &Expr) {
+        // An extended identifier whose adverb value the parser could not
+        // canonicalize (`$a:foo«$c»`) is finished here, against the `constant`
+        // environment built by the statements compiled so far
+        // (`compiler::adverb_interp`).
+        if adverb_interp::expr_needs_interp(expr) {
+            match self.resolve_expr_name(expr) {
+                Ok(resolved) => self.compile_expr(&resolved),
+                Err(err) => self.emit_adverb_name_error(&err),
+            }
+            return;
+        }
+        match expr {
+            Expr::Ast(_) => {
+                debug_assert!(false, "Expr::Ast reached the compiler");
+            }
+            Expr::GivenPointyTopic => {
+                self.code.emit(OpCode::GetGivenPointyTopic);
+            }
+            Expr::Whatever => {
+                let idx = self.code.add_constant(Value::WHATEVER);
+                self.code.emit(OpCode::LoadConst(idx));
+            }
+            // A `*` marked as a priming argument by the post-parse classifier
+            // (`src/whatever_curry/mark.rs`, ADR-0033 Phase 2). This is a pure
+            // read-direction annotation for RakuAST (`.AST` renders it as
+            // `RakuAST::WhateverCode::Argument`) — it must keep compiling
+            // identically to a bare `Whatever` so runtime behaviour is
+            // unchanged (`(1 x *).WHAT` still autoprimes at runtime even
+            // though the classifier marks that `*` `WhateverArg`).
+            Expr::WhateverArg => {
+                let idx = self.code.add_constant(Value::WHATEVER);
+                self.code.emit(OpCode::LoadConst(idx));
+            }
+            Expr::HyperWhatever => {
+                let idx = self.code.add_constant(Value::HYPER_WHATEVER);
+                self.code.emit(OpCode::LoadConst(idx));
+            }
+            // ADR-0033: expand the marker into the same WhateverCode closure
+            // `wrap_whatevercode` used to build eagerly in the parser, then
+            // compile that closure exactly as before. No new OpCode, no new
+            // runtime path.
+            Expr::WhateverCurry(body, source) => {
+                let closure = crate::whatever_curry::build_closure(body);
+                // Only a closure built directly from this scope owns the text
+                // (a `CallOn` wrapper compiles its arguments first).
+                if matches!(
+                    &closure,
+                    Expr::Lambda {
+                        is_whatever_code: true,
+                        ..
+                    } | Expr::AnonSubParams {
+                        is_whatever_code: true,
+                        ..
+                    }
+                ) {
+                    self.pending_wc_source = source.clone();
+                }
+                self.compile_expr(&closure);
+                self.pending_wc_source = None;
+                if let Some(OpCode::MakeLambda(idx, Some(cc), true)) = self.code.ops.last() {
+                    let (idx, cc) = (*idx, *cc);
+                    self.whatever_closure_sites.record(expr, body, idx, cc);
+                }
+            }
+            // `todo/tickets/chained-compare-ast-node.md`: expand the marker
+            // into the same `&&`-conjunction shape the parser used to build
+            // eagerly (`chain_compare::expand`, formerly
+            // `build_chain_cmp_expr`), then compile that. No new OpCode, no
+            // new runtime path — mirrors the `WhateverCurry` arm above.
+            Expr::ChainedCompare { operands, ops } => {
+                let expanded = crate::chain_compare::expand(operands, ops);
+                self.compile_expr(&expanded);
+            }
+            // A source-preserving literal compiles exactly like its inner value;
+            // the recorded source text only matters to the sink-warning pass.
+            Expr::LiteralSrc(v, _) => {
+                self.compile_expr(&Expr::Literal(v.clone()));
+            }
+            // No executing parse builds a `Spelled` wrapper (ADR-15760 §2.4), and the
+            // unfinalized entries strip theirs (`ast::spelled::strip_parse_marks`); this arm only
+            // keeps a leaked one from changing what a program does.
+            Expr::Spelled(spelled) => {
+                debug_assert!(false, "Expr::Spelled reached the compiler");
+                self.compile_expr(&spelled.expr);
+            }
+            Expr::RegexLiteral { value, tree } => {
+                // The tree is part of the AST contract, not merely parser
+                // bookkeeping. Reattach it here as well so a serialized AST
+                // whose Value payload predates provenance still reaches the
+                // value-aware execution entry point.
+                let value = value.to_value_with_tree(tree);
+                // `rx/.../` constructs a Regex value. Preserve the topic
+                // capture for an rx literal written directly in a closure;
+                // the parser's `:=` form lowers to Expr::Literal instead and
+                // is handled as an ordinary Regex value by the automatic
+                // topic-capture path.
+                let topic = self.regex_literal_topic_capture_for_rx(&value);
+                self.compile_literal_constant_with_topic(&value, topic);
+            }
+            Expr::Literal(v) => self.compile_constant_value(&(v.to_value())),
+            // A value the host put into the tree compiles like a literal.
+            Expr::Host(v) => self.compile_constant_value(v.value()),
+            // Grouped (parenthesized) expression — transparent wrapper
+            Expr::Grouped(inner) => {
+                self.compile_expr(inner);
+            }
+            // Feed operator (`==>`, `<==`, `==>>`, `<<==`). Lower the deferred node
+            // into its sink-call form and compile that. Nested feeds (chains) are
+            // lowered recursively by `lower_feed_node`.
+            Expr::Feed {
+                source,
+                sink,
+                append,
+                ..
+            } => {
+                if !append && self.compile_feed_tap(source, sink) {
+                    return;
+                }
+                let lowered = super::expr_feed::lower_feed_node(
+                    (**source).clone(),
+                    (**sink).clone(),
+                    *append,
+                );
+                self.compile_expr(&lowered);
+            }
+            // m/regex/ -- compile as $_ ~~ /regex/, matching against $_
+            Expr::MatchRegex(v) => {
+                self.compile_match_regex_topic(&v.to_value(), false);
+            }
+            Expr::MatchRegexTree { value, tree } => {
+                let value = value.to_value_with_tree(tree);
+                self.compile_match_regex_topic(&value, false);
+            }
+            Expr::MatchRegexDynamicAdverbs { .. } => {
+                let (value, adverbs) = super::expr_helpers::DynamicMatchAdverbs::of(expr)
+                    .expect("a dynamic m// match");
+                self.compile_match_regex_dynamic(value, adverbs);
+            }
+            // `$?LANG` is the language handle the unit is compiled with
+            // (`slang_grammar`/`slang_actions`/...), the object `$*LANG` is
+            // during a slang activation. A run-time program only hands it to
+            // `Perl6::Compiler.parsegrammar`/`.parseactions` (Jupyter::Kernel).
+            Expr::Var(name) if name == "?LANG" => {
+                self.compile_expr(&Expr::Call {
+                    name: Symbol::intern("__mutsu_comp_lang"),
+                    args: vec![],
+                    listop: false,
+                });
+            }
+            Expr::Var(name) => {
+                self.compile_expr_var(name);
+            }
+            Expr::ArrayVar(name) => {
+                // In a method body, the array twigil form @.attr is an
+                // accessor call in array context, not a lookup of a lexical
+                // variable literally named @.attr. This also covers
+                // @.fivenum in Dan's describe, where the method returns
+                // the five values that must be slipped into a new array.
+                if let Some(attr_name) = name.strip_prefix('.')
+                    && !attr_name.is_empty()
+                {
+                    self.emit_load_self_for_accessor(&format!("@.{}", attr_name));
+                    let method_idx = self.code.add_constant(Value::str(attr_name.to_string()));
+                    self.code.emit(OpCode::CallMethod {
+                        name_idx: method_idx,
+                        arity: 0,
+                        modifier_idx: None,
+                        quoted: false,
+                        arg_sources_idx: None,
+                    });
+                    let list_idx = self.code.add_constant(Value::str_from("list"));
+                    self.code.emit(OpCode::CallMethod {
+                        name_idx: list_idx,
+                        arity: 0,
+                        modifier_idx: None,
+                        quoted: false,
+                        arg_sources_idx: None,
+                    });
+                    return;
+                }
+                // `@OUTER::a` names a lexical of an enclosing scope, exactly
+                // like `$OUTER::x` / `OUTER::<@a>` (#10857).
+                if let Some((bare, depth)) = Self::parse_outer_prefix(name) {
+                    self.emit_outer_var_access(format!("@{bare}"), depth);
+                    return;
+                }
+                // `@OUTERS::x`: the nearest enclosing scope declaring it.
+                if let Some(bare) = Self::parse_outers_prefix(name) {
+                    self.emit_outers_var_access(format!("@{bare}"));
+                    return;
+                }
+                // A block reads the `@_` of the routine around it (`sub f(*@_) {
+                // { @_.elems }() }`): a block has no `@_` of its own unless its
+                // signature declares one, so it never reads the per-call
+                // argument list its own call writes under that name (#13990).
+                if name == "_"
+                    && !self.local_map.contains_key("@_")
+                    && self.enclosing_local_names.contains("@_")
+                    && !self.enclosing_underscore_implicit
+                {
+                    self.emit_outers_var_access("@_".to_string());
+                    return;
+                }
+                let sigiled = format!("@{}", name);
+                // ADR-0039 slice 2: a plain lexical container read resolves
+                // through its slot, exactly as a scalar read does. A private
+                // aggregate attribute reads its cell through its slot
+                // (ADR-18356 D2).
+                if let Some(slot) = self
+                    .container_read_slot(&sigiled)
+                    .or_else(|| self.private_aggregate_attr_slot(&sigiled))
+                {
+                    self.code.emit(OpCode::GetLocal(slot));
+                    return;
+                }
+                let var_name = if self.local_map.contains_key(sigiled.as_str()) {
+                    sigiled
+                } else {
+                    self.qualify_variable_name(&format!("@{}", name))
+                };
+                let name_idx = self.code.add_constant(Value::str(var_name));
+                self.code.emit(OpCode::GetArrayVar(name_idx));
+            }
+            Expr::HashVar(name) => {
+                if name == "_" && self.capture_enclosing_method_named_args {
+                    self.emit_outers_var_access("%_".to_string());
+                    return;
+                }
+                // `%.attr` is `self.attr` in *hash* context — call the accessor and
+                // coerce the result to a Hash (e.g. an `@.a = (1,2,3,4)` attribute
+                // read as `%.a` yields `{1 => 2, 3 => 4}`). Mirrors the `$.attr`
+                // item-context accessor in `compile_expr_var`.
+                if let Some(attr_name) = name.strip_prefix('.')
+                    && !attr_name.is_empty()
+                {
+                    self.emit_load_self_for_accessor(&format!("%.{}", attr_name));
+                    let method_idx = self.code.add_constant(Value::str(attr_name.to_string()));
+                    self.code.emit(OpCode::CallMethod {
+                        name_idx: method_idx,
+                        arity: 0,
+                        modifier_idx: None,
+                        quoted: false,
+                        arg_sources_idx: None,
+                    });
+                    let hash_idx = self.code.add_constant(Value::str_from("hash"));
+                    self.code.emit(OpCode::CallMethod {
+                        name_idx: hash_idx,
+                        arity: 0,
+                        modifier_idx: None,
+                        quoted: false,
+                        arg_sources_idx: None,
+                    });
+                    return;
+                }
+                // `%OUTER::h` -- see the `ArrayVar` twin above (#10857).
+                if let Some((bare, depth)) = Self::parse_outer_prefix(name) {
+                    self.emit_outer_var_access(format!("%{bare}"), depth);
+                    return;
+                }
+                // `%OUTERS::x`: the nearest enclosing scope declaring it.
+                if let Some(bare) = Self::parse_outers_prefix(name) {
+                    self.emit_outers_var_access(format!("%{bare}"));
+                    return;
+                }
+                let sigiled = format!("%{}", name);
+                // ADR-0039 slice 2 — see the `ArrayVar` twin above.
+                if let Some(slot) = self
+                    .container_read_slot(&sigiled)
+                    .or_else(|| self.private_aggregate_attr_slot(&sigiled))
+                {
+                    self.code.emit(OpCode::GetLocal(slot));
+                    return;
+                }
+                let var_name = if self.local_map.contains_key(sigiled.as_str()) {
+                    sigiled
+                } else {
+                    self.qualify_variable_name(&format!("%{}", name))
+                };
+                let name_idx = self.code.add_constant(Value::str(var_name));
+                self.code.emit(OpCode::GetHashVar(name_idx));
+            }
+            Expr::ExportTermOrCall { name, call } => {
+                // A bare imported-routine name in a compunit that imported
+                // through a run-time `sub EXPORT` hook (#9339): prefer a term
+                // the hook installed under this name, else make the call.
+                let name_idx = self.code.add_constant(Value::str(name.resolve()));
+                // A term a block's `use` bound in its import set (ADR-8751).
+                if let Some(chain_idx) = self.lexical_import_chain_idx(*name) {
+                    self.code.emit(OpCode::LexImportCall { chain_idx });
+                }
+                let op_idx = self
+                    .code
+                    .emit(OpCode::GetExportTermOrJump { name_idx, end: 0 });
+                self.compile_expr(call);
+                let end = self.code.ops.len() as u32;
+                if let OpCode::GetExportTermOrJump { end: e, .. } = &mut self.code.ops[op_idx] {
+                    *e = end;
+                }
+            }
+            Expr::ShadowableTermKeyword { name, value } => {
+                // A CORE term keyword in a compunit that imported through a
+                // run-time `sub EXPORT` hook (#9047). The hook's export set is
+                // not knowable here — Logic::Ternary computes the very NAMES it
+                // installs from the `use` arguments — so the choice is deferred
+                // to the VM, which prefers an `EXPORT`-installed binding of this
+                // name and otherwise pushes the folded constant.
+                let name_idx = self.code.add_constant(Value::str(name.resolve()));
+                let fallback_idx = self.code.add_constant(value.to_value());
+                self.code.emit(OpCode::GetShadowableTerm {
+                    name_idx,
+                    fallback_idx,
+                });
+            }
+            Expr::BareWord(name) if name == "done" && !self.amp_binding_in_active_scope("done") => {
+                // `done` as a bare term in expression position (e.g. the `!!`
+                // branch of `$cond ?? die !! done`) is the supply/react
+                // completion control flow, not an ordinary bareword. Emit
+                // ReactDone so it signals instead of evaluating to a no-op string
+                // (which left `whenever ... { ... !! done }` never completing).
+                //
+                // But a lexical `&done` in scope (a `my &done`, or a
+                // `&done`/`:&done` Callable param) shadows it — see
+                // todo/tickets/code-lexical-does-not-shadow-a-builtin.md.
+                self.code.emit(OpCode::ReactDone);
+            }
+            Expr::BareWord(name) => {
+                if self.emit_my_stash_read("", name)
+                    || self.emit_core_revision_name(name)
+                    || self.emit_pseudo_chain_bareword(name)
+                {
+                    return;
+                }
+                // `OUTER::OUTER::Inner` names the type that scope declares,
+                // whatever a nearer scope's same-named type shadows (#18213).
+                if let Some((bare, depth)) = Self::outer_qualified_bareword(name)
+                    && self.outer_declared_type(bare, depth).is_some()
+                {
+                    self.emit_outer_var_access(bare.to_string(), depth);
+                    return;
+                }
+                // `nqp::const::*` names are compile-time integer constants
+                // (binary read/write size/endian flags — see nqp_forms.rs).
+                if let Some(n) = super::nqp_forms::nqp_const_value(name) {
+                    let idx = self.code.add_constant(Value::int(n));
+                    self.code.emit(OpCode::LoadConst(idx));
+                    return;
+                }
+                // The no-paren 0-arg `nqp::` op term (`my $t = nqp::time;`,
+                // written that way throughout rakudo's own Test.rakumod) is the
+                // same primitive as the parenthesized call, so it compiles to
+                // the same opcode with the op resolved here. `exec_get_bare_word_op`
+                // otherwise re-stripped the prefix and re-walked the dispatch
+                // chain by name on every read.
+                if let Some(id) = name
+                    .strip_prefix(crate::symbol::NQP_OP_PREFIX)
+                    .and_then(crate::nqp_op_ids::nqp_op_id)
+                {
+                    self.code.emit(OpCode::NqpOp { id, arity: 0 });
+                    return;
+                }
+                // A bare `decode` naming a lexical `my &decode` -- this scope's
+                // or an enclosing one's -- is a call of it with no arguments,
+                // as `decode()` is; the parser leaves it a bare word when the
+                // declaration follows the use (CBOR::Simple's decoders). As a
+                // call it is recorded as a free `&decode`, so a closure
+                // captures the declaring frame's binding (#18248).
+                if !name.contains("::")
+                    && !self.names_sigilless_binding(name)
+                    && !self.names_term_constant(name)
+                    && self.names_lexical_code_var(name)
+                {
+                    self.compile_expr(&Expr::Call {
+                        name: Symbol::intern(name),
+                        args: Vec::new(),
+                        listop: false,
+                    });
+                    return;
+                }
+                // `UNIT::errno` naming a lexical class declared in
+                // this compunit is that class, read by its bare name so a
+                // closure (a `Proxy` FETCH) captures the binding.
+                if let Some(bare) = name.strip_prefix("UNIT::").filter(|bare| {
+                    !bare.contains("::") && self.lexical_types_in_scope.contains(*bare)
+                }) {
+                    let name_idx = self.code.add_constant(Value::str(bare.to_string()));
+                    self.code.emit(OpCode::GetGlobal(name_idx));
+                    return;
+                }
+                // A name this scope's `use X` declared as the package `X`
+                // (#15806): the package, past a sigilless `\X` of an outer scope.
+                if self.use_declared_names.contains(name.as_str()) {
+                    let idx = self.code.add_constant(Value::package(Symbol::intern(name)));
+                    self.code.emit(OpCode::LoadConst(idx));
+                    return;
+                }
+                // A lexical type an enclosing block declared, read from a
+                // closure or method body (#17711, #18327): the type-only
+                // binding, read by name so the closure captures the declaring
+                // scope's type rather than resolving the name wherever it
+                // runs, and a same-named scalar keeps the bare key.
+                if self.reads_enclosing_lexical_type(name) {
+                    let key = crate::term_names::lexical_type_key(name);
+                    let name_idx = self.code.add_constant(Value::str(key));
+                    self.code.emit(OpCode::GetGlobal(name_idx));
+                    return;
+                }
+                // A lexical type shadowing an enclosing constant (#11517): the
+                // type's own `MY::` binding, read by name so a nested closure
+                // captures it. `GetBareWord` would find the constant's term key.
+                if self.lexical_type_shadows.contains(name.as_str())
+                    && !self.sigilless_locals.contains(name.as_str())
+                    && !self.enclosing_sigilless.contains(name.as_str())
+                {
+                    let name_idx = self.code.add_constant(Value::str(name.clone()));
+                    self.code.emit(OpCode::GetGlobal(name_idx));
+                    return;
+                }
+                // An in-scope `constant` with a compile-time scalar value is read
+                // straight from the constant pool (ADR-0006 §2.2) instead of a
+                // GetLocal / GetBareWord package lookup.
+                if let Some(value) = self.constant_value(name).cloned() {
+                    let idx = self.code.add_constant(value);
+                    self.code.emit(OpCode::LoadConst(idx));
+                    return;
+                }
+                if self.sigilless_locals.contains(name.as_str()) {
+                    // A sigilless binding (`my \x`, a `\x` parameter, a `-> \x`
+                    // pointy parameter) lives under its term key (ADR-12441), so a
+                    // same-named `$x` never hides it. It IS the variable even when
+                    // the name coincides with a native lowercase type (`my \str`,
+                    // an `Int \ch` param). One without a slot of its own (a
+                    // `for` loop's `-> \i`, bound by name) is read by name.
+                    let key = crate::term_names::term_key(name);
+                    if let Some(&slot) = self.local_map.get(key.as_str()) {
+                        self.code.emit(OpCode::GetLocal(slot));
+                    } else {
+                        let name_idx = self.code.add_constant(Value::str(key));
+                        self.code.emit(OpCode::GetGlobal(name_idx));
+                    }
+                } else if let Some(slot) = self.term_constant_slot(name) {
+                    // An in-scope sigil-less constant lives in its own
+                    // term-namespace slot (#9962): a same-named `$b` — even one
+                    // declared later, or a parameter of this very routine —
+                    // cannot shadow it.
+                    self.code.emit(OpCode::GetLocal(slot));
+                } else if self.reads_own_type_capture(name) {
+                    // This routine's own `::T` (or its role's type
+                    // parameter): the binding the call made, not the
+                    // bareword resolution chain.
+                    let name_idx = self.code.add_constant(Value::str(name.clone()));
+                    self.code.emit(OpCode::GetTypeCapture(name_idx));
+                } else if self.in_closure_body_for_type_capture(name) {
+                    // A type capture (`::T`) of an ENCLOSING routine, read from a
+                    // nested closure: a by-name read `compute_free_vars` records
+                    // as a free variable, so the closure captures the type its
+                    // creating frame bound instead of the caller's `T`.
+                    let name_idx = self.code.add_constant(Value::str(name.clone()));
+                    self.code.emit(OpCode::GetGlobal(name_idx));
+                } else if self.in_eval_unit
+                    && self.current_package == "GLOBAL"
+                    && self.eval_outer_term_names.contains(name.as_str())
+                    && self.lexical_types_in_scope.contains(name.as_str())
+                {
+                    // A lexical type declared by EVAL wins over a term that
+                    // its caller bound under the same name. Its type-only key
+                    // is distinct from a same-named scalar. Package-local
+                    // lexical types instead use qualified keys.
+                    let key = crate::term_names::lexical_type_key(name);
+                    let name_idx = self.code.add_constant(Value::str(key));
+                    self.code.emit(OpCode::GetGlobal(name_idx));
+                } else if self.in_eval_unit
+                    && self.eval_outer_term_names.contains(name.as_str())
+                    && self.class_names_current_scope.contains(name.as_str())
+                {
+                    // A package class declared in this unit names that class,
+                    // even if the caller of EVAL has a sigilless term with
+                    // the same spelling.
+                    let idx = self.code.add_constant(Value::package(Symbol::intern(name)));
+                    self.code.emit(OpCode::LoadConst(idx));
+                } else if self.enclosing_sigilless.contains(name.as_str()) {
+                    // A sigilless binding (`\thing`, `my \x`) from an ENCLOSING
+                    // scope, read here from a nested — possibly escaping — closure.
+                    // It IS the variable, so emit a by-name global read of its
+                    // term key: GetGlobal is in `op_name_const_idx`, so
+                    // `compute_free_vars` records it as a free variable and the
+                    // closure captures the enclosing frame's slot value. A plain
+                    // GetBareWord would not be captured and would degrade to the
+                    // literal string once the creating frame returns (escaping
+                    // closure / `.^add_method` method body). This holds even when
+                    // the name coincides with a builtin type (`\str`): a
+                    // module sub's `Str \str` parameter must not read the `str`
+                    // TYPE OBJECT (String::Rotate's `sub rotate`).
+                    let key = crate::term_names::term_key(name);
+                    let name_idx = self.code.add_constant(Value::str(key));
+                    self.code.emit(OpCode::GetGlobal(name_idx));
+                } else if self.reads_outer_term_constant(name) {
+                    // A sigil-less constant of an ENCLOSING scope (a module's
+                    // `my constant DAYS = (...)` read from its subs). It lives
+                    // under its term key in the enclosing frame, exactly like
+                    // an enclosing `my \x`, so it is read the same way: a
+                    // by-name read of the term key that `compute_free_vars`
+                    // captures. The bareword resolution chain it used to take
+                    // re-derived the answer on every read, and its cost grew
+                    // with the calling context (App::Moneymoor's `valid-date`,
+                    // ~0.5 ms per read inside `compute`).
+                    let key = crate::term_names::term_key(name);
+                    self.emit_outer_term_constant_read(key);
+                } else if let Some(registered) = self.enclosing_declared_type_at_site(name) {
+                    // A closure binds a type at its definition site. A later
+                    // `my \X` in the creating block must not retarget that
+                    // closure's bare `X` when the closure is called (#19642).
+                    let idx = self
+                        .code
+                        .add_constant(Value::package(Symbol::intern(&registered)));
+                    self.code.emit(OpCode::LoadConst(idx));
+                } else if let Some(&slot) = self.local_map.get(name.as_str()) {
+                    if self.constant_vars_in_scope.contains(name.as_str())
+                        || name == "self"
+                        || name == "__ANON_STATE#"
+                    {
+                        // In-scope constants: the bare word IS the variable, so
+                        // read directly from the local slot. (Out-of-scope
+                        // constants fall through to GetBareWord, which resolves
+                        // them as `our`-scoped package globals.)
+                        self.code.emit(OpCode::GetLocal(slot));
+                    } else if crate::compile_shared::is_builtin_type(name) {
+                        let name_idx = self.code.add_constant(Value::str(name.clone()));
+                        self.code.emit(OpCode::GetBareWord(name_idx));
+                    } else {
+                        // The local is a `$`-sigiled variable — a bare word with the
+                        // same name should resolve as a type/package, not the variable.
+                        // The op says so: the runtime cannot tell the scalar's `env`
+                        // entry from a term's by the plain key (#11898).
+                        let name_idx = self.code.add_constant(Value::str(name.clone()));
+                        self.code.emit(OpCode::GetBareWordOverScalar(name_idx));
+                    }
+                } else if self.enclosing_local_names.contains(name.as_str()) {
+                    // No sigilless binding of the name is in scope (checked above),
+                    // so the same-named local of an ENCLOSING frame is a
+                    // `$`-sigiled variable: the bare word is not that variable
+                    // (`my $bar = 3; sub f { bar }`).
+                    let name_idx = self.code.add_constant(Value::str(name.clone()));
+                    self.code.emit(OpCode::GetBareWordOverScalar(name_idx));
+                } else {
+                    let name_idx = self.code.add_constant(Value::str(name.clone()));
+                    // A bare `g` naming a routine a block-scoped `use` bound is
+                    // a call of it (ADR-8751); the RakuAST lowering spells an
+                    // argument-less call this way.
+                    if let Some(chain_idx) = self.lexical_import_chain_idx(Symbol::intern(name)) {
+                        self.code.emit(OpCode::LexImportCall { chain_idx });
+                    }
+                    self.code.emit(OpCode::GetBareWord(name_idx));
+                }
+            }
+            Expr::PseudoStash(name) => {
+                let rewritten = self.block_relative_caller_stash(name);
+                let name = rewritten.as_ref().unwrap_or(name);
+                if !self.emit_lexical_stash(name) {
+                    let name_idx = self.code.add_constant(Value::str(name.clone()));
+                    self.code.emit(OpCode::GetPseudoStash(name_idx));
+                }
+            }
+            Expr::Unary { op, expr, .. } => {
+                self.compile_expr_unary(op, expr);
+            }
+            // The prefix form numifies its bound (a Seq counts its items),
+            // which the infix form refuses. Keep the direct range opcode for
+            // literal endpoints that already have their range representation.
+            Expr::Binary {
+                right,
+                op: crate::token_kind::TokenKind::DotDotCaret,
+                form: crate::ast::BinaryForm::CaretPrefix,
+                ..
+            } if !matches!(
+                right.as_ref(),
+                Expr::Literal(value) if !matches!(value.view(), crate::ast::LitView::Str(_))
+            ) =>
+            {
+                self.compile_expr(right);
+                self.code.emit(OpCode::UptoRange);
+            }
+            Expr::Binary {
+                left, op, right, ..
+            } => {
+                self.compile_expr_binary(expr, left, op, right);
+            }
+            Expr::Ternary {
+                cond,
+                then_expr,
+                else_expr,
+            } => {
+                self.compile_expr(cond);
+                let jump_else = self.code.emit(OpCode::JumpIfFalse(0));
+                self.compile_expr(then_expr);
+                let jump_end = self.code.emit(OpCode::Jump(0));
+                self.code.patch_jump(jump_else);
+                self.compile_expr(else_expr);
+                self.code.patch_jump(jump_end);
+            }
+            Expr::ArrayLiteral(elems) => {
+                // ADR-0067's argument producer, relayed: when this list literal
+                // IS the argument list of a parser-rewritten named-sub lvalue
+                // (`f($c.v) = 9`), each element is that routine's positional
+                // argument. Read-and-clear before compiling anything, so a
+                // nested list inside an element is not marked as well.
+                let rw_arg_callee = self.pending_rw_arg_list_callee.take();
+                let named_arg_list = std::mem::take(&mut self.pending_named_arg_list);
+                let is_root_list = self.expr_depth <= 1;
+                // Elements are stored into the list -> a closure element escapes.
+                let deferred_slips = Self::deferred_slips(elems);
+                self.with_escape(true, |c| {
+                    for (elem_idx, elem) in elems.iter().enumerate() {
+                        if c.compile_deferred_slip(&deferred_slips, elem_idx, elem) {
+                            continue;
+                        }
+                        // ... and it holds an array/hash ELEMENT's container for
+                        // the same reason: rakudo's
+                        // `my @a = 1, 2; my (\p, \q) := (@a[0], @a[1]); p = 9`
+                        // writes `[9 2]`. An `Expr::Index` has no source NAME for
+                        // the `WrapVarRef` tag below, so compile it the way a `:=`
+                        // bind to a subscript does and let the element reference
+                        // itself reach `MakeArray` -- a `ContainerRef` is a scalar
+                        // item, so it never flattens, and every reader derefs it.
+                        // The reference is a DEFERRED vivification token, which is
+                        // what keeps `my @a; (@a[5],)` from growing `@a` while a
+                        // later write through the alias still does (rakudo:
+                        // `[Any, Any, Any, Any, Any, 9]`).
+                        let element_ref =
+                            matches!(elem, Expr::Index { .. }) && !c.suppress_list_var_alias;
+                        let saved_autoviv = c.scalar_bind_autovivify;
+                        let saved_terminal = c.bind_terminal;
+                        let saved_raw_list_elem = c.raw_list_elem_terminal;
+                        if element_ref {
+                            c.scalar_bind_autovivify = true;
+                            c.bind_terminal = true;
+                            // An element of an immutable List has no container
+                            // of its own, so the list holds the bare value
+                            // (`sub f(@x) { (@x[0], 1) }` with a List `@x`:
+                            // `.head` of `<b c>` flattens into a slurpy).
+                            c.raw_list_elem_terminal = true;
+                        }
+                        // A comma list at statement root is in sink context, and rakudo
+                        // sinks each of its elements: an `nqp::while` there runs eagerly
+                        // (Math::Combinatorics' `(my $j := $!k), nqp::while(...), ...`)
+                        // instead of building a lazy Seq nobody pulls.
+                        if named_arg_list
+                            && matches!(elem, Expr::Binary { op, .. } if *op == crate::token_kind::TokenKind::FatArrow)
+                        {
+                            c.mint_named_pair = true;
+                        }
+                        if is_root_list && Self::is_nqp_loop_call(elem) {
+                            c.with_stmt_root(|c| c.compile_expr(elem));
+                        } else {
+                            c.compile_expr(elem);
+                        }
+                        c.scalar_bind_autovivify = saved_autoviv;
+                        c.bind_terminal = saved_terminal;
+                        c.raw_list_elem_terminal = saved_raw_list_elem;
+                        if let Some(callee) = rw_arg_callee.as_deref() {
+                            c.maybe_promote_attr_arg_read(elem);
+                            c.mark_arg_as_rw_container_candidate(callee, elem_idx as u32, elem);
+                        }
+                        // A List (`($a, $b)`) holds the *container* of each scalar
+                        // variable element, not a snapshot of its value: a later
+                        // mutation of `$a` is visible when the List is read
+                        // (`my $l = ($a, $a); $a = 99; say $l` -> `(99 99)`; see
+                        // traps.rakudoc "list-element container aliasing"). Tag the
+                        // element with its source name via `WrapVarRef`; `MakeArray`
+                        // boxes the named local into a shared `ContainerRef` cell.
+                        // Consumers that decontainerize (`@arr = (...)`, param
+                        // binding, single-scalar push) deref the cell to its value.
+                        // Parentheses do not decontainerize: `(($x), 2)`
+                        // holds `$x` too (#18230).
+                        let mut alias_elem = elem;
+                        while let Expr::Grouped(inner) = alias_elem {
+                            alias_elem = inner;
+                        }
+                        let dollar_scalar = Self::scalar_container_alias_name(alias_elem).is_some();
+                        if let Some(name) = Self::scalar_container_alias_name(alias_elem)
+                            .map(str::to_string)
+                            // A SIGILLESS lexical (`\c`, `my \y := ...`) names the
+                            // same kind of storage a `$`-sigiled one does, but the
+                            // parser spells it `Expr::BareWord` — which is also how
+                            // a type name is spelled, so only its presence in
+                            // `local_map` settles it. Without the tag, an lvalue
+                            // call's argument list (`leaf(c) = 1`, lowered to
+                            // `__mutsu_assign_named_sub_lvalue("leaf", (c), 1)`)
+                            // handed `leaf`'s `\c` a bare value with no source
+                            // name, so the binder marked it a readonly non-lvalue
+                            // and the assignment died with "Cannot modify an
+                            // immutable Int (0)" — the `$`-sigiled spelling of the
+                            // same call worked. Crane reaches this on every
+                            // `Crane::In.in(container, @path) = $value` inside a
+                            // `\container` routine.
+                            .or_else(|| c.sigilless_local_container_name(alias_elem))
+                            // ...and so does a `my $x = v` declaration among
+                            // the elements (`(my $s = 0; $s = 5; 1)`): its
+                            // value is the declared Scalar (#18230).
+                            .or_else(|| {
+                                c.scalar_decl_container_name(alias_elem).map(str::to_string)
+                            })
+                            && !c.suppress_list_var_alias
+                        {
+                            c.emit_wrap_var_ref(&name);
+                            // A relayed lvalue-call argument binds the `$`
+                            // variable's Scalar even when it holds an
+                            // aggregate (#11077).
+                            if rw_arg_callee.is_some() && dollar_scalar {
+                                c.code.emit(OpCode::CaptureRwArgCell);
+                            }
+                        } else if Self::expr_is_scalar_var(elem) {
+                            c.code.emit(OpCode::Itemize);
+                        }
+                    }
+                });
+                self.emit_deferred_slips(&deferred_slips);
+                self.code.emit(OpCode::MakeArray(elems.len() as u32));
+            }
+            Expr::BracketArray(elems, trailing_comma) => {
+                self.compile_expr_bracket_array(elems, *trailing_comma);
+            }
+            Expr::CaptureLiteral(items, _) => {
+                self.with_escape(true, |c| {
+                    for item in items {
+                        // A named scalar-var element (`\(:$a)` -> `a => $a`)
+                        // captures the variable's container too, so `$c<a>` aliases
+                        // `$a`. Compile key + value, tag the value with WrapVarRef,
+                        // then MakePair; MakeCapture boxes the named local.
+                        if let Expr::Binary { op, left, right, .. } = item
+                            && *op == crate::token_kind::TokenKind::FatArrow
+                            && let Expr::Var(name) = right.as_ref()
+                            && !name.contains("::")
+                        {
+                            c.compile_expr(left);
+                            c.compile_expr(right);
+                            c.emit_wrap_var_ref(name);
+                            c.code.emit(OpCode::MakeNamedArg {
+                                readonly: c.is_readonly_param_operand(right),
+                                lazy: false,
+                            });
+                            continue;
+                        }
+                        // A named element whose value isn't a bare variable
+                        // (`\(apples => (red => 2))`) still needs the named
+                        // (`MakeNamedArg`) flavour so `exec_make_capture_op`
+                        // routes it into the Capture's named lane rather than
+                        // the positional one (ADR-0021 I5: it classifies by
+                        // the marker, same as every other consumer).
+                        if matches!(item, Expr::Binary { op, .. } if *op == crate::token_kind::TokenKind::FatArrow)
+                        {
+                            c.mint_named_pair = true;
+                        }
+                        c.compile_expr(item);
+                        // A plain scalar variable positional (`\($a)`) captures the
+                        // variable's *container*, so `$c[0]` aliases `$a` and
+                        // `$c[0]++` writes through. Tag it with its source name via
+                        // WrapVarRef; MakeCapture boxes the named local into a shared
+                        // cell. Non-variable items capture by value.
+                        if let Expr::Var(name) = item
+                            && !name.contains("::")
+                        {
+                            c.emit_wrap_var_ref(name);
+                        }
+                    }
+                });
+                self.code.emit(OpCode::MakeCapture(items.len() as u32));
+            }
+            // `$_ .= meth` / `.=meth`: compile the method result, then
+            // `TopicDotAssign` (assigns `$_` bypassing the whole-container
+            // read-only mark and writes through to a container topic source).
+            Expr::TopicDotAssign(call) => {
+                self.compile_expr(call);
+                let name_idx = self.code.add_constant(Value::str("_".to_string()));
+                self.code.emit(OpCode::TopicDotAssign(name_idx));
+            }
+            // The assignment operator called as a function: `infix:<=>($x, 0)`
+            // and `&infix:<=>.($x, 0)` (CallOn) mean `$x = 0`. `infix:<=>` is a
+            // reserved special form handled by the compiler, so lower the call to
+            // an ordinary assignment (which binds arg0 as an lvalue and applies
+            // type checks). Same for the bind form `infix:<:=>`.
+            Expr::Call { name, args, .. }
+                if args.len() == 2
+                    && matches!(name.resolve().as_str(), "infix:<=>" | "infix:<:=>") =>
+            {
+                let lowered = Self::lower_infix_assign_call(
+                    &name.resolve(),
+                    args[0].clone(),
+                    args[1].clone(),
+                );
+                self.compile_expr(&lowered);
+            }
+            // Container identity called as a function: `infix:<=:=>($a, $b)`
+            // and `&[=:=]($a, $b)` are `$a =:= $b`. The operator form is the
+            // one that sees the argument variables' containers (a call passes
+            // values), so lower the call to it.
+            Expr::Call { name, args, .. } if args.len() == 2 && name.resolve() == "infix:<=:=>" => {
+                self.compile_expr(&Expr::Binary {
+                    left: Box::new(args[0].clone()),
+                    op: TokenKind::Ident("=:=".to_string()),
+                    right: Box::new(args[1].clone()),
+                    form: crate::ast::BinaryForm::Infix,
+                });
+            }
+            Expr::CallOn { target, args }
+                if args.len() == 2
+                    && matches!(target.as_ref(), Expr::CodeVar(n) if n == "infix:<=:=>") =>
+            {
+                self.compile_expr(&Expr::Binary {
+                    left: Box::new(args[0].clone()),
+                    op: TokenKind::Ident("=:=".to_string()),
+                    right: Box::new(args[1].clone()),
+                    form: crate::ast::BinaryForm::Infix,
+                });
+            }
+            Expr::CallOn { target, args }
+                if args.len() == 2
+                    && matches!(
+                        target.as_ref(),
+                        Expr::CodeVar(n) if n == "infix:<=>" || n == "infix:<:=>"
+                    ) =>
+            {
+                let opname = match target.as_ref() {
+                    Expr::CodeVar(n) => n.clone(),
+                    _ => unreachable!(),
+                };
+                let lowered =
+                    Self::lower_infix_assign_call(&opname, args[0].clone(), args[1].clone());
+                self.compile_expr(&lowered);
+            }
+            // A parameterized aggregate used as a callable is its constructor:
+            // `Array[Int](1, 2)` is the same operation as
+            // `Array[Int].new(1, 2)`. The parser represents the former as a
+            // call-on an indexed type expression, so route it through the
+            // existing typed aggregate constructor path.
+            Expr::CallOn { target, args } if Self::is_parameterized_aggregate_type_expr(target) => {
+                self.compile_expr(&Expr::MethodCall {
+                    target: target.clone(),
+                    name: Symbol::intern("new"),
+                    args: args.clone(),
+                    modifier: None,
+                    quoted: false,
+                    sugar: false,
+                });
+            }
+            // `*<a>:k` / `*[1]:v` / `*<a>:p`: the bare `*` target makes the
+            // whole adverb call a WhateverCode. Prime it around the call, as the
+            // `:exists` form does around its node (#15446); the curry replaces the
+            // `*`, so the inner call no longer matches this arm.
+            Expr::Call { name, args, listop }
+                if name.with_str(|n| n == "__mutsu_subscript_adverb")
+                    && matches!(args.first(), Some(Expr::WhateverArg)) =>
+            {
+                self.compile_expr(&Expr::curry(Expr::Call {
+                    name: *name,
+                    args: args.clone(),
+                    listop: *listop,
+                }));
+            }
+            // The short-circuit compound assignment's container test
+            // (`rakuast::compound::op`): one opcode, not a routine lookup.
+            Expr::Call { name, args, .. }
+                if name.with_str(|n| n == "__mutsu_var_has_container")
+                    && let [Expr::Literal(v)] = args.as_slice()
+                    && v.as_str().is_some() =>
+            {
+                let name_idx = self.code.add_constant(crate::value::Value::from(v.clone()));
+                self.code.emit(OpCode::VarHasContainer(name_idx));
+            }
+            Expr::Call { name, args, .. } => {
+                if name.with_str(|n| n == "EVAL") {
+                    self.note_eval_scope_names();
+                }
+                // `f(@a.AT-POS($i))` hands the callee the element's container
+                // exactly as `f(@a[$i])` does (List::MoreUtils `pairwise`
+                // binds `is rw` parameters this way), so spell it as the
+                // subscript the rw-argument machinery already understands.
+                if args.iter().any(Self::is_array_at_pos_call) {
+                    let args: Vec<Expr> = args.iter().map(Self::at_pos_call_as_index).collect();
+                    self.compile_expr_call(name, &args);
+                } else {
+                    self.compile_expr_call(name, args);
+                }
+            }
+            Expr::UserRoutineCall { name, args, .. } => {
+                self.compile_expr_user_routine_call(name, args);
+            }
+            Expr::LvalueCall { form, args } => {
+                self.compile_expr_call(&Symbol::intern(form.name()), args);
+            }
+            // A contextualizer is the `.item` / `.list` / `.hash` call rakudo
+            // lowers it to; it is its own node only so `.AST` can tell it from
+            // a user-written call of the same name.
+            Expr::Contextualizer { kind, inner } => {
+                // A `{ ... }` composer flattens its elements first, as the
+                // slurpy of rakudo's composer does: `{ a => 1, () }` is
+                // `{a => 1}`, where `(a => 1, ()).hash` has an odd count.
+                let target = if *kind == crate::ast::ContextKind::HashComposer {
+                    Box::new(Expr::MethodCall {
+                        target: inner.clone(),
+                        name: Symbol::intern("flat"),
+                        args: Vec::new(),
+                        modifier: None,
+                        quoted: false,
+                        sugar: false,
+                    })
+                } else {
+                    inner.clone()
+                };
+                self.compile_expr(&Expr::MethodCall {
+                    target,
+                    name: Symbol::intern(kind.method()),
+                    args: Vec::new(),
+                    modifier: None,
+                    quoted: false,
+                    sugar: kind.method() == "list",
+                });
+            }
+            // `MY.WHO`, `LEXICAL.WHO`: a lexical pseudo-package's stash is the
+            // pseudo-stash of this site (`MY::`), read where the pad is live.
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier: None,
+                ..
+            } if args.is_empty()
+                && *name == crate::sym!("WHO")
+                && matches!(target.as_ref(), Expr::BareWord(p) if matches!(p.as_str(), "MY" | "LEXICAL" | "OUTER")) =>
+            {
+                let Expr::BareWord(package) = target.as_ref() else {
+                    unreachable!("guarded above");
+                };
+                self.compile_expr(&Expr::PseudoStash(format!("{package}::")));
+            }
+            // A MOP macro written as a plain identifier call (`$x.WHAT`) is a
+            // primitive on the value, not a method call (ADR-22082 D1).
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier: None,
+                quoted: false,
+                ..
+            } if args.is_empty()
+                && let Some(kind) = crate::opcode::MopMacroKind::of_method(&name.resolve()) =>
+            {
+                self.compile_expr(target);
+                self.code.emit(OpCode::MopMacro(kind));
+            }
+            // An explicit `.list` call consumes a `Seq` (raku: `$s.list; $s.List`
+            // throws `X::Seq::Consumed`), while the `@$s` / `@($s)` contextualizer
+            // (parsed with `sugar: true`) re-reads one. Both reach the VM as the
+            // same method name, so mark the explicit call for the VM
+            // (`OpCode::ConsumeReifiedSeq`, #9930).
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier: None,
+                quoted: false,
+                sugar: false,
+            } if args.is_empty() && *name == crate::sym!("list") => {
+                self.compile_expr(&Expr::MethodCall {
+                    target: target.clone(),
+                    name: *name,
+                    args: Vec::new(),
+                    modifier: None,
+                    quoted: false,
+                    sugar: true,
+                });
+                self.insert_accessor_ref_marker(OpCode::ConsumeReifiedSeq);
+            }
+            // `.defined` on the topic or on a `with`'s once-evaluated temp
+            // (`with_desugar`: `(my $__with_tmp_N = X).defined`, and the
+            // statement modifier's `given X { if .defined { S } }`). The method
+            // reads its invocant and never writes the variable, so it asks the
+            // value the read (or the declaration) leaves on the stack instead
+            // of re-resolving the variable by name for a by-name
+            // `CallMethodMut`, which took the general method path (#18208).
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier: None,
+                quoted: false,
+                sugar: false,
+            } if args.is_empty()
+                && *name == crate::sym!("defined")
+                && super::with_defined::is_defined_probe_target(target) =>
+            {
+                // `CallDefined` is the `.defined` call `andthen`/`orelse`
+                // make: a user `.defined` (class, role mixin, type object) is
+                // dispatched, anything else answers structurally with no
+                // method dispatch (#18274: ~3k instructions per `with`).
+                self.compile_expr(target);
+                self.code.emit(OpCode::CallDefined);
+            }
+            // `(EXPR).method` is exactly `EXPR.method`. Parentheses in Raku are
+            // pure grouping: they never introduce a container and never strip
+            // one, so a parenthesized target must reach the SAME specialised
+            // dispatch arms below that a bare target does. Peel the wrapper
+            // here rather than teaching each arm about `Grouped` — without it
+            // `($x).VAR` fell through to the generic value-level dispatch and
+            // reported the contained value's type (`Int`) where raku reports
+            // the container (`Scalar`).
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier,
+                quoted,
+                sugar,
+            } if matches!(target.as_ref(), Expr::Grouped(_)) => {
+                let Expr::Grouped(inner) = target.as_ref() else {
+                    unreachable!()
+                };
+                let peeled = Expr::MethodCall {
+                    target: inner.clone(),
+                    name: *name,
+                    args: args.clone(),
+                    modifier: *modifier,
+                    quoted: *quoted,
+                    sugar: *sugar,
+                };
+                self.compile_expr(&peeled);
+            }
+            // Method call on mutable variable target (needs writeback)
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier,
+                quoted,
+                ..
+            } if *name == crate::sym!("VAR")
+                && args.is_empty()
+                && modifier.is_none()
+                && !quoted
+                && self.var_on_index_takes_element_path(target.as_ref()) =>
+            {
+                // `.VAR` on `@a[0]` / `%h<k>` (a *named* container's element) needs
+                // the element-variable metadata path. A `.VAR` on a subscript of a
+                // literal (`[1,2,3][1].VAR`) has no named source, so it falls
+                // through to the general method dispatch below — otherwise the
+                // special path emitted no value and the next chained method
+                // (`.VAR.^name`) underflowed the stack. A *slice* subscript
+                // (`@a[0,1]`, `%h<a b>`, `@a[0..1]`) falls through too: raku
+                // hands back a `List` of containers there and `.VAR` on a `List`
+                // is identity, so the element-descriptor path would answer
+                // `Scalar` where raku says `List`.
+                self.compile_expr_method_var_on_index(target);
+            }
+            // `$m.return-rw` is the method spelling of `return-rw $m`: the
+            // invocant is the location being handed back, so it takes the same
+            // container-producing compile (`compile_return_rw_arg`) as the
+            // listop form. Routed through the listop arm rather than method
+            // dispatch, which would pass the invocant as a decontainerized
+            // value (ADR-0059).
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier,
+                quoted,
+                ..
+            } if *name == crate::sym!("return-rw")
+                && args.is_empty()
+                && modifier.is_none()
+                && !quoted =>
+            {
+                let call = Expr::Call {
+                    name: *name,
+                    args: vec![(**target).clone()],
+                    listop: false,
+                };
+                self.compile_expr(&call);
+            }
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier,
+                quoted,
+                ..
+            } if *name == crate::sym!("VAR")
+                && args.is_empty()
+                && modifier.is_none()
+                && !quoted
+                && matches!(target.as_ref(), Expr::MethodCall { .. }) =>
+            {
+                // `.VAR` on a method-call result (`$obj.attr.VAR`): flag the
+                // inner dispatch so a public attribute accessor returns the
+                // attribute slot's `ContainerRef` cell — `.VAR` then yields the
+                // attribute's real container (for `does` mixins / `.VAR.attr =`
+                // rw writes) instead of a detached value copy. A non-accessor
+                // inner method ignores the flag (identity `.VAR`, as before).
+                self.compile_expr(target);
+                self.mark_trailing_method_call_as_accessor_ref();
+                self.code
+                    .emit(OpCode::MopMacro(crate::opcode::MopMacroKind::Var));
+            }
+            // `S.AT-KEY(k)` on a sigilless binding: the receiver is read
+            // through its raw slot so a missing element's deferred token
+            // survives (`compile_expr_method_generic`, #21875). `AT-KEY`
+            // writes nothing back to the binding.
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier: None,
+                quoted,
+                ..
+            } if *name == crate::sym!("AT-KEY")
+                && args.len() == 1
+                && matches!(target.as_ref(), Expr::BareWord(bare) if self.sigilless_locals.contains(bare.as_str())) =>
+            {
+                self.compile_expr_method_generic(target, name, args, &None, *quoted);
+            }
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier,
+                quoted,
+                ..
+            } if (matches!(
+                target.as_ref(),
+                Expr::Var(_)
+                    | Expr::ArrayVar(_)
+                    | Expr::HashVar(_)
+                    | Expr::CodeVar(_)
+                    | Expr::BareWord(_)
+            ) && !self.is_readonly_loop_param_var(target))
+                || Self::is_dostmt_vardecl(target)
+                || Self::assigned_scalar_name(target).is_some()
+                || Self::is_any_type_literal(target) =>
+            {
+                self.compile_expr_method_on_var(target, name, args, modifier, *quoted);
+            }
+            // Method call on indexed target with mutating method -- needs writeback.
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier,
+                quoted,
+                ..
+            } if self.is_mutating_method_on_index(target, name) => {
+                self.compile_expr_method_on_index(target, name, args, modifier, *quoted);
+            }
+            // Compile-time fold: Nil.gist / Nil.raku / Nil.perl → "Nil"
+            // Nil is also used for uninitialized variables (which are Any type objects),
+            // so we can only constant-fold when the target is the *literal* Nil keyword.
+            Expr::MethodCall {
+                target, name, args, ..
+            } if matches!(target.as_ref(), Expr::Literal(v) if v.is_nil())
+                && args.is_empty()
+                && matches!(name.resolve().as_str(), "gist" | "raku" | "perl") =>
+            {
+                let idx = self.code.add_constant(Value::str_from("Nil"));
+                self.code.emit(OpCode::LoadConst(idx));
+            }
+            // `Nil.push` / `.append` / `.unshift` / `.prepend` on a *literal* Nil
+            // is illegal in Raku ("Use of Nil.<method> not allowed"). This must be
+            // distinguished from autovivification of a runtime-undefined container
+            // element (`@a[5].push`) or variable (`$x.push`), which is legal -- so
+            // we only reject the literal `Nil` keyword here, matching the gist/raku
+            // fold above.
+            Expr::MethodCall { target, name, .. }
+                if matches!(target.as_ref(), Expr::Literal(v) if v.is_nil())
+                    && matches!(
+                        name.resolve().as_str(),
+                        "push" | "append" | "unshift" | "prepend"
+                    ) =>
+            {
+                let msg = format!("Use of Nil.{} not allowed", name.resolve());
+                let idx = self.code.add_constant(Value::str(msg));
+                self.code.emit(OpCode::LoadConst(idx));
+                self.code.emit(OpCode::Die {
+                    user_throw: false,
+                    list_arg: false,
+                });
+            }
+            // Method call on nested-index target with mutating method — chained
+            // element-for-mutation loads, no writeback (container identity §3.2).
+            // e.g. %h<a><b>.push(1, 2)
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier,
+                quoted,
+                ..
+            } if self.is_nested_mutating_method_on_index(target, name) => {
+                self.compile_expr_nested_method_on_index(target, name, args, modifier, *quoted);
+            }
+            // `lazy for ITERABLE { BODY }` => MakeGather wrapping the for loop
+            // so the body is not evaluated prematurely.
+            Expr::MethodCall {
+                target, name, args, ..
+            } if name.resolve().as_str() == "lazy"
+                && args.is_empty()
+                && Self::is_dostmt_for(target) =>
+            {
+                if let Some(gather_block) = Self::make_lazy_for_gather(target) {
+                    let idx = self.code.add_stmt(Stmt::Block(gather_block.clone()));
+                    // Lazy body: cell-promote captured-and-mutated lexicals, as
+                    // for Expr::Gather below.
+                    let cc_idx = self.surface_stashed_body_free_vars(&[], &gather_block);
+                    self.code.emit(OpCode::MakeGather(
+                        idx,
+                        Some(cc_idx),
+                        crate::opcode::GatherMode::LazyList,
+                    ));
+                } else {
+                    self.compile_expr_method_generic(target, name, args, &None, false);
+                }
+            }
+            // Method call on non-variable target (no writeback needed)
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier,
+                quoted,
+                ..
+            } => {
+                self.compile_expr_method_generic(target, name, args, modifier, *quoted);
+            }
+            // Dynamic method call: target."$name"(args)
+            Expr::DynamicMethodCall {
+                target,
+                name_expr,
+                args,
+                modifier,
+                quoted,
+            } => {
+                self.compile_expr_dynamic_method(target, name_expr, args, modifier, *quoted);
+            }
+            // Hyper method call: target>>.method(args)
+            Expr::HyperMethodCall {
+                target,
+                name,
+                args,
+                modifier,
+                quoted,
+            } => {
+                self.compile_expr_hyper_method(target, name, args, modifier, *quoted);
+            }
+            Expr::HyperMethodCallDynamic {
+                target,
+                name_expr,
+                args,
+                modifier,
+            } => {
+                self.compile_expr_hyper_method_dynamic(target, name_expr, args, modifier);
+            }
+            // Indexing
+            Expr::Index {
+                target,
+                index,
+                is_positional,
+                ..
+            } => {
+                self.compile_expr_index(target, index, *is_positional);
+            }
+            // Multi-dimensional indexing: @a[$x;$y;$z]
+            Expr::MultiDimIndex {
+                target,
+                dimensions,
+                is_positional,
+            } => {
+                self.compile_expr(target);
+                for dim in dimensions {
+                    self.compile_expr(dim);
+                }
+                // In `:=` bind context, produce a shared `ContainerRef` cell for
+                // the leaf so `my $s := @a[0;1]; $s = v` mutates the real array.
+                if self.scalar_bind_autovivify {
+                    self.code.emit(OpCode::MultiDimIndexBindRef {
+                        ndims: dimensions.len() as u32,
+                        is_positional: *is_positional,
+                    });
+                } else {
+                    self.code.emit(OpCode::MultiDimIndex {
+                        ndims: dimensions.len() as u32,
+                        is_positional: *is_positional,
+                    });
+                }
+            }
+            // Hash hyperslice: %hash{**}:adverb
+            Expr::HyperSlice { target, adverb } => {
+                self.compile_expr(target);
+                self.code.emit(OpCode::HyperSlice(*adverb as u8));
+            }
+            // Deferred heredoc interpolation
+            Expr::HeredocInterpolation(content, _) => {
+                super::compile_inputs::mark_uncacheable("compile-time heredoc interpolation");
+                match crate::parser::interpolate_heredoc_content(content) {
+                    Ok(resolved) => self.compile_expr(&resolved),
+                    Err(error) => self.emit_deferred_error(error.into()),
+                }
+            }
+            // String interpolation
+            Expr::StringInterpolation(parts) => {
+                self.compile_expr_string_interpolation(parts);
+            }
+            // Postfix ++ on variable
+            Expr::PostfixOp {
+                op: TokenKind::PlusPlus,
+                expr,
+            } => {
+                if !self.compile_incdec_through_ternary(expr, TokenKind::PlusPlus, true) {
+                    self.compile_expr_postfix_inc(expr);
+                }
+            }
+            // Postfix -- on variable
+            Expr::PostfixOp {
+                op: TokenKind::MinusMinus,
+                expr,
+            } => {
+                if !self.compile_incdec_through_ternary(expr, TokenKind::MinusMinus, true) {
+                    self.compile_expr_postfix_dec(expr);
+                }
+            }
+            // Assignment as expression
+            Expr::AssignExpr {
+                name,
+                expr,
+                is_bind,
+            } => {
+                // `($OUTER::x := $y)` stores to the binding `OUTER::` names
+                // (#10676, #10827; see `Stmt::Assign`).
+                let outer_target = self.outer_write_target(name, *is_bind);
+                let name = outer_target.as_deref().unwrap_or(name);
+                // A sigil-less bareword target arrives as a term key, which
+                // is where an in-scope constant (#9962) and a sigilless
+                // binding (ADR-12441) both live; a name this unit cannot see
+                // is resolved by the VM. A qualified symbol (`Pkg::<x> := v`)
+                // is a package store, not a term.
+                let package_store = crate::term_names::term_spelling(name)
+                    .filter(|spelled| crate::str_scan::has_double_colon(spelled));
+                self.compile_expr_assign(package_store.unwrap_or(name), expr, *is_bind);
+            }
+            // Source-preserving annotation for `x += y` and friends. The
+            // parser has already built the ordinary assignment expansion;
+            // compile that proven execution shape and keep the annotation
+            // available to the RakuAST converter.
+            Expr::CompoundAssign {
+                target, expanded, ..
+            } => {
+                // `$.attr OP= v` is a read-modify-write through the public
+                // accessor, which raku itemizes -- a non-`rw` scalar accessor
+                // makes the write land in a throwaway. Mark it for the
+                // `AssignExpr` this expansion is about to emit.
+                self.dot_twigil_rmw_assign =
+                    matches!(target.as_ref(), Expr::Var(n) if Self::is_dot_twigil_scalar(n));
+                self.compound_assign_target = true;
+                self.compile_expr(expanded);
+                self.dot_twigil_rmw_assign = false;
+                self.compound_assign_target = false;
+            }
+            // Capture variable ($0, $1, etc.)
+            Expr::CaptureVar(name) => {
+                self.compile_expr_capture_var(name);
+            }
+            // Code variable (&foo)
+            Expr::CodeVar(name) => {
+                self.fold_lexical_sub_free_vars_for_code_var(name);
+                let name_idx = self.code.add_constant(Value::str(name.clone()));
+                // A `&name` local in scope here is read through ITS slot: the
+                // frame may hold several same-named slots (see
+                // `OpCode::GetCodeVarLocal`).
+                match self.local_map.get(format!("&{name}").as_str()) {
+                    Some(&slot) => self.code.emit(OpCode::GetCodeVarLocal { name_idx, slot }),
+                    None => {
+                        self.note_unscoped_amp_read(name);
+                        self.note_lexsub_code_var(name);
+                        // `&g` of a routine a block-scoped `use` bound
+                        // (ADR-8751): the prefix reads its binding.
+                        if let Some(chain_idx) = self.lexical_import_chain_idx(Symbol::intern(name))
+                        {
+                            self.code.emit(OpCode::LexImportCall { chain_idx });
+                        } else {
+                            self.register_late_import_fallback(Symbol::intern(name));
+                        }
+                        self.code.emit(OpCode::GetCodeVar(name_idx))
+                    }
+                };
+            }
+            // Hash literal
+            Expr::Hash(pairs, _) => {
+                self.compile_expr_hash(pairs);
+            }
+            // Environment variable access (%*ENV<key>)
+            Expr::EnvIndex(key) => {
+                let key_idx = self.code.add_constant(Value::str(key.clone()));
+                self.code.emit(OpCode::GetEnvIndex(key_idx));
+            }
+            // Exists check (:exists)
+            Expr::Exists {
+                target,
+                negated,
+                delete,
+                arg,
+                adverb,
+            } => {
+                // `*.<a><b>:exists` is a WhateverCode over the whole subscript
+                // and its adverb; the priming scope the term planted sits
+                // around the subscript only, so move it out around the adverb.
+                if let Expr::WhateverCurry(inner, ..) = target.as_ref() {
+                    let primed = Expr::curry(Expr::Exists {
+                        target: inner.clone(),
+                        negated: *negated,
+                        delete: *delete,
+                        arg: arg.clone(),
+                        adverb: *adverb,
+                    });
+                    self.compile_expr(&primed);
+                } else {
+                    self.compile_expr_exists(target, *negated, *delete, arg, adverb);
+                }
+            }
+            Expr::ZenSlice(inner) => {
+                // Outside of :exists, a zen slice decontainerizes: `$a[]` on an
+                // itemized `$a = (1,2,3)` yields the plain List (flattens in a
+                // following list context); non-containers pass through as-is.
+                self.compile_expr(inner);
+                self.code.emit(OpCode::DeitemizeZen);
+            }
+            // Reduction ([+] @arr)
+            Expr::Reduction { op, expr } => {
+                // For short-circuit operators with a literal argument list, compile
+                // inline with short-circuit bytecode to preserve lazy evaluation semantics.
+                let base_op = op.strip_prefix('\\').unwrap_or(op.as_str());
+                let is_scan = op.starts_with('\\');
+                // `[Z&&]` / `[Z||]` / `[Zand]` / `[Zor]` etc. reduce a list of
+                // lists by left-folding the binary short-circuiting `Z` meta-op,
+                // which thunks its right operand. Rewrite into a left-nested
+                // MetaOp tree so the per-element thunking is preserved.
+                if !is_scan
+                    && let Some(zop) = base_op.strip_prefix('Z')
+                    && matches!(zop, "and" | "&&" | "or" | "||" | "andthen" | "orelse")
+                    && let Expr::ArrayLiteral(items) = expr.as_ref()
+                    && items.len() >= 2
+                {
+                    let mut iter = items.iter();
+                    let mut acc = iter.next().unwrap().clone();
+                    for item in iter {
+                        acc = Expr::MetaOp {
+                            meta: "Z".to_string(),
+                            op: zop.to_string(),
+                            left: Box::new(acc),
+                            right: Box::new(item.clone()),
+                        };
+                    }
+                    self.compile_expr(&acc);
+                    return;
+                }
+                // `[=:=]` / `[!=:=]` are chain-associative container-identity
+                // reductions. The binary `=:=` operator resolves container
+                // identity from the operand expressions (variable names / index
+                // sources), which is lost once operands are evaluated into a
+                // value list. Rewrite into a conjunction of pairwise binary
+                // comparisons so identity is preserved.
+                if !is_scan
+                    && matches!(base_op, "=:=" | "!=:=")
+                    && let Expr::ArrayLiteral(items) = expr.as_ref()
+                    && items.len() >= 2
+                {
+                    let negate = base_op == "!=:=";
+                    let mut acc: Option<Expr> = None;
+                    for pair in items.windows(2) {
+                        // `=:=` resolves container identity from the operand
+                        // expressions; `!=:=` is parsed as `!(... =:= ...)`.
+                        let mut cmp = Expr::Binary {
+                            left: Box::new(pair[0].clone()),
+                            op: TokenKind::Ident("=:=".to_string()),
+                            right: Box::new(pair[1].clone()),
+                            form: Default::default(),
+                        };
+                        if negate {
+                            cmp = Expr::Unary {
+                                op: TokenKind::Bang,
+                                expr: Box::new(cmp),
+                                word: false,
+                            };
+                        }
+                        acc = Some(match acc {
+                            None => cmp,
+                            Some(prev) => Expr::Binary {
+                                left: Box::new(prev),
+                                op: TokenKind::AndAnd,
+                                right: Box::new(cmp),
+                                form: Default::default(),
+                            },
+                        });
+                    }
+                    // Each `=:=` / `!=:=` yields a Bool, so the &&-chain result
+                    // is already a Bool (no further coercion needed).
+                    let combined = acc.unwrap();
+                    self.compile_expr(&combined);
+                    return;
+                }
+                // `[=] $a, $b, $c, 42` is a right-associative assignment reduce:
+                // `$a = ($b = ($c = 42))`. Rewrite into nested assignments so the
+                // values are written back through the variable containers.
+                if !is_scan
+                    && base_op == "="
+                    && let Expr::ArrayLiteral(items) = expr.as_ref()
+                    && items.len() >= 2
+                    && items[..items.len() - 1]
+                        .iter()
+                        .all(|e| matches!(e, Expr::Var(_)))
+                {
+                    let mut acc = items.last().unwrap().clone();
+                    for target in items[..items.len() - 1].iter().rev() {
+                        if let Expr::Var(name) = target {
+                            acc = Expr::AssignExpr {
+                                name: name.clone(),
+                                expr: Box::new(acc),
+                                is_bind: false,
+                            };
+                        }
+                    }
+                    self.compile_expr(&acc);
+                    return;
+                }
+                // `[Z] @ = $value` is Raku's zip reduction over the freshly
+                // assigned anonymous array: the assignment is evaluated first,
+                // then the reduction reads the assigned container.  Compiling
+                // the nested assignment as the reduction operand instead feeds
+                // the assignment's RHS directly to `Reduction`, which leaves
+                // this idiom as the original DataFrame/object rather than its
+                // transposed tuples.
+                if !is_scan
+                    && base_op == "Z"
+                    && let Expr::AssignExpr {
+                        name,
+                        expr: rhs,
+                        is_bind: false,
+                    } = expr.as_ref()
+                {
+                    let assignment = Expr::AssignExpr {
+                        name: name.clone(),
+                        expr: rhs.clone(),
+                        is_bind: false,
+                    };
+                    self.compile_expr(&assignment);
+                    self.code.emit(OpCode::Pop);
+                    let target = if name.starts_with('@') {
+                        Expr::ArrayVar(name.trim_start_matches('@').to_string())
+                    } else if name.starts_with('%') {
+                        Expr::HashVar(name.trim_start_matches('%').to_string())
+                    } else {
+                        Expr::Var(name.clone())
+                    };
+                    self.compile_expr(&target);
+                    let spec = ReductionSpec::lower(op.as_str());
+                    self.emit_lex_import_meta(spec.base);
+                    let op_idx = self.code.add_reduction_spec(spec);
+                    self.code.emit(OpCode::Reduction(op_idx));
+                    return;
+                }
+                if matches!(
+                    base_op,
+                    "&&" | "||"
+                        | "and"
+                        | "or"
+                        | "//"
+                        | "andthen"
+                        | "orelse"
+                        | "notandthen"
+                        | "^^"
+                        | "xor"
+                ) && let Expr::ArrayLiteral(items) = expr.as_ref()
+                {
+                    // Only use the short-circuit path when no element might
+                    // produce a Slip (which needs flattening into more args).
+                    let has_slip = items.iter().any(Self::expr_may_produce_slip);
+                    if !has_slip {
+                        // xor/^^ always use thunk approach (both scan and non-scan)
+                        // for other operators, use inline for non-scan
+                        if is_scan || matches!(base_op, "^^" | "xor") {
+                            self.compile_thunk_reduction(base_op, items, is_scan);
+                        } else {
+                            self.compile_shortcircuit_reduction(base_op, items);
+                        }
+                        return;
+                    }
+                }
+                self.compile_expr(expr);
+                // A `$` variable is one item of the argument list: an instance
+                // of an `is Range` / `is Seq` subclass in it is NOT read as the
+                // list it carries (`my $q = Q.new(1, 3); [+] $q` is 3, while
+                // `[+] Q.new(1, 3)` is 6, #15322). An instance has no itemized
+                // form, so the spec records where the operand came from.
+                let mut spec = ReductionSpec::lower(op.as_str());
+                spec.item_operand = !is_scan && Self::expr_is_scalar_var(expr);
+                self.emit_lex_import_meta(spec.base);
+                let op_idx = self.code.add_reduction_spec(spec);
+                self.code.emit(OpCode::Reduction(op_idx));
+            }
+            // ADR-0048 Phase 2: a phaser-as-expression / `once {}` body does
+            // not take a signature in raku, same as its statement-form
+            // sibling.
+            Expr::PhaserExpr { body, .. } | Expr::Once { body }
+                if self.emit_block_placeholder_die(body) => {}
+            // Phaser expression (INIT/CHECK/END as rvalue)
+            Expr::PhaserExpr { kind, body } => {
+                self.compile_expr_phaser(kind, body);
+            }
+            Expr::Once { body } => {
+                self.compile_expr_once(body);
+            }
+            // __ROUTINE__ magic
+            Expr::RoutineMagic => {
+                self.code.emit(OpCode::RoutineMagic);
+            }
+            // __BLOCK__ magic
+            Expr::BlockMagic => {
+                self.code.emit(OpCode::BlockMagic);
+            }
+            // s///, S///, tr///, HyperOp, HyperFuncOp, MetaOp, InfixFunc
+            Expr::Subst { .. }
+            | Expr::NonDestructiveSubst { .. }
+            | Expr::Transliterate { .. }
+            | Expr::HyperOp { .. }
+            | Expr::HyperFuncOp { .. }
+            | Expr::MetaOp { .. }
+            | Expr::InfixFunc { .. } => {
+                self.compile_expr_op(expr);
+            }
+            // ADR-0048 Phase 2: `try {}` does not take a signature in raku.
+            // Only the try's OWN main body is checked here; a nested
+            // `CATCH`/`CONTROL` phaser body is checked separately inside
+            // `compile_try_region` after it is extracted.
+            Expr::Try { body, .. } if self.emit_block_placeholder_die(body) => {}
+            Expr::Try { body, catch } => {
+                let top = self.enter_inner_block_if(true);
+                if !self.compile_try_statement_require(body, catch) {
+                    self.compile_try(body, catch);
+                }
+                self.routine_top_stmt = top;
+            }
+            Expr::DoBlock {
+                body,
+                label,
+                origin,
+            } => {
+                // Real braces open an inner block (#20539); a desugar does not.
+                let top =
+                    self.enter_inner_block_if(*origin == crate::ast::DoBlockOrigin::SourceBlock);
+                self.compile_do_block_node(body, label, *origin);
+                self.routine_top_stmt = top;
+            }
+            Expr::DoStmt(stmt) => {
+                self.compile_expr_do_stmt(stmt);
+            }
+            // ADR-0048 Phase 2: `gather {}` does not take a signature in raku
+            // (unlike the bare `{}` term/routine bodies): a `$^c` inside it
+            // is `X::Placeholder::Block`.
+            Expr::Gather(body) if self.emit_block_placeholder_die(body) => {}
+            Expr::Gather(_) => {
+                if let Expr::Gather(body) = expr {
+                    let body = &Self::lower_sunk_list_repeat(body);
+                    let idx = self.code.add_stmt(Stmt::Block(body.clone()));
+                    // A gather body pulls lazily after this frame moves on, so a
+                    // captured-and-mutated lexical it reads must be cell-promoted
+                    // or the pull sees a stale env snapshot (`my $x = 1; my $s =
+                    // gather { take $x }; $x = 2` must take 2, not 1). See
+                    // surface_stashed_body_free_vars for the mechanism.
+                    let cc_idx = self.surface_stashed_body_free_vars(&[], body);
+                    self.code.emit(OpCode::MakeGather(
+                        idx,
+                        Some(cc_idx),
+                        crate::opcode::GatherMode::Seq,
+                    ));
+                }
+            }
+            // ADR-0048 Phase 2: `eager {}` does not take a signature in raku.
+            // A bare `{ $^c }` operand is parsed (at parse time, before this
+            // oracle ever runs) directly into `Expr::AnonSubParams` with the
+            // placeholder already consumed as that closure's own parameter —
+            // so this cannot be caught via `placeholder_body_kind_expr`
+            // (there is no `Expr::Eager`-shaped body left to classify by the
+            // time compilation reaches it). Detect the same shape here
+            // instead: `inner`'s own body still literally contains the caret
+            // reference, so re-deriving it with `collect_unattached_placeholders`
+            // reconstructs the same signal `make_anon_sub` used at parse time.
+            Expr::Eager(inner) => {
+                if let Expr::AnonSubParams { body, .. } = inner.as_ref()
+                    && self.emit_block_placeholder_die(body)
+                {
+                    return;
+                }
+                self.compile_expr(inner);
+                self.code.emit(OpCode::Eager);
+            }
+            Expr::Itemize(inner) => {
+                self.compile_expr(inner);
+                self.code.emit(OpCode::Itemize);
+            }
+            Expr::DeitemizeForBind(inner) => {
+                self.compile_expr(inner);
+                self.code.emit(OpCode::DeitemizeForBind);
+            }
+            // `%h<k> := $c ?? my $ !! []`: each arm is the bound thing, so
+            // each is compiled as a bind value of its own and keeps its
+            // container (an anonymous `my $` stays a writable Scalar) instead
+            // of the ternary decontainerizing it (#18566).
+            Expr::IndexBindValue(rhs)
+                if let Expr::Ternary {
+                    cond,
+                    then_expr,
+                    else_expr,
+                } = rhs.as_ref() =>
+            {
+                self.compile_expr(cond);
+                let jump_else = self.code.emit(OpCode::JumpIfFalse(0));
+                self.compile_expr(&Expr::IndexBindValue(then_expr.clone()));
+                let jump_end = self.code.emit(OpCode::Jump(0));
+                self.code.patch_jump(jump_else);
+                self.compile_expr(&Expr::IndexBindValue(else_expr.clone()));
+                self.code.patch_jump(jump_end);
+            }
+            Expr::IndexBindValue(rhs) => {
+                // The VM takes the bound value and its source variables; the
+                // sources derive from the RHS.
+                self.compile_call_arg(rhs);
+                self.emit_index_bind_sources(rhs);
+                self.code.emit(OpCode::IndexBindValue);
+            }
+            Expr::PositionalPair(inner) => {
+                self.compile_expr(inner);
+                self.code.emit(OpCode::ContainerizePair);
+            }
+            Expr::CallOn { target, args } => {
+                self.compile_expr_call_on(target, args);
+            }
+            Expr::AnonSub {
+                body,
+                is_rw,
+                is_raw,
+                is_block,
+                doc,
+            } => {
+                self.pending_declarator_doc = doc.get().cloned();
+                self.compile_expr_anon_sub(body, *is_rw || *is_raw, *is_block);
+            }
+            Expr::AnonSubParams {
+                params,
+                param_defs,
+                return_type,
+                body,
+                is_rw,
+                is_raw,
+                custom_traits,
+                is_whatever_code,
+                // `declarator` records the source spelling. It selects the
+                // Block vs Routine compile path (see
+                // `compile_expr_anon_sub_params`), so a placeholder block
+                // `{ $^a }` is a `Block` like raku's, not an anonymous `Sub`.
+                declarator,
+            } => {
+                self.pending_declarator_doc = custom_traits.doc().cloned();
+                self.compile_expr_anon_sub_params(
+                    params,
+                    param_defs,
+                    return_type,
+                    body,
+                    *is_rw,
+                    *is_raw,
+                    custom_traits,
+                    *is_whatever_code,
+                    *declarator,
+                    crate::symbol::well_known::anon(),
+                    None,
+                );
+            }
+            Expr::Lambda {
+                param,
+                body,
+                is_whatever_code,
+                param_sigilless,
+            } => {
+                self.compile_expr_lambda(param, body, *is_whatever_code, *param_sigilless);
+            }
+            Expr::IndexAssign {
+                target,
+                index,
+                value,
+                is_positional,
+                spelling,
+            } => {
+                self.compile_expr_index_assign(target, index, value, *is_positional, *spelling);
+            }
+            // Multi-dimensional index assignment: @a[$x;$y;$z] = value
+            Expr::MultiDimIndexAssign {
+                target,
+                dimensions,
+                value,
+                is_positional,
+            } => {
+                self.compile_expr_multidim_index_assign(target, dimensions, value, *is_positional);
+            }
+            Expr::IndirectTypeLookup(inner) => {
+                self.note_eval_site_chain();
+                self.compile_expr(inner);
+                self.code.emit(OpCode::IndirectTypeLookup);
+            }
+            // `::(EXPR)::A::B` looks up `EXPR ~ "::A::B"`; a trailing `::`
+            // names the same package (Rakudo resolves `::($n)::` to it).
+            Expr::IndirectTypeLookupTail { head, tail, .. } => {
+                self.note_eval_site_chain();
+                self.compile_expr(head);
+                if !tail.is_empty() {
+                    let tail_idx = self.code.add_constant(Value::str(tail.to_string()));
+                    self.code.emit(OpCode::LoadConst(tail_idx));
+                    self.code.emit(OpCode::Concat);
+                }
+                self.code.emit(OpCode::IndirectTypeLookup);
+            }
+            Expr::IndirectCodeLookup {
+                package,
+                name,
+                caller,
+            } => {
+                self.note_eval_site_chain();
+                // `&CALLER::($p)::f` looks the package up from the caller.
+                if *caller {
+                    let prefix = self.code.add_constant(Value::str("CALLER::".to_string()));
+                    self.code.emit(OpCode::LoadConst(prefix));
+                    self.compile_expr(package);
+                    self.code.emit(OpCode::Concat);
+                } else {
+                    self.compile_expr(package);
+                }
+                let name_idx = self.code.add_constant(Value::str(name.clone()));
+                self.code.emit(OpCode::IndirectCodeLookup(name_idx));
+            }
+            Expr::SymbolicDeref { sigil, expr } => {
+                self.note_eval_site_chain();
+                self.compile_expr(expr);
+                let sigil_idx = self.code.add_constant(Value::str(sigil.clone()));
+                let scopes_idx = self.bake_lex_scope_chain();
+                self.code.emit(OpCode::SymbolicDeref {
+                    sigil_idx,
+                    scopes_idx,
+                });
+            }
+            Expr::SymbolicDerefAssign { sigil, expr, value } => {
+                self.compile_expr(value);
+                self.compile_expr(expr);
+                let sigil_idx = self.code.add_constant(Value::str(sigil.clone()));
+                self.code.emit(OpCode::SymbolicDerefStore(sigil_idx));
+            }
+            Expr::IndirectTypeLookupAssign { expr, value } => {
+                self.compile_expr(value);
+                self.compile_expr(expr);
+                self.code.emit(OpCode::IndirectTypeLookupStore);
+            }
+            Expr::IndirectSymbolBind { sigil, expr, value } => {
+                // The value is a bind's (`OUR::<$x> := v` marks it the same
+                // way), so the target shares the source's container.
+                self.compile_expr(&Expr::IndexBindValue(value.clone()));
+                self.compile_expr(expr);
+                let sigil_idx = self.code.add_constant(Value::str(sigil.clone()));
+                self.code.emit(OpCode::IndirectSymbolBind(sigil_idx));
+            }
+            Expr::ControlFlow {
+                kind,
+                label: _,
+                value: Some(value),
+                take_value,
+            } => {
+                use crate::ast::ControlFlowKind;
+                self.compile_expr(value);
+                if *take_value {
+                    // A gather-lowered loop: a `Label` value raises the
+                    // labelled signal here; any other value is taken as the
+                    // iteration's result, then the signal ends the iteration.
+                    self.code.emit(OpCode::LoopControlLabelArg(matches!(
+                        kind,
+                        ControlFlowKind::Last
+                    )));
+                    self.code.emit(OpCode::Dup);
+                    self.code.emit(OpCode::Take);
+                }
+                self.code.emit(match kind {
+                    ControlFlowKind::Last => OpCode::LastValue,
+                    _ => OpCode::NextValue,
+                });
+            }
+            Expr::ControlFlow {
+                kind,
+                label,
+                value: None,
+                take_value: _,
+            } => {
+                use crate::ast::ControlFlowKind;
+                let op = match kind {
+                    ControlFlowKind::Last => OpCode::Last(label.clone()),
+                    ControlFlowKind::Next => OpCode::Next(label.clone()),
+                    ControlFlowKind::Redo => OpCode::Redo(label.clone()),
+                };
+                self.code.emit(op);
+            }
+            // Block inlining: compile inline if no placeholders
+            Expr::Block(stmts) => {
+                self.compile_expr_block(stmts);
+            }
+            // Remaining expression forms not yet bytecode-native.
+            Expr::PostfixOp { .. } => {
+                self.code.emit(OpCode::LoadNil);
+            }
+        }
+    }
+
+    /// Returns true if the expression might produce a Slip value when evaluated.
+    /// Used to detect cases where argument flattening is needed before reduction.
+    fn expr_may_produce_slip(expr: &Expr) -> bool {
+        // slip() call (which is how |expr is parsed)
+        matches!(expr, Expr::Call { name, .. } if name.resolve() == "slip")
+    }
+
+    /// Compile a non-scan short-circuit reduction `[op] items` inline.
+    /// This ensures that elements after a short-circuit point are not evaluated.
+    ///
+    /// For `&&` / `and`: short-circuit on first false (like chained `&&`)
+    /// For `||` / `or`: short-circuit on first truthy (like chained `||`)
+    /// For `//`:        short-circuit on first defined (like chained `//`)
+    fn compile_shortcircuit_reduction(&mut self, op: &str, items: &[Expr]) {
+        if items.is_empty() {
+            // Identity value
+            match op {
+                "&&" | "and" | "andthen" | "notandthen" => {
+                    self.code.emit(OpCode::LoadTrue);
+                }
+                "//" | "orelse" => {
+                    // [//] () and [orelse] () return Any (type object)
+                    let any_idx = self
+                        .code
+                        .add_constant(Value::package(crate::symbol::wk::any()));
+                    self.code.emit(OpCode::LoadConst(any_idx));
+                }
+                _ => {
+                    self.code.emit(OpCode::LoadFalse);
+                }
+            }
+            return;
+        }
+        if items.len() == 1 {
+            self.compile_expr(&items[0]);
+            return;
+        }
+
+        match op {
+            "&&" | "and" => {
+                // [&&] a, b, c, d  =>  a && b && c && d
+                // If any element is false, return it and don't evaluate the rest.
+                // Pattern:
+                //   compile a; dup; JumpIfFalse end; pop
+                //   compile b; dup; JumpIfFalse end; pop
+                //   ...
+                //   compile last
+                //   end: (all jumps patch here)
+                let mut jump_ends = Vec::new();
+                let last_idx = items.len() - 1;
+                for (i, item) in items.iter().enumerate() {
+                    self.compile_expr(item);
+                    if i < last_idx {
+                        self.code.emit(OpCode::Dup);
+                        let je = self.code.emit(OpCode::JumpIfFalse(0));
+                        jump_ends.push(je);
+                        self.code.emit(OpCode::Pop);
+                    }
+                }
+                for je in jump_ends {
+                    self.code.patch_jump(je);
+                }
+            }
+            "||" | "or" => {
+                // [||] a, b, c, d  =>  a || b || c || d
+                // If any element is truthy, return it and don't evaluate the rest.
+                // `JumpIfTrue` peeks, so a truthy element stays on the stack as
+                // the result:
+                //   compile a; JumpIfTrue done; pop
+                //   compile b; JumpIfTrue done; pop
+                //   ...
+                //   compile last
+                //   done:
+                self.compile_peeking_short_circuit(items, OpCode::JumpIfTrue(0));
+            }
+            "//" => {
+                // [//] a, b, c, d  =>  a // b // c // d
+                // Return first defined value: the `||` shape with the
+                // peeking `JumpIfNotNil`.
+                self.compile_peeking_short_circuit(items, OpCode::JumpIfNotNil(0));
+            }
+            "andthen" => {
+                // [andthen] a, b, c  =>  a andthen b andthen c
+                // If any element is undefined, return Empty and don't evaluate the rest.
+                // Pattern:
+                //   compile a; dup; CallDefined; JumpIfFalse undef; pop
+                //   compile b; dup; CallDefined; JumpIfFalse undef; pop
+                //   compile last
+                //   Jump done
+                //   undef: pop; LoadEmpty
+                //   done:
+                let mut jump_undefs = Vec::new();
+                let last_idx = items.len() - 1;
+                for (i, item) in items.iter().enumerate() {
+                    self.compile_expr(item);
+                    if i < last_idx {
+                        self.code.emit(OpCode::Dup);
+                        self.code.emit(OpCode::CallDefined);
+                        let ju = self.code.emit(OpCode::JumpIfFalse(0));
+                        jump_undefs.push(ju);
+                        self.code.emit(OpCode::Pop);
+                    }
+                }
+                let jump_done = self.code.emit(OpCode::Jump(0));
+                let undef_pos = self.code.current_pos();
+                // undef: pop acc and push Empty
+                self.code.emit(OpCode::Pop);
+                let empty_idx = self.code.add_constant(Value::slip(vec![]));
+                self.code.emit(OpCode::LoadConst(empty_idx));
+                let done_pos = self.code.current_pos();
+                for ju in jump_undefs {
+                    self.code.patch_jump_to(ju, undef_pos);
+                }
+                self.code.patch_jump_to(jump_done, done_pos);
+            }
+            "notandthen" => {
+                // [notandthen] a, b, c  =>  a notandthen b notandthen c
+                // The mirror of [andthen]: if any (non-last) element is *defined*,
+                // return Empty and don't evaluate the rest; otherwise the last
+                // element is the result. (`Nil notandthen 2` is 2; `1 notandthen 2`
+                // is Empty.)
+                let mut jump_defs = Vec::new();
+                let last_idx = items.len() - 1;
+                for (i, item) in items.iter().enumerate() {
+                    self.compile_expr(item);
+                    if i < last_idx {
+                        self.code.emit(OpCode::Dup);
+                        self.code.emit(OpCode::CallDefined);
+                        let jd = self.code.emit(OpCode::JumpIfTrue(0));
+                        jump_defs.push(jd);
+                        self.code.emit(OpCode::Pop);
+                    }
+                }
+                let jump_done = self.code.emit(OpCode::Jump(0));
+                let def_pos = self.code.current_pos();
+                // defined: pop acc and push Empty
+                self.code.emit(OpCode::Pop);
+                let empty_idx = self.code.add_constant(Value::slip(vec![]));
+                self.code.emit(OpCode::LoadConst(empty_idx));
+                let done_pos = self.code.current_pos();
+                for jd in jump_defs {
+                    self.code.patch_jump_to(jd, def_pos);
+                }
+                self.code.patch_jump_to(jump_done, done_pos);
+            }
+            "orelse" => {
+                // [orelse] a, b, c  =>  a orelse b orelse c
+                // If any element is defined, return it and don't evaluate the rest.
+                // Same pattern as // (defined-or).
+                let mut jump_founds = Vec::new();
+                let last_idx = items.len() - 1;
+                for (i, item) in items.iter().enumerate() {
+                    self.compile_expr(item);
+                    if i < last_idx {
+                        self.code.emit(OpCode::Dup);
+                        let jf = self.code.emit(OpCode::JumpIfNotNil(0));
+                        jump_founds.push(jf);
+                        self.code.emit(OpCode::Pop);
+                        self.code.emit(OpCode::Pop);
+                    }
+                }
+                let jump_done = self.code.emit(OpCode::Jump(0));
+                let found_pos = self.code.current_pos();
+                self.code.emit(OpCode::Pop);
+                let done_pos = self.code.current_pos();
+                for jf in jump_founds {
+                    self.code.patch_jump_to(jf, found_pos);
+                }
+                self.code.patch_jump_to(jump_done, done_pos);
+            }
+            _ => {
+                // Fallback: compile as normal array and use Reduction opcode
+                for item in items {
+                    self.compile_expr(item);
+                    if Self::expr_is_scalar_var(item) {
+                        self.code.emit(OpCode::Itemize);
+                    }
+                }
+                self.code.emit(OpCode::MakeArray(items.len() as u32));
+                let spec = ReductionSpec::lower(op);
+                self.emit_lex_import_meta(spec.base);
+                let op_idx = self.code.add_reduction_spec(spec);
+                self.code.emit(OpCode::Reduction(op_idx));
+            }
+        }
+    }
+
+    /// Compile a thunk-based short-circuit reduction.
+    /// Each item is wrapped as an anonymous block (thunk), then a special
+    /// lazy reduction opcode evaluates them with short-circuit semantics.
+    ///
+    /// `is_scan` controls whether to collect intermediate results (scan/triangle
+    /// reduction `[\op]`) or just return the final result (`[op]`).
+    fn compile_thunk_reduction(&mut self, op: &str, items: &[Expr], is_scan: bool) {
+        if items.is_empty() {
+            // Identity value for empty reduction
+            match op {
+                "^^" | "xor" => {
+                    self.code.emit(OpCode::LoadFalse);
+                }
+                "//" | "orelse" => {
+                    let any_idx = self
+                        .code
+                        .add_constant(Value::package(crate::symbol::wk::any()));
+                    self.code.emit(OpCode::LoadConst(any_idx));
+                }
+                "&&" | "and" => {
+                    self.code.emit(OpCode::LoadTrue);
+                }
+                _ => {
+                    self.code.emit(OpCode::LoadFalse);
+                }
+            }
+            return;
+        }
+        // Wrap each expression as an anonymous block (thunk) so the VM can
+        // evaluate them lazily.
+        for item in items {
+            let body = vec![crate::ast::Stmt::Expr(item.clone())];
+            self.compile_expr_anon_sub(&body, false, true);
+        }
+        self.code.emit(OpCode::MakeArray(items.len() as u32));
+        // The thunked short-circuit reduction form: the spec's
+        // `shortcircuit` flag (with `scan` for the triangle variant) is what
+        // the old `"_sc_"` / `"\\_sc_"` string prefixes encoded.
+        let op_idx = self.code.add_reduction_spec(ReductionSpec {
+            scan: is_scan,
+            negate: false,
+            shortcircuit: true,
+            reverse: false,
+            item_operand: false,
+            base: crate::symbol::Symbol::intern(op),
+        });
+        self.code.emit(OpCode::Reduction(op_idx));
+    }
+
+    /// Returns true if `expr` is `DoStmt(For { .. })`.
+    fn is_dostmt_for(expr: &Expr) -> bool {
+        if let Expr::DoStmt(stmt) = expr {
+            matches!(stmt.as_ref(), Stmt::For { .. })
+        } else {
+            false
+        }
+    }
+
+    /// Build a gather body for `lazy for ITERABLE { BODY }`.
+    /// The result is a block wrapping a for loop that calls `take` on each value.
+    fn make_lazy_for_gather(target: &Expr) -> Option<Vec<Stmt>> {
+        if let Expr::DoStmt(stmt) = target
+            && let Stmt::For {
+                iterable,
+                param,
+                param_def,
+                params,
+                params_def,
+                body,
+                label,
+                mode,
+                rw_block,
+                explicit_zero_params,
+                is_statement_modifier,
+                uses_block_magic,
+            } = stmt.as_ref()
+        {
+            let mut new_body = body.clone();
+            // Wrap the last expression statement with `take(...)`.
+            // Otherwise append `take $_`.
+            let has_last_expr = matches!(new_body.last(), Some(Stmt::Expr(_)));
+            if has_last_expr {
+                let last = new_body.pop().unwrap();
+                if let Stmt::Expr(inner_expr) = last {
+                    new_body.push(Stmt::Expr(Expr::Call {
+                        name: crate::symbol::Symbol::intern("take"),
+                        args: vec![inner_expr],
+                        listop: false,
+                    }));
+                }
+            } else {
+                new_body.push(Stmt::Expr(Expr::Call {
+                    name: crate::symbol::Symbol::intern("take"),
+                    args: vec![Expr::Var("_".to_string())],
+                    listop: false,
+                }));
+            }
+            let gather_body = vec![Stmt::For {
+                iterable: iterable.clone(),
+                param: param.clone(),
+                param_def: param_def.clone(),
+                params: params.clone(),
+                params_def: params_def.clone(),
+                body: new_body,
+                label: label.clone(),
+                mode: *mode,
+                rw_block: *rw_block,
+                explicit_zero_params: *explicit_zero_params,
+                is_statement_modifier: *is_statement_modifier,
+                uses_block_magic: *uses_block_magic,
+            }];
+            return Some(gather_body);
+        }
+        None
+    }
+}

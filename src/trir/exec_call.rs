@@ -16,7 +16,6 @@
 use super::exec::TrOutcome;
 use super::frame::TrFrame;
 use super::{TrArg, TrCallee, TrChunk, TrKind};
-use crate::core_ext::TrLinkLinkExt;
 use crate::opcode::CompiledFns;
 use crate::runtime::Interpreter;
 use crate::value::{RuntimeError, Value, ValueView};

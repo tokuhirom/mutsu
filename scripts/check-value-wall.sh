@@ -28,7 +28,7 @@ VARIANTS='Int|BigInt|Num|Str|Bool|Range|RangeExcl|RangeExclStart|RangeExclBoth|G
 # clean tree. Only full-line comments are dropped, never a trailing `// ...` on
 # a code line -- a line such as `let u = "https://x"; Value::Int(1)` must still
 # be counted, so the ratchet can never be weakened by appending a comment.
-current=$( { grep -rEn "\bValue::(${VARIANTS})\b" src crates/mutsu-core/src --include='*.rs' \
+current=$( { grep -rEn "\bValue::(${VARIANTS})\b" src crates/mutsu-core/src crates/mutsu-compiler/src --include='*.rs' \
     | grep -v '^crates/mutsu-core/src/value/' \
     | sed -E 's/^[^:]+:[0-9]+://' \
     | grep -vE '^[[:space:]]*//' \
