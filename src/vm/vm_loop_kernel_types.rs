@@ -374,7 +374,9 @@ pub(super) fn carried_slots(
                 k = call.call_ip as usize + 1 - start;
                 continue;
             }
-            if num_method_call(code, op).is_some() {
+            if num_method_call(code, op).is_some()
+                || super::vm_kernel_strv_cmp::chars_call(code, op).is_some()
+            {
                 continue;
             }
             // `@a.elems` on a read array: its length from the element view.
@@ -463,6 +465,13 @@ pub(super) fn carried_slots(
                     written.push(*s);
                 }
                 OpCode::GetLocal(s) => used.push(*s),
+                // `eq` / `ne` of `Str` value slots (ADR-22513 D2).
+                OpCode::StrEqLocalConst { slot, .. } => used.push(*slot),
+                OpCode::StrCmpLocals {
+                    left,
+                    right,
+                    kind: 0 | 1,
+                } => used.extend([*left, *right]),
                 OpCode::SetLocal(s) => {
                     used.push(*s);
                     written.push(*s);
@@ -515,6 +524,8 @@ pub(super) fn carried_slots(
                 | OpCode::StringConcat(3)
                 // `~` over `Str` value lanes, constants and `Int`s (ADR-22513).
                 | OpCode::Concat
+                | OpCode::StrEq
+                | OpCode::StrNe
                 | OpCode::SinkPop(..)
                 | OpCode::SinkPopAssign
                 | OpCode::NumLt

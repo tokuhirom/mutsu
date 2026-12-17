@@ -205,6 +205,12 @@ pub struct LoopKernelInfo {
     /// The region has a `~` over `Str` value lanes (ADR-22513): the entry
     /// checks that no user `infix:<~>` or `^find_method` could answer it.
     pub str_concat: bool,
+    /// The region has an `eq` / `ne` of `Str` values (ADR-22513 D2): the
+    /// entry checks that no user candidate or `^find_method` could answer it.
+    pub str_cmp: bool,
+    /// The `.chars` calls on `Str` lanes (the call's ip), checked at entry to
+    /// reach the built-in method.
+    pub str_chars_sites: Box<[u32]>,
 }
 
 /// An array local a loop kernel's body reads (`@a[$i]`) or stores into
