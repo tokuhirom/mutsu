@@ -493,6 +493,7 @@ pub(super) fn carried_slots(
                 OpCode::GivenEnter {
                     slot,
                     tagged_source: false,
+                    catch: None,
                     ..
                 } => ladder_slots.push(*slot),
                 OpCode::WhenTest {

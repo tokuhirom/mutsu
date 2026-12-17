@@ -5926,6 +5926,7 @@ impl Interpreter {
                 slot,
                 topic_readonly,
                 tagged_source,
+                catch,
             } => {
                 self.sync_source_line(code, *ip);
                 if !*tagged_source {
@@ -5933,7 +5934,12 @@ impl Interpreter {
                 }
                 let topic_readonly = *topic_readonly
                     || (*tagged_source && self.topic_state.container_ref_var.is_none());
-                self.exec_inline_given_enter(code, *slot, topic_readonly);
+                self.exec_inline_given_enter(
+                    code,
+                    *slot,
+                    topic_readonly,
+                    catch.is_some().then_some(*ip as u32),
+                );
                 *ip += 1;
             }
             // Cost: O(1) amortized, one topic scope record and a slot clear.

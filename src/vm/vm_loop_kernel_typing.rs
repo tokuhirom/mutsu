@@ -519,6 +519,7 @@ impl Walk<'_> {
                 OpCode::GivenEnter {
                     slot,
                     tagged_source: false,
+                    catch: None,
                     ..
                 } => {
                     if pending.is_some() || self.loop_vars.contains(slot) || stack.pop()? != K::Int

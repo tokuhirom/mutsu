@@ -3873,12 +3873,15 @@ impl Compiler {
                 // `given` of an `is rw` routine, keep their by-name machinery.
                 // ADR-22515: a `when`/`default` ladder is slot-closed clause by
                 // clause, and flattens into jumps.
-                let ladder = !has_element_source
+                let ladder_shape = (!has_element_source
                     && !has_pointy_topic_binding
                     && pointy_param_idx.is_none()
                     && !rw_branch
-                    && !*is_statement_modifier
-                    && Self::given_ladder_shape(body, topic_readonly);
+                    && !*is_statement_modifier)
+                    .then(|| Self::given_ladder_shape(body, topic_readonly))
+                    .flatten();
+                let ladder = ladder_shape.is_some();
+                let catching_ladder = ladder_shape == Some(true);
                 let topic_slot = if has_element_source
                     || has_pointy_topic_binding
                     || pointy_param_idx.is_some()
@@ -3902,6 +3905,7 @@ impl Compiler {
                         slot: topic_slot.unwrap(),
                         topic_readonly,
                         tagged_source,
+                        catch: None,
                     })
                 } else {
                     self.code.emit(OpCode::Given {
@@ -4002,7 +4006,7 @@ impl Compiler {
                         body
                     };
                     if ladder && let Some(slot) = topic_slot {
-                        self.compile_given_ladder(body, slot);
+                        self.compile_given_ladder(body, slot, given_idx, catching_ladder);
                     }
                     for (i, s) in body.iter().enumerate().filter(|_| !ladder) {
                         let is_last = i == body.len() - 1;

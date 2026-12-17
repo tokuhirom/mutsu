@@ -56,7 +56,8 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
         op,
         // Constants / stack shape
         OpCode::LoadNil
-            | OpCode::GivenEnter { .. }
+            // A catching ladder (ADR-22515 D4) resumes in the interpreter loop.
+            | OpCode::GivenEnter { catch: None, .. }
             | OpCode::GivenLeave
             // ADR-22515 D3: a ladder clause's test pushes a Bool and advances.
             | OpCode::WhenTest { .. }
