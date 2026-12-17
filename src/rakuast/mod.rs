@@ -306,6 +306,7 @@ mod var_will;
 mod whatever_origins;
 mod word_list;
 mod word_quote;
+mod node_origin_debug;
 
 pub mod item;
 pub use formatter::formatter_ast;

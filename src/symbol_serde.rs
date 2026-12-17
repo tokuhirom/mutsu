@@ -59,3 +59,18 @@ impl EncodeTable {
         idx
     }
 }
+
+/// A symbol encodes as its index in the running entry's [`ENCODE_TABLE`].
+impl bincode::Encode for Symbol {
+    // Cost: O(1) amortized (one hash probe into the entry's table).
+    fn encode<E: bincode::enc::Encoder>(&self, encoder: &mut E) -> Result<(), bincode::error::EncodeError> {
+        let idx = ENCODE_TABLE.with(|t| {
+            let mut t = t.borrow_mut();
+            let t = t.as_mut().ok_or(bincode::error::EncodeError::Other(
+                "Symbol encoded outside precomp_codec::encode",
+            ))?;
+            Ok::<u32, bincode::error::EncodeError>(t.index_of(*self))
+        })?;
+        bincode::Encode::encode(&idx, encoder)
+    }
+}

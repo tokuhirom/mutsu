@@ -37,7 +37,6 @@ pub(crate) mod literal_queries;
 pub(crate) mod literal_view;
 pub(crate) mod literalize;
 pub(crate) mod minted;
-pub(crate) mod node_origin_debug;
 pub(crate) mod object_literal;
 pub(crate) mod operator_props;
 pub(crate) mod operator_purity;

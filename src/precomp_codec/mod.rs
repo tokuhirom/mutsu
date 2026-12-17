@@ -173,20 +173,6 @@ pub(crate) fn decode_body<T: Decode<DecodeCtx>>(
 
 use crate::symbol_serde::{DECODE_SYMBOLS, ENCODE_TABLE, EncodeTable};
 
-impl Encode for Symbol {
-    // Cost: O(1) amortized (one hash probe into the entry's table).
-    fn encode<E: Encoder>(&self, encoder: &mut E) -> Result<(), EncodeError> {
-        let idx = ENCODE_TABLE.with(|t| {
-            let mut t = t.borrow_mut();
-            let t = t.as_mut().ok_or(EncodeError::Other(
-                "Symbol encoded outside precomp_codec::encode",
-            ))?;
-            Ok::<u32, EncodeError>(t.index_of(*self))
-        })?;
-        idx.encode(encoder)
-    }
-}
-
 impl Decode<DecodeCtx> for Symbol {
     // Cost: O(1).
     fn decode<D: Decoder<Context = DecodeCtx>>(decoder: &mut D) -> Result<Self, DecodeError> {
