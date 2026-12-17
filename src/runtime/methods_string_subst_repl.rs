@@ -183,7 +183,7 @@ impl Interpreter {
                 Value::str(matched_text.to_string())
             };
             let result = self.call_sub_value(replacement.clone(), vec![match_value])?;
-            return Ok(cased(result.to_string_value()));
+            return Ok(cased(self.stringify_value(result)?));
         }
         let sub_data = match replacement_val.as_ref().map(Value::view) {
             Some(ValueView::Sub(data)) => data.clone(),
@@ -214,7 +214,7 @@ impl Interpreter {
                     result
                 }
             }?;
-            return Ok(cased(result.to_string_value()));
+            return Ok(cased(self.stringify_value(result)?));
         }
         // TODO: compile to bytecode — a replacement Sub without `compiled_code`
         // (one synthesized at runtime) still runs its AST body, compiling it
@@ -281,7 +281,7 @@ impl Interpreter {
             }
         }
         self.env = saved;
-        Ok(cased(result.to_string_value()))
+        Ok(cased(self.stringify_value(result)?))
     }
 
     /// Run a compiled replacement closure for one match, the way Rakudo's

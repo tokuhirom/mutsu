@@ -241,13 +241,10 @@ impl Interpreter {
             replacement_val.as_ref().map(Value::view),
             Some(ValueView::Sub(_)) | Some(ValueView::WeakSub(_)) | Some(ValueView::Routine { .. })
         );
-        let replacement_str = if is_closure {
-            String::new()
-        } else {
-            replacement_val
-                .as_ref()
-                .map(|v| v.to_string_value())
-                .unwrap_or_default()
+        // A replacement object is stringified through its `.Str` (#22560).
+        let replacement_str = match replacement_val.as_ref() {
+            Some(v) if !is_closure => self.stringify_value(v.clone())?,
+            _ => String::new(),
         };
 
         // Helper to determine how many matches to use based on :x

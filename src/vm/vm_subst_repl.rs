@@ -158,7 +158,7 @@ impl Interpreter {
         if let Some(topic) = saved_topic {
             self.env_mut().insert("_".to_string(), topic);
         }
-        Ok(result?.to_string_value())
+        self.stringify_value(result?)
     }
 
     /// Call an assignment-form replacement thunk for one match, which it
@@ -174,7 +174,7 @@ impl Interpreter {
         if let Some(topic) = saved_topic {
             self.env_mut().insert("_".to_string(), topic);
         }
-        Ok(result?.to_string_value())
+        self.stringify_value(result?)
     }
 }
 
