@@ -94,10 +94,75 @@ extern "C" fn loop_poll(ctx: *mut LoopCtx) {
     crate::vm::vm_poll::poll(crate::gc::SafepointKind::Backedge, 0);
 }
 
+/// The buffer words a slot of kind `k` takes: a `Rat` two (ADR-22521 D1).
+pub(super) fn words(k: SlotKind) -> usize {
+    if k == SlotKind::Rat { 2 } else { 1 }
+}
+
+/// The word offset of each of `kinds` laid out one after another from `base`.
+pub(super) fn word_offsets(base: usize, kinds: impl Iterator<Item = SlotKind>) -> Vec<usize> {
+    let mut at = base;
+    kinds
+        .map(|k| {
+            let o = at;
+            at += words(k);
+            o
+        })
+        .collect()
+}
+
+/// A zero of kind `k`, a variable's initial value.
+fn zero(b: &mut FunctionBuilder, k: SlotKind) -> cranelift_codegen::ir::Value {
+    match k {
+        SlotKind::Num => b.ins().f64const(0.0),
+        SlotKind::Rat => {
+            let z = b.ins().iconst(types::I64, 0);
+            b.ins().iconcat(z, z)
+        }
+        _ => b.ins().iconst(types::I64, 0),
+    }
+}
+
+/// Load the slot of kind `k` at word `w` of `buf`.
+fn load_word(
+    b: &mut FunctionBuilder,
+    k: SlotKind,
+    buf: cranelift_codegen::ir::Value,
+    w: usize,
+) -> cranelift_codegen::ir::Value {
+    let mf = MemFlagsData::trusted();
+    if k == SlotKind::Rat {
+        let n = b.ins().load(types::I64, mf, buf, 8 * w as i32);
+        let d = b.ins().load(types::I64, mf, buf, 8 * (w as i32 + 1));
+        b.ins().iconcat(n, d)
+    } else {
+        b.ins().load(ty(k), mf, buf, 8 * w as i32)
+    }
+}
+
+/// Store `v`, a slot of kind `k`, at word `w` of `buf`.
+fn store_word(
+    b: &mut FunctionBuilder,
+    k: SlotKind,
+    v: cranelift_codegen::ir::Value,
+    buf: cranelift_codegen::ir::Value,
+    w: usize,
+) {
+    let mf = MemFlagsData::trusted();
+    if k == SlotKind::Rat {
+        let (n, d) = b.ins().isplit(v);
+        b.ins().store(mf, n, buf, 8 * w as i32);
+        b.ins().store(mf, d, buf, 8 * (w as i32 + 1));
+    } else {
+        b.ins().store(mf, v, buf, 8 * w as i32);
+    }
+}
+
 fn ty(k: SlotKind) -> types::Type {
     match k {
         SlotKind::Int | SlotKind::StrLen | SlotKind::Obj => types::I64,
         SlotKind::Num => types::F64,
+        SlotKind::Rat => types::I128,
     }
 }
 
@@ -233,6 +298,16 @@ fn build(
         views_offset: std::mem::offset_of!(LoopCtx, elem_views) as i32,
         store_nodes_offset: std::mem::offset_of!(LoopCtx, elem_store_nodes) as i32,
     };
+    let rat_sig = {
+        let mut sig = cranelift_codegen::ir::Signature::new(module.isa().default_call_conv());
+        sig.params.push(AbiParam::new(types::I32));
+        for _ in 0..4 {
+            sig.params.push(AbiParam::new(types::I64));
+        }
+        sig.params.push(AbiParam::new(ptr));
+        sig.returns.push(AbiParam::new(types::I32));
+        b.import_signature(sig)
+    };
     let mf = MemFlagsData::trusted();
 
     let entry = b.create_block();
@@ -245,17 +320,13 @@ fn build(
     let iters = b.declare_var(types::I64);
     let w0 = b.ins().load(types::I64, mf, buf, 0);
     b.def_var(counter, w0);
-    let zero = b.ins().iconst(types::I64, 0);
-    b.def_var(iters, zero);
+    let zero_w = b.ins().iconst(types::I64, 0);
+    b.def_var(iters, zero_w);
 
     let mut vars: std::collections::BTreeMap<u32, (Variable, SlotKind)> = Default::default();
     for (&slot, &k) in &typed.slot_kind {
         let v = b.declare_var(ty(k));
-        let init = if k == SlotKind::Num {
-            b.ins().f64const(0.0)
-        } else {
-            b.ins().iconst(types::I64, 0)
-        };
+        let init = zero(&mut b, k);
         b.def_var(v, init);
         vars.insert(slot, (v, k));
     }
@@ -276,9 +347,9 @@ fn build(
         virt_vars.insert(slot, lanes);
     }
     // Carried slots in, after the two counter words.
-    for (i, (slot, k)) in carried.iter().enumerate() {
-        let off = 8 * (2 + i as i32);
-        let w = b.ins().load(ty(*k), mf, buf, off);
+    let carried_at = word_offsets(2, carried.iter().map(|c| c.1));
+    for ((slot, k), &at) in carried.iter().zip(&carried_at) {
+        let w = load_word(&mut b, *k, buf, at);
         b.def_var(vars.get(slot)?.0, w);
     }
     // Snapshots of the counter and the carried slots at the iteration start.
@@ -327,6 +398,7 @@ fn build(
         elem,
         objs: typed.objs.clone(),
         virt_vars,
+        rat_sig,
     };
     em.poll();
     let body_blk = em.b.create_block();
@@ -393,17 +465,26 @@ fn build(
     em.b.ins().store(mf, c, buf, 0);
     let it = em.b.use_var(iters);
     em.b.ins().store(mf, it, buf, 8);
-    for (i, (slot, _)) in carried.iter().enumerate() {
+    for ((slot, k), &at) in carried.iter().zip(&carried_at) {
         let v = em.b.use_var(em.vars.get(slot)?.0);
-        em.b.ins().store(mf, v, buf, 8 * (2 + i as i32));
+        store_word(&mut em.b, *k, v, buf, at);
     }
-    for (j, (_, slot)) in typed.decls.iter().enumerate() {
+    let decls_base = carried_at
+        .last()
+        .zip(carried.last())
+        .map_or(2, |(&at, c)| at + words(c.1));
+    let decl_kinds: Vec<SlotKind> = typed
+        .decls
+        .iter()
+        .map(|(_, slot)| em.vars.get(slot).map(|v| v.1))
+        .collect::<Option<_>>()?;
+    let decls_at = word_offsets(decls_base, decl_kinds.iter().copied());
+    for (((_, slot), &k), &at) in typed.decls.iter().zip(&decl_kinds).zip(&decls_at) {
         let v = em.b.use_var(em.vars.get(slot)?.0);
-        em.b.ins()
-            .store(mf, v, buf, 8 * (2 + carried.len() as i32 + j as i32));
+        store_word(&mut em.b, k, v, buf, at);
     }
     // Then each scalar-replaced declaration's lanes, materialized by the entry.
-    let mut word = 2 + carried.len() + typed.decls.len();
+    let mut word = decls_base + decl_kinds.iter().map(|k| words(*k)).sum::<usize>();
     for (_, slot) in &typed.virt_decls {
         for &(var, _) in em.virt_vars.get(slot)?.clone().iter() {
             let v = em.b.use_var(var);
@@ -420,9 +501,9 @@ fn build(
     em.b.ins().store(mf, c, buf, 0);
     let it = em.b.use_var(iters);
     em.b.ins().store(mf, it, buf, 8);
-    for (i, snap) in snaps.iter().enumerate() {
+    for ((snap, (_, k)), &at) in snaps.iter().zip(carried).zip(&carried_at) {
         let v = em.b.use_var(*snap);
-        em.b.ins().store(mf, v, buf, 8 * (2 + i as i32));
+        store_word(&mut em.b, *k, v, buf, at);
     }
     let one = em.b.ins().iconst(types::I32, 1);
     em.b.ins().return_(&[one]);

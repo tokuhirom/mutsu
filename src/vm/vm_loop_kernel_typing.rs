@@ -138,10 +138,15 @@ impl Walk<'_> {
                 continue;
             }
             let op = &self.code.ops[i];
-            if num_method_call(self.code, op).is_some() {
+            if let Some((_, _, method)) = num_method_call(self.code, op) {
                 let k = stack.pop()?.slot_kind()?;
+                // A `Rat` answers only its parts; its parts only a `Rat` does
+                // (ADR-22521 D2).
+                if method.rat_part() != (k == SlotKind::Rat) {
+                    return None;
+                }
                 self.t.num_sites.push((i as u32, k));
-                stack.push(K::Num);
+                stack.push(if method.rat_part() { K::Int } else { K::Num });
                 i += 1;
                 continue;
             }
@@ -338,6 +343,9 @@ impl Walk<'_> {
                 OpCode::LoadConst(c) if super::vm_loop_kernel_types::str_const(self.code, *c) => {
                     stack.push(K::StrConst(*c))
                 }
+                OpCode::LoadConst(c) if super::vm_loop_kernel_types::rat_const(self.code, *c).is_some() => {
+                    stack.push(K::Rat)
+                }
                 OpCode::LoadConst(c) => stack.push(num_const(self.code, *c)?.0),
                 // `$x ** k` on an Int with a small constant exponent, as the
                 // method kernel takes it (`KOp::PowConst`): checked
@@ -351,6 +359,19 @@ impl Walk<'_> {
                         return None;
                     }
                     stack.push(K::Int);
+                }
+                // A `Rat` with an `Int` or a `Rat` is a `Rat` (ADR-22521 D2);
+                // with a `Num` it is left to the generic path.
+                OpCode::Add | OpCode::Sub | OpCode::Mul
+                    if matches!(stack.last(), Some(K::Rat))
+                        || matches!(stack.iter().rev().nth(1), Some(K::Rat)) =>
+                {
+                    let y = stack.pop()?;
+                    let x = stack.pop()?;
+                    if !x.rational() || !y.rational() {
+                        return None;
+                    }
+                    stack.push(K::Rat);
                 }
                 OpCode::Add | OpCode::Sub | OpCode::Mul => {
                     let y = stack.pop()?;
@@ -395,8 +416,10 @@ impl Walk<'_> {
                 | OpCode::NumNe => {
                     let y = stack.pop()?;
                     let x = stack.pop()?;
-                    // Mixed Int/Num comparisons are left to the generic path.
-                    if x != y || !x.numeric() {
+                    // Mixed Int/Num comparisons are left to the generic path;
+                    // a `Rat` compares exactly with an `Int` or a `Rat`.
+                    let rat = (x == K::Rat || y == K::Rat) && x.rational() && y.rational();
+                    if !rat && (x != y || !x.numeric()) {
                         return None;
                     }
                     stack.push(K::Bool);
@@ -430,7 +453,10 @@ impl Walk<'_> {
                     stack.push(K::Int);
                 }
                 OpCode::JumpIfFalse(t) | OpCode::JumpIfTrue(t) => {
-                    stack.pop()?;
+                    // A `Rat`'s truthiness is not on its list (ADR-22521 D2).
+                    if stack.pop()? == K::Rat {
+                        return None;
+                    }
                     edge(&mut incoming, *t as usize, &stack)?;
                 }
                 OpCode::Jump(t) => {

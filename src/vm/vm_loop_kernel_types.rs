@@ -123,6 +123,15 @@ pub(super) fn str_const(code: &CompiledCode, idx: u32) -> bool {
 }
 
 /// A numeric constant operand.
+/// The parts of a plain `Rat` constant a kernel may hold (ADR-22521 D1): a
+/// positive denominator, and `Rat` kernels not switched off.
+pub(super) fn rat_const(code: &CompiledCode, idx: u32) -> Option<(i64, i64)> {
+    match code.constants.get(idx as usize)?.view() {
+        ValueView::Rat(n, d) if d > 0 && super::vm_loop_kernel_rat::rat_enabled() => Some((n, d)),
+        _ => None,
+    }
+}
+
 pub(super) fn num_const(code: &CompiledCode, idx: u32) -> Option<(K, i64, f64)> {
     match code.constants.get(idx as usize)?.view() {
         ValueView::Int(n) => Some((K::Int, n, 0.0)),
@@ -230,6 +239,10 @@ pub(super) enum NumMethod {
     /// `.sqrt`: the receiver as a machine `num`, then its square root, as
     /// `Int.sqrt`/`Num.sqrt` compute it (`sqrt_real`).
     Sqrt,
+    /// `.numerator` of a `Rat` (ADR-22521 D2).
+    Numerator,
+    /// `.denominator` of a `Rat`.
+    Denominator,
 }
 
 impl NumMethod {
@@ -237,9 +250,14 @@ impl NumMethod {
     // Cost: O(1).
     pub(super) fn apply(self, x: f64) -> f64 {
         match self {
-            NumMethod::Num => x,
+            NumMethod::Num | NumMethod::Numerator | NumMethod::Denominator => x,
             NumMethod::Sqrt => x.sqrt(),
         }
+    }
+
+    /// Whether this reads a `Rat`'s part (an `Int`) rather than a `num`.
+    pub(super) fn rat_part(self) -> bool {
+        matches!(self, NumMethod::Numerator | NumMethod::Denominator)
     }
 }
 
@@ -269,6 +287,8 @@ pub(super) fn num_method_call(
     let method = match code.constants.get(name_idx as usize).map(|v| v.view()) {
         Some(ValueView::Str(s)) if &**s == "Num" => NumMethod::Num,
         Some(ValueView::Str(s)) if &**s == "sqrt" => NumMethod::Sqrt,
+        Some(ValueView::Str(s)) if &**s == "numerator" => NumMethod::Numerator,
+        Some(ValueView::Str(s)) if &**s == "denominator" => NumMethod::Denominator,
         _ => return None,
     };
     Some((name_idx, target, method))

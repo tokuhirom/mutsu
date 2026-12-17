@@ -39,6 +39,10 @@ pub(crate) enum SlotKind {
     Int,
     /// A `Num` held as an `f64`.
     Num,
+    /// A plain `Rat` whose parts fit an `i64`, held as an `i128`: the
+    /// numerator in the low half, the denominator (positive, in lowest
+    /// terms) in the high half (ADR-22521 D1). Two buffer words.
+    Rat,
     /// A plain `Str` the region only appends to (`$s ~= "lit"`), held by its
     /// local slot as ever; the kernel's word is the buffer's byte length,
     /// which a bail restores by truncating to it (ADR-19681). Never an
