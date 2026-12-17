@@ -497,7 +497,7 @@ impl Interpreter {
     }
 
     /// The in-place mutation root of the stored `our` variable `key` (see
-    /// [`Self::our_var_pinned_root`]): a package's `our @a`/`our %h` is
+    /// [`crate::runtime::lexical_state::LexicalState::our_var_pinned_root`]): a package's `our @a`/`our %h` is
     /// mutated in place through its stored container, not replaced.
     // Cost: see `our_var_mut_key` and `our_var_pinned_root`.
     pub(crate) fn get_our_var_mut(&mut self, key: &str) -> Option<&mut Value> {
@@ -833,7 +833,7 @@ impl Interpreter {
     /// subclass (`Hash` extends `Map`, so its own MRO always contains both)
     /// is backed by an immutable Map — `%m<a> = 1` on it must still raise
     /// like raku's `X::Assignment::RO`, matching how
-    /// [`Self::positional_base_storage`] picks an immutable `List` over a
+    /// [`crate::runtime::type_state::TypeState::positional_base_storage`] picks an immutable `List` over a
     /// mutable `Array` for an `is List`-but-not-`is Array` subclass.
     pub(crate) fn associative_base_storage(&mut self, class_key: &str, args: Vec<Value>) -> Value {
         let mut items = Vec::new();
@@ -1731,7 +1731,7 @@ impl crate::runtime::resolution_caches::ResolutionCaches {
 }
 
 impl crate::runtime::type_state::TypeState {
-    /// [`Interpreter::push_method_class`] for a call a reflection handle authorizes:
+    /// [`crate::runtime::type_state::TypeState::push_method_class`] for a call a reflection handle authorizes:
     /// the private-method trust check sees `class_name` as the caller.
     pub(crate) fn push_method_class_authorizing_private(&mut self, class_name: &str) {
         self.method_class_stack
@@ -1853,7 +1853,7 @@ impl crate::runtime::dispatch_state::DispatchState {
     /// static prototype (ADR-20879 R1).
     ///
     /// The routine-entry TRIR doors ask this instead of
-    /// [`Interpreter::any_routine_wrapped`]: the routine they enter was resolved by
+    /// [`crate::runtime::dispatch_state::DispatchState::any_routine_wrapped`]: the routine they enter was resolved by
     /// a path that already sent a wrapped callee to its chain (the name-keyed
     /// caches never hold one, and a wrap retires them), and each call the
     /// chunk makes checks its own callee by name. What that cannot see is a
@@ -1886,7 +1886,7 @@ impl crate::runtime::dispatch_state::DispatchState {
         self.multi_dispatch_stack.pop();
     }
 
-    /// [`Interpreter::push_samewith_context`] with the name already owned or
+    /// [`crate::runtime::dispatch_state::DispatchState::push_samewith_context`] with the name already owned or
     /// borrowed from an interned symbol, so a caller holding a `Symbol` pays
     /// no allocation for it.
     // Cost: O(1).

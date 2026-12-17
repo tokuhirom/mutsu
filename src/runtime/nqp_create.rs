@@ -280,7 +280,7 @@ impl Interpreter {
     }
 
 
-    /// [`Self::create_kind`] of type object `sym`, memoized per type.
+    /// [`crate::runtime::type_state::TypeState::create_kind`] of type object `sym`, memoized per type.
     // Cost: O(1) on a hit; a miss is O(n), n = chars of the name.
     fn create_kind_memo(&mut self, sym: Symbol) -> CreateKind {
         let generation = self.types.registry_write_generation();

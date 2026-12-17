@@ -61,7 +61,7 @@ pub(crate) struct FnKeysIndexState {
     audit_scans: u64,
 }
 
-/// A base-name key index set aside by [`Interpreter::take_fn_keys_index`].
+/// A base-name key index set aside by [`crate::runtime::dispatch_state::DispatchState::take_fn_keys_index`].
 pub(crate) struct SavedFnKeysIndex {
     by_base: rustc_hash::FxHashMap<Symbol, Arc<[Symbol]>>,
     state: FnKeysIndexState,

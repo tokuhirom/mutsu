@@ -40,7 +40,7 @@ pub(crate) struct PendingRawInvocant {
 impl Interpreter {
     /// Arm the arrival channel for `target.method(args)` when the callee binds
     /// its invocant raw. Returns whether anything was armed, which the caller
-    /// passes back to [`Self::disarm_raw_invocant_arrival`].
+    /// passes back to [`crate::runtime::dispatch_state::DispatchState::disarm_raw_invocant_arrival`].
     ///
     /// The first test is the registry's set-only pre-filter, against a
     /// *borrowed* method name and before any allocation: this runs on every

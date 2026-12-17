@@ -217,7 +217,7 @@ fn registration_identity(def: &FunctionDef) -> u64 {
 impl Interpreter {
 
     /// Re-register the routine at `fq_sym` as a new clone when a run-time
-    /// wrap is on the current one ([`Self::unwrapped_clone_of`]).
+    /// wrap is on the current one ([`crate::runtime::dispatch_state::DispatchState::unwrapped_clone_of`]).
     // Cost: O(1) when unwrapped; one `FunctionDef` clone and an install
     // otherwise.
     fn reclone_wrapped_registration(&mut self, fq_sym: Symbol) {
@@ -260,7 +260,7 @@ impl Interpreter {
     /// routine, so it cannot see its callers' scopes), take out of the
     /// registries the ones registered by its dynamic callers: the subs come
     /// back with the caller's `restore_routine_registry_eval`, the subsets are
-    /// returned for [`Self::restore_hidden_local_subsets`] (#16099).
+    /// returned for [`crate::runtime::type_state::TypeState::restore_hidden_local_subsets`] (#16099).
     // Cost: O(s), s = routine-local subs and subsets registered (usually 0).
     pub(super) fn hide_dynamic_callers_local_subs(&mut self) -> Vec<(String, Arc<SubsetDef>)> {
         let none = Vec::new();

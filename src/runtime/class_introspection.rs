@@ -568,7 +568,7 @@ impl Interpreter {
         Some(value)
     }
 
-    /// [`Self::collect_class_attributes`] without the per-call clone of every
+    /// [`crate::runtime::type_state::TypeState::collect_class_attributes`] without the per-call clone of every
     /// attribute definition: the merged list is built once per class and
     /// registry `type_stamp`, and handed out shared. For a caller that only
     /// reads the list.

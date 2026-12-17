@@ -7,7 +7,7 @@ use crate::value::{AttrMap, MixinOverrides};
 
 impl Interpreter {
 
-    /// Render what [`Self::collect_public_raku_attr_values`] read, as
+    /// Render what [`crate::runtime::type_state::TypeState::collect_public_raku_attr_values`] read, as
     /// `name => value.raku` parts.
     ///
     /// This runs user code (a value's `.raku`, a Proxy's FETCH), so the

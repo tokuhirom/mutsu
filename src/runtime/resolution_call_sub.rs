@@ -655,7 +655,7 @@ impl Interpreter {
     }
 
     /// The `{*}` of a proto a captured-candidate dispatcher ran
-    /// ([`Self::push_proto_dispatch_frame_over`]): `args` go to that
+    /// ([`crate::runtime::dispatch_state::DispatchState::push_proto_dispatch_frame_over`]): `args` go to that
     /// dispatcher's own candidates (ADR-8751 stage 2).
     // Cost: O(c * p), as [`Self::call_captured_candidates`].
     pub(crate) fn call_proto_frame_dispatcher(

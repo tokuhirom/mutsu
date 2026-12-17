@@ -558,7 +558,7 @@ impl crate::runtime::module_state::ModuleState {
         None
     }
 
-    /// [`Interpreter::is_unit_scoped_routine_name`] for an already-interned name. A
+    /// [`crate::runtime::module_state::ModuleState::is_unit_scoped_routine_name`] for an already-interned name. A
     /// module's own `our sub` counts too: whether it resolves depends on where
     /// the module is merged (ADR-11136).
     #[inline]

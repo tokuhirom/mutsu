@@ -118,7 +118,7 @@ impl Interpreter {
 
 
 
-    /// [`suggest_routine_names_including`](Self::suggest_routine_names_including)
+    /// [`suggest_routine_names_including`](crate::runtime::type_state::TypeState::suggest_routine_names_including)
     /// for the analysis frontend, which has no interpreter to read a registry
     /// from (ADR-0065 S2).
     // Cost: O(min(e + b, 1000) * l * m), e = `extra`, b = setting names.

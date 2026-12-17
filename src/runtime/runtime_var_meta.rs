@@ -708,7 +708,7 @@ impl Interpreter {
 
 
 
-    /// [`Self::class_attribute_default`], falling back to evaluating a
+    /// [`crate::runtime::type_state::TypeState::class_attribute_default`], falling back to evaluating a
     /// role-composed attribute's deferred `is default(...)` expression.
     ///
     /// A *directly declared* class attribute's `is default(...)` is

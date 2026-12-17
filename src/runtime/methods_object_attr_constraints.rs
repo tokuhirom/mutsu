@@ -147,7 +147,7 @@ impl Interpreter {
         std::sync::Arc::new(self.collect_attribute_type_constraints(class_name))
     }
 
-    /// [`Self::collect_per_class_attrs`] for `class_name`, shared: a registered
+    /// [`crate::runtime::type_state::TypeState::collect_per_class_attrs`] for `class_name`, shared: a registered
     /// class answers from its memoized plan.
     // Cost: O(1) for a registered class with a memoized plan; otherwise
     // O(m * a), m = MRO length, a = attributes per class.

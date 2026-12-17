@@ -362,7 +362,7 @@ impl Interpreter {
 }
 
 /// A parameter's type as Rakudo's `Parameter` reports it (see
-/// [`Interpreter::usage_param_type`]).
+/// [`crate::runtime::type_state::TypeState::usage_param_type`]).
 #[derive(Default)]
 struct ParamType {
     /// `.type`: the nominal type; `None` for an untyped parameter.

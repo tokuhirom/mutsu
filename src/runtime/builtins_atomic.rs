@@ -240,7 +240,7 @@ impl Interpreter {
     ///    thread that ran the assignment, so trusting the mirror hands another
     ///    thread a retired slot that nothing writes any more.
     /// 2. **A new generation is anchored to the published value, not to `env`.**
-    ///    See [`published_atomic_seed`](Self::published_atomic_seed).
+    ///    See [`published_atomic_seed`](crate::runtime::thread_sharing::ThreadSharing::published_atomic_seed).
     pub(super) fn atomic_value_key_for_name(&mut self, name: &str) -> String {
         self.mark_atomic_var_seen(name);
         let name_key = Self::atomic_shared_name_key(name);

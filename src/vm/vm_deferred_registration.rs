@@ -432,8 +432,8 @@ impl Interpreter {
     }
 }
 
-/// Whether [`Interpreter::take_for_materialization`] opened a window that
-/// [`Interpreter::end_materialization`] has to close.
+/// Whether [`crate::runtime::type_state::TypeState::take_for_materialization`] opened a window that
+/// [`crate::runtime::type_state::TypeState::end_materialization`] has to close.
 #[must_use]
 struct MaterializationWindow(bool);
 

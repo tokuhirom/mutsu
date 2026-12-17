@@ -214,7 +214,7 @@ impl Interpreter {
         })
     }
 
-    /// [`Self::has_user_method_uncached`], memoized per `(class, method)`.
+    /// [`crate::runtime::type_state::TypeState::has_user_method_uncached`], memoized per `(class, method)`.
     // Cost: O(1) on a hit; a miss costs one MRO walk, O(d), d = MRO depth.
     pub(crate) fn has_user_method_memo(&mut self, class: Symbol, method: Symbol) -> bool {
         self.probe_memo::<HasUserMethod>(class, method, |this| {
@@ -222,7 +222,7 @@ impl Interpreter {
         })
     }
 
-    /// [`Self::has_public_accessor`], memoized per `(class, method)`.
+    /// [`crate::runtime::type_state::TypeState::has_public_accessor`], memoized per `(class, method)`.
     // Cost: O(1) on a hit; a miss costs one MRO walk, O(d), d = MRO depth.
     pub(crate) fn has_public_accessor_memo(&mut self, class: Symbol, method: Symbol) -> bool {
         self.probe_memo::<HasPublicAccessor>(class, method, |this| {
@@ -230,7 +230,7 @@ impl Interpreter {
         })
     }
 
-    /// [`Self::is_native_method_uncached`], memoized per `(class, method)`.
+    /// [`crate::runtime::type_state::TypeState::is_native_method_uncached`], memoized per `(class, method)`.
     // Cost: O(1) on a hit; a miss costs one MRO walk, O(d), d = MRO depth.
     pub(crate) fn is_native_method_memo(&mut self, class: Symbol, method: Symbol) -> bool {
         self.probe_memo::<IsNativeMethod>(class, method, |this| {
@@ -349,7 +349,7 @@ impl Interpreter {
         self.probe_memo::<AccessorWritePlain>(class, method, compute)
     }
 
-    /// [`Self::first_public_accessor_owner_uncached`], memoized per
+    /// [`crate::runtime::type_state::TypeState::first_public_accessor_owner_uncached`], memoized per
     /// `(class, method)`.
     // Cost: O(1) on a hit; a miss costs one MRO walk, O(d), d = MRO depth.
     pub(crate) fn first_public_accessor_owner(
@@ -385,7 +385,7 @@ impl Interpreter {
         })
     }
 
-    /// [`Self::method_candidate_levels_uncached`], memoized per
+    /// [`crate::runtime::type_state::TypeState::method_candidate_levels_uncached`], memoized per
     /// `(class, method)`.
     // Cost: O(1) on a hit; a miss costs one MRO walk, O(d), d = MRO depth.
     pub(crate) fn method_candidate_levels(

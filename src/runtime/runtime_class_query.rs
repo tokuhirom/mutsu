@@ -624,7 +624,7 @@ impl Interpreter {
 
 impl crate::runtime::io_state::IoState {
     /// Read access to the shared [`OutputSink`]. Same guard discipline as
-    /// [`Interpreter::io_handles`]: never hold the returned guard across a call that
+    /// [`crate::runtime::io_state::IoState::io_handles`]: never hold the returned guard across a call that
     /// re-enters another output operation.
     #[inline]
     pub(crate) fn output_sink(&self) -> output_sink::OutputSinkReadGuard<'_> {

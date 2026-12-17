@@ -14,9 +14,9 @@
 //! ```
 //!
 //! The registry cannot say which binding a mark belongs to, so the code object
-//! records it instead. Creation ([`Interpreter::capture_readonly_state`]) notes
+//! records it instead. Creation ([`crate::runtime::lexical_state::LexicalState::capture_readonly_state`]) notes
 //! which of the scalar variables the body writes were readonly in the creating
-//! frame, and entry ([`Interpreter::reconcile_captured_readonly`]) puts the
+//! frame, and entry ([`crate::runtime::lexical_state::LexicalState::reconcile_captured_readonly`]) puts the
 //! registry back in that state for the duration of the call -- journaled, so the
 //! caller's own marks return when the call does. Only *written* free variables
 //! matter, because a write is the only thing the registry is consulted for.
@@ -26,7 +26,7 @@
 //! called from `sub caller($v) { FH.m($v) }` saw the caller's readonly `$v`.
 //! Its compiled body may not exist yet when the declaration registers, so the
 //! declaring frame's marks are snapshotted whole
-//! ([`Interpreter::capture_declaring_readonly_state`]) onto the `MethodDef`,
+//! ([`crate::runtime::lexical_state::LexicalState::capture_declaring_readonly_state`]) onto the `MethodDef`,
 //! and method entry narrows the snapshot to the variables the body writes. A
 //! top-level routine's code value (`my $s = &setter; $s($v)`, #11070) takes the
 //! same declaration-time snapshot from its `FunctionDef`: its free variables
@@ -34,7 +34,7 @@
 //! says nothing about them.
 //!
 //! Both kinds of record go through one reconcile
-//! ([`Interpreter::reconcile_captured_readonly`]); a declaration-time snapshot
+//! ([`crate::runtime::lexical_state::LexicalState::reconcile_captured_readonly`]); a declaration-time snapshot
 //! differs only in which absent marks it clears (see
 //! [`crate::value::ReadonlySnapshot::at_declaration`]).
 

@@ -17,7 +17,7 @@
 //! attribute slot) has no equivalent here:
 //!
 //! 1. an assignment reached the instance's shared cell — recorded by
-//!    [`crate::runtime::Interpreter::record_build_attr_write`] into the frame
+//!    [`crate::runtime::type_state::TypeState::record_build_attr_write`] into the frame
 //!    pushed here. This is what makes an explicit `$!x = Any` (and a
 //!    `BUILD(:$!x)` attributive parameter that was never passed) suppress the
 //!    initializer, exactly like rakudo;

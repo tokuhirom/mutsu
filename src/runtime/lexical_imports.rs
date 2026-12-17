@@ -1017,7 +1017,7 @@ impl Interpreter {
         })
     }
 
-    /// [`Self::lexical_import_binding`] for the user candidates of a built-in
+    /// [`crate::runtime::module_state::ModuleState::lexical_import_binding`] for the user candidates of a built-in
     /// operator: every import set of `chain` that binds `name` adds its
     /// candidates, as two `use`s of modules that both extend `+` add both
     /// modules' candidates to the block's `+` (roast `S11-modules/export.t`).
@@ -1082,7 +1082,7 @@ impl Interpreter {
     /// Whether one of the import sets `chain` binds the bare word `name`:
     /// as a term a `sub EXPORT` hook bound
     /// ([`Self::lexical_import_hook_term`]) or as a routine
-    /// ([`Self::lexical_import_binding`]). One read of the tables for both
+    /// ([`crate::runtime::module_state::ModuleState::lexical_import_binding`]). One read of the tables for both
     /// questions: the smartmatch type lane asks it on every `$v ~~ T` under a
     /// block or unit `use` (#17876).
     ///

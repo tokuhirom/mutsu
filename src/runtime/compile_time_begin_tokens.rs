@@ -8,7 +8,7 @@ use super::*;
 use crate::ast::Stmt;
 
 /// The rule-table entries of the tokens a run declares, as they were ahead
-/// of it, to put back with [`Interpreter::restore_begin_tokens`].
+/// of it, to put back with [`crate::runtime::type_state::TypeState::restore_begin_tokens`].
 pub(super) struct BeginTokensSnapshot(Vec<(Symbol, Option<Vec<std::sync::Arc<FunctionDef>>>)>);
 
 impl Interpreter {

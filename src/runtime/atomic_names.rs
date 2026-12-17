@@ -144,7 +144,7 @@ impl Interpreter {
     /// the read and reset paths skip the name-keyed cascade for it; `true`
     /// means "maybe", and the caller does what it did before this gate existed.
     ///
-    /// A READ gate also asks [`Self::atomic_var_seen`], which a thread cloned
+    /// A READ gate also asks [`crate::runtime::lexical_state::LexicalState::atomic_var_seen`], which a thread cloned
     /// before the atomic was registered does not have; this set is
     /// process-wide, and on its own would make that thread read its own
     /// same-spelled variable from the atomic's lane.

@@ -145,7 +145,7 @@ impl Interpreter {
 }
 
 impl crate::runtime::module_state::ModuleState {
-    /// [`Interpreter::code_is_foreign_unit`] without the `static_name_lookup`
+    /// [`crate::runtime::module_state::ModuleState::code_is_foreign_unit`] without the `static_name_lookup`
     /// requirement: `code` was compiled from a loaded module's file while no
     /// module body runs. A bareword type read by such code never means a
     /// type-only key the program declared (ADR-8751).

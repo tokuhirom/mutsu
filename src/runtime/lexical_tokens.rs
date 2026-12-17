@@ -21,7 +21,7 @@
 //! pattern is instantiated, its plain `<name ...>`, `<?name>` and `<!name>`
 //! calls of a lexical of the same body are bound to it
 //! ([`bind_lexical_subrule_refs`]); the unqualified registry walk
-//! ([`Interpreter::collect_lexical_token_defs`],
+//! ([`crate::runtime::type_state::TypeState::collect_lexical_token_defs`],
 //! [`Interpreter::collect_lexical_token_patterns`]) consults only the
 //! package's own body's lexicals, ahead of its rules, and every other
 //! lexical only when no rule of the name exists at all (a char-class item
@@ -316,7 +316,7 @@ impl Interpreter {
     }
 
 
-    /// [`Self::collect_lexical_token_defs`] for the pattern-text resolution:
+    /// [`crate::runtime::type_state::TypeState::collect_lexical_token_defs`] for the pattern-text resolution:
     /// (pattern, dispatch package, declaration package, no `:sym<..>` key).
     // Cost: as `collect_lexical_token_defs`.
     pub(crate) fn collect_lexical_token_patterns(

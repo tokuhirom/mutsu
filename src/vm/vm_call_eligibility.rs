@@ -111,7 +111,7 @@ impl Interpreter {
     /// `call_compiled_function_named_inner`: its REGISTRATION clone id, so a
     /// nested named sub re-initializes per enclosing call while a top-level
     /// one's state persists. Returns the previous scope for
-    /// [`Self::leave_routine_state_scope`].
+    /// [`crate::runtime::lexical_state::LexicalState::leave_routine_state_scope`].
     ///
     /// Free for a state-free body (the overwhelmingly common case) — the env
     /// probe only runs when the routine actually has `state` variables, which is

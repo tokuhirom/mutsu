@@ -14,7 +14,7 @@ impl Interpreter {
     /// Build the `.WHAT` value for a role-mixed (`Mixin`) value: the base
     /// value's own `.WHAT`, wrapped with the shared, composition-keyed
     /// `overrides` node every value with the same composition uses (see
-    /// [`Self::mixin_composition_overrides`]).
+    /// [`crate::runtime::type_state::TypeState::mixin_composition_overrides`]).
     // Cost: O(1) on a class-instance memo hit, else O(r log r) for the composition key.
     pub(super) fn mixin_what_value(
         &mut self,

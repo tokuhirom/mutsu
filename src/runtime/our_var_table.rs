@@ -11,7 +11,7 @@
 //! No `&mut Value` into the table ever escapes its lock. The in-place
 //! mutation chokepoint (`env_root_descended_mut`) pins the stored value in the
 //! mutating thread's pin slot
-//! ([`Interpreter::our_var_pinned_root`](crate::runtime::Interpreter::our_var_pinned_root)) and mutates
+//! ([`LexicalState::our_var_pinned_root`](crate::runtime::lexical_state::LexicalState::our_var_pinned_root)) and mutates
 //! through the pin: a container (`Array`/`Hash` node, a `ContainerRef` cell)
 //! is shared by the table and the pin, so the mutation lands on the very node
 //! every thread reads, and the pin keeps it alive while another thread may

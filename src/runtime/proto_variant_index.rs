@@ -1,7 +1,7 @@
 //! The `:sym<…>` proto variants of every `token_defs` prefix, indexed once
 //! per token-definition generation (#17640).
 //!
-//! [`Interpreter::proto_variant_keys_sorted`] answers "which registered keys
+//! [`crate::runtime::type_state::TypeState::proto_variant_keys_sorted`] answers "which registered keys
 //! spell a proto variant of `prefix`" once per `<subrule>` resolution. It used
 //! to scan the whole key set for each distinct prefix it was asked about: a
 //! grammar's first parse asks about one prefix per rule per scope of its MRO,
@@ -15,7 +15,7 @@ use crate::symbol::Symbol;
 use std::sync::Arc;
 
 /// prefix -> its proto-variant keys, sorted (see
-/// [`Interpreter::proto_variant_keys_sorted`]).
+/// [`crate::runtime::type_state::TypeState::proto_variant_keys_sorted`]).
 type VariantIndex = rustc_hash::FxHashMap<&'static str, Arc<Vec<Symbol>>>;
 
 thread_local! {

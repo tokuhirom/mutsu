@@ -1271,7 +1271,7 @@ impl Interpreter {
 
     /// `attr_name`'s `is default(...)` for a method call: the owner class's,
     /// else the receiver class's. `has_defaults` is
-    /// [`Self::attr_default_classes`] for the same pair, so a class with no
+    /// [`crate::runtime::type_state::TypeState::attr_default_classes`] for the same pair, so a class with no
     /// defaults at all is not asked per attribute.
     // Cost: O(1) expected, plus evaluating a deferred role default expression.
     pub(super) fn attr_default_for_call(

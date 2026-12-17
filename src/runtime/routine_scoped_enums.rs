@@ -12,7 +12,7 @@
 //!
 //! So the unit's load registers each such enum's shared part once, on the
 //! interpreter that loads it, ahead of the mainline: [`RoutineEnumCollector`]
-//! finds the declarations, [`Interpreter::preregister_routine_enums`] writes
+//! finds the declarations, [`crate::runtime::type_state::TypeState::preregister_routine_enums`] writes
 //! the same entries the run-time registration would. The run-time op still
 //! binds the lexical names and finds the shared tables already holding its
 //! content. Only a declaration whose content is known without running code is
@@ -38,7 +38,7 @@ pub(crate) struct RoutineEnum {
     language_version: String,
 }
 
-/// Finds the declarations [`Interpreter::preregister_routine_enums`]
+/// Finds the declarations [`crate::runtime::type_state::TypeState::preregister_routine_enums`]
 /// registers.
 #[derive(Default)]
 pub(crate) struct RoutineEnumCollector {

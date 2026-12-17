@@ -19,7 +19,7 @@ impl Interpreter {
 
     /// Invoke a native/accessor `Method` object on `args[0]` bound to its
     /// declaring candidate (see the module docs), or `None` when
-    /// [`Self::bound_method_object_name`] does not apply.
+    /// [`crate::runtime::type_state::TypeState::bound_method_object_name`] does not apply.
     ///
     // Cost: O(m) to bind (see `bound_method_object_name`), plus the call.
     pub(crate) fn try_call_bound_method_object(

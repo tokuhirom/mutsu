@@ -1528,7 +1528,7 @@ impl Interpreter {
     /// { }`) as a parent: when a type composes the parameterized candidate
     /// `composed`, that candidate's body runs, then the nullary one's, as for
     /// any composed parent role. The group name is not an ancestor in
-    /// [`Self::role_ancestor_names`], so the sibling is handled here.
+    /// [`crate::runtime::type_state::TypeState::role_ancestor_names`], so the sibling is handled here.
     // Cost: O(c + b), c = candidates of the group, b = body statements.
     pub(crate) fn run_sibling_candidate_body(
         &mut self,

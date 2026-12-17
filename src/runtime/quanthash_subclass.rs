@@ -14,7 +14,7 @@
 //! ones) and the mutability: a `BagHash` subclass must be backed by a MUTABLE
 //! bag so `%b<a> = 5` works, while a `Bag` subclass keeps the immutable one so
 //! the same assignment still raises, exactly as
-//! [`Interpreter::positional_base_storage`] picks `List` over `Array`.
+//! [`crate::runtime::type_state::TypeState::positional_base_storage`] picks `List` over `Array`.
 
 use super::Interpreter;
 use crate::symbol::Symbol;

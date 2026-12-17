@@ -28,7 +28,7 @@ impl Interpreter {
 
     /// `candidate` as its routine currently is: a `Sub` through its own
     /// composition cell ([`Self::routine_current_view`]), a `Method` object
-    /// through its declaration's ([`Self::method_object_cell`]). A routine's
+    /// through its declaration's ([`crate::runtime::type_state::TypeState::method_object_cell`]). A routine's
     /// `.candidates` are the dispatcher's own objects in rakudo, so a role a
     /// `does` mixed into one is on it the next time it is asked (#19955).
     // Cost: O(1) for a Sub; O(c) for a Method object (its family's lookup).
