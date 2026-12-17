@@ -5,9 +5,12 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository = "https://github.com/tokuhirom/mutsu"
+# The sources and the license only (ADR-22524 D8).
+include = ["/src/**/*", "/LICENSE"]
 
 [dependencies]
-mutsu-core = { path = "../mutsu-core", version = "1.0.0" }
-mutsu-syntax = { path = "../mutsu-syntax", version = "1.0.0" }
+mutsu-core = { path = "../mutsu-core", version = "=1.0.0" }
+mutsu-syntax = { path = "../mutsu-syntax", version = "=1.0.0" }
 rustc-hash = "2.1.1"
 serde = { version = "1", features = ["derive", "rc"] }

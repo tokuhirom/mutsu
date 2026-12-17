@@ -42,6 +42,22 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository = "https://github.com/tokuhirom/mutsu"
+readme = "README.md"
+keywords = ["raku", "interpreter", "embedding"]
+categories = ["compilers", "development-tools"]
+# What `cargo package` ships (ADR-22524 D8): the sources, the license and the
+# data the crate compiles in -- the built-in core modules (D9) and the
+# vendored `RakuAST::Deparse`. `t/`, `roast/`, docs and benchmarks stay out;
+# `make check-package-size` keeps the archive under the crates.io limit.
+include = [
+    "/src/**/*",
+    "/modules/Rakudo-Core/**/*",
+    "/vendor/rakudo/src/core.c/RakuAST/Deparse.rakumod",
+    "/examples/embed.rs",
+    "/LICENSE",
+    "/README.md",
+]
 # The integration tests under `tests/` belong to `crates/mutsu-cli`, which
 # declares them by path: they run the `mutsu` binary. This package has none.
 autotests = false
@@ -98,9 +114,9 @@ jit = [
 # means justified under (a)-(c); REMOVE/TRIM link the tracking issue.
 [dependencies]
 # The parser (ADR-21905).
-mutsu-syntax = { path = "crates/mutsu-syntax", version = "1.0.0" }
-mutsu-compiler = { path = "crates/mutsu-compiler", version = "1.0.0" }
-mutsu-core = { path = "crates/mutsu-core", version = "1.0.0" }
+mutsu-syntax = { path = "crates/mutsu-syntax", version = "=1.0.0" }
+mutsu-compiler = { path = "crates/mutsu-compiler", version = "=1.0.0" }
+mutsu-core = { path = "crates/mutsu-core", version = "=1.0.0" }
 # KEEP (a): resolves a `\p{..}` Unicode property class to its codepoint
 # ranges (`builtins::unicode_prop_class`), so property tests are a binary
 # search with no regex engine (#10439). It has no dependencies of its own.

@@ -458,6 +458,13 @@ jobs:
           mold-version: '2.42.0'
           make-default: false
 
+      - name: The published crates package under the size limit
+        # ADR-22524 D8: `cargo package` (no build) of mutsu-syntax,
+        # mutsu-core, mutsu-compiler and mutsu; fails when an archive passes
+        # 9 MiB (crates.io refuses 10 MiB) or a crate's dependency on another
+        # is not pinned to `=<workspace version>`.
+        run: make check-package-size
+
       - name: Format check
         run: cargo fmt --all -- --check
 
