@@ -18,9 +18,9 @@ use super::view::{leaf_field, name_from_identifier, node_field, plain_infix, vie
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, Stmt};
+use crate::rakuast::{Item, ItemView};
 use crate::scope::NameScope;
 use crate::symbol::Symbol;
-use crate::rakuast::{Item, ItemView};
 
 /// The core pragmas that rakudo represents as `RakuAST::Pragma`.
 pub(super) fn is_pragma_name(name: &str) -> bool {
@@ -50,7 +50,10 @@ pub(super) fn view_language_version(version: &str) -> RakuAstNode {
     RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::StatementLanguageVersion,
-        fields: vec![leaf_field(None, Item::from(crate::ast::Literal::version(version)))],
+        fields: vec![leaf_field(
+            None,
+            Item::from(crate::ast::Literal::version(version)),
+        )],
     }
 }
 
@@ -141,10 +144,7 @@ pub(super) fn view_use(
         node.fields.push(RakuAstField {
             name: Some(SOURCE_IMPORTS),
             value: RakuAstFieldValue::List(
-                imports
-                    .iter()
-                    .map(|name| Item::str(name.clone()))
-                    .collect(),
+                imports.iter().map(|name| Item::str(name.clone())).collect(),
             ),
         });
     }

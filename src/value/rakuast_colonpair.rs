@@ -20,7 +20,7 @@ impl Value {
             } else {
                 Value::NIL
             };
-            crate::rakuast::add_colonpair(node, pair)
+            crate::rakuast::add_colonpair(node, crate::rakuast::Item::from(pair))
                 .map(|()| answer)
                 .map_err(Into::into)
         })

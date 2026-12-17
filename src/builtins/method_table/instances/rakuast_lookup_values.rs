@@ -43,11 +43,11 @@ pub(super) fn resolution_value(
         ValueView::RakuAst(node) => match node.class {
             // A variable's value at compile time is its container's type.
             RakuAstClass::VarDeclarationSimple | RakuAstClass::ParameterTargetVar => {
-                crate::rakuast::node_accessor(node, "compile-time-value").map(Ok)
+                crate::value::node_accessor_value(node, "compile-time-value").map(Ok)
             }
             // A multi-part core type name: the type object it holds.
             RakuAstClass::DeclarationResolvedConstant => {
-                crate::rakuast::node_accessor(node, "compile-time-value").map(Ok)
+                crate::value::node_accessor_value(node, "compile-time-value").map(Ok)
             }
             RakuAstClass::DeclarationImport => {
                 super::rakuast_compile_state::built_import_field(resolution, "compile-time-value")
@@ -68,7 +68,7 @@ fn resolution_of(
     what: impl FnOnce(&Value) -> String,
 ) -> Result<Value, RuntimeError> {
     let resolution = match target.view() {
-        ValueView::RakuAst(node) => crate::rakuast::node_accessor(node, "resolution"),
+        ValueView::RakuAst(node) => crate::value::node_accessor_value(node, "resolution"),
         _ => None,
     }
     .unwrap_or(Value::NIL);
@@ -96,10 +96,10 @@ pub(super) fn lookup_value(
     let resolution = match node.class {
         RakuAstClass::TypeSimple | RakuAstClass::TypeSetting => resolution_of(target, |t| {
             let name = match t.view() {
-                ValueView::RakuAst(node) => crate::rakuast::node_accessor(node, "name")
+                ValueView::RakuAst(node) => crate::value::node_accessor_value(node, "name")
                     .and_then(|name| match name.view() {
                         ValueView::RakuAst(name) => {
-                            crate::rakuast::node_accessor(name, "canonicalize")
+                            crate::value::node_accessor_value(name, "canonicalize")
                         }
                         _ => None,
                     })
@@ -136,11 +136,11 @@ fn derived_type_value(
     node: &crate::rakuast::RakuAstNode,
 ) -> Option<Result<Value, RuntimeError>> {
     let mut parts: Vec<Value> = Vec::new();
-    let field = |name: &str| crate::rakuast::node_accessor(node, name);
+    let field = |name: &str| crate::value::node_accessor_value(node, name);
     if node.class == RakuAstClass::TypeParameterized {
         if let Some(args) = field("args")
             && let ValueView::RakuAst(args) = args.view()
-            && let Some(list) = crate::rakuast::node_accessor(args, "args")
+            && let Some(list) = crate::value::node_accessor_value(args, "args")
             && let ValueView::Array(items, _) = list.view()
         {
             parts.extend(items.iter().cloned());
@@ -196,7 +196,7 @@ fn maybe_value(
         return Some(answer);
     }
     Some(Ok(
-        crate::rakuast::literal_queries::literal_compile_time_value(node),
+        (crate::rakuast::literal_queries::literal_compile_time_value(node)).to_value(),
     ))
 }
 

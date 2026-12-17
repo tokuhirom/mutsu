@@ -528,14 +528,14 @@ impl Interpreter {
         // (`Substitution.samespace`), which have no row of their own: without
         // this a name only some `Cool` subtypes declare would be refused on it.
         if let ValueView::RakuAst(node) = target.view()
-            && crate::rakuast::node_accessor(node, name).is_some()
+            && crate::value::node_accessor_value(node, name).is_some()
         {
             return true;
         }
         if let ValueView::Instance { attributes, .. } = target.view()
             && let Some(base) = attributes.rakuast_base()
             && let ValueView::RakuAst(node) = base.view()
-            && crate::rakuast::node_accessor(node, name).is_some()
+            && crate::value::node_accessor_value(node, name).is_some()
         {
             return true;
         }

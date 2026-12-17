@@ -4,8 +4,8 @@ use super::lower::{name_for_unpack_params, signature_positional_params};
 use super::{RakuAstClass, RakuAstNode};
 use crate::ast::ParamDef;
 use crate::ast::parse_failure::ParseFailure;
-use crate::scope::NameScope;
 use crate::rakuast::Item;
+use crate::scope::NameScope;
 
 // Cost: O(1), bounded class names.
 pub(super) fn constructor_schema(name: &str) -> Option<(RakuAstClass, &'static [&'static str])> {
@@ -35,10 +35,7 @@ pub(super) fn constructor_schema(name: &str) -> Option<(RakuAstClass, &'static [
 }
 
 // Cost: O(a + l), a = arguments, l = labels and continuation clauses.
-pub(super) fn construct(
-    name: &str,
-    args: &[Item],
-) -> Option<Result<Item, ParseFailure>> {
+pub(super) fn construct(name: &str, args: &[Item]) -> Option<Result<Item, ParseFailure>> {
     use super::{RakuAstField, RakuAstFieldValue};
     use crate::rakuast::Item;
     let (class, schema) = constructor_schema(name)?;

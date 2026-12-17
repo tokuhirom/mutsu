@@ -46,10 +46,10 @@ impl Interpreter {
             })
             .collect();
         let events = crate::rakuast::action_events::collect(
-            &tree,
+            &crate::rakuast::Item::from_value(&tree),
             source,
             &comments,
-            &crate::builtins::method_table::rakuast_children,
+            &crate::builtins::method_table::rakuast_child_items,
         );
         if events.is_empty() {
             return Ok(tree);

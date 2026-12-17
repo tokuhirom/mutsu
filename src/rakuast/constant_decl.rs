@@ -7,8 +7,8 @@ use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::spelled::Spelling;
-use crate::scope::NameScope;
 use crate::rakuast::Item;
+use crate::scope::NameScope;
 
 /// `constant X = 5` -> `VarDeclaration::Constant(name => "X", initializer =>
 /// Initializer::Assign(...))`. Measured against rakudo 2026.07: the `name` is a

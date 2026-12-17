@@ -6,8 +6,8 @@ use super::view::{build_type_node, leaf_field, name_from_identifier, node_field,
 use super::{RakuAstClass as C, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, SignatureVar};
-use crate::scope::NameScope;
 use crate::rakuast::Item;
+use crate::scope::NameScope;
 
 fn node(class: C, fields: Vec<RakuAstField>) -> RakuAstNode {
     RakuAstNode {

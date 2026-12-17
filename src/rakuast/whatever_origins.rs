@@ -77,11 +77,7 @@ pub(super) fn operand_ranges(
 /// byte ranges of its `operands`: the first at the application's start, the
 /// last at its end, when the text there is a `*`.
 // Cost: O(k), k = operands.
-pub(super) fn list_operand_ranges(
-    node: &RakuAstNode,
-    operands: &[Item],
-    ranges: &mut [Range],
-) {
+pub(super) fn list_operand_ranges(node: &RakuAstNode, operands: &[Item], ranges: &mut [Range]) {
     let Some((from, to)) = super::infix_origins::byte_range(node) else {
         return;
     };

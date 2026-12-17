@@ -7,8 +7,8 @@ use super::view::{
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, ParamDef};
-use crate::scope::NameScope;
 use crate::rakuast::{Item, ItemView};
+use crate::scope::NameScope;
 
 /// Build Rakudo's `array-shape` predicate block from the parser's dimensions.
 // Cost: O(d), d = number of dimensions and their expression trees.

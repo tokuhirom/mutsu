@@ -13,8 +13,8 @@ use super::lower::{
 use super::view::{leaf_field, node_field, view_expr};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
-use crate::scope::NameScope;
 use crate::rakuast::{Item, ItemView};
+use crate::scope::NameScope;
 
 /// If `op` is an assignment meta-operator (`+=`, `~=`, `min=`, ...), return the
 /// base operator. Comparison/identity operators that merely *end* in `=` are

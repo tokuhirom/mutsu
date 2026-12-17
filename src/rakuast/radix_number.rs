@@ -13,9 +13,9 @@ use super::{RakuAstClass, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::spelled::Spelling;
+use crate::rakuast::{Item, ItemView};
 use crate::scope::NameScope;
 use crate::symbol::Symbol;
-use crate::rakuast::{Item, ItemView};
 
 /// The `Term::RadixNumber` of a marked `UNBASE(radix, value)` call; any other
 /// marked shape renders as the call it wraps.

@@ -3,9 +3,9 @@
 use super::view::*;
 use super::*;
 use crate::ast::parse_failure::ParseFailure;
+use crate::rakuast::Item;
 use crate::regex_tree::{RegexExtension, RegexModifierKind, RegexNode};
 use crate::scope::NameScope;
-use crate::rakuast::Item;
 
 /// Convert the source-level regex tree to the corresponding RakuAST regex
 /// node. The tree is deliberately separate from `RegexPattern`: the latter is

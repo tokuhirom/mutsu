@@ -26,8 +26,8 @@
 
 use super::RakuAstClass;
 pub(super) use super::positional_fields::positional_accessor;
-use crate::symbol::Symbol;
 use crate::rakuast::Item;
+use crate::symbol::Symbol;
 
 /// What a declared model field answers with when a node does not carry it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,7 +65,9 @@ impl Absent {
         Some(match self {
             Absent::TypeObject(name) => Item::package(Symbol::intern(name)),
             Absent::EmptyList => Item::array(Vec::new()),
-            Absent::EmptyMap => Item::from(crate::value::Value::hash(crate::value::ValueMap::default())),
+            Absent::EmptyMap => {
+                Item::from(crate::value::Value::hash(crate::value::ValueMap::default()))
+            }
             Absent::False => Item::truth(false),
             Absent::Zero => Item::int(0),
             Absent::Str(s) => Item::str(s.to_string()),

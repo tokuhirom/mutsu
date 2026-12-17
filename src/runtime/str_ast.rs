@@ -65,15 +65,18 @@ impl Interpreter {
         // The end of the compile runs the unit's CHECK phasers and queued
         // check code, which may rewrite the tree `.AST` returns (ADR-18342
         // D6).
-        let result = result.and_then(|tree| self.run_str_ast_check_phase(tree));
-        let result = if compunit {
-            result.map(|tree| crate::rakuast::str_dot_ast_compunit(tree, source))
-        } else {
-            result
-        };
-        // Rakudo's `.AST` resolves the tree's lookups before handing it out:
-        // a `<name>` assertion's `my regex` among them.
-        let result = result.map(crate::rakuast::annotate_str_ast);
+        let result = result.and_then(|tree| self.run_str_ast_check_phase(tree.to_value()));
+        let result = result.map(|tree| {
+            let tree = crate::rakuast::Item::from(tree);
+            let tree = if compunit {
+                crate::rakuast::str_dot_ast_compunit(tree, source)
+            } else {
+                tree
+            };
+            // Rakudo's `.AST` resolves the tree's lookups before handing it
+            // out: a `<name>` assertion's `my regex` among them.
+            crate::rakuast::annotate_str_ast(tree).to_value()
+        });
         if let Ok(tree) = &result {
             crate::rakuast::declared_ahead::record_unit_layout(tree);
         }
@@ -124,7 +127,7 @@ impl Interpreter {
         });
         drop(parsing);
         crate::parser::clear_parser_lib_paths();
-        let result = result.and_then(|tree| self.run_str_ast_check_phase(tree));
+        let result = result.and_then(|tree| self.run_str_ast_check_phase(tree.to_value()));
         if let Ok(tree) = &result {
             crate::rakuast::declared_ahead::record_unit_layout(tree);
         }

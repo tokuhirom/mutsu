@@ -29,8 +29,8 @@ fn setting_type(name: &str) -> bool {
         )
         || super::is_registered_type_object(name)
 }
-use crate::symbol::Symbol;
 use crate::rakuast::Item;
+use crate::symbol::Symbol;
 
 mod package_alias;
 mod parameterized;

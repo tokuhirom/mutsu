@@ -17,8 +17,8 @@ use super::lower::{lower_block, lower_stmt};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, Stmt};
-use crate::scope::NameScope;
 use crate::rakuast::{Item, ItemView};
+use crate::scope::NameScope;
 
 /// `prefix` (already converted, holding the block of its one statement) with
 /// the statement in place of the block.

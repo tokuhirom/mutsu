@@ -22,9 +22,8 @@ pub fn node_accessor(node: &RakuAstNode, method: &str) -> Option<Item> {
     }
     if method == "origin" {
         return Some(
-            origin::origin_of(node).unwrap_or_else(|| {
-                Item::package(crate::symbol::Symbol::intern("RakuAST::Origin"))
-            }),
+            origin::origin_of(node)
+                .unwrap_or_else(|| Item::package(crate::symbol::Symbol::intern("RakuAST::Origin"))),
         );
     }
     // A lookup's resolution, added by [`resolve`] to the unit tree `$*CU`
@@ -296,7 +295,7 @@ pub fn node_accessor(node: &RakuAstNode, method: &str) -> Option<Item> {
         }) = node.fields.first()
         && let ItemView::Str(s) = v.view()
     {
-        return Some(Item::array(vec![name_parts::simple_part(&s)]));
+        return Some(Item::array(vec![name_parts::simple_part(s)]));
     }
     // A name without any part (the `without-first-part` of a one-part name)
     // spells as the empty string.

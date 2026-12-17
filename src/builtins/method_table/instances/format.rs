@@ -122,7 +122,7 @@ fn call_me(_: &mut Interpreter, target: &Value, args: &[Value], _: Named<'_>) ->
 // Cost: O(n), n = chars of the format.
 fn format_ast(target: &Value, _: &[Value]) -> Answer {
     let fmt = format_of(target)?;
-    Some(Ok(crate::rakuast::formatter_ast(&fmt)))
+    Some(Ok((crate::rakuast::formatter_ast(&fmt)).to_value()))
 }
 
 /// `Formatter.CODE($format)`: the block that renders `$format`.
@@ -137,5 +137,5 @@ fn code(interp: &mut Interpreter, _: &Value, args: &[Value], _: Named<'_>) -> An
 // Cost: O(n), n = chars of the format.
 fn formatter_ast(_: &Value, args: &[Value]) -> Answer {
     let fmt = args.first().map(Value::to_string_value).unwrap_or_default();
-    Some(Ok(crate::rakuast::formatter_ast(&fmt)))
+    Some(Ok((crate::rakuast::formatter_ast(&fmt)).to_value()))
 }

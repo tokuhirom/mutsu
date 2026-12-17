@@ -9,8 +9,8 @@
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::ParamDef;
-use crate::scope::NameScope;
 use crate::rakuast::Item;
+use crate::scope::NameScope;
 
 /// The kind of routine whose body a statement list is.
 #[derive(Clone, Copy)]

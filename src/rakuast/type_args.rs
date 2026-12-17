@@ -5,8 +5,8 @@ use super::view::{is_simple_type, node_field, unsupported, view_expr};
 use super::{RakuAstClass, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
-use crate::scope::NameScope;
 use crate::rakuast::Item;
+use crate::scope::NameScope;
 
 /// Yield comma-separated arguments without splitting inside brackets or quotes.
 struct ArgSources<'a> {

@@ -10,7 +10,7 @@
 
 use super::super::{RakuAstClass as C, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use super::Scopes;
-use crate::rakuast::{Item, ItemView};
+use crate::rakuast::Item;
 
 impl Scopes<'_> {
     /// [`Self::find`] that skips the declaration of a `multi` whose body is

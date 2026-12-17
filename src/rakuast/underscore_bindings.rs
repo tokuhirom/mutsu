@@ -11,8 +11,8 @@ use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, ParamDef, Stmt};
 use crate::ast_visit::Visit;
-use crate::value::{RuntimeError};
 use crate::rakuast::{Item, ItemView};
+use crate::value::RuntimeError;
 
 const ARRAY: u8 = 1;
 const HASH: u8 = 2;

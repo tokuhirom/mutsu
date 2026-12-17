@@ -30,8 +30,8 @@ use super::view::{
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, ParamDef, ParamTarget};
-use crate::scope::NameScope;
 use crate::rakuast::Item;
+use crate::scope::NameScope;
 
 /// The parts of a named parameter, read off the parser's alias chain.
 struct Flat<'a> {

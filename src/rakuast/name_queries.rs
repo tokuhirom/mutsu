@@ -116,9 +116,9 @@ pub(crate) fn call(node: &RakuAstNode, method: &str) -> Option<Item> {
 // Cost: O(p + t), p = parts, t = length of the expressions' source.
 pub(crate) fn indirect_canonical(node: &RakuAstNode) -> Option<String> {
     let parts = parts(node);
-    let has_expression = parts.iter().any(|p| {
-        matches!(p.view(), ItemView::RakuAst(n) if n.class == RakuAstClass::NamePartExpression)
-    });
+    let has_expression = parts.iter().any(
+        |p| matches!(p.view(), ItemView::RakuAst(n) if n.class == RakuAstClass::NamePartExpression),
+    );
     if !has_expression {
         return None;
     }

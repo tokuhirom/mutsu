@@ -3,8 +3,8 @@ use super::view::{call_name, leaf_field, node_field, unsupported};
 use super::{RakuAstClass, RakuAstNode, name_parts};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
-use crate::scope::NameScope;
 use crate::rakuast::Item;
+use crate::scope::NameScope;
 
 /// Source provenance applies to this identifier only. Arguments still pass
 /// through ordinary conversion, including its generated-construct guards.

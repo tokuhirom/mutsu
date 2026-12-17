@@ -4,8 +4,8 @@ use super::view::{build_type_node, leaf_field, node_field, unsupported};
 use super::{RakuAstClass as C, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Stmt;
 use crate::ast::parse_failure::ParseFailure;
-use crate::scope::NameScope;
 use crate::rakuast::{Item, ItemView};
+use crate::scope::NameScope;
 
 const ATTRIBUTES: &str = "attribute-group-members";
 

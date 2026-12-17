@@ -18,8 +18,8 @@ use super::{RakuAstClass, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::temporize::{self, Assigned, Target, Temporized};
 use crate::ast::{Expr, Stmt};
-use crate::scope::NameScope;
 use crate::rakuast::{Item, ItemView};
+use crate::scope::NameScope;
 
 /// `ApplyPrefix(Prefix "temp" | "let", operand)`.
 fn prefix_node(is_temp: bool, operand: RakuAstNode) -> RakuAstNode {
@@ -260,8 +260,8 @@ fn temporizer(node: &RakuAstNode) -> Option<bool> {
     }
     let prefix = named_child(node, "prefix").ok()?;
     match positional_leaf(prefix).ok()?.view() {
-        ItemView::Str(s) if s == "temp" => Some(true),
-        ItemView::Str(s) if s == "let" => Some(false),
+        ItemView::Str("temp") => Some(true),
+        ItemView::Str("let") => Some(false),
         _ => None,
     }
 }

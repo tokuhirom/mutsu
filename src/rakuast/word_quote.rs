@@ -17,8 +17,8 @@ use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, Stmt};
 use crate::parser::QuoteWordsPart;
-use crate::scope::NameScope;
 use crate::rakuast::{Item, ItemView};
+use crate::scope::NameScope;
 
 /// The node for the interpolating `quotewords` quote written as `text`.
 // Cost: O(n), n = length of `text`.
@@ -157,7 +157,7 @@ fn lower_parts(
                 let ItemView::Str(text) = leaf.view() else {
                     return Err(unsupported(seg));
                 };
-                let mut rest: &str = &text;
+                let mut rest: &str = text;
                 while !rest.is_empty() {
                     let ws = rest.starts_with(char::is_whitespace);
                     let end = rest

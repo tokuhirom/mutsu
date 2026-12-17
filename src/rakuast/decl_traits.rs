@@ -24,8 +24,8 @@ use super::view::{name_from_identifier, node_field};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
-use crate::scope::NameScope;
 use crate::rakuast::{Item, ItemView};
+use crate::scope::NameScope;
 
 /// The parser's `custom_traits` entry for an `is default(…)` trait.
 const DEFAULT: &str = "default";

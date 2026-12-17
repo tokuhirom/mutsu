@@ -12,8 +12,8 @@ use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::spelled::Spelling;
 use crate::ast::{Expr, SrcSpan};
 use crate::ast_visit::VisitMut;
-use crate::scope::NameScope;
 use crate::rakuast::Item;
+use crate::scope::NameScope;
 
 /// Moves every term range and statement position of a fragment by the
 /// fragment's offset in the unit.

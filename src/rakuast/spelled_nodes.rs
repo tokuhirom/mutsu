@@ -4,8 +4,8 @@ use super::view::{leaf_field, view_expr};
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
-use crate::scope::NameScope;
 use crate::rakuast::Item;
+use crate::scope::NameScope;
 
 /// `Statement::Empty`, the node of a bare `;`.
 // Cost: O(1).

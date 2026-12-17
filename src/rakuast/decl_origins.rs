@@ -13,9 +13,9 @@
 use super::infix_origins::{byte_range, child, child_at, with_child};
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::SrcSpan;
+use crate::rakuast::{Item, ItemView};
 use crate::scope::NameScope;
 use crate::source_comments::trivia_len;
-use crate::rakuast::{Item, ItemView};
 
 /// The scope keywords a declaration may start with.
 const SCOPES: [&str; 6] = ["my", "our", "has", "HAS", "state", "anon"];
@@ -333,9 +333,9 @@ pub(super) fn traits(names: &NameScope, node: &mut RakuAstNode, at: &[TraitAt]) 
     let implicit = nodes
         .iter()
         .rev()
-        .take_while(|v| {
-            matches!(v.view(), ItemView::RakuAst(t) if t.class == RakuAstClass::TraitWillBuild)
-        })
+        .take_while(
+            |v| matches!(v.view(), ItemView::RakuAst(t) if t.class == RakuAstClass::TraitWillBuild),
+        )
         .count();
     if nodes.len() - implicit != at.len() {
         return;

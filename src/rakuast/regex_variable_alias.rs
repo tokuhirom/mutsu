@@ -18,9 +18,9 @@ use super::lower::{lower_regex_node, named_child};
 use super::view::{leaf_field, node_field, regex_node};
 use super::{RakuAstClass, RakuAstField, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
+use crate::rakuast::Item;
 use crate::regex_tree::{RegexExtension, RegexNode};
 use crate::scope::NameScope;
-use crate::rakuast::Item;
 
 /// The hidden field's name.
 const FIELD: &str = "source-alias";

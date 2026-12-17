@@ -491,10 +491,7 @@ fn build(
     schema: &[Arg],
     args: &[Item],
 ) -> Result<Item, ParseFailure> {
-    if args
-        .iter()
-        .any(|a| !matches!(a.view(), ItemView::Pair(..)))
-    {
+    if args.iter().any(|a| !matches!(a.view(), ItemView::Pair(..))) {
         return Err(ParseFailure::new(format!(
             "{class_name}.new takes named arguments only"
         )));
@@ -546,9 +543,7 @@ fn build(
             List | Items => {
                 let items = match value.as_list_items() {
                     Some(items) => items,
-                    None if matches!(kind, Items) => {
-                        std::borrow::Cow::Owned(vec![value.clone()])
-                    }
+                    None if matches!(kind, Items) => std::borrow::Cow::Owned(vec![value.clone()]),
                     None => {
                         return Err(ParseFailure::new(format!(
                             "{class_name}.new expects `{name}` to be a list"
@@ -558,12 +553,7 @@ fn build(
                 if items.is_empty() && matches!(missing, Omit) {
                     continue;
                 }
-                RakuAstFieldValue::List(
-                    items
-                        .iter()
-                        .map(Item::deref_container)
-                        .collect(),
-                )
+                RakuAstFieldValue::List(items.iter().map(Item::deref_container).collect())
             }
         };
         fields.push(RakuAstField {

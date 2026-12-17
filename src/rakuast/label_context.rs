@@ -4,8 +4,8 @@ use std::cell::RefCell;
 
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
-use crate::symbol::Symbol;
 use crate::rakuast::Item;
+use crate::symbol::Symbol;
 
 thread_local! {
     static LABELS: RefCell<Vec<(Symbol, Item)>> = const { RefCell::new(Vec::new()) };

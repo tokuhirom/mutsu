@@ -13,9 +13,9 @@ use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Stmt;
 use crate::ast::parsed::ParsedStmt;
 use crate::ast_visit::Visit;
-use crate::scope::{ListScope, ListStack, NameScope, UnitFacts, UnitGuard};
-use crate::rakuast::ItemView;
 use crate::rakuast::Item;
+use crate::rakuast::ItemView;
+use crate::scope::{ListScope, ListStack, NameScope, UnitFacts, UnitGuard};
 
 /// Opens a statement list's scope for the `True` / `False` it redeclares, which
 /// holds in its own block and what is nested in it, as in the parser.

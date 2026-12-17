@@ -38,9 +38,9 @@ use super::view::{
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, SubstThunk};
+use crate::rakuast::{Item, ItemView};
 use crate::regex_tree::{RegexAdverb, RegexTree};
 use crate::scope::NameScope;
-use crate::rakuast::{Item, ItemView};
 
 /// `s///`, `S///` and `tr///` as their RakuAST nodes.
 // Cost: O(n), n = size of the pattern and replacement.

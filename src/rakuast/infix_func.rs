@@ -34,8 +34,8 @@ use super::view::{
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
-use crate::scope::NameScope;
 use crate::rakuast::{Item, ItemView};
+use crate::scope::NameScope;
 
 /// The hidden field holding an `ApplyListInfix`'s adverbs.
 pub(super) const ADVERBS: &str = "adverbs";

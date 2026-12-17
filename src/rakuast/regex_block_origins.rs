@@ -12,8 +12,8 @@
 use super::infix_origins::with_child_at;
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::SrcSpan;
-use crate::scope::NameScope;
 use crate::rakuast::{Item, ItemView};
+use crate::scope::NameScope;
 
 /// Place the `Block` held by the `index`-th field of `node`, written at the
 /// start of `text` (byte `at` of the unit); the length of its text.

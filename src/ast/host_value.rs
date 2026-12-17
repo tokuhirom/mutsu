@@ -108,7 +108,7 @@ pub(crate) enum HostName {
 
 /// A runtime value the host placed in an AST. See the module documentation.
 #[derive(Clone)]
-pub(crate) struct HostValue(Arc<dyn HostObject>);
+pub struct HostValue(Arc<dyn HostObject>);
 
 impl HostValue {
     /// Wraps a host object.

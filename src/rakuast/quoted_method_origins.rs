@@ -9,8 +9,8 @@
 
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::SrcSpan;
-use crate::scope::NameScope;
 use crate::rakuast::{Item, ItemView};
+use crate::scope::NameScope;
 
 /// Place `call`, a `Call::QuotedMethod` whose text runs from after `from` to
 /// the end of `span`: the call, its name and its arguments. `false` when the

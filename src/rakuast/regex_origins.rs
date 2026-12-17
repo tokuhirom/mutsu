@@ -18,8 +18,8 @@
 use super::infix_origins::{byte_range, leaf_text};
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::SrcSpan;
-use crate::scope::NameScope;
 use crate::rakuast::{Item, ItemView};
+use crate::scope::NameScope;
 
 /// Place the body of `node`, a `QuotedRegex` with a range, and its adverbs.
 // Cost: O(n), n = length of the regex's source.

@@ -518,7 +518,7 @@ fn render_host_node(value: &crate::value::Value, indent: usize) -> Option<String
 
 fn render_leaf(v: &Item) -> String {
     match v.view() {
-        ItemView::Str(s) => render_str_literal(&s),
+        ItemView::Str(s) => render_str_literal(s),
         // A TYPE OBJECT field value renders as its bare class name, not as the
         // `(Name)` form `Mu.gist` gives a type object on its own: rakudo's
         // `Parameter` gist shows `slurpy => RakuAST::Parameter::Slurpy::Flattened`

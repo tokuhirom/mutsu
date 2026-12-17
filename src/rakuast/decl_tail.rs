@@ -20,8 +20,8 @@ use super::view::{
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, Stmt};
-use crate::scope::NameScope;
 use crate::rakuast::{Item, ItemView};
+use crate::scope::NameScope;
 
 /// The operand an expression node starts with: the left of an infix, the first
 /// operand of a list infix, and (with `postfix`) the operand of a postfix.

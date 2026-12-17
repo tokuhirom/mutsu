@@ -4,8 +4,8 @@ use super::routine_traits::export_tags;
 use super::{RakuAstClass, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
-use crate::scope::NameScope;
 use crate::rakuast::ItemView;
+use crate::scope::NameScope;
 const DEFAULT_TAG: &str = "DEFAULT";
 
 /// The flag-valued `is` traits a routine can carry.
@@ -151,7 +151,7 @@ fn precedence_reference(
     }
     match positional_leaf(variable)?.view() {
         ItemView::Str(reference) => {
-            let reference = canonical_operator_reference(&reference);
+            let reference = canonical_operator_reference(reference);
             Ok(is_operator_reference(&reference).then_some(reference))
         }
         _ => Ok(None),

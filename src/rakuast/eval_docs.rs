@@ -13,9 +13,9 @@ use super::{
     is_unvisited_field, resolve,
 };
 use crate::decl_doc::{DocComment, DocDeclKind};
+use crate::rakuast::Item;
 use crate::rakuast::ItemView;
 use std::collections::HashMap;
-use crate::rakuast::Item;
 
 #[derive(Default)]
 struct Collector {

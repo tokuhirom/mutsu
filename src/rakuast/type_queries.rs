@@ -44,8 +44,8 @@ pub(crate) fn call(node: &RakuAstNode, method: &str) -> Option<Item> {
         (TypeCapture, "definite") => {
             let smiley = node_accessor(node, "smiley");
             Some(match smiley.as_ref().map(|v| v.view()) {
-                Some(ItemView::Str(s)) if s == "D" => Item::truth(true),
-                Some(ItemView::Str(s)) if s == "U" => Item::truth(false),
+                Some(ItemView::Str("D")) => Item::truth(true),
+                Some(ItemView::Str("U")) => Item::truth(false),
                 _ => Item::package(crate::symbol::Symbol::intern("Bool")),
             })
         }

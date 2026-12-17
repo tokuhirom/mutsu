@@ -12,8 +12,8 @@ use super::{RakuAstClass, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::parsed::TypeDeclSpans;
-use crate::scope::NameScope;
 use crate::rakuast::Item;
+use crate::scope::NameScope;
 
 /// A trait node over a type named `name` (`Trait::Does(R)`, `Trait::Of(Int)`).
 // Cost: O(|name|).

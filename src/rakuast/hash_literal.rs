@@ -23,9 +23,9 @@ use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::spelled::Spelling;
 use crate::ast::{Expr, HashSpelling};
+use crate::rakuast::{Item, ItemView};
 use crate::scope::NameScope;
 use crate::token_kind::TokenKind;
-use crate::rakuast::{Item, ItemView};
 
 /// The node for a hash literal with literal keys.
 // Cost: O(p), p = pairs of the literal (plus converting their values).

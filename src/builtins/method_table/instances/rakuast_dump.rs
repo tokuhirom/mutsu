@@ -9,9 +9,8 @@
 //! `is-block-statement`, `origin.is-key`, `visit-children`), so it is as
 //! exact as they are.
 
-use crate::rakuast::{
-    RakuAstClass, RakuAstFieldValue, RakuAstNode, node_accessor, origin_value_of, unit_source,
-};
+use crate::rakuast::{RakuAstClass, RakuAstFieldValue, RakuAstNode, origin_value_of, unit_source};
+use crate::value::node_accessor_value as node_accessor;
 use crate::value::{Value, ValueView};
 
 /// `$node.dump($indent)`.
@@ -226,9 +225,12 @@ pub(crate) fn extras(node: &RakuAstNode, indent: usize) -> String {
         .iter()
         .find(|f| f.name == Some("processors"))
         .and_then(|f| match &f.value {
-            RakuAstFieldValue::List(items) => {
-                Some(items.iter().map(Value::to_string_value).collect())
-            }
+            RakuAstFieldValue::List(items) => Some(
+                items
+                    .iter()
+                    .map(crate::rakuast::Item::to_string_value)
+                    .collect(),
+            ),
             _ => None,
         })
         .unwrap_or_default();

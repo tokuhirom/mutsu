@@ -16,8 +16,8 @@ use super::view::{node_field, view_expr};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
-use crate::scope::NameScope;
 use crate::rakuast::{Item, ItemView};
+use crate::scope::NameScope;
 
 /// Put the written colonpairs of the declared name onto `decl`'s
 /// `desigilname`, when the parse recorded them.

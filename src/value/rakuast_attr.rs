@@ -11,7 +11,9 @@ impl Value {
     // Cost: as [`crate::rakuast::attr_bind::get_attribute`].
     pub(crate) fn rakuast_get_attribute(&self, attr: &str) -> Option<Value> {
         match self.view() {
-            ValueView::RakuAst(node) => crate::rakuast::attr_bind::get_attribute(node, attr),
+            ValueView::RakuAst(node) => {
+                (crate::rakuast::attr_bind::get_attribute(node, attr)).map(|i| i.to_value())
+            }
             _ => None,
         }
     }
@@ -23,7 +25,11 @@ impl Value {
     pub(crate) fn rakuast_bind_attribute(&self, attr: &str, value: Value) -> bool {
         self.0
             .with_rakuast_inplace(|node| {
-                crate::rakuast::attr_bind::bind_attribute(node, attr, value)
+                crate::rakuast::attr_bind::bind_attribute(
+                    node,
+                    attr,
+                    crate::rakuast::Item::from(value),
+                )
             })
             .unwrap_or(false)
     }
@@ -42,9 +48,16 @@ impl Value {
             return base.rakuast_insert_statement(index, statement);
         }
         let index = crate::value::numeric_coerce::to_int(index);
-        self.0.with_rakuast_inplace(|node| {
-            crate::rakuast::statement_insert::insert_statement(node, index, statement.clone())
-                .map_err(Into::into)
+        (self.0.with_rakuast_inplace(|node| {
+            crate::rakuast::statement_insert::insert_statement(
+                node,
+                index,
+                crate::rakuast::Item::from(statement.clone()),
+            )
+        }))
+        .map(|r| {
+            r.map(|i| i.to_value())
+                .map_err(crate::value::RuntimeError::from)
         })
     }
 }

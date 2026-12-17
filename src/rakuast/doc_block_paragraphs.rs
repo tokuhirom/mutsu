@@ -88,12 +88,7 @@ pub(crate) fn from_paragraphs(args: &[Item]) -> Result<Item, ParseFailure> {
 fn items(value: &Item) -> Vec<Item> {
     value.as_list_items().map_or_else(
         || vec![value.clone()],
-        |items| {
-            items
-                .iter()
-                .map(|i| i.deref_container())
-                .collect()
-        },
+        |items| items.iter().map(|i| i.deref_container()).collect(),
     )
 }
 

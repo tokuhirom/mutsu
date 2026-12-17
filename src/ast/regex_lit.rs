@@ -21,7 +21,7 @@ pub(crate) type RegexSourceAdverbs = Arc<Vec<(String, Option<String>)>>;
 /// cheaply.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(transparent)]
-pub(crate) struct RegexLit(Arc<RegexLitData>);
+pub struct RegexLit(Arc<RegexLitData>);
 
 /// The contents of a [`RegexLit`].
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]

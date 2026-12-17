@@ -22,8 +22,8 @@ use super::view::{leaf_field, node_field, view_expr};
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
-use crate::scope::NameScope;
 use crate::rakuast::{Item, ItemView};
+use crate::scope::NameScope;
 
 /// The `Name(Part::EmptyEdge, Part::Expression(EXPR))` of a dynamic lookup.
 pub(super) fn indirect_name(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFailure> {

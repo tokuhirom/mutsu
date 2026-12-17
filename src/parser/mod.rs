@@ -1869,7 +1869,7 @@ pub(crate) fn parse_program_recovering(
     match crate::rakuast::frontend::finish_unit(stmts) {
         Ok(lowered) => (lowered, finish_content, errors),
         Err(refusal) => {
-            errors.push(refusal.into());
+            errors.push(refusal);
             (Vec::new(), finish_content, errors)
         }
     }

@@ -93,6 +93,7 @@ fn with_statement_list(unit: &RakuAstNode, list_at: usize, list: RakuAstNode) ->
 #[cfg(test)]
 mod tests {
     use super::{prepend_statements, split_leading_uses, statement_list};
+    use crate::rakuast::Item;
 
     fn compunit(source: &str) -> Item {
         let (stmts, _) = crate::parse_dispatch::parse_source_unfinalized(source).unwrap();
@@ -118,8 +119,8 @@ mod tests {
         let restored = prepend_statements(&stripped, &uses);
         assert_eq!(statement_count(&restored), 3);
         assert_eq!(
-            crate::unit_source_text::tree_fingerprint(&restored),
-            crate::unit_source_text::tree_fingerprint(&cu)
+            crate::unit_source_text::tree_fingerprint(&restored.to_value()),
+            crate::unit_source_text::tree_fingerprint(&cu.to_value())
         );
     }
 

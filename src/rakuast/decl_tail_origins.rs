@@ -11,9 +11,9 @@
 use super::infix_origins::{byte_range, child, child_at, with_child};
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::SrcSpan;
-use crate::scope::NameScope;
-use crate::rakuast::ItemView;
 use crate::rakuast::Item;
+use crate::rakuast::ItemView;
+use crate::scope::NameScope;
 
 /// Place the unplaced head that `node`, an infix or list-infix application
 /// with a range, starts with, and what it holds.

@@ -14,8 +14,8 @@ use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::SrcSpan;
 use crate::ast::parse_failure::ParseFailure;
-use crate::scope::NameScope;
 use crate::rakuast::{Item, ItemView};
+use crate::scope::NameScope;
 
 /// Construct the same declaring signature shape produced by the parser.
 // Cost: O(a), a = number of constructor arguments (a fixed number of lookups).

@@ -4,8 +4,8 @@ use super::view::{build_type_node, leaf_field, node_field, unsupported};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::ParamDef;
 use crate::ast::parse_failure::ParseFailure;
-use crate::scope::NameScope;
 use crate::rakuast::{Item, ItemView};
+use crate::scope::NameScope;
 
 /// The parser's name for a literal-value parameter.
 pub(super) const NAME: &str = crate::ast::LITERAL_PARAM;

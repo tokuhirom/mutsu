@@ -12,8 +12,8 @@
 //!   block, and the junction `any(False, False)` for a block of any other type.
 
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
-use crate::value::{JunctionKind};
 use crate::rakuast::{Item, ItemView};
+use crate::value::JunctionKind;
 
 fn type_of(node: &RakuAstNode) -> String {
     node.fields
@@ -43,7 +43,10 @@ pub(crate) fn visual_table(node: &RakuAstNode) -> Item {
     if node.class != RakuAstClass::DocBlock || type_of(node) != "table" {
         return Item::from(crate::value::Value::junction(
             JunctionKind::Any,
-            vec![crate::value::Value::truth(false), crate::value::Value::truth(false)],
+            vec![
+                crate::value::Value::truth(false),
+                crate::value::Value::truth(false),
+            ],
         ));
     }
     let rows = node

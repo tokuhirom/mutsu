@@ -17,7 +17,10 @@ impl Value {
         }
         self.0
             .with_rakuast_inplace(|node| {
-                crate::rakuast::block_queries::replace_body(node, new_body)
+                crate::rakuast::block_queries::replace_body(
+                    node,
+                    crate::rakuast::Item::from(new_body),
+                )
             })
             .map(|done| done.map(|()| Value::NIL).map_err(Into::into))
     }

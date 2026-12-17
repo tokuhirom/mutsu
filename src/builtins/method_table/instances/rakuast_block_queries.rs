@@ -14,7 +14,7 @@ fn has_placeholder_parameters(target: &Value, _args: &[Value]) -> Result<Value, 
         ),
         _ => None,
     });
-    Ok(answer.unwrap_or(Value::NIL))
+    Ok((answer.unwrap_or(crate::rakuast::Item::from(Value::NIL))).to_value())
 }
 
 // Cost: O(n + p log p), n = size of the block's own body, p = placeholders.
@@ -25,7 +25,7 @@ fn placeholder_signature(target: &Value, _args: &[Value]) -> Result<Value, Runti
         }
         _ => None,
     });
-    Ok(answer.unwrap_or(Value::NIL))
+    Ok((answer.unwrap_or(crate::rakuast::Item::from(Value::NIL))).to_value())
 }
 
 // Cost: O(s), s = top-level statements of the block's body.
@@ -34,7 +34,7 @@ fn has_any_phasers(target: &Value, _args: &[Value]) -> Result<Value, RuntimeErro
         ValueView::RakuAst(node) => Some(crate::rakuast::block_queries::has_any_phasers(node)),
         _ => None,
     });
-    Ok(answer.unwrap_or(Value::NIL))
+    Ok((answer.unwrap_or(crate::rakuast::Item::from(Value::NIL))).to_value())
 }
 
 // Cost: O(s), s = top-level statements of the block's body.
@@ -43,7 +43,7 @@ fn has_loop_phasers(target: &Value, _args: &[Value]) -> Result<Value, RuntimeErr
         ValueView::RakuAst(node) => Some(crate::rakuast::block_queries::has_loop_phasers(node)),
         _ => None,
     });
-    Ok(answer.unwrap_or(Value::NIL))
+    Ok((answer.unwrap_or(crate::rakuast::Item::from(Value::NIL))).to_value())
 }
 
 // Cost: O(s), s = top-level statements of the block's body.
@@ -53,7 +53,7 @@ fn has_phaser(target: &Value, args: &[Value]) -> Result<Value, RuntimeError> {
         ValueView::RakuAst(node) => Some(crate::rakuast::block_queries::has_phaser(node, &name)),
         _ => None,
     });
-    Ok(answer.unwrap_or(Value::NIL))
+    Ok((answer.unwrap_or(crate::rakuast::Item::from(Value::NIL))).to_value())
 }
 
 // Cost: O(f), f = fields of the block.
@@ -62,7 +62,7 @@ fn bare_block(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
         ValueView::RakuAst(node) => Some(crate::rakuast::block_queries::bare_block_flag(node)),
         _ => None,
     });
-    Ok(answer.unwrap_or(Value::NIL))
+    Ok((answer.unwrap_or(crate::rakuast::Item::from(Value::NIL))).to_value())
 }
 
 /// `RakuAST::Code.signature` as a plain `RakuAST::Block` answers it: a block
@@ -81,27 +81,36 @@ fn replace_body(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeE
 // Cost: O(f), f = fields of the node.
 fn replace_signature(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     target.rakuast_edit(|node| {
-        crate::rakuast::block_queries::replace_signature(node, &args[0])
-            .map(|()| Value::NIL)
-            .map_err(Into::into)
+        crate::rakuast::block_queries::replace_signature(
+            node,
+            &crate::rakuast::Item::from_value(&args[0]),
+        )
+        .map(|()| Value::NIL)
+        .map_err(Into::into)
     })
 }
 
 // Cost: O(f), f = fields of the node.
 fn replace_scope(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     target.rakuast_edit(|node| {
-        crate::rakuast::block_queries::replace_scope(node, &args[0])
-            .map(|()| Value::NIL)
-            .map_err(Into::into)
+        crate::rakuast::block_queries::replace_scope(
+            node,
+            &crate::rakuast::Item::from_value(&args[0]),
+        )
+        .map(|()| Value::NIL)
+        .map_err(Into::into)
     })
 }
 
 // Cost: O(f), f = fields of the node.
 fn replace_name(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     target.rakuast_edit(|node| {
-        crate::rakuast::block_queries::replace_name(node, &args[0])
-            .map(|()| Value::NIL)
-            .map_err(Into::into)
+        crate::rakuast::block_queries::replace_name(
+            node,
+            &crate::rakuast::Item::from_value(&args[0]),
+        )
+        .map(|()| Value::NIL)
+        .map_err(Into::into)
     })
 }
 
@@ -128,13 +137,18 @@ fn otherwise(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
         ValueView::RakuAst(node) => Some(crate::rakuast::for_otherwise::otherwise(node)),
         _ => None,
     });
-    Ok(answer.unwrap_or(Value::NIL))
+    Ok((answer.unwrap_or(crate::rakuast::Item::from(Value::NIL))).to_value())
 }
 
 // Cost: O(f), f = fields of the node.
 fn replace_otherwise(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     target.rakuast_edit(|node| {
-        crate::rakuast::for_otherwise::replace_otherwise(node, &args[0]).map_err(Into::into)
+        crate::rakuast::for_otherwise::replace_otherwise(
+            node,
+            &crate::rakuast::Item::from_value(&args[0]),
+        )
+        .map(|i| i.to_value())
+        .map_err(crate::value::RuntimeError::from)
     })
 }
 

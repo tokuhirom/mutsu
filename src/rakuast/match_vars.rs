@@ -21,8 +21,8 @@ use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::parsed::ParsedExpr;
-use crate::scope::NameScope;
 use crate::rakuast::{Item, ItemView};
+use crate::scope::NameScope;
 
 /// `$<name>` as `Var::NamedCapture`.
 // Cost: O(|name|).

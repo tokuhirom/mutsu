@@ -1,8 +1,8 @@
 //! The character range a node's origin records.
 
 use super::RakuAstNode;
-use crate::rakuast::ItemView;
 use crate::rakuast::Item;
+use crate::rakuast::ItemView;
 
 /// `(from, to)` in characters of the unit's source, for a node the parser
 /// placed.

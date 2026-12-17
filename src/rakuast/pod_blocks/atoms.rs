@@ -1,8 +1,8 @@
 //! The formatting codes of a Pod paragraph (`B<bold>`, `L<text|url>`), read
 //! as rakudo's RakuDoc reader reads them, and their `Doc::Markup` nodes.
 
-use crate::rakuast::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::rakuast::Item;
+use crate::rakuast::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 
 /// A formatting code of a paragraph: `B<bold>`.
 pub(super) struct Markup {

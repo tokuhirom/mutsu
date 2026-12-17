@@ -22,9 +22,9 @@ use atoms::{Atom, paragraph_node, parse_atoms};
 use super::infix_origins::byte_range;
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::{SrcSpan, Stmt};
-use crate::scope::NameScope;
 use crate::rakuast::Item;
 use crate::rakuast::ItemView;
+use crate::scope::NameScope;
 
 /// The block types whose paragraphs are not plain text.
 const SPECIAL: &[&str] = &[

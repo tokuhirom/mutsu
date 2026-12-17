@@ -994,7 +994,7 @@ impl Interpreter {
                                         "RakuAST subclass construction did not yield an instance",
                                     ));
                                 };
-                                attributes.set_rakuast_base(node);
+                                attributes.set_rakuast_base(node.to_value());
                                 Ok(instance)
                             },
                         ));

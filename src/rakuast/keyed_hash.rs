@@ -23,8 +23,8 @@ use crate::ast::Expr;
 use crate::ast::keyed_hash::join;
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::var_marks::VarMarks;
-use crate::scope::NameScope;
 use crate::rakuast::{Item, ItemView};
+use crate::scope::NameScope;
 
 /// The hidden source spelling retained on an inline anonymous subset key.
 const INLINE_SUBSET_SOURCE: &str = "__mutsu_hash_subset_source";

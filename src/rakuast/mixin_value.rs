@@ -10,9 +10,9 @@ use super::view::{node_field, operator_node, view_expr};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{BinaryForm, Expr};
+use crate::rakuast::Item;
 use crate::scope::NameScope;
 use crate::token_kind::TokenKind;
-use crate::rakuast::Item;
 
 /// An ordinary binary `left OP right` as its `ApplyInfix`: `but` and `does`
 /// are `Mixin` infixes in raku, and their `:value` adverb is the infix's

@@ -27,11 +27,7 @@ pub(super) fn view(
                 .iter()
                 .map(|(name, value)| (name.clone(), Item::from(value.clone())))
                 .collect();
-            mark(
-                node,
-                &left,
-                value.cloned().map(Item::from).as_ref(),
-            )
+            mark(node, &left, value.cloned().map(Item::from).as_ref())
         }),
         None => node,
     })
@@ -40,11 +36,7 @@ pub(super) fn view(
 /// Mark the phaser of `statement`, the view of a `BEGIN` statement, as run
 /// with `left`, giving `value`.
 // Cost: O(f + l), f = fields of `statement`, l = the values left.
-fn mark(
-    mut statement: RakuAstNode,
-    left: &[(String, Item)],
-    value: Option<&Item>,
-) -> RakuAstNode {
+fn mark(mut statement: RakuAstNode, left: &[(String, Item)], value: Option<&Item>) -> RakuAstNode {
     if let Some(field) = statement
         .fields
         .iter_mut()

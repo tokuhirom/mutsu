@@ -4,8 +4,8 @@ use super::view::{node_field, postfix_operand};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
-use crate::scope::NameScope;
 use crate::rakuast::{Item, ItemView};
+use crate::scope::NameScope;
 
 const SOURCE_GROUPING: &str = "source-grouped-operand";
 const MAX_GROUPING: usize = 128;

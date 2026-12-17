@@ -18,15 +18,17 @@ fn lexical_name(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> 
     Ok(match target.view() {
         // A `Type::Capture`'s lexical name is its name's text (`$?CLASS`).
         ValueView::RakuAst(node) if node.class == crate::rakuast::RakuAstClass::TypeCapture => {
-            crate::rakuast::node_accessor(node, "name")
+            crate::value::node_accessor_value(node, "name")
                 .and_then(|name| match name.view() {
-                    ValueView::RakuAst(name) => crate::rakuast::node_accessor(name, "canonicalize"),
+                    ValueView::RakuAst(name) => {
+                        crate::value::node_accessor_value(name, "canonicalize")
+                    }
                     _ => None,
                 })
                 .unwrap_or(Value::NIL)
         }
         ValueView::RakuAst(node) => {
-            crate::rakuast::node_accessor(node, "name").unwrap_or(Value::NIL)
+            crate::value::node_accessor_value(node, "name").unwrap_or(Value::NIL)
         }
         _ => Value::NIL,
     })
@@ -51,7 +53,9 @@ fn set_initializer(
         if matches!(initializer.view(), ValueView::RakuAst(_)) {
             node.fields.push(crate::rakuast::RakuAstField {
                 name: Some("initializer"),
-                value: crate::rakuast::RakuAstFieldValue::Node(initializer),
+                value: crate::rakuast::RakuAstFieldValue::Node(crate::rakuast::Item::from(
+                    initializer,
+                )),
             });
         }
         Ok(Value::NIL)
@@ -69,7 +73,7 @@ fn set_resolution(target: &Value, args: &[Value]) -> Option<Result<Value, Runtim
         return None;
     }
     target.rakuast_edit(move |node| {
-        node.origin.2 = Some(declaration);
+        node.origin.2 = Some(crate::rakuast::Item::from(declaration));
         Ok(Value::NIL)
     })
 }

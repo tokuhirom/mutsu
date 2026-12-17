@@ -12,7 +12,12 @@ impl Value {
             return base.rakuast_replace_args(list);
         }
         self.0
-            .with_rakuast_inplace(|node| crate::rakuast::arg_invocant::replace_args(node, list))
+            .with_rakuast_inplace(|node| {
+                crate::rakuast::arg_invocant::replace_args(
+                    node,
+                    &crate::rakuast::Item::from_value(list),
+                )
+            })
             .map(|done| done.map(|()| Value::NIL).map_err(Into::into))
     }
 
@@ -31,7 +36,11 @@ impl Value {
         }
         self.0
             .with_rakuast_inplace(|node| {
-                crate::rakuast::arg_invocant::set_arg_at_pos(node, pos, arg)
+                crate::rakuast::arg_invocant::set_arg_at_pos(
+                    node,
+                    &crate::rakuast::Item::from_value(pos),
+                    &crate::rakuast::Item::from_value(arg),
+                )
             })
             .map(|done| done.map(|()| Value::NIL).map_err(Into::into))
     }

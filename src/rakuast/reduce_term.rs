@@ -18,8 +18,8 @@ use super::view::{node_field, plain_infix, view_expr};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
-use crate::scope::NameScope;
 use crate::rakuast::{Item, ItemView};
+use crate::scope::NameScope;
 
 /// The metaoperator class a reduction operator's first letter names, and the
 /// operator it wraps (`Z+` -> Zip over `+`), or `None` for a plain infix.

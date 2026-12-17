@@ -5,8 +5,8 @@ use super::view::{node_field, unit_package_taking, view_stmt};
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode, bareword, origin};
 use crate::ast::Stmt;
 use crate::ast::parse_failure::ParseFailure;
-use crate::scope::NameScope;
 use crate::rakuast::ItemView;
+use crate::scope::NameScope;
 
 /// Top-level: a parsed program becomes a `RakuAST::StatementList`.
 pub(super) fn statement_list(

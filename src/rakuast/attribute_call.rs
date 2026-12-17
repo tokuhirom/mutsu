@@ -15,10 +15,10 @@ use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::spelled::Spelling;
-use crate::scope::NameScope;
-use crate::symbol::Symbol;
 use crate::rakuast::Item;
 use crate::rakuast::ItemView;
+use crate::scope::NameScope;
+use crate::symbol::Symbol;
 
 /// The RakuAST node of `expr` when it is one of the spellings above.
 // Cost: O(n), n = size of the call's arguments.

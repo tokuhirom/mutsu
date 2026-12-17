@@ -12,9 +12,9 @@ use super::view::{
 };
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
+use crate::rakuast::{Item, ItemView};
 use crate::regex_tree::{RegexCode, RegexExtension, RegexNode};
 use crate::scope::NameScope;
-use crate::rakuast::{Item, ItemView};
 
 /// `extension` as its RakuAST node.
 // Cost: O(n), n = size of the construct.
@@ -319,7 +319,7 @@ fn lower_quote(node: &RakuAstNode) -> Option<Result<RegexNode, ParseFailure>> {
     }
     let expr = match crate::parser::interpolate_qq_content(&source) {
         Ok(expr) => expr,
-        Err(error) => return Some(Err(error.into())),
+        Err(error) => return Some(Err(error)),
     };
     Some(Ok(RegexNode::Extension(
         RegexExtension::InterpolatedQuote {
@@ -372,7 +372,7 @@ fn lower_words(node: &RakuAstNode) -> Option<Result<RegexNode, ParseFailure>> {
                 rakuast_node_of(segment).ok_or_else(|| super::lower::unsupported(node))?;
             match positional_leaf(segment)?.view() {
                 ItemView::Str(text) => Ok(RegexNode::Extension(RegexExtension::Words(
-                    escape_words(&text),
+                    escape_words(text),
                 ))),
                 _ => Err(super::lower::unsupported(node)),
             }

@@ -38,7 +38,7 @@ pub(in crate::parser) fn announce_routine_body(
 ) -> RoutineBodyGuard {
     if super::slang_hooks::statementlist_wrapped() {
         let node = routine_scope_node(kind, name, params);
-        ROUTINE_BODY.with(|b| *b.borrow_mut() = node);
+        ROUTINE_BODY.with(|b| *b.borrow_mut() = node.map(|i| i.to_value()));
     }
     RoutineBodyGuard
 }

@@ -18,7 +18,7 @@ macro_rules! type_queries {
                     }
                     _ => None,
                 });
-                Ok(answer.unwrap_or(Value::NIL))
+                Ok((answer.unwrap_or(crate::rakuast::Item::from(Value::NIL))).to_value())
             }
         )*
 

@@ -8,9 +8,9 @@
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
+use crate::rakuast::{Item, ItemView};
 use crate::regex_tree::{QuantifierKind, RegexBacktrack, RegexNode, RegexQuantifier};
 use crate::scope::NameScope;
-use crate::rakuast::{Item, ItemView};
 
 const BACKTRACKS: [(RegexBacktrack, RakuAstClass); 3] = [
     (RegexBacktrack::Frugal, RakuAstClass::RegexBacktrackFrugal),

@@ -14,8 +14,8 @@ use super::view::{leaf_field, node_field, word_quote};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, IndexSpelling};
-use crate::regex_tree::SubruleArgs;
 use crate::rakuast::Item;
+use crate::regex_tree::SubruleArgs;
 
 /// The `colonpairs` field of the assertion name for arguments that are exactly
 /// one `sym<text>` adverb, or `None` for any other arguments.

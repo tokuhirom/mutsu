@@ -7,8 +7,8 @@
 //! any other block leaves `$=pod` as it was, as before.
 
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
-use crate::rakuast::ItemView;
 use crate::rakuast::Item;
+use crate::rakuast::ItemView;
 
 /// The Pod source of the `Doc::Block` statements of the `StatementList` or
 /// block `node` (top level only); `None` when there are none or one is not
@@ -160,12 +160,12 @@ pub(super) fn block_source(node: &RakuAstNode) -> Option<String> {
         match item.view() {
             // A table's separators are lines of their own.
             ItemView::Str(s) if table => {
-                body.push_str(&s);
+                body.push_str(s);
                 if !s.ends_with('\n') {
                     body.push('\n');
                 }
             }
-            ItemView::Str(s) => body.push_str(&paragraph(&s)),
+            ItemView::Str(s) => body.push_str(&paragraph(s)),
             ItemView::RakuAst(inner) => match inner.class {
                 RakuAstClass::DocBlock => body.push_str(&block_source(inner)?),
                 RakuAstClass::DocLegacyRow if table => body.push_str(&super::doc_str::text(inner)),
@@ -283,10 +283,10 @@ fn config_source(node: &RakuAstNode) -> Option<String> {
             return None;
         }
         match (value.class, leaf.view()) {
-            (RakuAstClass::TermEnum, ItemView::Str(word)) if word == "True" => {
+            (RakuAstClass::TermEnum, ItemView::Str("True")) => {
                 out.push_str(&format!(" :{key}"));
             }
-            (RakuAstClass::TermEnum, ItemView::Str(word)) if word == "False" => {
+            (RakuAstClass::TermEnum, ItemView::Str("False")) => {
                 out.push_str(&format!(" :!{key}"));
             }
             (RakuAstClass::IntLiteral, ItemView::Int(n)) => out.push_str(&format!(" :{key}({n})")),

@@ -26,8 +26,8 @@ use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{EnumVariantForm, Expr};
 use crate::parser::enum_variants_from_body;
-use crate::scope::NameScope;
 use crate::rakuast::{Item, ItemView};
+use crate::scope::NameScope;
 
 type Variants = Vec<(String, Option<Expr>)>;
 

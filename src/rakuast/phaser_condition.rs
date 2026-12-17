@@ -21,9 +21,9 @@ use super::view::{block_node, node_field, statement_expression};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{PhaserKind, Stmt};
+use crate::rakuast::{Item, ItemView};
 use crate::scope::NameScope;
 use crate::symbol::Symbol;
-use crate::rakuast::{Item, ItemView};
 
 /// The hidden field's name.
 const FIELD: &str = "condition-source";

@@ -11,8 +11,8 @@
 
 use super::{RakuAstFieldValue, RakuAstNode};
 use crate::ast::SrcSpan;
-use crate::scope::NameScope;
 use crate::rakuast::{Item, ItemView};
+use crate::scope::NameScope;
 
 /// Give the statements held by `list` (the `SemiList` of a subscript), which
 /// were read from `text` starting at byte `at` of the unit, their ranges.

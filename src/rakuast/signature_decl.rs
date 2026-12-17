@@ -28,8 +28,8 @@ use super::view::{leaf_field, node_field, unsupported, view_expr};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{ParamTrait, SignatureDecl, SignatureGroup, SignatureInit, SignatureVar, Stmt};
-use crate::scope::NameScope;
 use crate::rakuast::{Item, ItemView};
+use crate::scope::NameScope;
 
 /// The `VarDeclaration::Signature` an expansion's source-form record describes.
 pub(super) fn view_node(
@@ -437,10 +437,10 @@ fn lower_parameter(names: &NameScope, param: &RakuAstNode) -> Result<SignatureVa
                 }
                 let name = super::lower::positional_leaf(named_child(item, "name")?)?;
                 var.param_trait = Some(match name.view() {
-                    ItemView::Str(s) if s == "rw" => ParamTrait::Rw,
-                    ItemView::Str(s) if s == "raw" => ParamTrait::Raw,
-                    ItemView::Str(s) if s == "copy" => ParamTrait::Copy,
-                    ItemView::Str(s) if s == "readonly" => ParamTrait::Readonly,
+                    ItemView::Str("rw") => ParamTrait::Rw,
+                    ItemView::Str("raw") => ParamTrait::Raw,
+                    ItemView::Str("copy") => ParamTrait::Copy,
+                    ItemView::Str("readonly") => ParamTrait::Readonly,
                     _ => return Err(unsupported()),
                 });
             }

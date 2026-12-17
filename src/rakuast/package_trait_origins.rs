@@ -13,8 +13,8 @@
 
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::SrcSpan;
-use crate::scope::NameScope;
 use crate::rakuast::{Item, ItemView};
+use crate::scope::NameScope;
 
 /// One `is NAME` / `does NAME` / `hides NAME` clause of a header.
 struct Clause {

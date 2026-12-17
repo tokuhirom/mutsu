@@ -219,8 +219,7 @@ pub(crate) fn replace_signature(
             "replace-signature is only available on RakuAST::Routine and RakuAST::PointyBlock",
         ));
     }
-    if !matches!(new_signature.view(), ItemView::RakuAst(n) if n.class == RakuAstClass::Signature)
-    {
+    if !matches!(new_signature.view(), ItemView::RakuAst(n) if n.class == RakuAstClass::Signature) {
         return Err(ParseFailure::new(format!(
             "X::TypeCheck::Binding::Parameter: Type check failed in binding to parameter \
              '$new-signature'; expected RakuAST::Signature but got {}",

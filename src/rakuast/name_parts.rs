@@ -142,7 +142,7 @@ pub(super) fn with_leading_empty(fields: &mut [RakuAstField]) {
             name: None,
             value: RakuAstFieldValue::Node(v),
         }) => match v.view() {
-            ItemView::Str(s) => identifier_segments(&s).map(simple_part).collect(),
+            ItemView::Str(s) => identifier_segments(s).map(simple_part).collect(),
             _ => return,
         },
         _ => return,

@@ -5,7 +5,7 @@
 //! the lowering turns it into the statement the parser reads `also is rw` as,
 //! which the class lowering lifts the same way.
 
-use super::{RakuAstNode, Item};
+use super::{Item, RakuAstNode};
 use crate::ast::{Expr, Stmt};
 use crate::token_kind::TokenKind;
 

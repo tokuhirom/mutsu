@@ -14,8 +14,8 @@ use super::name_parts::{self, NameShape};
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
-use crate::scope::NameScope;
 use crate::rakuast::ItemView;
+use crate::scope::NameScope;
 
 /// Return-value literals retain their expression form instead of becoming names.
 // Cost: O(n), n = constraint spelling length.

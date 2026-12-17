@@ -5,9 +5,9 @@ use super::view::{node_field, view_expr};
 use super::{RakuAstClass, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
+use crate::rakuast::Item;
 use crate::scope::NameScope;
 use crate::symbol::Symbol;
-use crate::rakuast::Item;
 
 // Cost: O(n), n = index expression size.
 pub(super) fn view_node(

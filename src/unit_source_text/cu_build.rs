@@ -17,11 +17,13 @@ pub(super) fn parsed_compunit_or_replay(
     imported: &dyn Fn(&str) -> bool,
     imported_type: &dyn Fn(&str) -> bool,
 ) -> Option<Value> {
-    crate::rakuast::compile_time_compunit_of_stmts(source, stmts, docs, imported, imported_type)
+    (crate::rakuast::compile_time_compunit_of_stmts(source, stmts, docs, imported, imported_type)
         .ok()
         .or_else(|| {
-            crate::slang_replay::replayed_compunit(source, records, imported, imported_type)
-        })
+            (crate::slang_replay::replayed_compunit(source, records, imported, imported_type))
+                .map(crate::rakuast::Item::from)
+        }))
+    .map(|i| i.to_value())
 }
 
 /// `$*CU`: the innermost unit still in its compile phase as a
@@ -68,15 +70,19 @@ pub(crate) fn compile_time_cu(
     })?;
     let full = match step {
         Step::Built(cu) => return Some(cu),
-        Step::BuildTree(tree) => crate::rakuast::compunit_of_tree(&tree, imported, imported_type),
-        Step::Build(source, records) => {
-            crate::slang_replay::replayed_compunit(&source, records, imported, imported_type)?
-        }
-        Step::Parsed(source, stmts, docs, records) => {
-            parsed_compunit_or_replay(&source, stmts, docs, records, imported, imported_type)?
-        }
+        Step::BuildTree(tree) => crate::rakuast::compunit_of_tree(
+            &crate::rakuast::Item::from_value(tree),
+            imported,
+            imported_type,
+        ),
+        Step::Build(source, records) => crate::rakuast::Item::from(
+            crate::slang_replay::replayed_compunit(&source, records, imported, imported_type)?,
+        ),
+        Step::Parsed(source, stmts, docs, records) => crate::rakuast::Item::from(
+            parsed_compunit_or_replay(&source, stmts, docs, records, imported, imported_type)?,
+        ),
     };
-    let cu = parse_time_cu::fill(pending, super::strip_cli_uses(full));
+    let cu = parse_time_cu::fill(pending, super::strip_cli_uses(full.to_value()));
     let fingerprint = tree_fingerprint(&cu);
     UNITS.with(|units| {
         let mut units = units.borrow_mut();

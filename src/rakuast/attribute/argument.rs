@@ -5,8 +5,8 @@ use super::super::view::{node_field, statement_expression, view_expr};
 use super::super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, spelled::Spelling};
-use crate::scope::NameScope;
 use crate::rakuast::ItemView;
+use crate::scope::NameScope;
 
 pub(super) fn trait_argument(
     names: &NameScope,

@@ -337,7 +337,7 @@ pub use item::{Item, ItemView};
 pub use lower::lower;
 pub(crate) use name_parts::is_name_part;
 pub use subclass::gist as subclass_gist;
-pub(crate) use subclass::is_node_value;
+pub(crate) use subclass::{is_node_item, is_node_value};
 pub(crate) use thunk::modeled_thunks;
 
 use crate::ast::parse_failure::ParseFailure;
@@ -1800,7 +1800,11 @@ pub(crate) fn dispatcher_stub_candidates(node: &RakuAstNode) -> Option<Vec<Item>
     {
         return None;
     }
-    node.origin.2.as_ref()?.as_list_items().map(std::borrow::Cow::into_owned)
+    node.origin
+        .2
+        .as_ref()?
+        .as_list_items()
+        .map(std::borrow::Cow::into_owned)
 }
 
 /// The outer resolution and the scope's `multi` candidates a derived family
@@ -2369,7 +2373,7 @@ fn use_l10n_slang(module: &str) -> Result<crate::slang_link::SlangActivation, Pa
     };
     match crate::compile_time_loader::load_use(&request) {
         crate::compile_time_loader::LoadOutcome::Loaded => {}
-        crate::compile_time_loader::LoadOutcome::Failed(e) => return Err(e.into()),
+        crate::compile_time_loader::LoadOutcome::Failed(e) => return Err(e),
         // The loader takes every module it can resolve; one it cannot find
         // is rakudo's `X::CompUnit::UnsatisfiedDependency`.
         crate::compile_time_loader::LoadOutcome::NotTaken => {
@@ -2554,9 +2558,14 @@ fn construct_class(
         }
         let processors = named_arg(args, "processors")
             .map(|value| {
-                value.as_list_items().map(std::borrow::Cow::into_owned).ok_or_else(|| {
-                    ParseFailure::new("RakuAST::QuotedString.new expects `processors` to be a list")
-                })
+                value
+                    .as_list_items()
+                    .map(std::borrow::Cow::into_owned)
+                    .ok_or_else(|| {
+                        ParseFailure::new(
+                            "RakuAST::QuotedString.new expects `processors` to be a list",
+                        )
+                    })
             })
             .transpose()?;
         if let Some(processors) = &processors
@@ -2887,12 +2896,7 @@ fn construct_class(
             .map(|value| {
                 value
                     .as_list_items()
-                    .map(|items| {
-                        items
-                            .iter()
-                            .map(Item::deref_container)
-                            .collect::<Vec<_>>()
-                    })
+                    .map(|items| items.iter().map(Item::deref_container).collect::<Vec<_>>())
                     .ok_or_else(|| {
                         ParseFailure::new(
                             "RakuAST::Signature.new expects `parameters` to be a list",
@@ -3599,9 +3603,12 @@ fn construct_class(
         }
         let adverbs = named_arg(args, "adverbs")
             .map(|value| {
-                value.as_list_items().map(std::borrow::Cow::into_owned).ok_or_else(|| {
-                    ParseFailure::new("RakuAST::QuotedRegex.new expects `adverbs` to be a list")
-                })
+                value
+                    .as_list_items()
+                    .map(std::borrow::Cow::into_owned)
+                    .ok_or_else(|| {
+                        ParseFailure::new("RakuAST::QuotedRegex.new expects `adverbs` to be a list")
+                    })
             })
             .transpose()?
             .unwrap_or_default();
@@ -3783,12 +3790,7 @@ fn construct_class(
         if !items.is_empty() {
             fields.push(RakuAstField {
                 name: Some("colonpairs"),
-                value: RakuAstFieldValue::List(
-                    items
-                        .iter()
-                        .map(Item::deref_container)
-                        .collect(),
-                ),
+                value: RakuAstFieldValue::List(items.iter().map(Item::deref_container).collect()),
             });
         }
         return Ok(Some(Item::rakuast(Box::new(RakuAstNode {
@@ -4361,8 +4363,8 @@ pub(crate) fn origin_line_of(node: &RakuAstNode) -> Option<i64> {
 
 /// The `RakuAST::Origin` `node` carries, if it has one.
 // Cost: O(1).
-pub(crate) fn origin_value_of(node: &RakuAstNode) -> Option<Item> {
-    origin::origin_of(node)
+pub(crate) fn origin_value_of(node: &RakuAstNode) -> Option<Value> {
+    origin::origin_of(node).map(|origin| origin.to_value())
 }
 
 /// The lookup classes [`resolve`] gives a resolution (`is-resolved` and

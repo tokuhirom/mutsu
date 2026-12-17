@@ -36,8 +36,8 @@ use super::view::{leaf_field, name_from_identifier, node_field, statement_expres
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, Stmt};
-use crate::scope::NameScope;
 use crate::rakuast::{Item, ItemView};
+use crate::scope::NameScope;
 
 /// The tag a bare `is export` exports under.
 const DEFAULT_TAG: &str = "DEFAULT";

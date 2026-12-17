@@ -4,8 +4,8 @@
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode, named_arg};
 use crate::ast::parse_failure::ParseFailure;
-use crate::scope::NameScope;
 use crate::rakuast::{Item, ItemView};
+use crate::scope::NameScope;
 
 /// The capture node `class_name.method(args)` builds, `None` when this is
 /// not a `Type::Capture` constructor.

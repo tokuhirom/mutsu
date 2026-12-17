@@ -1,8 +1,9 @@
 //! Expression thunks exposed by `visit-thunks` and rendered by `dump-extras`.
 
 use super::super::{Handler, MethodRow, Named, RowFlags};
-use crate::rakuast::{RakuAstClass, RakuAstNode, modeled_thunks, node_accessor};
+use crate::rakuast::{RakuAstClass, RakuAstNode, modeled_thunks};
 use crate::runtime::Interpreter;
+use crate::value::node_accessor_value as node_accessor;
 use crate::value::{RuntimeError, Value, ValueView};
 
 /// Call the visitor once for every thunk directly carried by the expression.
@@ -23,7 +24,7 @@ fn visit_thunks(
     };
     let callback = args.first()?;
     for thunk in modeled_thunks(node) {
-        if let Err(error) = interp.call_sub_value(callback.clone(), vec![thunk]) {
+        if let Err(error) = interp.call_sub_value(callback.clone(), vec![thunk.to_value()]) {
             return Some(Err(error));
         }
     }
@@ -65,7 +66,7 @@ fn thunk_details(target: &Value, _args: &[Value]) -> Option<Result<Value, Runtim
 pub(super) fn dump_extras(node: &RakuAstNode, indent: usize) -> String {
     let mut out = String::new();
     for thunk in modeled_thunks(node) {
-        let ValueView::RakuAst(thunk) = thunk.view() else {
+        let crate::rakuast::ItemView::RakuAst(thunk) = thunk.view() else {
             continue;
         };
         let kind = node_accessor(thunk, "kind").map(|v| v.to_string_value());

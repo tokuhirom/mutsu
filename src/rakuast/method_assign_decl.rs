@@ -6,8 +6,8 @@ use crate::ast::method_assign_decl::MethodAssignDecl;
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::parsed::ParsedStmt;
 use crate::ast::{Expr, Stmt};
-use crate::scope::NameScope;
 use crate::rakuast::{Item, ItemView};
+use crate::scope::NameScope;
 
 /// A declaration with a source-level `.=` initializer.
 pub(super) fn view_node(

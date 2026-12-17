@@ -304,7 +304,7 @@ pub(crate) fn replayed_compunit(
         )
     };
     match (built, cut) {
-        (Some(cu), _) => Some(cu),
+        (Some(cu), _) => Some(cu.to_value()),
         (None, Some(cut)) if source.is_char_boundary(cut) => {
             replayed_compunit(&source[..cut], records, imported, imported_type)
         }

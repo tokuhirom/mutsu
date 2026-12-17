@@ -11,8 +11,8 @@ use super::view::{node_field, unsupported, view_expr};
 use super::{RakuAstClass, RakuAstNode, name_parts};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
-use crate::scope::NameScope;
 use crate::rakuast::{Item, ItemView};
+use crate::scope::NameScope;
 
 /// The captured name `(EXPR)` of an indirect capture, as the parser spells it.
 pub(super) fn is_indirect(name: &str) -> bool {

@@ -407,7 +407,7 @@ pub(crate) fn publish_late_imports<'a>(
     imported: &dyn Fn(&str) -> bool,
 ) {
     let mut names: Vec<String> = cus
-        .flat_map(crate::rakuast::unresolved_call_names)
+        .flat_map(|cu| crate::rakuast::unresolved_call_names(&crate::rakuast::Item::from_value(cu)))
         .collect();
     names.sort();
     names.dedup();
@@ -507,8 +507,13 @@ pub(crate) fn rewritten_cu() -> Option<Value> {
             unit.cli_use_statements.clone(),
         ))
     })?;
-    (tree_fingerprint(&cu) != baseline)
-        .then(|| crate::rakuast::cli_uses::prepend_statements(&cu, &cli_uses))
+    ((tree_fingerprint(&cu) != baseline).then(|| {
+        crate::rakuast::cli_uses::prepend_statements(
+            &crate::rakuast::Item::from_value(&cu),
+            &crate::rakuast::Item::from_values(&cli_uses),
+        )
+    }))
+    .map(|i| i.to_value())
 }
 
 #[cfg(test)]

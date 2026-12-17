@@ -72,9 +72,9 @@ pub(crate) fn parse_time_cu() -> Option<Value> {
             return Some(cu.clone());
         }
         let cu = crate::rakuast::pending_compunit(&unit.source);
-        unit.cu = Some(cu.clone());
+        unit.cu = Some(cu.clone().to_value());
         unit.cu_pending = true;
-        Some(cu)
+        Some(cu.to_value())
     })
 }
 
@@ -159,27 +159,29 @@ pub(crate) fn refresh_cu_resolution(
     let cu = match source {
         None => return,
         Some(Source::Tree(tree)) => Some(crate::rakuast::compunit_of_tree(
-            &tree,
+            &crate::rakuast::Item::from_value(tree),
             imported,
             imported_type,
         )),
         Some(Source::Replay(source, records)) => {
-            crate::slang_replay::replayed_compunit(&source, records, imported, imported_type)
+            (crate::slang_replay::replayed_compunit(&source, records, imported, imported_type))
+                .map(crate::rakuast::Item::from)
         }
         Some(Source::Parsed(source, stmts, docs, records)) => {
-            super::cu_build::parsed_compunit_or_replay(
+            (super::cu_build::parsed_compunit_or_replay(
                 &source,
                 stmts,
                 docs,
                 records,
                 imported,
                 imported_type,
-            )
+            ))
+            .map(crate::rakuast::Item::from)
         }
     };
     if let Some(cu) = cu {
         // The pending `$*CU` a parse-time `BEGIN` kept is the one rebuilt.
-        let cu = fill(old, super::strip_cli_uses(cu));
+        let cu = fill(old, super::strip_cli_uses(cu.to_value()));
         let fingerprint = tree_fingerprint(&cu);
         UNITS.with(|units| {
             let mut units = units.borrow_mut();

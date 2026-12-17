@@ -10,9 +10,9 @@ use super::view::leaf_field;
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
+use crate::rakuast::Item;
 use crate::scope::NameScope;
 use crate::token_kind::TokenKind;
-use crate::rakuast::Item;
 
 /// The `ApplyPostfix` of the `**` the parser built for a superscript power.
 // Cost: O(n), n = size of the operand.

@@ -5,8 +5,8 @@ use super::view::unsupported;
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, Stmt};
-use crate::scope::NameScope;
 use crate::rakuast::{Item, ItemView};
+use crate::scope::NameScope;
 
 // Cost: O(a + t), a = constructor arguments, t = traits.
 pub(super) fn construct(

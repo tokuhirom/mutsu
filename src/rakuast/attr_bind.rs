@@ -14,7 +14,7 @@
 //! `Var::Lexical`'s `$!desigilname`) is left to the generic attribute path.
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode, fields};
-use crate::rakuast::{Item, ItemView};
+use crate::rakuast::Item;
 
 /// The model field name an attribute name spells: `$!left` is `left`.
 // Cost: O(1).

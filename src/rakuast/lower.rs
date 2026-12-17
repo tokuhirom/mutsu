@@ -17,9 +17,9 @@ use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::parsed::{ConditionalKind, Modified, ModifierKind, StatementModifier};
 use crate::ast::{ContextKind, Expr, ParamDef, ParamTarget, Stmt};
+use crate::rakuast::{Item, ItemView};
 use crate::regex_tree::{RegexNode, RegexTree};
 use crate::symbol::Symbol;
-use crate::rakuast::{Item, ItemView};
 
 pub(super) fn unsupported(node: &RakuAstNode) -> ParseFailure {
     ParseFailure::new(format!(
@@ -76,7 +76,7 @@ pub(super) fn finish_unit(stmts: &mut [Stmt]) -> Result<(), ParseFailure> {
     // whose initializer reads the binding it declares (`__init_sees_self`),
     // and reports the compile-time errors of a redeclaration or of `my $x = $x`.
     if let Some(diagnostic) = crate::parser::find_scope_diagnostic(stmts) {
-        return Err(crate::parser::scope_diagnostic_error(diagnostic).into());
+        return Err(crate::parser::scope_diagnostic_error(diagnostic));
     }
     Ok(())
 }
@@ -1113,8 +1113,8 @@ fn class_traits(names: &NameScope, node: &RakuAstNode) -> Result<ClassTraits, Pa
                     parents.push(parent);
                 } else if let Ok(name_node) = named_child(t, "name") {
                     match positional_leaf(name_node)?.view() {
-                        ItemView::Str(s) if s == "rw" => is_rw = true,
-                        ItemView::Str(s) if s == "hidden" => is_hidden = true,
+                        ItemView::Str("rw") => is_rw = true,
+                        ItemView::Str("hidden") => is_hidden = true,
                         ItemView::Str(s)
                             if matches!(node.class, RakuAstClass::Native | RakuAstClass::Class)
                                 && matches!(s, "ctype" | "unsigned" | "nativesize") =>
@@ -1129,12 +1129,12 @@ fn class_traits(names: &NameScope, node: &RakuAstNode) -> Result<ClassTraits, Pa
                         // On a grammar, written parents are already type nodes.
                         ItemView::Str(s)
                             if node.class != RakuAstClass::Grammar
-                                && super::decl_traits::is_class_trait(&s)
+                                && super::decl_traits::is_class_trait(s)
                                 && named_child(t, "argument").is_err() =>
                         {
                             parents.push(s.to_string());
                         }
-                        ItemView::Str(s) if super::decl_traits::is_class_trait(&s) => {
+                        ItemView::Str(s) if super::decl_traits::is_class_trait(s) => {
                             let argument = match named_child(t, "argument") {
                                 Ok(argument) => {
                                     let value = trait_argument(names, t, argument)?;
@@ -3776,10 +3776,10 @@ pub(super) fn term_identifier_expr(names: &NameScope, name: &str) -> Expr {
             if crate::parser::term_keywords_shadowable() {
                 Expr::ShadowableTermKeyword {
                     name: crate::symbol::Symbol::intern(name),
-                    value: crate::ast::Literal::from(value),
+                    value,
                 }
             } else {
-                Expr::Literal(crate::ast::Literal::from(value))
+                Expr::Literal(value)
             }
         }
         // The math constants are the numeric literals the parser folds them to,
@@ -5172,9 +5172,7 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
         // `nqp::const::NAME`: the constant as the bareword the parser keeps.
         RakuAstClass::NqpConst => match node.fields.first().map(|f| &f.value) {
             Some(RakuAstFieldValue::Node(name)) => match name.view() {
-                ItemView::Str(name) => {
-                    Ok(Expr::BareWord(format!("nqp::const::{}", name)))
-                }
+                ItemView::Str(name) => Ok(Expr::BareWord(format!("nqp::const::{}", name))),
                 _ => Err(unsupported(node)),
             },
             _ => Err(unsupported(node)),
@@ -5465,7 +5463,7 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
         // `True`/`False` -> the Bool literal; any other setting enum value
         // (`Less`, `Kept`) -> the bareword the parser produces for it.
         RakuAstClass::TermEnum => match positional_leaf(node)?.view() {
-            ItemView::Str(s) if !s.is_empty() => Ok(term_identifier_expr(names, &s)),
+            ItemView::Str(s) if !s.is_empty() => Ok(term_identifier_expr(names, s)),
             _ => Err(unsupported(node)),
         },
         // `$x` / `@a` / `%h` / `&f` -> the sigil-specific variable expression.
@@ -5684,12 +5682,8 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
             // `so EXPR` / `not EXPR`: the loose word prefixes, which the parser
             // folds into `?` / `!`.
             let word_op = match positional_leaf(prefix)?.view() {
-                ItemView::Str(s) if s == "so" => {
-                    Some(crate::token_kind::TokenKind::Question)
-                }
-                ItemView::Str(s) if s == "not" => {
-                    Some(crate::token_kind::TokenKind::Bang)
-                }
+                ItemView::Str("so") => Some(crate::token_kind::TokenKind::Question),
+                ItemView::Str("not") => Some(crate::token_kind::TokenKind::Bang),
                 _ => None,
             };
             if let Some(op) = word_op {
@@ -5702,10 +5696,10 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
             // A prefix the core does not define is a user-declared operator,
             // and so is a core one the parser saw a user candidate of.
             if let ItemView::Str(symbol) = positional_leaf(prefix)?.view()
-                && (!super::user_prefix::is_core_prefix(&symbol)
+                && (!super::user_prefix::is_core_prefix(symbol)
                     || super::user_prefix::is_user_override(prefix))
             {
-                return Ok(super::user_prefix::lower(&symbol, operand));
+                return Ok(super::user_prefix::lower(symbol, operand));
             }
             let op = prefix_token(prefix)?;
             // `^N` is the range `0 ..^ N` as the parser spells it; a Whatever
@@ -5764,7 +5758,7 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
             let ItemView::Str(op) = infix_value.view() else {
                 return Err(unsupported(node));
             };
-            let op = super::infix_spelling::lowered_name(&op).to_string();
+            let op = super::infix_spelling::lowered_name(op).to_string();
             let left_exclusive = super::negated_set::left_exclusive_base(&op);
             let op = left_exclusive.map_or(op, str::to_string);
             let mut items = Vec::new();
@@ -6256,7 +6250,7 @@ pub(super) fn infix_token(
     let ItemView::Str(s) = name.view() else {
         return Err(unsupported(node));
     };
-    crate::op_names::op_name_to_token_kind(super::infix_spelling::lowered_name(&s))
+    crate::op_names::op_name_to_token_kind(super::infix_spelling::lowered_name(s))
         .ok_or_else(|| unsupported(node))
 }
 
@@ -6268,7 +6262,7 @@ pub(super) fn prefix_token(
     let ItemView::Str(s) = name.view() else {
         return Err(unsupported(node));
     };
-    crate::op_names::prefix_op_name_to_token_kind(&s).ok_or_else(|| unsupported(node))
+    crate::op_names::prefix_op_name_to_token_kind(s).ok_or_else(|| unsupported(node))
 }
 
 /// An optional boolean-valued named field (an omitted field is `False`, which

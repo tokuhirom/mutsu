@@ -23,8 +23,8 @@ use super::view::quoted_string;
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
-use crate::value::{UniData};
 use crate::rakuast::{Item, ItemView};
+use crate::value::UniData;
 
 /// The processor naming the normalization `form` (`NFC` → `nfc`).
 // Cost: O(1).
@@ -90,7 +90,6 @@ pub(super) fn lower(node: &RakuAstNode) -> Option<Result<Expr, ParseFailure>> {
         let ItemView::Str(text) = text.view() else {
             return Err(super::lower::unsupported(node));
         };
-        crate::parser::normalized_quote(adverb, &text.to_string())
-            .ok_or_else(|| super::lower::unsupported(node))
+        crate::parser::normalized_quote(adverb, text).ok_or_else(|| super::lower::unsupported(node))
     })())
 }

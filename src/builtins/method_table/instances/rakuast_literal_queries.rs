@@ -14,7 +14,7 @@ fn literal_return_type(target: &Value, _args: &[Value]) -> Result<Value, Runtime
         }
         _ => None,
     });
-    Ok(answer.unwrap_or(Value::NIL))
+    Ok((answer.unwrap_or(crate::rakuast::Item::from(Value::NIL))).to_value())
 }
 
 // Cost: O(1).
@@ -25,7 +25,7 @@ fn literal_compile_time_value(target: &Value, _args: &[Value]) -> Result<Value, 
         ),
         _ => None,
     });
-    Ok(answer.unwrap_or(Value::NIL))
+    Ok((answer.unwrap_or(crate::rakuast::Item::from(Value::NIL))).to_value())
 }
 
 // Cost: as `rakuast_quoted_literal::literal_value`.
@@ -51,7 +51,7 @@ fn has_compile_time_value(target: &Value, _args: &[Value]) -> Result<Value, Runt
         ),
         _ => None,
     });
-    Ok(answer.unwrap_or(Value::NIL))
+    Ok((answer.unwrap_or(crate::rakuast::Item::from(Value::NIL))).to_value())
 }
 
 // Cost: O(d), d = depth of the class's MRO plus the meta-operator nesting.
@@ -60,12 +60,12 @@ fn needs_sink_call(target: &Value, _args: &[Value]) -> Result<Value, RuntimeErro
         ValueView::RakuAst(node) => Some(crate::rakuast::sink_call::needs_sink_call(node)),
         _ => None,
     });
-    Ok(answer.unwrap_or(Value::NIL))
+    Ok((answer.unwrap_or(crate::rakuast::Item::from(Value::NIL))).to_value())
 }
 
 // Cost: O(1).
 fn string_return_type(_target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
-    Ok(crate::rakuast::literal_queries::string_return_type())
+    Ok(crate::rakuast::literal_queries::string_return_type().to_value())
 }
 
 pub(super) static ROWS: &[MethodRow] = &[

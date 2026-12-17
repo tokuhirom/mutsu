@@ -203,14 +203,12 @@ pub(super) fn call(node: &RakuAstNode, method: &str) -> Option<Item> {
             | CallMetaMethod | CallNameAsMethod | CallTermAsMethod,
             "colonpairs",
         ) => Some(field(node, "colonpairs").unwrap_or_else(|| Item::array(Vec::new()))),
-        (ApplyPostfix, "on-topic") => {
-            Some(Item::truth(field(node, "operand").is_some_and(|op| {
-                matches!(op.view(), ItemView::RakuAst(n)
+        (ApplyPostfix, "on-topic") => Some(Item::truth(field(node, "operand").is_some_and(|op| {
+            matches!(op.view(), ItemView::RakuAst(n)
                 if n.class == VarLexical
                     && n.fields.first().is_some_and(|f| matches!(&f.value,
                         RakuAstFieldValue::Node(v) if str_of(v).as_deref() == Some("$_"))))
-            })))
-        }
+        }))),
         (Assignment, "operator") => Some(Item::str_from("=")),
         // The trait keyword (`&trait_mod:<is>`), which a deparser writes.
         (TraitIs, "IMPL-TRAIT-NAME") => Some(Item::str_from("is")),
@@ -263,9 +261,9 @@ pub(super) fn call(node: &RakuAstNode, method: &str) -> Option<Item> {
         (VarCompilerDistribution, "name") => Some(Item::str_from("$?DISTRIBUTION")),
         (VarCompilerResources, "name") => Some(Item::str_from("%?RESOURCES")),
         // A `meta` method (`method ^m`) is declared with the caret.
-        (Method | Submethod, "meta") => Some(Item::truth(
-            field(node, "meta").is_some_and(|v| v.truthy()),
-        )),
+        (Method | Submethod, "meta") => {
+            Some(Item::truth(field(node, "meta").is_some_and(|v| v.truthy())))
+        }
         (VarDeclarationPlaceholderSlurpyArray, "lexical-name") => Some(Item::str_from("@_")),
         (VarDeclarationPlaceholderSlurpyHash, "lexical-name") => Some(Item::str_from("%_")),
         (TypeSubset, "of") | (VarDeclarationTerm, "type") => {
@@ -295,9 +293,9 @@ pub(super) fn call(node: &RakuAstNode, method: &str) -> Option<Item> {
         }
         // `True` when a part is computed (`::($name)`), else `Mu`.
         (Name, "is-indirect-lookup") => {
-            let indirect = name_parts(node).iter().any(|part| {
-                matches!(part.view(), ItemView::RakuAst(n) if n.class == NamePartExpression)
-            });
+            let indirect = name_parts(node).iter().any(
+                |part| matches!(part.view(), ItemView::RakuAst(n) if n.class == NamePartExpression),
+            );
             Some(Item::truth(indirect))
         }
         // `Term::Enum.from-identifier("Less")` keeps the identifier; rakudo

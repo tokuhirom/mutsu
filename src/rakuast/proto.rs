@@ -16,10 +16,10 @@ use super::view::{leaf_field, routine_node, unsupported};
 use super::{RakuAstClass, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, ParamDef, Stmt};
-use crate::scope::NameScope;
-use crate::symbol::Symbol;
 use crate::rakuast::Item;
 use crate::rakuast::ItemView;
+use crate::scope::NameScope;
+use crate::symbol::Symbol;
 
 /// The fields of a `Stmt::ProtoDecl` the RakuAST node is built from.
 pub(super) struct ProtoDecl<'a> {

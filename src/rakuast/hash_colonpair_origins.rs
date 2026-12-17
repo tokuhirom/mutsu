@@ -9,8 +9,8 @@
 use super::infix_origins::{byte_range, leaf_text};
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::SrcSpan;
-use crate::scope::NameScope;
 use crate::rakuast::{Item, ItemView};
+use crate::scope::NameScope;
 
 /// Place the colonpairs of `composer`, a `Circumfix::HashComposer` with a
 /// range, then its comma list from them.

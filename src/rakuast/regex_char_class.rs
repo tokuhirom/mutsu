@@ -7,8 +7,8 @@
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
-use crate::regex_tree::{BackslashClass, CharClassAtom};
 use crate::rakuast::{Item, ItemView};
+use crate::regex_tree::{BackslashClass, CharClassAtom};
 
 /// Which `RakuAST::Regex::CharClass::*` class a node is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

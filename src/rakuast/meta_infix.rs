@@ -23,8 +23,8 @@ use super::view::{node_field, plain_infix, unsupported as unsupported_expr, view
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
-use crate::scope::NameScope;
 use crate::rakuast::{Item, ItemView};
+use crate::scope::NameScope;
 
 /// Whether the base operator `op` is list-associative, which makes a reversed
 /// application of it an `ApplyListInfix` (measured: `,` `min` `max` `minmax`

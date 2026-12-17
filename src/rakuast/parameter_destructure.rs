@@ -6,8 +6,8 @@ use super::view::{
 use super::{RakuAstClass, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{ParamDef, ParamTarget};
-use crate::scope::NameScope;
 use crate::rakuast::Item;
+use crate::scope::NameScope;
 
 /// An anonymous destructuring parameter, `[$a, $b]` or `($a, $b)`: rakudo's
 /// `Parameter` with no target, holding the `sub-signature`; the bracket form

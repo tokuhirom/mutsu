@@ -21,9 +21,9 @@ use super::view::{
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{ParamDef, Stmt};
+use crate::rakuast::{Item, ItemView};
 use crate::scope::NameScope;
 use crate::symbol::Symbol;
-use crate::rakuast::{Item, ItemView};
 
 /// The fields of a `Stmt::RoleDecl` the RakuAST node is built from.
 pub(super) struct RoleDecl<'a> {
@@ -363,10 +363,8 @@ pub(super) fn lower_also(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, 
                     (name, args)
                 }
                 Err(_) => match positional_leaf(named_child(t, "name")?)?.view() {
-                    ItemView::Str(s) if s == "rw" => return Ok(super::also_rw::lower()),
-                    ItemView::Str(s) if !matches!(s, "rw" | "hidden") => {
-                        (Symbol::intern(s), None)
-                    }
+                    ItemView::Str("rw") => return Ok(super::also_rw::lower()),
+                    ItemView::Str(s) if !matches!(s, "rw" | "hidden") => (Symbol::intern(s), None),
                     _ => return Err(unsupported_node(node)),
                 },
             };

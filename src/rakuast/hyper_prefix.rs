@@ -11,9 +11,9 @@ use super::{RakuAstClass, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::parsed::{HyperPrefix, ParsedExpr};
+use crate::rakuast::{Item, ItemView};
 use crate::scope::NameScope;
 use crate::symbol::Symbol;
-use crate::rakuast::{Item, ItemView};
 
 /// The routine the lowered hyper prefix calls.
 const HYPER_PREFIX: &str = "__mutsu_hyper_prefix";

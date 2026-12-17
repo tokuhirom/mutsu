@@ -12,8 +12,8 @@ use super::lower::{lower_expr, lower_stmt, named_child, named_child_or_positiona
 use super::{RakuAstClass, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{AssignOp, Expr, Stmt};
-use crate::scope::NameScope;
 use crate::rakuast::ItemView;
+use crate::scope::NameScope;
 
 /// Whether `node` is a compound assignment whose left side is a variable
 /// declaration.

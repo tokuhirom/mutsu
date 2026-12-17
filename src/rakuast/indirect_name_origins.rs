@@ -2,8 +2,8 @@
 //! Stage 2, #15780): the `Name` spans the term's whole text.
 
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
-use crate::rakuast::ItemView;
 use crate::rakuast::Item;
+use crate::rakuast::ItemView;
 
 /// Place `name`, the `Name` of a term written at `span`, when it holds a
 /// `Name::Part::Expression` and the text spells all of its parts: `::(...)`,

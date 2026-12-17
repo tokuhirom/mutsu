@@ -13,8 +13,8 @@ use crate::ast::atomic_op::{self, Atomic, Category};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::parsed::AtomicVar;
 use crate::ast::{Expr, temporize};
-use crate::scope::NameScope;
 use crate::rakuast::{Item, ItemView};
+use crate::scope::NameScope;
 
 fn prefix_op(operator: &str) -> RakuAstNode {
     RakuAstNode {

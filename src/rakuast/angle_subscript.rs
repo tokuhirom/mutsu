@@ -4,8 +4,8 @@ use super::view::{node_field, unsupported, view_expr, word_quote};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
-use crate::scope::NameScope;
 use crate::rakuast::Item;
+use crate::scope::NameScope;
 
 /// The raw text of the keys of a `%h<a b>` subscript: the words joined by a
 /// space, or `None` when the index is not a list of word literals.

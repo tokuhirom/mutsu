@@ -3,9 +3,9 @@ use super::view::{leaf_field, name_from_identifier, node_field, regex_node, sign
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, ParamDef, Stmt};
+use crate::rakuast::Item;
 use crate::regex_tree::RegexTree;
 use crate::scope::NameScope;
-use crate::rakuast::Item;
 
 /// `[my|our] token NAME(SIG) { … }`: scope precedes the method-style signature
 /// and body; the default `has` scope is omitted.
@@ -86,7 +86,10 @@ pub(super) fn retain_source(node: &mut RakuAstNode, body: &[Stmt]) {
 
 // Cost: O(s), s = declaration source length.
 pub(super) fn retain_value_source(node: &mut RakuAstNode, value: &Item) {
-    if let Some(source) = value.as_lit().and_then(crate::ast::Literal::regex_declared_source) {
+    if let Some(source) = value
+        .as_lit()
+        .and_then(crate::ast::Literal::regex_declared_source)
+    {
         node.fields
             .push(leaf_field(Some(SOURCE), Item::str(source.to_string())));
     }

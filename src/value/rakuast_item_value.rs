@@ -10,7 +10,8 @@ use crate::value::{Value, ValueView};
 impl Item {
     /// The item a runtime value becomes in a tree.
     // Cost: O(1) for a node or a scalar; O(n) for a pair or list of n items.
-    pub(crate) fn from_value(value: &Value) -> Item {
+    pub(crate) fn from_value(value: impl std::borrow::Borrow<Value>) -> Item {
+        let value = value.borrow();
         match value.view() {
             ValueView::RakuAst(_) => match value.rakuast_arc() {
                 Some(node) => Item::Node(node),
@@ -20,6 +21,11 @@ impl Item {
             ValueView::ValuePair(key, inner) => {
                 Item::pair_of(Item::from_value(key), Item::from_value(inner))
             }
+            // The literal kinds a tree spells itself, so the syntax side reads
+            // them as such (`RakuAST::Literal.from-value(42+i)`).
+            ValueView::Complex(re, im) => Item::Lit(Literal::complex(re, im)),
+            ValueView::BigInt(n) => Item::Lit(Literal::bigint((**n).clone())),
+            ValueView::Version { .. } => Item::Lit(Literal::version(&value.to_string_value())),
             _ => Item::Lit(Literal::from(value.clone())),
         }
     }
@@ -54,10 +60,10 @@ impl Item {
 static ITEM_HOST: crate::rakuast::item::ItemHost = crate::rakuast::item::ItemHost {
     to_string: |item| item.to_value().to_string_value(),
     list_items: |host| host.value().as_list_items().map(Item::from_values),
-    deref: |host| Item::from_value(&host.value().with_deref(|v| v.descalarize().clone())),
-    deitemize: |host| Item::from_value(&host.value().clone().deitemize_element()),
+    deref: |host| Item::from_value(host.value().with_deref(|v| v.descalarize().clone())),
+    deitemize: |host| Item::from_value(host.value().clone().deitemize_element()),
     eqv: |a, b| a.to_value().eqv(&b.to_value()),
-    type_name: |item| crate::value::type_name::value_type_name(&item.to_value()),
+    type_name: |item| crate::value::type_name::value_type_name(&item.to_value()).to_string(),
     to_literal: |item| Literal::hosted(item.to_value()),
     from_host: |host| match host.value().view() {
         ValueView::RakuAst(_) | ValueView::Pair(..) | ValueView::ValuePair(..) => {
@@ -92,4 +98,14 @@ impl From<&Item> for Value {
     fn from(item: &Item) -> Self {
         item.to_value()
     }
+}
+
+/// [`crate::rakuast::node_accessor`] answered as the runtime value a caller
+/// hands on.
+// Cost: the accessor's, plus O(1) for the conversion of a node or a scalar.
+pub(crate) fn node_accessor_value(
+    node: &crate::rakuast::RakuAstNode,
+    method: &str,
+) -> Option<Value> {
+    crate::rakuast::node_accessor(node, method).map(|item| item.to_value())
 }

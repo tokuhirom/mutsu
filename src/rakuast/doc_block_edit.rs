@@ -162,7 +162,9 @@ pub(crate) fn set_config(node: &mut RakuAstNode, config: &Item) -> Result<Item, 
             .as_list_items()?
             .iter()
             .map(|item| match item.view() {
-                ItemView::Pair(key, value) => Some(Item::pair(key.to_string_value(), value.clone())),
+                ItemView::Pair(key, value) => {
+                    Some(Item::pair(key.to_string_value(), value.clone()))
+                }
                 _ => None,
             })
             .collect()
@@ -191,7 +193,9 @@ pub(crate) fn add_config(
     };
     let pairs = list_mut(node, "config");
     let key = key.to_string();
-    pairs.retain(|pair| !matches!(pair.view(), ItemView::Pair(k, _) if k.as_str() == Some(key.as_str())));
+    pairs.retain(
+        |pair| !matches!(pair.view(), ItemView::Pair(k, _) if k.as_str() == Some(key.as_str())),
+    );
     pairs.push(Item::pair(key, value.clone()));
     pairs.sort_by_key(|pair| match pair.view() {
         ItemView::Pair(k, _) => k.to_string_value(),

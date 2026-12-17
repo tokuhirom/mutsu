@@ -10,8 +10,8 @@ use super::view::{node_field, view_expr};
 use super::{RakuAstClass, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
-use crate::scope::NameScope;
 use crate::rakuast::Item;
+use crate::scope::NameScope;
 
 /// The node of a term the parser runs as another shape but spelled one of
 /// the written forms `.DEPARSE` keeps (#14845): a sigiled named capture, a

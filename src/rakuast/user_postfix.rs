@@ -13,9 +13,9 @@ use super::view::{leaf_field, view_expr};
 use super::{RakuAstClass, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
+use crate::rakuast::Item;
 use crate::scope::NameScope;
 use crate::symbol::Symbol;
-use crate::rakuast::Item;
 
 /// The origin mark of a `Postfix` node whose operator is a user routine.
 const USER_POSTFIX_MARK: &str = "user-postfix";

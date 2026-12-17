@@ -6,9 +6,9 @@ use super::view::{arg_list, leaf_field, name_from_identifier, node_field, unsupp
 use super::{RakuAstClass, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
+use crate::rakuast::Item;
 use crate::scope::NameScope;
 use crate::symbol::Symbol;
-use crate::rakuast::Item;
 
 /// The operator symbol of a routine name `prefix:<SYMBOL>`.
 // Cost: O(k), k = name length.

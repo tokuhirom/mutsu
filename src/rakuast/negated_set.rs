@@ -4,8 +4,8 @@
 
 use super::RakuAstNode;
 use crate::ast::Expr;
-use crate::token_kind::{NOT_THREADED, TokenKind};
 use crate::rakuast::ItemView;
+use crate::token_kind::{NOT_THREADED, TokenKind};
 
 /// The positive relation of an `Infix` written as a precomposed negated set
 /// glyph (`∉` -> `(elem)`), or `None` for any other infix.

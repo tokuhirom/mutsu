@@ -6,8 +6,8 @@ use super::lower::{
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, Stmt};
-use crate::scope::NameScope;
 use crate::rakuast::{Item, ItemView};
+use crate::scope::NameScope;
 
 const SOURCE_CLOSED_BLOCK_HEREDOC: &str = "source-closed-block-heredoc";
 

@@ -27,8 +27,8 @@ use super::view::{
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
-use crate::scope::NameScope;
 use crate::rakuast::{Item, ItemView};
+use crate::scope::NameScope;
 
 /// The `Call::TermAsMethod` / `Call::NameAsMethod` postfix of a dynamic call.
 // Cost: O(n), n = nodes of the name and arguments.

@@ -5,8 +5,8 @@
 use super::{RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, Stmt};
-use crate::scope::NameScope;
 use crate::rakuast::{Item, ItemView};
+use crate::scope::NameScope;
 
 /// Parse the core production `rule` at the start of `text`: its length in bytes
 /// and its RakuAST node, `None` when it does not match there, or an error when

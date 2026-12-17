@@ -162,7 +162,9 @@ fn line_in(value: &Item) -> Option<i64> {
 // Cost: O(1).
 pub(crate) fn set_origin(node: &mut RakuAstNode, origin: &Item) -> Result<Item, ParseFailure> {
     let is_origin = match origin.to_value().view() {
-        crate::value::ValueView::Instance { class_name, .. } => class_name == crate::sym!("RakuAST::Origin"),
+        crate::value::ValueView::Instance { class_name, .. } => {
+            class_name == crate::sym!("RakuAST::Origin")
+        }
         crate::value::ValueView::Package(name) => name == crate::sym!("RakuAST::Origin"),
         _ => false,
     };

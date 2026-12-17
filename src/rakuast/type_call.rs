@@ -14,8 +14,8 @@ use super::view::{arg_list, node_field};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode, bareword};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
-use crate::scope::NameScope;
 use crate::rakuast::Item;
+use crate::scope::NameScope;
 
 /// The hidden marker field's name.
 const FIELD: &str = "type-call";

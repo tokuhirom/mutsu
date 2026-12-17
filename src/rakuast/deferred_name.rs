@@ -5,9 +5,9 @@ use super::view::{leaf_field, view_expr, view_literal};
 use super::{RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
+use crate::rakuast::Item;
 use crate::scope::NameScope;
 use crate::symbol::Symbol;
-use crate::rakuast::Item;
 
 // Cost: O(n), n = nodes of the fallback expression.
 pub(super) fn view_node(
@@ -29,8 +29,10 @@ pub(super) fn view_node(
                     Some("shadowable-term-name"),
                     Item::str(name.resolve()),
                 ));
-                node.fields
-                    .push(leaf_field(Some("shadowable-term-fallback"), Item::from_value(&value)));
+                node.fields.push(leaf_field(
+                    Some("shadowable-term-fallback"),
+                    Item::from_value(&value),
+                ));
                 node
             }))
         }
