@@ -491,6 +491,8 @@ mod vm_loop_kernel_obj;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_obj_emit;
 #[cfg(feature = "jit")]
+mod vm_loop_kernel_rat;
+#[cfg(feature = "jit")]
 mod vm_loop_kernel_strv;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_types;

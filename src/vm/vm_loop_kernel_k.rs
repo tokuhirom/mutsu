@@ -8,6 +8,9 @@ use crate::opcode::kernel_slot::SlotKind;
 pub(super) enum K {
     Int,
     Num,
+    /// A small `Rat` (ADR-22521): an `i128` of numerator (low) and
+    /// denominator (high).
+    Rat,
     Bool,
     /// An array or hash local about to be subscripted (`@a` before `[$i]`):
     /// only an `Index` consumes it.
@@ -46,6 +49,14 @@ pub(super) enum K {
     /// D1): a `Str` value slot's lane or a `~` result's. Only a `~` or the
     /// store into a `Str` value slot consumes it.
     StrVal(u8),
+    /// The `Str` constant `i & 0xffff` of the inlined call at index `i >> 16`
+    /// of `ObjPrograms::inlines` (ADR-22513 D3): only that program's `~`
+    /// consumes it.
+    InlineStr(u32),
+    /// The `ReadStr` at op `i & 0xffff` of the inlined call at index
+    /// `i >> 16`, not read yet: the `~` that consumes it reads the attribute
+    /// in place (ADR-22513 D3).
+    StrAttr(u32),
 }
 
 impl K {
@@ -53,6 +64,7 @@ impl K {
         match kind {
             SlotKind::Int => K::Int,
             SlotKind::Num => K::Num,
+            SlotKind::Rat => K::Rat,
             // Never read as a value: the typing pass declines every read of an
             // append-only `Str` slot (`Walk::readable`).
             SlotKind::StrLen => K::Sunk,
@@ -70,6 +82,7 @@ impl K {
         match self {
             K::Int => Some(SlotKind::Int),
             K::Num => Some(SlotKind::Num),
+            K::Rat => Some(SlotKind::Rat),
             K::Bool
             | K::Arr(_)
             | K::Row(_)
@@ -81,13 +94,21 @@ impl K {
             | K::Sunk
             | K::Ctor(_)
             | K::Virt(_)
-            | K::StrVal(_) => None,
+            | K::StrVal(_)
+            | K::InlineStr(_)
+            | K::StrAttr(_) => None,
         }
     }
 
-    /// Whether this is an `Int` or a `Num`.
+    /// Whether this is an `Int` or a `Num`. A `Rat` is not: it has its own
+    /// closed list of uses (ADR-22521 D2).
     pub(super) fn numeric(self) -> bool {
-        self.slot_kind().is_some()
+        matches!(self, K::Int | K::Num)
+    }
+
+    /// Whether this is an `Int` or a `Rat`, an operand of `Rat` arithmetic.
+    pub(super) fn rational(self) -> bool {
+        matches!(self, K::Int | K::Rat)
     }
 }
 
@@ -107,5 +128,7 @@ pub(super) fn k_is_pending(k: &K) -> bool {
             | K::Ctor(_)
             | K::Virt(_)
             | K::StrVal(_)
+            | K::InlineStr(_)
+            | K::StrAttr(_)
     )
 }

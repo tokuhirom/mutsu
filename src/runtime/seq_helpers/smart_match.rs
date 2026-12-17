@@ -1689,10 +1689,23 @@ impl Interpreter {
             // `Str+{Type}`) is not a pun: its base type is not one of its
             // roles. A value matches it when it is a `Str` that also does
             // every mixed-in role -- a plain `"x"` is not a `Str+{Type}`.
-            (_, ValueView::Mixin(..)) if Self::mixin_type_object_parts(right).is_some() => {
+            //
+            // An instance of the very class such a type object creates its
+            // instances as (`mixin_class_of_type_object`, the class
+            // `nqp::create` of it picks) is one: `$c ~~ CArray[num64]` for a
+            // `CArray[num64].new`, which NativeCall modules ask on every
+            // call, matches without taking the type apart (#21074).
+            (ValueView::Instance { class_name, .. }, ValueView::Mixin(..))
+                if class_name.as_str().contains("+{")
+                    && self
+                        .mixin_class_of_type_object(right)
+                        .is_some_and(|class| class == class_name.as_str()) =>
+            {
+                true
+            }
+            (_, ValueView::Mixin(..)) if let Some(parts) = Self::mixin_type_object_parts(right) => {
                 // A parameterized role is matched with its arguments:
                 // `C.^mixin(R[Str]).new` is not a `C.^mixin(R[Int])`.
-                let parts = Self::mixin_type_object_parts(right).unwrap_or_default();
                 parts
                     .iter()
                     .all(|part| self.smart_match_inner(left, part, err))

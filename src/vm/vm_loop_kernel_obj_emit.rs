@@ -15,8 +15,15 @@ impl Em<'_, '_> {
     // Cost: O(k) instructions, k = program ops.
     pub(super) fn obj_inline(&mut self, inline: &ObjInline) -> Option<(ClValue, K)> {
         let mut stack: Vec<(ClValue, K)> = Vec::new();
-        for op in inline.ops.iter() {
+        // The `Str` lanes of a `Str` program (ADR-22513 D3).
+        let k = self.objs.inlines.iter().position(|o| o.ip == inline.ip)?;
+        let lanes = self.strv.inline_lanes.get(&inline.ip).cloned();
+        let mut lanes = lanes.unwrap_or_default().into_iter();
+        for (idx, op) in inline.ops.iter().enumerate() {
             match *op {
+                InlineOp::ReadStr { .. } | InlineOp::Str(_) | InlineOp::Concat => {
+                    self.strv_inline_op(k, idx, *op, &mut stack, &mut lanes)?;
+                }
                 InlineOp::Int(v) => {
                     let c = self.b.ins().iconst(types::I64, v);
                     stack.push((c, K::Int));
@@ -63,6 +70,7 @@ impl Em<'_, '_> {
             }
         }
         let top = stack.pop()?;
+        let top = self.strv_inline_end(top, &mut lanes)?;
         stack.is_empty().then_some(top)
     }
 
