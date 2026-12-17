@@ -17,15 +17,6 @@ wasm = ["wasm-bindgen"]
 
 [dependencies]
 mutsu-syntax = { path = "../mutsu-syntax", version = "1.0.0" }
-regex-syntax = { version = "0.8", default-features = false, features = [
-    "std",
-    "unicode-age",
-    "unicode-bool",
-    "unicode-gencat",
-    "unicode-perl",
-    "unicode-script",
-    "unicode-segment",
-] }
 num-bigint = { version = "0.5", features = ["serde"] }
 num-traits = "0.2"
 num-integer = "0.1"

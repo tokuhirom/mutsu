@@ -10205,8 +10205,23 @@ impl CompiledCode {
     /// plain aggregate (see the two predicates above).
     // Cost: O(1) after the first call per chunk; O(L * (o + s)) once, L =
     // locals, o / s = the chunk's `our` / `state` locals (a handful).
+    #[inline]
     fn local_read_class(&self, idx: usize) -> u8 {
-        let slots = self.local_read_plain.get_or_init(|| {
+        let slots: &[u8] = match self.local_read_plain.get() {
+            Some(slots) => slots,
+            None => self.local_read_classes_init(),
+        };
+        slots.get(idx).copied().unwrap_or(LOCAL_READ_NOT_PLAIN)
+    }
+
+    /// The first call's half of [`Self::local_read_class`]: classify every
+    /// local once, out of line, so the memoized read stays small enough to
+    /// inline across the crate boundary (ADR-22524 D4).
+    // Cost: O(L * (o + s)) once per chunk; see `local_read_class`.
+    #[cold]
+    #[inline(never)]
+    fn local_read_classes_init(&self) -> &[u8] {
+        self.local_read_plain.get_or_init(|| {
             (0..self.locals.len())
                 .map(|i| {
                     if self.local_attr_key(i).is_some() {
@@ -10238,8 +10253,7 @@ impl CompiledCode {
                     }
                 })
                 .collect()
-        });
-        slots.get(idx).copied().unwrap_or(LOCAL_READ_NOT_PLAIN)
+        })
     }
 
     /// Record `slot` (when present) as rebound after its declaration — see
