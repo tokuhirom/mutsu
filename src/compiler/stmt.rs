@@ -2,6 +2,8 @@ use super::block_imported_vars::ImportedVarSource;
 use super::*;
 use crate::ast::var_marks::TermMark;
 use crate::symbol::Symbol;
+use crate::value::LiteralValueExt;
+use crate::value::RegexLitValueExt;
 use crate::value::ValueView;
 
 mod default;

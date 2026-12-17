@@ -1073,19 +1073,4 @@ const fn const_list_contains(list: &[&str], name: &str) -> bool {
     false
 }
 
-/// `a == b` for a `const fn`, where `==` on `str` is not yet available.
-// Cost: O(n), n = the shorter length.
-pub(crate) const fn const_str_eq(a: &str, b: &str) -> bool {
-    let (a, b) = (a.as_bytes(), b.as_bytes());
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut i = 0;
-    while i < a.len() {
-        if a[i] != b[i] {
-            return false;
-        }
-        i += 1;
-    }
-    true
-}
+pub(crate) use crate::str_scan::const_str_eq;

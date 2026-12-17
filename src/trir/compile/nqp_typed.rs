@@ -6,6 +6,7 @@
 use super::TrirCompiler;
 use crate::ast::Expr;
 use crate::trir::{TrKind, TrOp};
+use crate::value::LiteralValueExt;
 
 impl TrirCompiler<'_> {
     /// `None` means "not one of these shapes" and nothing has been emitted;

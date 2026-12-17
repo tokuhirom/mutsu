@@ -9,6 +9,9 @@
 #   library's own defaults can stay empty for an embedder.
 # - `crates/mutsu-wasm`: the browser build's `wasm_bindgen` entry points and
 #   the `cdylib` wasm-pack links (`scripts/build-npm-package.sh`).
+# - `crates/mutsu-syntax`: the parser -- the AST, the parser and the RakuAST
+#   frontend (ADR-21905). The interpreter depends on it and installs its
+#   runtime services through the crate's hook tables.
 # - `crates/mutsu-lsp`: the language server (ADR-0065 D7). It tracks mutsu's
 #   parser in lock-step, so it lives in this repository, but in its own crate,
 #   so its JSON-RPC dependencies stay out of the interpreter's tree.
@@ -19,10 +22,10 @@
 # which cargo unifies onto the library in that one invocation. The server is
 # built and tested explicitly (`-p mutsu-lsp`), which is what CI does, and so
 # is the browser build (`-p mutsu-wasm`, for wasm32).
-members = ["crates/mutsu-cli", "crates/mutsu-lsp", "crates/mutsu-wasm"]
+members = ["crates/mutsu-cli", "crates/mutsu-lsp", "crates/mutsu-syntax", "crates/mutsu-wasm"]
 # The loom model of ADR-18637 is its own workspace, so loom stays out of this one.
 exclude = ["crates/loom-cell-snapshot"]
-default-members = [".", "crates/mutsu-cli"]
+default-members = [".", "crates/mutsu-cli", "crates/mutsu-syntax"]
 
 # One version for the library and the binaries: the release bump PR changes
 # only this line (the `cut-release` skill). `mutsu-lsp` keeps its own.
@@ -47,7 +50,7 @@ autotests = false
 # Empty: an embedder opts in to what it needs. The `mutsu` binary's features
 # are chosen by `crates/mutsu-cli` (native, jit, jemalloc).
 default = []
-native = ["rustyline", "libloading", "libffi", "stacker"]
+native = ["rustyline", "libloading", "libffi", "stacker", "mutsu-syntax/native"]
 # The JS clock bridge of a wasm32 build (`thread_compat::js_epoch_secs`). The
 # `wasm_bindgen` entry points themselves live in `crates/mutsu-wasm`.
 wasm = ["wasm-bindgen"]
@@ -92,6 +95,8 @@ jit = [
 # Audit 2026-10-01: each entry says what it is used for and the verdict. KEEP
 # means justified under (a)-(c); REMOVE/TRIM link the tracking issue.
 [dependencies]
+# The parser (ADR-21905).
+mutsu-syntax = { path = "crates/mutsu-syntax", version = "1.0.0" }
 # KEEP (a): resolves a `\p{..}` Unicode property class to its codepoint
 # ranges (`builtins::unicode_prop_class`), so property tests are a binary
 # search with no regex engine (#10439). It has no dependencies of its own.

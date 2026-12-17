@@ -2,6 +2,7 @@
 //! `dispatchees` and `cando` (ADR-11276 §9.166): one per code-object kind, a
 //! `&name` handle and a `Sub`.
 
+use crate::value::{FunctionDefHostExt};
 use crate::compiled_lazy::RoutineBodySlot;
 use super::*;
 use super::CodeOp;
@@ -207,7 +208,7 @@ impl Interpreter {
             let matching = matching
                 .into_iter()
                 .map(|def| {
-                    if let Some(code) = &def.dispatchee {
+                    if let Some(code) = def.dispatchee() {
                         return code.clone();
                     }
                     let compiled_routine = def.compiled_fn().cloned();

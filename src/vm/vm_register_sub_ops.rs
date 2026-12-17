@@ -3,6 +3,9 @@ use super::*;
 use crate::compiled_lazy::RoutineBodySlot;
 use crate::meta_ns::MetaNs;
 use crate::symbol::Symbol;
+use crate::value::HostValueExt;
+use crate::value::StmtConstantExt;
+use crate::value::{FunctionDefHostExt, ParamDefHostExt};
 
 impl Interpreter {
     /// A parameter may carry a trait the signature machinery does not know
@@ -36,7 +39,7 @@ impl Interpreter {
                 // below).
                 // Every trait of the declaration mutates the same object: the
                 // one the first trait got, kept on the declaration.
-                let param_val = p.trait_meta.get().unwrap_or_else(|| {
+                let param_val = p.trait_meta().get().unwrap_or_else(|| {
                     crate::value::signature::fresh_parameter_value_from_param_def(p, Some(&*self))
                 });
                 // A trait written with its own argument (`is option<!>`,
@@ -79,7 +82,7 @@ impl Interpreter {
                 // `Signature.params` hands out this very `Parameter`, role,
                 // attribute values and all, as Rakudo's one compile-time
                 // object does (#13528).
-                p.trait_meta.set(param_val);
+                p.trait_meta().set(param_val);
             }
             if let Some(subs) = &p.sub_signature {
                 self.check_param_custom_traits(subs)?;
@@ -1342,7 +1345,7 @@ impl Interpreter {
                             env,
                             def.compiled_fn().cloned(),
                         ),
-                        &def.routine_cell,
+                        def.routine_cell(),
                     )
                 } else {
                     Value::make_sub(

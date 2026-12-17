@@ -1,4 +1,5 @@
 use super::*;
+use crate::value::LiteralValueExt;
 
 /// What a closure body is compiled as, beyond its parameters.
 #[derive(Clone, Copy, Default)]

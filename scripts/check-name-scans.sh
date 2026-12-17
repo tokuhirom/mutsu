@@ -20,7 +20,7 @@
 # `StrSearcher::new` -- the `"::"` searches -- was constructed 1,390,603 times
 # in a ten-decode run, and its top callers are exactly those functions.
 #
-# src/qualified.rs is the memoizing constructor these sites are supposed to be
+# crates/mutsu-syntax/src/qualified.rs is the memoizing constructor these sites are supposed to be
 # using: `qualified()` builds a pair once, `package_ancestors()` walks the
 # enclosing chain without allocating, `is_qualified()` and
 # `is_global_package()` classify once.
@@ -34,16 +34,16 @@
 # `qualified::known_symbol` / `is_qualified_str` (a lookup, interning once).
 #
 # EXEMPT, deliberately:
-#   src/parser/     deciding what a name is from its text is the job
+#   crates/mutsu-syntax/src/parser/     deciding what a name is from its text is the job
 #   src/compiler/   likewise, and it runs once per program, not per execution
-#   src/symbol.rs   the interner itself
+#   crates/mutsu-syntax/src/symbol.rs   the interner itself
 #   src/qualified_tail_index.rs
 #                   the interner's per-symbol member index, run once per
 #                   interned name from `Symbol::intern_global`
-#   src/qualified.rs, src/qualified/, src/meta_ns.rs
+#   crates/mutsu-syntax/src/qualified.rs, crates/mutsu-syntax/src/qualified/, crates/mutsu-syntax/src/meta_ns.rs
 #                   the memoizing constructors; their own `format!` is the
 #                   one that is allowed
-#   src/str_scan.rs the byte-scan primitive `has_double_colon` itself and its
+#   crates/mutsu-syntax/src/str_scan.rs the byte-scan primitive `has_double_colon` itself and its
 #                   parity tests against `str::contains`/`rsplit_once`; every
 #                   CALL of it elsewhere still counts
 set -euo pipefail

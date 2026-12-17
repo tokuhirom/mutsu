@@ -5,6 +5,9 @@ use super::user_facing_type_name;
 use crate::ast::{Expr, ParamDef, Stmt};
 use crate::symbol::Symbol;
 use crate::value::AttrMap;
+use crate::value::ExprConstantExt;
+use crate::value::LiteralValueExt;
+use crate::value::ParamDefHostExt;
 use crate::value::ValueMap;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -213,19 +216,7 @@ pub(crate) struct SigInfo {
     pub(crate) binder: Option<Value>,
 }
 
-/// Whether a parameter in `params` carries code that reads names of the
-/// scope the signature is written in: a `where` clause (`:($x where &ok)`)
-/// or a computed default (`:($x = $fallback)`), in a sub-signature too.
-// Cost: O(p), p = the parameters, sub-signatures included.
-pub(crate) fn params_carry_code(params: &[ParamDef]) -> bool {
-    params.iter().any(|p| {
-        p.where_constraint.is_some()
-            || p.default
-                .as_ref()
-                .is_some_and(|e| e.constant_value().is_none())
-            || p.sub_signature.as_deref().is_some_and(params_carry_code)
-    })
-}
+pub(crate) use crate::ast::param_display::params_carry_code;
 
 /// Serde for [`SigInfo::param_defs`]: the shared `Arc` is written as the plain
 /// list (serde's `Arc` support needs its `rc` feature).
@@ -757,32 +748,7 @@ pub(crate) fn param_def_to_sig_param(p: &ParamDef) -> SigParam {
     let is_capture = p.slurpy && (p.name == "_capture" || p.sigilless);
     let is_implicit_topic = p.block_param && p.name == "$_";
 
-    let sigil = if p.name.starts_with('@') {
-        '@'
-    } else if p.name.starts_with('%') {
-        '%'
-    } else if p.name.starts_with('&') {
-        '&'
-    } else {
-        '$'
-    };
-
-    let name = if is_implicit_topic {
-        "_".to_string()
-    } else if is_anonymous_param_name(&p.name) || p.is_implicit_invocant() {
-        // A parser-synthesized invocant (`Foo:D:`) is stored as `self` for the
-        // binder, but the source never named it: it introspects as `$`.
-        String::new()
-    } else if p.name.starts_with('@') || p.name.starts_with('%') || p.name.starts_with('&') {
-        p.name[1..].to_string()
-    } else {
-        p.name.clone()
-    };
-    let name = if p.named {
-        name.strip_prefix(':').unwrap_or(&name).to_string()
-    } else {
-        name
-    };
+    let (sigil, name) = crate::ast::param_display::sigil_and_name(p);
 
     let is_anon_optional = p.name == "__ANON_OPTIONAL__";
     let optional_marker =
@@ -841,7 +807,7 @@ pub(crate) fn param_def_to_sig_param(p: &ParamDef) -> SigParam {
         } else {
             p.traits.clone()
         },
-        trait_meta: p.trait_meta.clone(),
+        trait_meta: p.trait_meta().clone(),
         code_signature: p
             .code_signature
             .as_ref()

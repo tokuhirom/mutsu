@@ -9,6 +9,7 @@
 //! in the unit's BEGIN-time prologue (ADR-0134), and so does every compile-time
 //! effect after it, a `use` included (ADR-17558 §7.1's transitional rule).
 
+use crate::value::LiteralValueExt;
 use super::*;
 use crate::compile_time_loader::BeginOutcome;
 

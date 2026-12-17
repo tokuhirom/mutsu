@@ -1,6 +1,7 @@
 //! `Str.AST` on the interpreter: the parse needs this interpreter's module
 //! search paths and the names its running scope declares.
 
+use crate::value::ItemValueExt;
 use super::*;
 
 impl Interpreter {
@@ -78,7 +79,7 @@ impl Interpreter {
             crate::rakuast::annotate_str_ast(tree).to_value()
         });
         if let Ok(tree) = &result {
-            crate::rakuast::declared_ahead::record_unit_layout(tree);
+            crate::rakuast_model::declared_ahead::record_unit_layout(tree);
         }
         result
     }
@@ -129,7 +130,7 @@ impl Interpreter {
         crate::parser::clear_parser_lib_paths();
         let result = result.and_then(|tree| self.run_str_ast_check_phase(tree.to_value()));
         if let Ok(tree) = &result {
-            crate::rakuast::declared_ahead::record_unit_layout(tree);
+            crate::rakuast_model::declared_ahead::record_unit_layout(tree);
         }
         result
     }

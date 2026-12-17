@@ -820,7 +820,7 @@ impl Interpreter {
         }
         // Bool `does Int`: unbox it to its integer value (True=1, False=0) when
         // stored in a native int slot, matching raku (`my int $x = 3 >= 2` → 1).
-        let val = native_types::unbox_enum_to_native_int(val);
+        let val = crate::native_values::unbox_enum_to_native_int(val);
         // Full-width signed native types don't wrap — they should throw on overflow.
         if matches!(base, "int" | "int64") {
             if let ValueView::BigInt(n) = val.view() {
@@ -843,7 +843,7 @@ impl Interpreter {
             if let ValueView::Int(n) = val.view()
                 && n < 0
             {
-                return Ok(native_types::wrap_native_int_value(base, n).unwrap_or(val));
+                return Ok(crate::native_values::wrap_native_int_value(base, n).unwrap_or(val));
             }
             return Ok(val);
         }
@@ -851,7 +851,7 @@ impl Interpreter {
             // The common case, machine arithmetic and no allocation: in range
             // is the identity, out of range wraps.
             ValueView::Int(n) => {
-                return Ok(native_types::wrap_native_int_value(base, n).unwrap_or(val));
+                return Ok(crate::native_values::wrap_native_int_value(base, n).unwrap_or(val));
             }
             ValueView::BigInt(n) => (**n).clone(),
             _ => return Ok(val),

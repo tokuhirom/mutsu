@@ -1,5 +1,6 @@
 //! Callable signature/composition and interpreter state accessors:
 //! `our`/`state`/once vars, wrap chains, method/multi/proto dispatch frames.
+use crate::value::{FunctionDefHostExt};
 use super::*;
 use crate::meta_ns::MetaNs;
 use crate::symbol::Symbol;
@@ -316,7 +317,7 @@ impl Interpreter {
         }
         if let Some(def) = self.resolve_function(name) {
             return def
-                .routine_cell
+                .routine_cell()
                 .has_wrappers()
                 .then(|| self.wrapped_routine_call_target(&def));
         }

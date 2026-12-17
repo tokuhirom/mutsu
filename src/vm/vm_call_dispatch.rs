@@ -1,6 +1,7 @@
 use super::*;
 use crate::compiled_lazy::RoutineBodySlot;
 use crate::symbol::Symbol;
+use crate::value::FunctionDefHostExt;
 
 /// Process-global L2 behind the per-interpreter `otf_compile_cache`, keyed by
 /// the same `(body fingerprint ^ package)` key. See the L2 comment in
@@ -635,7 +636,7 @@ impl Interpreter {
         resolved_by_bare_name: bool,
         site: &crate::runtime::call_site::CallSite,
     ) -> Result<Value, RuntimeError> {
-        if let Some(code) = &def.dispatchee {
+        if let Some(code) = def.dispatchee() {
             return self.call_value_dispatchee_def(def, code.clone(), args, compiled_fns);
         }
         // Use the pending callsite line for deprecation tracking,
@@ -901,7 +902,7 @@ impl Interpreter {
         site: &crate::runtime::call_site::CallSite,
     ) -> Result<Value, RuntimeError> {
         // An `add_dispatchee` code value runs as itself, with its captures.
-        if let Some(code) = &def.dispatchee {
+        if let Some(code) = def.dispatchee() {
             return self.vm_call_on_value(code.clone(), args, None);
         }
         let cf = match def.compiled_fn() {

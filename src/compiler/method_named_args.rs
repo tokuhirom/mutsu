@@ -14,6 +14,7 @@
 use super::Compiler;
 use crate::ast::Expr;
 use crate::token_kind::TokenKind;
+use crate::value::LiteralValueExt;
 use crate::value::Value;
 
 /// What the Pair of an out-of-band method named argument holds

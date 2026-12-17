@@ -1,4 +1,5 @@
 //! Method-body compilation, `resolve_code_var`, and smart-match/sequence eval.
+use crate::value::{FunctionDefHostExt};
 use crate::compiled_lazy::RoutineBodySlot;
 use super::*;
 use crate::meta_ns::MetaNs;
@@ -212,8 +213,8 @@ impl Interpreter {
     /// captured variable between two `&f` mentions is seen by the next call.
     pub(crate) fn sub_value_from_function_def(&self, def: crate::runtime::FunctionDef) -> Value {
         let compiled_body = def.compiled.clone();
-        if let Some(code) = def.dispatchee {
-            return code;
+        if let Some(code) = def.dispatchee() {
+            return code.clone();
         }
         // Filtered like a closure capture, not the whole live env: sharing the
         // running frame's tier made its next write copy the tier (#9169).
@@ -234,13 +235,13 @@ impl Interpreter {
             );
             // Where the spelling names a scope-specific type object, record
             // it on the routine for `.returns` asked from another scope.
-            if def.routine_cell.return_type().is_none()
+            if def.routine_cell().return_type().is_none()
                 && let Some(ty) = self.scoped_type_object(return_type)
             {
-                def.routine_cell.note_return_type(ty);
+                def.routine_cell().note_return_type(ty);
             }
         }
-        self.note_value_constraints_on(&def.routine_cell, &def.param_defs, false);
+        self.note_value_constraints_on(def.routine_cell(), &def.param_defs, false);
         if let Some(callable_type) = def.declarator.callable_type() {
             captured_env.insert(
                 "__mutsu_callable_type".to_string(),
@@ -256,7 +257,8 @@ impl Interpreter {
         // compiled code instead of re-compiling the AST body copied below
         // (ADR-0019 C6c).
         let compiled_routine = compiled_body.get::<crate::compiled_lazy::RoutineBody>().map(|body| body.get()).cloned();
-        let declared_readonly = def.captured_readonly.clone();
+        let declared_readonly = def.captured_readonly().cloned();
+        let routine_cell = def.routine_cell().clone();
         let mut data = Value::sub_data_for_routine(
             def.package,
             def.name,
@@ -291,7 +293,7 @@ impl Interpreter {
         // A routine declared in a method closes over the method's `self`,
         // `?CLASS` and `?ROLE` (ADR-14843): its call continues the record.
         data.fixtures = self.capture_fixtures();
-        data.routine_cell = def.routine_cell.clone();
+        data.routine_cell = routine_cell;
         data.empty_sig = empty_sig;
         if let Some(id) = stable_id {
             data.id = id;
@@ -499,7 +501,7 @@ impl Interpreter {
         let candidate_subs: Vec<Value> = candidates
             .iter()
             .map(|cand| {
-                if let Some(code) = &cand.dispatchee {
+                if let Some(code) = cand.dispatchee() {
                     return code.clone();
                 }
                 let mut env = base_env.clone();
@@ -531,7 +533,7 @@ impl Interpreter {
                 // The candidate is its declaration's routine: its `.wrap`
                 // chain (one `&name.candidates[i].wrap` made) lives on the
                 // declaration's cell (ADR-20889 W1, #21058).
-                self.with_captured_fixtures(Self::with_routine_cell(sub, &cand.routine_cell))
+                self.with_captured_fixtures(Self::with_routine_cell(sub, cand.routine_cell()))
             })
             .collect();
         let mut dispatcher_env = base_env;

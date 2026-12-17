@@ -10,6 +10,7 @@
 //! for it (#16897: `Token.new` in MCP::Server::Tool::Web's tokenizer, once
 //! per token).
 
+use crate::value::LiteralValueExt;
 use super::*;
 
 impl Interpreter {

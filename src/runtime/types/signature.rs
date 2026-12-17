@@ -180,7 +180,7 @@ pub(crate) fn wrap_native_int_for_binding(
     // An Int-valued enum (Bool included) unboxes to its integer before
     // native-int wrapping, so `sub f(int $x); f(True)` binds 1 and
     // `f(E::B)` binds B's value, like raku (#9533).
-    let val = native_types::unbox_enum_to_native_int(val.into_descalarized());
+    let val = crate::native_values::unbox_enum_to_native_int(val.into_descalarized());
     // Type objects cannot be unboxed to native types
     if let ValueView::Package(pkg_name) = val.view() {
         return Err(crate::value::RuntimeError::new(format!(
@@ -194,7 +194,7 @@ pub(crate) fn wrap_native_int_for_binding(
         // always in range for the full-width types (the overflow errors below
         // are about `BigInt`s), and the narrower ones wrap.
         ValueView::Int(n) => {
-            return Ok(native_types::wrap_native_int_value(native_type, n).unwrap_or(val));
+            return Ok(crate::native_values::wrap_native_int_value(native_type, n).unwrap_or(val));
         }
         ValueView::BigInt(n) => (**n).clone(),
         _ => return Ok(val),
@@ -1867,7 +1867,7 @@ pub(in crate::runtime) fn callable_signature_info(
             } else {
                 params
                     .into_iter()
-                    .map(|name| ParamDef { spans: Default::default(), trait_meta: Default::default(),
+                    .map(|name| ParamDef { spans: Default::default(), trait_host: Default::default(),
                         implicit_invocant: Default::default(),
                         does_target: Default::default(),
                         target: Default::default(),
@@ -1909,7 +1909,7 @@ pub(in crate::runtime) fn callable_signature_info(
             } else {
                 params
                     .into_iter()
-                    .map(|name| ParamDef { spans: Default::default(), trait_meta: Default::default(),
+                    .map(|name| ParamDef { spans: Default::default(), trait_host: Default::default(),
                         implicit_invocant: Default::default(),
                         does_target: Default::default(),
                         target: Default::default(),

@@ -14,7 +14,7 @@ const START_VAR: &str = "__mutsu_sub_rw_start";
 const TARGET_VAR: &str = "__mutsu_sub_rw_target";
 
 fn plain_param(name: &str) -> ParamDef {
-    ParamDef { spans: Default::default(), trait_meta: Default::default(),
+    ParamDef { spans: Default::default(), trait_host: Default::default(),
         implicit_invocant: Default::default(),
         does_target: Default::default(),
         target: Default::default(),

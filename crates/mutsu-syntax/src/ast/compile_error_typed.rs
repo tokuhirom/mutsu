@@ -1,0 +1,241 @@
+//! The `X::*` compile errors that both the parser and the runtime raise,
+//! spelled out once (ADR-21905 D4).
+//!
+//! A class whose attributes and message a parse-time check and a run-time
+//! check must agree on is described here; the runtime's `RuntimeError`
+//! constructor of the same name builds its exception from this description, so
+//! the two cannot drift apart.
+
+use super::compile_error::{CompileError, ErrAttr, ErrAttrs};
+use crate::symbol::Symbol;
+
+/// The `message` text an exception of `class_name` stores for `text`: rakudo's
+/// `X::Undeclared::Symbols` message ends in a newline.
+// Cost: O(n), n = length of `text`.
+pub fn exception_message_text(class_name: &str, text: &str) -> String {
+    if class_name == "X::Undeclared::Symbols" && !text.ends_with('\n') {
+        format!("{text}\n")
+    } else {
+        text.to_string()
+    }
+}
+
+impl CompileError {
+    /// An exception of `class_name` whose `message` attribute is `text`
+    /// (normalized by [`exception_message_text`]).
+    // Cost: O(n), n = attributes.
+    fn typed(class_name: &str, mut attrs: ErrAttrs, text: String) -> Self {
+        attrs.insert(
+            "message",
+            ErrAttr::str(exception_message_text(class_name, &text)),
+        );
+        CompileError::make_instance(Symbol::intern(class_name), attrs)
+    }
+
+    /// The `message` attribute, or the class name when it has none.
+    // Cost: O(n), n = attributes.
+    pub fn message(&self) -> String {
+        self.attr_str("message")
+            .map_or_else(|| self.class_name().to_string(), str::to_string)
+    }
+
+    /// An exception of `class_name` carrying only a message.
+    // Cost: O(n), n = length of `message`.
+    pub fn typed_msg(class_name: &str, message: impl Into<String>) -> Self {
+        CompileError::typed(class_name, ErrAttrs::new(), message.into())
+    }
+
+    /// `X::CompUnit::UnsatisfiedDependency`: no repository provides `module`.
+    // Cost: O(n), n = length of `module`.
+    pub fn unsatisfied_dependency(module: &str) -> Self {
+        let msg = format!("Could not find {module} in:\n    (module repositories)");
+        let mut attrs = ErrAttrs::new();
+        attrs.insert("specification", ErrAttr::str_from(module));
+        CompileError::typed("X::CompUnit::UnsatisfiedDependency", attrs, msg)
+    }
+
+    /// `X::Undeclared::Symbols` for a type used before its declaration, with
+    /// the `post_types` hash `{ name => [line] }` rakudo's `.post_types` has.
+    // Cost: O(n), n = length of `name` and `message`.
+    pub fn post_declared_type_symbols(name: &str, message: String) -> Self {
+        let mut attrs = ErrAttrs::new();
+        attrs.insert("message", ErrAttr::str(message.clone()));
+        attrs.insert("symbol", ErrAttr::str_from(name));
+        attrs.insert(
+            "post_types",
+            ErrAttr::Hash(vec![(
+                name.to_string(),
+                ErrAttr::array(vec![ErrAttr::Lit(crate::ast::Literal::int(1))]),
+            )]),
+        );
+        CompileError::typed("X::Undeclared::Symbols", attrs, message)
+    }
+
+    /// `X::Undeclared::Symbols` for a bareword routine nothing declares, with
+    /// no suggestions.
+    // Cost: O(n), n = length of `name` and `message`.
+    pub fn undeclared_routine_symbols(name: &str, message: String) -> Self {
+        let mut attrs = ErrAttrs::new();
+        attrs.insert("message", ErrAttr::str(message.clone()));
+        attrs.insert("symbol", ErrAttr::str_from(name));
+        attrs.insert(
+            "routine_suggestion",
+            ErrAttr::Hash(vec![(name.to_string(), ErrAttr::array(Vec::new()))]),
+        );
+        attrs.insert("suggestions", ErrAttr::array(Vec::new()));
+        CompileError::typed("X::Undeclared::Symbols", attrs, message)
+    }
+
+    /// `X::Obsolete`: obsolete (Perl 5) syntax, naming the construct and its
+    /// Raku spelling in `.old` / `.replacement`.
+    // Cost: O(n), n = length of the two spellings.
+    pub fn obsolete(old: &str, replacement: &str) -> Self {
+        let msg = format!("Unsupported use of {old}. In Raku please use: {replacement}.");
+        let mut attrs = ErrAttrs::new();
+        attrs.insert("old", ErrAttr::str_from(old));
+        attrs.insert("replacement", ErrAttr::str_from(replacement));
+        CompileError::typed("X::Obsolete", attrs, msg)
+    }
+
+    /// `X::Obsolete` for a Perl 5 dereference block (`${$x}`, `@{$x}`, `%{$x}`).
+    ///
+    /// rakudo names the *written* construct rather than a placeholder, and
+    /// offers both Raku spellings — the hard ref and the symbolic ref — so
+    /// `.old`/`.replacement` (which roast matches on) read e.g.
+    /// `${$scalar}` / `$($scalar) for hard ref or $::($scalar) for symbolic ref`.
+    // Cost: O(n), n = length of `inner`.
+    pub fn obsolete_p5_deref(sigil: char, inner: &str) -> Self {
+        CompileError::obsolete(
+            &format!("{sigil}{{{inner}}}"),
+            &format!("{sigil}({inner}) for hard ref or {sigil}::({inner}) for symbolic ref"),
+        )
+    }
+
+    /// `X::Syntax::WithoutElse`: `without` followed by an `else`-family keyword.
+    // Cost: O(1).
+    pub fn without_else(keyword: &str) -> Self {
+        let msg = format!("\"without\" does not take \"{keyword}\", please rewrite using \"with\"");
+        let mut attrs = ErrAttrs::new();
+        attrs.insert("keyword", ErrAttr::str_from(keyword));
+        CompileError::typed("X::Syntax::WithoutElse", attrs, msg)
+    }
+
+    /// `X::Syntax::UnlessElse`: `unless` followed by an `else`-family keyword.
+    /// roast matches the `keyword` attribute (`S04-statements/unless.t`).
+    // Cost: O(1).
+    pub fn unless_else(keyword: &str) -> Self {
+        let msg = format!("\"unless\" does not take \"{keyword}\", please rewrite using \"if\"");
+        let mut attrs = ErrAttrs::new();
+        attrs.insert("keyword", ErrAttr::str_from(keyword));
+        CompileError::typed("X::Syntax::UnlessElse", attrs, msg)
+    }
+
+    /// `X::Syntax::DuplicatedPrefix`: a run of the same prefix character where
+    /// a term was expected (`~~1`, `^^5`). rakudo reports the run in
+    /// `prefixes`, which `roast/S03-operators/misc.t` matches on, and suggests
+    /// the spaced spelling in a second line.
+    // Cost: O(n), n = length of `prefixes`.
+    pub fn duplicated_prefix(prefixes: &str) -> Self {
+        let single = prefixes
+            .chars()
+            .next()
+            .map(String::from)
+            .unwrap_or_default();
+        let msg = format!(
+            "Expected a term, but found either infix {prefixes} or redundant prefix {single}\n  \
+             (to suppress this message, please use a space like {single} {single})"
+        );
+        let mut attrs = ErrAttrs::new();
+        attrs.insert("prefixes", ErrAttr::str_from(prefixes));
+        CompileError::typed("X::Syntax::DuplicatedPrefix", attrs, msg)
+    }
+
+    /// `X::Comp::Trait::Scope`: a trait applied under a scope that does not
+    /// take it.
+    ///
+    /// `type`/`subtype` split the trait (`is` / `export`), `declaring` names
+    /// what carries it, `scope` the declarator used, and `supported` the list
+    /// of declarators that would have worked — all four are matched by
+    /// `roast/S11-modules/import.t`.
+    // Cost: O(n), n = number of supported scopes.
+    pub fn trait_scope(
+        trait_type: &str,
+        subtype: &str,
+        declaring: &str,
+        scope: &str,
+        supported: &[&str],
+    ) -> Self {
+        let supported_list = supported.join(", ");
+        let msg = format!(
+            "Can't apply trait '{trait_type} {subtype}' on a {scope} scoped {declaring}. \
+             Only {supported_list} scoped {declaring}s are supported."
+        );
+        let mut attrs = ErrAttrs::new();
+        attrs.insert("type", ErrAttr::str_from(trait_type));
+        attrs.insert("subtype", ErrAttr::str_from(subtype));
+        attrs.insert("declaring", ErrAttr::str_from(declaring));
+        attrs.insert("scope", ErrAttr::str_from(scope));
+        attrs.insert(
+            "supported",
+            ErrAttr::array(supported.iter().map(|s| ErrAttr::str_from(s)).collect()),
+        );
+        CompileError::typed("X::Comp::Trait::Scope", attrs, msg)
+    }
+
+    /// `X::Placeholder::Mainline` (`kind == "mainline"`) or
+    /// `X::Placeholder::Block`: a placeholder variable used where no
+    /// signature-capable block can capture it.
+    // Cost: O(n), n = length of `placeholder`.
+    pub fn placeholder_scope(kind: &str, placeholder: &str) -> Self {
+        let (type_name, message) = if kind == "mainline" {
+            (
+                "X::Placeholder::Mainline",
+                format!(
+                    "Cannot use placeholder parameter {} outside of a sub or block",
+                    placeholder
+                ),
+            )
+        } else {
+            (
+                "X::Placeholder::Block",
+                format!(
+                    "Placeholder variable '{}' may not be used here because the \
+                     surrounding block does not take a signature.",
+                    placeholder
+                ),
+            )
+        };
+        let mut attrs = ErrAttrs::new();
+        attrs.insert("message", ErrAttr::str(message));
+        attrs.insert("placeholder", ErrAttr::str_from(placeholder));
+        CompileError::make_instance(Symbol::intern(type_name), attrs)
+    }
+
+    /// `X::Syntax::Number::RadixOutOfRange`: a `:N<...>` radix outside 2..36.
+    // Cost: O(1).
+    pub fn radix_out_of_range(radix: i64) -> Self {
+        let msg = format!("Radix {radix} out of range (allowed: 2..36)");
+        let mut attrs = ErrAttrs::new();
+        attrs.insert("radix", ErrAttr::int(radix));
+        CompileError::typed("X::Syntax::Number::RadixOutOfRange", attrs, msg)
+    }
+}
+
+/// The message of `X::Syntax::Heredoc::AmbiguousName` / `::HiddenName` for
+/// the heredoc body name `symbol`; `None` for any other class.
+// Cost: O(n), n = length of the message.
+pub fn heredoc_name_message(class_name: &str, symbol: &str) -> Option<String> {
+    let text = match class_name {
+        "X::Syntax::Heredoc::AmbiguousName" => format!(
+            "Name '{symbol}' in a heredoc body is ambiguous: it means one declaration where the \
+             heredoc starts and another where its body is written"
+        ),
+        "X::Syntax::Heredoc::HiddenName" => format!(
+            "Name '{symbol}' in a heredoc body is declared only inside a block that closes on the \
+             heredoc's line, before the body. Move the closing brace of the block after the \
+             body to use it"
+        ),
+        _ => return None,
+    };
+    Some(crate::word_wrap::naive_word_wrap(&text, 72))
+}

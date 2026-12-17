@@ -950,8 +950,8 @@ impl Interpreter {
         &mut self,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let Some(crate::lvalue_call::ValueLvalueCall::AssignNamedSub(call)) =
-            crate::lvalue_call::classify_values(crate::lvalue_call::ASSIGN_NAMED_SUB, args)
+        let Some(crate::lvalue_call_values::ValueLvalueCall::AssignNamedSub(call)) =
+            crate::lvalue_call_values::classify_values(crate::lvalue_call::ASSIGN_NAMED_SUB, args)
         else {
             return Err(RuntimeError::new(
                 "__mutsu_assign_named_sub_lvalue expects name, call args, and value",
@@ -973,8 +973,8 @@ impl Interpreter {
         &mut self,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let Some(crate::lvalue_call::ValueLvalueCall::AssignCallable(call)) =
-            crate::lvalue_call::classify_values(crate::lvalue_call::ASSIGN_CALLABLE, args)
+        let Some(crate::lvalue_call_values::ValueLvalueCall::AssignCallable(call)) =
+            crate::lvalue_call_values::classify_values(crate::lvalue_call::ASSIGN_CALLABLE, args)
         else {
             return Err(RuntimeError::new(
                 "__mutsu_assign_callable_lvalue expects callable, call args, and value",

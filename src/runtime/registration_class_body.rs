@@ -4,6 +4,7 @@
 //! Pure mechanical extraction from `registration_class_decl.rs` — no
 //! behavior change.
 
+use crate::value::{FunctionDefHostExt};
 use super::registration_class::AttrValidationCtx;
 use super::*;
 use crate::symbol::Symbol;
@@ -721,18 +722,18 @@ impl Interpreter {
             scope_depth: 0,
             parse_order: None,
             compiled: Default::default(),
-            dispatchee: None,
+            dispatchee_host: Default::default(),
             body_fp_cache: std::sync::OnceLock::new(),
-            captured_readonly: None,
+            captured_readonly_host: Default::default(),
             body_facts_cache: std::sync::OnceLock::new(),
             // A proto a slang's action worked on at parse time keeps that
             // object's cell (ADR-19903, #19949).
-            routine_cell: crate::runtime::minted_meta_objects::adopted_routine_cell(trait_args)
-                .unwrap_or_default(),
+            routine_host: crate::value::routine_cell_slot(crate::runtime::minted_meta_objects::adopted_routine_cell(trait_args)
+                .unwrap_or_default()),
         };
         let proto_params = fdef.params.clone();
         let proto_param_defs = fdef.param_defs.clone();
-        let proto_cell = fdef.routine_cell.clone();
+        let proto_cell = fdef.routine_cell().clone();
         // The body the main pass compiled in the class's lexical context (its
         // `use`d routines); without it `run_proto_method` compiles one from the
         // AST with no enclosing scope.

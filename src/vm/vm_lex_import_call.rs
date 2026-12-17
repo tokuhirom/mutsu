@@ -3,6 +3,7 @@
 
 use super::vm_call_func_ops::CodeVarBinding;
 use super::*;
+use crate::value::FunctionDefHostExt;
 
 impl Interpreter {
     /// Run the `CallFunc` / `CallOnCodeVar` / bare `GetBareWord` at `ip + 1`
@@ -342,7 +343,7 @@ impl Interpreter {
         // A routine a trait wrapped (`is native` binds the routine's `$!do`)
         // runs its wrapper, as a by-name call does.
         // The chain lives on the routine itself (ADR-20889 W1).
-        if self.any_routine_wrapped() && def.routine_cell.has_wrappers() {
+        if self.any_routine_wrapped() && def.routine_cell().has_wrappers() {
             let wrapped = self.sub_value_from_function_def(def.clone());
             return self.vm_call_sub_value(wrapped, args);
         }

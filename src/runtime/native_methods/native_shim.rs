@@ -23,7 +23,7 @@ pub(in crate::runtime) fn native_method_shim(
     let (params, param_defs, call_args) = if has_param {
         (
             vec!["v".to_string()],
-            vec![crate::ast::ParamDef { spans: Default::default(), trait_meta: Default::default(),
+            vec![crate::ast::ParamDef { spans: Default::default(), trait_host: Default::default(),
                 implicit_invocant: Default::default(),
                 does_target: Default::default(),
                 target: Default::default(),

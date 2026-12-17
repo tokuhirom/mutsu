@@ -1,3 +1,4 @@
+use crate::value::HostValueExt;
 use super::*;
 use crate::token_kind::TokenKind;
 

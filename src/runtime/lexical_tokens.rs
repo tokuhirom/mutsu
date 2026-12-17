@@ -31,6 +31,7 @@
 //! written before the `my token` calls the method instead. The binding does
 //! not check the order, so mutsu calls the lexical where rakudo would die.
 
+use crate::value::StmtConstantExt;
 use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -306,11 +307,11 @@ impl Interpreter {
             scope_depth: 0,
             parse_order: None,
             compiled: Default::default(),
-            dispatchee: None,
+            dispatchee_host: Default::default(),
             body_fp_cache: std::sync::OnceLock::new(),
-            captured_readonly: None,
+            captured_readonly_host: Default::default(),
             body_facts_cache: std::sync::OnceLock::new(),
-            routine_cell: Default::default(),
+            routine_host: Default::default(),
         }
     }
 

@@ -1,6 +1,7 @@
 //! Which routines of an inner scope a lifted BEGIN can declare again, and the
 //! declaration it repeats (ADR-0134, slice 2; [`super::routines`]).
 
+use crate::value::StmtConstantExt;
 use super::token_reads::TokenReads;
 use crate::ast::Stmt;
 

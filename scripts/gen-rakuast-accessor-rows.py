@@ -86,7 +86,7 @@ const fn flatten() -> [MethodRow; N] {{
 '''
     output[str(TARGET / "registry.rs")] = registry
     hierarchy = {}
-    for line in (ROOT / "src/rakuast/hierarchy.tsv").read_text().splitlines():
+    for line in (ROOT / "crates/mutsu-syntax/src/rakuast/hierarchy.tsv").read_text().splitlines():
         if not line or line.startswith("#"):
             continue
         fields = line.split("\t")

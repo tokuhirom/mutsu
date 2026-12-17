@@ -6,6 +6,8 @@
 use super::{RuntimeError, Value, ValueMap};
 use crate::ast::HostValue;
 use crate::ast::compile_error::{CompileError, ErrAttr, ErrAttrs};
+use crate::value::HostValueExt;
+use crate::value::LiteralValueExt;
 
 impl Value {
     /// The `X::*` instance `err` describes.
@@ -36,6 +38,13 @@ impl Value {
             ErrAttr::Lit(lit) => lit.to_value(),
             ErrAttr::List(items) => Value::array(items.iter().map(Value::from_err_attr).collect()),
             ErrAttr::Error(err) => Value::from_compile_error(err),
+            ErrAttr::Hash(entries) => {
+                let mut map = ValueMap::default();
+                for (key, value) in entries {
+                    map.insert(key.clone(), Value::from_err_attr(value));
+                }
+                Value::hash(map)
+            }
         }
     }
 }
@@ -49,11 +58,17 @@ impl RuntimeError {
     }
 }
 
-impl CompileError {
+/// The runtime side of [`CompileError`] (ADR-21905 slice 8: the syntax crate
+/// cannot carry these inherent methods).
+pub(crate) trait CompileErrorExt: Sized {
+    fn from_exception(exception: Value) -> CompileError;
+}
+
+impl CompileErrorExt for CompileError {
     /// A compile error standing for the exception object `exception` built by
     /// the frontend (see [`CompileError::host`]).
     // Cost: O(n), n = number of the exception's attributes.
-    pub(crate) fn from_exception(exception: Value) -> CompileError {
+    fn from_exception(exception: Value) -> CompileError {
         let mut attrs = ErrAttrs::new();
         let class = match exception.view() {
             super::ValueView::Instance {

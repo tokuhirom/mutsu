@@ -16,6 +16,7 @@
 use crate::rakuast::{RakuAstClass, RakuAstNode};
 use crate::runtime::Interpreter;
 use crate::symbol::Symbol;
+use crate::value::ItemValueExt;
 use crate::value::{RuntimeError, Value, ValueView};
 
 /// The routine a named `Sub` node declares, built from the node for a
@@ -103,7 +104,7 @@ fn unit_package() -> Option<String> {
         ValueView::RakuAst(node) => Some(node.clone()),
         _ => None,
     };
-    crate::unit_source_text::with_active_cu(|cu| {
+    crate::unit_values::with_active_cu(|cu| {
         let cu = node_of(cu)?;
         let list = node_of(&crate::value::node_accessor_value(&cu, "statement-list")?)?;
         let statements = crate::value::node_accessor_value(&list, "statements")?;

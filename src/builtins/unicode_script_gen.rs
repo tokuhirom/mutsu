@@ -1,17 +1,19 @@
 //! Generator and verifier for [`super::unicode_script_data`].
 //!
-//! Test-only; the shared machinery is in [`crate::ucd::table_gen`]. Regenerate with:
+//! Test-only; the shared machinery is the parser crate's `ucd::table_gen`,
+//! compiled here so its output paths are this crate's. Regenerate with:
 //!
 //! ```text
 //! MUTSU_UPDATE_GC_TABLE=1 cargo test --lib unicode_script_gen
 //! ```
 
 use super::unicode_script_data as data;
-use crate::ucd::table_gen as tbl;
+#[path = "../../crates/mutsu-syntax/src/ucd/table_gen.rs"]
+mod tbl;
 use std::fmt::Write as _;
 
 /// Script names in the pinned UCD, sorted for stable compact codes.
-const UCD: &str = include_str!("../ucd/data/Scripts-17.0.0.txt");
+const UCD: &str = include_str!("../../crates/mutsu-syntax/src/ucd/data/Scripts-17.0.0.txt");
 
 fn scripts() -> Vec<&'static str> {
     let mut names: Vec<_> = tbl::property_ranges(UCD)

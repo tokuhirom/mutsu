@@ -6,9 +6,9 @@
 #
 #   synthetic-block-sites   lines in src/parser naming `SyntheticBlock` (producers and matchers)
 #   internal-name-literals  distinct `"__...` literals in src/parser
-#   param-placeholder-spellings  quoted placeholder-name spellings outside src/ast.rs (ADR-15761)
-#   lvalue-call-spellings  quoted `__mutsu_*lvalue` call spellings outside src/lvalue_call.rs (ADR-17198)
-#   view-lines           lines of src/rakuast/view.rs
+#   param-placeholder-spellings  quoted placeholder-name spellings outside crates/mutsu-syntax/src/ast.rs (ADR-15761)
+#   lvalue-call-spellings  quoted `__mutsu_*lvalue` call spellings outside crates/mutsu-syntax/src/lvalue_call.rs (ADR-17198)
+#   view-lines           lines of crates/mutsu-syntax/src/rakuast/view.rs
 #   synthetic-block-consumers  code lines outside src/ast naming `SyntheticBlock`, other than one
 #                        building it (`SyntheticBlock(vec![`) or a comment: ADR-21128, a consumer learns which
 #                        desugaring a block is from a reader or a typed variant in src/ast
@@ -19,21 +19,23 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 D=${FRONTEND_DEBT_DIR:-scripts/frontend-debt.d}
+# The parser crate (ADR-21905).
+S=crates/mutsu-syntax/src
 
-count_synthetic_block_sites() { grep -rn 'SyntheticBlock' src/parser | wc -l; }
-count_internal_name_literals() { { grep -rhoE '"__[A-Za-z0-9_]+' src/parser || true; } | sort -u | wc -l; }
-# Quoted spellings of a parameter placeholder name outside src/ast.rs (ADR-15761).
+count_synthetic_block_sites() { grep -rn 'SyntheticBlock' $S/parser | wc -l; }
+count_internal_name_literals() { { grep -rhoE '"__[A-Za-z0-9_]+' $S/parser || true; } | sort -u | wc -l; }
+# Quoted spellings of a parameter placeholder name outside ast.rs (ADR-15761).
 count_param_placeholder_spellings() {
-    { git grep -nE '"__(subsig|type_only|literal|type_capture)__' -- src ':!src/ast.rs' || true; } | wc -l
+    { git grep -nE '"__(subsig|type_only|literal|type_capture)__' -- src $S ":!$S/ast.rs" || true; } | wc -l
 }
-# Quoted spellings of a write-through call name outside src/lvalue_call.rs (ADR-17198).
+# Quoted spellings of a write-through call name outside lvalue_call.rs (ADR-17198).
 count_lvalue_call_spellings() {
-    { git grep -nE '"__mutsu_(assign|incdec|index_assign|index_delete)_[a-z_]*lvalue"' -- src ':!src/lvalue_call.rs' || true; } | wc -l
+    { git grep -nE '"__mutsu_(assign|incdec|index_assign|index_delete)_[a-z_]*lvalue"' -- src $S ":!$S/lvalue_call.rs" || true; } | wc -l
 }
-count_view_lines() { wc -l <src/rakuast/view.rs; }
+count_view_lines() { wc -l <$S/rakuast/view.rs; }
 # Lines outside src/ast that name `SyntheticBlock` other than to build one (ADR-21128).
 count_synthetic_block_consumers() {
-    { git grep -n 'SyntheticBlock' -- src ':!src/ast' ':!src/ast.rs' || true; } \
+    { git grep -n 'SyntheticBlock' -- src $S ":!$S/ast" ":!$S/ast.rs" || true; } \
         | { grep -vE 'SyntheticBlock\(vec!\[|^[^:]+:[0-9]+:[[:space:]]*//' || true; } | wc -l
 }
 

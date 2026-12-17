@@ -2,6 +2,7 @@
 //! this file only registers the row.
 
 use super::super::{Handler, MethodRow, RowFlags};
+use crate::value::ItemValueExt;
 use crate::value::{RuntimeError, Value};
 
 // Cost: O(1).

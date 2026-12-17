@@ -7,6 +7,7 @@
 use super::super::{Handler, MethodRow, Named, RowFlags};
 use super::rakuast_visit::native_node;
 use crate::runtime::Interpreter;
+use crate::value::ItemValueExt;
 use crate::value::{RuntimeError, Value, ValueView};
 
 /// `$*CU.context.^name`.

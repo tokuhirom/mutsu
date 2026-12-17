@@ -4,6 +4,7 @@
 use crate::ast::Stmt;
 use crate::opcode::{CompiledCode, CompiledDeclExpr, OpCode};
 use crate::symbol::Symbol;
+use crate::value::StmtConstantExt;
 use crate::value::{Value, ValueView};
 
 /// Push `sym` unless `out` already holds it.

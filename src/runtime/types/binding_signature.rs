@@ -1,3 +1,4 @@
+use crate::value::LiteralValueExt;
 use super::*;
 
 /// Does this legacy-path placeholder/signature param list contain a *plain

@@ -1,0 +1,563 @@
+use super::*;
+
+pub fn set_attributes_pragma(smiley: &str) {
+    SCOPES.with(|s| {
+        if let Some(current) = s.borrow_mut().last_mut() {
+            current.attributes_pragma = smiley.to_string();
+        }
+    });
+}
+
+pub fn current_attributes_pragma() -> String {
+    SCOPES.with(|s| {
+        s.borrow()
+            .last()
+            .map(|scope| scope.attributes_pragma.clone())
+            .unwrap_or_default()
+    })
+}
+
+/// Set operator sub names to pre-register after scope reset (for EVAL).
+pub fn set_eval_operator_preseed(names: Vec<String>) {
+    EVAL_OPERATOR_PRESEED.with(|preseed| {
+        *preseed.borrow_mut() = names;
+    });
+}
+
+pub fn set_eval_operator_assoc_preseed(assoc: HashMap<String, String>) {
+    EVAL_OPERATOR_ASSOC_PRESEED.with(|preseed| {
+        *preseed.borrow_mut() = assoc;
+    });
+}
+
+pub fn set_eval_user_sub_preseed(names: Vec<String>) {
+    EVAL_USER_SUB_PRESEED.with(|preseed| {
+        *preseed.borrow_mut() = names;
+    });
+}
+
+/// Set type names (classes, roles, enums, subsets, grammars) to re-register
+/// after a scope reset, so an EVAL'd snippet sees the calling unit's types as
+/// declared. Without this the nested parse believes every user type is
+/// undeclared, which the `when`-matcher gobbled-block check reads as an error.
+pub fn set_eval_user_type_preseed(names: Vec<String>) {
+    EVAL_USER_TYPE_PRESEED.with(|preseed| {
+        *preseed.borrow_mut() = names;
+    });
+}
+
+/// Set sigilless *value* term names (`constant Foo = 1`, `my \\x`) to
+/// re-register after a scope reset. The type preseed above covers class/role/
+/// enum/subset names; this is its constant-term twin, and without it an EVAL'd
+/// snippet reads every outer constant as an undeclared bareword.
+pub fn set_eval_user_value_term_preseed(names: Vec<String>) {
+    EVAL_USER_VALUE_TERM_PRESEED.with(|preseed| {
+        *preseed.borrow_mut() = names;
+    });
+}
+
+/// Check if a name was declared as a user sub in any enclosing scope.
+pub fn is_user_declared_sub(name: &str) -> bool {
+    SCOPES.with(|s| {
+        let scopes = s.borrow();
+        scopes
+            .iter()
+            .rev()
+            .any(|scope| scope.user_subs.contains(name))
+    })
+}
+
+/// Whether the open parser scopes declare the lexical `name`, as a slang
+/// action's `$*R.resolve-lexical` asks at parse time (ADR-21813 §2.2): a
+/// routine `&name`, a sigilless term or a variable. With `current_only`, only
+/// the innermost scope is asked.
+// Cost: O(s), s = open scopes (or O(1) with `current_only`).
+pub fn parse_scope_declares(name: &str, current_only: bool) -> bool {
+    SCOPES.with(|s| {
+        let scopes = s.borrow();
+        let declares = |scope: &LexicalScope| match name.strip_prefix('&') {
+            Some(routine) => {
+                scope.user_subs.contains(routine)
+                    || scope.imported_functions.contains(routine)
+                    || matches!(
+                        scope.term_symbols.get(routine),
+                        Some(TermBinding::Callable(_))
+                    )
+            }
+            None if name.starts_with(['$', '@', '%']) => scope.declared_vars.contains_key(name),
+            None => scope.term_symbols.contains_key(name),
+        };
+        if current_only {
+            scopes.last().is_some_and(declares)
+        } else {
+            scopes.iter().rev().any(declares)
+        }
+    })
+}
+
+/// The `infix:<…>` routines the open parser scopes declare, innermost last:
+/// the operators the code around a declaration composed at parse time
+/// applies (#20165).
+// Cost: O(s + k), s = open scopes, k = operator routines they declare.
+pub fn visible_user_infix_subs() -> Vec<String> {
+    SCOPES.with(|s| {
+        s.borrow()
+            .iter()
+            .flat_map(|scope| scope.infix_operator_subs.iter().cloned())
+            .collect()
+    })
+}
+
+/// Strip the `GLOBAL` pseudo-package from the head of a declared package name.
+/// `package GLOBAL::X::Foo` installs `X::Foo`; `GLOBAL` is not part of the
+/// composed name.
+fn strip_global_prefix(name: &str) -> &str {
+    name.strip_prefix("GLOBAL::").unwrap_or(name)
+}
+
+/// Push `name` as the enclosing package path while a package-like declarator's
+/// body is parsed. The returned guard pops it again, including on the error
+/// paths out of the body parser.
+#[must_use]
+pub fn push_package_path(name: &str) -> PackagePathGuard {
+    PACKAGE_PATH.with(|p| {
+        p.borrow_mut().push(strip_global_prefix(name).to_string());
+    });
+    PACKAGE_BODY_NEXT.with(|next| next.set(true));
+    PackagePathGuard
+}
+
+thread_local! {
+    /// A package-like declarator's path was just pushed: the next scope
+    /// [`super::push_scope`] opens is its body.
+    static PACKAGE_BODY_NEXT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the scope being opened is the body of the package-like
+/// declarator whose path was pushed last, clearing the mark.
+// Cost: O(1).
+pub(in crate::parser) fn take_package_body_next() -> bool {
+    PACKAGE_BODY_NEXT.with(|next| next.replace(false))
+}
+
+pub struct PackagePathGuard;
+
+impl Drop for PackagePathGuard {
+    fn drop(&mut self) {
+        PACKAGE_PATH.with(|p| {
+            p.borrow_mut().pop();
+        });
+        PACKAGE_BODY_NEXT.with(|next| next.set(false));
+    }
+}
+
+/// Clear the package path. Called from `reset_user_subs` so a parse aborted
+/// mid-body cannot leak a stale prefix into the next parse.
+pub fn reset_package_path() {
+    PACKAGE_PATH.with(|p| p.borrow_mut().clear());
+    UNIT_PACKAGE.with(|p| p.borrow_mut().take());
+    UNIT_PACKAGE_IS_MODULE.with(|m| *m.borrow_mut() = false);
+    PACKAGE_DECLARED.with(|d| *d.borrow_mut() = false);
+}
+
+/// Note that the unit being parsed has declared a package-like type when
+/// `stmt` declares one (a block-form `class`, `role`, `grammar`, `module` or
+/// `package`, at any depth): a later `unit` declarator is then
+/// `X::UnitScope::TooLate`, as on rakudo (#18588). An `enum`, a `subset` or a
+/// routine does not count.
+// Cost: O(1).
+pub(in crate::parser) fn note_package_declared(stmt: &Stmt) {
+    let stmt = match stmt {
+        Stmt::Ast(node) => match node.inner_stmt() {
+            Some(inner) => inner,
+            None => return,
+        },
+        other => other,
+    };
+    let declares = match stmt {
+        Stmt::ClassDecl { .. } | Stmt::RoleDecl { .. } => true,
+        Stmt::Package { is_unit, .. } => !is_unit,
+        _ => false,
+    };
+    if declares {
+        PACKAGE_DECLARED.with(|d| *d.borrow_mut() = true);
+    }
+}
+
+/// Whether the unit being parsed has declared a package-like type yet.
+// Cost: O(1).
+pub(in crate::parser) fn package_declared() -> bool {
+    PACKAGE_DECLARED.with(|d| *d.borrow())
+}
+
+/// Note the package a `unit module` / `unit class` / `unit grammar`
+/// declaration of the unit being parsed names: the rest of the unit is its
+/// body, though no package block encloses it.
+// Cost: O(|name|).
+pub(in crate::parser) fn note_unit_package(name: &str, is_module: bool) {
+    UNIT_PACKAGE.with(|p| *p.borrow_mut() = Some(strip_global_prefix(name).to_string()));
+    UNIT_PACKAGE_IS_MODULE.with(|m| *m.borrow_mut() = is_module);
+}
+
+/// Whether the parse position is in the body of the unit's `unit module` /
+/// `unit package` declaration and not inside a package block: the unit's own
+/// top level, whose variables live in the unit pad (#21466).
+// Cost: O(1).
+pub(in crate::parser) fn in_unit_module_body() -> bool {
+    !in_package_body()
+        && UNIT_PACKAGE.with(|p| p.borrow().is_some())
+        && UNIT_PACKAGE_IS_MODULE.with(|m| *m.borrow())
+}
+
+/// The package a statement at the parse position stands in: the enclosing
+/// package blocks, else the unit's `unit` declaration, else `None`.
+// Cost: O(d), d = enclosing package depth.
+pub(in crate::parser) fn statement_package() -> Option<String> {
+    current_package_prefix().or_else(|| UNIT_PACKAGE.with(|p| p.borrow().clone()))
+}
+
+/// Whether the parse position is inside a package block's body (the
+/// enclosing package declarators, not a `unit` declaration).
+// Cost: O(1).
+pub(in crate::parser) fn in_package_body() -> bool {
+    PACKAGE_PATH.with(|p| !p.borrow().is_empty())
+}
+
+/// The `::`-joined path of the package-like declarators currently being parsed,
+/// or `None` at the top level.
+fn current_package_prefix() -> Option<String> {
+    PACKAGE_PATH.with(|p| {
+        let path = p.borrow();
+        if path.is_empty() {
+            None
+        } else {
+            Some(path.join("::"))
+        }
+    })
+}
+
+/// Register a type name exactly as given, without composing it with the
+/// enclosing package path. Used for names that are already fully composed
+/// (e.g. those harvested from a `use`d module).
+pub fn register_user_type_verbatim(name: &str) {
+    SCOPES.with(|s| {
+        let mut scopes = s.borrow_mut();
+        let current = scopes
+            .last_mut()
+            .expect("scope stack should never be empty");
+        current.user_types.insert(name.to_string());
+    });
+}
+
+/// Register a type name harvested from a `use`d module.
+///
+/// Registered in **both** the current and the outermost scope, for the same
+/// reason as an imported enum value or `constant`
+/// ([`register_user_enum_value`], [`register_imported_value_term`]): an
+/// imported type must stay visible for the rest of the importing file, not
+/// only until whatever scope happened to be innermost when the `use` was
+/// parsed is popped. Registering it innermost-only meant `when SomeImportedType
+/// { … }` was diagnosed as an undeclared bareword gobbling its block — the
+/// parse error that kept `Template::Jinja2` from loading.
+pub fn register_imported_type(name: &str) {
+    SCOPES.with(|s| {
+        let mut scopes = s.borrow_mut();
+        scopes
+            .first_mut()
+            .expect("scope stack should never be empty")
+            .user_types
+            .insert(name.to_string());
+        scopes
+            .last_mut()
+            .expect("scope stack should never be empty")
+            .user_types
+            .insert(name.to_string());
+    });
+}
+
+/// Register an enum type name harvested from a `use`d module. Keep the
+/// spelling verbatim: module scans already compose nested declarations before
+/// replaying them into the importing scope.
+pub fn register_imported_enum_type(name: &str) {
+    SCOPES.with(|s| {
+        let mut scopes = s.borrow_mut();
+        scopes
+            .first_mut()
+            .expect("scope stack should never be empty")
+            .user_enum_types
+            .insert(name.to_string());
+        scopes
+            .last_mut()
+            .expect("scope stack should never be empty")
+            .user_enum_types
+            .insert(name.to_string());
+    });
+}
+
+/// Register a user-declared type name (class, role, grammar, enum).
+pub fn register_user_type(name: &str) {
+    register_user_type_verbatim(name);
+    // A plain (non-`my`) declaration is installed non-lexically in Raku: it
+    // stays bareword-visible even after the bare `{ ... }` block it was
+    // written in exits (roast/S04-exception-handlers/catch.t: `class Naughty
+    // is Exception {}` inside one block, matched by `when Naughty { }` in a
+    // later, separate block). `register_user_type` does not currently
+    // distinguish `my`/non-`my` at all — every call site (class/role/grammar/
+    // subset declarations, `my`-scoped included) reaches this function
+    // identically — so promoting the bare name to the outermost scope here,
+    // unconditionally, matches the existing behaviour for the *composed*
+    // spelling below and is the same trade-off: a `my`-scoped type keeps
+    // parsing as "known" after its block exits too (this registry is a
+    // parse-time disambiguation heuristic only — used to decide whether an
+    // ambiguous bareword is "probably a type", e.g. before a `when`'s block
+    // or in `S`-vs-`S///` disambiguation — not the actual runtime class
+    // registry, which has its own correct lexical-scoping mechanism via
+    // `register_lexical_class`/`pop_lexical_class_scope`), which is a much
+    // rarer and lower-consequence miss than the false positive this fixes.
+    SCOPES.with(|s| {
+        let mut scopes = s.borrow_mut();
+        let outermost = scopes
+            .first_mut()
+            .expect("scope stack should never be empty");
+        outermost.user_types.insert(name.to_string());
+    });
+    // A declaration nested inside `package`/`module`/`class`/`role` is installed
+    // under its composed name, and stays visible after the enclosing body ends.
+    // Register that spelling in the outermost scope so it outlives the body's
+    // lexical scope, matching where Raku installs the package-scoped name.
+    if let Some(prefix) = current_package_prefix() {
+        let composed = format!("{}::{}", prefix, name);
+        SCOPES.with(|s| {
+            let mut scopes = s.borrow_mut();
+            let outermost = scopes
+                .first_mut()
+                .expect("scope stack should never be empty");
+            outermost.user_types.insert(composed);
+        });
+    }
+}
+
+/// Register a locally declared enum type in the same scopes as its ordinary
+/// user-type spelling. The separate set lets parse-time disambiguation tell an
+/// enum member from a package-qualified routine without consulting runtime
+/// state.
+pub fn register_user_enum_type(name: &str) {
+    SCOPES.with(|s| {
+        let mut scopes = s.borrow_mut();
+        scopes
+            .last_mut()
+            .expect("scope stack should never be empty")
+            .user_enum_types
+            .insert(name.to_string());
+        scopes
+            .first_mut()
+            .expect("scope stack should never be empty")
+            .user_enum_types
+            .insert(name.to_string());
+    });
+    if let Some(prefix) = current_package_prefix() {
+        let composed = format!("{}::{}", prefix, name);
+        SCOPES.with(|s| {
+            s.borrow_mut()
+                .first_mut()
+                .expect("scope stack should never be empty")
+                .user_enum_types
+                .insert(composed);
+        });
+    }
+}
+
+/// Register the name of one value of a user-declared enum.
+///
+/// Registered in the **outermost** scope, like the composed spelling of a
+/// package-nested type: an `enum` declared inside a class or module body
+/// installs its values as package-scoped symbols that outlive the body, and a
+/// `use`d module's exported enum values must be visible for the rest of the
+/// importing file.
+pub fn register_user_enum_value(name: &str) {
+    SCOPES.with(|s| {
+        let mut scopes = s.borrow_mut();
+        let outermost = scopes
+            .first_mut()
+            .expect("scope stack should never be empty");
+        outermost.user_enum_values.insert(name.to_string());
+    });
+}
+
+/// Register the name of one enum value a `use`d module makes visible: a
+/// [`register_user_enum_value`] that also remembers the value was imported.
+pub fn register_imported_enum_value(name: &str) {
+    SCOPES.with(|s| {
+        let mut scopes = s.borrow_mut();
+        let outermost = scopes
+            .first_mut()
+            .expect("scope stack should never be empty");
+        outermost.user_enum_values.insert(name.to_string());
+        outermost.imported_enum_values.insert(name.to_string());
+    });
+}
+
+/// Register a sigilless value term (`constant FOO = ...`, `my \foo = ...`) a
+/// `use`d module declares. Value imports belong to the importing lexical
+/// scope; the module scanner records possible re-exports separately.
+pub fn register_imported_value_term(name: &str) {
+    SCOPES.with(|s| {
+        let mut scopes = s.borrow_mut();
+        let scope = scopes
+            .last_mut()
+            .expect("scope stack should never be empty");
+        scope.imported_value_terms.insert(name.to_string());
+    });
+}
+
+/// Mark an imported sigilless value term as holding a type object (`my
+/// constant CArray is export = NativeCall::Types::CArray`): a bareword naming
+/// it renders as a type in RakuAST. It stays a value term for the parser.
+pub fn register_imported_type_constant(name: &str) {
+    SCOPES.with(|s| {
+        let mut scopes = s.borrow_mut();
+        let scope = scopes
+            .last_mut()
+            .expect("scope stack should never be empty");
+        scope.imported_type_constants.insert(name.to_string());
+    });
+}
+
+/// The imported value terms that hold a type object, see
+/// [`register_imported_type_constant`].
+pub fn imported_type_constant_names() -> Vec<String> {
+    SCOPES.with(|s| {
+        s.borrow()
+            .iter()
+            .flat_map(|scope| scope.imported_type_constants.iter().cloned())
+            .collect()
+    })
+}
+
+/// Record that this compunit has `use`d a module whose export set is computed
+/// by a run-time `sub EXPORT` hook, so the CORE term keywords may be lexically
+/// shadowed by whatever that hook installs (#9047).
+///
+/// Registered in the **outermost** scope for the same reason as an imported
+/// enum value or `constant`: a `use` taints the rest of the importing file, not
+/// only whichever scope happened to be innermost when it was parsed.
+pub fn note_import_export_hook() {
+    SCOPES.with(|s| {
+        let mut scopes = s.borrow_mut();
+        scopes
+            .first_mut()
+            .expect("scope stack should never be empty")
+            .imports_export_hook_module = true;
+    });
+}
+
+/// Whether the CORE term keywords (`True`, `False`, `Nil`, `Empty`, `Any`) can
+/// be lexically shadowed in the code currently being parsed — see
+/// [`note_import_export_hook`]. False for every compunit that imports nothing
+/// through a `sub EXPORT` hook, which is the overwhelming majority: there the
+/// keywords keep folding to plain `Expr::Literal` constants.
+pub fn term_keywords_shadowable() -> bool {
+    SCOPES.with(|s| {
+        s.borrow()
+            .iter()
+            .any(|scope| scope.imports_export_hook_module)
+    })
+}
+
+/// Return sigilless value terms imported by the current parse. EVAL starts a
+/// fresh parser scope, so its preseed must carry these names across the scope
+/// reset just as it carries locally declared constant markers.
+pub fn imported_value_term_names() -> Vec<String> {
+    SCOPES.with(|s| {
+        let mut names: Vec<String> = s
+            .borrow()
+            .iter()
+            .flat_map(|scope| scope.imported_value_terms.iter().cloned())
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+        names
+    })
+}
+
+/// Whether `name` names a sigilless value term imported from a scanned module.
+/// Such a name is a complete nullary term, so it can never be the routine call
+/// that the `when`-matcher gobbled-block check is looking for.
+pub fn is_imported_value_term(name: &str) -> bool {
+    SCOPES.with(|s| {
+        let scopes = s.borrow();
+        scopes
+            .iter()
+            .rev()
+            .any(|scope| scope.imported_value_terms.contains(name))
+    })
+}
+
+/// Whether `name` is a value of a user-declared enum — the user-declared twin of
+/// [`builtin_enum_consts::is_variant`](crate::builtin_enum_consts::is_variant).
+///
+/// An enum value takes no arguments, so a bare occurrence of it is a *complete*
+/// term. That is what lets it stand unparenthesized in a ternary's then-branch
+/// (`$t ~~ Blob ?? MYSQL_TYPE_BLOB !! MYSQL_TYPE_STRING`, from
+/// `DBDish::mysql`), where a bareword is otherwise assumed to be a listop head
+/// that gobbled the `!!`.
+pub fn is_user_declared_enum_value(name: &str) -> bool {
+    SCOPES.with(|s| {
+        let scopes = s.borrow();
+        scopes
+            .iter()
+            .rev()
+            .any(|scope| scope.user_enum_values.contains(name))
+    })
+}
+
+/// Check if a name was declared as a user type (class, role, grammar, enum)
+/// in any enclosing scope.
+pub fn is_user_declared_type(name: &str) -> bool {
+    SCOPES.with(|s| {
+        let scopes = s.borrow();
+        scopes
+            .iter()
+            .rev()
+            .any(|scope| scope.user_types.contains(name))
+    })
+}
+
+/// Whether `name` is a user-declared enum type, including one imported from a
+/// scanned module.
+pub fn is_user_declared_enum_type(name: &str) -> bool {
+    SCOPES.with(|s| {
+        let scopes = s.borrow();
+        scopes
+            .iter()
+            .rev()
+            .any(|scope| scope.user_enum_types.contains(name))
+    })
+}
+
+/// Snapshot parser names needed when a module AST is compiled from the
+/// precompilation cache instead of being parsed in this process.
+pub fn cached_type_names() -> (Vec<String>, Vec<String>, Vec<String>) {
+    SCOPES.with(|s| {
+        let scopes = s.borrow();
+        let mut types: Vec<String> = scopes
+            .iter()
+            .flat_map(|scope| scope.user_types.iter().cloned())
+            .collect();
+        let mut enum_types: Vec<String> = scopes
+            .iter()
+            .flat_map(|scope| scope.user_enum_types.iter().cloned())
+            .collect();
+        let mut enum_values: Vec<String> = scopes
+            .iter()
+            .flat_map(|scope| scope.user_enum_values.iter().cloned())
+            .collect();
+        types.sort_unstable();
+        types.dedup();
+        enum_types.sort_unstable();
+        enum_types.dedup();
+        enum_values.sort_unstable();
+        enum_values.dedup();
+        (types, enum_types, enum_values)
+    })
+}

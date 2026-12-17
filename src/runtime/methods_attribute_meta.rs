@@ -2,6 +2,7 @@
 //! `build`, `get_value` and `set_value` (ADR-11276 §9.121). The rows are in
 //! `builtins/method_table/ctors_mop/attribute.rs`; each calls one method here.
 
+use crate::value::ItemValueExt;
 use super::*;
 use crate::value::InstanceAttrs;
 

@@ -1,4 +1,5 @@
 use super::*;
+use crate::value::LiteralValueExt;
 
 impl Compiler {
     /// Push the source-variable names an indexed `:=` hands
