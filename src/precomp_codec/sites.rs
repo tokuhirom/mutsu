@@ -1,8 +1,8 @@
 //! Codecs for op payloads that carry a run-time resolution cache.
 
 use super::DecodeCtx;
+use crate::opcode_sites::ClassOperandSite;
 use crate::symbol::Symbol;
-use crate::trir::class_operand::ClassOperandSite;
 use bincode::de::Decoder;
 use bincode::enc::Encoder;
 use bincode::error::{DecodeError, EncodeError};

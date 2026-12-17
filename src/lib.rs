@@ -40,6 +40,7 @@ pub(crate) mod gc;
 pub(crate) use mutsu_syntax::grapheme_break;
 pub(crate) use mutsu_syntax::grapheme_index;
 mod interpreter;
+pub(crate) mod jit_flag;
 pub(crate) use mutsu_syntax::known_compound_types;
 pub(crate) use mutsu_syntax::known_types;
 mod lex_scope;
@@ -67,6 +68,7 @@ mod opcode_native_int_step;
 mod opcode_param_fills;
 pub(crate) mod opcode_sites;
 mod outer_frame_vars;
+pub(crate) mod poll_state;
 pub(crate) use mutsu_syntax::packed_strs;
 pub(crate) mod param_bind_shape;
 pub(crate) mod param_code;
@@ -95,6 +97,7 @@ pub(crate) use mutsu_syntax::regex_tree;
 pub mod repl;
 pub(crate) mod repl_core;
 pub mod repl_session;
+pub(crate) mod routine_frame;
 pub(crate) mod routine_scans;
 mod runtime;
 pub(crate) mod scheduler_host;
@@ -199,7 +202,7 @@ pub use profile::options::CliOptions as ProfileCliOptions;
 /// options. In a build without the `jit` feature there is no JIT to switch on,
 /// and `jit_enabled()` keeps reporting `false`.
 pub fn set_jit_enabled(enabled: bool) {
-    vm::vm_jit::set_cli_override(enabled);
+    jit_flag::set_cli_override(enabled);
 }
 
 /// Print VM -> interpreter fallback statistics to stderr.

@@ -19,6 +19,7 @@
 //! discards every entry when the binary changes, so nothing here is versioned
 //! beyond that.
 
+pub(crate) mod cache_version;
 mod compiled;
 mod sites;
 

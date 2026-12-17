@@ -61,7 +61,7 @@ impl CompiledCode {
             .next()
             .is_some_and(|c| c.is_alphabetic() || c == '_')
             && !crate::qualified::is_qualified_str(rest)
-            && !crate::runtime::utils::has_anon_marker(name)
+            && !crate::str_scan::has_anon_marker(name)
     }
 
     // Cost: O(O + N), as for `compute_fixed_container_locals`, per name.

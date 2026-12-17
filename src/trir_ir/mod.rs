@@ -430,3 +430,18 @@ impl TrChunk {
         })
     }
 }
+
+/// Whether `MUTSU_TRIR_INLINE=0` has turned inlining off.
+// Cost: O(1) after the first call.
+pub(crate) fn inlining_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("MUTSU_TRIR_INLINE").map_or(true, |v| v != "0"))
+}
+
+/// The part of the precompilation cache key that inlining decides
+/// (ADR-8673 D2): a compiled chunk carries its inlined callees, so
+/// `MUTSU_TRIR_INLINE=0` must not be served a chunk compiled with inlining.
+// Cost: O(1).
+pub(crate) fn inline_cache_tag() -> &'static str {
+    if inlining_enabled() { "" } else { "+noinline" }
+}

@@ -44,9 +44,9 @@ static PARSE_HOOKS: crate::parse_hooks::ParseHooks = crate::parse_hooks::ParseHo
         ))
     },
     compile_error_value: |error| HostValue::new(Value::from_compile_error(error)),
-    cache_version: crate::precomp::interpreter_version,
+    cache_version: crate::precomp_codec::cache_version::interpreter_version,
     missing_param_value: |param| {
-        HostValue::new(crate::runtime::Interpreter::missing_optional_param_value(
+        HostValue::new(crate::value::missing_param::missing_optional_param_value(
             param,
         ))
     },

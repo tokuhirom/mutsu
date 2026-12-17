@@ -3,7 +3,7 @@
 //! run-time `def_file` stamp starts empty.
 
 use crate::precomp_codec::DecodeCtx;
-use crate::trir::TrChunk;
+use crate::trir_ir::TrChunk;
 use bincode::de::Decoder;
 use bincode::enc::Encoder;
 use bincode::error::{DecodeError, EncodeError};
@@ -62,7 +62,7 @@ impl Decode<DecodeCtx> for TrChunk {
     fn decode<D: Decoder<Context = DecodeCtx>>(decoder: &mut D) -> Result<Self, DecodeError> {
         Ok(TrChunk {
             // A fresh identity: the per-chunk free-variable cache keys on it.
-            id: crate::trir::next_chunk_id(),
+            id: crate::trir_ir::next_chunk_id(),
             ops: Decode::decode(decoder)?,
             constants: Decode::decode(decoder)?,
             n_native: Decode::decode(decoder)?,

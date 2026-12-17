@@ -241,7 +241,7 @@ fn build_header(options: &ProfileOptions, samples: &SampledSnapshot) -> Header {
         argv: std::env::args().collect(),
         kind: options.kind.name(),
         report: options.report.name(),
-        jit: on_off(crate::vm::vm_jit::jit_enabled()),
+        jit: on_off(crate::jit_flag::jit_enabled()),
         gc: on_off(crate::gc::gc_enabled()),
         allocation_stats: crate::alloc_stats::line_attribution_enabled(),
         time_is_sampled: true,

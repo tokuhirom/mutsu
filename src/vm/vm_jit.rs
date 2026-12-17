@@ -189,65 +189,6 @@ pub(crate) fn local_read_unspoiled_by_any_name() -> bool {
 pub(crate) type JitEntryFn =
     unsafe extern "C" fn(*mut Interpreter, *const CompiledCode, *const CompiledFns) -> u32;
 
-/// `--profile-jit=on|off`, which ADR-0106 D6 keeps as an explicit A/B knob:
-/// the profiled program is the program, so the JIT stays in whatever state the
-/// run would have had unless a flag says otherwise. `0` = nothing said,
-/// `1` = off, `2` = on. Set from the CLI before the first `jit_enabled()` call,
-/// which is why a plain relaxed store is enough: nothing reads it until the
-/// option list has been parsed.
-static CLI_OVERRIDE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
-
-/// Force the JIT on or off for this process, overriding `MUTSU_JIT`.
-pub(crate) fn set_cli_override(on: bool) {
-    CLI_OVERRIDE.store(if on { 2 } else { 1 }, std::sync::atomic::Ordering::Relaxed);
-}
-
-/// True when the JIT is switched on for this process. **Default ON** since
-/// the ADR-0004 J5 gates passed (2026-07-13): gc-stress × jit-stress green,
-/// startup budget unchanged, and every bench-CI `+jit` series at or ahead of
-/// the interpreter — `MUTSU_JIT=off` is the explicit opt-out (interpreter
-/// baselines, debugging the JIT itself).
-///
-/// Resolved once from `MUTSU_JIT` (`off`/`0` = off; `on`/`1` = on; an
-/// unrecognized value warns once and keeps the default on). Unlike
-/// `gc_enabled()` there is no `cfg!(test)` exception: JIT state is
-/// per-`CompiledCode` (plus a `Mutex`-guarded engine), so parallel in-process
-/// unit tests cannot cross-talk through it.
-#[cfg(feature = "jit")]
-#[inline]
-pub(crate) fn jit_enabled() -> bool {
-    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ENABLED.get_or_init(
-        || match CLI_OVERRIDE.load(std::sync::atomic::Ordering::Relaxed) {
-            1 => false,
-            2 => true,
-            _ => jit_enabled_from_env(),
-        },
-    )
-}
-
-/// A JIT this build has no code for is off, whatever the flag said. The CLI
-/// warns when `--profile-jit=on` is asked of such a build; here it is simply
-/// the truth the report header prints.
-#[cfg(not(feature = "jit"))]
-#[inline]
-pub(crate) fn jit_enabled() -> bool {
-    false
-}
-
-#[cfg(feature = "jit")]
-fn jit_enabled_from_env() -> bool {
-    match std::env::var("MUTSU_JIT").ok().as_deref() {
-        Some(v) if v == "0" || v.eq_ignore_ascii_case("off") => false,
-        Some(v) if v == "1" || v.eq_ignore_ascii_case("on") => true,
-        None => true,
-        Some(other) => {
-            eprintln!("[mutsu jit] warning: unrecognized MUTSU_JIT={other:?}, defaulting to on");
-            true
-        }
-    }
-}
-
 /// Call-count threshold before a chunk is considered hot and compiled.
 #[cfg(feature = "jit")]
 pub(super) fn jit_threshold() -> u32 {
@@ -318,7 +259,7 @@ pub(crate) fn try_enter(
     polls: crate::vm::vm_poll::DispatchPolls,
 ) -> Option<Result<(), RuntimeError>> {
     use std::sync::atomic::Ordering;
-    if !jit_enabled() {
+    if !crate::jit_flag::jit_enabled() {
         return None;
     }
     let entry = code.jit.entry.load(Ordering::Acquire);
@@ -425,7 +366,7 @@ pub(crate) fn try_enter_range(
     entry_poll: bool,
 ) -> Option<Result<(), RuntimeError>> {
     use std::sync::atomic::Ordering;
-    if !jit_enabled() || start >= end || end > code.ops.len() {
+    if !crate::jit_flag::jit_enabled() || start >= end || end > code.ops.len() {
         return None;
     }
     // Settled-range fast path (ADR-0004 J4d): a range whose entry word is

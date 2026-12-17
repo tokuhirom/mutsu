@@ -17,7 +17,7 @@
 
 use super::{CallsiteLocation, LineLocation, RoutineLocation};
 use crate::opcode::CompiledCode;
-use crate::runtime::RoutineFrame;
+use crate::routine_frame::RoutineFrame;
 use rustc_hash::FxHashMap;
 use std::cell::RefCell;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};

@@ -54,7 +54,7 @@ pub(crate) fn stats_line() -> String {
 #[inline]
 pub(super) fn kernels_enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    super::vm_jit::jit_enabled()
+    crate::jit_flag::jit_enabled()
         && *ENABLED.get_or_init(|| {
             !matches!(std::env::var("MUTSU_KERNEL").ok().as_deref(), Some(v)
                 if v == "0" || v.eq_ignore_ascii_case("off"))

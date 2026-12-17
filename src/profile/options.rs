@@ -181,7 +181,7 @@ pub(crate) fn get() -> Option<&'static ProfileOptions> {
 }
 
 /// Whether the profiler is armed at all. This is the gate
-/// `vm_poll::profile_enabled` consults, and the only thing a disarmed run
+/// `poll_state::profile_enabled` consults, and the only thing a disarmed run
 /// pays.
 pub(crate) fn armed() -> bool {
     get().is_some()
@@ -202,7 +202,7 @@ pub fn configure(cli: CliOptions) -> Result<(), String> {
         // Applied whether or not this run profiles: it is an explicit
         // instruction about the JIT, and ADR-0106 D6 wants the A/B pair to be
         // the same program run two ways.
-        crate::vm::vm_jit::set_cli_override(jit);
+        crate::jit_flag::set_cli_override(jit);
     }
     // Flags are validated even when this run turns out not to profile. That is
     // one deliberate difference from rakudo, which runs the program and ignores

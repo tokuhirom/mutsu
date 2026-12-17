@@ -1,0 +1,79 @@
+//! An entry of the routine stack (moved below the runtime for the core crate
+//! split, ADR-22524 D2: the profiler's sampler records it).
+
+use crate::symbol::Symbol;
+
+/// Entry in the routine stack, tracking the call chain for backtraces.
+///
+/// `package`/`lexical_package`/`name`/`file`/`def_file` are interned
+/// `Symbol`s (not `String`s): they used to be several heap allocations per
+/// push, which made the fast repeat-call path (`call_compiled_function_fast`,
+/// see `vm/vm_call_fast.rs`) skip pushing a frame entirely to avoid the cost —
+/// the bug this fixes (`todo/tickets/repeat-call-loses-backtrace-frame.md`).
+/// `Symbol` is `Copy` and the strings are almost always already interned
+/// (constant-pool names, `SubData::package`/`name`), so a push is now a plain
+/// `Vec::push` with no allocation, and every call path can afford to push one
+/// unconditionally. Readers resolve back to `&str`/`String` via
+/// `Symbol::as_str()` / `Symbol::resolve()` at render time.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RoutineFrame {
+    pub package: Symbol,
+    /// Package whose compunit lexical routines are visible to this frame.
+    pub lexical_package: Option<Symbol>,
+    pub name: Symbol,
+    pub line: Option<u32>,
+    pub file: Option<Symbol>,
+    pub is_method: bool,
+    /// Whether this method frame belongs to a `submethod` declaration.
+    pub is_submethod: bool,
+    /// Whether this frame is a block/closure (not a named routine).
+    pub is_block: bool,
+    /// Whether this block frame is an *inlined* bare block (a statement-level
+    /// `{ ... }` run in place), not a code object that was called. Rakudo
+    /// inlines such a block, so it is no frame of its own for a `{*}`'s
+    /// `X::NoDispatcher` name (#10786); a backtrace still shows it.
+    pub is_inlined_block: bool,
+    /// Whether this routine carries `is hidden-from-backtrace`.
+    pub is_hidden_from_backtrace: bool,
+    /// The file this routine's BODY lives in (None = same as the caller /
+    /// main script). `line`/`file` above record the call-site; a backtrace
+    /// displays each frame at its defining file (module subs report the
+    /// module path, integration/error-reporting.t test 15).
+    pub def_file: Option<Symbol>,
+    /// Monotonic id of THIS invocation. Distinguishes one call of a routine
+    /// from the next, which is what a per-call anonymous state (`$++` inside a
+    /// block inside a routine) keys on — see `Interpreter::anon_state_key`.
+    pub invocation_id: u64,
+    /// The `__mutsu_callable_id` a non-local `return` stamps when it targets
+    /// this frame, for a frame whose id is not its routine's registration id:
+    /// a method invocation binds a fresh id per call. `0` = none recorded (the
+    /// registration id identifies the frame). Read by
+    /// `Interpreter::return_target_is_live`.
+    pub callable_id: u64,
+    /// The call that pushed this frame reads its result only for its value
+    /// (`StaticArgTypes::value_only_result`, set by the positional light call
+    /// path): a parameter returned bare by THIS frame's own code needs no
+    /// read-only Scalar (#20099). False for every other push.
+    pub value_only_result: bool,
+    /// The address of the running routine's `CompiledCode`, for a routine
+    /// frame pushed by a compiled call path; `0` when the frame does not
+    /// record it. Identifies which of several same-named routines is running
+    /// (`Interpreter::active_unit_lexical_bucket`, #13613), where
+    /// `Interpreter::current_code` names whatever nested code runs right now.
+    pub code: usize,
+    /// The index plus one of this frame's `runtime::routine_stack::FrameFixtures`
+    /// record (the invocant, `?CLASS` and `?ROLE` of a method call), or `0`
+    /// for a frame without one. Valid only while the frame is on the stack:
+    /// a view that outlives it must clone the record (ADR-14633 §2.1).
+    pub fixtures: u32,
+    /// Whether this named-sub frame's routine is declared outside every
+    /// routine and closure body (`CompiledCode::outer_is_unit`): it cannot
+    /// lexically see a method's `self` / `$?CLASS` / `$?ROLE`, so it must not
+    /// continue its CALLER's fixture record (#16099).
+    pub unit_scoped: bool,
+    /// How many fixture records were live when this frame was pushed. A record
+    /// above that count was pushed AFTER the frame (a scoped one: an attribute
+    /// default, a role body) and belongs to code the frame runs, so a
+    /// `unit_scoped` frame does not hide it.
+    pub fixtures_floor: u32,
+}

@@ -18,7 +18,7 @@ use super::{counts, snapshot};
 
 /// Fold every thread at process shutdown and emit the report.
 pub(crate) fn flush_at_exit() {
-    if !crate::vm::vm_poll::profiler_armed() {
+    if !crate::poll_state::profiler_armed() {
         return;
     }
     let Some(options) = options::get() else {

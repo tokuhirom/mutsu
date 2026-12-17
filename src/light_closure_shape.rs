@@ -223,6 +223,6 @@ impl LightClosureShape {
 /// or a `|slip`.
 // Cost: O(a), a = the call site's arguments.
 fn call_args_unsourced(cc: &CompiledCode, arg_sources_idx: Option<u32>) -> bool {
-    !crate::runtime::Interpreter::arg_sources_name_any(cc, arg_sources_idx)
-        && !crate::runtime::Interpreter::stack_arg_kinds(cc, arg_sources_idx).named
+    !crate::opcode::arg_descriptor::arg_sources_name_any(cc, arg_sources_idx)
+        && !crate::opcode::arg_descriptor::stack_arg_kinds(cc, arg_sources_idx).named
 }

@@ -40,7 +40,7 @@
 use super::LineLocation;
 use super::aggregate::ThreadSamples;
 use super::region::Region;
-use crate::runtime::Interpreter;
+use crate::routine_frame::RoutineFrame;
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -197,7 +197,7 @@ fn spawn_timer(rate_hz: u64) {
 /// borne by a disarmed run is zero and the cost borne by an armed one is a
 /// thread-local swap, a relaxed load and a compare per poll.
 #[inline]
-pub(crate) fn sample_if_due(interp: &Interpreter, here: Option<LineLocation>) {
+pub(crate) fn sample_if_due(stack: &[RoutineFrame], here: Option<LineLocation>) {
     if crate::alloc_stats::line_attribution_enabled() {
         return;
     }
@@ -219,13 +219,13 @@ pub(crate) fn sample_if_due(interp: &Interpreter, here: Option<LineLocation>) {
         SAMPLED_THREADS.fetch_add(1, Ordering::Relaxed);
         return;
     }
-    take_sample(interp, was_at);
+    take_sample(stack, was_at);
 }
 
 /// The sample path proper. `#[cold]`-adjacent by construction (once per tick),
 /// and kept out of [`sample_if_due`] so the due check stays inlinable.
 #[inline(never)]
-fn take_sample(interp: &Interpreter, was_at: Option<LineLocation>) {
+fn take_sample(stack: &[RoutineFrame], was_at: Option<LineLocation>) {
     let now = Instant::now();
     let previous = CLOCK.with(|c| c.replace(Some(now)));
     let excluded = EXCLUDED.with(|c| c.replace(Duration::ZERO));
@@ -236,7 +236,6 @@ fn take_sample(interp: &Interpreter, was_at: Option<LineLocation>) {
         .saturating_duration_since(previous)
         .saturating_sub(excluded);
 
-    let stack = interp.routine_stack();
     // Whichever subsystem was still running when the tick fired claimed it on
     // its way out (`super::region`); an unclaimed tick means bytecode was
     // running, which is `Region::Interp`.
@@ -287,7 +286,7 @@ pub(crate) fn tick_pending() -> bool {
 /// excluded-time table, and the header says the line table does not include it.
 #[inline]
 pub(crate) fn exclude_non_raku<R>(region: Region, f: impl FnOnce() -> R) -> R {
-    if !crate::vm::vm_poll::profiler_armed() || crate::alloc_stats::line_attribution_enabled() {
+    if !crate::poll_state::profiler_armed() || crate::alloc_stats::line_attribution_enabled() {
         return f();
     }
     let started = Instant::now();

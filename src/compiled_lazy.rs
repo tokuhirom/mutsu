@@ -146,12 +146,21 @@ pub(crate) struct AdaptInputs {
     pub(crate) is_raw: bool,
     pub(crate) is_hidden_from_backtrace: bool,
     pub(crate) source_file: Option<String>,
+    /// The runtime's named-parameter fast-bind reduction
+    /// (`runtime::named_fast_fill`), handed in by the registration that builds
+    /// these inputs because it reads the runtime's type checks (ADR-22524 D2).
+    pub(crate) named_fast_fill: NamedFastFill,
 }
+
+/// What the light named-call plan stores for one parameter: `None` when the
+/// fast path cannot serve it, else its constant default.
+pub(crate) type NamedFastFill = fn(&crate::ast::ParamDef) -> Option<Option<crate::value::Value>>;
 
 impl AdaptInputs {
     // Cost: O(1).
-    pub(crate) fn of(def: &crate::ast::FunctionDef) -> Self {
+    pub(crate) fn of(def: &crate::ast::FunctionDef, named_fast_fill: NamedFastFill) -> Self {
         Self {
+            named_fast_fill,
             params: def.params.clone(),
             param_defs: def.param_defs.clone(),
             return_type: def.return_type.clone(),
@@ -188,7 +197,7 @@ impl AdaptInputs {
         // declaring statement's own `use fatal;` (if any, earlier in the same scope)
         // has run, and would wrongly bake in `false`.
         adapted.precompute_param_local_slots();
-        adapted.precompute_named_call_plan(crate::runtime::named_fast_fill);
+        adapted.precompute_named_call_plan(self.named_fast_fill);
         adapted.precompute_param_name_syms();
         Arc::new(adapted)
     }

@@ -13,7 +13,7 @@
 use super::region::Region;
 use super::snapshot::{SampledTotals, totals};
 use super::{CallsiteLocation, LineLocation, LineRegion, RoutineLocation};
-use crate::runtime::RoutineFrame;
+use crate::routine_frame::RoutineFrame;
 use crate::symbol::Symbol;
 use rustc_hash::FxHashSet;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};

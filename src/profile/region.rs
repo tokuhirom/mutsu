@@ -152,7 +152,7 @@ pub(crate) struct RegionGuard {
 pub(crate) fn enter(region: Region) -> RegionGuard {
     RegionGuard {
         region,
-        armed: crate::vm::vm_poll::profiler_armed(),
+        armed: crate::poll_state::profiler_armed(),
     }
 }
 

@@ -643,6 +643,7 @@ mod error;
 mod error_construct;
 mod error_typed;
 mod host_value_ext;
+pub(crate) mod missing_param;
 pub(crate) use host_value_ext::install_codec as install_host_value_codec;
 pub(crate) use host_value_ext::{install_host_factory, make_scalar_cell};
 mod ast_host_state;
