@@ -502,7 +502,7 @@ impl Interpreter {
                 let type_name = args[0].to_string_value();
                 let key = args[1].to_string_value();
                 let value = args[2].clone();
-                self.type_metadata_mut(type_name)
+                self.types.type_metadata_mut(type_name)
                     .insert(key, value);
                 Ok(Value::NIL)
             }

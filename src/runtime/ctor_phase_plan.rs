@@ -273,7 +273,7 @@ impl Interpreter {
         // Every step receives the same arguments: their half of the lean
         // frame's per-call check is answered once (`vm_phase_step_lean`).
         let pargs = crate::vm::vm_phase_step_lean::PhaseStepArgs::new(args, live_has_alias);
-        let staged = method_name == "BUILD" && self.has_staged_ancestor_attr_defaults(&cell);
+        let staged = method_name == "BUILD" && self.types.has_staged_ancestor_attr_defaults(&cell);
         for step in steps.iter() {
             crate::alloc_scope!("phase-steps:step");
             if staged {

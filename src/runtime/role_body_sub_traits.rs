@@ -119,7 +119,7 @@ impl Interpreter {
                 let routine = self.sub_value_from_function_def((*def).clone());
                 self.env.insert(code_var_key, routine);
             }
-            self.routines_mut().functions_mut().insert(fq, def);
+            self.types.routines_mut().functions_mut().insert(fq, def);
             self.invalidate_fn_resolution_for_keys([fq]);
         }
         // A role a trait mixed in is carried over onto the routine, cloned

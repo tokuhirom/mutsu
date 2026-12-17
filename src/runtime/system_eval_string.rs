@@ -295,7 +295,7 @@ impl Interpreter {
             .copied()
             .collect();
         if !eval_main_keys.is_empty() {
-            let mut registry = self.routines_mut();
+            let mut registry = self.types.routines_mut();
             for key in &eval_main_keys {
                 registry.functions_mut().remove(key);
             }

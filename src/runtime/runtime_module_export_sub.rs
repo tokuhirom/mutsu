@@ -831,7 +831,7 @@ impl Interpreter {
         // compiles to a bare (sigil-stripped) `GetGlobal` — the same key an
         // `our $x` module global lands under — so the sigil must be dropped for
         // scalars. Arrays/hashes/subs are read under their sigilled name.
-        self.unsuppress_name(&key);
+        self.types.unsuppress_name(&key);
         let env_key = match sigil {
             Some('$') => key[1..].to_string(),
             _ => key,
@@ -843,7 +843,7 @@ impl Interpreter {
         } else {
             env_key.clone()
         };
-        self.unsuppress_name(&normalized_env_key);
+        self.types.unsuppress_name(&normalized_env_key);
         if sigil == Some('&') {
             let package = self.current_package();
             self.record_imported_routine_alias(&package, &env_key[1..]);

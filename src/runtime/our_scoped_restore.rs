@@ -71,7 +71,7 @@ impl Interpreter {
         let table = table.clone();
         drop(registry);
         if untouched {
-            self.routines_mut().our_scoped_restore_memo = OurScopedRestoreMemo {
+            self.types.routines_mut().our_scoped_restore_memo = OurScopedRestoreMemo {
                 table: Some(table),
                 functions_version: functions.version(),
                 package: Some(package),

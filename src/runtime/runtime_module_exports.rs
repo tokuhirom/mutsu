@@ -23,7 +23,7 @@ impl Interpreter {
             }
             _ => target_key,
         };
-        let mut registry = self.routines_mut();
+        let mut registry = self.types.routines_mut();
         let funcs = registry.functions_mut();
         let mut idx = 0usize;
         loop {
@@ -204,10 +204,10 @@ impl Interpreter {
                     .0
             } else {
                 let key = Symbol::intern(&target_key);
-                self.routines_mut().functions_mut().insert(key, def.clone());
+                self.types.routines_mut().functions_mut().insert(key, def.clone());
                 key
             };
-            std::sync::Arc::make_mut(&mut self.routines_mut().our_scoped_functions)
+            std::sync::Arc::make_mut(&mut self.types.routines_mut().our_scoped_functions)
                 .insert(installed_key, def);
             crate::runtime::cow_table_mut(
                 &mut self.module.world.module_registered_functions.write_guard(),
@@ -456,13 +456,13 @@ impl Interpreter {
                     .0
             } else {
                 let key = Symbol::intern(&target_key);
-                self.routines_mut()
+                self.types.routines_mut()
                     .functions_mut()
                     .entry(key)
                     .or_insert_with(|| def.clone());
                 key
             };
-            std::sync::Arc::make_mut(&mut self.routines_mut().our_scoped_functions)
+            std::sync::Arc::make_mut(&mut self.types.routines_mut().our_scoped_functions)
                 .insert(installed_key, def);
             crate::runtime::cow_table_mut(
                 &mut self.module.world.module_registered_functions.write_guard(),
@@ -506,7 +506,7 @@ impl Interpreter {
         let proto_def = self.routines().proto_functions.get(&proto_key).cloned();
         if let Some(def) = proto_def {
             let target = crate::qualified::qualified(Symbol::intern(&module), name_sym);
-            self.routines_mut()
+            self.types.routines_mut()
                 .proto_functions_mut()
                 .entry(target)
                 .or_insert(def);
@@ -582,14 +582,14 @@ impl Interpreter {
             }
         });
         for key in keys {
-            let removed = self.routines_mut().functions_mut().remove(&key);
+            let removed = self.types.routines_mut().functions_mut().remove(&key);
             if let Some(def) = removed {
                 self.log_import_write(crate::runtime::ImportWrite::Function(key, Some(def)));
                 removed_keys.push(key);
             }
         }
         let proto = self
-            .routines_mut()
+            .types.routines_mut()
             .proto_functions_mut()
             .remove(&target_sym);
         if let Some(def) = proto {
@@ -602,7 +602,7 @@ impl Interpreter {
             ));
         }
         // Replace the old proto marker along with its candidate family.
-        self.routines_mut()
+        self.types.routines_mut()
             .proto_subs_retain(|key| key != target_single);
         if !in_scope && !removed_keys.is_empty() {
             // A top-level import has no scope to restore: the family is gone
@@ -1211,7 +1211,7 @@ impl Interpreter {
                     target.clone()
                 };
                 if !crate::qualified::is_qualified_str(&target) {
-                    self.unsuppress_name(term_spelling.unwrap_or(&target));
+                    self.types.unsuppress_name(term_spelling.unwrap_or(&target));
                 }
                 // Slice F (env<->locals coherence): `import` writes the symbol
                 // into env by name, but a later bare reference (e.g. an imported
@@ -1296,7 +1296,7 @@ impl Interpreter {
                         _ => false,
                     })
                 {
-                    self.unsuppress_name(&short);
+                    self.types.unsuppress_name(&short);
                     // Part of the loading module's own lexical scope too (see
                     // `module_imported_names`).
                     if !self.module.module_load_stack.is_empty() {

@@ -158,25 +158,25 @@ impl Interpreter {
         };
         for (key, def) in own.functions {
             if !self.routines().functions.contains_key(&key) {
-                self.routines_mut().functions_mut().insert(key, def);
+                self.types.routines_mut().functions_mut().insert(key, def);
                 added.functions.push(key);
             }
         }
         for (key, def) in own.imported {
             if !self.routines().functions.contains_key(&key) {
-                self.routines_mut().functions_mut().insert(key, def);
+                self.types.routines_mut().functions_mut().insert(key, def);
                 added.functions.push(key);
             }
         }
         for (key, def) in own.protos {
             if !self.routines().proto_functions.contains_key(&key) {
-                self.routines_mut().proto_functions_mut().insert(key, def);
+                self.types.routines_mut().proto_functions_mut().insert(key, def);
                 added.protos.push(key);
             }
         }
         for key in own.proto_subs {
             if !self.routines().proto_subs_contains(&key) {
-                self.routines_mut().proto_subs_insert(key.clone());
+                self.types.routines_mut().proto_subs_insert(key.clone());
                 added.proto_subs.push(key);
             }
         }
@@ -193,13 +193,13 @@ impl Interpreter {
             return;
         }
         for key in &added.functions {
-            self.routines_mut().functions_mut().remove(key);
+            self.types.routines_mut().functions_mut().remove(key);
         }
         for key in &added.protos {
-            self.routines_mut().proto_functions_mut().remove(key);
+            self.types.routines_mut().proto_functions_mut().remove(key);
         }
         let gone: HashSet<&String> = added.proto_subs.iter().collect();
-        self.routines_mut().proto_subs_retain(|key| !gone.contains(key));
+        self.types.routines_mut().proto_subs_retain(|key| !gone.contains(key));
         self.invalidate_fn_resolution();
     }
 

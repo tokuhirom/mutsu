@@ -182,7 +182,7 @@ impl Interpreter {
                 );
                 let def = self.routines().functions.get(&key).cloned();
                 if let Some(def) = def {
-                    std::sync::Arc::make_mut(&mut self.routines_mut().our_scoped_functions)
+                    std::sync::Arc::make_mut(&mut self.types.routines_mut().our_scoped_functions)
                         .insert(key, def);
                 }
             }

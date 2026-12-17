@@ -76,7 +76,7 @@ impl Interpreter {
         // Most methods have no class declaration and skip both operations.
         let scopes_lexical_types = !cc.class_decl_plans.is_empty();
         if scopes_lexical_types {
-            self.push_lexical_class_scope();
+            self.types.push_lexical_class_scope();
         }
         let result = self.call_compiled_method_in_unit(
             receiver_class_name,
@@ -91,7 +91,7 @@ impl Interpreter {
             skip_constraint_recheck,
         );
         if scopes_lexical_types {
-            self.pop_lexical_class_scope();
+            self.types.pop_lexical_class_scope();
         }
         self.current_unit = saved_unit;
         result.map_err(|mut err| {
@@ -671,7 +671,7 @@ impl Interpreter {
                     attr_name,
                 );
                 if let Some(def) = default_val {
-                    self.set_attr_var_defaults(attr_name, def);
+                    self.types.set_attr_var_defaults(attr_name, def);
                 }
             }
         }
@@ -1638,7 +1638,7 @@ impl Interpreter {
         let saved_unit = std::mem::replace(&mut self.current_unit, unit);
         let scopes_lexical_types = !cc.class_decl_plans.is_empty();
         if scopes_lexical_types {
-            self.push_lexical_class_scope();
+            self.types.push_lexical_class_scope();
         }
         let result = self.call_compiled_method_fast_in_unit(
             receiver_class_name,
@@ -1652,7 +1652,7 @@ impl Interpreter {
             hints,
         );
         if scopes_lexical_types {
-            self.pop_lexical_class_scope();
+            self.types.pop_lexical_class_scope();
         }
         self.current_unit = saved_unit;
         result

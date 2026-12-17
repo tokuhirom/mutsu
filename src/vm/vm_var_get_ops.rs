@@ -1306,7 +1306,7 @@ impl Interpreter {
                     return Err(self.no_such_qualified_symbol(pkg, sym));
                 }
             }
-        } else if name.chars().count() == 1 && !self.is_name_suppressed(name) {
+        } else if name.chars().count() == 1 && !self.types.is_name_suppressed(name) {
             // Single unicode character — check for vulgar fractions etc. A
             // suppressed name is excluded so a one-letter out-of-scope lexical
             // class (`{ my class B { } }; B.new`) reaches the undeclared-name
@@ -1406,7 +1406,7 @@ impl Interpreter {
             // when its `END` runs, so the term is its `&name`, resolved as a
             // `&name` read there is.
             self.vm_call_on_value(code, Vec::new(), Some(compiled_fns))?
-        } else if self.is_name_suppressed(name) {
+        } else if self.types.is_name_suppressed(name) {
             // Nothing in scope resolved the name and it is the short name of a
             // type private to some class body — raku reports that as undeclared
             // rather than degrading it to a bareword string.

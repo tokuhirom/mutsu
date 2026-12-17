@@ -321,7 +321,7 @@ impl Interpreter {
             let is_param = args.is_some();
             let args = args.unwrap_or_default();
             result = self.compose_role_on_value(result, &role_name, &args, is_param)?;
-            result = self.stamp_role_application_group(result, std::slice::from_ref(&role_name));
+            result = self.types.stamp_role_application_group(result, std::slice::from_ref(&role_name));
         }
         Ok(result)
     }
@@ -1064,7 +1064,7 @@ impl Interpreter {
             self.push_build_write_frame(&inv);
             self.stage_ancestor_attr_defaults(cn_resolved, class_name, &inv, &deferred_defaults);
             let build_result = self.run_bless_build_phase(class_name, &inv, &args);
-            let build_writes = self.pop_build_write_frame();
+            let build_writes = self.types.pop_build_write_frame();
             build_result?;
             // Now that BUILD has had its say, apply the initializers it left
             // untouched (raku's order; see runtime/attr_build_defaults.rs).

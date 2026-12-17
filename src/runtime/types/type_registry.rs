@@ -330,7 +330,7 @@ impl Interpreter {
         // through this mechanism, and a later re-declaration un-suppresses the name.
         // The suppression probe first: it is one set lookup and almost always
         // misses, so the name is interned only for a suppressed short name.
-        if self.is_name_suppressed(name) && !crate::qualified::is_qualified(Symbol::intern(name)) {
+        if self.types.is_name_suppressed(name) && !crate::qualified::is_qualified(Symbol::intern(name)) {
             return false;
         }
         if self.has_type_direct(name) {
@@ -939,7 +939,7 @@ impl Interpreter {
         // suppressed at the scope's end, and only a type a class or role body
         // declared stays visible through its package (#17750).
         if found.contains('\u{0}')
-            && self.is_name_suppressed(name)
+            && self.types.is_name_suppressed(name)
             && !self.types.class_scoped_short_names.contains(name)
         {
             return None;
@@ -1485,7 +1485,7 @@ impl Interpreter {
         // A `my`-scoped user type whose enclosing block has exited is suppressed
         // and no longer resolvable under its bare short name (built-in types are
         // never suppressed, so this never hides a core type). Mirrors `has_type`.
-        if self.is_name_suppressed(base) && !crate::qualified::is_qualified(Symbol::intern(base)) {
+        if self.types.is_name_suppressed(base) && !crate::qualified::is_qualified(Symbol::intern(base)) {
             return false;
         }
         // Check built-in types

@@ -102,7 +102,7 @@ impl Interpreter {
     pub(crate) fn is_qualified_package_decl(&self, name: &str) -> bool {
         crate::qualified::is_qualified_str(name)
             && self.registry().package_kinds.contains_key(name)
-            && !self.is_my_scoped_package_item(name)
+            && !self.types.is_my_scoped_package_item(name)
     }
 
     /// Whether the bare `name` is a `package`/`module` the program declared at
@@ -115,7 +115,7 @@ impl Interpreter {
         !crate::qualified::is_qualified_str(name)
             && !name.starts_with(['$', '@', '%', '&'])
             && self.registry().package_kinds.contains_key(name)
-            && !self.is_my_scoped_package_item(name)
+            && !self.types.is_my_scoped_package_item(name)
     }
 
     /// Bind the package-qualified symbol `name` to `value`: in

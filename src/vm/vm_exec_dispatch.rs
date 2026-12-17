@@ -6546,11 +6546,11 @@ impl Interpreter {
                 self.update_local_if_exists(code, &name, &pkg_val);
                 if storage != name {
                     self.bind_lexical_type_keys(&storage, &[name.as_str()]);
-                    self.adopt_lexical_type_metadata(&storage);
+                    self.types.adopt_lexical_type_metadata(&storage);
                 }
                 // Mark as my-scoped so the package is hidden from global
                 // lookups and package stash resolution outside its scope.
-                self.mark_my_scoped_package_item(storage.clone());
+                self.types.mark_my_scoped_package_item(storage.clone());
                 let name_sym = Symbol::intern(&name);
                 self.record_lexical_package_unit(name_sym);
                 // A module's routine names `Name::member` from wherever it is

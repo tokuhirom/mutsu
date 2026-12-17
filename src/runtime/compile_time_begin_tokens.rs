@@ -87,7 +87,7 @@ impl Interpreter {
     // k = the entries.
     pub(super) fn restore_begin_tokens(&mut self, snapshot: BeginTokensSnapshot) {
         {
-            let mut routines = self.routines_mut();
+            let mut routines = self.types.routines_mut();
             let token_defs = std::sync::Arc::make_mut(&mut routines.deref_mut_tables().token_defs);
             for (key, previous) in snapshot.0 {
                 match previous {

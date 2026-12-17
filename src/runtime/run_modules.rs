@@ -1807,7 +1807,7 @@ impl Interpreter {
                             // lets a private type shadow a same-named declaration
                             // in the importing compunit (#8120).
                             (!exported_type_names.contains(*name)
-                                && self.is_my_scoped_package_item(&target))
+                                && self.types.is_my_scoped_package_item(&target))
                                 || (!Self::package_is_owned_by(&target, module)
                                     && !registered_here.contains(&target))
                         }
@@ -1830,7 +1830,7 @@ impl Interpreter {
                             return None;
                         };
                         (Self::package_is_owned_by(&target.resolve(), module)
-                            && self.is_my_scoped_package_item(&target.resolve()))
+                            && self.types.is_my_scoped_package_item(&target.resolve()))
                         .then(|| {
                             (
                                 crate::runtime::term_names::lexical_type_key(name),
@@ -2189,7 +2189,7 @@ impl Interpreter {
                     })
                     || self.parse_time_hook_exports_main(module));
             Self::remove_leaked_main_routines(
-                self.routines_mut().functions_mut(),
+                self.types.routines_mut().functions_mut(),
                 &before_function_keys,
                 main_exported,
             );

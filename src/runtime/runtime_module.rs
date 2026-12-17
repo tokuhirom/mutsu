@@ -116,53 +116,6 @@ impl Interpreter {
             .unwrap_or_else(|| self.current_package())
     }
 
-    /// Put back the short type-name aliases an import scope's importer package
-    /// held when the scope opened ([`ImportScopeSnapshot::importer_type_aliases`]).
-    // Cost: O(1) when the scope wrote no alias; otherwise one table write (a
-    // copy-on-write clone of the table while the snapshot or a thread shares
-    // it).
-    pub(crate) fn restore_importer_type_aliases(
-        &mut self,
-        (importer, before): (
-            String,
-            std::sync::Arc<crate::runtime::package_keyed::PackageKeyed<String>>,
-        ),
-    ) {
-        if std::sync::Arc::ptr_eq(&before, &self.types.package_type_aliases) {
-            return;
-        }
-        let aliases = before.get(&importer);
-        if self.types.package_type_aliases.get(&importer) == aliases {
-            return;
-        }
-        // When the importer's entry is all that changed (the module itself
-        // was loaded before the scope opened), put the very `before` table
-        // back: a replayed block `use` finds its tables by identity
-        // (`lexical_import_replay`).
-        let current = &self.types.package_type_aliases;
-        let others = |table: &crate::runtime::package_keyed::PackageKeyed<String>| {
-            table.len() - usize::from(table.contains_key(&importer))
-        };
-        if others(current) == others(&before)
-            && current
-                .iter()
-                .filter(|(pkg, _)| **pkg != importer)
-                .all(|(pkg, entries)| before.get(pkg) == Some(entries))
-        {
-            self.types.package_type_aliases = before;
-            return;
-        }
-        let aliases = aliases.cloned();
-        let table = crate::runtime::cow_table_mut(&mut self.types.package_type_aliases);
-        match aliases {
-            Some(aliases) => {
-                table.insert(importer, aliases);
-            }
-            None => {
-                table.remove(&importer);
-            }
-        }
-    }
 
     /// The innermost open import scope, when it belongs to `importer`'s
     /// compunit. Only the importing compunit's own scope owns an import: a
@@ -362,7 +315,7 @@ impl Interpreter {
         for write in writes.into_iter().rev() {
             match write {
                 ImportWrite::Function(key, prior) => {
-                    let mut registry = self.routines_mut();
+                    let mut registry = self.types.routines_mut();
                     let functions = registry.functions_mut();
                     match prior {
                         Some(def) => {
@@ -375,7 +328,7 @@ impl Interpreter {
                     changed.push(key);
                 }
                 ImportWrite::Proto(key, prior) => {
-                    let mut registry = self.routines_mut();
+                    let mut registry = self.types.routines_mut();
                     let protos = registry.proto_functions_mut();
                     match prior {
                         Some(def) => {
@@ -387,7 +340,7 @@ impl Interpreter {
                     }
                 }
                 ImportWrite::ProtoSub(name, was_present) => {
-                    let mut registry = self.routines_mut();
+                    let mut registry = self.types.routines_mut();
                     if was_present {
                         registry.proto_subs_insert(name);
                     } else {
@@ -398,7 +351,7 @@ impl Interpreter {
                     self.module.revoke_scoped_family_import(name, unit, importer);
                 }
                 ImportWrite::TokenDefs(key, prior) => {
-                    let mut registry = self.routines_mut();
+                    let mut registry = self.types.routines_mut();
                     let tokens = std::sync::Arc::make_mut(&mut registry.token_defs);
                     match prior {
                         Some(defs) => {
@@ -452,7 +405,7 @@ impl Interpreter {
                 unit: _,
                 importer_type_aliases,
             } = snapshot;
-            self.restore_importer_type_aliases(importer_type_aliases);
+            self.types.restore_importer_type_aliases(importer_type_aliases);
             // A `GLOBAL::MAIN` candidate a module declared is lexical to the
             // import scope that loaded the module, even when a parse-time
             // `use` registered it before the scope opened: only the program's
@@ -1037,13 +990,13 @@ impl Interpreter {
                     // (Math::Arrow `use ... :constants` after a plain `use`).
                     let global_key = Symbol::intern(&format!("GLOBAL::{}", name));
                     if !func_keys_before.contains(&global_key) {
-                        let removed = self.routines_mut().functions_mut().remove(&global_key);
+                        let removed = self.types.routines_mut().functions_mut().remove(&global_key);
                         if let Some(def) = removed {
                             let qualified = Symbol::intern(
                                 crate::qualified::qualified_text(module, name).as_str(),
                             );
                             renamed_keys.extend([global_key, qualified]);
-                            self.routines_mut()
+                            self.types.routines_mut()
                                 .functions_mut()
                                 .entry(qualified)
                                 .or_insert(def);
@@ -1062,14 +1015,14 @@ impl Interpreter {
                         .copied()
                         .collect();
                     for mk in multi_keys {
-                        let removed = self.routines_mut().functions_mut().remove(&mk);
+                        let removed = self.types.routines_mut().functions_mut().remove(&mk);
                         if let Some(def) = removed {
                             let suffix = mk.as_str().strip_prefix("GLOBAL::").unwrap().to_string();
                             let qualified = Symbol::intern(
                                 crate::qualified::qualified_text(module, &suffix).as_str(),
                             );
                             renamed_keys.extend([mk, qualified]);
-                            self.routines_mut()
+                            self.types.routines_mut()
                                 .functions_mut()
                                 .entry(qualified)
                                 .or_insert(def);
@@ -1139,7 +1092,7 @@ impl Interpreter {
                 .copied()
                 .collect();
             for &k in &non_exported_op_globals {
-                self.routines_mut().functions_mut().remove(&k);
+                self.types.routines_mut().functions_mut().remove(&k);
             }
             // Invalidate name-keyed resolution caches.
             self.invalidate_fn_resolution_changing_keys(non_exported_op_globals);
@@ -1196,7 +1149,7 @@ impl Interpreter {
                     .copied()
                     .collect();
                 for &k in &leaked_globals {
-                    self.routines_mut().functions_mut().remove(&k);
+                    self.types.routines_mut().functions_mut().remove(&k);
                 }
                 // Invalidate name-keyed resolution caches.
                 self.invalidate_fn_resolution_changing_keys(leaked_globals);
@@ -1420,5 +1373,55 @@ impl crate::runtime::module_state::ModuleState {
                 .read()
                 .contains(&sym)
         })
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Put back the short type-name aliases an import scope's importer package
+    /// held when the scope opened ([`ImportScopeSnapshot::importer_type_aliases`]).
+    // Cost: O(1) when the scope wrote no alias; otherwise one table write (a
+    // copy-on-write clone of the table while the snapshot or a thread shares
+    // it).
+    pub(crate) fn restore_importer_type_aliases(
+        &mut self,
+        (importer, before): (
+            String,
+            std::sync::Arc<crate::runtime::package_keyed::PackageKeyed<String>>,
+        ),
+    ) {
+        if std::sync::Arc::ptr_eq(&before, &self.package_type_aliases) {
+            return;
+        }
+        let aliases = before.get(&importer);
+        if self.package_type_aliases.get(&importer) == aliases {
+            return;
+        }
+        // When the importer's entry is all that changed (the module itself
+        // was loaded before the scope opened), put the very `before` table
+        // back: a replayed block `use` finds its tables by identity
+        // (`lexical_import_replay`).
+        let current = &self.package_type_aliases;
+        let others = |table: &crate::runtime::package_keyed::PackageKeyed<String>| {
+            table.len() - usize::from(table.contains_key(&importer))
+        };
+        if others(current) == others(&before)
+            && current
+                .iter()
+                .filter(|(pkg, _)| **pkg != importer)
+                .all(|(pkg, entries)| before.get(pkg) == Some(entries))
+        {
+            self.package_type_aliases = before;
+            return;
+        }
+        let aliases = aliases.cloned();
+        let table = crate::runtime::cow_table_mut(&mut self.package_type_aliases);
+        match aliases {
+            Some(aliases) => {
+                table.insert(importer, aliases);
+            }
+            None => {
+                table.remove(&importer);
+            }
+        }
     }
 }

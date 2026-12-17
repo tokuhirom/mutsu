@@ -76,7 +76,7 @@ impl Interpreter {
         source_path: Option<&str>,
     ) {
         let key = Symbol::intern(crate::qualified::qualified_text(package, name).as_str());
-        let Some(def) = self.routines_mut().functions_mut().remove(&key) else {
+        let Some(def) = self.types.routines_mut().functions_mut().remove(&key) else {
             return;
         };
         let unit = self.io.unit_of_source(source_path.or(def.source_file.as_deref()));
@@ -120,7 +120,7 @@ impl Interpreter {
         if let Some(def) = removed {
             let class_key = Symbol::intern(crate::qualified::qualified_text(class, name).as_str());
             let role_key = Symbol::intern(crate::qualified::qualified_text(role_name, name).as_str());
-            self.routines_mut().functions_mut().entry(role_key).or_insert(def);
+            self.types.routines_mut().functions_mut().entry(role_key).or_insert(def);
             self.invalidate_fn_resolution_for_keys([class_key, role_key]);
         }
     }
@@ -200,20 +200,20 @@ impl Interpreter {
             // Only a lexical `sub`/`my sub` is compunit-private -- exactly the
             // distinction `my_scoped_package_items` already records at
             // registration time (see `qualified_name_hidden_here`).
-            if !self.is_my_scoped_package_item(&key.resolve()) {
+            if !self.types.is_my_scoped_package_item(&key.resolve()) {
                 continue;
             }
             let name_sym = Symbol::intern(&name);
             if self.module.world.prelude_sub_names.read().contains(&name_sym) {
                 continue;
             }
-            let Some(def) = self.routines_mut().functions_mut().remove(&key) else {
+            let Some(def) = self.types.routines_mut().functions_mut().remove(&key) else {
                 continue;
             };
             if own_export && let Some(module) = module {
-                std::sync::Arc::make_mut(&mut self.routines_mut().our_scoped_functions)
+                std::sync::Arc::make_mut(&mut self.types.routines_mut().our_scoped_functions)
                     .remove(&key);
-                self.routines_mut()
+                self.types.routines_mut()
                     .functions_mut()
                     .entry(crate::qualified::qualified(
                         Symbol::intern(module),
@@ -337,10 +337,10 @@ impl Interpreter {
                 };
                 def
             } else {
-                let Some(def) = self.routines_mut().functions_mut().remove(&key) else {
+                let Some(def) = self.types.routines_mut().functions_mut().remove(&key) else {
                     continue;
                 };
-                std::sync::Arc::make_mut(&mut self.routines_mut().our_scoped_functions)
+                std::sync::Arc::make_mut(&mut self.types.routines_mut().our_scoped_functions)
                     .remove(&key);
                 def
             };
