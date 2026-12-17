@@ -88,7 +88,7 @@ impl Interpreter {
             ),
             _ => unreachable!("exec_call_func_site on a non-CallFunc opcode"),
         };
-        self.disarm_task_root_call();
+        self.async_state.disarm_task_root_call();
         r.map_err(|mut e| {
             if Self::is_await_park(&e) {
                 // The loops and `try` regions the park unwinds through re-enter

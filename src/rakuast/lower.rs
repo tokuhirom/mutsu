@@ -1509,7 +1509,11 @@ fn lower_phaser(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeEr
     };
     Ok(match ran {
         Some(left) => {
-            let value = super::origin::begin_ran_value(node);
+            let value = super::origin::begin_ran_value(node).map(crate::ast::Literal::hosted);
+            let left: Vec<(String, crate::ast::Literal)> = left
+                .into_iter()
+                .map(|(name, value)| (name, crate::ast::Literal::hosted(value)))
+                .collect();
             Stmt::ran_begin_replay(&phaser, &left, value.as_ref())
         }
         None => phaser,
@@ -1902,9 +1906,11 @@ fn lower_regex_declaration(names: &NameScope, node: &RakuAstNode) -> Result<Stmt
     };
     let value = super::regex_declaration::restore_source(
         node,
-        Value::regex(execution_pattern).with_regex_source_tree(tree.clone()),
+        crate::ast::regex_lit::RegexLit::plain(execution_pattern).with_source_tree(tree.clone()),
     )?;
-    let body = vec![Stmt::Expr(Expr::Literal(crate::ast::Literal::from(value)))];
+    let body = vec![Stmt::Expr(Expr::Literal(crate::ast::Literal::regex_lit(
+        value,
+    )))];
     let source_regex = Some(tree);
     let (params, param_defs) = signature_positional_params(names, node)?;
     let (is_my, is_our) = regex_declaration_scope(node)?;
@@ -3756,7 +3762,7 @@ pub(super) fn term_identifier_expr(names: &NameScope, name: &str) -> Expr {
             if crate::parser::term_keywords_shadowable() {
                 Expr::ShadowableTermKeyword {
                     name: crate::symbol::Symbol::intern(name),
-                    value,
+                    value: crate::ast::Literal::from(value),
                 }
             } else {
                 Expr::Literal(crate::ast::Literal::from(value))
@@ -3769,7 +3775,7 @@ pub(super) fn term_identifier_expr(names: &NameScope, name: &str) -> Expr {
             if crate::parser::term_keywords_shadowable() {
                 Expr::ShadowableTermKeyword {
                     name: crate::symbol::Symbol::intern(name),
-                    value,
+                    value: crate::ast::Literal::from(value),
                 }
             } else {
                 Expr::Literal(crate::ast::Literal::from(value))
@@ -4609,10 +4615,10 @@ fn lower_anon_regex_declaration(
         .then(|| signature_positional_params(names, node))
         .transpose()?
         .map(|(_, defs)| defs);
-    Ok(Expr::Literal(crate::ast::Literal::from(
+    Ok(Expr::Literal(crate::ast::Literal::regex_lit(
         super::regex_declaration::restore_source(
             node,
-            Value::anon_regex_code(pattern, params).with_regex_source_tree(tree),
+            crate::ast::regex_lit::RegexLit::anon_code(pattern, params).with_source_tree(tree),
         )?,
     )))
 }
@@ -4620,9 +4626,11 @@ fn lower_anon_regex_declaration(
 /// The execution value of a regex literal: what the parser builds from the
 /// same written adverbs (`rx:i/a/`, `m:g:x(2)/a/`), with the tree beside it.
 // Cost: O(n), n = size of the pattern and adverbs.
-fn regex_execution_value(tree: &RegexTree) -> Result<Value, RuntimeError> {
+fn regex_execution_value(
+    tree: &RegexTree,
+) -> Result<crate::ast::regex_lit::RegexLit, RuntimeError> {
     crate::parser::regex_execution_value(tree.to_source(), &tree.adverbs)
-        .map(|value| value.with_regex_source_tree(tree.clone()))
+        .map(|value| value.with_source_tree(tree.clone()))
         .ok_or_else(|| {
             RuntimeError::new("RakuAST: EVAL does not yet support this regex adverb".to_string())
         })
@@ -4734,7 +4742,7 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
             };
             let value = if is_rx_literal {
                 crate::parser::rx_execution_value(tree.to_source(), &tree.adverbs)
-                    .map(|value| value.with_regex_source_tree(tree.clone()))
+                    .map(|value| value.with_source_tree(tree.clone()))
                     .ok_or_else(|| {
                         RuntimeError::new("RakuAST: unsupported rx adverb".to_string())
                     })?

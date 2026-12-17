@@ -34,13 +34,17 @@ impl Interpreter {
         // argument as a compiled chunk.
         let (name, fallback) = match arg {
             crate::opcode::DeclTraitArg::Ast(expr) => match &**expr {
-                crate::ast::Expr::ShadowableTermKeyword { name, value } => (*name, value),
+                crate::ast::Expr::ShadowableTermKeyword { name, value } => {
+                    (*name, std::borrow::Cow::Owned(value.to_value()))
+                }
                 _ => return None,
             },
-            crate::opcode::DeclTraitArg::Compiled(chunk) => chunk.shadowable_term()?,
+            crate::opcode::DeclTraitArg::Compiled(chunk) => {
+                let (name, fallback) = chunk.shadowable_term()?;
+                (name, std::borrow::Cow::Borrowed(fallback))
+            }
             crate::opcode::DeclTraitArg::Literal(_) => return None,
         };
-        (!self.module.export_term_override_names.contains(&name))
-            .then_some(std::borrow::Cow::Borrowed(fallback))
+        (!self.module.export_term_override_names.contains(&name)).then_some(fallback)
     }
 }

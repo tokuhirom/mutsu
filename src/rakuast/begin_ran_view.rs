@@ -21,7 +21,17 @@ pub(super) fn view(
     };
     let node = view_node(stmt)?.map(|node| super::stub_package::apply(stmt, node));
     Ok(match ran {
-        Some((left, value)) => node.map(|node| mark(node, left, value)),
+        Some((left, value)) => node.map(|node| {
+            let left: Vec<(String, Value)> = left
+                .iter()
+                .map(|(name, value)| (name.clone(), value.to_value()))
+                .collect();
+            mark(
+                node,
+                &left,
+                value.map(crate::ast::Literal::to_value).as_ref(),
+            )
+        }),
         None => node,
     })
 }

@@ -1449,9 +1449,9 @@ impl Interpreter {
         self.inherit_puller_dynamics(&puller);
 
         // Push gather items collector
-        let saved_gather_len = self.gather_items_len();
-        self.push_gather_items(Vec::new());
-        self.push_gather_take_limit(None);
+        let saved_gather_len = self.async_state.gather_items_len();
+        self.async_state.push_gather_items(Vec::new());
+        self.async_state.push_gather_take_limit(None);
         Self::set_gather_running_collector(list, Some(saved_gather_len));
 
         // Initialize locals for the compiled code
@@ -1500,14 +1500,14 @@ impl Interpreter {
         drop(gather_last_guard);
         self.leave_gather_defining_unit(gather_scope);
         // Collect gather items
-        let items = self.pop_gather_items().unwrap_or_default();
-        self.pop_gather_take_limit();
+        let items = self.async_state.pop_gather_items().unwrap_or_default();
+        self.async_state.pop_gather_take_limit();
         Self::set_gather_running_collector(list, None);
 
         // Clean up extra gather items if needed
-        while self.gather_items_len() > saved_gather_len {
-            self.pop_gather_items();
-            self.pop_gather_take_limit();
+        while self.async_state.gather_items_len() > saved_gather_len {
+            self.async_state.pop_gather_items();
+            self.async_state.pop_gather_take_limit();
         }
 
         // Sync locals back to env before reading the result environment.

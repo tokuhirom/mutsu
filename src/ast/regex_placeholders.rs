@@ -1,7 +1,7 @@
 //! Placeholders written inside a regex literal (mutsu#10542).
 //!
 //! A match regex such as `/$^a/` reaches the AST as a regex *value* that keeps
-//! only its source text (`Expr::Literal(Value::Regex("$^a"))`), so the typed
+//! only its source text (`Expr::Literal` of a `RegexLit` over `$^a`), so the typed
 //! visitor sees no variable node in it. The source is scanned here instead,
 //! telling the two places a placeholder can sit apart:
 //!
@@ -14,7 +14,6 @@
 
 use super::{Expr, Stmt};
 use crate::ast_visit::{Visit, walk_expr, walk_stmt};
-use crate::value::{Value, ValueView};
 
 /// The placeholders of one regex source, in the format the placeholder
 /// collectors use (`^a`, `@^a`, `%^a`, `&^a`), first occurrence first.
@@ -28,20 +27,11 @@ pub(crate) struct RegexPlaceholders {
 // Cost: O(1).
 pub(crate) fn regex_literal_source(expr: &Expr) -> Option<String> {
     match expr {
-        Expr::Literal(value) => regex_value_source(&(value.to_value())),
+        Expr::Literal(value) => value.as_regex().map(|lit| lit.pattern().to_string()),
         Expr::MatchRegex(value)
         | Expr::RegexLiteral { value, .. }
         | Expr::MatchRegexTree { value, .. }
-        | Expr::MatchRegexDynamicAdverbs { value, .. } => regex_value_source(value),
-        _ => None,
-    }
-}
-
-// Cost: O(1).
-fn regex_value_source(value: &Value) -> Option<String> {
-    match value.view() {
-        ValueView::Regex(src) => Some(src.to_string()),
-        ValueView::RegexWithAdverbs(adverbs) => Some(adverbs.pattern.to_string()),
+        | Expr::MatchRegexDynamicAdverbs { value, .. } => Some(value.pattern().to_string()),
         _ => None,
     }
 }

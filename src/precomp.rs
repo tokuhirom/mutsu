@@ -226,7 +226,8 @@ pub(crate) fn interpreter_version() -> String {
     // 115: `Expr` gained `Host` (ADR-21905 D2).
     // 116: `OpCode::MopMacro` (ADR-22082).
     // 117: `Literal` holds common kinds natively, not as a `Value` (ADR-21905 D2).
-    const CACHE_FORMAT_VERSION: u32 = 118;
+    // 120: regex literals in the AST are `RegexLit`s, not `Value`s (ADR-21905 slice 6b).
+    const CACHE_FORMAT_VERSION: u32 = 120;
     // The exe mtime cannot change while this process runs, so stat it once —
     // every cache validation used to re-stat the (large) binary per module.
     static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -439,6 +440,10 @@ struct CacheMetadata {
 const MAX_DECODE_ALLOC: usize = 256 * 1024 * 1024;
 
 pub(crate) fn decode_config() -> impl bincode::config::Config {
+    // A host value in the bytes decodes through the host's codec; the
+    // decoders reach for this config, so the codec is in place before they
+    // run.
+    crate::value::install_host_value_codec();
     bincode::config::standard().with_limit::<MAX_DECODE_ALLOC>()
 }
 

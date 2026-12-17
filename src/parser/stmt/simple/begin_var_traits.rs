@@ -76,13 +76,18 @@ pub(in crate::parser) fn run_var_traits(stmt: Stmt) -> Result<Vec<Stmt>, String>
                 } = stmt
                     && *var == name
                     && !name.starts_with(['@', '%'])
-                    && let Some(value) = expr.constant_value()
-                    && !matches!(value.view(), crate::value::ValueView::ContainerRef(_))
+                    && let Some(value) = expr.constant_literal()
+                    && !value.is_container()
+                    && let Some(cell) = crate::ast::host_factory::scalar_cell(
+                        &crate::ast::host_factory::ScalarCell {
+                            shown_name: &format!("${name}"),
+                            constraint: None,
+                            value,
+                            default: None,
+                        },
+                    )
                 {
-                    let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(value.clone()));
-                    *expr = crate::ast::Expr::Host(crate::ast::HostValue::new(
-                        crate::value::Value::container_ref(cell),
-                    ));
+                    *expr = cell.into_expr();
                 }
             }
             let mut out = crate::var_trait_lift::entry_phasers(&name, &site);

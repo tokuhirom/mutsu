@@ -9,7 +9,6 @@
 //! (`constant_value_at_parse`), and the routine's name replaces the text.
 
 use crate::ast::{Expr, Stmt};
-use crate::value::ValueView;
 
 /// The operator spelling (`&infix:<*>`) of the routine the precedence trait
 /// argument `arg` evaluates to at parse time, when `arg` is a term rather
@@ -50,7 +49,7 @@ pub(super) fn evaluated_precedence_target(arg: &str) -> Option<String> {
         let seen = take_unit_effects_seen();
         restore_unit_effects_seen(seen);
         match crate::parser::stmt::simple::run_unit_begin_value(&[Stmt::Expr(expr)], true) {
-            UnitBeginValue::Ran(ran) if let Some(value) = ran.constant_value() => value,
+            UnitBeginValue::Ran(ran) if let Some(value) = ran.constant_literal() => value,
             UnitBeginValue::Ran(_) | UnitBeginValue::Failed(_) | UnitBeginValue::Kept => {
                 restore_unit_effects_seen(seen);
                 return None;
@@ -59,11 +58,7 @@ pub(super) fn evaluated_precedence_target(arg: &str) -> Option<String> {
     };
     // A unit variable's pad value is its container.
     let value = value.deref_container();
-    let name = match value.view() {
-        ValueView::Routine { name, .. } => name,
-        ValueView::Sub(data) => data.name,
-        _ => return None,
-    };
+    let name = value.host()?.object().routine_name()?;
     let name = name.resolve();
     crate::op_prec::split_op_name(&name).map(|_| format!("&{name}"))
 }

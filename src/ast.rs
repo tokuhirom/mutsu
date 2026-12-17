@@ -1591,7 +1591,7 @@ pub(crate) enum Expr {
     /// untouched.
     ShadowableTermKeyword {
         name: crate::symbol::Symbol,
-        value: Value,
+        value: Literal,
     },
     /// A bare, paren-less, argument-less use of an imported routine's name
     /// (`t;`, `t.hi`) parsed in a compunit that `use`d a module exporting
@@ -1612,7 +1612,7 @@ pub(crate) enum Expr {
     /// RakuAST conversion. Execution still consumes `value` until the shared
     /// tree's lowering covers the whole regex grammar (ADR-0088).
     RegexLiteral {
-        value: Value,
+        value: regex_lit::RegexLit,
         tree: crate::regex_tree::RegexTree,
     },
     /// A literal whose original source text differs from the canonical
@@ -1673,11 +1673,11 @@ pub(crate) enum Expr {
     CodeVar(String),
     EnvIndex(String),
     /// m/pattern/ — match against $_ and return the result
-    MatchRegex(Value),
+    MatchRegex(regex_lit::RegexLit),
     /// A parser-created static m/pattern/ with its source-level tree retained
     /// for RakuAST conversion. Execution remains the existing match opcode.
     MatchRegexTree {
-        value: Value,
+        value: regex_lit::RegexLit,
         tree: crate::regex_tree::RegexTree,
     },
     /// `m:pos(EXPR)/pattern/` / `m:continue(EXPR)/pattern/` (and the `:p`/`:c`
@@ -1686,7 +1686,7 @@ pub(crate) enum Expr {
     /// patched with a freshly-evaluated `pos`/`continue` position at every
     /// match, since a plain `Value` constant cannot carry a live expression.
     MatchRegexDynamicAdverbs {
-        value: Value,
+        value: regex_lit::RegexLit,
         pos_expr: Option<Box<Expr>>,
         continue_expr: Option<Box<Expr>>,
         /// The `:nth` argument (`m:nth($n)/.../`, `m:2nd/.../`), evaluated at
@@ -3459,11 +3459,11 @@ pub(crate) enum Stmt {
     BeginRan {
         begin: Box<Stmt>,
         #[serde(skip)]
-        left: Vec<(String, crate::value::Value)>,
+        left: Vec<(String, Literal)>,
         /// The value it gave, which a `BEGIN` used as a value (`{ BEGIN 42 }`)
         /// still gives where it stood (ADR-0134).
         #[serde(skip)]
-        value: Option<crate::value::Value>,
+        value: Option<Literal>,
     },
     /// The body of a module `BEGIN` that ran at the module's parse with an
     /// effect the precompilation entry cannot record (a stash binding, a
@@ -3695,6 +3695,15 @@ impl Stmt {
         }
     }
 
+    /// [`Stmt::expr_constant`] as a literal (a host value as a host literal).
+    #[inline]
+    pub(crate) fn expr_constant_literal(&self) -> Option<Literal> {
+        match self {
+            Stmt::Expr(e) => e.constant_literal(),
+            _ => None,
+        }
+    }
+
     /// Like [`Stmt::expr_constant`], also for a `return` of a constant.
     #[inline]
     pub(crate) fn expr_or_return_constant(&self) -> Option<Value> {
@@ -3790,8 +3799,8 @@ impl Stmt {
 
     pub(crate) fn ran_begin_replay(
         begin: &Stmt,
-        left: &[(String, crate::value::Value)],
-        value: Option<&crate::value::Value>,
+        left: &[(String, Literal)],
+        value: Option<&Literal>,
     ) -> Stmt {
         if let Stmt::Phaser {
             bare: true, body, ..
@@ -3806,7 +3815,7 @@ impl Stmt {
                 ..
             } = &mut decl
             {
-                *expr = Expr::Host(crate::ast::HostValue::new(value.clone()));
+                *expr = value.clone().into_expr();
                 // It holds what the `BEGIN` left, even without an initializer
                 // of its own (`BEGIN my @log`).
                 *has_initializer = true;
@@ -3833,13 +3842,13 @@ impl Stmt {
                         .map(|(_, value)| {
                             // An array element takes the elements it was left
                             // with, not the array as one item.
-                            let value = match value.as_list_items() {
-                                Some(items) if var.name.starts_with('@') => {
-                                    crate::value::Value::slip(items.to_vec())
+                            let value = match value.host() {
+                                Some(host) if var.name.starts_with('@') => {
+                                    host.object().list_slip().unwrap_or_else(|| value.clone())
                                 }
                                 _ => value.clone(),
                             };
-                            Expr::Host(crate::ast::HostValue::new(value))
+                            value.into_expr()
                         })
                 })
                 .collect::<Option<Vec<_>>>()
@@ -3872,7 +3881,7 @@ impl Stmt {
                         ..
                     } = &mut decl
                     {
-                        *expr = Expr::Host(crate::ast::HostValue::new(value.clone()));
+                        *expr = value.clone().into_expr();
                         *has_initializer = true;
                     }
                     Some(decl)
@@ -3894,21 +3903,17 @@ impl Stmt {
     /// lifting makes the writes the variables' static values and `value` the
     /// constant of its site.
     // Cost: O(l), l = the values left.
-    pub(crate) fn begin_replay(
-        left: &[(String, crate::value::Value)],
-        value: Option<&crate::value::Value>,
-    ) -> Stmt {
+    pub(crate) fn begin_replay(left: &[(String, Literal)], value: Option<&Literal>) -> Stmt {
         if left.is_empty() && value.is_none() {
             return Stmt::Block(Vec::new());
         }
         let writes = left.iter().map(|(name, value)| Stmt::Assign {
             name: name.clone(),
-            expr: Expr::Host(crate::ast::HostValue::new(value.clone())),
+            expr: value.clone().into_expr(),
             op: AssignOp::Assign,
             target_is_sigilless: false,
         });
-        let given =
-            value.map(|value| Stmt::Expr(Expr::Host(crate::ast::HostValue::new(value.clone()))));
+        let given = value.map(|value| Stmt::Expr(value.clone().into_expr()));
         Stmt::Phaser {
             spans: None,
             kind: PhaserKind::Begin,
@@ -3983,12 +3988,14 @@ pub(crate) enum AssignOp {
 pub(crate) mod anon_state;
 pub(crate) mod compile_error;
 pub(crate) mod compile_error_typed;
+pub(crate) mod host_factory;
 pub(crate) mod host_slot;
 pub(crate) mod host_value;
 pub(crate) mod lit_view;
 pub(crate) mod literal;
 pub(crate) mod origin_hash;
 pub mod parse_failure;
+pub(crate) mod regex_lit;
 pub(crate) use host_value::HostValue;
 pub(crate) use literal::{LitView, Literal};
 pub(crate) mod atomic_op;
@@ -4078,6 +4085,17 @@ impl Expr {
         match self {
             Expr::Literal(lit) => Some(lit.to_value()),
             Expr::Host(host) => Some(host.value().clone()),
+            _ => None,
+        }
+    }
+
+    /// [`Expr::constant_value`] as a literal: a host value becomes a host
+    /// literal.
+    #[inline]
+    pub(crate) fn constant_literal(&self) -> Option<Literal> {
+        match self {
+            Expr::Literal(lit) => Some(lit.clone()),
+            Expr::Host(host) => Some(Literal::from_host(host.clone())),
             _ => None,
         }
     }

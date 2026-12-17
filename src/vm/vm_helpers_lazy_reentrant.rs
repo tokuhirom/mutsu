@@ -43,7 +43,7 @@ impl Interpreter {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .running_collector?;
-        let taken = self.gather_items_at(depth)?;
+        let taken = self.async_state.gather_items_at(depth)?;
         if needed <= taken.len() {
             return Some(Ok(taken[..needed].to_vec()));
         }

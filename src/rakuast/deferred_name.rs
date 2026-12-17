@@ -22,7 +22,8 @@ pub(super) fn view_node(
             node
         })),
         Expr::ShadowableTermKeyword { name, value } => {
-            Some(view_literal(names, value).map(|mut node| {
+            let value = value.to_value();
+            Some(view_literal(names, &value).map(|mut node| {
                 node.fields.push(leaf_field(
                     Some("shadowable-term-name"),
                     Value::str(name.resolve()),
@@ -68,7 +69,7 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Option<Result<Expr
                     RakuAstFieldValue::Node(value)
                         if field.name == Some("shadowable-term-fallback") =>
                     {
-                        Some(value.clone())
+                        Some(crate::ast::Literal::from(value.clone()))
                     }
                     _ => None,
                 })

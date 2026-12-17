@@ -1,7 +1,9 @@
 //! The exhaustive default recursion over [`Expr`]. See the module doc of
 //! [`super`] for why every field is named.
 
-use super::{NameKind, Visit, exprs, names, params, traits, walk_literal, walk_regex_tree};
+use super::{
+    NameKind, Visit, exprs, names, params, traits, walk_ast_literal, walk_host, walk_regex_tree,
+};
 use crate::ast::Expr;
 
 /// Visits every child of `e` (statements, expressions, parameters, regex
@@ -10,21 +12,21 @@ use crate::ast::Expr;
 pub(crate) fn walk_expr<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, e: &'ast Expr) {
     match e {
         Expr::Ast(node) => super::walk_parsed_expr(v, node),
-        Expr::Literal(value) => walk_literal(v, &(value.to_value())),
-        Expr::Host(value) => walk_literal(v, value.value()),
+        Expr::Literal(value) => walk_ast_literal(v, value),
+        Expr::Host(value) => walk_host(v, value),
         Expr::ShadowableTermKeyword { name, value } => {
             v.visit_name(name.as_str(), NameKind::Term);
-            walk_literal(v, value);
+            walk_ast_literal(v, value);
         }
         Expr::ExportTermOrCall { name, call } => {
             v.visit_name(name.as_str(), NameKind::Term);
             v.visit_expr(call);
         }
-        Expr::RegexLiteral { value, tree } | Expr::MatchRegexTree { value, tree } => {
-            walk_literal(v, value);
+        // A regex literal's value names nothing; its tree is walked.
+        Expr::RegexLiteral { value: _, tree } | Expr::MatchRegexTree { value: _, tree } => {
             walk_regex_tree(v, tree);
         }
-        Expr::LiteralSrc(value, _source) => walk_literal(v, &(value.to_value())),
+        Expr::LiteralSrc(value, _source) => walk_ast_literal(v, value),
         Expr::Spelled(spelled) => {
             let crate::ast::spelled::Spelled { expr, spelling: _ } = spelled.as_ref();
             v.visit_expr(expr);
@@ -63,15 +65,14 @@ pub(crate) fn walk_expr<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, e: &'ast Expr)
         Expr::CodeVar(name) => v.visit_name(name, NameKind::CodeVar),
         // The key of `%*ENV<key>` is data.
         Expr::EnvIndex(_key) => {}
-        Expr::MatchRegex(value) => walk_literal(v, value),
+        Expr::MatchRegex(_value) => {}
         Expr::MatchRegexDynamicAdverbs {
-            value,
+            value: _,
             pos_expr,
             continue_expr,
             nth_expr,
             x_expr,
         } => {
-            walk_literal(v, value);
             for e in [pos_expr, continue_expr, nth_expr, x_expr]
                 .into_iter()
                 .flatten()

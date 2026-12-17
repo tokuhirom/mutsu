@@ -54,7 +54,11 @@ impl Interpreter {
         // this `use` below, as rakudo runs it once per `use` statement, so
         // the parse reads the slang from here rather than from the activation
         // interpreter (ADR-17558 §7.10).
-        let args_key = super::compile_time_slang::slang_use_args_key(request.literal_args.as_deref());
+        let literal_args: Option<Vec<Value>> = request
+            .literal_args
+            .as_ref()
+            .map(|args| args.iter().map(crate::ast::Literal::to_value).collect());
+        let args_key = super::compile_time_slang::slang_use_args_key(literal_args.as_deref());
         let activation_recorded = request.activates_slang
             && match &args_key {
                 Some(args) => self.parse_time_slang_activation(bare, args.as_deref()).is_some(),
@@ -102,7 +106,7 @@ impl Interpreter {
         // would hand it over, so the import finds the map under the same key.
         let saved_export_args = std::mem::replace(
             &mut self.module.pending_use_export_args,
-            request.literal_args.clone(),
+            literal_args.clone(),
         );
         // A `use` in a module's own compile imports into the module's package,
         // as it does from the module's prologue (`import_target_package_for_load`
@@ -197,7 +201,7 @@ impl Interpreter {
             // tags to the hook, which the in-position import runs.
             Ok(()) if !self.module.module_export_defs.contains_key(bare) => {
                 match self.unknown_import_tag(bare, request.tags) {
-                    Some(tag) => LoadOutcome::Failed(Self::no_such_import_tag(bare, &tag)),
+                    Some(tag) => LoadOutcome::Failed(Self::no_such_import_tag(bare, &tag).into()),
                     None => LoadOutcome::Loaded,
                 }
             }
@@ -206,7 +210,7 @@ impl Interpreter {
             // unit runs (a `use lib` the parser could not fold, a repository a
             // BEGIN registers): the in-position `use` loads it, or reports it.
             Err(err) if err.is_unsatisfied_dependency() => LoadOutcome::NotTaken,
-            Err(err) => LoadOutcome::Failed(err),
+            Err(err) => LoadOutcome::Failed(err.into()),
         }
     }
 }
@@ -332,8 +336,8 @@ impl CompileTimeLoader for Interpreter {
     }
 
     // Cost: the import.
-    fn import_use(&mut self, use_stmt: &Stmt) -> Result<(), RuntimeError> {
-        self.import_parse_time_use(use_stmt)
+    fn import_use(&mut self, use_stmt: &Stmt) -> Result<(), crate::ast::parse_failure::ParseFailure> {
+        self.import_parse_time_use(use_stmt).map_err(Into::into)
     }
 
     // Cost: the package's registration.
@@ -354,13 +358,13 @@ impl CompileTimeLoader for Interpreter {
     }
 
     // Cost: O(1).
-    fn parse_time_routine(&mut self, name: &str) -> Option<Value> {
-        self.parse_time_routine_value(name)
+    fn parse_time_routine(&mut self, name: &str) -> Option<crate::ast::Literal> {
+        self.parse_time_routine_value(name).map(crate::ast::Literal::hosted)
     }
 
     // Cost: the routine's analysis and compile.
-    fn scope_sub_value(&mut self, decl: &Stmt) -> Option<Value> {
-        self.parse_time_scope_sub_value(decl)
+    fn scope_sub_value(&mut self, decl: &Stmt) -> Option<crate::ast::Literal> {
+        self.parse_time_scope_sub_value(decl).map(crate::ast::Literal::hosted)
     }
 
     // Cost: O(r), r = the roles the parse composed.
@@ -511,12 +515,13 @@ impl Interpreter {
         // guard is dropped: `parse` cannot capture `self` (it is mutably
         // borrowed by this call), so only `compile_time_loader::load_use`
         // re-borrows the interpreter while the guard lives.
+        crate::value::install_host_factory();
         let guard = unsafe { LoaderGuard::push(loader) };
         let result = parse().map_err(Into::into);
         drop(guard);
         let failure = crate::compile_time_loader::take_failure();
         match (result, failure) {
-            (Err(_), Some(failure)) => Err(failure),
+            (Err(_), Some(failure)) => Err(failure.into()),
             (result, _) => result,
         }
     }

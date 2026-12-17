@@ -9,11 +9,12 @@ use crate::value::{Value, ValueMap, ValueView, make_rat};
 use std::sync::Arc;
 
 impl Literal {
-    /// A regex literal with no adverbs, from its pattern text. A regex is a
-    /// code object, so the host builds it and the literal holds it.
+    /// A runtime value as a host literal, whatever its kind: what the host
+    /// hands the parser across the parse-time seam keeps being the object it
+    /// is (an `Expr::Host` where the tree places it).
     #[inline]
-    pub(crate) fn regex(pattern: String) -> Self {
-        Literal::from(Value::regex(pattern))
+    pub(crate) fn hosted(value: Value) -> Self {
+        Literal::from_host(HostValue::new(value))
     }
 
     /// The runtime value this literal stands for, owned: what a host-side
@@ -43,6 +44,7 @@ impl Literal {
                 mixins.insert("Str".to_string(), Value::str_from(text));
                 Value::mixin(number.to_value(), mixins)
             }
+            Repr::Regex(lit) => lit.to_value(),
             Repr::Host(value) => value.value().clone(),
         }
     }

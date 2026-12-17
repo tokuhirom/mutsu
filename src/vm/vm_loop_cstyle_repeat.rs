@@ -65,7 +65,12 @@ impl Interpreter {
             {
                 resume_in_body = in_body;
                 self.async_state.gather_for_loop_resume = inner.map(|b| *b);
-                body_entry = self.nested_loop_entry(code, resume_in_body, body_start, step_begin);
+                body_entry = self.async_state.nested_loop_entry(
+                    code,
+                    resume_in_body,
+                    body_start,
+                    step_begin,
+                );
                 if let Some(body_ip) = self.cond_loop_resume_entry(
                     code,
                     cond_start - 1,
@@ -435,7 +440,9 @@ impl Interpreter {
             }) = self.async_state.gather_for_loop_resume.take()
             {
                 self.async_state.gather_for_loop_resume = inner.map(|b| *b);
-                body_entry = self.nested_loop_entry(code, in_body, body_start, cond_start);
+                body_entry = self
+                    .async_state
+                    .nested_loop_entry(code, in_body, body_start, cond_start);
                 if let Some(body_ip) =
                     self.cond_loop_resume_entry(code, loop_ip, site, resume_body_ip, body_stack)
                 {

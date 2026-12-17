@@ -597,7 +597,10 @@ def regressed_md(regressed) -> list[str]:
     lines = ["## Regressed since the previous ledger", "",
              "Distributions measured at the same version in the ledger commit this",
              "rollup replaces that got a worse status, or a baseline file that",
-             "lost parity (a file rakudo now fails is not counted).", ""]
+             "lost parity (a file rakudo now fails is not counted), and green",
+             "distributions whose new release is not green. Every failing",
+             "distribution, regressed or not, also has an `eco-sweep` issue",
+             "(scripts/ecosystem-sweep-issues.py).", ""]
     if regressed is None:
         return lines + ["_The previous ledger commit is not available here._"]
     out = []

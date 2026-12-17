@@ -1145,7 +1145,7 @@ impl Compiler {
     /// the position(s) re-evaluated fresh at every match.
     pub(super) fn compile_match_regex_dynamic(
         &mut self,
-        v: &Value,
+        v: &crate::ast::regex_lit::RegexLit,
         adverbs: DynamicMatchAdverbs<'_>,
     ) {
         let name_idx = self
@@ -1180,10 +1180,10 @@ impl Compiler {
     /// against `$_`) and the explicit `LHS ~~ m:p(EXPR)/.../` smartmatch path.
     pub(super) fn compile_regex_value_with_dynamic_adverbs(
         &mut self,
-        v: &Value,
+        v: &crate::ast::regex_lit::RegexLit,
         adverbs: DynamicMatchAdverbs<'_>,
     ) {
-        let idx = self.code.add_constant(v.clone());
+        let idx = self.code.add_constant(v.to_value());
         self.code.emit(OpCode::LoadConst(idx));
         for (expr, patch) in [
             (adverbs.pos, OpCode::PatchRegexAdverbPos),
@@ -1212,7 +1212,7 @@ pub(super) struct DynamicMatchAdverbs<'a> {
 impl<'a> DynamicMatchAdverbs<'a> {
     /// The arguments of `expr` when it is an `Expr::MatchRegexDynamicAdverbs`.
     // Cost: O(1).
-    pub(super) fn of(expr: &'a Expr) -> Option<(&'a Value, Self)> {
+    pub(super) fn of(expr: &'a Expr) -> Option<(&'a crate::ast::regex_lit::RegexLit, Self)> {
         let Expr::MatchRegexDynamicAdverbs {
             value,
             pos_expr,

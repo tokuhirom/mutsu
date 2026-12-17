@@ -56,7 +56,7 @@ impl Interpreter {
             .is_some()
         {
             self.stack
-                .push(Value::real_array(self.current_gather_items()));
+                .push(Value::real_array(self.async_state.current_gather_items()));
             *ip += 1;
             return Ok(());
         }

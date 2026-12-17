@@ -803,7 +803,7 @@ impl Interpreter {
         self.refresh_unreached_eval_end_phasers();
         // The closures the unit created see its final values through `UNIT::`.
         self.settle_eval_unit_holders(unit_depth);
-        self.end_unit_capture();
+        self.eval.end_unit_capture();
         // The free variables this snippet WROTE (`EVAL '$a = 32'`). They are
         // assignments to the caller's lexicals, not the snippet's own `my`,
         // so the leaked-lexical cleanup below must leave them alone.

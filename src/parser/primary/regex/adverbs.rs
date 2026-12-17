@@ -2,11 +2,11 @@
 
 use std::sync::Arc;
 
+use crate::ast::regex_lit::{RegexLit, RegexLitAdverbs};
 use crate::parser::helpers::skip_balanced_parens;
 use crate::parser::parse_result::{PError, PResult};
 use crate::regex_syntax::parse::regex_parse::validate_regex_structurally;
 use crate::symbol::Symbol;
-use crate::value::Value;
 
 /// Validate a regex pattern at parse time, converting any ParseFailure to PError.
 pub(super) fn validate_regex_pattern_or_perror(pattern: &str) -> Result<(), PError> {
@@ -490,34 +490,24 @@ pub(super) fn adverbs_need_value(adverbs: &MatchAdverbs) -> bool {
         || adverbs.samespace
 }
 
-/// Build a RegexWithAdverbs Value from parsed adverbs.
-pub(super) fn build_regex_with_adverbs(pattern: String, adverbs: &MatchAdverbs) -> Value {
-    Value::regex_with_adverbs(crate::value::RegexAdverbs {
-        pattern: Arc::new(pattern),
-        global: adverbs.global,
-        exhaustive: adverbs.exhaustive,
-        overlap: adverbs.overlap,
-        // `:x` and `:nth` are expressions (`MatchAdverbs::repeat` / `nth` hold
-        // their source): the compiler evaluates them where the match runs and
-        // patches the values on (`Expr::MatchRegexDynamicAdverbs`).
-        repeat: None,
-        nth: None,
-        pos: adverbs.pos,
-        pos_value: adverbs.pos_value,
-        continue_: adverbs.continue_,
-        continue_value: adverbs.continue_value,
-        ignore_case: adverbs.ignore_case,
-        sigspace: adverbs.sigspace,
-        samecase: adverbs.samecase,
-        samespace: adverbs.samespace,
-        source_adverbs: Some(Arc::new(adverbs.source.clone())),
-        display_pattern: None,
-        // Filled in at *load* time by `OpCode::LoadRegexClosure` when the
-        // pattern embeds code; a parsed literal never carries a scope.
-        captured: None,
-        topic: None,
-        source_tree: None,
-        id: Default::default(),
-        name: Default::default(),
-    })
+/// The regex literal of `pattern` written with the parsed `adverbs`.
+pub(super) fn build_regex_with_adverbs(pattern: String, adverbs: &MatchAdverbs) -> RegexLit {
+    RegexLit::adverbed(
+        pattern,
+        RegexLitAdverbs {
+            global: adverbs.global,
+            exhaustive: adverbs.exhaustive,
+            overlap: adverbs.overlap,
+            pos: adverbs.pos,
+            pos_value: adverbs.pos_value,
+            continue_: adverbs.continue_,
+            continue_value: adverbs.continue_value,
+            ignore_case: adverbs.ignore_case,
+            sigspace: adverbs.sigspace,
+            samecase: adverbs.samecase,
+            samespace: adverbs.samespace,
+            source_adverbs: Some(Arc::new(adverbs.source.clone())),
+            display_pattern: None,
+        },
+    )
 }

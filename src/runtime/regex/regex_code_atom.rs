@@ -37,7 +37,7 @@ impl Interpreter {
         };
         // Taken first, so the compiled engine's publication for this op never
         // outlives it, whichever way the atom returns.
-        let start_invocant = self.code_block_start_invocant();
+        let start_invocant = self.regex_state.code_block_start_invocant();
         // Declarative-prefix (LTM) measurement: never execute the code
         // (ADR-0009). The two kinds are treated differently, per
         // roast/S05-grammar/protoregex.t:

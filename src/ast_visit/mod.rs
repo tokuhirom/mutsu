@@ -44,7 +44,8 @@ pub(crate) use walk_parsed::{
 };
 pub(crate) use walk_stmt::{walk_stmt, walk_stmts};
 
-use crate::ast::{CallArg, Expr, HandleSpec, ParamDef, Stmt};
+use crate::ast::host_value::HostName;
+use crate::ast::{CallArg, Expr, HandleSpec, HostValue, LitView, Literal, ParamDef, Stmt};
 use crate::regex_tree::{RegexNode, RegexTree, SubruleArgs};
 use crate::value::{Value, ValueView};
 
@@ -235,6 +236,30 @@ pub(crate) fn walk_param<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, p: &'ast Para
     }
     if let Some(dims) = shape_constraints {
         exprs(v, dims);
+    }
+}
+
+/// Reports the name an AST literal carries: a type object's, or the one a
+/// host value says it has. Literal data (strings, numbers, ...) is not a name.
+// Cost: O(1).
+pub(crate) fn walk_ast_literal<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, literal: &Literal) {
+    match literal.view() {
+        LitView::Package(name) => v.visit_name(name.as_str(), NameKind::Type),
+        _ => {
+            if let Some(host) = literal.host() {
+                walk_host(v, host);
+            }
+        }
+    }
+}
+
+/// Reports the name a host value carries.
+// Cost: O(1).
+pub(crate) fn walk_host<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, host: &HostValue) {
+    match host.object().host_name() {
+        Some(HostName::Type(name)) => v.visit_name(name.as_str(), NameKind::Type),
+        Some(HostName::Routine(name)) => v.visit_name(name.as_str(), NameKind::LiteralRoutine),
+        None => {}
     }
 }
 

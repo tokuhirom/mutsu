@@ -134,7 +134,7 @@ impl Interpreter {
         let body_start = try_ip + 1;
         // A lazy-gather pull that suspended inside this body re-enters here:
         // continue where it stopped instead of replaying the body.
-        let run_start = match self.take_try_catch_gather_resume(code, try_ip) {
+        let run_start = match self.async_state.take_try_catch_gather_resume(code, try_ip) {
             Some(at) => {
                 // A parked `await` resuming here gets this body's operand
                 // stack back (ADR-19820 §2); a `gather` resume has none.

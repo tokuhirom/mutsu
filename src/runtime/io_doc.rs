@@ -2,27 +2,6 @@ use super::*;
 use crate::value::ValueMap;
 
 impl Interpreter {
-    /// Install the declarator documentation the parser attached to this
-    /// compilation unit's declarations (ADR-0136): `doc_comment_list` in
-    /// source order for `$=pod`, and `doc_comments` keyed the way `.WHY`
-    /// looks a named declaration up. An anonymous routine or block has no
-    /// name to be found by -- its code object carries its documentation (see
-    /// `crate::decl_doc::DeclDoc`) -- so it is listed for `$=pod` only.
-    pub(super) fn install_doc_comments(&mut self, docs: Vec<DocComment>) {
-        self.declarator_docs.why_cache.clear();
-        self.declarator_docs.why_object_cache.clear();
-        // A variable's documentation is read by the RakuAST model only.
-        let docs: Vec<DocComment> = docs
-            .into_iter()
-            .filter(|dc| dc.kind != DocDeclKind::Variable)
-            .collect();
-        self.declarator_docs.doc_comments = docs
-            .iter()
-            .filter(|dc| !dc.is_anonymous)
-            .map(|dc| (dc.key.clone(), dc.clone()))
-            .collect();
-        self.declarator_docs.doc_comment_list = docs;
-    }
 
     /// Add Pod::Block::Declarator entries to $=pod from doc_comment_list.
     pub(super) fn add_declarator_pod_entries(&mut self, declarants: &ValueMap) {
@@ -121,5 +100,29 @@ impl Interpreter {
         }
         self.env
             .insert("=pod".to_string(), Value::real_array(pod_entries));
+    }
+}
+
+impl crate::runtime::declarator_docs::DeclaratorDocs {
+    /// Install the declarator documentation the parser attached to this
+    /// compilation unit's declarations (ADR-0136): `doc_comment_list` in
+    /// source order for `$=pod`, and `doc_comments` keyed the way `.WHY`
+    /// looks a named declaration up. An anonymous routine or block has no
+    /// name to be found by -- its code object carries its documentation (see
+    /// `crate::decl_doc::DeclDoc`) -- so it is listed for `$=pod` only.
+    pub(super) fn install_doc_comments(&mut self, docs: Vec<DocComment>) {
+        self.why_cache.clear();
+        self.why_object_cache.clear();
+        // A variable's documentation is read by the RakuAST model only.
+        let docs: Vec<DocComment> = docs
+            .into_iter()
+            .filter(|dc| dc.kind != DocDeclKind::Variable)
+            .collect();
+        self.doc_comments = docs
+            .iter()
+            .filter(|dc| !dc.is_anonymous)
+            .map(|dc| (dc.key.clone(), dc.clone()))
+            .collect();
+        self.doc_comment_list = docs;
     }
 }

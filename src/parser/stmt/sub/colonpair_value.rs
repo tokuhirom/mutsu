@@ -13,7 +13,6 @@
 
 use super::*;
 use crate::ast_visit::{Visit, walk_expr};
-use crate::value::ValueView;
 
 /// Read the `(EXPR)` value of a colon pair at `input` (which starts at the
 /// `(`) and return what follows it with the value's canonical name text.
@@ -38,7 +37,7 @@ pub(crate) fn parse_colonpair_paren_value(input: &str) -> Option<(&str, String)>
 fn colonpair_value_text(expr: Expr) -> Option<String> {
     match &expr {
         Expr::Literal(value) => return written_text(value),
-        Expr::Host(value) => return literal_text(value.value()),
+        Expr::Host(value) => return value.object().name_text(),
         Expr::BareWord(name) => {
             if let Some(value) = crate::parser::stmt::simple::lookup_compile_time_constant(name) {
                 return Some(value);
@@ -57,8 +56,8 @@ fn colonpair_value_text(expr: Expr) -> Option<String> {
     }
     use crate::parser::stmt::simple::{UnitBeginValue, run_unit_begin_value};
     if let UnitBeginValue::Ran(ran) = run_unit_begin_value(&[Stmt::Expr(expr.clone())], true)
-        && let Some(value) = ran.constant_value()
-        && let Some(text) = literal_text(&(value))
+        && let Some(value) = ran.constant_literal()
+        && let Some(text) = name_text(&value)
     {
         return Some(text);
     }
@@ -125,24 +124,6 @@ fn written_text(value: &crate::ast::Literal) -> Option<String> {
     }
 }
 
-/// The `Str` of a colon-pair value the host computed.
-// Cost: O(len) of the value's text.
-fn literal_text(value: &Value) -> Option<String> {
-    match value.view() {
-        ValueView::Str(s) => Some(s.to_string()),
-        ValueView::Int(i) => Some(i.to_string()),
-        ValueView::BigInt(i) => Some(i.to_string()),
-        ValueView::Bool(b) => Some(if b { "True" } else { "False" }.to_string()),
-        // An enum value's `Str`: the value of a `Str` enum, else the key.
-        ValueView::Enum { key, value, .. } => match value {
-            crate::value::EnumValue::Str(s) => Some(s.clone()),
-            crate::value::EnumValue::Int(_) => Some(key.to_string()),
-            crate::value::EnumValue::Generic(_) => None,
-        },
-        _ => None,
-    }
-}
-
 /// Whether `expr` reads a variable anywhere: a signature-like `($x)` is never
 /// run at parse time.
 // Cost: O(n), n = size of `expr`.
@@ -163,4 +144,14 @@ fn mentions_variable(expr: &Expr) -> bool {
     let mut finder = Finder(false);
     finder.visit_expr(expr);
     finder.0
+}
+
+/// The `Str` of a colon-pair value computed at parse time: a string, an
+/// integer, a boolean, or an enum value the host made.
+// Cost: O(len) of the value's text.
+fn name_text(value: &crate::ast::Literal) -> Option<String> {
+    match value.host() {
+        Some(host) => host.object().name_text(),
+        None => written_text(value),
+    }
 }
