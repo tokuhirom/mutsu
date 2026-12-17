@@ -126,7 +126,7 @@ pub fn trait_body(
 /// application of a declaration, whose trait arguments the source wrote in
 /// the declaration's own scope (`my @c is probe(my $r)` declares `$r` there).
 // Cost: O(1).
-pub(crate) fn is_trait_body(body: &[Stmt]) -> bool {
+pub fn is_trait_body(body: &[Stmt]) -> bool {
     matches!(
         body.get(1),
         Some(Stmt::VarTrait {
