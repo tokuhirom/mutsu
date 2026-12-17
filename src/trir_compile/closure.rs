@@ -21,7 +21,7 @@ use super::TrirCompiler;
 use crate::ast::Expr;
 use crate::ast_visit::{NameKind, Visit, walk_expr};
 use crate::opcode::{CompiledCode, OpCode};
-use crate::trir::{TrClosure, TrKind, TrOp};
+use crate::trir_ir::{TrClosure, TrKind, TrOp};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 

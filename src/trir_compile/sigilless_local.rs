@@ -10,7 +10,7 @@
 
 use super::TrirCompiler;
 use crate::ast::Stmt;
-use crate::trir::TrKind;
+use crate::trir_ir::TrKind;
 
 impl TrirCompiler<'_> {
     /// Whether a non-lexical statement sequence is the parser's wrapping of

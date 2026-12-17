@@ -8,9 +8,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{TrChunk, TrKind, TrOp, TrOuter, TrParam, TrParamCheck};
 use crate::ast::{ParamDef, Stmt};
 use crate::symbol::Symbol;
+use crate::trir_ir::{TrChunk, TrKind, TrOp, TrOuter, TrParam, TrParamCheck};
 use crate::value::Value;
 
 /// Where a name resolves inside the routine being compiled.
@@ -45,7 +45,7 @@ pub(crate) struct TrirCompiler<'a> {
     /// Boxed slots whose declaration is native `str`, rather than untyped.
     pub(super) native_str_slots: HashSet<u16>,
     /// The calls this body makes, indexed by `CallTr`/`CallGen`.
-    pub(super) calls: Vec<crate::trir::TrInnerCall>,
+    pub(super) calls: Vec<crate::trir_ir::TrInnerCall>,
     /// Routines this compile has already registered with a chunk, so a call
     /// to one can be linked statically (ADR-0110 §3.3).
     pub(super) routines: Option<&'a TrirRoutineMap>,
@@ -99,12 +99,12 @@ pub(crate) struct TrirCompiler<'a> {
     /// The inner subs being inlined right now, innermost last.
     pub(super) inline_stack: Vec<String>,
     /// The method calls this body makes, indexed by `MethodGen`.
-    pub(super) methods: Vec<crate::trir::TrMethodCall>,
+    pub(super) methods: Vec<crate::trir_ir::TrMethodCall>,
     /// Addresses of the routine body's own top-level statements: only a
     /// declaration there is a frame lexical.
     top_level: HashSet<usize>,
     /// The callees inlined into this body so far (ADR-8673 D2).
-    pub(super) inline_regions: Vec<crate::trir::TrInlineRegion>,
+    pub(super) inline_regions: Vec<crate::trir_ir::TrInlineRegion>,
     /// Slots holding an inlined callee's read-only parameter.
     pub(super) readonly_slots: Vec<(u16, TrKind)>,
     /// Ops reading an inlined callee's free variable: their index is
@@ -115,7 +115,7 @@ pub(crate) struct TrirCompiler<'a> {
     /// templates [`TrOp::MakeClosure`] builds from (ADR-20992 B.6).
     pub(super) closure_templates: Option<(&'a crate::opcode::CompiledCode, &'a WhateverSites)>,
     /// The closure templates this body builds, indexed by `MakeClosure`.
-    pub(super) closures: Vec<crate::trir::TrClosure>,
+    pub(super) closures: Vec<crate::trir_ir::TrClosure>,
 }
 
 /// What the enclosing compile hands a routine's TRIR compile: the routines
@@ -192,7 +192,7 @@ impl<'a> TrirCompiler<'a> {
             Some("False") => Some(Value::FALSE),
             Some(rt) if crate::opcode::fast_param_check::is_fast_return_type_name(rt) => {
                 let (fast, smiley) = crate::opcode::CompiledFunction::return_fast_plan(Some(rt));
-                return_check = Some(super::TrReturnCheck {
+                return_check = Some(crate::trir_ir::TrReturnCheck {
                     spec: rt.to_string(),
                     fast,
                     smiley,
@@ -207,7 +207,7 @@ impl<'a> TrirCompiler<'a> {
                 if cached_return_package.is_some()
                     && crate::compiler::Compiler::is_definite_return_spec(rt) == Some(false) =>
             {
-                return_check = Some(super::TrReturnCheck {
+                return_check = Some(crate::trir_ir::TrReturnCheck {
                     spec: rt.to_string(),
                     fast: None,
                     smiley: None,
@@ -282,11 +282,11 @@ impl<'a> TrirCompiler<'a> {
         }
         c.apply_inline_outer_fixups();
         c.mark_sigilless_value_at_entry();
-        let mut ops = super::peephole::optimize(std::mem::take(&mut c.ops));
-        let mut copy_masks = super::peephole_copy_loop::fuse_copy_loops(&mut ops);
-        super::index_scan::fuse_index_scans(&mut ops, &mut copy_masks);
+        let mut ops = peephole::optimize(std::mem::take(&mut c.ops));
+        let mut copy_masks = peephole_copy_loop::fuse_copy_loops(&mut ops);
+        index_scan::fuse_index_scans(&mut ops, &mut copy_masks);
         Some(TrChunk {
-            id: super::next_chunk_id(),
+            id: crate::trir_ir::next_chunk_id(),
             ops,
             constants: c.constants,
             n_native: c.n_native,
@@ -641,6 +641,7 @@ pub(crate) use closure::{WhateverSites, admits_inner_closures};
 mod dump;
 mod expr;
 mod for_loop;
+mod index_scan;
 mod inline;
 mod inline_call;
 mod inline_remap;
@@ -650,6 +651,8 @@ mod nqp_local_str;
 mod nqp_native_operand;
 mod nqp_typed;
 mod params;
+pub(crate) mod peephole;
+mod peephole_copy_loop;
 mod ret;
 mod sigilless;
 mod sigilless_local;

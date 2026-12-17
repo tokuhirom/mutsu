@@ -16,7 +16,7 @@
 
 use super::TrirCompiler;
 use crate::ast::Expr;
-use crate::trir::{TrKind, TrOp};
+use crate::trir_ir::{TrKind, TrOp};
 
 impl TrirCompiler<'_> {
     /// Compile `return` / `return EXPR`, answering a nominal kind for the

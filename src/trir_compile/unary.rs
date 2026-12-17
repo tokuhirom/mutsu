@@ -4,7 +4,7 @@
 use super::{Binding, TrirCompiler};
 use crate::ast::Expr;
 use crate::token_kind::TokenKind;
-use crate::trir::{TrKind, TrOp};
+use crate::trir_ir::{TrKind, TrOp};
 
 impl TrirCompiler<'_> {
     /// `$i++` / `$i--`: the value before the step, then the step itself (the

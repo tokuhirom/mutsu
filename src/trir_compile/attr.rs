@@ -4,9 +4,9 @@
 
 use super::TrirCompiler;
 use crate::ast::Expr;
+use crate::opcode_sites::ClassOperandSite;
 use crate::opcode_sites::{NqpAttrConv, NqpAttrName};
-use crate::trir::class_operand::ClassOperandSite;
-use crate::trir::{TrKind, TrOp};
+use crate::trir_ir::{TrKind, TrOp};
 
 impl TrirCompiler<'_> {
     /// Lower an attribute op with a literal name. `None`: not such a site,

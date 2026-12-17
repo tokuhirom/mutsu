@@ -117,6 +117,7 @@ pub(crate) use mutsu_syntax::term_names;
 use mutsu_syntax::token_kind;
 use mutsu_syntax::trace;
 pub(crate) mod trir;
+pub(crate) mod trir_compile;
 pub(crate) use mutsu_core::trir_ir;
 pub(crate) use mutsu_core::unit_diagnostics;
 pub(crate) use mutsu_syntax::type_captures;

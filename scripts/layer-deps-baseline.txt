@@ -6,5 +6,3 @@
 # trait, and re-cut with
 #   scripts/check-layer-deps.py --update
 
-src/compiler/helpers_sub_body.rs   3
-src/compiler/mod.rs                1

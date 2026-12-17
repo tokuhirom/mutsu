@@ -24,7 +24,7 @@ use std::collections::HashMap;
 use super::{Binding, TrirCompiler};
 use crate::ast::{Expr, Stmt};
 use crate::symbol::Symbol;
-use crate::trir::{TrKind, TrOp};
+use crate::trir_ir::{TrKind, TrOp};
 use crate::value::Value;
 
 /// An inner sub ready to be inlined.

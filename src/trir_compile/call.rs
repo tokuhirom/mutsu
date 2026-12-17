@@ -20,7 +20,7 @@
 use super::{Binding, TrirCompiler};
 use crate::ast::{Expr, Stmt};
 use crate::token_kind::TokenKind;
-use crate::trir::{TrArg, TrCallee, TrInnerCall, TrKind, TrLink, TrOp};
+use crate::trir_ir::{TrArg, TrCallee, TrInnerCall, TrKind, TrLink, TrOp};
 
 impl TrirCompiler<'_> {
     /// Compile `name(args)`, answering the kind it leaves on a bank.

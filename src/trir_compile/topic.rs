@@ -24,7 +24,7 @@
 
 use super::TrirCompiler;
 use crate::ast::{Expr, Stmt};
-use crate::trir::{TrKind, TrOp};
+use crate::trir_ir::{TrKind, TrOp};
 
 impl TrirCompiler<'_> {
     /// `given TOPIC { BODY }` (or `BODY given TOPIC`) in sink position.

@@ -12,10 +12,10 @@
 //! reads `text` once, as its first op (`text.NFD`), and is called with `$_`.
 
 use super::TrirCompiler;
-use crate::trir::TrOp;
+use crate::trir_ir::TrOp;
 
 impl TrirCompiler<'_> {
-    /// Set [`crate::trir::TrParam::value_at_entry`] on each sigilless
+    /// Set [`crate::trir_ir::TrParam::value_at_entry`] on each sigilless
     /// parameter whose reads all precede the body's first effect.
     ///
     /// Runs on the unoptimized ops, before the peephole pass, which only

@@ -1999,7 +1999,7 @@ pub(crate) struct Compiler {
     /// by its `Expr::WhateverCurry` node's address: the templates a TRIR
     /// compile of the same body builds its capture-free closures from
     /// (ADR-20992 B.6).
-    pub(crate) whatever_closure_sites: crate::trir::compile::WhateverSites,
+    pub(crate) whatever_closure_sites: crate::trir_compile::WhateverSites,
     /// The variable the `my` declaration being compiled declares after its
     /// initializer: raku's pad holds it from the start of the statement, so a
     /// `MY::` read in the initializer lists it (`my @n = MY::.keys`, #15607).

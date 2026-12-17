@@ -3,7 +3,7 @@
 
 use super::{Binding, TrirCompiler};
 use crate::ast::Expr;
-use crate::trir::{TrKind, TrOp};
+use crate::trir_ir::{TrKind, TrOp};
 use crate::value::LiteralValueExt;
 use crate::value::Value;
 

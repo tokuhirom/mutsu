@@ -36,7 +36,6 @@
 //! declined routine takes today's path, which is correct (ADR-0110 §4).
 
 pub(crate) mod class_operand;
-pub(crate) mod compile;
 pub(crate) mod entry;
 mod entry_values;
 pub(crate) mod exec;
@@ -53,8 +52,6 @@ mod index_scan;
 mod inline_exec;
 pub(crate) mod lazy_frames;
 pub(crate) mod outers;
-pub(crate) mod peephole;
-mod peephole_copy_loop;
 mod routine_frame;
 pub(crate) mod stats;
 

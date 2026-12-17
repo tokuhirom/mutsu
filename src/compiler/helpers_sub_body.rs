@@ -854,7 +854,7 @@ impl Compiler {
             && !is_rw
             && !is_raw
             && !is_cached
-            && (!cf.has_inner_subs || crate::trir::compile::admits_inner_closures(&cf))
+            && (!cf.has_inner_subs || crate::trir_compile::admits_inner_closures(&cf))
             && !cf.code.uses_capture
             // A body that reads its caller's frame (`CALLER::`,
             // `nqp::getlexcaller`) needs the frame-pushing call path, which a
@@ -862,13 +862,13 @@ impl Compiler {
             && !cf.code.uses_callframe
             && cf.code.lexical_import_chains.is_empty()
         {
-            cf.trir = crate::trir::compile::compile_routine(
+            cf.trir = crate::trir_compile::compile_routine(
                 crate::symbol::Symbol::intern(name),
                 param_defs,
                 params,
                 resolved_return_type.as_deref(),
                 body,
-                crate::trir::compile::TrirScope {
+                crate::trir_compile::TrirScope {
                     routines: Some(&self.trir_routines),
                     fns: Some(&self.compiled_functions),
                     frame_lexicals: &frame_lexicals,

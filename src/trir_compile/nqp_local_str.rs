@@ -8,7 +8,7 @@
 
 use super::TrirCompiler;
 use crate::ast::Expr;
-use crate::trir::{TrKind, TrOp};
+use crate::trir_ir::{TrKind, TrOp};
 
 impl TrirCompiler<'_> {
     /// The boxed slot a string operand reads, when it is a plain local that

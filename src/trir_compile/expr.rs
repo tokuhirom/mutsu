@@ -8,7 +8,7 @@
 use super::{Binding, TrirCompiler};
 use crate::ast::{Expr, Stmt};
 use crate::token_kind::TokenKind;
-use crate::trir::{TrKind, TrOp};
+use crate::trir_ir::{TrKind, TrOp};
 use crate::value::LiteralValueExt;
 use crate::value::{Value, ValueView};
 
@@ -94,9 +94,9 @@ impl TrirCompiler<'_> {
                     return self.compile_inline_call(name, &[]);
                 }
                 self.ops.push(TrOp::ClassOperand(Box::new(
-                    crate::trir::class_operand::ClassOperandSite::term(
-                        crate::symbol::Symbol::intern(name),
-                    ),
+                    crate::opcode_sites::ClassOperandSite::term(crate::symbol::Symbol::intern(
+                        name,
+                    )),
                 )));
                 Some(TrKind::Obj)
             }

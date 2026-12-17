@@ -5,7 +5,7 @@
 
 use super::TrirCompiler;
 use crate::ast::Expr;
-use crate::trir::{TrKind, TrOp};
+use crate::trir_ir::{TrKind, TrOp};
 
 impl TrirCompiler<'_> {
     /// After compiling operand `i` of `nqp::<op>` to `got`: when it is a typed

@@ -17,7 +17,7 @@
 
 use super::{Binding, TrirCompiler};
 use crate::ast::Expr;
-use crate::trir::{TrKind, TrMethodCall, TrOp};
+use crate::trir_ir::{TrKind, TrMethodCall, TrOp};
 
 /// Methods that read their receiver's value and nothing else.
 const VALUE_METHODS: &[&str] = &[

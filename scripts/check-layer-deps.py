@@ -47,7 +47,14 @@ _spec.loader.exec_module(_ps)
 
 # The files that move to `crates/mutsu-compiler` (ADR-22524 D1), relative to
 # src/. A module joins this list when the split decides it moves.
-LOWER = ["compiler", "lexical_builtin_op.rs", "outer_frame_vars.rs", "coverage_log.rs"]
+LOWER = [
+    "compiler",
+    "lexical_builtin_op.rs",
+    "outer_frame_vars.rs",
+    "coverage_log.rs",
+    "trir_compile.rs",
+    "trir_compile",
+]
 # lib.rs's re-exports of evaluator items, reachable as `crate::<Name>`.
 EVALUATOR_REEXPORTS = ["Interpreter", "Entry", "interpreter"]
 

@@ -499,3 +499,28 @@ impl TrLink {
             .is_none_or(|cf| cf.fingerprint == self.fingerprint)
     }
 }
+
+/// Where codepoint `v` leaves the tests that follow the copy loop headed at
+/// `h`: each is a [`TrOp::JumpCmpLC`] of `slot`, and all jump forward
+/// (`trir_compile::peephole_copy_loop::copy_path` checked both), so the walk ends.
+// Cost: O(t), t = tests walked.
+#[inline]
+pub fn copy_run_walk(ops: &[TrOp], h: usize, slot: u16, v: i64) -> usize {
+    let mut j = h + 1;
+    while let Some(TrOp::JumpCmpLC {
+        cmp,
+        on,
+        slot: s,
+        c,
+        target,
+    }) = ops.get(j)
+        && *s == slot
+    {
+        j = if cmp.eval(v, *c as i64) == *on {
+            *target as usize
+        } else {
+            j + 1
+        };
+    }
+    j
+}

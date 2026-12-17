@@ -31,7 +31,7 @@
 //! they were, since the paths that leave the loop (an escape, an error) and
 //! come back to it still run them one by one.
 
-use super::TrOp;
+use crate::trir_ir::TrOp;
 
 /// The most tests a codepoint may pass through between the shift and the
 /// push. A longer chain is left to the switch loop: the walk is per
@@ -85,30 +85,7 @@ pub(crate) fn fuse_copy_loops(ops: &mut [TrOp]) -> Vec<u128> {
     masks
 }
 
-/// Where codepoint `v` leaves the tests that follow the copy loop headed at
-/// `h`: each is a [`TrOp::JumpCmpLC`] of `slot`, and all jump forward
-/// ([`copy_path`] checked both), so the walk ends.
-// Cost: O(t), t = tests walked.
-#[inline]
-pub(crate) fn copy_run_walk(ops: &[TrOp], h: usize, slot: u16, v: i64) -> usize {
-    let mut j = h + 1;
-    while let Some(TrOp::JumpCmpLC {
-        cmp,
-        on,
-        slot: s,
-        c,
-        target,
-    }) = ops.get(j)
-        && *s == slot
-    {
-        j = if cmp.eval(v, *c as i64) == *on {
-            *target as usize
-        } else {
-            j + 1
-        };
-    }
-    j
-}
+pub(crate) use crate::trir_ir::copy_run_walk;
 
 /// The [`TrOp::ScanAtPosIRef`] for a character-class scan loop headed at
 /// `h`: `OrdAtLocalRef { text, pos_ref }; JumpAtPosIOuter { outer, on,
@@ -191,7 +168,7 @@ fn copy_path(ops: &[TrOp], h: usize, list: u16, slot: u16) -> Option<(usize, u16
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::trir::TrCmp;
+    use crate::trir_ir::TrCmp;
 
     fn test(c: i32, on: bool, target: u32) -> TrOp {
         TrOp::JumpCmpLC {

@@ -34,7 +34,7 @@ use std::collections::HashMap;
 
 use super::TrirCompiler;
 use super::inline_remap::{RegionShape, native_slot};
-use crate::trir::{TrArg, TrCallee, TrInlineRegion, TrInnerCall, TrLink, TrOp};
+use crate::trir_ir::{TrArg, TrCallee, TrInlineRegion, TrInnerCall, TrLink, TrOp};
 use crate::value::Value;
 
 /// The largest callee inlined, in ops (ADR-8673 D2). 32 takes JSON::Fast's

@@ -1,7 +1,7 @@
 //! The TRIR peephole pass: fewer, fatter ops for the same program.
 //!
 //! The compiler emits a plain stack form on purpose — each rule in
-//! [`super::compile`] reasons about one construct and its operands' kinds,
+//! [`super`] reasons about one construct and its operands' kinds,
 //! and never about what the next construct will do with the result. That
 //! leaves sequences the switch loop executes op by op although the answer is
 //! fixed by the sequence as a whole: `LoadI(n) ConstI(c) EqI JumpIfFalseI(t)`
@@ -66,7 +66,7 @@
 //!   itself ([`super::peephole_copy_loop`], which the chunk's compile calls
 //!   on the finished ops: it needs the rotated back edge).
 
-use super::{TrCmp, TrOp};
+use crate::trir_ir::{TrCmp, TrOp};
 
 /// Rewrite `ops` to the fused form. Answers the same program.
 // Cost: O(p * n), n = ops in the chunk, p = passes until nothing changes

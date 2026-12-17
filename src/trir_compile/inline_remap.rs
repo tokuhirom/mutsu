@@ -3,7 +3,7 @@
 
 use super::TrirCompiler;
 use super::inline_call::{RefTarget, SlotMap};
-use crate::trir::TrOp;
+use crate::trir_ir::TrOp;
 
 impl TrirCompiler<'_> {
     /// One callee op, renamed into the caller.
