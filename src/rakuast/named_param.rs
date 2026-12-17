@@ -28,9 +28,10 @@ use super::view::{
     type_capture_node, type_captures_field, unsupported, view_expr,
 };
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, ParamDef, ParamTarget};
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value};
+use crate::value::Value;
 
 /// The parts of a named parameter, read off the parser's alias chain.
 struct Flat<'a> {
@@ -44,7 +45,7 @@ struct Flat<'a> {
 }
 
 /// Follow `pd`'s alias chain down to the parameter it binds.
-fn flatten(pd: &ParamDef) -> Result<Flat<'_>, RuntimeError> {
+fn flatten(pd: &ParamDef) -> Result<Flat<'_>, ParseFailure> {
     let mut aliases = Vec::new();
     let mut levels = vec![pd];
     let mut cur = pd;
@@ -121,7 +122,7 @@ fn inner_level_is_plain(level: &ParamDef, is_target: bool) -> bool {
             || matches!(level.target, ParamTarget::Brackets | ParamTarget::Parens))
 }
 
-fn set_once<'a, T: ?Sized>(slot: &mut Option<&'a T>, value: &'a T) -> Result<(), RuntimeError> {
+fn set_once<'a, T: ?Sized>(slot: &mut Option<&'a T>, value: &'a T) -> Result<(), ParseFailure> {
     if slot.is_some() {
         return Err(unsupported("named alias with a property on two levels"));
     }
@@ -135,7 +136,7 @@ pub(super) fn named_parameter(
     names: &NameScope,
     pd: &ParamDef,
     type_setting: bool,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let flat = flatten(pd)?;
     if flat.names.is_empty() {
         return Err(unsupported("named alias without a name"));
@@ -223,7 +224,7 @@ pub(super) fn wrap_aliases(
     mut def: ParamDef,
     names: &[String],
     owner: &RakuAstNode,
-) -> Result<ParamDef, RuntimeError> {
+) -> Result<ParamDef, ParseFailure> {
     if is_anonymous_named(owner) {
         def.named = true;
         return Ok(def);

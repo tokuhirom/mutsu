@@ -3,9 +3,10 @@
 //! node a slang action attaches is lowered where the production stood.
 
 use super::{RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, Stmt};
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{Value, ValueView};
 
 /// Parse the core production `rule` at the start of `text`: its length in bytes
 /// and its RakuAST node, `None` when it does not match there, or an error when
@@ -239,11 +240,11 @@ fn signature_production(text: &str) -> Result<Option<(usize, Value)>, String> {
 /// The node `stmt` stands for: the expression of its `Statement::Expression`
 /// (a `{ ... }` block is a `RakuAST::Block`), else the statement itself.
 // Cost: O(n), n = size of the statement.
-fn production_node(stmt: &Stmt) -> Result<Value, RuntimeError> {
+fn production_node(stmt: &Stmt) -> Result<Value, ParseFailure> {
     let names = NameScope::default();
     let list = super::statements::statement_list(&names, std::slice::from_ref(stmt))?;
     let Some(RakuAstFieldValue::Node(first)) = list.fields.first().map(|f| &f.value) else {
-        return Err(RuntimeError::new("slang shim: the production has no node"));
+        return Err(ParseFailure::new("slang shim: the production has no node"));
     };
     if let ValueView::RakuAst(statement) = first.view()
         && let Some(expression) = statement
@@ -260,7 +261,7 @@ fn production_node(stmt: &Stmt) -> Result<Value, RuntimeError> {
 /// Lower the statement node a slang action attached into the statement it
 /// stands for at the hook.
 // Cost: O(n), n = size of the node.
-pub(crate) fn lower_statement(node: &Value) -> Result<Stmt, RuntimeError> {
+pub(crate) fn lower_statement(node: &Value) -> Result<Stmt, ParseFailure> {
     // The operators the scopes around the hook declare are the statement's
     // caller's (#20165).
     let names =
@@ -271,9 +272,9 @@ pub(crate) fn lower_statement(node: &Value) -> Result<Stmt, RuntimeError> {
 /// [`lower_statement`] in `names`, the scope of the statement list it stands
 /// in.
 // Cost: O(n), n = size of the node.
-fn lower_statement_in(names: &NameScope, node: &Value) -> Result<Stmt, RuntimeError> {
+fn lower_statement_in(names: &NameScope, node: &Value) -> Result<Stmt, ParseFailure> {
     let ValueView::RakuAst(node) = node.view() else {
-        return Err(RuntimeError::new(
+        return Err(ParseFailure::new(
             "slang production produced no RakuAST node",
         ));
     };
@@ -327,9 +328,9 @@ fn lower_statement_in(names: &NameScope, node: &Value) -> Result<Stmt, RuntimeEr
 /// statements of a `RakuAST::StatementList`, each as it is lowered at a hook,
 /// or the one statement of any other node.
 // Cost: O(n), n = size of the node.
-pub(crate) fn lower_statements(node: &Value) -> Result<Vec<Stmt>, RuntimeError> {
+pub(crate) fn lower_statements(node: &Value) -> Result<Vec<Stmt>, ParseFailure> {
     let ValueView::RakuAst(list) = node.view() else {
-        return Err(RuntimeError::new(
+        return Err(ParseFailure::new(
             "slang production produced no RakuAST node",
         ));
     };
@@ -366,9 +367,9 @@ pub(crate) fn lower_statements(node: &Value) -> Result<Vec<Stmt>, RuntimeError> 
 /// Lower the expression node a slang action attached into the expression it
 /// stands for at the hook (a `term`, `value` or `number` production).
 // Cost: O(n), n = size of the node.
-pub(crate) fn lower_expression(node: &Value) -> Result<Expr, RuntimeError> {
+pub(crate) fn lower_expression(node: &Value) -> Result<Expr, ParseFailure> {
     let ValueView::RakuAst(inner) = node.view() else {
-        return Err(RuntimeError::new(
+        return Err(ParseFailure::new(
             "slang production produced no RakuAST node",
         ));
     };
@@ -412,14 +413,14 @@ pub(crate) fn lower_expression(node: &Value) -> Result<Expr, RuntimeError> {
 /// end of the block that holds the `use`.
 // Cost: O(n) for the walk, plus the slang's own action per application, n =
 // size of the unit; O(1) when the unit has no override.
-pub(crate) fn apply_action_overrides(stmts: &mut [Stmt]) -> Result<(), RuntimeError> {
+pub(crate) fn apply_action_overrides(stmts: &mut [Stmt]) -> Result<(), ParseFailure> {
     let Some(activator) = crate::parser::slang_action_activator() else {
         return Ok(());
     };
     struct Pass {
         activator: String,
         enabled: bool,
-        failed: Option<RuntimeError>,
+        failed: Option<ParseFailure>,
     }
     impl Pass {
         /// Visit the statements of one list. The parser offered each to a
@@ -522,34 +523,34 @@ fn statement_control_keyword(stmt: &Stmt) -> Option<&'static str> {
 /// Run the slang's override of the `statement-control` action `rule` over the
 /// node of `stmt`: the statement for the node its action attached.
 // Cost: O(n) in the statement, plus the slang's action.
-fn apply_statement_action(rule: &str, stmt: &Stmt) -> Result<Stmt, RuntimeError> {
+fn apply_statement_action(rule: &str, stmt: &Stmt) -> Result<Stmt, ParseFailure> {
     let names = NameScope::default();
     let list = super::statements::statement_list(&names, std::slice::from_ref(stmt))?;
     let Some(RakuAstFieldValue::Node(core)) = list.fields.first().map(|f| &f.value) else {
-        return Err(RuntimeError::new(format!(
+        return Err(ParseFailure::new(format!(
             "slang action {rule}: the statement has no node"
         )));
     };
     let attached = crate::parser::run_slang_action(rule, core.clone(), "")
-        .map_err(|e| RuntimeError::new(format!("slang action {rule}: {e}")))?;
+        .map_err(|e| ParseFailure::new(format!("slang action {rule}: {e}")))?;
     lower_statement(&attached)
 }
 
 /// The slang's `numish` override over the numeric literal `expr`, read by the
 /// parser from `source`: the expression for the node its action attached.
 // Cost: the slang's own action, plus O(n) for the node, n = its size.
-pub(crate) fn lower_numish(expr: &Expr, source: &str) -> Result<Expr, RuntimeError> {
+pub(crate) fn lower_numish(expr: &Expr, source: &str) -> Result<Expr, ParseFailure> {
     apply_action("numish", expr, source)
 }
 
 /// Run the slang's override of `rule` over the node of `expr`.
 // Cost: O(n) in the application, plus the slang's action.
-fn apply_action(rule: &str, expr: &Expr, source: &str) -> Result<Expr, RuntimeError> {
+fn apply_action(rule: &str, expr: &Expr, source: &str) -> Result<Expr, ParseFailure> {
     let names = NameScope::default();
     let node = super::view::view_expr(&names, expr)?;
     let core = Value::rakuast(Box::new(node));
     let attached = crate::parser::run_slang_action(rule, core, source)
-        .map_err(|e| RuntimeError::new(format!("slang action {rule}: {e}")))?;
+        .map_err(|e| ParseFailure::new(format!("slang action {rule}: {e}")))?;
     lower_expression(&attached)
 }
 

@@ -16,10 +16,11 @@ use super::lower::{leaf_str, list_field, lower_expr, named_child, positional_lea
 use super::name_parts::{self, NameShape};
 use super::view::{leaf_field, name_from_identifier, node_field, plain_infix, view_expr};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, Stmt};
 use crate::scope::NameScope;
 use crate::symbol::Symbol;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{Value, ValueView};
 
 /// The core pragmas that rakudo represents as `RakuAST::Pragma`.
 pub(super) fn is_pragma_name(name: &str) -> bool {
@@ -61,7 +62,7 @@ pub(super) fn view_use(
     tags: &[String],
     condition: Option<&Expr>,
     (if_imports, imports): (&[String], &[String]),
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     // The smiley pragmas (`use variables :D`): the parser keeps the smiley as
     // a `":D"` string argument, which only the colonpair spelling produces (a
     // written string is a parse error), and rakudo's node is
@@ -152,7 +153,7 @@ pub(super) fn view_use(
 
 /// [`view_use`] of a `Stmt::Use`.
 // Cost: as [`view_use`].
-pub(super) fn view_use_stmt(names: &NameScope, stmt: &Stmt) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn view_use_stmt(names: &NameScope, stmt: &Stmt) -> Result<RakuAstNode, ParseFailure> {
     let Stmt::Use {
         module,
         arg,
@@ -183,7 +184,7 @@ pub(super) fn view_inline_proto(
     names: &NameScope,
     proto: &Stmt,
     use_stmt: &Stmt,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let Stmt::ProtoDecl { name, .. } = proto else {
         return Err(super::view::unsupported("inline proto argument"));
     };
@@ -295,7 +296,7 @@ pub(super) fn recorded_imports(node: &RakuAstNode) -> Vec<String> {
 fn lower_source_if(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<(Option<Expr>, Vec<String>), RuntimeError> {
+) -> Result<(Option<Expr>, Vec<String>), ParseFailure> {
     let condition = node
         .fields
         .iter()
@@ -341,7 +342,7 @@ pub(super) fn view_need(module: &str) -> RakuAstNode {
 pub(super) fn view_require(
     names: &NameScope,
     args: &[Expr],
-) -> Result<Option<RakuAstNode>, RuntimeError> {
+) -> Result<Option<RakuAstNode>, ParseFailure> {
     let Some((first, rest)) = args.split_first() else {
         return Ok(None);
     };
@@ -376,7 +377,7 @@ pub(super) fn view_require(
 
 /// Lower `Statement::Require` to the parser's package-valued call operand.
 // Cost: O(1).
-pub(super) fn lower_require(names: &NameScope, node: &RakuAstNode) -> Result<Expr, RuntimeError> {
+pub(super) fn lower_require(names: &NameScope, node: &RakuAstNode) -> Result<Expr, ParseFailure> {
     // `file` form: the operand is any expression (`require "x.pm6"`, `require $f`).
     // Otherwise `module-name`: a static name or a dynamic `::(EXPR)` lookup.
     let first = if let Ok(file) = named_child(node, "file") {
@@ -497,7 +498,7 @@ fn use_argument(
     names: &NameScope,
     arg: Option<&Expr>,
     tags: &[String],
-) -> Result<Option<RakuAstNode>, RuntimeError> {
+) -> Result<Option<RakuAstNode>, ParseFailure> {
     match (arg, tags) {
         (None, []) => Ok(None),
         (Some(arg), []) => Ok(Some(view_expr(names, arg)?)),
@@ -547,7 +548,7 @@ fn is_smiley_pragma(name: &str) -> bool {
 }
 
 /// `RakuAST::Pragma` -> `Stmt::Use`, or `Stmt::No` when it is switched off.
-pub(super) fn lower_pragma(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
+pub(super) fn lower_pragma(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     let module = leaf_str(node, "name")?;
     let off = node.fields.iter().any(|f| {
         f.name == Some("off") && matches!(&f.value, RakuAstFieldValue::Node(v) if v.truthy())
@@ -600,7 +601,7 @@ pub(super) fn lower_pragma(names: &NameScope, node: &RakuAstNode) -> Result<Stmt
 }
 
 /// `RakuAST::Statement::Use` -> `Stmt::Use`.
-pub(super) fn lower_use(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
+pub(super) fn lower_use(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     let mut node = node.clone();
     let inline_proto = take_inline_proto(names, &mut node)?;
     let node = &node;
@@ -656,7 +657,7 @@ pub(super) fn lower_use(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, R
 fn take_inline_proto(
     names: &NameScope,
     node: &mut RakuAstNode,
-) -> Result<Option<Stmt>, RuntimeError> {
+) -> Result<Option<Stmt>, ParseFailure> {
     let Some(field) = node.fields.iter_mut().find(|f| f.name == Some("argument")) else {
         return Ok(None);
     };
@@ -677,7 +678,7 @@ fn take_inline_proto(
 fn take_proto_operand(
     names: &NameScope,
     argument: &mut RakuAstNode,
-) -> Result<Option<Stmt>, RuntimeError> {
+) -> Result<Option<Stmt>, ParseFailure> {
     let is_proto =
         |node: &RakuAstNode| node.class == RakuAstClass::Sub && super::proto::is_proto(node);
     if is_proto(argument) {
@@ -715,7 +716,7 @@ fn take_proto_operand(
 
 /// `RakuAST::Statement::Need` -> `Stmt::Need`. Only the one-module form the
 /// view renders; several names or a version colonpair stay the boundary.
-pub(super) fn lower_need(node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
+pub(super) fn lower_need(node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     let names = list_field(node, "module-names")?;
     let [only] = names else {
         return Err(super::lower::unsupported(node));
@@ -730,7 +731,7 @@ pub(super) fn lower_need(node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
 }
 
 /// `RakuAST::Statement::Import` -> `Stmt::Import`.
-pub(super) fn lower_import(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
+pub(super) fn lower_import(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     let module = match name_parts::name_shape(named_child(node, "module-name")?) {
         Some(NameShape::Identifier(name)) => name,
         _ => return Err(super::lower::unsupported(node)),
@@ -743,7 +744,7 @@ pub(super) fn lower_import(names: &NameScope, node: &RakuAstNode) -> Result<Stmt
 }
 
 /// `RakuAST::Statement::LanguageVersion` -> the parser's `use v6` form.
-pub(super) fn lower_language_version(node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
+pub(super) fn lower_language_version(node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     let version = positional_leaf(node)?;
     if !matches!(version.view(), ValueView::Version { .. }) {
         return Err(super::lower::unsupported(node));
@@ -759,7 +760,7 @@ pub(super) fn lower_language_version(node: &RakuAstNode) -> Result<Stmt, Runtime
 fn lower_argument(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<(Option<Expr>, Vec<String>), RuntimeError> {
+) -> Result<(Option<Expr>, Vec<String>), ParseFailure> {
     let Ok(argument) = named_child(node, "argument") else {
         return Ok((None, Vec::new()));
     };

@@ -1,7 +1,8 @@
 //! The native node stored by a user subclass of a RakuAST class.
 
 use super::{RakuAstFieldValue, RakuAstNode, render};
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::ast::parse_failure::ParseFailure;
+use crate::value::{Value, ValueView};
 
 /// Render a node inherited by a user subclass under that subclass's name.
 // Cost: O(n), n = constructor text length.
@@ -36,10 +37,10 @@ pub(crate) fn is_node_value(value: &Value) -> bool {
 pub(super) fn normalize_for_lower(
     node: &RakuAstNode,
     depth: usize,
-) -> Result<Option<RakuAstNode>, RuntimeError> {
+) -> Result<Option<RakuAstNode>, ParseFailure> {
     crate::grow_and_reenter!(normalize_for_lower(node, depth));
     if super::nesting::exceeded(depth, 512) {
-        return Err(RuntimeError::new(
+        return Err(ParseFailure::new(
             crate::native_stack::DEEP_RECURSION_MESSAGE,
         ));
     }
@@ -69,10 +70,10 @@ pub(super) fn normalize_for_lower(
     Ok(normalized)
 }
 
-fn normalize_child_value(value: &Value, depth: usize) -> Result<Option<Value>, RuntimeError> {
+fn normalize_child_value(value: &Value, depth: usize) -> Result<Option<Value>, ParseFailure> {
     crate::grow_and_reenter!(normalize_child_value(value, depth));
     if super::nesting::exceeded(depth, 512) {
-        return Err(RuntimeError::new(
+        return Err(ParseFailure::new(
             crate::native_stack::DEEP_RECURSION_MESSAGE,
         ));
     }

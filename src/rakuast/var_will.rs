@@ -9,9 +9,10 @@ use super::view::{
     view_stmt,
 };
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{PhaserKind, Stmt};
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value};
+use crate::value::Value;
 
 /// The declaration statement with its `will` phasers as its traits.
 // Cost: O(n), n = size of the declaration and the phaser bodies.
@@ -19,7 +20,7 @@ pub(super) fn view_node(
     names: &NameScope,
     decl: &Stmt,
     phasers: &[(PhaserKind, Vec<Stmt>)],
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let statement = view_stmt(names, decl)?.ok_or_else(|| unsupported("will trait"))?;
     let mut declaration = expression_of(&statement)
         .filter(|d| d.class == RakuAstClass::VarDeclarationSimple)
@@ -57,7 +58,7 @@ type LoweredPhaser = (PhaserKind, Vec<Stmt>);
 pub(super) fn split(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<Option<(RakuAstNode, Vec<LoweredPhaser>)>, RuntimeError> {
+) -> Result<Option<(RakuAstNode, Vec<LoweredPhaser>)>, ParseFailure> {
     let Some(RakuAstField {
         value: RakuAstFieldValue::List(items),
         ..

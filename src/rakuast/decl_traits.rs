@@ -23,8 +23,9 @@ use super::lower::{named_child, positional_leaf};
 use super::view::{name_from_identifier, node_field};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
+use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{Value, ValueView};
 
 /// The parser's `custom_traits` entry for an `is default(…)` trait.
 const DEFAULT: &str = "default";
@@ -68,7 +69,7 @@ pub(super) fn is_container_type(names: &NameScope, name: &str) -> bool {
 /// The type node for an `is NAME` declaration trait. Bracketed applications
 /// keep their type arguments instead of being treated as a custom trait name.
 // Cost: O(n), n = type spelling length plus type argument nodes.
-pub(super) fn type_node(names: &NameScope, name: &str) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn type_node(names: &NameScope, name: &str) -> Result<RakuAstNode, ParseFailure> {
     if name.contains('[') {
         super::type_args::parameterized_type_node(names, name, None)
     } else {
@@ -97,7 +98,7 @@ pub(super) fn push_of(
     names: &NameScope,
     traits: &mut Vec<Value>,
     of_type: Option<&str>,
-) -> Result<(), RuntimeError> {
+) -> Result<(), ParseFailure> {
     if let Some(of_type) = of_type {
         traits.insert(0, of_trait(names, of_type)?);
     }
@@ -106,7 +107,7 @@ pub(super) fn push_of(
 
 /// `of TYPE`: a `Trait::Of` over the type.
 // Cost: O(|of_type|).
-pub(super) fn of_trait(names: &NameScope, of_type: &str) -> Result<Value, RuntimeError> {
+pub(super) fn of_trait(names: &NameScope, of_type: &str) -> Result<Value, ParseFailure> {
     Ok(Value::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::TraitOf,
@@ -141,7 +142,7 @@ pub(super) fn trait_is_name_or_type(
 pub(super) fn view_node(
     names: &NameScope,
     custom_traits: &[(String, Option<Expr>)],
-) -> Result<Vec<Value>, RuntimeError> {
+) -> Result<Vec<Value>, ParseFailure> {
     let mut items = Vec::new();
     for (name, arg) in custom_traits {
         if !is_rendered(names, name, arg) {
@@ -215,7 +216,7 @@ pub(super) fn insert(decl: &mut RakuAstNode, items: Vec<Value>) {
 pub(super) fn dynamic_trait(
     names: &NameScope,
     argument: Option<&Expr>,
-) -> Result<Value, RuntimeError> {
+) -> Result<Value, ParseFailure> {
     let mut fields = vec![node_field(Some("name"), name_from_identifier(DYNAMIC))];
     if let Some(arg) = argument {
         fields.push(node_field(
@@ -236,7 +237,7 @@ pub(super) fn dynamic_trait(
 pub(super) fn lower(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<(CustomTraits, Option<Option<Expr>>), RuntimeError> {
+) -> Result<(CustomTraits, Option<Option<Expr>>), ParseFailure> {
     match lower_with_of(names, node)? {
         LoweredTraits {
             traits,
@@ -263,7 +264,7 @@ pub(super) struct LoweredTraits {
 pub(super) fn lower_with_of(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<LoweredTraits, RuntimeError> {
+) -> Result<LoweredTraits, ParseFailure> {
     let refuse = || super::lower::unsupported(node);
     let Some(field) = node.fields.iter().find(|f| f.name == Some("traits")) else {
         return Ok(LoweredTraits {

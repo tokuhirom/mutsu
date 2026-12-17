@@ -46,9 +46,9 @@ fn is_class(target: &Value, class: RakuAstClass) -> bool {
 fn add_atom(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     let atom = &args[0];
     if is_class(target, RakuAstClass::DocParagraph) {
-        target.rakuast_edit(|node| doc_edit::paragraph_add_atom(node, atom))
+        target.rakuast_edit(|node| doc_edit::paragraph_add_atom(node, atom).map_err(Into::into))
     } else if is_class(target, RakuAstClass::DocMarkup) {
-        target.rakuast_edit(|node| doc_edit::markup_add(node, "atoms", atom))
+        target.rakuast_edit(|node| doc_edit::markup_add(node, "atoms", atom).map_err(Into::into))
     } else {
         None
     }
@@ -66,7 +66,7 @@ macro_rules! edit_row {
                     return None;
                 }
                 let $arg = &args[0];
-                target.rakuast_edit(|$node| $body)
+                target.rakuast_edit(|$node| $body.map_err(Into::into))
             }),
             flags: RowFlags::OWNER_ONLY.or(RowFlags::ANY_ARGS),
             named: &[],
@@ -258,7 +258,9 @@ pub(super) static ROWS: &[MethodRow] = &[
             if !is_class(target, RakuAstClass::DocBlock) {
                 return None;
             }
-            target.rakuast_edit(|node| doc_block_edit::add_config(node, &args[0], &args[1]))
+            target.rakuast_edit(|node| {
+                doc_block_edit::add_config(node, &args[0], &args[1]).map_err(Into::into)
+            })
         }),
         flags: RowFlags::OWNER_ONLY.or(RowFlags::ANY_ARGS),
         named: &[],

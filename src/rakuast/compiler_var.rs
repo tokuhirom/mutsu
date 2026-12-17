@@ -12,7 +12,8 @@
 use super::view::leaf_field;
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::ast::parse_failure::ParseFailure;
+use crate::value::{Value, ValueView};
 
 /// The node for the compiler variable the parser keeps as `Var(name)`
 /// (`name` without the `$` sigil, `?PACKAGE`), or `None` for any other name.
@@ -40,7 +41,7 @@ pub(super) fn view_hash_var(name: &str) -> Option<RakuAstNode> {
 /// The node for a compiler variable the parser folded into `value`, written
 /// as `written` (`$?LINE`, `$?FILE`, `$?TABSTOP`).
 // Cost: O(1).
-pub(super) fn view_folded(written: &str, value: &Expr) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn view_folded(written: &str, value: &Expr) -> Result<RakuAstNode, ParseFailure> {
     let literal = match value {
         Expr::Literal(v) => v.clone(),
         _ => return Err(super::view::unsupported("a folded compiler variable")),
@@ -66,7 +67,7 @@ pub(super) fn view_pseudo_package(written: &str) -> RakuAstNode {
 
 /// The expression a pseudo-package constant (`::?CLASS`) lowers to.
 // Cost: O(1).
-pub(super) fn lower_pseudo_package(node: &RakuAstNode) -> Result<Expr, RuntimeError> {
+pub(super) fn lower_pseudo_package(node: &RakuAstNode) -> Result<Expr, ParseFailure> {
     let Some(RakuAstFieldValue::Node(name)) = node.fields.first().map(|f| &f.value) else {
         return Err(super::lower::unsupported(node));
     };
@@ -82,7 +83,7 @@ pub(super) fn lower_pseudo_package(node: &RakuAstNode) -> Result<Expr, RuntimeEr
 /// The expression a compiler-variable node lowers to: the parser's folded
 /// literal for `Line` / `File` / `$?TABSTOP`, its runtime lookup otherwise.
 // Cost: O(1).
-pub(super) fn lower(node: &RakuAstNode) -> Result<Expr, RuntimeError> {
+pub(super) fn lower(node: &RakuAstNode) -> Result<Expr, ParseFailure> {
     let leaf = || match node.fields.first().map(|f| &f.value) {
         Some(RakuAstFieldValue::Node(v)) => Ok(v.clone()),
         _ => Err(super::lower::unsupported(node)),

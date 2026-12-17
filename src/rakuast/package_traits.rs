@@ -3,16 +3,17 @@
 use super::lower::{list_field, named_child};
 use super::view::unsupported;
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, Stmt};
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{Value, ValueView};
 
 // Cost: O(a + t), a = constructor arguments, t = traits.
 pub(super) fn construct(
     names: &NameScope,
     name: &str,
     args: &[Value],
-) -> Option<Result<Value, RuntimeError>> {
+) -> Option<Result<Value, ParseFailure>> {
     let class = match name {
         "RakuAST::Module" => RakuAstClass::Module,
         "RakuAST::Package" => RakuAstClass::Package,
@@ -22,7 +23,7 @@ pub(super) fn construct(
         let mut fields = Vec::new();
         if let Some(scope) = super::named_arg(args, "scope") {
             if !matches!(scope.view(), ValueView::Str(_)) {
-                return Err(RuntimeError::new(format!("{name}.new expects a Str scope")));
+                return Err(ParseFailure::new(format!("{name}.new expects a Str scope")));
             }
             if !scope.to_string_value().is_empty() {
                 fields.push(RakuAstField {
@@ -41,11 +42,11 @@ pub(super) fn construct(
         if let Some(value) = super::named_arg(args, "traits") {
             let items = value
                 .as_list_items()
-                .ok_or_else(|| RuntimeError::new(format!("{name}.new expects a traits list")))?;
+                .ok_or_else(|| ParseFailure::new(format!("{name}.new expects a traits list")))?;
             let mut traits = Vec::new();
             traits
                 .try_reserve(items.len())
-                .map_err(|_| RuntimeError::new("RakuAST: package trait list is too large"))?;
+                .map_err(|_| ParseFailure::new("RakuAST: package trait list is too large"))?;
             for item in items {
                 let item = item.with_deref(|value| value.descalarize().clone());
                 super::require_any_rakuast(&item, name, "traits")?;
@@ -81,7 +82,7 @@ pub(super) fn apply(
     node: &mut RakuAstNode,
     traits: &[(String, Option<Expr>)],
     body: &[Stmt],
-) -> Result<(), RuntimeError> {
+) -> Result<(), ParseFailure> {
     if super::routine_source::apply(names, node, body)? || traits.is_empty() {
         return Ok(());
     }
@@ -103,7 +104,7 @@ pub(super) fn has_export(node: &RakuAstNode) -> bool {
 pub(super) fn lower(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<Vec<(String, Option<Expr>)>, RuntimeError> {
+) -> Result<Vec<(String, Option<Expr>)>, ParseFailure> {
     if !node.fields.iter().any(|field| field.name == Some("traits")) {
         return Ok(Vec::new());
     }

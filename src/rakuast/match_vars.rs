@@ -19,13 +19,14 @@ use super::lower::{leaf_str, named_child_or_positional, unsupported};
 use super::view::{leaf_field, node_field, view_expr, word_quote};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::parsed::ParsedExpr;
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{Value, ValueView};
 
 /// `$<name>` as `Var::NamedCapture`.
 // Cost: O(|name|).
-pub(super) fn view_node(name: &str) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn view_node(name: &str) -> Result<RakuAstNode, ParseFailure> {
     Ok(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::VarNamedCapture,
@@ -91,7 +92,7 @@ pub(super) fn interpolated_text(node: &RakuAstNode) -> Option<String> {
 /// `@<name>` / `%<name>`: the parser's `.list` / `.hash` of `$<name>`, as
 /// `Var::NamedCapture` with the written sigil.
 // Cost: O(|name|).
-pub(super) fn view_sigiled(expr: &Expr, sigil: char) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn view_sigiled(expr: &Expr, sigil: char) -> Result<RakuAstNode, ParseFailure> {
     let Expr::MethodCall { target, .. } = expr else {
         return Err(super::view::unsupported("sigiled named capture"));
     };
@@ -137,7 +138,7 @@ fn indexed_name(index: &RakuAstNode) -> Option<String> {
 
 /// `Var::NamedCapture` as the parser's [`Expr::CaptureVar`] (or its `.list`).
 // Cost: O(1).
-pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Expr, RuntimeError> {
+pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Expr, ParseFailure> {
     let index = named_child_or_positional(node)?;
     let name = indexed_name(index).ok_or_else(|| unsupported(node))?;
     if let Some(pairs) = lower_colonpairs(names, node)? {
@@ -208,7 +209,7 @@ pub(super) fn view_interpolated(expr: &Expr) -> Option<RakuAstNode> {
 pub(super) fn lower_positional(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<Expr, RuntimeError> {
+) -> Result<Expr, ParseFailure> {
     let n = match super::lower::positional_leaf(node)?.view() {
         ValueView::Int(n) if n >= 0 => n,
         _ => return Err(unsupported(node)),
@@ -241,7 +242,7 @@ pub(super) fn lower_positional(
 fn lower_colonpairs(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<Option<Vec<Expr>>, RuntimeError> {
+) -> Result<Option<Vec<Expr>>, ParseFailure> {
     let Some(field) = node.fields.iter().find(|f| f.name == Some("colonpairs")) else {
         return Ok(None);
     };
@@ -264,7 +265,7 @@ fn lower_colonpairs(
 /// `$/[index]` / `$/{index}` with the subscript adverbs `pairs`: what the
 /// adverbed capture sugar stands for, expanded as the compiler runs it.
 // Cost: O(p), p = adverbs.
-fn adverbed(index: Expr, positional: bool, pairs: Vec<Expr>) -> Result<Expr, RuntimeError> {
+fn adverbed(index: Expr, positional: bool, pairs: Vec<Expr>) -> Result<Expr, ParseFailure> {
     super::subscript_adverb::lower_parsed(
         Expr::Index {
             target: Box::new(Expr::Var("/".to_string())),
@@ -282,8 +283,8 @@ fn adverbed(index: Expr, positional: bool, pairs: Vec<Expr>) -> Result<Expr, Run
 pub(super) fn view_with_adverbs(
     names: &NameScope,
     expr: &Expr,
-) -> Result<RakuAstNode, RuntimeError> {
-    let wrong = || RuntimeError::new("RakuAST: capture adverb spelling without its subscript");
+) -> Result<RakuAstNode, ParseFailure> {
+    let wrong = || ParseFailure::new("RakuAST: capture adverb spelling without its subscript");
     let Expr::Ast(parsed) = expr else {
         return Err(wrong());
     };

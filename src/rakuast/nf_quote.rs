@@ -22,7 +22,8 @@ use super::lower::{list_field, positional_leaf};
 use super::view::quoted_string;
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
-use crate::value::{RuntimeError, UniData, Value, ValueView};
+use crate::ast::parse_failure::ParseFailure;
+use crate::value::{UniData, Value, ValueView};
 
 /// The processor naming the normalization `form` (`NFC` → `nfc`).
 // Cost: O(1).
@@ -38,7 +39,7 @@ fn processor(form: &str) -> Option<&'static str> {
 
 /// A normalized-quote literal as its `QuotedString`.
 // Cost: O(n), n = codepoints of the literal.
-pub(super) fn view_node(uni: &UniData) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn view_node(uni: &UniData) -> Result<RakuAstNode, ParseFailure> {
     let Some(processor) = processor(&uni.form) else {
         return Err(super::view::unsupported(&format!(
             "literal {} value",
@@ -59,7 +60,7 @@ pub(super) fn view_node(uni: &UniData) -> Result<RakuAstNode, RuntimeError> {
 /// A `QuotedString` whose only processor is a normalization form, over one
 /// literal segment, as the `Uni` literal; `None` for any other string.
 // Cost: O(n), n = length of the quoted text.
-pub(super) fn lower(node: &RakuAstNode) -> Option<Result<Expr, RuntimeError>> {
+pub(super) fn lower(node: &RakuAstNode) -> Option<Result<Expr, ParseFailure>> {
     if node.class != RakuAstClass::QuotedString
         || !node.fields.iter().any(|f| f.name == Some("processors"))
     {

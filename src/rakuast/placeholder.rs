@@ -10,8 +10,9 @@
 use super::lower::{positional_leaf, unsupported};
 use super::view::leaf_field;
 use super::{RakuAstClass, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 pub(super) use crate::ast::placeholders::is_placeholder_name;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{Value, ValueView};
 
 /// The node for a placeholder variable written `sigil` + twigil + `name`.
 // Cost: O(k), k = length of the name.
@@ -25,7 +26,7 @@ pub(super) fn placeholder_node(class: RakuAstClass, sigil: &str, name: &str) -> 
 
 /// A placeholder node's sigil and bare name: `"@a"` is `('@', "a")`.
 // Cost: O(k), k = length of the name.
-pub(super) fn spelling(node: &RakuAstNode) -> Result<(char, String), RuntimeError> {
+pub(super) fn spelling(node: &RakuAstNode) -> Result<(char, String), ParseFailure> {
     let name = positional_leaf(node)?;
     let ValueView::Str(name) = name.view() else {
         return Err(unsupported(node));

@@ -5,7 +5,8 @@
 //! or routine belongs to that one. Measured over nine shapes.
 
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::ast::parse_failure::ParseFailure;
+use crate::value::{Value, ValueView};
 
 // Cost: O(n), n = size of the block's own body.
 pub(crate) fn declares_placeholder(node: &RakuAstNode) -> bool {
@@ -176,14 +177,14 @@ fn takes_a_body(class: RakuAstClass) -> bool {
 /// `replace-body($new-body)`: the node's `body` field becomes `$new-body`,
 /// which must be a `RakuAST::Blockoid`.
 // Cost: O(f), f = fields of the node.
-pub(crate) fn replace_body(node: &mut RakuAstNode, new_body: Value) -> Result<(), RuntimeError> {
+pub(crate) fn replace_body(node: &mut RakuAstNode, new_body: Value) -> Result<(), ParseFailure> {
     if !takes_a_body(node.class) {
-        return Err(RuntimeError::new(
+        return Err(ParseFailure::new(
             "replace-body is only available on RakuAST::Block",
         ));
     }
     if !matches!(new_body.view(), ValueView::RakuAst(n) if n.class == RakuAstClass::Blockoid) {
-        return Err(RuntimeError::new(format!(
+        return Err(ParseFailure::new(format!(
             "X::TypeCheck::Binding::Parameter: Type check failed in binding to parameter \
              '$new-body'; expected RakuAST::Blockoid but got {}",
             crate::value::type_name::value_type_name(&new_body)
@@ -206,7 +207,7 @@ pub(crate) fn replace_body(node: &mut RakuAstNode, new_body: Value) -> Result<()
 pub(crate) fn replace_signature(
     node: &mut RakuAstNode,
     new_signature: &Value,
-) -> Result<(), RuntimeError> {
+) -> Result<(), ParseFailure> {
     if !matches!(
         node.class,
         RakuAstClass::Sub
@@ -214,13 +215,13 @@ pub(crate) fn replace_signature(
             | RakuAstClass::Submethod
             | RakuAstClass::PointyBlock
     ) {
-        return Err(RuntimeError::new(
+        return Err(ParseFailure::new(
             "replace-signature is only available on RakuAST::Routine and RakuAST::PointyBlock",
         ));
     }
     if !matches!(new_signature.view(), ValueView::RakuAst(n) if n.class == RakuAstClass::Signature)
     {
-        return Err(RuntimeError::new(format!(
+        return Err(ParseFailure::new(format!(
             "X::TypeCheck::Binding::Parameter: Type check failed in binding to parameter \
              '$new-signature'; expected RakuAST::Signature but got {}",
             crate::value::type_name::value_type_name(new_signature)
@@ -240,9 +241,9 @@ pub(crate) fn replace_signature(
 /// `replace-scope($scope)` on a declaration: the `scope` field becomes `$scope`
 /// (`'my'`, `'our'`, `'has'`, ...), written first as the constructor prints it.
 // Cost: O(f), f = fields of the node.
-pub(crate) fn replace_scope(node: &mut RakuAstNode, scope: &Value) -> Result<(), RuntimeError> {
+pub(crate) fn replace_scope(node: &mut RakuAstNode, scope: &Value) -> Result<(), ParseFailure> {
     let Some(text) = scope.as_str() else {
-        return Err(RuntimeError::new(format!(
+        return Err(ParseFailure::new(format!(
             "X::TypeCheck::Binding::Parameter: Type check failed in binding to parameter \
              '$scope'; expected Str but got {}",
             crate::value::type_name::value_type_name(scope)
@@ -265,9 +266,9 @@ pub(crate) fn replace_scope(node: &mut RakuAstNode, scope: &Value) -> Result<(),
 /// `replace-name($name)` on a routine: the `name` field becomes `$name`, which
 /// must be a `RakuAST::Name`.
 // Cost: O(f), f = fields of the node.
-pub(crate) fn replace_name(node: &mut RakuAstNode, name: &Value) -> Result<(), RuntimeError> {
+pub(crate) fn replace_name(node: &mut RakuAstNode, name: &Value) -> Result<(), ParseFailure> {
     if !matches!(name.view(), ValueView::RakuAst(n) if n.class == RakuAstClass::Name) {
-        return Err(RuntimeError::new(format!(
+        return Err(ParseFailure::new(format!(
             "X::TypeCheck::Binding::Parameter: Type check failed in binding to parameter \
              '$name'; expected RakuAST::Name but got {}",
             crate::value::type_name::value_type_name(name)
@@ -299,9 +300,9 @@ pub(crate) fn set_implicit_topic(
     on: bool,
     required: bool,
     exception: bool,
-) -> Result<(), RuntimeError> {
+) -> Result<(), ParseFailure> {
     if !matches!(node.class, RakuAstClass::Block | RakuAstClass::PointyBlock) {
-        return Err(RuntimeError::new(
+        return Err(ParseFailure::new(
             "set-implicit-topic is only available on RakuAST::Block",
         ));
     }

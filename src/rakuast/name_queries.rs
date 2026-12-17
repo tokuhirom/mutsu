@@ -7,7 +7,8 @@
 //! on rakudo 2026.11, where every predicate answers a Bool (#18976).
 
 use super::{RakuAstClass, RakuAstNode, node_accessor};
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::ast::parse_failure::ParseFailure;
+use crate::value::{Value, ValueView};
 
 /// The pseudo-package names rakudo's `Name::Part::Simple.is-pseudo-package`
 /// accepts (`GLOBAL`, `PROCESS` and `PARENT` are not among them).
@@ -264,7 +265,7 @@ fn name_value(parts: Vec<Value>) -> Value {
 /// this name's own, except that a name that starts with `GLOBAL` is already
 /// absolute and answers its parts without that first one.
 // Cost: O(p + q), p, q = parts of this name and of the target.
-pub(crate) fn qualified_with(node: &RakuAstNode, target: &Value) -> Result<Value, RuntimeError> {
+pub(crate) fn qualified_with(node: &RakuAstNode, target: &Value) -> Result<Value, ParseFailure> {
     let ValueView::RakuAst(target_node) = target.view() else {
         return Err(not_a_name(target));
     };
@@ -281,8 +282,8 @@ pub(crate) fn qualified_with(node: &RakuAstNode, target: &Value) -> Result<Value
     Ok(name_value(all))
 }
 
-fn not_a_name(target: &Value) -> RuntimeError {
-    RuntimeError::new(format!(
+fn not_a_name(target: &Value) -> ParseFailure {
+    ParseFailure::new(format!(
         "X::TypeCheck::Binding::Parameter: Type check failed in binding to parameter \
          '$target'; expected RakuAST::Name but got {}",
         crate::value::type_name::value_type_name(target)

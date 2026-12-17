@@ -15,10 +15,11 @@ use super::lower::{
 };
 use super::view::{leaf_field, node_field, view_expr};
 use super::{RakuAstClass, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::temporize::{self, Assigned, Target, Temporized};
 use crate::ast::{Expr, Stmt};
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{Value, ValueView};
 
 /// `ApplyPrefix(Prefix "temp" | "let", operand)`.
 fn prefix_node(is_temp: bool, operand: RakuAstNode) -> RakuAstNode {
@@ -43,7 +44,7 @@ fn prefix_node(is_temp: bool, operand: RakuAstNode) -> RakuAstNode {
 }
 
 /// The lvalue under the prefix.
-fn operand_node(names: &NameScope, target: &Target) -> Result<RakuAstNode, RuntimeError> {
+fn operand_node(names: &NameScope, target: &Target) -> Result<RakuAstNode, ParseFailure> {
     match target {
         Target::Variable(key) => view_expr(names, &temporize::variable_expr(key)),
         Target::Undefine(key) => view_expr(
@@ -69,7 +70,7 @@ fn is_scalar_variable(target: &Target) -> bool {
 pub(super) fn view_declaration(
     names: &NameScope,
     decl: &Stmt,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     Ok(prefix_node(
         true,
         view_expr(names, &Expr::DoStmt(Box::new(decl.clone())))?,
@@ -84,7 +85,7 @@ pub(super) fn view_declaration(
 pub(super) fn view_method_assign_stmt(
     names: &NameScope,
     stmt: &Stmt,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let Stmt::TempMethodAssign {
         var_name,
         method_name,
@@ -134,7 +135,7 @@ fn view_method_assign(
     lvalue: MethodLvalue<'_>,
     is_temp: bool,
     value: Option<&Expr>,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let MethodLvalue {
         invocant,
         method_name,
@@ -204,7 +205,7 @@ fn view_method_assign(
 pub(super) fn view_temporized(
     names: &NameScope,
     t: &Temporized,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     match &t.assigned {
         Assigned::No => Ok(prefix_node(t.is_temp, operand_node(names, &t.target)?)),
         Assigned::Plain(value) => super::view::assignment_around(
@@ -296,7 +297,7 @@ fn with_left(node: &RakuAstNode, left: &RakuAstNode) -> RakuAstNode {
 
 /// The `temp` / `let` statement the parser builds for `node`.
 // Cost: O(n), n = size of the node.
-pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
+pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     if let Some(statement) = lower_method_assign(names, node)? {
         return Ok(statement);
     }
@@ -402,7 +403,7 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, Runti
 fn lower_method_assign(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<Option<Stmt>, RuntimeError> {
+) -> Result<Option<Stmt>, ParseFailure> {
     let (prefix, wrapper) = match node.class {
         RakuAstClass::ApplyPrefix => (node, None),
         RakuAstClass::ApplyInfix => (named_child(node, "left")?, Some(node)),

@@ -34,9 +34,10 @@
 use super::lower::{named_child, named_child_or_positional, positional_leaf};
 use super::view::{leaf_field, name_from_identifier, node_field, statement_expression};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, Stmt};
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{Value, ValueView};
 
 /// The tag a bare `is export` exports under.
 const DEFAULT_TAG: &str = "DEFAULT";
@@ -61,7 +62,7 @@ pub(super) fn trait_is_type(
     names: &NameScope,
     name: &str,
     argument: Option<RakuAstNode>,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let mut fields = vec![node_field(
         Some("type"),
         super::type_build::build_type_node(names, name)?,
@@ -142,7 +143,7 @@ pub(super) fn explicit_export_argument(tags: &[String]) -> Option<RakuAstNode> {
 
 /// The tags of an `is export(…)` argument, or `None` for a shape other than
 /// `:TAG` colonpairs.
-pub(super) fn export_tags(argument: &RakuAstNode) -> Result<Option<Vec<String>>, RuntimeError> {
+pub(super) fn export_tags(argument: &RakuAstNode) -> Result<Option<Vec<String>>, ParseFailure> {
     if argument.class != RakuAstClass::CircumfixParentheses {
         return Ok(None);
     }
@@ -259,7 +260,7 @@ pub(super) fn lower_custom(
     names: &NameScope,
     owner: &RakuAstNode,
     t: &RakuAstNode,
-) -> Result<Option<(String, Option<Expr>)>, RuntimeError> {
+) -> Result<Option<(String, Option<Expr>)>, ParseFailure> {
     let type_name = named_child(t, "type")
         .ok()
         .map(|type_node| super::type_lower::type_constraint(names, owner, type_node))
@@ -345,7 +346,7 @@ fn lower_argument(
     names: &NameScope,
     owner: &RakuAstNode,
     argument: &RakuAstNode,
-) -> Result<Expr, RuntimeError> {
+) -> Result<Expr, ParseFailure> {
     if argument.class == RakuAstClass::QuotedString {
         super::lower::lower_expr(names, argument)
     } else {

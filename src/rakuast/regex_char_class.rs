@@ -6,8 +6,9 @@
 //! also takes `:characters`, the characters the escape denoted.
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::regex_tree::{BackslashClass, CharClassAtom};
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{Value, ValueView};
 
 /// Which `RakuAST::Regex::CharClass::*` class a node is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -223,7 +224,7 @@ pub(super) fn construct(
     class_name: &str,
     method: &str,
     args: &[Value],
-) -> Option<Result<Value, RuntimeError>> {
+) -> Option<Result<Value, ParseFailure>> {
     if method != "new" {
         return None;
     }
@@ -236,7 +237,7 @@ pub(super) fn construct(
             ValueView::Pair(k, v) => (k.as_str().to_string(), v.clone()),
             ValueView::ValuePair(k, v) => (k.to_string_value(), v.clone()),
             _ => {
-                return Some(Err(RuntimeError::new(format!(
+                return Some(Err(ParseFailure::new(format!(
                     "{class_name}.new takes only named arguments"
                 ))));
             }
@@ -252,7 +253,7 @@ pub(super) fn construct(
                 value: RakuAstFieldValue::Node(Value::str(value.to_string_value())),
             }),
             other => {
-                return Some(Err(RuntimeError::new(format!(
+                return Some(Err(ParseFailure::new(format!(
                     "{class_name}.new does not accept `{other}`"
                 ))));
             }
@@ -261,7 +262,7 @@ pub(super) fn construct(
     // Rakudo's order: `negated` before `characters`.
     fields.sort_by_key(|f| f.name != Some("negated"));
     if kind == K::Specified && !fields.iter().any(|f| f.name == Some("characters")) {
-        return Some(Err(RuntimeError::new(format!(
+        return Some(Err(ParseFailure::new(format!(
             "{class_name}.new requires `characters`"
         ))));
     }

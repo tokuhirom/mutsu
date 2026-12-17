@@ -1000,7 +1000,7 @@ impl Interpreter {
                         ));
                     }
                     Ok(None) => {}
-                    Err(error) => return Some(Err(error)),
+                    Err(error) => return Some(Err(error.into())),
                 }
             }
             if let Some(res) = self.try_native_builtin_construct(*cn, args) {

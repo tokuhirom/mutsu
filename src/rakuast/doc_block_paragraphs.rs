@@ -8,7 +8,8 @@
 //! ...). Nodes among the paragraphs are kept as they are (#18981).
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::ast::parse_failure::ParseFailure;
+use crate::value::{Value, ValueView};
 
 /// The types whose paragraphs hold implicit code blocks.
 const IMPLICIT: &[&str] = &[
@@ -17,7 +18,7 @@ const IMPLICIT: &[&str] = &[
 
 /// `Doc::Block.from-paragraphs(:@paragraphs, *%_)`.
 // Cost: O(a + n), a = arguments, n = size of the paragraphs.
-pub(crate) fn from_paragraphs(args: &[Value]) -> Result<Value, RuntimeError> {
+pub(crate) fn from_paragraphs(args: &[Value]) -> Result<Value, ParseFailure> {
     let mut raw = Vec::new();
     let mut rest = Vec::with_capacity(args.len());
     for arg in args {
@@ -33,7 +34,7 @@ pub(crate) fn from_paragraphs(args: &[Value]) -> Result<Value, RuntimeError> {
     }
     let block =
         super::named_ctor::construct("RakuAST::Doc::Block", &rest).unwrap_or_else(|| {
-            Err(RuntimeError::new(
+            Err(ParseFailure::new(
                 "RakuAST::Doc::Block.new is not available",
             ))
         })?;
@@ -137,7 +138,7 @@ fn after_chars(line: &str, n: usize) -> &str {
 /// width of leading whitespace; a blank line becomes `"\n"`; a line with too
 /// little whitespace dies, as rakudo does.
 // Cost: O(n), n = size of the paragraphs.
-fn marginalize(margin: &str, raw: Vec<Value>) -> Result<Vec<Value>, RuntimeError> {
+fn marginalize(margin: &str, raw: Vec<Value>) -> Result<Vec<Value>, ParseFailure> {
     let width = margin.chars().count();
     if width == 0 {
         return Ok(raw);
@@ -155,7 +156,7 @@ fn marginalize(margin: &str, raw: Vec<Value>) -> Result<Vec<Value>, RuntimeError
                 } else if line.chars().all(char::is_whitespace) {
                     out.push('\n');
                 } else {
-                    return Err(RuntimeError::new(format!(
+                    return Err(ParseFailure::new(format!(
                         "'{}'\n    does not have enough whitespace to allow for a margin of {width} positions",
                         line.strip_suffix('\n').unwrap_or(line)
                     )));
@@ -168,7 +169,7 @@ fn marginalize(margin: &str, raw: Vec<Value>) -> Result<Vec<Value>, RuntimeError
 
 /// `Paragraph.from-string($text)` of a string paragraph; a node stays.
 // Cost: O(n), n = length of the text.
-fn from_string_value(paragraph: &Value) -> Result<Value, RuntimeError> {
+fn from_string_value(paragraph: &Value) -> Result<Value, ParseFailure> {
     match paragraph.as_str() {
         Some(text) => super::doc_edit::paragraph_from_text(text),
         None => Ok(paragraph.clone()),
@@ -193,7 +194,7 @@ fn node_leading_ws(paragraph: &Value) -> String {
 /// `!interpret-implicit-code-blocks(@paragraphs)`: lines indented deeper than
 /// the text around them become `implicit-code` blocks, the rest paragraphs.
 // Cost: O(n), n = size of the paragraphs.
-fn implicit_code_blocks(paragraphs: &[Value], out: &mut Vec<Value>) -> Result<(), RuntimeError> {
+fn implicit_code_blocks(paragraphs: &[Value], out: &mut Vec<Value>) -> Result<(), ParseFailure> {
     let mut ws = String::new();
     let mut offset = 0usize;
     let mut lines: Vec<String> = Vec::new();
@@ -203,7 +204,7 @@ fn implicit_code_blocks(paragraphs: &[Value], out: &mut Vec<Value>) -> Result<()
             out.push(super::doc_edit::paragraph_from_text(&lines.concat())?);
             lines.clear();
         }
-        Ok::<(), RuntimeError>(())
+        Ok::<(), ParseFailure>(())
     };
     let add_codes = |codes: &mut Vec<String>, ws: &str, out: &mut Vec<Value>| {
         if !codes.is_empty() {
@@ -211,7 +212,7 @@ fn implicit_code_blocks(paragraphs: &[Value], out: &mut Vec<Value>) -> Result<()
             out.push(implicit_code(ws, paragraph));
             codes.clear();
         }
-        Ok::<(), RuntimeError>(())
+        Ok::<(), ParseFailure>(())
     };
     for paragraph in paragraphs {
         let Some(text) = paragraph.as_str() else {

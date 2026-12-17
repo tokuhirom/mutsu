@@ -3,7 +3,7 @@
 //! Covered so far: the literal + say-call cluster (Phase 1); and variables,
 //! plain `my` declarations, infix/prefix/postfix operators, `=` assignment, and
 //! method calls (Phase 2). Constructs outside that set produce an explicit
-//! `RuntimeError` (the documented coverage boundary) rather than a
+//! `ParseFailure` (the documented coverage boundary) rather than a
 //! silently-wrong node.
 
 pub(super) use super::angle_subscript::{angle_key_text, angle_subscript_node};
@@ -22,6 +22,7 @@ use super::{
     RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode, bareword, decl_traits,
     hash_literal, name_parts, routine_traits, subscript_adverb,
 };
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::parsed::ParsedStmt;
 use crate::ast::spelled::Spelling;
 use crate::ast::{AssignOp, Expr, ForMode, LitView, ParamDef, ParamTarget, Stmt};
@@ -30,8 +31,8 @@ use crate::regex_tree::RegexTree;
 use crate::scope::NameScope;
 use crate::value::{RuntimeError, Value, ValueView};
 
-pub(super) fn unsupported(what: &str) -> RuntimeError {
-    RuntimeError::new(format!(
+pub(super) fn unsupported(what: &str) -> ParseFailure {
+    ParseFailure::new(format!(
         "RakuAST: `.AST` does not yet support this construct: {what}"
     ))
 }
@@ -97,11 +98,11 @@ pub(super) fn is_modifier_statement(stmt: &Stmt) -> bool {
 pub(super) fn view_stmt(
     names: &NameScope,
     stmt: &Stmt,
-) -> Result<Option<RakuAstNode>, RuntimeError> {
+) -> Result<Option<RakuAstNode>, ParseFailure> {
     super::begin_ran_view::view(stmt, |s| view_stmt_node(names, s))
 }
 
-fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>, RuntimeError> {
+fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>, ParseFailure> {
     match stmt {
         // The `use trace` hook is bookkeeping too: rakudo models the trace as a
         // flag on the traced statement, not as a statement of its own.
@@ -1309,7 +1310,7 @@ pub(super) fn hyper_infix(
     right: &Expr,
     dwim_left: bool,
     dwim_right: bool,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     super::hyper_assign::hyper_infix(names, left, op, right, dwim_left, dwim_right)
 }
 
@@ -1320,7 +1321,7 @@ pub(super) fn assignment_around(
     left: RakuAstNode,
     is_item: bool,
     rhs: &Expr,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let assignment = RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::Assignment,
@@ -1346,7 +1347,7 @@ pub(super) fn assignment_around(
 
 /// `$x := EXPR` -> `ApplyInfix(left => Var::Lexical, infix => Infix(":="), right)`.
 /// Unlike `=`, binding uses a plain `Infix`, not the special `Assignment` node.
-fn bind_infix(names: &NameScope, name: &str, rhs: &Expr) -> Result<RakuAstNode, RuntimeError> {
+fn bind_infix(names: &NameScope, name: &str, rhs: &Expr) -> Result<RakuAstNode, ParseFailure> {
     let (sigil, desigil) = split_sigil(name);
     let (left, right) = (var_lexical(sigil, desigil), view_expr(names, rhs)?);
     Ok(super::indirect_bind::bind_node(left, right))
@@ -1360,7 +1361,7 @@ fn stub_node(
     names: &NameScope,
     name: &str,
     args: &[Expr],
-) -> Option<Result<RakuAstNode, RuntimeError>> {
+) -> Option<Result<RakuAstNode, ParseFailure>> {
     use crate::ast::stub;
     let class = match name {
         stub::FAIL => RakuAstClass::StubFail,
@@ -1407,7 +1408,7 @@ pub(super) fn compound_assignment_infix(
     target: &Expr,
     op: &str,
     rhs: &Expr,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let left = match public_attribute_call(target) {
         Some(name) => var_lexical("$", &format!(".{name}")),
         None => view_expr(names, target)?,
@@ -1445,7 +1446,7 @@ pub(super) fn declaration_compound_assign(
     decl: &Stmt,
     op: &str,
     rhs: &Expr,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let statement = view_stmt(names, decl)?.ok_or_else(|| unsupported("source form"))?;
     let decl = expression_of(&statement).ok_or_else(|| unsupported("source form"))?;
     // `my @a Z= EXPR`: the zip metaoperator over the assignment.
@@ -1466,7 +1467,7 @@ pub(super) fn compound_assignment_with_left(
     left: RakuAstNode,
     op: &str,
     rhs: &Expr,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let base_op = op.strip_suffix('=').unwrap_or(op);
     let meta_assign = match base_op.strip_prefix('R') {
         // `$x R-= $y` / `$x R= $y`: the reverse of the assignment infix.
@@ -1518,7 +1519,7 @@ pub(super) fn dotty_assignment(
     names: &NameScope,
     target: &Expr,
     call: &Expr,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     dotty_assignment_with_left(names, view_expr(names, target)?, call)
 }
 
@@ -1528,7 +1529,7 @@ pub(super) fn dotty_assignment_with_left(
     names: &NameScope,
     left: RakuAstNode,
     call: &Expr,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     // `@a>>.=uc`: the hyper of the call, whose method carries the `.=`
     // dispatch (measured on 2026.09).
     if let Expr::HyperMethodCall {
@@ -1571,7 +1572,7 @@ pub(super) fn dotty_assignment_with_left(
 pub(super) fn topic_dotty_assignment(
     names: &NameScope,
     call: &Expr,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let crate::ast::dotty_assign::DottyCall {
         name,
         args,
@@ -1617,7 +1618,7 @@ pub(super) fn var_decl_statement(
     names: &NameScope,
     parts: VarDeclParts<'_>,
     is_binding: bool,
-) -> Result<Option<RakuAstNode>, RuntimeError> {
+) -> Result<Option<RakuAstNode>, ParseFailure> {
     let VarDeclParts {
         name,
         anonymous,
@@ -1787,7 +1788,7 @@ pub(super) fn does_declaration(
     decl: &Stmt,
     role: &Expr,
     init: Option<&Expr>,
-) -> Result<Option<RakuAstNode>, RuntimeError> {
+) -> Result<Option<RakuAstNode>, ParseFailure> {
     let mut parts = var_decl_parts(decl)?;
     if let Some(init) = init {
         parts.has_initializer = true;
@@ -1842,7 +1843,7 @@ pub(super) struct VarDeclParts<'a> {
     export_tags: &'a [String],
 }
 
-pub(super) fn var_decl_parts(stmt: &Stmt) -> Result<VarDeclParts<'_>, RuntimeError> {
+pub(super) fn var_decl_parts(stmt: &Stmt) -> Result<VarDeclParts<'_>, ParseFailure> {
     let Stmt::VarDecl {
         anonymous,
         name,
@@ -1903,7 +1904,7 @@ pub(super) fn var_declaration(
     (type_name, twigil): (Option<&str>, Option<&str>),
     will_build: Option<&Expr>,
     anonymous: bool,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let (sigil, desigil) = split_sigil(name);
     // Provenance is carried by the declaration, never inferred from its name.
     // A `my` anonymous scalar keeps the default scope, which Rakudo omits.
@@ -2047,7 +2048,7 @@ pub(super) use super::type_build::{build_type_node, is_pseudo_type, is_simple_ty
 pub(super) fn term_declaration(
     names: &NameScope,
     decl: &crate::ast::sigilless_decl::SigillessDecl<'_>,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let mut fields = Vec::new();
     if decl.is_our || decl.is_state {
         let scope = if decl.is_our { "our" } else { "state" };
@@ -2096,7 +2097,7 @@ pub(super) fn term_declaration(
 fn term_initializer(
     names: &NameScope,
     decl: &crate::ast::sigilless_decl::SigillessDecl<'_>,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     view_expr(names, decl.expr)
 }
 
@@ -2123,7 +2124,7 @@ pub(super) fn statement_expression(expr: RakuAstNode) -> RakuAstNode {
 pub(super) fn parenthesized_expression(
     names: &NameScope,
     expr: &Expr,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let semilist = RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::SemiList,
@@ -2205,7 +2206,7 @@ pub(super) fn subscript_node(
     is_positional: bool,
     assignee: Option<&Expr>,
     colonpairs: Vec<Value>,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     subscript_dims_node(
         names,
         target,
@@ -2243,7 +2244,7 @@ pub(super) fn subscript_dims_node(
     is_positional: bool,
     assignee: Option<&Expr>,
     colonpairs: Vec<Value>,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     // `Array[Int]` / `Hash[Str, Int]`: a subscript on a type name is a type
     // application, not a subscript (measured on 2026.09).
     if is_positional
@@ -2315,7 +2316,7 @@ pub(super) fn take_logical_tail_node(
     value: &Expr,
     op: &crate::token_kind::TokenKind,
     right: &Expr,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     Ok(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::ApplyInfix,
@@ -2334,7 +2335,7 @@ pub(super) fn signature_bind_node(
     names: &NameScope,
     signature: &Expr,
     rhs: &Expr,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     Ok(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::ApplyInfix,
@@ -2346,7 +2347,7 @@ pub(super) fn signature_bind_node(
     })
 }
 
-pub(super) fn view_expr(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn view_expr(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFailure> {
     // `:($x where &ok)`: a literal the parser builds at run time is still the
     // source's signature literal (#18570).
     if let Some((defs, return_type)) = crate::ast::signature_bind::run_time_signature_literal(expr)
@@ -2375,7 +2376,7 @@ pub(super) fn view_expr(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, R
     super::infix_origins::derive(names, &mut node);
     Ok(node)
 }
-fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, RuntimeError> {
+fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFailure> {
     if let Some(node) = super::deferred_name::view_node(names, expr) {
         return node;
     }
@@ -2435,7 +2436,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, RuntimeEr
                         };
                         Ok(node_field(None, statement))
                     })
-                    .collect::<Result<Vec<_>, RuntimeError>>()?;
+                    .collect::<Result<Vec<_>, ParseFailure>>()?;
                 Ok(RakuAstNode {
                     origin: Default::default(),
                     class: RakuAstClass::CircumfixArrayComposer,
@@ -3141,7 +3142,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, RuntimeEr
                     };
                     Ok(node_field(None, statement))
                 })
-                .collect::<Result<Vec<_>, RuntimeError>>()?;
+                .collect::<Result<Vec<_>, ParseFailure>>()?;
             let semilist = RakuAstNode {
                 origin: Default::default(),
                 class: RakuAstClass::SemiList,
@@ -3160,7 +3161,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, RuntimeEr
             // as the statement it is rather than as an expression.
             let content = match inner.as_ref() {
                 Expr::DoStmt(stmt) => view_stmt(names, stmt)?.ok_or_else(|| {
-                    RuntimeError::new(format!(
+                    ParseFailure::new(format!(
                         "RakuAST: `.AST` does not yet support this construct: {stmt:?}"
                     ))
                 })?,
@@ -3885,7 +3886,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, RuntimeEr
                     && let Some(exception) =
                         crate::parser::placeholder_signature_exception(body, param_defs)
                 {
-                    return Err(RuntimeError::from_compile_error(exception));
+                    return Err(RuntimeError::from_compile_error(exception).into());
                 }
                 // `sub ($x) { }` / `method ($x) { }` — an anonymous *routine*,
                 // not a block. raku renders it as a nameless `RakuAST::Sub`
@@ -3950,7 +3951,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, RuntimeEr
 /// One segment of an interpolated string. A literal-string part is a bare
 /// `StrLiteral` (not a nested `QuotedString`); any other part keeps its normal
 /// converted node.
-pub(super) fn interp_segment(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn interp_segment(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFailure> {
     match expr {
         Expr::Literal(v) | Expr::LiteralSrc(v, _) if matches!(v.view(), LitView::Str(_)) => {
             Ok(RakuAstNode {
@@ -3992,7 +3993,7 @@ pub(super) fn interp_segment(names: &NameScope, expr: &Expr) -> Result<RakuAstNo
 /// The body keeps the enclosing unit's declared names: the unit-level scan
 /// already entered every block, and re-collecting here would *replace* them
 /// with the block's own, hiding `class C { }` from a closure `{ C.new }`.
-pub(super) fn blockoid(names: &NameScope, body: &[Stmt]) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn blockoid(names: &NameScope, body: &[Stmt]) -> Result<RakuAstNode, ParseFailure> {
     Ok(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::Blockoid,
@@ -4007,14 +4008,14 @@ pub(super) fn blockoid(names: &NameScope, body: &[Stmt]) -> Result<RakuAstNode, 
 pub(super) fn postfix_operand(
     names: &NameScope,
     operand: &Expr,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     view_expr(names, operand.postfix_operand())
 }
 
 /// A `Block` that raku builds without a signature of its own: the body of a
 /// `loop`, `try`, `do`, `gather`, `start`, a phaser, a class or a `default`
 /// (`Block(body => Blockoid)`).
-pub(super) fn block_node(names: &NameScope, body: &[Stmt]) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn block_node(names: &NameScope, body: &[Stmt]) -> Result<RakuAstNode, ParseFailure> {
     Ok(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::Block,
@@ -4029,7 +4030,7 @@ pub(super) fn block_node(names: &NameScope, body: &[Stmt]) -> Result<RakuAstNode
 pub(super) fn signature_block_node(
     names: &NameScope,
     body: &[Stmt],
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     Ok(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::Block,
@@ -4048,7 +4049,7 @@ pub(super) fn true_field(name: &'static str) -> RakuAstField {
     }
 }
 
-fn quoted_regex_node(names: &NameScope, tree: &RegexTree) -> Result<RakuAstNode, RuntimeError> {
+fn quoted_regex_node(names: &NameScope, tree: &RegexTree) -> Result<RakuAstNode, ParseFailure> {
     let mut fields = Vec::new();
     if tree.match_immediately {
         fields.push(leaf_field(Some("match-immediately"), Value::truth(true)));
@@ -4100,7 +4101,7 @@ pub(super) fn label_fields(label: &Option<String>) -> Vec<RakuAstField> {
 /// A C-style loop `setup` clause renders its node unwrapped — raku shows the
 /// `VarDeclaration::Simple` / `ApplyInfix` directly, not inside a
 /// `Statement::Expression`. mutsu's init is a full statement.
-pub(super) fn loop_setup_node(names: &NameScope, stmt: &Stmt) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn loop_setup_node(names: &NameScope, stmt: &Stmt) -> Result<RakuAstNode, ParseFailure> {
     // Declarations and expression setups share ordinary statement conversion.
     let node = view_stmt(names, stmt)?.ok_or_else(|| unsupported("empty loop setup clause"))?;
     if node.class != RakuAstClass::StatementExpression {
@@ -4123,7 +4124,7 @@ pub(super) fn loop_setup_node(names: &NameScope, stmt: &Stmt) -> Result<RakuAstN
 pub(super) fn topic_block_node(
     names: &NameScope,
     body: &[Stmt],
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     Ok(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::Block,
@@ -4139,7 +4140,7 @@ pub(super) fn topic_block_node(
 /// The body of a `CATCH` / `CONTROL` block: it topicalizes the exception, so
 /// raku marks it `implicit-topic`, `required-topic` and `exception`, all
 /// `True`, and gives it no `may-have-signature`.
-fn exception_block_node(names: &NameScope, body: &[Stmt]) -> Result<RakuAstNode, RuntimeError> {
+fn exception_block_node(names: &NameScope, body: &[Stmt]) -> Result<RakuAstNode, ParseFailure> {
     Ok(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::Block,
@@ -4155,7 +4156,7 @@ fn exception_block_node(names: &NameScope, body: &[Stmt]) -> Result<RakuAstNode,
 /// `default-rw => True` on every parameter of a pointy block's signature, ahead
 /// of its target: what `<->` makes of them (measured on rakudo 2026.09).
 // Cost: O(p), p = parameters.
-fn mark_default_rw(block: &mut RakuAstNode) -> Result<(), RuntimeError> {
+fn mark_default_rw(block: &mut RakuAstNode) -> Result<(), ParseFailure> {
     let Some(field) = block
         .fields
         .iter_mut()
@@ -4204,7 +4205,7 @@ pub(super) fn pointy_block(
     param_defs: &[ParamDef],
     body: &[Stmt],
     returns: Option<&str>,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let _underscore_scope = super::underscore_bindings::Scope::parameters(param_defs);
     let mut fields = Vec::new();
     if !param_defs.is_empty() || returns.is_some() {
@@ -4232,7 +4233,7 @@ fn anon_routine_node(
     param_defs: &[ParamDef],
     body: &[Stmt],
     returns: Option<&str>,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let _underscore_scope = super::underscore_bindings::Scope::parameters(param_defs);
     let mut fields = Vec::new();
     if !param_defs.is_empty() || returns.is_some() {
@@ -4272,7 +4273,7 @@ fn method_literal_node(
     param_defs: &[ParamDef],
     body: &[Stmt],
     returns: Option<&str>,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let _underscore_scope = super::underscore_bindings::Scope::parameters(param_defs);
     let [receiver, rest @ ..] = param_defs else {
         return Err(unsupported("method literal without a receiver"));
@@ -4304,7 +4305,7 @@ fn declared_invocant_parameter(
     type_constraint: Option<&str>,
     alias: Option<&(String, bool)>,
     default: Option<&Expr>,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let type_node = match type_constraint {
         Some(t) => build_type_node(names, t)?,
         None => type_setting_any(),
@@ -4396,7 +4397,7 @@ fn pointy_block_from_lambda(
     param: &str,
     sigilless: bool,
     body: &[Stmt],
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let desigil = if param == ANONYMOUS_SCALAR_PARAM {
         ""
     } else {
@@ -4488,7 +4489,7 @@ fn header_trait_values(
     names: &NameScope,
     body: &[Stmt],
     fields: &HeaderFields<'_>,
-) -> Result<Vec<Value>, RuntimeError> {
+) -> Result<Vec<Value>, ParseFailure> {
     let written = crate::ast::routine_trait::get(body);
     if written.is_none()
         && (fields.is_hidden
@@ -4552,7 +4553,7 @@ pub(super) fn signature(
     param_defs: &[ParamDef],
     type_setting: bool,
     returns: Option<&str>,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let mut params = Vec::with_capacity(param_defs.len());
     for pd in param_defs {
         let mut node = parameter(names, pd, type_setting)?;
@@ -4586,7 +4587,7 @@ fn parameter(
     names: &NameScope,
     pd: &ParamDef,
     type_setting: bool,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let unsmiled = super::type_capture_ctor::param_without_capture_smiley_type(pd);
     let pd = unsmiled.as_ref().unwrap_or(pd);
     // The parser records an invocant (`$self:`, `Foo:D:`) as `is_invocant`
@@ -4864,7 +4865,7 @@ fn parameter(
 pub(super) fn parameter_traits(
     names: &NameScope,
     pd: &ParamDef,
-) -> Result<Option<RakuAstField>, RuntimeError> {
+) -> Result<Option<RakuAstField>, ParseFailure> {
     let traits: Vec<&str> = pd.traits.iter().map(String::as_str).collect();
     if traits.is_empty() {
         return Ok(None);
@@ -4885,7 +4886,7 @@ pub(super) fn parameter_traits(
                 fields,
             })))
         })
-        .collect::<Result<Vec<_>, RuntimeError>>()?;
+        .collect::<Result<Vec<_>, ParseFailure>>()?;
     Ok(Some(RakuAstField {
         name: Some("traits"),
         value: RakuAstFieldValue::List(values),
@@ -4930,7 +4931,7 @@ fn is_parameter_trait_name(name: &str) -> bool {
 fn parameter_trait_argument(
     names: &NameScope,
     argument: &Expr,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     match argument {
         Expr::Grouped(inner) if matches!(**inner, Expr::ArrayLiteral(_)) => {
             super::attribute::paren_argument(names, inner)
@@ -4945,7 +4946,7 @@ fn parameter_trait_argument(
 pub(super) fn type_capture_node(
     names: &NameScope,
     name: &str,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     if super::type_capture_indirect::is_indirect(name) {
         return super::type_capture_indirect::capture_node(names, name);
     }
@@ -4978,7 +4979,7 @@ fn slurpy_parameter(
     sigil: &str,
     desigil: &str,
     marker: RakuAstClass,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let target = RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::ParameterTargetVar,
@@ -5084,7 +5085,7 @@ fn simple_parameter(
     default: Option<&Expr>,
     type_setting: bool,
     where_constraint: Option<&Expr>,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let desigil = super::signature_decl::parameter_desigil(desigil);
     let target = RakuAstNode {
         origin: Default::default(),
@@ -5135,7 +5136,7 @@ pub(super) fn method_call_postfix(
     args: &[Expr],
     modifier: Option<char>,
     quoted: bool,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     if quoted {
         if !matches!(modifier, None | Some('?' | '+' | '*' | '!')) {
             return Err(unsupported("quoted method name with a modifier"));
@@ -5167,7 +5168,7 @@ fn call_quoted_method(
     name: &str,
     args: &[Expr],
     modifier: Option<char>,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     call_quoted_method_expr(
         names,
         quoted_string(Value::str(name.to_string())),
@@ -5184,7 +5185,7 @@ pub(super) fn call_quoted_method_expr(
     name: RakuAstNode,
     args: &[Expr],
     modifier: Option<char>,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let mut fields = vec![node_field(Some("name"), name)];
     if !args.is_empty() {
         fields.push(node_field(Some("args"), arg_list(names, args)?));
@@ -5220,7 +5221,7 @@ fn is_desugar_marker(name: &str) -> bool {
 
 /// The coverage-boundary error for a construct that reached conversion already
 /// desugared into an internal marker.
-fn desugared(name: &str) -> RuntimeError {
+fn desugared(name: &str) -> ParseFailure {
     unsupported(&format!("desugared construct (internal name `{name}`)"))
 }
 
@@ -5287,7 +5288,7 @@ fn view_chained_compare(
     names: &NameScope,
     operands: &[Expr],
     ops: &[(crate::token_kind::TokenKind, bool)],
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let mut node = view_expr(names, &operands[0])?;
     for (i, (op, negated)) in ops.iter().enumerate() {
         let mut infix = RakuAstNode {
@@ -5339,7 +5340,7 @@ fn left_exclusive_sequence_node(
     names: &NameScope,
     written: &str,
     sequence: &Expr,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let mut operands: Vec<&Expr> = Vec::new();
     let mut current = sequence;
     loop {
@@ -5451,7 +5452,7 @@ fn term_name_node(name: &str) -> RakuAstNode {
     }
 }
 
-pub(super) fn view_literal(names: &NameScope, v: &Value) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn view_literal(names: &NameScope, v: &Value) -> Result<RakuAstNode, ParseFailure> {
     // `Nil` is a type object written as a bareword, not a literal value: raku
     // renders it `Type::Simple.new(Name.from-identifier("Nil"))`, exactly like
     // `Int`. mutsu's parser resolves the bareword to the value eagerly, so the
@@ -5535,7 +5536,7 @@ pub(super) fn view_literal(names: &NameScope, v: &Value) -> Result<RakuAstNode, 
         // `die(<instance>)`; rakudo throws it while compiling, so it is the
         // unit's compile error, not a conversion gap.
         ValueView::Instance { class_name, .. } if class_name == crate::sym!("X::Obsolete") => {
-            Err(RuntimeError::from_exception_value(v.clone()))
+            Err(RuntimeError::from_exception_value(v.clone()).into())
         }
         // `regex { }` / `token { }` / `rule { }` as a term: the parser keeps
         // the declarator's tree on the value.
@@ -5561,7 +5562,7 @@ fn anon_regex_declaration(
     names: &NameScope,
     v: &Value,
     tree: &RegexTree,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     use crate::regex_tree::RegexDeclKind;
     let class = match tree.declaration_kind {
         Some(RegexDeclKind::Token) => RakuAstClass::TokenDeclaration,
@@ -5589,7 +5590,7 @@ fn anon_regex_declaration(
 /// `:(...)` literal. A signature without its declared parameters (the permissive
 /// fallback parse) stays the boundary.
 // Cost: O(n), n = size of the parameter list.
-fn signature_literal(names: &NameScope, v: &Value) -> Result<RakuAstNode, RuntimeError> {
+fn signature_literal(names: &NameScope, v: &Value) -> Result<RakuAstNode, ParseFailure> {
     let info = crate::value::signature::extract_sig_info(v)
         .ok_or_else(|| unsupported("signature literal"))?;
     let Some(defs) = info.param_defs.as_deref() else {
@@ -5680,7 +5681,7 @@ fn heredoc_node(
     body: &Expr,
     stop: &str,
     written: crate::ast::SrcSpan,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     // Not looked up by shape: a string of the same value elsewhere in the
     // statement is not the heredoc's body; the heredoc is placed as a whole.
     let mut node = view_expr_at(names, body)?;
@@ -5716,7 +5717,7 @@ fn listop_call(
     names: &NameScope,
     name: &'static str,
     args: &[Expr],
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     call_name(names, name, args, true)
 }
 
@@ -5725,7 +5726,7 @@ pub(super) fn call_name(
     name: &str,
     args: &[Expr],
     without_parentheses: bool,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     if let (true, [], Some(term)) = (without_parentheses, args, super::term_named::view(name)) {
         return Ok(term);
     }
@@ -5768,7 +5769,7 @@ fn slipped_control_call(
     cond: &Expr,
     then_branch: &[Stmt],
     else_branch: &[Stmt],
-) -> Result<Option<RakuAstNode>, RuntimeError> {
+) -> Result<Option<RakuAstNode>, ParseFailure> {
     let name = match else_branch {
         [Stmt::Proceed] => "proceed",
         [Stmt::Succeed] => "succeed",
@@ -5796,7 +5797,7 @@ pub(super) fn control_call(
     names: &NameScope,
     name: &'static str,
     args: &[Expr],
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let name_node = RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::Name,
@@ -5844,7 +5845,7 @@ fn labelled_control_call(name: &'static str, label: &str) -> RakuAstNode {
 pub(super) fn comma_declarations_node(
     names: &NameScope,
     declarations: &[Stmt],
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let mut operands = Vec::with_capacity(declarations.len());
     for declaration in declarations {
         let statement = view_stmt(names, declaration)?
@@ -5882,7 +5883,7 @@ pub(super) fn comma_declarations_node(
 pub(super) fn comma_list_node(
     names: &NameScope,
     items: &[Expr],
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let mut operands = Vec::with_capacity(items.len());
     for it in items {
         operands.push(Value::rakuast(Box::new(view_expr(names, it)?)));
@@ -5902,7 +5903,7 @@ pub(super) fn comma_list_node(
     Ok(node)
 }
 
-pub(super) fn arg_list(names: &NameScope, args: &[Expr]) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn arg_list(names: &NameScope, args: &[Expr]) -> Result<RakuAstNode, ParseFailure> {
     let mut fields = Vec::with_capacity(args.len());
     for a in args {
         // mutsu's parser attaches a `__mutsu_test_callsite_line => N` named
@@ -5925,7 +5926,7 @@ pub(super) fn arg_list(names: &NameScope, args: &[Expr]) -> Result<RakuAstNode, 
 pub(super) fn regex_arg_list(
     names: &NameScope,
     args: &crate::regex_tree::SubruleArgs,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     Ok(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::ArgList,
@@ -5975,7 +5976,7 @@ pub(super) fn regex_arg_list(
                 };
                 Ok(node_field(None, node))
             })
-            .collect::<Result<Vec<_>, RuntimeError>>()?,
+            .collect::<Result<Vec<_>, ParseFailure>>()?,
     })
 }
 
@@ -6006,7 +6007,7 @@ pub(super) fn colonpair_spelling(
 }
 
 /// `:7a` -> `ColonPair::Number(key => "a", value => IntLiteral(7))`.
-fn colonpair_number_expr(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, RuntimeError> {
+fn colonpair_number_expr(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFailure> {
     let Expr::Binary {
         left,
         op: crate::token_kind::TokenKind::FatArrow,
@@ -6032,7 +6033,7 @@ fn colonpair_number_expr(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, 
     })
 }
 
-fn colonpair_true_expr(expr: &Expr) -> Result<RakuAstNode, RuntimeError> {
+fn colonpair_true_expr(expr: &Expr) -> Result<RakuAstNode, ParseFailure> {
     let Expr::Binary {
         left,
         op: crate::token_kind::TokenKind::FatArrow,
@@ -6062,7 +6063,7 @@ fn colonpair_true_expr(expr: &Expr) -> Result<RakuAstNode, RuntimeError> {
 /// Convert the execution-level `key => False` shape back to Rakudo's
 /// source-level `RakuAST::ColonPair::False` node. The ordinary expression AST
 /// intentionally does not retain the leading `:!`.
-fn colonpair_false_expr(expr: &Expr) -> Result<RakuAstNode, RuntimeError> {
+fn colonpair_false_expr(expr: &Expr) -> Result<RakuAstNode, ParseFailure> {
     let Expr::Binary {
         left,
         op: crate::token_kind::TokenKind::FatArrow,
@@ -6093,7 +6094,7 @@ fn colonpair_false_expr(expr: &Expr) -> Result<RakuAstNode, RuntimeError> {
 /// source-level `RakuAST::ColonPair::Variable` node. The variable sigil and
 /// leading colon are retained by `SubruleArgs` because the internal pair does
 /// not distinguish this spelling from an ordinary named argument.
-fn colonpair_variable_expr(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, RuntimeError> {
+fn colonpair_variable_expr(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFailure> {
     let Expr::Binary {
         left,
         op: crate::token_kind::TokenKind::FatArrow,
@@ -6131,7 +6132,7 @@ fn colonpair_variable_expr(names: &NameScope, expr: &Expr) -> Result<RakuAstNode
 pub(super) fn colonpair_value_expr(
     names: &NameScope,
     expr: &Expr,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     colonpair_value_node(names, expr, true)
 }
 
@@ -6140,7 +6141,7 @@ fn colonpair_value_node(
     names: &NameScope,
     expr: &Expr,
     parenthesize: bool,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let Expr::Binary {
         left,
         op: crate::token_kind::TokenKind::FatArrow,
@@ -6211,7 +6212,7 @@ fn colonpair_value_node(
 /// A statement call's `CallArg`s in the argument-expression form an
 /// `Expr::Call` carries: a named argument is the `name => value` pair the
 /// expression parser builds for it (a bare `:name` being `name => True`).
-pub(crate) fn call_args_as_exprs(args: &[crate::ast::CallArg]) -> Result<Vec<Expr>, RuntimeError> {
+pub(crate) fn call_args_as_exprs(args: &[crate::ast::CallArg]) -> Result<Vec<Expr>, ParseFailure> {
     use crate::ast::CallArg;
     args.iter()
         .map(|arg| match arg {

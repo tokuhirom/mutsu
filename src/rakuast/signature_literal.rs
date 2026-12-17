@@ -4,9 +4,10 @@
 use super::lower::named_child;
 use super::view::{build_type_node, leaf_field, name_from_identifier, node_field, unsupported};
 use super::{RakuAstClass as C, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, SignatureVar};
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value};
+use crate::value::Value;
 
 fn node(class: C, fields: Vec<RakuAstField>) -> RakuAstNode {
     RakuAstNode {
@@ -84,7 +85,7 @@ fn constraint() -> RakuAstNode {
 }
 
 // Cost: O(s), s = size of the literal value.
-pub(super) fn view_node(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn view_node(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFailure> {
     let (Expr::Literal(value) | Expr::LiteralSrc(value, _)) = expr else {
         return Err(unsupported("nonconstant signature literal postconstraint"));
     };
@@ -109,7 +110,7 @@ pub(super) fn view_node(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, R
 }
 
 // Cost: O(s), s = size of the parameter tree.
-pub(super) fn lower(names: &NameScope, param: &RakuAstNode) -> Result<SignatureVar, RuntimeError> {
+pub(super) fn lower(names: &NameScope, param: &RakuAstNode) -> Result<SignatureVar, ParseFailure> {
     if let Ok(target) = named_child(param, "target")
         && (target.class != C::ParameterTargetVar || super::lower::leaf_str(target, "name")? != "$")
     {

@@ -4,6 +4,7 @@
 //! `Stmt::SubDecl` / `Stmt::MethodDecl` / `Stmt::ClassDecl` / `Stmt::RoleDecl`.
 
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::parsed::{BlockSpans, RoutineSpans, TraitSpans, TypeDeclSpans};
 use crate::ast::{ParamDef, Stmt};
 use crate::value::{Value, ValueView};
@@ -66,7 +67,7 @@ pub(super) fn anon_signature(
     names: &crate::scope::NameScope,
     params: &[ParamDef],
     returns: Option<&str>,
-) -> Result<RakuAstNode, crate::value::RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let mut signature = super::view::signature(names, params, true, returns)?;
     parameters(&mut signature, params);
     // The signature runs from the first parameter to the end of the last.
@@ -367,7 +368,7 @@ pub(super) fn for_pointy_block(
     names: &crate::scope::NameScope,
     params: &[ParamDef],
     body: &[crate::ast::Stmt],
-) -> Result<RakuAstNode, crate::value::RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let mut block = super::view::pointy_block(names, params, body, None)?;
     place_signature(&mut block, params);
     Ok(block)

@@ -16,9 +16,10 @@
 //! leaves the parsed statement as it is.
 
 use super::RakuAstFieldValue;
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{SrcSpan, Stmt};
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value};
+use crate::value::Value;
 use std::cell::RefCell;
 
 thread_local! {
@@ -63,7 +64,7 @@ pub(crate) struct Offered {
 // Cost: O(n + s) to build the node (twice) and send the unit's text, n = size
 // of the statement, s = length of the unit's source; plus the slang's own
 // action.
-pub(crate) fn offer(stmt: &Stmt, span: SrcSpan) -> Result<Offered, RuntimeError> {
+pub(crate) fn offer(stmt: &Stmt, span: SrcSpan) -> Result<Offered, ParseFailure> {
     if !span.is_some() {
         return Ok(Offered::default());
     }
@@ -93,7 +94,7 @@ pub(crate) fn offer(stmt: &Stmt, span: SrcSpan) -> Result<Offered, RuntimeError>
         crate::parser::run_slang_action_at("statement", core.clone(), &source, start, action_span);
     let merges = MERGES.with(|m| m.replace(outer)).unwrap_or_default();
     let attached =
-        attached.map_err(|e| RuntimeError::new(format!("slang action statement: {e}")))?;
+        attached.map_err(|e| ParseFailure::new(format!("slang action statement: {e}")))?;
     // The override may change the core node in place (BDD::Behave pushes an
     // argument onto the call it reads), so it is compared with a node built
     // afresh from the statement, not with the one it was handed.

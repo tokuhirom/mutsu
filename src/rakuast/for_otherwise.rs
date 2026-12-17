@@ -5,7 +5,8 @@
 //! lives in a hidden field that no walk, render or lowering reads.
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::ast::parse_failure::ParseFailure;
+use crate::value::{Value, ValueView};
 
 /// The hidden field holding the block.
 const FIELD: &str = "otherwise";
@@ -35,7 +36,7 @@ pub(crate) fn otherwise(node: &RakuAstNode) -> Value {
 /// Check that `value` is a `Block` (or a subclass, or its type object), as the
 /// `RakuAST::Block $otherwise` parameter does.
 // Cost: O(1).
-fn check(value: &Value) -> Result<(), RuntimeError> {
+fn check(value: &Value) -> Result<(), ParseFailure> {
     let ok = match value.view() {
         ValueView::RakuAst(node) => {
             matches!(node.class, RakuAstClass::Block | RakuAstClass::PointyBlock)
@@ -46,7 +47,7 @@ fn check(value: &Value) -> Result<(), RuntimeError> {
     if ok {
         return Ok(());
     }
-    Err(RuntimeError::new(format!(
+    Err(ParseFailure::new(format!(
         "X::TypeCheck::Binding::Parameter: Type check failed in binding to parameter \
          '$otherwise'; expected RakuAST::Block but got {}",
         crate::value::type_name::value_type_name(value)
@@ -55,7 +56,7 @@ fn check(value: &Value) -> Result<(), RuntimeError> {
 
 /// Store the `otherwise` block of a constructor call.
 // Cost: O(1).
-pub(super) fn keep(fields: &mut Vec<RakuAstField>, block: Value) -> Result<(), RuntimeError> {
+pub(super) fn keep(fields: &mut Vec<RakuAstField>, block: Value) -> Result<(), ParseFailure> {
     check(&block)?;
     if matches!(block.view(), ValueView::RakuAst(_)) {
         fields.push(RakuAstField {
@@ -72,9 +73,9 @@ pub(super) fn keep(fields: &mut Vec<RakuAstField>, block: Value) -> Result<(), R
 pub(crate) fn replace_otherwise(
     node: &mut RakuAstNode,
     block: &Value,
-) -> Result<Value, RuntimeError> {
+) -> Result<Value, ParseFailure> {
     if node.class != RakuAstClass::StatementFor {
-        return Err(RuntimeError::new(
+        return Err(ParseFailure::new(
             "replace-otherwise is only available on RakuAST::Statement::For",
         ));
     }

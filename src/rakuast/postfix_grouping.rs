@@ -3,8 +3,9 @@
 use super::view::{node_field, postfix_operand};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
+use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{Value, ValueView};
 
 const SOURCE_GROUPING: &str = "source-grouped-operand";
 const MAX_GROUPING: usize = 128;
@@ -16,13 +17,13 @@ pub(super) fn view_node(
     names: &NameScope,
     operand: &Expr,
     postfix: RakuAstNode,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let mut depth = 0;
     let mut inner = operand;
     while let Expr::Grouped(next) = inner {
         depth += 1;
         if depth > MAX_GROUPING {
-            return Err(RuntimeError::new(
+            return Err(ParseFailure::new(
                 "RakuAST: too many grouped postfix operands",
             ));
         }
@@ -52,7 +53,7 @@ pub(super) fn restore(
     node: &RakuAstNode,
     operand_node: &RakuAstNode,
     mut operand: Expr,
-) -> Result<Expr, RuntimeError> {
+) -> Result<Expr, ParseFailure> {
     if let Some(field) = node.fields.iter().find(|f| f.name == Some(SOURCE_GROUPING)) {
         let RakuAstFieldValue::Node(value) = &field.value else {
             return Err(super::lower::unsupported(node));
@@ -89,7 +90,7 @@ pub(super) fn is_source_field(field: &RakuAstField) -> bool {
 pub(super) fn literal_hash_index(
     names: &NameScope,
     expr: &Expr,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let Expr::Index {
         target,
         index,

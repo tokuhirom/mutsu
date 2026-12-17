@@ -15,8 +15,9 @@ use super::view::{leaf_field, node_field, unsupported};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::package_header::Header;
+use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{Value, ValueView};
 
 pub(super) fn words_value(text: &str) -> RakuAstNode {
     RakuAstNode {
@@ -48,7 +49,7 @@ pub(super) fn apply(
     names: &NameScope,
     node: &RakuAstNode,
     header: &Header,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let mut node = node.clone();
     if !header.adverbs.is_empty() {
         let field = node
@@ -125,7 +126,7 @@ pub(super) fn strip(
     names: &NameScope,
     node: &RakuAstNode,
     strip_export: bool,
-) -> Result<(RakuAstNode, Header), RuntimeError> {
+) -> Result<(RakuAstNode, Header), ParseFailure> {
     let mut header = Header::default();
     let mut stripped = node.clone();
     // The adverbs of the name.
@@ -206,8 +207,8 @@ pub(super) fn strip(
 pub(super) fn lower_with_header(
     names: &NameScope,
     node: &RakuAstNode,
-    lower: impl FnOnce(&NameScope, &RakuAstNode) -> Result<crate::ast::Stmt, RuntimeError>,
-) -> Result<crate::ast::Stmt, RuntimeError> {
+    lower: impl FnOnce(&NameScope, &RakuAstNode) -> Result<crate::ast::Stmt, ParseFailure>,
+) -> Result<crate::ast::Stmt, ParseFailure> {
     use crate::ast::Stmt;
     let (stripped, mut header) = strip(names, node, node.class != RakuAstClass::Role)?;
     let mut stmt = lower(names, &stripped)?;
@@ -281,7 +282,7 @@ pub(super) fn my_scope_field(is_my: bool) -> Option<RakuAstField> {
 pub(super) fn strip_scope_and_export(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<(RakuAstNode, bool, bool, Vec<String>), RuntimeError> {
+) -> Result<(RakuAstNode, bool, bool, Vec<String>), ParseFailure> {
     let is_my = match node.fields.iter().find(|f| f.name == Some("scope")) {
         None => false,
         Some(_) => match super::lower::leaf_str(node, "scope")?.as_str() {

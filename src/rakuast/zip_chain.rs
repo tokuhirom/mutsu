@@ -11,13 +11,13 @@
 use super::RakuAstNode;
 use super::view::{unsupported, view_expr};
 use crate::ast::Expr;
+use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
 use crate::token_kind::TokenKind;
-use crate::value::RuntimeError;
 
 /// The `ApplyListInfix` of a marked `zip(...)` call.
 // Cost: O(n), n = size of the operands.
-pub(super) fn view_node(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn view_node(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFailure> {
     let Expr::Call { args, .. } = expr else {
         return view_expr(names, expr);
     };
@@ -54,7 +54,7 @@ fn is_with_key(key: &Expr) -> bool {
 }
 
 /// The operator of a `&infix:<OP>` adverb value.
-fn combining_op(value: &Expr) -> Result<String, RuntimeError> {
+fn combining_op(value: &Expr) -> Result<String, ParseFailure> {
     match value {
         Expr::CodeVar(name) => name
             .strip_prefix("infix:<")

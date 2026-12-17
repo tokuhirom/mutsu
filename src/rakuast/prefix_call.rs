@@ -20,9 +20,9 @@
 use super::lower::{lower_block, lower_expr, named_child, named_child_or_positional, unsupported};
 use super::view::{block_node, node_field, statement_expression, view_expr};
 use super::{RakuAstClass, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, make_anon_sub};
 use crate::scope::NameScope;
-use crate::value::RuntimeError;
 
 fn prefix_class(name: &str) -> Option<RakuAstClass> {
     match name {
@@ -40,7 +40,7 @@ pub(super) fn view_node(
     names: &NameScope,
     name: &str,
     args: &[Expr],
-) -> Option<Result<RakuAstNode, RuntimeError>> {
+) -> Option<Result<RakuAstNode, ParseFailure>> {
     let Some(class) = prefix_class(name) else {
         // A user-declared prefix operator application (`prefix:<⥷>(x)`).
         return super::user_prefix::view(names, name, args);
@@ -56,7 +56,7 @@ pub(super) fn view_node(
 }
 
 /// The block (`{ ... }`) or the statement a prefix holds.
-fn blorst(names: &NameScope, arg: &Expr) -> Result<RakuAstNode, RuntimeError> {
+fn blorst(names: &NameScope, arg: &Expr) -> Result<RakuAstNode, ParseFailure> {
     match arg {
         Expr::AnonSub {
             body,
@@ -82,7 +82,7 @@ fn blorst(names: &NameScope, arg: &Expr) -> Result<RakuAstNode, RuntimeError> {
 pub(super) fn prefix_statement(
     names: &NameScope,
     operand: &Expr,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     if let Expr::DoStmt(stmt) = operand
         && super::view::is_modifier_statement(stmt)
     {
@@ -99,7 +99,7 @@ pub(super) fn prefix_statement(
 pub(super) fn lower_prefix_statement(
     names: &NameScope,
     statement: &RakuAstNode,
-) -> Result<Expr, RuntimeError> {
+) -> Result<Expr, ParseFailure> {
     let modified = statement
         .fields
         .iter()
@@ -115,7 +115,7 @@ pub(super) fn lower_prefix_statement(
 /// `StatementPrefix::Start` / `::Quietly` / `::Sink` -> the call the parser
 /// spells it as.
 // Cost: O(n), n = size of the node.
-pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Expr, RuntimeError> {
+pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Expr, ParseFailure> {
     let name = match node.class {
         RakuAstClass::StatementPrefixStart => "start",
         RakuAstClass::StatementPrefixQuietly => "quietly",
@@ -170,7 +170,7 @@ pub(super) fn view_method(
     names: &NameScope,
     name: &str,
     target: &Expr,
-) -> Option<Result<RakuAstNode, RuntimeError>> {
+) -> Option<Result<RakuAstNode, ParseFailure>> {
     let class = method_prefix_class(name)?;
     Some(blorst(names, target).map(|blorst| RakuAstNode {
         origin: Default::default(),
@@ -182,7 +182,7 @@ pub(super) fn view_method(
 /// `StatementPrefix::Lazy` / `::Hyper` / `::Race` -> the `sugar` method call
 /// the parser spells it as.
 // Cost: O(n), n = size of the node.
-pub(super) fn lower_method(names: &NameScope, node: &RakuAstNode) -> Result<Expr, RuntimeError> {
+pub(super) fn lower_method(names: &NameScope, node: &RakuAstNode) -> Result<Expr, ParseFailure> {
     let name = match node.class {
         RakuAstClass::StatementPrefixLazy => "lazy",
         RakuAstClass::StatementPrefixHyper => "hyper",
@@ -213,7 +213,7 @@ pub(super) fn lower_method(names: &NameScope, node: &RakuAstNode) -> Result<Expr
 /// `eager EXPR` -> `StatementPrefix::Eager(Statement::Expression(EXPR))`,
 /// or over the modified statement for `eager EXPR if COND` (#18510).
 // Cost: O(n), n = size of the operand.
-pub(super) fn view_eager(names: &NameScope, inner: &Expr) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn view_eager(names: &NameScope, inner: &Expr) -> Result<RakuAstNode, ParseFailure> {
     let statement = match inner {
         Expr::DoStmt(stmt) if super::view::is_modifier_statement(stmt) => {
             prefix_statement(names, inner)?

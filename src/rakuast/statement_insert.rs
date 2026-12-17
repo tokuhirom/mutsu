@@ -5,7 +5,8 @@
 //! `Cannot insert a statement at $i in a list of $n statements`.
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::ast::parse_failure::ParseFailure;
+use crate::value::{Value, ValueView};
 
 /// Insert `statement` at statement index `index` of the list `node`.
 // Cost: O(f), f = fields of the list.
@@ -13,9 +14,9 @@ pub(crate) fn insert_statement(
     node: &mut RakuAstNode,
     index: i64,
     statement: Value,
-) -> Result<Value, RuntimeError> {
+) -> Result<Value, ParseFailure> {
     if node.class != RakuAstClass::StatementList {
-        return Err(RuntimeError::new(
+        return Err(ParseFailure::new(
             "insert-statement is only available on RakuAST::StatementList",
         ));
     }
@@ -25,7 +26,7 @@ pub(crate) fn insert_statement(
         .ok()
         .filter(|i| *i <= count)
         .ok_or_else(|| {
-            RuntimeError::new(format!(
+            ParseFailure::new(format!(
                 "Cannot insert a statement at {index} in a list of {count} statements"
             ))
         })?;
@@ -35,7 +36,7 @@ pub(crate) fn insert_statement(
         _ => false,
     };
     if !is_node {
-        return Err(RuntimeError::new(
+        return Err(ParseFailure::new(
             "RakuAST::StatementList.insert-statement expects a RakuAST node",
         ));
     }

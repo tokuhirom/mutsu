@@ -3,7 +3,7 @@
 use super::*;
 
 // Cost: O(n), n = constructor arguments and traits.
-pub(super) fn construct(class_name: &str, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+pub(super) fn construct(class_name: &str, args: &[Value]) -> Option<Result<Value, ParseFailure>> {
     let class = match class_name {
         "RakuAST::Sub" => RakuAstClass::Sub,
         "RakuAST::Method" => RakuAstClass::Method,
@@ -13,13 +13,13 @@ pub(super) fn construct(class_name: &str, args: &[Value]) -> Option<Result<Value
     Some(build(class, args))
 }
 
-fn build(class: RakuAstClass, args: &[Value]) -> Result<Value, RuntimeError> {
+fn build(class: RakuAstClass, args: &[Value]) -> Result<Value, ParseFailure> {
     let constructor = format!("{}.new", class.printed_name());
     let mut fields = Vec::new();
     for key in ["scope", "multiness"] {
         if let Some(value) = named_arg(args, key) {
             if !matches!(value.view(), ValueView::Str(_)) {
-                return Err(RuntimeError::new(format!(
+                return Err(ParseFailure::new(format!(
                     "{constructor} expects `{key}` to be Str"
                 )));
             }
@@ -33,7 +33,7 @@ fn build(class: RakuAstClass, args: &[Value]) -> Result<Value, RuntimeError> {
         && let Some(value) = named_arg(args, "private")
     {
         if !matches!(value.view(), ValueView::Bool(_)) {
-            return Err(RuntimeError::new(format!(
+            return Err(ParseFailure::new(format!(
                 "{constructor} expects `private` to be Bool"
             )));
         }
@@ -58,13 +58,13 @@ fn build(class: RakuAstClass, args: &[Value]) -> Result<Value, RuntimeError> {
             .as_list_items()
             .map(<[Value]>::to_vec)
             .ok_or_else(|| {
-                RuntimeError::new(format!("{constructor} expects `traits` to be a list"))
+                ParseFailure::new(format!("{constructor} expects `traits` to be a list"))
             })?;
         for value in &traits {
             if !matches!(value.view(), ValueView::RakuAst(node)
                 if super::type_object_does(node.class.printed_name(), "RakuAST::Trait"))
             {
-                return Err(RuntimeError::new(format!(
+                return Err(ParseFailure::new(format!(
                     "{constructor} expects trait nodes"
                 )));
             }

@@ -5,13 +5,14 @@
 
 use super::view::{leaf_field, node_field, unsupported};
 use super::{RakuAstClass, RakuAstNode};
-use crate::value::{RuntimeError, Value};
+use crate::ast::parse_failure::ParseFailure;
+use crate::value::Value;
 
 /// `ApplyPostfix(<number>, Postfix("i"))` for an imaginary literal whose
 /// number was written as `text`: an `IntLiteral`, a `RatLiteral` (`0.0`) or,
 /// with an exponent, a `NumLiteral` (`3e2` is `300e0`), as rakudo keeps it.
 // Cost: O(t), t = length of the text.
-pub(super) fn spelled(text: &str) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn spelled(text: &str) -> Result<RakuAstNode, ParseFailure> {
     let (class, value) = if text.contains(['e', 'E']) {
         let n: f64 = text
             .parse()
@@ -41,7 +42,7 @@ pub(super) fn spelled(text: &str) -> Result<RakuAstNode, RuntimeError> {
 /// other finite one the `RatLiteral` of its shortest decimal spelling (`3.5i`).
 /// A `3.5e0i` therefore comes back as `3.5i`, which denotes the same Complex.
 // Cost: O(d), d = digits of the imaginary part.
-pub(super) fn from_value(im: f64) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn from_value(im: f64) -> Result<RakuAstNode, ParseFailure> {
     if !im.is_finite() || im < 0.0 || (im == 0.0 && im.is_sign_negative()) {
         return Err(unsupported(
             "imaginary literal with a non-finite or negative part",

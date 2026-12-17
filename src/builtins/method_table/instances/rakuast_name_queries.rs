@@ -58,7 +58,7 @@ fn qualified_with(target: &Value, args: &[Value]) -> Option<Result<Value, Runtim
     let ValueView::RakuAst(node) = base.view() else {
         return None;
     };
-    Some(crate::rakuast::name_queries::qualified_with(node, &args[0]))
+    Some(crate::rakuast::name_queries::qualified_with(node, &args[0]).map_err(Into::into))
 }
 
 /// A row and its handler for one query that takes a colonpair key.

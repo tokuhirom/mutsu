@@ -13,6 +13,7 @@
 //! has none, so it is still primed from its shape.
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::value::{Value, ValueView};
 
 /// The hidden field's name.
@@ -92,9 +93,9 @@ pub(super) fn mark(mut node: RakuAstNode, source: Option<&str>) -> RakuAstNode {
 /// [`mark`] applied to a viewed scope body, with the scope's recorded source.
 // Cost: O(f), f = fields of the node.
 pub(super) fn mark_of(
-    node: Result<RakuAstNode, crate::value::RuntimeError>,
+    node: Result<RakuAstNode, ParseFailure>,
     source: &Option<String>,
-) -> Result<RakuAstNode, crate::value::RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     node.map(|node| mark(node, source.as_deref()))
 }
 

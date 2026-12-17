@@ -35,9 +35,10 @@ use super::view::{name_from_identifier, node_field, unsupported, view_expr};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::attr_trait::AttrTrait;
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast_visit::VisitMut;
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{Value, ValueView};
 use argument::trait_argument;
 pub(super) use argument::{lower_paren_argument, paren_argument};
 
@@ -87,7 +88,7 @@ fn trait_is(name: &str, argument: Option<RakuAstNode>) -> Value {
 impl AttributeTraits {
     /// The `Trait::*` nodes of the written traits, in written order.
     // Cost: O(t + a), t = traits, a = size of their arguments.
-    fn items(&self, names: &NameScope) -> Result<Vec<Value>, RuntimeError> {
+    fn items(&self, names: &NameScope) -> Result<Vec<Value>, ParseFailure> {
         let mut custom = self.unknown_traits.iter();
         let mut handles = self.handles_terms.iter();
         let mut items = Vec::with_capacity(self.order.len());
@@ -217,7 +218,7 @@ impl AttributeTraits {
 /// Bare identifiers in a `handles(...)` list name delegated methods, so their
 /// term value is the method name string rather than a lexical bareword.
 // Cost: O(e), e = size of the handles term.
-fn view_handles_term(names: &NameScope, term: &Expr) -> Result<RakuAstNode, RuntimeError> {
+fn view_handles_term(names: &NameScope, term: &Expr) -> Result<RakuAstNode, ParseFailure> {
     struct MethodNames;
     impl VisitMut for MethodNames {
         fn visit_expr_mut(&mut self, expr: &mut Expr) {
@@ -250,7 +251,7 @@ pub(super) fn add_traits(
     names: &NameScope,
     decl: &mut RakuAstNode,
     traits: &AttributeTraits,
-) -> Result<(), RuntimeError> {
+) -> Result<(), ParseFailure> {
     let mut items = traits.items(names)?;
     if items.is_empty() {
         return Ok(());
@@ -294,7 +295,7 @@ fn string_argument(argument: &Expr) -> Option<String> {
 pub(super) fn lower_traits(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<AttributeTraits, RuntimeError> {
+) -> Result<AttributeTraits, ParseFailure> {
     let refuse = || super::lower::unsupported(node);
     let mut traits = AttributeTraits::default();
     let Some(field) = node.fields.iter().find(|f| f.name == Some("traits")) else {
@@ -366,7 +367,7 @@ fn lower_trait_is(
     t: &RakuAstNode,
     is_aggregate: bool,
     traits: &mut AttributeTraits,
-) -> Result<(), RuntimeError> {
+) -> Result<(), ParseFailure> {
     let refuse = || super::lower::unsupported(node);
     // `is TYPE`.
     if let [field] = t.fields.as_slice()

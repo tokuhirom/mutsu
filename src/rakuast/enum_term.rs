@@ -23,10 +23,11 @@ use super::view::{
     leaf_field, node_field, plain_infix, quoted_string, statement_expression, view_expr,
 };
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{EnumVariantForm, Expr};
 use crate::parser::enum_variants_from_body;
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{Value, ValueView};
 
 type Variants = Vec<(String, Option<Expr>)>;
 
@@ -40,7 +41,7 @@ pub(super) fn enum_term_node(
     names: &NameScope,
     variants: &[(String, Option<Expr>)],
     form: &EnumVariantForm,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     match form {
         EnumVariantForm::Words => word_term(names, variants, "words"),
         EnumVariantForm::WrittenWords(raw) => Ok(RakuAstNode {
@@ -168,7 +169,7 @@ fn of_type(node: &mut RakuAstNode, from: usize, to: usize) {
 }
 
 /// A computed body is the parenthesized term itself.
-fn computed_term(names: &NameScope, body: &Expr) -> Result<RakuAstNode, RuntimeError> {
+fn computed_term(names: &NameScope, body: &Expr) -> Result<RakuAstNode, ParseFailure> {
     let node = view_expr(names, body)?;
     if node.class == RakuAstClass::CircumfixParentheses {
         return Ok(node);
@@ -197,7 +198,7 @@ fn word_term(
     names: &NameScope,
     variants: &[(String, Option<Expr>)],
     processor: &'static str,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let mut segments = Vec::new();
     let mut text = String::new();
     for (i, (name, value)) in variants.iter().enumerate() {
@@ -264,7 +265,7 @@ fn str_literal(text: String) -> Value {
 fn pair_list_term(
     names: &NameScope,
     variants: &[(String, Option<Expr>)],
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     if variants.is_empty() {
         return Ok(RakuAstNode {
             origin: Default::default(),
@@ -300,7 +301,7 @@ fn pair_list_term(
                 ],
             })))
         })
-        .collect::<Result<Vec<_>, RuntimeError>>()?;
+        .collect::<Result<Vec<_>, ParseFailure>>()?;
     let list = RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::ApplyListInfix,
@@ -318,7 +319,7 @@ fn pair_list_term(
 /// The term of a `<< >>` / `« »` body, read again from its written text so
 /// the spacing and the colonpair atoms are the ones the source had.
 // Cost: O(n), n = length of the text.
-fn written_quote_words(names: &NameScope, text: &str) -> Result<RakuAstNode, RuntimeError> {
+fn written_quote_words(names: &NameScope, text: &str) -> Result<RakuAstNode, ParseFailure> {
     let expr = crate::parser::term_expr(text)
         .ok_or_else(|| super::view::unsupported("an enum's quote-words body"))?;
     view_expr(names, &expr)
@@ -331,7 +332,7 @@ fn written_pairs_term(
     names: &NameScope,
     variants: &[(String, Option<Expr>)],
     forms: &[crate::ast::BinaryForm],
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let operands = variants
         .iter()
         .zip(forms)
@@ -361,7 +362,7 @@ fn written_pair(
     name: &str,
     value: &Option<Expr>,
     form: crate::ast::BinaryForm,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let value = match (value, form) {
         (None, crate::ast::BinaryForm::Infix) => {
             return Ok(quoted_string(Value::str(name.to_string())));
@@ -383,7 +384,7 @@ fn written_pair(
 pub(super) fn lower_enum_term(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<(Variants, EnumVariantForm), RuntimeError> {
+) -> Result<(Variants, EnumVariantForm), ParseFailure> {
     let term = named_child(node, "term")?;
     match term.class {
         RakuAstClass::QuotedString => lower_word_term(names, term),
@@ -404,7 +405,7 @@ pub(super) fn lower_enum_term(
 fn lower_word_term(
     names: &NameScope,
     term: &RakuAstNode,
-) -> Result<(Variants, EnumVariantForm), RuntimeError> {
+) -> Result<(Variants, EnumVariantForm), ParseFailure> {
     let processors = list_field(term, "processors")?;
     let processor_names: Vec<_> = processors.iter().filter_map(|p| p.as_str()).collect();
     let form = match processor_names.as_slice() {
@@ -449,7 +450,7 @@ fn lower_atom_pair(
     names: &NameScope,
     term: &RakuAstNode,
     atom: &RakuAstNode,
-) -> Result<(String, Option<Expr>), RuntimeError> {
+) -> Result<(String, Option<Expr>), ParseFailure> {
     let [field] = atom.fields.as_slice() else {
         return Err(unsupported(term));
     };

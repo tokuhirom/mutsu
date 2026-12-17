@@ -20,11 +20,12 @@ use super::view::{
     colonpair_spelling, leaf_field, node_field, plain_infix, statement_expression, view_expr,
 };
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::spelled::Spelling;
 use crate::ast::{Expr, HashSpelling};
 use crate::scope::NameScope;
 use crate::token_kind::TokenKind;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{Value, ValueView};
 
 /// The node for a hash literal with literal keys.
 // Cost: O(p), p = pairs of the literal (plus converting their values).
@@ -32,7 +33,7 @@ pub(super) fn view_node(
     names: &NameScope,
     pairs: &[(String, Option<Expr>)],
     spelling: HashSpelling,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let contents = contents_node(names, pairs)?;
     Ok(match spelling {
         HashSpelling::Composer => RakuAstNode {
@@ -63,7 +64,7 @@ pub(super) fn view_node(
 fn contents_node(
     names: &NameScope,
     pairs: &[(String, Option<Expr>)],
-) -> Result<Option<RakuAstNode>, RuntimeError> {
+) -> Result<Option<RakuAstNode>, ParseFailure> {
     let mut fatarrows = Vec::with_capacity(pairs.len());
     for (key, value) in pairs {
         // `{:x}`: the parser keeps a bare colonpair as a pair with no value,
@@ -155,7 +156,7 @@ pub(crate) fn object_hash_expr(entries: Vec<Expr>) -> Expr {
 pub(super) fn object_hash_node(
     names: &NameScope,
     args: &[Expr],
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let mut fields = Vec::with_capacity(2);
     if args.len() == 1 {
         fields.push(node_field(None, view_expr(names, &args[0])?));
@@ -173,7 +174,7 @@ pub(super) fn object_hash_node(
 /// `Circumfix::HashComposer` -> a composer-spelled [`Expr::Hash`] or an
 /// object-hash constructor call.
 // Cost: O(p), p = pairs of the composer (plus lowering their values).
-pub(super) fn lower_composer(names: &NameScope, node: &RakuAstNode) -> Result<Expr, RuntimeError> {
+pub(super) fn lower_composer(names: &NameScope, node: &RakuAstNode) -> Result<Expr, ParseFailure> {
     if super::lower::bool_field(node, "object-hash")? {
         let args = match node.fields.iter().find(|field| field.name.is_none()) {
             None => Vec::new(),
@@ -235,7 +236,7 @@ fn node_expression_is_comma_list(field: &RakuAstField) -> bool {
 pub(super) fn lower_contextualizer(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<Expr, RuntimeError> {
+) -> Result<Expr, ParseFailure> {
     let sequence = named_child_or_positional(node)?;
     if sequence.class != RakuAstClass::StatementSequence {
         return Err(unsupported(node));
@@ -264,7 +265,7 @@ fn lower_pairs(
     names: &NameScope,
     node: &RakuAstNode,
     contents: &RakuAstNode,
-) -> Result<Vec<(String, Option<Expr>)>, RuntimeError> {
+) -> Result<Vec<(String, Option<Expr>)>, ParseFailure> {
     let items = match lower_expr(names, contents)? {
         Expr::ArrayLiteral(items) if contents.class == RakuAstClass::ApplyListInfix => items,
         single => vec![single],

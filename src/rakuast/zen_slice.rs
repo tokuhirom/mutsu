@@ -9,9 +9,9 @@
 
 use super::RakuAstNode;
 use super::view::{subscript_dims_node, view_expr};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, IndexSpelling};
 use crate::scope::NameScope;
-use crate::value::RuntimeError;
 
 /// The subscript node of the zen slice `expr` written with `bracket`
 /// (`'<'` or `'{'`); `expr` is the `ZenSlice` or, for a hash, the hash itself.
@@ -20,7 +20,7 @@ pub(super) fn view(
     names: &NameScope,
     expr: &Expr,
     bracket: char,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let target = match expr {
         Expr::ZenSlice(target) => target,
         other => other,

@@ -14,10 +14,11 @@ use super::lower::{
 };
 use super::view::{interp_segment, node_field, view_expr};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, Stmt};
 use crate::parser::QuoteWordsPart;
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{Value, ValueView};
 
 /// The node for the interpolating `quotewords` quote written as `text`.
 // Cost: O(n), n = length of `text`.
@@ -27,7 +28,7 @@ pub(super) fn view_node(
     text: &str,
     delimiter: Option<char>,
     interpolates: bool,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     view_nested(names, val, text, delimiter, interpolates, 0)
 }
 
@@ -38,7 +39,7 @@ fn view_nested(
     delimiter: Option<char>,
     interpolates: bool,
     depth: usize,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     if depth >= 128 {
         return Err(super::view::unsupported(
             "a word quote nested beyond 128 levels",
@@ -120,7 +121,7 @@ pub(super) fn lower(
     names: &NameScope,
     node: &RakuAstNode,
     val: bool,
-) -> Result<Expr, RuntimeError> {
+) -> Result<Expr, ParseFailure> {
     Ok(super::word_list::lower_quotewords(
         val,
         lower_parts(names, node, val, 0)?,
@@ -132,7 +133,7 @@ fn lower_parts(
     node: &RakuAstNode,
     val: bool,
     depth: usize,
-) -> Result<Vec<(bool, Expr)>, RuntimeError> {
+) -> Result<Vec<(bool, Expr)>, ParseFailure> {
     if depth >= 128 {
         return Err(unsupported(node));
     }

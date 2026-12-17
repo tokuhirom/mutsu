@@ -13,7 +13,7 @@ impl Value {
         }
         self.0
             .with_rakuast_inplace(|node| crate::rakuast::arg_invocant::replace_args(node, list))
-            .map(|done| done.map(|()| Value::NIL))
+            .map(|done| done.map(|()| Value::NIL).map_err(Into::into))
     }
 
     /// `ArgList.set-arg-at-pos($pos, $arg)`: write one argument in place;
@@ -33,6 +33,6 @@ impl Value {
             .with_rakuast_inplace(|node| {
                 crate::rakuast::arg_invocant::set_arg_at_pos(node, pos, arg)
             })
-            .map(|done| done.map(|()| Value::NIL))
+            .map(|done| done.map(|()| Value::NIL).map_err(Into::into))
     }
 }

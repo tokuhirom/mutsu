@@ -8,10 +8,11 @@
 
 use super::view::{node_field, operator_node, view_expr};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{BinaryForm, Expr};
 use crate::scope::NameScope;
 use crate::token_kind::TokenKind;
-use crate::value::{RuntimeError, Value};
+use crate::value::Value;
 
 /// An ordinary binary `left OP right` as its `ApplyInfix`: `but` and `does`
 /// are `Mixin` infixes in raku, and their `:value` adverb is the infix's
@@ -22,7 +23,7 @@ pub(super) fn apply_infix(
     left: &Expr,
     op: &TokenKind,
     right: &Expr,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     // Left first: viewing declares placeholders in source order.
     let left_node = view_expr(names, left)?;
     let (right_node, colonpairs) = match view_right(names, right) {
@@ -59,7 +60,7 @@ pub(super) fn apply_infix(
 fn view_right(
     names: &NameScope,
     right: &Expr,
-) -> Option<Result<(RakuAstNode, Vec<Value>), RuntimeError>> {
+) -> Option<Result<(RakuAstNode, Vec<Value>), ParseFailure>> {
     let Expr::Binary {
         left: role,
         right: value,
@@ -90,7 +91,7 @@ pub(super) fn lower_right(
     node: &RakuAstNode,
     infix: &RakuAstNode,
     right: Expr,
-) -> Result<Expr, RuntimeError> {
+) -> Result<Expr, ParseFailure> {
     if infix.class != RakuAstClass::Mixin {
         return Ok(right);
     }

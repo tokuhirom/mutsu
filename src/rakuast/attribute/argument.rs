@@ -3,14 +3,15 @@
 use super::super::lower::{lower_expr, named_child, named_child_or_positional};
 use super::super::view::{node_field, statement_expression, view_expr};
 use super::super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, spelled::Spelling};
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, ValueView};
+use crate::value::ValueView;
 
 pub(super) fn trait_argument(
     names: &NameScope,
     argument: &Expr,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     match argument {
         Expr::Spelled(spelled) if matches!(spelled.spelling, Spelling::BracketTraitArgument) => {
             view_expr(names, &spelled.expr)
@@ -27,7 +28,7 @@ pub(super) fn trait_argument(
 pub(in crate::rakuast) fn paren_argument(
     names: &NameScope,
     expr: &Expr,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let semilist = RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::SemiList,
@@ -49,7 +50,7 @@ pub(in crate::rakuast) fn lower_paren_argument(
     names: &NameScope,
     owner: &RakuAstNode,
     argument: &RakuAstNode,
-) -> Result<Expr, RuntimeError> {
+) -> Result<Expr, ParseFailure> {
     let refuse = || super::super::lower::unsupported(owner);
     if argument.class != RakuAstClass::CircumfixParentheses {
         return Err(refuse());

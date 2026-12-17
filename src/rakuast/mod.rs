@@ -338,6 +338,7 @@ pub use subclass::gist as subclass_gist;
 pub(crate) use subclass::is_node_value;
 pub(crate) use thunk::modeled_thunks;
 
+use crate::ast::parse_failure::ParseFailure;
 use crate::value::{RuntimeError, Value, ValueView};
 
 /// A single RakuAST node: its class plus ordered fields. Immutable tree.
@@ -1754,7 +1755,7 @@ pub(crate) fn lower_statement_assign(node: crate::ast::parsed::Assign) -> crate:
 pub(crate) fn lower_parsed_stmt(
     names: &NameScope,
     node: crate::ast::parsed::ParsedStmt,
-) -> Result<crate::ast::Stmt, RuntimeError> {
+) -> Result<crate::ast::Stmt, ParseFailure> {
     conditional_lower::lower_parsed(names, node)
 }
 
@@ -2071,16 +2072,16 @@ pub(crate) fn named_target_declaration(node: &RakuAstNode) -> Option<Value> {
 pub(crate) fn parameter_param_def(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<crate::ast::ParamDef, RuntimeError> {
+) -> Result<crate::ast::ParamDef, ParseFailure> {
     lower::lower_parameter_def(names, node)
 }
 
 /// A check over the parsed unit, in source order, that the frontend itself
 /// cannot make (it needs the runtime's name tables).
-pub type UnitCheck<'a> = &'a dyn Fn(&[crate::ast::Stmt]) -> Result<(), RuntimeError>;
+pub type UnitCheck<'a> = &'a dyn Fn(&[crate::ast::Stmt]) -> Result<(), ParseFailure>;
 
 /// No extra check.
-pub fn no_unit_check(_: &[crate::ast::Stmt]) -> Result<(), RuntimeError> {
+pub fn no_unit_check(_: &[crate::ast::Stmt]) -> Result<(), ParseFailure> {
     Ok(())
 }
 
@@ -2090,7 +2091,7 @@ pub fn str_dot_ast_checked(
     names: &NameScope,
     source: &str,
     unit_check: UnitCheck<'_>,
-) -> Result<Value, RuntimeError> {
+) -> Result<Value, ParseFailure> {
     // A unit numbered like an `EVAL`'s (`.fileline` is `EVAL_0:1`).
     let unit_name = crate::unit_source_file::next_eval_unit_name();
     parse_unit_ast(names, source, unit_check, Some(&unit_name))
@@ -2104,7 +2105,7 @@ fn parse_unit_ast(
     source: &str,
     unit_check: UnitCheck<'_>,
     file: Option<&str>,
-) -> Result<Value, RuntimeError> {
+) -> Result<Value, ParseFailure> {
     let _origins_wanted = crate::parser::term_origins::Wanted::enter();
     // A string's unit is its own file: `$?FILE` reads `EVAL_N`, a
     // `Var::Compiler::File` (#18689).
@@ -2137,7 +2138,7 @@ fn statement_list_of_stmts(
     unit_docs: Vec<crate::decl_doc::DocComment>,
     unit_check: UnitCheck<'_>,
     file: Option<&str>,
-) -> Result<Value, RuntimeError> {
+) -> Result<Value, ParseFailure> {
     // Rakudo's `.AST` raises the compile errors running the code does
     // (ADR-15760 Amendment 1, slice 1c): a type or term used before its
     // declaration.
@@ -2165,7 +2166,7 @@ pub(crate) fn compile_time_compunit_of_stmts(
     docs: Vec<crate::decl_doc::DocComment>,
     imported: &dyn Fn(&str) -> bool,
     imported_type: &dyn Fn(&str) -> bool,
-) -> Result<Value, RuntimeError> {
+) -> Result<Value, ParseFailure> {
     let list = statement_list_of_stmts(
         &NameScope::default(),
         source,
@@ -2187,7 +2188,7 @@ pub fn compile_time_compunit(
     source: &str,
     imported: &dyn Fn(&str) -> bool,
     imported_type: &dyn Fn(&str) -> bool,
-) -> Result<Value, RuntimeError> {
+) -> Result<Value, ParseFailure> {
     let statement_list = parse_unit_ast(names, source, &no_unit_check, None)?;
     let cu = wrap_compunit(statement_list, source);
     let ValueView::RakuAst(node) = cu.view() else {
@@ -2328,7 +2329,7 @@ pub fn str_dot_ast_with_slang(
     source: &str,
     slang: Option<&str>,
     unit_check: UnitCheck<'_>,
-) -> Result<Value, RuntimeError> {
+) -> Result<Value, ParseFailure> {
     let Some(slang) = slang.filter(|s| !s.is_empty()) else {
         return str_dot_ast_checked(names, source, unit_check);
     };
@@ -2338,7 +2339,7 @@ pub fn str_dot_ast_with_slang(
     let saved_modes = crate::parser::slang_modes();
     let saved_vocabulary = crate::parser::l10n_vocabulary_for_restore();
     let result = (|| {
-        crate::parser::apply_slang_overrides(&activation.rules).map_err(RuntimeError::new)?;
+        crate::parser::apply_slang_overrides(&activation.rules).map_err(ParseFailure::new)?;
         crate::parser::set_l10n_preseed(crate::parser::l10n_vocabulary_for_restore());
         str_dot_ast_checked(names, source, unit_check)
     })();
@@ -2352,7 +2353,7 @@ pub fn str_dot_ast_with_slang(
 /// as a parse-time `use` would, and hands back the slang the module's
 /// `$*LANG.define_slang` registered (ADR-17558).
 // Cost: O(1) once the module is loaded; its load (once per process) otherwise.
-fn use_l10n_slang(module: &str) -> Result<crate::slang_link::SlangActivation, RuntimeError> {
+fn use_l10n_slang(module: &str) -> Result<crate::slang_link::SlangActivation, ParseFailure> {
     let lib_paths = crate::parser::parser_lib_paths_for_slang();
     let request = crate::compile_time_loader::UseRequest {
         module,
@@ -2373,11 +2374,11 @@ fn use_l10n_slang(module: &str) -> Result<crate::slang_link::SlangActivation, Ru
         // The loader takes every module it can resolve; one it cannot find
         // is rakudo's `X::CompUnit::UnsatisfiedDependency`.
         crate::compile_time_loader::LoadOutcome::NotTaken => {
-            return Err(RuntimeError::unsatisfied_dependency(module));
+            return Err(RuntimeError::unsatisfied_dependency(module).into());
         }
     }
     crate::compile_time_loader::slang_activation(module, None).ok_or_else(|| {
-        RuntimeError::new(format!(
+        ParseFailure::new(format!(
             "Could not find {module}: the module registered no slang"
         ))
     })
@@ -2399,7 +2400,7 @@ pub fn construct(
     class_name: &str,
     method: &str,
     args: &[Value],
-) -> Result<Option<Value>, RuntimeError> {
+) -> Result<Option<Value>, ParseFailure> {
     let read_named = crate::value::call_args::read_named_args(args);
     let args = read_named.as_ref();
     // An array element or a bound variable arrives as its `ContainerRef` cell
@@ -2419,7 +2420,7 @@ fn construct_values(
     class_name: &str,
     method: &str,
     args: &[Value],
-) -> Result<Option<Value>, RuntimeError> {
+) -> Result<Option<Value>, ParseFailure> {
     // `RakuAST::Literal.from-value($v)` builds the literal node for the value's
     // own type (`5` -> IntLiteral, `"s"` -> StrLiteral, ...), as the
     // constructor of that class would.
@@ -2506,7 +2507,7 @@ fn construct_class(
     class_name: &str,
     method: &str,
     args: &[Value],
-) -> Result<Option<Value>, RuntimeError> {
+) -> Result<Option<Value>, ParseFailure> {
     if method == "new"
         && let Some(result) = routine_ctor::construct(class_name, args)
     {
@@ -2540,11 +2541,11 @@ fn construct_class(
     if matches!(class_name, "RakuAST::QuotedString" | "RakuAST::Heredoc") && method == "new" {
         let heredoc = class_name == "RakuAST::Heredoc";
         let segments = named_arg(args, "segments")
-            .ok_or_else(|| RuntimeError::new("RakuAST::QuotedString.new requires `segments`"))?
+            .ok_or_else(|| ParseFailure::new("RakuAST::QuotedString.new requires `segments`"))?
             .as_list_items()
             .map(<[Value]>::to_vec)
             .ok_or_else(|| {
-                RuntimeError::new("RakuAST::QuotedString.new expects `segments` to be a list")
+                ParseFailure::new("RakuAST::QuotedString.new expects `segments` to be a list")
             })?;
         for segment in &segments {
             require_any_rakuast(segment, "RakuAST::QuotedString.new", "segments")?;
@@ -2552,7 +2553,7 @@ fn construct_class(
         let processors = named_arg(args, "processors")
             .map(|value| {
                 value.as_list_items().map(<[Value]>::to_vec).ok_or_else(|| {
-                    RuntimeError::new("RakuAST::QuotedString.new expects `processors` to be a list")
+                    ParseFailure::new("RakuAST::QuotedString.new expects `processors` to be a list")
                 })
             })
             .transpose()?;
@@ -2561,7 +2562,7 @@ fn construct_class(
                 .iter()
                 .any(|processor| !matches!(processor.view(), ValueView::Str(_)))
         {
-            return Err(RuntimeError::new(
+            return Err(ParseFailure::new(
                 "RakuAST::QuotedString.new expects `processors` to contain strings",
             ));
         }
@@ -2580,7 +2581,7 @@ fn construct_class(
             let stop = named_arg(args, "stop")
                 .filter(|stop| matches!(stop.view(), ValueView::Str(_)))
                 .ok_or_else(|| {
-                    RuntimeError::new("RakuAST::Heredoc.new requires a string `stop`")
+                    ParseFailure::new("RakuAST::Heredoc.new requires a string `stop`")
                 })?;
             fields.push(RakuAstField {
                 name: Some("stop"),
@@ -2605,9 +2606,9 @@ fn construct_class(
             require_rakuast_class(name, RakuAstClass::Name, "RakuAST::Type::Enum.new")?;
         }
         let term = named_arg(args, "term")
-            .ok_or_else(|| RuntimeError::new("RakuAST::Type::Enum.new requires `term`"))?;
+            .ok_or_else(|| ParseFailure::new("RakuAST::Type::Enum.new requires `term`"))?;
         if lower::rakuast_node_of(&term).is_none() {
-            return Err(RuntimeError::new(
+            return Err(ParseFailure::new(
                 "RakuAST::Type::Enum.new expects a RakuAST node as `term`",
             ));
         }
@@ -2666,7 +2667,7 @@ fn construct_class(
     {
         let class = class_from_name(class_name).expect("registered call class");
         let name = named_arg(args, "name")
-            .ok_or_else(|| RuntimeError::new(format!("{class_name}.new requires `name`")))?;
+            .ok_or_else(|| ParseFailure::new(format!("{class_name}.new requires `name`")))?;
         let constructor = format!("{class_name}.new");
         require_rakuast_class(&name, RakuAstClass::Name, &constructor)?;
         let mut fields = vec![RakuAstField {
@@ -2723,12 +2724,12 @@ fn construct_class(
                 if is_name_part(part) {
                     Ok(part.clone())
                 } else {
-                    Err(RuntimeError::new(
+                    Err(ParseFailure::new(
                         "RakuAST::Name.new expects RakuAST::Name::Part arguments",
                     ))
                 }
             })
-            .collect::<Result<Vec<_>, RuntimeError>>()?;
+            .collect::<Result<Vec<_>, ParseFailure>>()?;
         if let Some(colonpairs) = colonpairs {
             return Ok(Some(Value::rakuast(Box::new(
                 name_parts::name_with_colonpairs(parts, colonpairs),
@@ -2745,7 +2746,7 @@ fn construct_class(
     }
     if class_name == "RakuAST::Name" && method == "from-identifier-parts" {
         if args.is_empty() {
-            return Err(RuntimeError::new(
+            return Err(ParseFailure::new(
                 "RakuAST::Name.from-identifier-parts expects at least one argument",
             ));
         }
@@ -2753,7 +2754,7 @@ fn construct_class(
             .iter()
             .map(|arg| {
                 let ValueView::Str(name) = arg.view() else {
-                    return Err(RuntimeError::new(
+                    return Err(ParseFailure::new(
                         "RakuAST::Name.from-identifier-parts expects string arguments",
                     ));
                 };
@@ -2766,7 +2767,7 @@ fn construct_class(
                     }],
                 })))
             })
-            .collect::<Result<Vec<_>, RuntimeError>>()?;
+            .collect::<Result<Vec<_>, ParseFailure>>()?;
         return Ok(Some(Value::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::Name,
@@ -2857,7 +2858,7 @@ fn construct_class(
             return Ok(Some(empty_blockoid()));
         }
         if args.len() != 1 {
-            return Err(RuntimeError::new(
+            return Err(ParseFailure::new(
                 "RakuAST::Blockoid.new expects a single StatementList argument",
             ));
         }
@@ -2891,7 +2892,7 @@ fn construct_class(
                             .collect::<Vec<_>>()
                     })
                     .ok_or_else(|| {
-                        RuntimeError::new(
+                        ParseFailure::new(
                             "RakuAST::Signature.new expects `parameters` to be a list",
                         )
                     })
@@ -2953,13 +2954,13 @@ fn construct_class(
                 .as_list_items()
                 .map(<[Value]>::to_vec)
                 .ok_or_else(|| {
-                    RuntimeError::new("RakuAST::Parameter.new expects `names` to be a list")
+                    ParseFailure::new("RakuAST::Parameter.new expects `names` to be a list")
                 })?;
             if names
                 .iter()
                 .any(|name| !matches!(name.view(), ValueView::Str(_)))
             {
-                return Err(RuntimeError::new(
+                return Err(ParseFailure::new(
                     "RakuAST::Parameter.new expects `names` to contain strings",
                 ));
             }
@@ -2973,7 +2974,7 @@ fn construct_class(
                 .as_list_items()
                 .map(<[Value]>::to_vec)
                 .ok_or_else(|| {
-                    RuntimeError::new("RakuAST::Parameter.new expects `type-captures` to be a list")
+                    ParseFailure::new("RakuAST::Parameter.new expects `type-captures` to be a list")
                 })?;
             for type_capture in &type_captures {
                 require_rakuast_class(
@@ -2989,7 +2990,7 @@ fn construct_class(
         }
         if let Some(invocant) = named_arg(args, "invocant") {
             if !matches!(invocant.view(), ValueView::Bool(_)) {
-                return Err(RuntimeError::new(
+                return Err(ParseFailure::new(
                     "RakuAST::Parameter.new expects `invocant` to be Bool",
                 ));
             }
@@ -3002,7 +3003,7 @@ fn construct_class(
         }
         if let Some(default_rw) = named_arg(args, "default-rw") {
             if !matches!(default_rw.view(), ValueView::Bool(_)) {
-                return Err(RuntimeError::new(
+                return Err(ParseFailure::new(
                     "RakuAST::Parameter.new expects `default-rw` to be Bool",
                 ));
             }
@@ -3019,7 +3020,7 @@ fn construct_class(
         }
         if let Some(optional) = named_arg(args, "optional") {
             if !matches!(optional.view(), ValueView::Bool(_)) {
-                return Err(RuntimeError::new(
+                return Err(ParseFailure::new(
                     "RakuAST::Parameter.new expects `optional` to be Bool",
                 ));
             }
@@ -3148,11 +3149,11 @@ fn construct_class(
     }
     if class_name == "RakuAST::Regex::Interpolation" && method == "new" {
         let var = named_arg(args, "var")
-            .ok_or_else(|| RuntimeError::new("RakuAST::Regex::Interpolation.new requires `var`"))?;
+            .ok_or_else(|| ParseFailure::new("RakuAST::Regex::Interpolation.new requires `var`"))?;
         require_any_rakuast(&var, "RakuAST::Regex::Interpolation.new", "var")?;
         let sequential = named_arg(args, "sequential").unwrap_or_else(|| Value::truth(false));
         if !matches!(sequential.view(), ValueView::Bool(_)) {
-            return Err(RuntimeError::new(
+            return Err(ParseFailure::new(
                 "RakuAST::Regex::Interpolation.new expects `sequential` to be Bool",
             ));
         }
@@ -3173,32 +3174,32 @@ fn construct_class(
     }
     if class_name == "RakuAST::Regex::NamedCapture" && method == "new" {
         let name = named_arg(args, "name")
-            .ok_or_else(|| RuntimeError::new("RakuAST::Regex::NamedCapture.new requires `name`"))?;
+            .ok_or_else(|| ParseFailure::new("RakuAST::Regex::NamedCapture.new requires `name`"))?;
         if !matches!(name.view(), ValueView::Str(_)) {
-            return Err(RuntimeError::new(
+            return Err(ParseFailure::new(
                 "RakuAST::Regex::NamedCapture.new expects `name` to be Str",
             ));
         }
         let regex = named_arg(args, "regex").ok_or_else(|| {
-            RuntimeError::new("RakuAST::Regex::NamedCapture.new requires `regex`")
+            ParseFailure::new("RakuAST::Regex::NamedCapture.new requires `regex`")
         })?;
         require_regex_node(&regex, class_name)?;
         let array = named_arg(args, "array").unwrap_or_else(|| Value::truth(false));
         if !matches!(array.view(), ValueView::Bool(_)) {
-            return Err(RuntimeError::new(
+            return Err(ParseFailure::new(
                 "RakuAST::Regex::NamedCapture.new expects `array` to be Bool",
             ));
         }
         let hash = named_arg(args, "hash").unwrap_or_else(|| Value::truth(false));
         if !matches!(hash.view(), ValueView::Bool(_)) {
-            return Err(RuntimeError::new(
+            return Err(ParseFailure::new(
                 "RakuAST::Regex::NamedCapture.new expects `hash` to be Bool",
             ));
         }
         if matches!(array.view(), ValueView::Bool(true))
             && matches!(hash.view(), ValueView::Bool(true))
         {
-            return Err(RuntimeError::new(
+            return Err(ParseFailure::new(
                 "RakuAST::Regex::NamedCapture.new cannot combine `array` and `hash`",
             ));
         }
@@ -3230,7 +3231,7 @@ fn construct_class(
     }
     if class_name == "RakuAST::Regex::Assertion::Named" && method == "new" {
         let name = named_arg(args, "name").ok_or_else(|| {
-            RuntimeError::new("RakuAST::Regex::Assertion::Named.new requires `name`")
+            ParseFailure::new("RakuAST::Regex::Assertion::Named.new requires `name`")
         })?;
         require_rakuast_class(
             &name,
@@ -3239,7 +3240,7 @@ fn construct_class(
         )?;
         let capturing = named_arg(args, "capturing").unwrap_or_else(|| Value::truth(false));
         if !matches!(capturing.view(), ValueView::Bool(_)) {
-            return Err(RuntimeError::new(
+            return Err(ParseFailure::new(
                 "RakuAST::Regex::Assertion::Named.new expects `capturing` to be Bool",
             ));
         }
@@ -3261,7 +3262,7 @@ fn construct_class(
     }
     if class_name == "RakuAST::Regex::Assertion::Named::Args" && method == "new" {
         let name = named_arg(args, "name").ok_or_else(|| {
-            RuntimeError::new("RakuAST::Regex::Assertion::Named::Args.new requires `name`")
+            ParseFailure::new("RakuAST::Regex::Assertion::Named::Args.new requires `name`")
         })?;
         require_rakuast_class(
             &name,
@@ -3269,7 +3270,7 @@ fn construct_class(
             "RakuAST::Regex::Assertion::Named::Args.new",
         )?;
         let args_node = named_arg(args, "args").ok_or_else(|| {
-            RuntimeError::new("RakuAST::Regex::Assertion::Named::Args.new requires `args`")
+            ParseFailure::new("RakuAST::Regex::Assertion::Named::Args.new requires `args`")
         })?;
         require_rakuast_class(
             &args_node,
@@ -3278,7 +3279,7 @@ fn construct_class(
         )?;
         let capturing = named_arg(args, "capturing").unwrap_or_else(|| Value::truth(false));
         if !matches!(capturing.view(), ValueView::Bool(_)) {
-            return Err(RuntimeError::new(
+            return Err(ParseFailure::new(
                 "RakuAST::Regex::Assertion::Named::Args.new expects `capturing` to be Bool",
             ));
         }
@@ -3308,14 +3309,14 @@ fn construct_class(
     }
     if class_name == "RakuAST::ColonPair::Variable" && method == "new" {
         let key = named_arg(args, "key")
-            .ok_or_else(|| RuntimeError::new("RakuAST::ColonPair::Variable.new requires `key`"))?;
+            .ok_or_else(|| ParseFailure::new("RakuAST::ColonPair::Variable.new requires `key`"))?;
         let ValueView::Str(key) = key.view() else {
-            return Err(RuntimeError::new(
+            return Err(ParseFailure::new(
                 "RakuAST::ColonPair::Variable.new expects `key` to be a Str",
             ));
         };
         let value = named_arg(args, "value").ok_or_else(|| {
-            RuntimeError::new("RakuAST::ColonPair::Variable.new requires `value`")
+            ParseFailure::new("RakuAST::ColonPair::Variable.new requires `value`")
         })?;
         require_simple_variable(&value, "RakuAST::ColonPair::Variable.new")?;
         return Ok(Some(Value::rakuast(Box::new(RakuAstNode {
@@ -3335,14 +3336,14 @@ fn construct_class(
     }
     if class_name == "RakuAST::ColonPair::Value" && method == "new" {
         let key = named_arg(args, "key")
-            .ok_or_else(|| RuntimeError::new("RakuAST::ColonPair::Value.new requires `key`"))?;
+            .ok_or_else(|| ParseFailure::new("RakuAST::ColonPair::Value.new requires `key`"))?;
         let ValueView::Str(key) = key.view() else {
-            return Err(RuntimeError::new(
+            return Err(ParseFailure::new(
                 "RakuAST::ColonPair::Value.new expects `key` to be a Str",
             ));
         };
         let value = named_arg(args, "value")
-            .ok_or_else(|| RuntimeError::new("RakuAST::ColonPair::Value.new requires `value`"))?;
+            .ok_or_else(|| ParseFailure::new("RakuAST::ColonPair::Value.new requires `value`"))?;
         require_any_rakuast(&value, "RakuAST::ColonPair::Value.new", "value")?;
         return Ok(Some(Value::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
@@ -3361,15 +3362,15 @@ fn construct_class(
     }
     if class_name == "RakuAST::Regex::Assertion::Alias" && method == "new" {
         let name = named_arg(args, "name").ok_or_else(|| {
-            RuntimeError::new("RakuAST::Regex::Assertion::Alias.new requires `name`")
+            ParseFailure::new("RakuAST::Regex::Assertion::Alias.new requires `name`")
         })?;
         if !matches!(name.view(), ValueView::Str(_)) {
-            return Err(RuntimeError::new(
+            return Err(ParseFailure::new(
                 "RakuAST::Regex::Assertion::Alias.new expects `name` to be Str",
             ));
         }
         let assertion = named_arg(args, "assertion").ok_or_else(|| {
-            RuntimeError::new("RakuAST::Regex::Assertion::Alias.new requires `assertion`")
+            ParseFailure::new("RakuAST::Regex::Assertion::Alias.new requires `assertion`")
         })?;
         return Ok(Some(Value::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
@@ -3388,7 +3389,7 @@ fn construct_class(
     }
     if class_name == "RakuAST::Regex::Assertion::Named::RegexArg" && method == "new" {
         let name = named_arg(args, "name").ok_or_else(|| {
-            RuntimeError::new("RakuAST::Regex::Assertion::Named::RegexArg.new requires `name`")
+            ParseFailure::new("RakuAST::Regex::Assertion::Named::RegexArg.new requires `name`")
         })?;
         require_rakuast_class(
             &name,
@@ -3396,12 +3397,12 @@ fn construct_class(
             "RakuAST::Regex::Assertion::Named::RegexArg.new",
         )?;
         let regex_arg = named_arg(args, "regex-arg").ok_or_else(|| {
-            RuntimeError::new("RakuAST::Regex::Assertion::Named::RegexArg.new requires `regex-arg`")
+            ParseFailure::new("RakuAST::Regex::Assertion::Named::RegexArg.new requires `regex-arg`")
         })?;
         require_regex_node(&regex_arg, "RakuAST::Regex::Assertion::Named::RegexArg.new")?;
         let capturing = named_arg(args, "capturing").unwrap_or_else(|| Value::truth(true));
         if !matches!(capturing.view(), ValueView::Bool(_)) {
-            return Err(RuntimeError::new(
+            return Err(ParseFailure::new(
                 "RakuAST::Regex::Assertion::Named::RegexArg.new expects `capturing` to be Bool",
             ));
         }
@@ -3426,20 +3427,20 @@ fn construct_class(
     }
     if class_name == "RakuAST::Regex::Assertion::Lookahead" && method == "new" {
         let assertion = named_arg(args, "assertion").ok_or_else(|| {
-            RuntimeError::new("RakuAST::Regex::Assertion::Lookahead.new requires `assertion`")
+            ParseFailure::new("RakuAST::Regex::Assertion::Lookahead.new requires `assertion`")
         })?;
         if !matches!(
             assertion.view(),
             ValueView::RakuAst(node)
                 if node.class.printed_name().starts_with("RakuAST::Regex::")
         ) {
-            return Err(RuntimeError::new(
+            return Err(ParseFailure::new(
                 "RakuAST::Regex::Assertion::Lookahead.new expects a supported assertion node",
             ));
         }
         let negated = named_arg(args, "negated").unwrap_or_else(|| Value::truth(false));
         if !matches!(negated.view(), ValueView::Bool(_)) {
-            return Err(RuntimeError::new(
+            return Err(ParseFailure::new(
                 "RakuAST::Regex::Assertion::Lookahead.new expects `negated` to be Bool",
             ));
         }
@@ -3462,12 +3463,12 @@ fn construct_class(
     }
     if class_name == "RakuAST::Regex::Assertion::InterpolatedVar" && method == "new" {
         let var = named_arg(args, "var").ok_or_else(|| {
-            RuntimeError::new("RakuAST::Regex::Assertion::InterpolatedVar.new requires `var`")
+            ParseFailure::new("RakuAST::Regex::Assertion::InterpolatedVar.new requires `var`")
         })?;
         require_simple_variable(&var, "RakuAST::Regex::Assertion::InterpolatedVar.new")?;
         let sequential = named_arg(args, "sequential").unwrap_or_else(|| Value::truth(false));
         if !matches!(sequential.view(), ValueView::Bool(_)) {
-            return Err(RuntimeError::new(
+            return Err(ParseFailure::new(
                 "RakuAST::Regex::Assertion::InterpolatedVar.new expects `sequential` to be Bool",
             ));
         }
@@ -3488,7 +3489,7 @@ fn construct_class(
     }
     if class_name == "RakuAST::Regex::Assertion::Callable" && method == "new" {
         let callee = named_arg(args, "callee").ok_or_else(|| {
-            RuntimeError::new("RakuAST::Regex::Assertion::Callable.new requires `callee`")
+            ParseFailure::new("RakuAST::Regex::Assertion::Callable.new requires `callee`")
         })?;
         require_simple_variable(&callee, "RakuAST::Regex::Assertion::Callable.new")?;
         let args_node = named_arg(args, "args");
@@ -3522,7 +3523,7 @@ fn construct_class(
     }
     if class_name == "RakuAST::Regex::Assertion::PredicateBlock" && method == "new" {
         let block = named_arg(args, "block").ok_or_else(|| {
-            RuntimeError::new("RakuAST::Regex::Assertion::PredicateBlock.new requires block")
+            ParseFailure::new("RakuAST::Regex::Assertion::PredicateBlock.new requires block")
         })?;
         require_rakuast_class(
             &block,
@@ -3531,7 +3532,7 @@ fn construct_class(
         )?;
         let negated = named_arg(args, "negated").unwrap_or_else(|| Value::truth(false));
         if !matches!(negated.view(), ValueView::Bool(_)) {
-            return Err(RuntimeError::new(
+            return Err(ParseFailure::new(
                 "RakuAST::Regex::Assertion::PredicateBlock.new expects negated to be Bool",
             ));
         }
@@ -3554,7 +3555,7 @@ fn construct_class(
     }
     if class_name == "RakuAST::Regex::Assertion::InterpolatedBlock" && method == "new" {
         let block = named_arg(args, "block").ok_or_else(|| {
-            RuntimeError::new("RakuAST::Regex::Assertion::InterpolatedBlock.new requires block")
+            ParseFailure::new("RakuAST::Regex::Assertion::InterpolatedBlock.new requires block")
         })?;
         require_rakuast_class(
             &block,
@@ -3563,7 +3564,7 @@ fn construct_class(
         )?;
         let sequential = named_arg(args, "sequential").unwrap_or_else(|| Value::truth(false));
         if !matches!(sequential.view(), ValueView::Bool(_)) {
-            return Err(RuntimeError::new(
+            return Err(ParseFailure::new(
                 "RakuAST::Regex::Assertion::InterpolatedBlock.new expects sequential to be Bool",
             ));
         }
@@ -3584,20 +3585,20 @@ fn construct_class(
     }
     if class_name == "RakuAST::QuotedRegex" && method == "new" {
         let body = named_arg(args, "body")
-            .ok_or_else(|| RuntimeError::new("RakuAST::QuotedRegex.new requires `body`"))?;
+            .ok_or_else(|| ParseFailure::new("RakuAST::QuotedRegex.new requires `body`"))?;
         require_regex_node(&body, class_name)?;
         let match_immediately = named_arg(args, "match-immediately");
         if let Some(value) = &match_immediately
             && !matches!(value.view(), ValueView::Bool(_))
         {
-            return Err(RuntimeError::new(
+            return Err(ParseFailure::new(
                 "RakuAST::QuotedRegex.new expects `match-immediately` to be Bool",
             ));
         }
         let adverbs = named_arg(args, "adverbs")
             .map(|value| {
                 value.as_list_items().map(<[Value]>::to_vec).ok_or_else(|| {
-                    RuntimeError::new("RakuAST::QuotedRegex.new expects `adverbs` to be a list")
+                    ParseFailure::new("RakuAST::QuotedRegex.new expects `adverbs` to be a list")
                 })
             })
             .transpose()?
@@ -3702,7 +3703,7 @@ fn construct_class(
         && class.renders_bare()
     {
         if !args.is_empty() {
-            return Err(RuntimeError::new(format!(
+            return Err(ParseFailure::new(format!(
                 "{class_name}.new expects no arguments"
             )));
         }
@@ -3732,7 +3733,7 @@ fn construct_class(
             _ => None,
         };
         let Some(identifier) = identifier else {
-            return Err(RuntimeError::new(
+            return Err(ParseFailure::new(
                 "RakuAST::Term::Enum.new expects one simple RakuAST::Name",
             ));
         };
@@ -3747,7 +3748,7 @@ fn construct_class(
     }
     if let Some(class) = zero_positional_class(class_name, method) {
         if !args.is_empty() {
-            return Err(RuntimeError::new(format!(
+            return Err(ParseFailure::new(format!(
                 "{class_name}.{method} expects no arguments"
             )));
         }
@@ -3768,10 +3769,10 @@ fn construct_class(
             .find(|a| !matches!(a.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
             .filter(|a| a.as_str().is_some())
             .ok_or_else(|| {
-                RuntimeError::new("RakuAST::Name.from-identifier expects an identifier")
+                ParseFailure::new("RakuAST::Name.from-identifier expects an identifier")
             })?;
         let items = pairs.as_list_items().ok_or_else(|| {
-            RuntimeError::new("RakuAST::Name.from-identifier expects `colonpairs` to be a list")
+            ParseFailure::new("RakuAST::Name.from-identifier expects `colonpairs` to be a list")
         })?;
         let mut fields = vec![RakuAstField {
             name: None,
@@ -3798,7 +3799,7 @@ fn construct_class(
     // and the bare operator nodes (`Infix.new("+")`).
     if let Some(class) = single_positional_class(class_name, method) {
         if args.len() != 1 {
-            return Err(RuntimeError::new(format!(
+            return Err(ParseFailure::new(format!(
                 "{class_name}.{method} expects a single argument"
             )));
         }
@@ -3819,7 +3820,7 @@ fn construct_class(
             .filter(|arg| !matches!(arg.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
             .collect();
         if positional.len() > 1 {
-            return Err(RuntimeError::new(
+            return Err(ParseFailure::new(
                 "RakuAST::Circumfix::HashComposer.new accepts at most one expression",
             ));
         }
@@ -3837,7 +3838,7 @@ fn construct_class(
         }
         if let Some(object_hash) = named_arg(args, "object-hash") {
             let ValueView::Bool(enabled) = object_hash.view() else {
-                return Err(RuntimeError::new(
+                return Err(ParseFailure::new(
                     "RakuAST::Circumfix::HashComposer.new expects `object-hash` to be Bool",
                 ));
             };
@@ -3860,7 +3861,7 @@ fn construct_class(
         && let Some((class, optional)) = module_statement_schema(class_name)
     {
         let module_name = named_arg(args, "module-name").ok_or_else(|| {
-            RuntimeError::new(format!(
+            ParseFailure::new(format!(
                 "{class_name}.new requires a `module-name` argument"
             ))
         })?;
@@ -3908,11 +3909,11 @@ fn construct_class(
             && let Some(labels) = named_arg(args, "labels")
         {
             let items = labels.as_list_items().ok_or_else(|| {
-                RuntimeError::new("RakuAST::Statement::Expression.new expects a list of labels")
+                ParseFailure::new("RakuAST::Statement::Expression.new expects a list of labels")
             })?;
             let mut labels = Vec::new();
             labels.try_reserve(items.len()).map_err(|_| {
-                RuntimeError::new("RakuAST::Statement::Expression.new label list is too large")
+                ParseFailure::new("RakuAST::Statement::Expression.new label list is too large")
             })?;
             for item in items {
                 let item = item.with_deref(|value| value.descalarize().clone());
@@ -3938,18 +3939,18 @@ fn construct_class(
                     empty_blockoid()
                 }
                 None => {
-                    return Err(RuntimeError::new(format!(
+                    return Err(ParseFailure::new(format!(
                         "{class_name}.{method} requires a `{fname}` argument"
                     )));
                 }
             };
             let value = if class == RakuAstClass::ApplyListInfix && fname == "operands" {
                 let items = value.as_list_items().ok_or_else(|| {
-                    RuntimeError::new("RakuAST::ApplyListInfix.new expects a list of operands")
+                    ParseFailure::new("RakuAST::ApplyListInfix.new expects a list of operands")
                 })?;
                 let mut operands = Vec::new();
                 operands.try_reserve(items.len()).map_err(|_| {
-                    RuntimeError::new("RakuAST::ApplyListInfix.new operand list is too large")
+                    ParseFailure::new("RakuAST::ApplyListInfix.new operand list is too large")
                 })?;
                 for item in items {
                     let item = item.with_deref(|value| value.descalarize().clone());
@@ -4019,10 +4020,10 @@ fn require_rakuast_class(
     value: &Value,
     expected: RakuAstClass,
     constructor: &str,
-) -> Result<(), RuntimeError> {
+) -> Result<(), ParseFailure> {
     match value.view() {
         ValueView::RakuAst(node) if node.class == expected => Ok(()),
-        _ => Err(RuntimeError::new(format!(
+        _ => Err(ParseFailure::new(format!(
             "{constructor} expects a {} node",
             expected.printed_name()
         ))),
@@ -4030,10 +4031,10 @@ fn require_rakuast_class(
 }
 
 /// A `Var::Lexical` or `Var::Dynamic` node, as a variable-holding slot expects.
-fn require_simple_variable(value: &Value, constructor: &str) -> Result<(), RuntimeError> {
+fn require_simple_variable(value: &Value, constructor: &str) -> Result<(), ParseFailure> {
     match value.view() {
         ValueView::RakuAst(node) if node.class.is_simple_variable() => Ok(()),
-        _ => Err(RuntimeError::new(format!(
+        _ => Err(ParseFailure::new(format!(
             "{constructor} expects a RakuAST::Var::Lexical or RakuAST::Var::Dynamic node"
         ))),
     }
@@ -4043,11 +4044,11 @@ fn require_any_rakuast(
     value: &Value,
     constructor: &str,
     argument: &str,
-) -> Result<(), RuntimeError> {
+) -> Result<(), ParseFailure> {
     if matches!(value.view(), ValueView::RakuAst(_)) {
         Ok(())
     } else {
-        Err(RuntimeError::new(format!(
+        Err(ParseFailure::new(format!(
             "{constructor} expects `{argument}` to be a RakuAST node"
         )))
     }
@@ -4061,14 +4062,14 @@ fn rakuast_node_list(
     value: &Value,
     constructor: &str,
     argument: &str,
-) -> Result<Vec<Value>, RuntimeError> {
+) -> Result<Vec<Value>, ParseFailure> {
     let items = value.as_list_items().ok_or_else(|| {
-        RuntimeError::new(format!("{constructor} expects `{argument}` to be a list"))
+        ParseFailure::new(format!("{constructor} expects `{argument}` to be a list"))
     })?;
     let mut nodes = Vec::new();
     nodes
         .try_reserve(items.len())
-        .map_err(|_| RuntimeError::new(format!("{constructor} `{argument}` list is too large")))?;
+        .map_err(|_| ParseFailure::new(format!("{constructor} `{argument}` list is too large")))?;
     for item in items {
         let node = item.with_deref(|v| v.descalarize().clone());
         require_any_rakuast(&node, constructor, argument)?;
@@ -4077,7 +4078,7 @@ fn rakuast_node_list(
     Ok(nodes)
 }
 
-fn require_regex_node(value: &Value, constructor: &str) -> Result<(), RuntimeError> {
+fn require_regex_node(value: &Value, constructor: &str) -> Result<(), ParseFailure> {
     match value.view() {
         ValueView::RakuAst(node)
             if matches!(
@@ -4131,13 +4132,13 @@ fn require_regex_node(value: &Value, constructor: &str) -> Result<(), RuntimeErr
         {
             Ok(())
         }
-        _ => Err(RuntimeError::new(format!(
+        _ => Err(ParseFailure::new(format!(
             "{constructor} expects a RakuAST regex node"
         ))),
     }
 }
 
-fn require_rakuast_type(value: &Value, constructor: &str) -> Result<(), RuntimeError> {
+fn require_rakuast_type(value: &Value, constructor: &str) -> Result<(), ParseFailure> {
     match value.view() {
         ValueView::RakuAst(node)
             if matches!(
@@ -4153,7 +4154,7 @@ fn require_rakuast_type(value: &Value, constructor: &str) -> Result<(), RuntimeE
         {
             Ok(())
         }
-        _ => Err(RuntimeError::new(format!(
+        _ => Err(ParseFailure::new(format!(
             "{constructor} expects `type` to be a RakuAST type node"
         ))),
     }
@@ -4201,10 +4202,10 @@ pub(crate) fn slurpy_marker_class(value: &Value) -> Option<RakuAstClass> {
     }
 }
 
-fn normalize_slurpy_marker(value: Value) -> Result<Value, RuntimeError> {
+fn normalize_slurpy_marker(value: Value) -> Result<Value, ParseFailure> {
     slurpy_marker_class(&value)
         .map(slurpy_marker_value)
-        .ok_or_else(|| RuntimeError::new("RakuAST::Parameter.new expects a RakuAST slurpy marker"))
+        .ok_or_else(|| ParseFailure::new("RakuAST::Parameter.new expects a RakuAST slurpy marker"))
 }
 
 fn zero_positional_class(class_name: &str, method: &str) -> Option<RakuAstClass> {

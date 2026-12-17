@@ -81,21 +81,27 @@ fn replace_body(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeE
 // Cost: O(f), f = fields of the node.
 fn replace_signature(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     target.rakuast_edit(|node| {
-        crate::rakuast::block_queries::replace_signature(node, &args[0]).map(|()| Value::NIL)
+        crate::rakuast::block_queries::replace_signature(node, &args[0])
+            .map(|()| Value::NIL)
+            .map_err(Into::into)
     })
 }
 
 // Cost: O(f), f = fields of the node.
 fn replace_scope(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     target.rakuast_edit(|node| {
-        crate::rakuast::block_queries::replace_scope(node, &args[0]).map(|()| Value::NIL)
+        crate::rakuast::block_queries::replace_scope(node, &args[0])
+            .map(|()| Value::NIL)
+            .map_err(Into::into)
     })
 }
 
 // Cost: O(f), f = fields of the node.
 fn replace_name(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     target.rakuast_edit(|node| {
-        crate::rakuast::block_queries::replace_name(node, &args[0]).map(|()| Value::NIL)
+        crate::rakuast::block_queries::replace_name(node, &args[0])
+            .map(|()| Value::NIL)
+            .map_err(Into::into)
     })
 }
 
@@ -112,6 +118,7 @@ fn set_implicit_topic(
     target.rakuast_edit(|node| {
         crate::rakuast::block_queries::set_implicit_topic(node, on, required, exception)
             .map(|()| Value::NIL)
+            .map_err(Into::into)
     })
 }
 
@@ -126,7 +133,9 @@ fn otherwise(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
 
 // Cost: O(f), f = fields of the node.
 fn replace_otherwise(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
-    target.rakuast_edit(|node| crate::rakuast::for_otherwise::replace_otherwise(node, &args[0]))
+    target.rakuast_edit(|node| {
+        crate::rakuast::for_otherwise::replace_otherwise(node, &args[0]).map_err(Into::into)
+    })
 }
 
 pub(super) static ROWS: &[MethodRow] = &[

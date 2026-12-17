@@ -4,7 +4,7 @@
 //!
 //! Slice 1 covers the literal cluster (and the `StatementList` /
 //! `Statement::Expression` wrappers around it). Constructs outside that set
-//! produce an explicit `RuntimeError` (the documented coverage boundary).
+//! produce an explicit `ParseFailure` (the documented coverage boundary).
 
 #[path = "lower_conditional.rs"]
 mod conditional;
@@ -14,14 +14,15 @@ use conditional::*;
 use super::name_parts::{self, NameShape};
 use super::routine_lower::lower_sub;
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::parsed::{ConditionalKind, Modified, ModifierKind, StatementModifier};
 use crate::ast::{ContextKind, Expr, ParamDef, ParamTarget, Stmt};
 use crate::regex_tree::{RegexNode, RegexTree};
 use crate::symbol::Symbol;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{Value, ValueView};
 
-pub(super) fn unsupported(node: &RakuAstNode) -> RuntimeError {
-    RuntimeError::new(format!(
+pub(super) fn unsupported(node: &RakuAstNode) -> ParseFailure {
+    ParseFailure::new(format!(
         "RakuAST: EVAL does not yet support lowering `{}`",
         node.class.printed_name()
     ))
@@ -33,14 +34,14 @@ pub(super) fn unsupported(node: &RakuAstNode) -> RuntimeError {
 pub fn lower(
     names: &crate::scope::NameScope,
     node: &RakuAstNode,
-) -> Result<Vec<Stmt>, RuntimeError> {
+) -> Result<Vec<Stmt>, ParseFailure> {
     // The tree the compiler receives carries no spellings (ADR-15760 §2.5).
     let _spellings = crate::ast::spelled::KeepSpellings::enter(false);
     let normalized = super::subclass::normalize_for_lower(node, 0)?;
     lower_normalized(names, normalized.as_ref().unwrap_or(node))
 }
 
-fn lower_normalized(names: &NameScope, node: &RakuAstNode) -> Result<Vec<Stmt>, RuntimeError> {
+fn lower_normalized(names: &NameScope, node: &RakuAstNode) -> Result<Vec<Stmt>, ParseFailure> {
     let _method_scope = super::underscore_bindings::MethodScope::enter(false);
     let _unit = super::shadowed_terms::scan(names, node);
     let mut stmts = crate::parser::with_rakuast_lexical_scope(|| lower_stmts(names, node))?;
@@ -62,7 +63,7 @@ fn lower_normalized(names: &NameScope, node: &RakuAstNode) -> Result<Vec<Stmt>, 
 /// priming scopes of a `*` are planted and the scope diagnostics are reported.
 /// A lowered tree carries no spellings: nothing that lowers keeps them.
 // Cost: O(n), n = size of the unit.
-pub(super) fn finish_unit(stmts: &mut [Stmt]) -> Result<(), RuntimeError> {
+pub(super) fn finish_unit(stmts: &mut [Stmt]) -> Result<(), ParseFailure> {
     // ADR-0033 Phase 3. A lowered tree carries `Expr::WhateverArg` leaves but no
     // priming *scopes*: those are planted by the parser at its own grammar
     // positions, and there is no parser here. Run the same scope authority the
@@ -86,7 +87,7 @@ pub(super) fn finish_unit(stmts: &mut [Stmt]) -> Result<(), RuntimeError> {
 pub(super) fn lower_stmts(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<Vec<Stmt>, RuntimeError> {
+) -> Result<Vec<Stmt>, ParseFailure> {
     // Operators the list declares are scoped to it.
     let _operators = super::infix_func::enter_scope(names);
     let _keywords = super::shadowed_terms::enter_scope(names);
@@ -103,7 +104,7 @@ pub(super) fn lower_stmts(
 pub(super) fn lower_routine_stmts(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<Vec<Stmt>, RuntimeError> {
+) -> Result<Vec<Stmt>, ParseFailure> {
     super::anon_state::next_body_is_routine();
     lower_stmts(names, node)
 }
@@ -113,7 +114,7 @@ pub(super) fn lower_routine_stmts(
 pub(super) fn lower_statement_sequence(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<Vec<Stmt>, RuntimeError> {
+) -> Result<Vec<Stmt>, ParseFailure> {
     let mut stmts = Vec::with_capacity(node.fields.len());
     for f in &node.fields {
         let child = child_node(&f.value)?;
@@ -125,7 +126,7 @@ pub(super) fn lower_statement_sequence(
     Ok(stmts)
 }
 
-fn lower_stmt_list(names: &NameScope, node: &RakuAstNode) -> Result<Vec<Stmt>, RuntimeError> {
+fn lower_stmt_list(names: &NameScope, node: &RakuAstNode) -> Result<Vec<Stmt>, ParseFailure> {
     match node.class {
         RakuAstClass::StatementList => {
             let mut stmts = Vec::with_capacity(node.fields.len());
@@ -174,7 +175,7 @@ fn lower_stmt_list(names: &NameScope, node: &RakuAstNode) -> Result<Vec<Stmt>, R
 /// Lower one statement node on its own, inside a parse (ADR-15762 §2.5): the
 /// unit's closing passes (`finish_unit`) run on the whole unit later.
 // Cost: O(n), n = size of the node.
-pub(super) fn lower_fragment(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
+pub(super) fn lower_fragment(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     // A production is parsed for its node (spellings kept); what it lowers to
     // is executed and keeps none.
     let _spellings = crate::ast::spelled::KeepSpellings::enter(false);
@@ -183,7 +184,7 @@ pub(super) fn lower_fragment(names: &NameScope, node: &RakuAstNode) -> Result<St
     crate::parser::with_rakuast_lexical_scope(|| lower_stmt(names, node))
 }
 
-pub(super) fn lower_stmt(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
+pub(super) fn lower_stmt(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     let label = node_label(node)?;
     let _label_scope = super::label_context::enter(label.as_deref())?;
     if let Some(doc) = super::doc_phaser::lower(names, node) {
@@ -273,8 +274,8 @@ fn lower_modified(
     node: &RakuAstNode,
     expression: &RakuAstNode,
     block_as_term: bool,
-) -> Result<Stmt, RuntimeError> {
-    let modifier = |name: &str| -> Result<Option<StatementModifier>, RuntimeError> {
+) -> Result<Stmt, ParseFailure> {
+    let modifier = |name: &str| -> Result<Option<StatementModifier>, ParseFailure> {
         let Some(field) = node.fields.iter().find(|f| f.name == Some(name)) else {
             return Ok(None);
         };
@@ -338,7 +339,7 @@ fn keeps_block_as_term(kind: crate::ast::parsed::ModifierKind) -> bool {
 fn lower_take_logical_tail(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<Option<Stmt>, RuntimeError> {
+) -> Result<Option<Stmt>, ParseFailure> {
     if node.class != RakuAstClass::ApplyInfix {
         return Ok(None);
     }
@@ -367,7 +368,7 @@ fn lower_take_logical_tail(
 fn lower_signature_bind(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<Option<Stmt>, RuntimeError> {
+) -> Result<Option<Stmt>, ParseFailure> {
     if node.class != RakuAstClass::ApplyInfix {
         return Ok(None);
     }
@@ -412,14 +413,14 @@ const SHADOWABLE_STATEMENTS: [&str; 14] = [
     "redo", "proceed", "succeed",
 ];
 
-fn lower_stmt_inner(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
+fn lower_stmt_inner(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     finish_kept(names, lower_stmt_kept(names, node)?)
 }
 
 /// The statement a lowering built, lowered if it is a parser node kept in its
 /// written shape ([`lower_stmt_kept`]).
 // Cost: O(n), n = size of the statement.
-fn finish_kept(names: &NameScope, stmt: Stmt) -> Result<Stmt, RuntimeError> {
+fn finish_kept(names: &NameScope, stmt: Stmt) -> Result<Stmt, ParseFailure> {
     match stmt {
         Stmt::Ast(node) => super::lower_parsed_stmt(names, *node),
         other => Ok(other),
@@ -429,7 +430,7 @@ fn finish_kept(names: &NameScope, stmt: Stmt) -> Result<Stmt, RuntimeError> {
 /// [`lower_stmt_inner`], except that a `.=` declaration comes back as its
 /// written [`crate::ast::parsed::ParsedStmt::MethodAssignDecl`] (in `Stmt::Ast`), which an
 /// expression-position declaration lowers differently.
-pub(super) fn lower_stmt_kept(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
+pub(super) fn lower_stmt_kept(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     // A package whose type its `meta-object` already declared is not declared
     // again: the statement is that type (ADR-17472).
     if let Some(declared) = super::declared_ahead::declared_type(node) {
@@ -810,7 +811,7 @@ pub(super) fn lower_stmt_kept(names: &NameScope, node: &RakuAstNode) -> Result<S
 fn lower_comma_declarations(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<Option<Stmt>, RuntimeError> {
+) -> Result<Option<Stmt>, ParseFailure> {
     if node.class != RakuAstClass::ApplyListInfix {
         return Ok(None);
     }
@@ -856,7 +857,7 @@ fn lower_comma_declarations(
 }
 
 // Cost: O(n + t), n = Native node fields, t = its traits.
-fn lower_native(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
+fn lower_native(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     let mut stmt = lower_class(names, node)?;
     if let Stmt::ClassDecl { is_native, .. } = &mut stmt {
         *is_native = true;
@@ -867,7 +868,7 @@ fn lower_native(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeEr
 /// The label of a loop node: the name in its `labels => (Label("…"),)` field,
 /// which the view writes first. An unlabelled loop has none.
 // Cost: O(l), l = labels of the node (one in practice).
-fn node_label(node: &RakuAstNode) -> Result<Option<String>, RuntimeError> {
+fn node_label(node: &RakuAstNode) -> Result<Option<String>, ParseFailure> {
     let Some(field) = node.fields.iter().find(|f| f.name == Some("labels")) else {
         return Ok(None);
     };
@@ -890,7 +891,7 @@ fn node_label(node: &RakuAstNode) -> Result<Option<String>, RuntimeError> {
 /// The label of `last LABEL` / `next LABEL` / `redo LABEL`: its one argument,
 /// a name; `None` for the unlabelled call.
 // Cost: O(1).
-fn loop_label(node: &RakuAstNode, args: Vec<Expr>) -> Result<Option<String>, RuntimeError> {
+fn loop_label(node: &RakuAstNode, args: Vec<Expr>) -> Result<Option<String>, ParseFailure> {
     match args.as_slice() {
         [] => Ok(None),
         [expr] => super::label_context::expression_name(expr)
@@ -904,7 +905,7 @@ fn loop_label(node: &RakuAstNode, args: Vec<Expr>) -> Result<Option<String>, Run
 /// has no explicit parameter and the body sees `$_`. A pointy block's
 /// parameters land where the parser puts them: one in `param` / `param_def`
 /// (keeping its type and traits), several in `params` / `params_def`.
-fn lower_for(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
+fn lower_for(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     let for_loop = lower_for_loop(names, node)?;
     // `for ... otherwise { ... }` (rakudo 2026.09): the block runs when the loop
     // produced nothing, the loop's own result otherwise -- `(for ...) || do { ... }`.
@@ -925,7 +926,7 @@ fn lower_for(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeError
     }))
 }
 
-fn lower_for_loop(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
+fn lower_for_loop(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     let iterable = lower_expr(names, named_child(node, "source")?)?;
     let mode = match leaf_str(node, "mode")?.as_str() {
         "serial" => crate::ast::ForMode::Normal,
@@ -1064,7 +1065,7 @@ fn trait_argument(
     names: &NameScope,
     owner: &RakuAstNode,
     argument: &RakuAstNode,
-) -> Result<Expr, RuntimeError> {
+) -> Result<Expr, ParseFailure> {
     if argument.class == RakuAstClass::QuotedString {
         lower_expr(names, argument)
     } else {
@@ -1072,7 +1073,7 @@ fn trait_argument(
     }
 }
 
-fn class_traits(names: &NameScope, node: &RakuAstNode) -> Result<ClassTraits, RuntimeError> {
+fn class_traits(names: &NameScope, node: &RakuAstNode) -> Result<ClassTraits, ParseFailure> {
     let Some(f) = node.fields.iter().find(|f| f.name == Some("traits")) else {
         return Ok(ClassTraits {
             parents: Vec::new(),
@@ -1199,7 +1200,7 @@ fn class_traits(names: &NameScope, node: &RakuAstNode) -> Result<ClassTraits, Ru
 /// `VarDeclaration::Term` (`my \x = 5`, `my Int \x := $s`) -> the parser's own
 /// expansion of a sigilless declaration. Only the default scope round-trips.
 // Cost: O(n), n = size of the initializer.
-fn lower_term_declaration(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
+fn lower_term_declaration(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     // `our \x` / `state \x` (#18426); `my` is the default.
     let scope = leaf_str(node, "scope").ok();
     let (is_our, is_state) = match scope.as_deref() {
@@ -1279,7 +1280,7 @@ fn lower_term_declaration(names: &NameScope, node: &RakuAstNode) -> Result<Stmt,
 fn topic_dotty_node(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<Option<crate::ast::parsed::CompoundAssign>, RuntimeError> {
+) -> Result<Option<crate::ast::parsed::CompoundAssign>, ParseFailure> {
     let call = named_child_or_positional(node)?;
     if !is_method_call(call) || dispatch_modifier(call)? != Some('=') {
         return Ok(None);
@@ -1317,7 +1318,7 @@ pub(super) fn lower_dotty_assign(
     names: &NameScope,
     node: &RakuAstNode,
     as_statement: bool,
-) -> Result<Expr, RuntimeError> {
+) -> Result<Expr, ParseFailure> {
     Ok(match dotty_parts(names, node)? {
         Dotty::Call(call) => call,
         Dotty::Assign(compound) => {
@@ -1331,7 +1332,7 @@ pub(super) fn lower_dotty_assign(
 /// [`lower_dotty_assign`] written as a statement, which a type object's `.=`
 /// (`C .= new`) lowers to the assignment to it.
 // Cost: O(n), n = size of the target and the arguments.
-fn lower_dotty_statement(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
+fn lower_dotty_statement(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     Ok(match dotty_parts(names, node)? {
         Dotty::Call(call) => Stmt::Expr(call),
         Dotty::Assign(compound) => {
@@ -1350,7 +1351,7 @@ enum Dotty {
 }
 
 // Cost: O(n), n = size of the target and the arguments.
-fn dotty_parts(names: &NameScope, node: &RakuAstNode) -> Result<Dotty, RuntimeError> {
+fn dotty_parts(names: &NameScope, node: &RakuAstNode) -> Result<Dotty, ParseFailure> {
     let target = lower_expr(names, named_child(node, "left")?)?;
     let call = named_child(node, "right")?;
     // `TERM .meth`: the dotty infix call is the method call itself.
@@ -1395,7 +1396,7 @@ fn dotty_parts(names: &NameScope, node: &RakuAstNode) -> Result<Dotty, RuntimeEr
     }))
 }
 
-fn lower_constant(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
+fn lower_constant(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     // `constant X is export`: the trait is the declaration's export flag.
     let (stripped, header) = super::package_header::strip(names, node, true)?;
     if stripped.fields.iter().any(|f| f.name == Some("traits")) {
@@ -1486,7 +1487,7 @@ fn lower_constant(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, Runtime
 /// compile-time pass the mainline pipeline uses — before
 /// `reorder_phasers_for_eval` handles `CHECK`/`INIT`, so `BEGIN` lowers like any
 /// other kind.
-fn lower_phaser(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
+fn lower_phaser(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     // A `BEGIN` that ran when `Str.AST` parsed it does not run again: only
     // what it left is written (ADR-18342 D3, D5).
     let ran = super::origin::begin_ran_left(node);
@@ -1522,7 +1523,7 @@ fn lower_phaser(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeEr
 
 /// The kind of the `StatementPrefix::Phaser::*` node `node`.
 // Cost: O(1).
-fn phaser_kind(node: &RakuAstNode) -> Result<crate::ast::PhaserKind, RuntimeError> {
+fn phaser_kind(node: &RakuAstNode) -> Result<crate::ast::PhaserKind, ParseFailure> {
     use crate::ast::PhaserKind;
     let kind = match node.class {
         RakuAstClass::StatementPrefixPhaserBegin => PhaserKind::Begin,
@@ -1573,7 +1574,7 @@ fn prepend_trusts(body: &mut Vec<Stmt>, trusts: Vec<String>) {
 /// statement dispatch. Only the plain form round-trips: the view refuses
 /// to *read* a class with inheritance, scope, a repr, or traits, so nothing
 /// lowered here can carry them either.
-fn lower_class(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
+fn lower_class(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     let retained = super::role_header::retained_name(node)?;
     let head = package_head(names, node, || {
         retained.unwrap_or_else(crate::parser::next_anon_class_name)
@@ -1677,7 +1678,7 @@ pub(super) fn package_head(
     names: &NameScope,
     node: &RakuAstNode,
     fresh: impl FnOnce() -> String,
-) -> Result<PackageHead, RuntimeError> {
+) -> Result<PackageHead, ParseFailure> {
     let scope = match node.fields.iter().find(|f| f.name == Some("scope")) {
         Some(_) => Some(leaf_str(node, "scope")?),
         None => None,
@@ -1762,7 +1763,7 @@ pub(super) fn package_head(
     }
 }
 
-fn lower_grammar(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
+fn lower_grammar(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     let retained = super::role_header::retained_name(node)?;
     let head = package_head(names, node, || {
         retained.unwrap_or_else(crate::parser::next_anon_grammar_name)
@@ -1826,7 +1827,7 @@ fn lower_grammar(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeE
 }
 
 /// `(my, our)` of a regex declaration's `scope`.
-fn regex_declaration_scope(node: &RakuAstNode) -> Result<(bool, bool), RuntimeError> {
+fn regex_declaration_scope(node: &RakuAstNode) -> Result<(bool, bool), ParseFailure> {
     Ok(match node.fields.iter().find(|f| f.name == Some("scope")) {
         None => (false, false),
         Some(_) => match leaf_str(node, "scope")?.as_str() {
@@ -1838,7 +1839,7 @@ fn regex_declaration_scope(node: &RakuAstNode) -> Result<(bool, bool), RuntimeEr
     })
 }
 
-fn lower_regex_declaration(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
+fn lower_regex_declaration(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     if !node.fields.iter().any(|f| f.name == Some("name")) {
         return Ok(Stmt::Expr(lower_anon_regex_declaration(names, node)?));
     }
@@ -1962,7 +1963,7 @@ fn lower_regex_declaration(names: &NameScope, node: &RakuAstNode) -> Result<Stmt
 /// rather than from a field. `grammar` is refused on the read side (its body
 /// holds regex declarations this layer does not model), so nothing lowered
 /// here is one.
-fn lower_package(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
+fn lower_package(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     let kind = match node.class {
         RakuAstClass::Module => crate::ast::PackageKind::Module,
         RakuAstClass::Package => crate::ast::PackageKind::Package,
@@ -1990,7 +1991,7 @@ fn lower_package(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeE
 /// `RakuAST::Type::Enum(name, term)` -> the existing enum declaration path.
 /// The source form is recovered from the term node because the internal AST
 /// stores only normalized variants for execution.
-fn lower_enum(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
+fn lower_enum(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     let (node, is_my, is_export, export_tags) =
         super::package_header::strip_scope_and_export(names, node)?;
     let (node, roles) = take_does_roles(names, &node)?;
@@ -2019,7 +2020,7 @@ fn lower_enum(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeErro
 /// as the single `Trait::Of` entry of the `traits` list; a `subset` that writes
 /// no `of` carries no `traits` field at all and takes the implied `Any`. Any
 /// other trait is a shape the view never produced.
-fn lower_subset(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
+fn lower_subset(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     let (node, is_my, is_export, export_tags) =
         super::package_header::strip_scope_and_export(names, node)?;
     let node = &node;
@@ -2082,7 +2083,7 @@ fn lower_subset(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeEr
 
 /// `multiness => "multi"`. A `proto` carries a `{*}` body shape mutsu keeps in
 /// a separate `Stmt::ProtoDecl`, so it stays the boundary.
-pub(super) fn multiness(node: &RakuAstNode) -> Result<bool, RuntimeError> {
+pub(super) fn multiness(node: &RakuAstNode) -> Result<bool, ParseFailure> {
     match node.fields.iter().find(|f| f.name == Some("multiness")) {
         None => Ok(false),
         Some(_) => match leaf_str(node, "multiness")?.as_str() {
@@ -2094,7 +2095,7 @@ pub(super) fn multiness(node: &RakuAstNode) -> Result<bool, RuntimeError> {
     }
 }
 
-fn lower_method(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
+fn lower_method(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     let _method_scope = super::underscore_bindings::MethodScope::enter(true);
     let (name, name_expr) = super::routine_lower::declarator_name(names, node)?;
     let (params, mut param_defs) = signature_positional_params(names, node)?;
@@ -2183,7 +2184,7 @@ pub(super) fn routine_return_type(
     names: &NameScope,
     node: &RakuAstNode,
     mut is_traits: Option<&mut super::routine_traits::IsTraits>,
-) -> Result<(Option<String>, Vec<(String, Option<Expr>)>), RuntimeError> {
+) -> Result<(Option<String>, Vec<(String, Option<Expr>)>), ParseFailure> {
     let arrow = match named_child(node, "signature") {
         Ok(sig) => match sig.fields.iter().find(|f| f.name == Some("returns")) {
             Some(f) => Some(super::type_lower::return_constraint(
@@ -2252,7 +2253,7 @@ pub(super) fn simple_type_name(
     names: &NameScope,
     node: &RakuAstNode,
     type_node: &RakuAstNode,
-) -> Result<String, RuntimeError> {
+) -> Result<String, ParseFailure> {
     super::type_lower::type_constraint(names, node, type_node)
 }
 
@@ -2263,7 +2264,7 @@ pub(super) fn simple_type_name(
 pub(super) fn signature_positional_params(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<(Vec<String>, Vec<ParamDef>), RuntimeError> {
+) -> Result<(Vec<String>, Vec<ParamDef>), ParseFailure> {
     let Ok(sig) = named_child(node, "signature") else {
         return Ok((Vec::new(), Vec::new()));
     };
@@ -2274,7 +2275,7 @@ pub(super) fn signature_positional_params(
 
 /// A `FakeSignature` -> the `Signature` literal the parser makes for `:(...)`.
 // Cost: O(n), n = size of the parameter list.
-fn lower_fake_signature(names: &NameScope, node: &RakuAstNode) -> Result<Expr, RuntimeError> {
+fn lower_fake_signature(names: &NameScope, node: &RakuAstNode) -> Result<Expr, ParseFailure> {
     let sig = child_node(&node.fields.first().ok_or_else(|| unsupported(node))?.value)?;
     lower_signature_value(names, sig, node)
 }
@@ -2286,7 +2287,7 @@ fn lower_signature_value(
     names: &NameScope,
     sig: &RakuAstNode,
     node: &RakuAstNode,
-) -> Result<Expr, RuntimeError> {
+) -> Result<Expr, ParseFailure> {
     let mut defs = lower_signature_parameters(names, sig, node)?;
     // The literal is a value, so `lower`'s program-wide curry pass never sees
     // the parameters' `where` clauses inside it; run it here so a
@@ -2305,7 +2306,7 @@ pub(super) fn lower_signature_parameters(
     names: &NameScope,
     signature: &RakuAstNode,
     owner: &RakuAstNode,
-) -> Result<Vec<ParamDef>, RuntimeError> {
+) -> Result<Vec<ParamDef>, ParseFailure> {
     if signature.class != RakuAstClass::Signature {
         return Err(unsupported(owner));
     }
@@ -2343,7 +2344,7 @@ pub(super) fn lower_signature_parameters(
 pub(super) fn lower_parameter_def(
     names: &NameScope,
     parameter: &RakuAstNode,
-) -> Result<ParamDef, RuntimeError> {
+) -> Result<ParamDef, ParseFailure> {
     lower_parameter(names, parameter, parameter)
 }
 
@@ -2351,7 +2352,7 @@ fn lower_parameter(
     names: &NameScope,
     parameter: &RakuAstNode,
     owner: &RakuAstNode,
-) -> Result<ParamDef, RuntimeError> {
+) -> Result<ParamDef, ParseFailure> {
     if parameter.class != RakuAstClass::Parameter {
         return Err(unsupported(owner));
     }
@@ -2746,7 +2747,7 @@ pub(super) fn positional_param(name: &str) -> ParamDef {
 pub(super) fn lower_block(
     names: &NameScope,
     block: &RakuAstNode,
-) -> Result<Vec<Stmt>, RuntimeError> {
+) -> Result<Vec<Stmt>, ParseFailure> {
     with_block_scope(names, block, Ok)
 }
 
@@ -2755,8 +2756,8 @@ pub(super) fn lower_block(
 pub(super) fn with_block_scope<T>(
     names: &NameScope,
     block: &RakuAstNode,
-    f: impl FnOnce(Vec<Stmt>) -> Result<T, RuntimeError>,
-) -> Result<T, RuntimeError> {
+    f: impl FnOnce(Vec<Stmt>) -> Result<T, ParseFailure>,
+) -> Result<T, ParseFailure> {
     crate::parser::with_rakuast_lexical_scope(|| {
         let blockoid = named_child(block, "body")?;
         let body = lower_stmts(names, named_child_or_positional(blockoid)?)?;
@@ -2768,7 +2769,7 @@ pub(super) fn with_block_scope<T>(
 /// written parameters. A declared invocant is folded into the receiver by the
 /// parser, so a signature naming one stays the boundary.
 // Cost: O(n), n = size of the node.
-fn lower_method_literal(names: &NameScope, node: &RakuAstNode) -> Result<Expr, RuntimeError> {
+fn lower_method_literal(names: &NameScope, node: &RakuAstNode) -> Result<Expr, ParseFailure> {
     let _method_scope = super::underscore_bindings::MethodScope::enter(true);
     let (_, mut param_defs) = signature_positional_params(names, node)?;
     // A leading `invocant` parameter is the declared invocant, which the parser
@@ -2891,7 +2892,7 @@ fn infix_is_bind_to_subscript(node: &RakuAstNode) -> bool {
 
 /// `SUBSCRIPT := EXPR` through the parser's own `index_bind_expr`.
 // Cost: O(n), n = size of the node.
-fn lower_index_bind(names: &NameScope, node: &RakuAstNode) -> Result<Expr, RuntimeError> {
+fn lower_index_bind(names: &NameScope, node: &RakuAstNode) -> Result<Expr, ParseFailure> {
     let (target, index, is_positional, spelling) =
         match lower_expr(names, named_child(node, "left")?)? {
             Expr::Index {
@@ -3026,7 +3027,7 @@ fn reverse_assign_base(infix: &RakuAstNode) -> Option<String> {
 fn compound_assign_node(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<Option<crate::ast::parsed::CompoundAssign>, RuntimeError> {
+) -> Result<Option<crate::ast::parsed::CompoundAssign>, ParseFailure> {
     let infix = named_child(node, "infix")?;
     let (op, meta) = match reverse_assign_base(infix) {
         Some(op) => (op, crate::ast::parsed::CompoundMeta::Reverse),
@@ -3093,7 +3094,7 @@ fn compound_assign_node(
 pub(super) fn lower_compound_assign_expr(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<Expr, RuntimeError> {
+) -> Result<Expr, ParseFailure> {
     let compound = compound_assign_node(names, node)?.ok_or_else(|| unsupported(node))?;
     super::compound::lower::lower_compound_expression(compound)
         .map_err(super::compound::runtime_error)
@@ -3105,7 +3106,7 @@ pub(super) fn lower_compound_assign_expr(
 fn lower_assign_parts(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<(String, Expr), RuntimeError> {
+) -> Result<(String, Expr), ParseFailure> {
     let left = named_child(node, "left")?;
     // `($ = 1)`: an assignment to an anonymous scalar.
     if super::anon_state::is_anonymous(left) {
@@ -3138,7 +3139,7 @@ fn lower_assign_parts(
 /// `120 = 3`: an assignment to an immutable literal throws once the
 /// right-hand side has run; `None` for any other left side.
 // Cost: O(n), n = size of the node.
-fn literal_assign(names: &NameScope, node: &RakuAstNode) -> Result<Option<Expr>, RuntimeError> {
+fn literal_assign(names: &NameScope, node: &RakuAstNode) -> Result<Option<Expr>, ParseFailure> {
     let left = named_child(node, "left")?;
     if !matches!(
         left.class,
@@ -3168,7 +3169,7 @@ fn literal_assign(names: &NameScope, node: &RakuAstNode) -> Result<Option<Expr>,
 /// A variable target stays with [`lower_assign`], which knows the anonymous
 /// and attribute spellings.
 // Cost: O(n), n = size of the target and source.
-fn expression_assign(names: &NameScope, node: &RakuAstNode) -> Result<Option<Expr>, RuntimeError> {
+fn expression_assign(names: &NameScope, node: &RakuAstNode) -> Result<Option<Expr>, ParseFailure> {
     let left = named_child(node, "left")?;
     if matches!(
         left.class,
@@ -3205,7 +3206,7 @@ fn expression_assign(names: &NameScope, node: &RakuAstNode) -> Result<Option<Exp
     )))
 }
 
-fn lower_assign(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
+fn lower_assign(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     // `v = …` where `v` is a sigilless term (`my \v = @a`) assigns into what
     // the term is bound to.
     let left = named_child(node, "left")?;
@@ -3251,7 +3252,7 @@ fn lower_assign(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeEr
 /// for a `Var::Dynamic` (the parser names it `*x` after the sigil), and the
 /// sigil plus the `::`-joined name for a `Var::Package` (`$Foo::v`), which is
 /// how the parser names a package-qualified variable.
-fn variable_spelling(node: &RakuAstNode) -> Result<String, RuntimeError> {
+fn variable_spelling(node: &RakuAstNode) -> Result<String, ParseFailure> {
     match node.class {
         RakuAstClass::VarLexical | RakuAstClass::VarDynamic | RakuAstClass::VarAttribute => {
             match positional_leaf(node)?.view() {
@@ -3286,7 +3287,7 @@ fn variable_spelling(node: &RakuAstNode) -> Result<String, RuntimeError> {
 }
 
 /// The identifier string of a call node's `name` (a `Name`) child.
-pub(super) fn call_name_str(node: &RakuAstNode) -> Result<String, RuntimeError> {
+pub(super) fn call_name_str(node: &RakuAstNode) -> Result<String, ParseFailure> {
     match name_parts::name_shape(named_child(node, "name")?) {
         Some(NameShape::Identifier(name)) => Ok(name),
         _ => Err(unsupported(node)),
@@ -3303,7 +3304,7 @@ pub(super) fn call_name_str(node: &RakuAstNode) -> Result<String, RuntimeError> 
 /// marker a zero-argument call of a user routine takes the plain `CallFunc`
 /// path, which the parser's own trees never reach.
 // Cost: O(n), n = size of the call's arguments.
-fn lower_named_call(names: &NameScope, node: &RakuAstNode) -> Result<Expr, RuntimeError> {
+fn lower_named_call(names: &NameScope, node: &RakuAstNode) -> Result<Expr, ParseFailure> {
     let name = call_name_str(node)?;
     if super::declared_routines::is_source_bareword(node) {
         return Ok(Expr::BareWord(name));
@@ -3384,7 +3385,7 @@ fn lower_named_call(names: &NameScope, node: &RakuAstNode) -> Result<Expr, Runti
 
 /// The lowered positional arguments of a call node's `args` (`ArgList`) child, or
 /// an empty vec when there are none.
-pub(super) fn arg_exprs(names: &NameScope, node: &RakuAstNode) -> Result<Vec<Expr>, RuntimeError> {
+pub(super) fn arg_exprs(names: &NameScope, node: &RakuAstNode) -> Result<Vec<Expr>, ParseFailure> {
     match node.fields.iter().find(|f| f.name == Some("args")) {
         Some(f) => arg_list_exprs(names, child_node(&f.value)?),
         None => Ok(Vec::new()),
@@ -3396,7 +3397,7 @@ pub(super) fn arg_exprs(names: &NameScope, node: &RakuAstNode) -> Result<Vec<Exp
 pub(super) fn arg_list_exprs(
     names: &NameScope,
     arglist: &RakuAstNode,
-) -> Result<Vec<Expr>, RuntimeError> {
+) -> Result<Vec<Expr>, ParseFailure> {
     arglist
         .fields
         .iter()
@@ -3408,7 +3409,7 @@ pub(super) fn arg_list_exprs(
 /// Lower a plain `my $x = EXPR` declaration to `Stmt::VarDecl`. Scoped/typed/
 /// attribute forms (which carry `scope`/`type`/`twigil`/`traits` fields) are the
 /// coverage boundary.
-pub(super) fn lower_var_decl(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
+pub(super) fn lower_var_decl(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     finish_kept(names, lower_var_decl_kept(names, node)?)
 }
 
@@ -3419,7 +3420,7 @@ pub(super) fn lower_var_decl(names: &NameScope, node: &RakuAstNode) -> Result<St
 pub(super) fn lower_expression_declaration(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<Stmt, RuntimeError> {
+) -> Result<Stmt, ParseFailure> {
     let kept = if node.class == RakuAstClass::VarDeclarationAnonymous {
         // The statement dispatch would expand the `.=` form at statement level.
         lower_var_decl_kept(names, node)?
@@ -3445,7 +3446,7 @@ pub(super) fn lower_expression_declaration(
 pub(super) fn lower_var_decl_kept(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<Stmt, RuntimeError> {
+) -> Result<Stmt, ParseFailure> {
     // `my %h does R`: the role is a trait the parser expands separately. An
     // attribute (`has $.x does R`) reads its own traits.
     let is_attribute = matches!(leaf_str(node, "scope").as_deref(), Ok("has" | "HAS"))
@@ -3473,7 +3474,7 @@ pub(super) fn lower_var_decl_kept(
     lower_var_decl_plain(names, node)
 }
 
-fn lower_var_decl_plain(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
+fn lower_var_decl_plain(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     // `scope => "has"` is an attribute declaration, not a variable one; it is
     // the only scope that lowers (the view renders no other).
     // `our $.x` / `my $.x` (a public or private class-level attribute) is one
@@ -3719,7 +3720,7 @@ fn lower_var_decl_plain(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, R
 }
 
 /// The value of a leaf-valued named field (e.g. `sigil => "$"`), as a `String`.
-pub(super) fn leaf_str(node: &RakuAstNode, name: &str) -> Result<String, RuntimeError> {
+pub(super) fn leaf_str(node: &RakuAstNode, name: &str) -> Result<String, ParseFailure> {
     let field = node
         .fields
         .iter()
@@ -3735,7 +3736,7 @@ pub(super) fn leaf_str(node: &RakuAstNode, name: &str) -> Result<String, Runtime
 }
 
 /// The child node of an `Initializer::Assign` — its single positional child.
-pub(super) fn named_child_or_positional(node: &RakuAstNode) -> Result<&RakuAstNode, RuntimeError> {
+pub(super) fn named_child_or_positional(node: &RakuAstNode) -> Result<&RakuAstNode, ParseFailure> {
     match node.fields.first() {
         Some(f) if f.name.is_none() => child_node(&f.value),
         _ => Err(unsupported(node)),
@@ -3810,7 +3811,7 @@ fn call_name_stash(node: &RakuAstNode) -> Option<String> {
 
 /// Lower a regex assertion name, preserving qualified name-part boundaries in
 /// the execution spelling used by the existing matcher.
-pub(super) fn lower_regex_subrule_name(node: &RakuAstNode) -> Result<String, RuntimeError> {
+pub(super) fn lower_regex_subrule_name(node: &RakuAstNode) -> Result<String, ParseFailure> {
     if node.class != RakuAstClass::Name {
         return Err(unsupported(node));
     }
@@ -3856,7 +3857,7 @@ pub(super) fn lower_regex_subrule_name(node: &RakuAstNode) -> Result<String, Run
 fn lower_regex_subrule_args(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<crate::regex_tree::SubruleArgs, RuntimeError> {
+) -> Result<crate::regex_tree::SubruleArgs, ParseFailure> {
     let Some(field) = node.fields.iter().find(|field| field.name == Some("args")) else {
         return Ok(crate::regex_tree::SubruleArgs {
             args: Vec::new(),
@@ -3928,7 +3929,7 @@ fn is_colonpair_false(node: &RakuAstNode) -> bool {
 pub(super) fn regex_subrule_argument_source(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<String, RuntimeError> {
+) -> Result<String, ParseFailure> {
     if is_literal_hash_index(node) {
         let operand = lower_expr(names, named_child(node, "operand")?)?;
         let postfix = named_child(node, "postfix")?;
@@ -4201,7 +4202,7 @@ fn hash_composer_source(pairs: &[(String, Option<Expr>)]) -> Option<String> {
 pub(super) fn lower_regex_node(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<RegexNode, RuntimeError> {
+) -> Result<RegexNode, ParseFailure> {
     if let Some(extension) = super::regex_extension::lower(names, node) {
         return extension;
     }
@@ -4260,7 +4261,7 @@ pub(super) fn lower_regex_node(
             let array = bool_field(node, "array")?;
             let hash = bool_field(node, "hash")?;
             if array && hash {
-                return Err(RuntimeError::new(
+                return Err(ParseFailure::new(
                     "RakuAST::Regex::NamedCapture cannot combine `array` and `hash`",
                 ));
             }
@@ -4587,7 +4588,7 @@ pub(super) fn lower_regex_node(
 fn lower_anon_regex_declaration(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<Expr, RuntimeError> {
+) -> Result<Expr, ParseFailure> {
     let kind = match node.class {
         RakuAstClass::RegexDeclaration => crate::regex_tree::RegexDeclKind::Regex,
         RakuAstClass::TokenDeclaration => crate::regex_tree::RegexDeclKind::Token,
@@ -4628,15 +4629,15 @@ fn lower_anon_regex_declaration(
 // Cost: O(n), n = size of the pattern and adverbs.
 fn regex_execution_value(
     tree: &RegexTree,
-) -> Result<crate::ast::regex_lit::RegexLit, RuntimeError> {
+) -> Result<crate::ast::regex_lit::RegexLit, ParseFailure> {
     crate::parser::regex_execution_value(tree.to_source(), &tree.adverbs)
         .map(|value| value.with_source_tree(tree.clone()))
         .ok_or_else(|| {
-            RuntimeError::new("RakuAST: EVAL does not yet support this regex adverb".to_string())
+            ParseFailure::new("RakuAST: EVAL does not yet support this regex adverb".to_string())
         })
 }
 
-pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, RuntimeError> {
+pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, ParseFailure> {
     // The priming scope the parser planted here (see `thunk`).
     if super::thunk::is_thunk(node) {
         let body = lower_expr(names, &super::thunk::unmark(node))?;
@@ -4744,7 +4745,7 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
                 crate::parser::rx_execution_value(tree.to_source(), &tree.adverbs)
                     .map(|value| value.with_source_tree(tree.clone()))
                     .ok_or_else(|| {
-                        RuntimeError::new("RakuAST: unsupported rx adverb".to_string())
+                        ParseFailure::new("RakuAST: unsupported rx adverb".to_string())
                     })?
             } else {
                 regex_execution_value(&tree)?
@@ -6111,7 +6112,7 @@ fn lower_method_postfix(
     names: &NameScope,
     operand: Expr,
     postfix: &RakuAstNode,
-) -> Result<Expr, RuntimeError> {
+) -> Result<Expr, ParseFailure> {
     match postfix.class {
         // `self!priv(...)` carries the `!` modifier, as a class of its own.
         RakuAstClass::CallMethod | RakuAstClass::CallPrivateMethod => Ok(Expr::MethodCall {
@@ -6179,7 +6180,7 @@ fn is_method_call(node: &RakuAstNode) -> bool {
 /// The `.?` / `.+` / `.*` dispatch modifier of a `Call::Method`, as the single
 /// character mutsu's `MethodCall.modifier` keeps. The field is absent for a
 /// plain `.method`.
-pub(super) fn dispatch_modifier(node: &RakuAstNode) -> Result<Option<char>, RuntimeError> {
+pub(super) fn dispatch_modifier(node: &RakuAstNode) -> Result<Option<char>, ParseFailure> {
     // `self!priv(...)` is a class of its own, with no `dispatch` string.
     if node.class == RakuAstClass::CallPrivateMethod {
         return Ok(Some('!'));
@@ -6213,7 +6214,7 @@ pub(super) fn dispatch_modifier(node: &RakuAstNode) -> Result<Option<char>, Runt
 /// The name of a `Call::QuotedMethod`, whose `name` child is a `QuotedString`
 /// rather than a `Name`. Only a single `StrLiteral` segment lowers; an
 /// interpolated method name is a different internal node.
-fn quoted_method_name(node: &RakuAstNode) -> Result<String, RuntimeError> {
+fn quoted_method_name(node: &RakuAstNode) -> Result<String, ParseFailure> {
     let quoted = named_child(node, "name")?;
     if quoted.class != RakuAstClass::QuotedString {
         return Err(unsupported(node));
@@ -6241,7 +6242,7 @@ fn quoted_method_name(node: &RakuAstNode) -> Result<String, RuntimeError> {
 
 /// The `TokenKind` for a `Postfix` operator node. Unlike `Infix`/`Prefix`, a
 /// `Postfix` carries its operator in a NAMED `operator` field.
-fn postfix_token(node: &RakuAstNode) -> Result<crate::token_kind::TokenKind, RuntimeError> {
+fn postfix_token(node: &RakuAstNode) -> Result<crate::token_kind::TokenKind, ParseFailure> {
     let name = leaf_str(node, "operator")?;
     crate::op_names::op_name_to_token_kind(&name).ok_or_else(|| unsupported(node))
 }
@@ -6250,7 +6251,7 @@ fn postfix_token(node: &RakuAstNode) -> Result<crate::token_kind::TokenKind, Run
 /// string), or an error for an operator the lowerer doesn't handle yet.
 pub(super) fn infix_token(
     node: &RakuAstNode,
-) -> Result<crate::token_kind::TokenKind, RuntimeError> {
+) -> Result<crate::token_kind::TokenKind, ParseFailure> {
     let name = positional_leaf(node)?;
     let ValueView::Str(s) = name.view() else {
         return Err(unsupported(node));
@@ -6262,7 +6263,7 @@ pub(super) fn infix_token(
 /// Resolve a `Prefix` operator's positional spelling in prefix context.
 pub(super) fn prefix_token(
     node: &RakuAstNode,
-) -> Result<crate::token_kind::TokenKind, RuntimeError> {
+) -> Result<crate::token_kind::TokenKind, ParseFailure> {
     let name = positional_leaf(node)?;
     let ValueView::Str(s) = name.view() else {
         return Err(unsupported(node));
@@ -6272,7 +6273,7 @@ pub(super) fn prefix_token(
 
 /// An optional boolean-valued named field (an omitted field is `False`, which
 /// is exactly how raku's gist elides a false `dwim-left` / `dwim-right`).
-pub(super) fn bool_field(node: &RakuAstNode, name: &str) -> Result<bool, RuntimeError> {
+pub(super) fn bool_field(node: &RakuAstNode, name: &str) -> Result<bool, ParseFailure> {
     match node.fields.iter().find(|f| f.name == Some(name)) {
         None => Ok(false),
         Some(f) => match &f.value {
@@ -6286,7 +6287,7 @@ pub(super) fn bool_field(node: &RakuAstNode, name: &str) -> Result<bool, Runtime
 }
 
 /// The value of a node's single positional (name-less) leaf field.
-pub(super) fn positional_leaf(node: &RakuAstNode) -> Result<Value, RuntimeError> {
+pub(super) fn positional_leaf(node: &RakuAstNode) -> Result<Value, ParseFailure> {
     match node.fields.first() {
         Some(f) if f.name.is_none() => match &f.value {
             RakuAstFieldValue::Node(v) => Ok(v.clone()),
@@ -6300,7 +6301,7 @@ pub(super) fn positional_leaf(node: &RakuAstNode) -> Result<Value, RuntimeError>
 pub(super) fn named_child<'a>(
     node: &'a RakuAstNode,
     name: &str,
-) -> Result<&'a RakuAstNode, RuntimeError> {
+) -> Result<&'a RakuAstNode, ParseFailure> {
     node.fields
         .iter()
         .find(|f| f.name == Some(name))
@@ -6325,19 +6326,19 @@ pub(super) fn rakuast_node_of(v: &Value) -> Option<&RakuAstNode> {
 }
 
 /// The child RakuAST node wrapped in a `Node` field value.
-pub(super) fn child_node(fv: &RakuAstFieldValue) -> Result<&RakuAstNode, RuntimeError> {
+pub(super) fn child_node(fv: &RakuAstFieldValue) -> Result<&RakuAstNode, ParseFailure> {
     if let RakuAstFieldValue::Node(v) = fv
         && let Some(child) = rakuast_node_of(v)
     {
         return Ok(child);
     }
-    Err(RuntimeError::new("RakuAST: EVAL expected a child node"))
+    Err(ParseFailure::new("RakuAST: EVAL expected a child node"))
 }
 
 pub(super) fn list_field<'a>(
     node: &'a RakuAstNode,
     name: &str,
-) -> Result<&'a [Value], RuntimeError> {
+) -> Result<&'a [Value], ParseFailure> {
     match node.fields.iter().find(|f| f.name == Some(name)) {
         Some(f) => match &f.value {
             RakuAstFieldValue::List(items) => Ok(items),
@@ -6378,7 +6379,7 @@ fn take_unit_package_body(stmt: &mut Stmt) -> Vec<Stmt> {
 fn take_does_roles(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<(RakuAstNode, Vec<String>), RuntimeError> {
+) -> Result<(RakuAstNode, Vec<String>), ParseFailure> {
     let mut stripped = node.clone();
     let mut roles = Vec::new();
     if let Some(field) = stripped
@@ -6413,7 +6414,7 @@ fn take_does_roles(
 fn zip_declaration_assign(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Option<Result<Stmt, RuntimeError>> {
+) -> Option<Result<Stmt, ParseFailure>> {
     if node.class != RakuAstClass::ApplyListInfix {
         return None;
     }

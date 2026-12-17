@@ -17,7 +17,7 @@ fn why(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
 
 // Cost: O(f), f = fields of the node.
 fn set_why(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
-    target.rakuast_edit(|node| crate::rakuast::why_doc::set_why(node, &args[0]))
+    target.rakuast_edit(|node| crate::rakuast::why_doc::set_why(node, &args[0]).map_err(Into::into))
 }
 
 // Cost: O(f + l), f = fields of the node, l = lines of the texts.

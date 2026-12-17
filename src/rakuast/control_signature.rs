@@ -3,8 +3,8 @@
 use super::lower::{name_for_unpack_params, signature_positional_params};
 use super::{RakuAstClass, RakuAstNode};
 use crate::ast::ParamDef;
+use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::RuntimeError;
 
 // Cost: O(1), bounded class names.
 pub(super) fn constructor_schema(name: &str) -> Option<(RakuAstClass, &'static [&'static str])> {
@@ -37,7 +37,7 @@ pub(super) fn constructor_schema(name: &str) -> Option<(RakuAstClass, &'static [
 pub(super) fn construct(
     name: &str,
     args: &[crate::value::Value],
-) -> Option<Result<crate::value::Value, RuntimeError>> {
+) -> Option<Result<crate::value::Value, ParseFailure>> {
     use super::{RakuAstField, RakuAstFieldValue};
     use crate::value::Value;
     let (class, schema) = constructor_schema(name)?;
@@ -45,7 +45,7 @@ pub(super) fn construct(
         let mut fields = Vec::new();
         for &field in schema {
             let value = super::named_arg(args, field).ok_or_else(|| {
-                RuntimeError::new(format!("{name}.new requires a `{field}` argument"))
+                ParseFailure::new(format!("{name}.new requires a `{field}` argument"))
             })?;
             super::require_any_rakuast(&value, name, field)?;
             fields.push(RakuAstField {
@@ -70,11 +70,11 @@ pub(super) fn construct(
             }
             if let Some(value) = super::named_arg(args, field) {
                 let items = value.as_list_items().ok_or_else(|| {
-                    RuntimeError::new(format!("{name}.new expects a list for `{field}`"))
+                    ParseFailure::new(format!("{name}.new expects a list for `{field}`"))
                 })?;
                 let mut list = Vec::new();
                 list.try_reserve(items.len())
-                    .map_err(|_| RuntimeError::new("RakuAST: control field list is too large"))?;
+                    .map_err(|_| ParseFailure::new("RakuAST: control field list is too large"))?;
                 for item in items {
                     let item = item.with_deref(|value| value.descalarize().clone());
                     if field == "labels" {
@@ -102,7 +102,7 @@ pub(super) fn construct(
 pub(super) fn params(
     names: &NameScope,
     block: &RakuAstNode,
-) -> Result<Vec<ParamDef>, RuntimeError> {
+) -> Result<Vec<ParamDef>, ParseFailure> {
     let (mut names, mut defs) = signature_positional_params(names, block)?;
     name_for_unpack_params(&mut names, &mut defs);
     Ok(defs)

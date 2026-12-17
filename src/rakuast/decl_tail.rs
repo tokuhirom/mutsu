@@ -18,9 +18,10 @@ use super::view::{
     view_expr, view_stmt,
 };
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, Stmt};
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{Value, ValueView};
 
 /// The operand an expression node starts with: the left of an infix, the first
 /// operand of a list infix, and (with `postfix`) the operand of a postfix.
@@ -198,7 +199,7 @@ pub(super) fn view_node(
     names: &NameScope,
     head: &Stmt,
     tail: &Expr,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     (|| {
         if let Some((sigil, name)) = declared_variable(head) {
             // The head is converted first, as it is written first: a term of
@@ -244,7 +245,7 @@ pub(super) fn view_call_assign_list(
     names: &NameScope,
     head: &Stmt,
     items: &[Expr],
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let (sigil, name) = declared_variable(head).ok_or_else(unsupported_statement)?;
     let [first_item, rest @ ..] = items else {
         return Err(unsupported_statement());
@@ -360,14 +361,14 @@ fn compound_assignment_expr(head: &Stmt) -> Option<&crate::ast::Expr> {
     }
 }
 
-fn unsupported_statement() -> RuntimeError {
+fn unsupported_statement() -> ParseFailure {
     super::view::unsupported("a declaration with a loose tail")
 }
 
 /// An expression node whose leading operand is a declaration or an assignment
 /// to a variable, as the parser's `SyntheticBlock([declaration, Expr(tail)])`.
 // Cost: O(n), n = size of the node.
-pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Option<Result<Stmt, RuntimeError>> {
+pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Option<Result<Stmt, ParseFailure>> {
     let (bottom, depth) = leftmost(node, false);
     let is_declaration = bottom.class == RakuAstClass::VarDeclarationSimple;
     let is_compound_assignment = bottom.class == RakuAstClass::ApplyInfix
@@ -418,7 +419,7 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Option<Result<Stmt
 }
 
 // Cost: O(1).
-fn lower_tail(names: &NameScope, head: Stmt, tail: Expr) -> Result<Stmt, RuntimeError> {
+fn lower_tail(names: &NameScope, head: Stmt, tail: Expr) -> Result<Stmt, ParseFailure> {
     super::conditional_lower::lower_parsed(
         names,
         crate::ast::parsed::ParsedStmt::DeclTail {

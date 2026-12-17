@@ -21,15 +21,15 @@
 //! - a name that is core, or that the calling scope of an `EVAL` declares, is
 //!   never post-declared.
 
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, ParamDef, Stmt};
 use crate::ast_visit::{Visit, walk_expr, walk_param, walk_stmt};
 use crate::scope::NameScope;
-use crate::value::RuntimeError;
 use std::collections::HashMap;
 
 /// Reports the first type name used before the statement that declares it.
 // Cost: O(n), n = size of the unit's AST.
-pub(crate) fn check(stmts: &[Stmt], names: &NameScope) -> Result<(), RuntimeError> {
+pub(crate) fn check(stmts: &[Stmt], names: &NameScope) -> Result<(), ParseFailure> {
     let mut walk = PostDeclared {
         names,
         frames: Vec::new(),
@@ -41,7 +41,7 @@ pub(crate) fn check(stmts: &[Stmt], names: &NameScope) -> Result<(), RuntimeErro
     match walk.found {
         Some(name) => {
             let message = format!("Illegally post-declared type:\n    {name} used at line 1");
-            Err(RuntimeError::post_declared_type_symbols(&name, message))
+            Err(crate::value::RuntimeError::post_declared_type_symbols(&name, message).into())
         }
         None => Ok(()),
     }

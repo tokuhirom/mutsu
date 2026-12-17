@@ -11,16 +11,17 @@ use super::view::{
     unsupported, var_lexical, view_expr,
 };
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::regex_tree::{RegexCode, RegexExtension, RegexNode};
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{Value, ValueView};
 
 /// `extension` as its RakuAST node.
 // Cost: O(n), n = size of the construct.
 pub(super) fn view_node(
     names: &NameScope,
     extension: &RegexExtension,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     Ok(match extension {
         RegexExtension::Lookahead { negated, assertion } => {
             let mut fields = Vec::new();
@@ -235,7 +236,7 @@ pub(super) fn view_node(
 
 /// The contextualizer class a regex interpolation's `sigil` names.
 // Cost: O(1).
-fn contextualizer_class(sigil: char) -> Result<RakuAstClass, RuntimeError> {
+fn contextualizer_class(sigil: char) -> Result<RakuAstClass, ParseFailure> {
     match sigil {
         '$' => Ok(RakuAstClass::ContextualizerItem),
         '@' => Ok(RakuAstClass::ContextualizerList),
@@ -250,7 +251,7 @@ fn branches(
     names: &NameScope,
     class: RakuAstClass,
     operands: &[RegexNode],
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     Ok(RakuAstNode {
         origin: Default::default(),
         class,
@@ -267,7 +268,7 @@ fn branches(
 pub(super) fn lower(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Option<Result<RegexNode, RuntimeError>> {
+) -> Option<Result<RegexNode, ParseFailure>> {
     let extension = match node.class {
         RakuAstClass::RegexAssertionLookahead => return lower_lookahead(names, node),
         RakuAstClass::RegexQuote => return lower_quote(node),
@@ -311,7 +312,7 @@ pub(super) fn lower(
 
 /// A `Regex::Quote`: a word list, or an interpolating quote converted from the
 /// parser's (which keeps its spelling); any other is a plain quote.
-fn lower_quote(node: &RakuAstNode) -> Option<Result<RegexNode, RuntimeError>> {
+fn lower_quote(node: &RakuAstNode) -> Option<Result<RegexNode, ParseFailure>> {
     let source = super::regex_code::source_of(node);
     if source.is_empty() {
         return lower_words(node);
@@ -331,7 +332,7 @@ fn lower_quote(node: &RakuAstNode) -> Option<Result<RegexNode, RuntimeError>> {
 fn lower_backtrack_modified(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<RegexExtension, RuntimeError> {
+) -> Result<RegexExtension, ParseFailure> {
     let atom = super::lower::named_child(node, "atom")?;
     let backtrack = node
         .fields
@@ -349,7 +350,7 @@ fn lower_backtrack_modified(
 }
 
 /// `< a b >`: a quote with the `words` processor.
-fn lower_words(node: &RakuAstNode) -> Option<Result<RegexNode, RuntimeError>> {
+fn lower_words(node: &RakuAstNode) -> Option<Result<RegexNode, ParseFailure>> {
     let quoted = super::lower::named_child_or_positional(node).ok()?;
     let processors = quoted
         .fields
@@ -384,7 +385,7 @@ fn lower_words(node: &RakuAstNode) -> Option<Result<RegexNode, RuntimeError>> {
 fn lower_lookahead(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Option<Result<RegexNode, RuntimeError>> {
+) -> Option<Result<RegexNode, ParseFailure>> {
     let assertion = super::lower::named_child(node, "assertion").ok()?;
     let keyword_form = assertion.class == RakuAstClass::RegexAssertionNamedRegexArg
         || assertion.class == RakuAstClass::RegexAssertionInterpolatedVar;
@@ -402,7 +403,7 @@ fn lower_lookahead(
 }
 
 /// The positional children of a branching node, lowered.
-fn lower_branches(names: &NameScope, node: &RakuAstNode) -> Result<Vec<RegexNode>, RuntimeError> {
+fn lower_branches(names: &NameScope, node: &RakuAstNode) -> Result<Vec<RegexNode>, ParseFailure> {
     node.fields
         .iter()
         .filter(|f| f.name.is_none())
@@ -421,7 +422,7 @@ fn lower_branches(names: &NameScope, node: &RakuAstNode) -> Result<Vec<RegexNode
 fn lower_contextualized(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Option<Result<RegexNode, RuntimeError>> {
+) -> Option<Result<RegexNode, ParseFailure>> {
     let var = super::lower::named_child(node, "var").ok()?;
     let sigil = match var.class {
         RakuAstClass::ContextualizerItem => '$',
@@ -495,7 +496,7 @@ fn lower_contextualized(
 }
 
 /// `$^a`: an interpolated placeholder parameter.
-fn lower_placeholder(node: &RakuAstNode) -> Option<Result<RegexNode, RuntimeError>> {
+fn lower_placeholder(node: &RakuAstNode) -> Option<Result<RegexNode, ParseFailure>> {
     let var = super::lower::named_child(node, "var").ok()?;
     if var.class != RakuAstClass::VarDeclarationPlaceholderPositional {
         return None;
@@ -511,7 +512,7 @@ fn lower_placeholder(node: &RakuAstNode) -> Option<Result<RegexNode, RuntimeErro
 
 /// A bare `$` interpolated immediately before a quote in a regex.
 // Cost: O(1).
-fn lower_anonymous(node: &RakuAstNode) -> Option<Result<RegexNode, RuntimeError>> {
+fn lower_anonymous(node: &RakuAstNode) -> Option<Result<RegexNode, ParseFailure>> {
     let var = super::lower::named_child(node, "var").ok()?;
     if var.class != RakuAstClass::VarDeclarationAnonymous {
         return None;
@@ -532,7 +533,7 @@ fn lower_anonymous(node: &RakuAstNode) -> Option<Result<RegexNode, RuntimeError>
 
 /// `<rx=$r>` / `<foo=[bao]>` / `<q=::(EXPR)>`: an alias over an assertion
 /// that is no named subrule call (those are the tree's own `SubruleAlias`).
-fn lower_alias(names: &NameScope, node: &RakuAstNode) -> Option<Result<RegexNode, RuntimeError>> {
+fn lower_alias(names: &NameScope, node: &RakuAstNode) -> Option<Result<RegexNode, ParseFailure>> {
     let assertion = super::lower::named_child(node, "assertion").ok()?;
     let symbolic_call = assertion.class == RakuAstClass::RegexAssertionNamed
         && super::lower::named_child(assertion, "name").is_ok_and(|name| {
@@ -566,7 +567,7 @@ fn lower_alias(names: &NameScope, node: &RakuAstNode) -> Option<Result<RegexNode
 fn lower_named_regex_arg(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Option<Result<RegexNode, RuntimeError>> {
+) -> Option<Result<RegexNode, ParseFailure>> {
     let name = super::lower::named_child(node, "name")
         .and_then(super::lower::lower_regex_subrule_name)
         .ok()?;
@@ -582,11 +583,11 @@ fn lower_named_regex_arg(
     })())
 }
 
-fn lower_tilde(names: &NameScope, node: &RakuAstNode) -> Result<RegexExtension, RuntimeError> {
+fn lower_tilde(names: &NameScope, node: &RakuAstNode) -> Result<RegexExtension, ParseFailure> {
     let [goal, expr] = node.fields.as_slice() else {
         return Err(super::lower::unsupported(node));
     };
-    let child = |field: &RakuAstField| -> Result<Box<RegexNode>, RuntimeError> {
+    let child = |field: &RakuAstField| -> Result<Box<RegexNode>, ParseFailure> {
         let RakuAstFieldValue::Node(value) = &field.value else {
             return Err(super::lower::unsupported(node));
         };
@@ -599,7 +600,7 @@ fn lower_tilde(names: &NameScope, node: &RakuAstNode) -> Result<RegexExtension, 
     })
 }
 
-fn lower_statement(names: &NameScope, node: &RakuAstNode) -> Result<RegexExtension, RuntimeError> {
+fn lower_statement(names: &NameScope, node: &RakuAstNode) -> Result<RegexExtension, ParseFailure> {
     let statement = node
         .fields
         .iter()

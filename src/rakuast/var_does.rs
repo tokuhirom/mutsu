@@ -5,16 +5,16 @@
 
 use super::lower::{lower_expr, named_child_or_positional, rakuast_node_of, unsupported};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{AssignOp, Expr, Stmt};
 use crate::scope::NameScope;
-use crate::value::RuntimeError;
 
 /// A declaration node without its `Trait::Does` entries, and the role types
 /// they named; `None` when it has none.
 // Cost: O(t), t = traits of the declaration.
 pub(super) fn split(
     node: &RakuAstNode,
-) -> Result<Option<(RakuAstNode, Vec<RakuAstNode>)>, RuntimeError> {
+) -> Result<Option<(RakuAstNode, Vec<RakuAstNode>)>, ParseFailure> {
     let Some(field) = node.fields.iter().find(|f| f.name == Some("traits")) else {
         return Ok(None);
     };
@@ -65,7 +65,7 @@ pub(super) fn lower_expansion(
     node: &RakuAstNode,
     declaration: Stmt,
     roles: &[RakuAstNode],
-) -> Result<Stmt, RuntimeError> {
+) -> Result<Stmt, ParseFailure> {
     let [role] = roles else {
         return Err(unsupported(node));
     };

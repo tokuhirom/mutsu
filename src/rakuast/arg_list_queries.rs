@@ -4,7 +4,8 @@
 //! which answers the `Mu` type object past either end.
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode, node_accessor};
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::ast::parse_failure::ParseFailure;
+use crate::value::{Value, ValueView};
 
 // Cost: O(a), a = arguments of the list.
 fn args(node: &RakuAstNode) -> Vec<Value> {
@@ -43,9 +44,9 @@ pub(crate) fn arg_at_pos(node: &RakuAstNode, index: i64) -> Value {
 /// an `ApplyListInfix`, whatever its infix is (rakudo only type-checks the
 /// parameter). The class method of `src/Raku/ast/call.rakumod`.
 // Cost: O(o), o = operands of the list infix.
-pub(crate) fn from_comma_list(args: &[Value]) -> Result<Value, RuntimeError> {
+pub(crate) fn from_comma_list(args: &[Value]) -> Result<Value, ParseFailure> {
     let [apply] = args else {
-        return Err(RuntimeError::new(format!(
+        return Err(ParseFailure::new(format!(
             "Too few positionals passed; expected 2 arguments but got {}",
             args.len() + 1
         )));
@@ -57,7 +58,7 @@ pub(crate) fn from_comma_list(args: &[Value]) -> Result<Value, RuntimeError> {
                 .unwrap_or_default()
         }
         _ => {
-            return Err(RuntimeError::new(format!(
+            return Err(ParseFailure::new(format!(
                 "X::TypeCheck::Binding::Parameter: Type check failed in binding to parameter '$comma-apply'; expected \
                  RakuAST::ApplyListInfix but got {}",
                 crate::value::type_name::value_type_name(apply)

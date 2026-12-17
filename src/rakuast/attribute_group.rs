@@ -3,8 +3,9 @@
 use super::view::{build_type_node, leaf_field, node_field, unsupported};
 use super::{RakuAstClass as C, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Stmt;
+use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{Value, ValueView};
 
 const ATTRIBUTES: &str = "attribute-group-members";
 
@@ -15,7 +16,7 @@ const ATTRIBUTES: &str = "attribute-group-members";
 pub(super) fn to_signature(
     names: &NameScope,
     attributes: &[Stmt],
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let mut parameters = Vec::with_capacity(attributes.len());
     let mut members = Vec::with_capacity(attributes.len());
     let mut common_type: Option<&str> = None;
@@ -105,7 +106,7 @@ pub(super) fn to_signature(
 pub(super) fn view_colon(
     names: &NameScope,
     attributes: &[Stmt],
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let Some(visible) = attributes.last() else {
         return Err(unsupported("empty attribute colon argument list"));
     };
@@ -141,7 +142,7 @@ pub(super) fn view_colon(
 
 /// The statement a member of a colon argument list is: a plain `has`, or one
 /// that carries statement modifiers.
-fn member_statement(names: &NameScope, member: &Stmt) -> Result<RakuAstNode, RuntimeError> {
+fn member_statement(names: &NameScope, member: &Stmt) -> Result<RakuAstNode, ParseFailure> {
     match member {
         Stmt::HasDecl { .. } => super::attribute_decl::view_node(names, member)?,
         _ => super::view::view_stmt(names, member)?,
@@ -152,7 +153,7 @@ fn member_statement(names: &NameScope, member: &Stmt) -> Result<RakuAstNode, Run
 /// Lower the hidden members back through the parser's shared class-body
 /// expansion, retaining traits and attribute-specific runtime behavior.
 // Cost: O(a), a = total size of attribute declarations and their expressions.
-pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
+pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     let Some(field) = node
         .fields
         .iter()
@@ -180,7 +181,7 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, Runti
 
 /// Lower an attribute declaration and its hidden colon-argument declarations.
 // Cost: O(a), a = total size of declarations and expressions in the colon argument list.
-pub(super) fn lower_colon(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
+pub(super) fn lower_colon(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     let Some(field) = node
         .fields
         .iter()

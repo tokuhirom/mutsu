@@ -13,17 +13,18 @@
 use super::view::{arg_list, leaf_field, name_from_identifier, node_field, view_expr};
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::spelled::Spelling;
 use crate::scope::NameScope;
 use crate::symbol::Symbol;
-use crate::value::{RuntimeError, Value};
+use crate::value::Value;
 
 /// The RakuAST node of `expr` when it is one of the spellings above.
 // Cost: O(n), n = size of the call's arguments.
 pub(super) fn view_node(
     names: &NameScope,
     expr: &Expr,
-) -> Option<Result<RakuAstNode, RuntimeError>> {
+) -> Option<Result<RakuAstNode, ParseFailure>> {
     match expr {
         // `@.meth(args)` / `%.meth(args)`: the contextualized call.
         Expr::Spelled(spelled) => match spelled.spelling {
@@ -76,7 +77,7 @@ fn public(
     sigil: char,
     name: Symbol,
     args: &[Expr],
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let mut fields = vec![leaf_field(
         Some("name"),
         Value::str(format!("{sigil}.{name}")),
@@ -97,7 +98,7 @@ fn item_meta_call(
     names: &NameScope,
     name: Symbol,
     args: &[Expr],
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let call = Expr::MethodCall {
         target: Box::new(Expr::BareWord("self".to_string())),
         name,
@@ -127,8 +128,8 @@ fn item_meta_call(
 // Cost: O(n), n = size of the lowered arguments.
 pub(super) fn lower(
     node: &RakuAstNode,
-    args: impl FnOnce(&RakuAstNode) -> Result<Vec<Expr>, RuntimeError>,
-) -> Option<Result<Expr, RuntimeError>> {
+    args: impl FnOnce(&RakuAstNode) -> Result<Vec<Expr>, ParseFailure>,
+) -> Option<Result<Expr, ParseFailure>> {
     if node.class != RakuAstClass::VarAttributePublic {
         return None;
     }

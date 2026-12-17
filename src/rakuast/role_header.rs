@@ -2,7 +2,8 @@
 
 use super::RakuAstField;
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::ast::parse_failure::ParseFailure;
+use crate::value::{Value, ValueView};
 
 const DECLARATION_NAME: &str = "role-declaration-name";
 
@@ -13,7 +14,7 @@ pub(super) fn construct(
     class_name: &str,
     method: &str,
     args: &[Value],
-) -> Option<Result<Value, RuntimeError>> {
+) -> Option<Result<Value, ParseFailure>> {
     if (class_name, method) != ("RakuAST::Statement::Also", "new") {
         return None;
     }
@@ -26,7 +27,7 @@ pub(super) fn construct(
                     _ => match value.as_list_items() {
                         Some(items) => items.to_vec(),
                         None => {
-                            return Some(Err(RuntimeError::new(
+                            return Some(Err(ParseFailure::new(
                                 "RakuAST::Statement::Also.new expects `traits` to be a list",
                             )));
                         }
@@ -34,7 +35,7 @@ pub(super) fn construct(
                 };
             }
             _ => {
-                return Some(Err(RuntimeError::new(
+                return Some(Err(ParseFailure::new(
                     "RakuAST::Statement::Also.new takes only `traits`",
                 )));
             }
@@ -68,7 +69,7 @@ pub(super) fn is_source_field(field: &super::RakuAstField) -> bool {
 
 /// Constructed nodes have no source name and still allocate a fresh one.
 // Cost: O(f + k), f = field count, k = name length.
-pub(super) fn retained_name(node: &RakuAstNode) -> Result<Option<String>, RuntimeError> {
+pub(super) fn retained_name(node: &RakuAstNode) -> Result<Option<String>, ParseFailure> {
     if !node.fields.iter().any(is_source_field) {
         return Ok(None);
     }

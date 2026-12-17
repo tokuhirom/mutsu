@@ -4,16 +4,16 @@ use super::lower::{lower_expr, named_child, named_child_or_positional, unsupport
 use super::view::{node_field, view_expr};
 use super::{RakuAstClass, RakuAstNode};
 use crate::ast::Expr;
+use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
 use crate::symbol::Symbol;
-use crate::value::RuntimeError;
 
 // Cost: O(n), n = index expression size.
 pub(super) fn view_node(
     names: &NameScope,
     name: &str,
     args: &[Expr],
-) -> Option<Result<RakuAstNode, RuntimeError>> {
+) -> Option<Result<RakuAstNode, ParseFailure>> {
     // `@a>>++`: the hyper of a postfix operator, `MetaPostfix::Hyper(Postfix)`.
     if args.is_empty()
         && let Some(op) = name
@@ -81,7 +81,7 @@ pub(super) fn lower(
     names: &NameScope,
     operand: Expr,
     node: &RakuAstNode,
-) -> Result<Expr, RuntimeError> {
+) -> Result<Expr, ParseFailure> {
     let index = named_child(node, "index")?;
     if node.class == RakuAstClass::PostcircumfixLiteralHashIndex {
         // `%h>>.<a b>` slices each element; one word is a plain key lookup.
@@ -123,7 +123,7 @@ pub(super) fn lower(
 pub(super) fn lower_postfix_operator(
     operand: Expr,
     node: &RakuAstNode,
-) -> Result<Expr, RuntimeError> {
+) -> Result<Expr, ParseFailure> {
     let op = super::lower::leaf_str(node, "operator")?;
     Ok(Expr::HyperMethodCall {
         target: Box::new(operand),

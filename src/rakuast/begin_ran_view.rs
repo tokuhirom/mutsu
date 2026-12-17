@@ -6,15 +6,16 @@
 use super::RakuAstFieldValue;
 use super::RakuAstNode;
 use crate::ast::Stmt;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::ast::parse_failure::ParseFailure;
+use crate::value::{Value, ValueView};
 
 /// View `stmt` with `view_node` (`view::view_stmt_node`): a `BEGIN` that
 /// already ran is viewed as written, then marked with what it left.
 // Cost: O(1) besides `view_node`.
 pub(super) fn view(
     stmt: &Stmt,
-    view_node: impl FnOnce(&Stmt) -> Result<Option<RakuAstNode>, RuntimeError>,
-) -> Result<Option<RakuAstNode>, RuntimeError> {
+    view_node: impl FnOnce(&Stmt) -> Result<Option<RakuAstNode>, ParseFailure>,
+) -> Result<Option<RakuAstNode>, ParseFailure> {
     let (stmt, ran) = match stmt {
         Stmt::BeginRan { begin, left, value } => (&**begin, Some((left, value.as_ref()))),
         _ => (stmt, None),

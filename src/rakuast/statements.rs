@@ -4,14 +4,15 @@
 use super::view::{node_field, unit_package_taking, view_stmt};
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode, bareword, origin};
 use crate::ast::Stmt;
+use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, ValueView};
+use crate::value::ValueView;
 
 /// Top-level: a parsed program becomes a `RakuAST::StatementList`.
 pub(super) fn statement_list(
     names: &NameScope,
     stmts: &[Stmt],
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let _underscore_scope = super::underscore_bindings::Scope::reset();
     let _scope = bareword::DeclaredNames::collect(names, stmts);
     statement_list_inner(names, stmts)
@@ -22,7 +23,7 @@ pub(super) fn statement_list(
 pub(super) fn block_statements(
     names: &NameScope,
     stmts: &[Stmt],
-) -> Result<Vec<RakuAstNode>, RuntimeError> {
+) -> Result<Vec<RakuAstNode>, ParseFailure> {
     Ok(statement_list_inner(names, stmts)?
         .fields
         .into_iter()
@@ -39,7 +40,7 @@ pub(super) fn block_statements(
 pub(super) fn statement_list_inner(
     names: &NameScope,
     stmts: &[Stmt],
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let _underscore_scope = super::underscore_bindings::Scope::block(stmts);
     let _block = bareword::BlockScope::enter(names, stmts);
     let mut fields = Vec::new();

@@ -13,8 +13,9 @@ use super::lower::arg_exprs;
 use super::view::{arg_list, node_field};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode, bareword};
 use crate::ast::Expr;
+use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value};
+use crate::value::Value;
 
 /// The hidden marker field's name.
 const FIELD: &str = "type-call";
@@ -32,7 +33,7 @@ pub(super) fn view_node(
     names: &NameScope,
     name: &str,
     args: &[Expr],
-) -> Result<Option<RakuAstNode>, RuntimeError> {
+) -> Result<Option<RakuAstNode>, ParseFailure> {
     if !name.starts_with(char::is_uppercase) {
         return Ok(None);
     }
@@ -86,7 +87,7 @@ pub(super) fn lower(
     names: &NameScope,
     operand: &Expr,
     postfix: &RakuAstNode,
-) -> Result<Option<Expr>, RuntimeError> {
+) -> Result<Option<Expr>, ParseFailure> {
     if !postfix.fields.iter().any(is_marker) {
         return Ok(None);
     }
@@ -107,7 +108,7 @@ pub(super) fn coercion_node(
     names: &NameScope,
     base: &str,
     constraint: Option<&str>,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let mut fields = vec![node_field(
         Some("base-type"),
         bareword::view_node(names, base).unwrap_or_else(|| bareword::simple_type_node(base)),
@@ -130,7 +131,7 @@ pub(super) fn coercion_node(
 /// call `Type(CONSTRAINT)` the parser builds, or the package `Type(Any)` when
 /// a same-named sub is declared too (the type wins `Type()` there).
 // Cost: O(n), n = size of the spelling.
-pub(super) fn lower_coercion(names: &NameScope, node: &RakuAstNode) -> Result<Expr, RuntimeError> {
+pub(super) fn lower_coercion(names: &NameScope, node: &RakuAstNode) -> Result<Expr, ParseFailure> {
     let spelling = super::lower::simple_type_name(names, node, node)?;
     let Some(open) = spelling.find('(') else {
         return Err(super::lower::unsupported(node));
@@ -156,7 +157,7 @@ pub(super) fn lower_coercion(names: &NameScope, node: &RakuAstNode) -> Result<Ex
 /// A package literal as the parser spells a type shadowed by a same-named sub:
 /// `foo(Any)` is the coercion type `foo()`; any other package is a simple type.
 // Cost: O(k), k = length of the name.
-pub(super) fn package_literal(names: &NameScope, name: &str) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn package_literal(names: &NameScope, name: &str) -> Result<RakuAstNode, ParseFailure> {
     let base = name.strip_suffix("(Any)").filter(|base| {
         !base.is_empty()
             && base

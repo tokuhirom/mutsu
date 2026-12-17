@@ -16,8 +16,8 @@ use super::name_parts::{self, NameShape};
 use super::view::{node_field, plain_infix, view_expr};
 use super::{RakuAstClass, RakuAstNode};
 use crate::ast::Expr;
+use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::RuntimeError;
 
 /// `TARGET := value` as an [`Expr::IndirectSymbolBind`] when `TARGET` is a
 /// name computed at run time (`$::($p)::A::x`, `::($p)::A`, `::($p)`); any
@@ -67,9 +67,9 @@ pub(crate) fn indirect_symbol_bind(target: Expr, value: Expr) -> Result<Expr, Bo
 /// The bind `bind` (an [`Expr::IndirectSymbolBind`]) as
 /// `ApplyInfix(left, Infix(":="), right)`.
 // Cost: O(n), n = nodes of the name expression and the value.
-pub(super) fn view(names: &NameScope, bind: &Expr) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn view(names: &NameScope, bind: &Expr) -> Result<RakuAstNode, ParseFailure> {
     let Expr::IndirectSymbolBind { sigil, expr, value } = bind else {
-        return Err(RuntimeError::new("RakuAST: not a run-time name bind"));
+        return Err(ParseFailure::new("RakuAST: not a run-time name bind"));
     };
     let target = if sigil.is_empty() {
         Expr::IndirectTypeLookup(expr.clone())
@@ -125,12 +125,12 @@ pub(super) fn is_target(node: &RakuAstNode) -> bool {
 /// The bind `node` ([`is_target`] holds) as the parser's
 /// [`Expr::IndirectSymbolBind`].
 // Cost: O(n), n = nodes of the name expression and the value.
-pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Expr, RuntimeError> {
+pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Expr, ParseFailure> {
     let target = lower_expr(names, named_child(node, "left")?)?;
     let value = lower_expr(names, named_child(node, "right")?)?;
     indirect_symbol_bind(target, value).map_err(|pair| {
         let target = &pair.0;
-        RuntimeError::new(format!(
+        ParseFailure::new(format!(
             "RakuAST: a run-time name bind lowered to an unexpected target: {target:?}"
         ))
     })

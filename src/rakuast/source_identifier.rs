@@ -2,8 +2,9 @@
 use super::view::{call_name, leaf_field, node_field, unsupported};
 use super::{RakuAstClass, RakuAstNode, name_parts};
 use crate::ast::Expr;
+use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value};
+use crate::value::Value;
 
 /// Source provenance applies to this identifier only. Arguments still pass
 /// through ordinary conversion, including its generated-construct guards.
@@ -11,7 +12,7 @@ use crate::value::{RuntimeError, Value};
 pub(super) fn written_identifier(
     names: &NameScope,
     expr: &Expr,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     match expr {
         Expr::Var(name) => Ok(written_variable("$", name)),
         Expr::ArrayVar(name) => Ok(written_variable("@", name)),
@@ -32,7 +33,7 @@ pub(super) fn named_routine_call(
     name: &str,
     args: &[Expr],
     listop: bool,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let mut node = call_name(names, name, args, listop)?;
     // The parser emits ControlFlow/Last/Next/Redo for the core controls.
     // A Call with one of these names therefore records a routine that

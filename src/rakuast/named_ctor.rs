@@ -10,7 +10,8 @@
 //! and `.raku` of a constructed node.
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::ast::parse_failure::ParseFailure;
+use crate::value::{Value, ValueView};
 
 /// What one named argument holds.
 #[derive(Clone, Copy)]
@@ -346,7 +347,7 @@ pub(super) fn is_supported(class: RakuAstClass) -> bool {
 /// `CLASS.new(:name(...), ...)` for a class listed above, or `None` for any
 /// other class.
 // Cost: O(a + k), a = arguments, k = items of the list arguments.
-pub(super) fn construct(class_name: &str, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+pub(super) fn construct(class_name: &str, args: &[Value]) -> Option<Result<Value, ParseFailure>> {
     if let Some(built) = positional(class_name, args) {
         return Some(built);
     }
@@ -359,7 +360,7 @@ pub(super) fn construct(class_name: &str, args: &[Value]) -> Option<Result<Value
 /// `StatementSequence.new(|@statements)` and `Nqp.new($op, |@args)`, whose
 /// arguments are positional fields.
 // Cost: O(a), a = arguments.
-fn positional(class_name: &str, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+fn positional(class_name: &str, args: &[Value]) -> Option<Result<Value, ParseFailure>> {
     let node = |class, fields| {
         Ok(Value::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
@@ -396,7 +397,7 @@ fn positional(class_name: &str, args: &[Value]) -> Option<Result<Value, RuntimeE
                 .cloned()
                 .collect();
             let [signature] = positional.as_slice() else {
-                return Some(Err(RuntimeError::new(
+                return Some(Err(ParseFailure::new(
                     "RakuAST::FakeSignature.new expects a signature",
                 )));
             };
@@ -412,7 +413,7 @@ fn positional(class_name: &str, args: &[Value]) -> Option<Result<Value, RuntimeE
         // `Regex::Nested.new($goal, $expr)`: two positional regexes.
         "RakuAST::Regex::Nested" => match args {
             [_, _] => node(RakuAstClass::RegexNested, positional_fields(args)),
-            _ => Err(RuntimeError::new(
+            _ => Err(ParseFailure::new(
                 "RakuAST::Regex::Nested.new expects a goal and an expression",
             )),
         },
@@ -424,7 +425,7 @@ fn positional(class_name: &str, args: &[Value]) -> Option<Result<Value, RuntimeE
                 .cloned()
                 .collect();
             let [index] = positional.as_slice() else {
-                return Some(Err(RuntimeError::new(
+                return Some(Err(ParseFailure::new(
                     "RakuAST::Var::NamedCapture.new expects an index",
                 )));
             };
@@ -460,7 +461,7 @@ fn positional(class_name: &str, args: &[Value]) -> Option<Result<Value, RuntimeE
                 _ => match super::named_arg(args, "name") {
                     Some(name) => name,
                     None => {
-                        return Some(Err(RuntimeError::new(
+                        return Some(Err(ParseFailure::new(
                             "RakuAST::Label.new expects the label's name",
                         )));
                     }
@@ -476,7 +477,7 @@ fn positional(class_name: &str, args: &[Value]) -> Option<Result<Value, RuntimeE
         }
         "RakuAST::Nqp" => match args.first() {
             Some(op) if op.as_str().is_some() => node(RakuAstClass::Nqp, positional_fields(args)),
-            _ => Err(RuntimeError::new(
+            _ => Err(ParseFailure::new(
                 "RakuAST::Nqp.new expects the operation name first",
             )),
         },
@@ -489,12 +490,12 @@ fn build(
     class: RakuAstClass,
     schema: &[Arg],
     args: &[Value],
-) -> Result<Value, RuntimeError> {
+) -> Result<Value, ParseFailure> {
     if args
         .iter()
         .any(|a| !matches!(a.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
     {
-        return Err(RuntimeError::new(format!(
+        return Err(ParseFailure::new(format!(
             "{class_name}.new takes named arguments only"
         )));
     }
@@ -510,7 +511,7 @@ fn build(
                 .iter()
                 .any(|(class, dropped)| *class == class_name && *dropped == name)
         {
-            return Err(RuntimeError::new(format!(
+            return Err(ParseFailure::new(format!(
                 "Unexpected named argument '{name}' passed"
             )));
         }
@@ -531,7 +532,7 @@ fn build(
         let value = match (given, missing) {
             (Some(value), _) => value,
             (None, Required) => {
-                return Err(RuntimeError::new(format!(
+                return Err(ParseFailure::new(format!(
                     "{class_name}.new requires a `{name}` argument"
                 )));
             }
@@ -552,7 +553,7 @@ fn build(
                         &one[..]
                     }
                     None => {
-                        return Err(RuntimeError::new(format!(
+                        return Err(ParseFailure::new(format!(
                             "{class_name}.new expects `{name}` to be a list"
                         )));
                     }

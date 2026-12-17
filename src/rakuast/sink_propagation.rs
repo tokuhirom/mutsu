@@ -2,12 +2,13 @@
 //! final statement; a sunk block also sinks its final statement.
 
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::ast::parse_failure::ParseFailure;
+use crate::value::{Value, ValueView};
 
 const MAX_DEPTH: usize = 1024;
 
 // Cost: O(n), n = nodes in the RakuAST tree.
-pub(super) fn annotate(node: &mut RakuAstNode) -> Result<(), RuntimeError> {
+pub(super) fn annotate(node: &mut RakuAstNode) -> Result<(), ParseFailure> {
     visit(node, false, false, 0)
 }
 
@@ -17,9 +18,9 @@ fn visit(
     sunk: bool,
     block_statement: bool,
     depth: usize,
-) -> Result<(), RuntimeError> {
+) -> Result<(), ParseFailure> {
     if depth >= MAX_DEPTH {
-        return Err(RuntimeError::new(
+        return Err(ParseFailure::new(
             "RakuAST sink propagation exceeded nesting limit",
         ));
     }
@@ -50,7 +51,7 @@ fn visit(
             false
         };
         let child_block = is_list && field.name.is_none();
-        let apply = |value: &mut Value| -> Result<(), RuntimeError> {
+        let apply = |value: &mut Value| -> Result<(), ParseFailure> {
             if let ValueView::RakuAst(held) = value.view() {
                 let mut owned = RakuAstNode::clone(held);
                 visit(&mut owned, child_sunk, child_block, depth + 1)?;

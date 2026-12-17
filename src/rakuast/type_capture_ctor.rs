@@ -3,8 +3,9 @@
 //! with an optional definiteness smiley (`::T:D`), kept in its `smiley` field.
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode, named_arg};
+use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{Value, ValueView};
 
 /// The capture node `class_name.method(args)` builds, `None` when this is
 /// not a `Type::Capture` constructor.
@@ -14,7 +15,7 @@ pub(super) fn construct(
     class_name: &str,
     method: &str,
     args: &[Value],
-) -> Option<Result<Value, RuntimeError>> {
+) -> Option<Result<Value, ParseFailure>> {
     if class_name != "RakuAST::Type::Capture" {
         return None;
     }
@@ -26,7 +27,7 @@ pub(super) fn construct(
     let (name, smiley) = match method {
         "new" => {
             let [name] = positional.as_slice() else {
-                return Some(Err(RuntimeError::new(
+                return Some(Err(ParseFailure::new(
                     "RakuAST::Type::Capture.new expects a name",
                 )));
             };
@@ -123,7 +124,7 @@ pub(super) fn capture_of(
     names: &NameScope,
     name: &str,
     pd: &crate::ast::ParamDef,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let mut node = super::view::type_capture_node(names, name)?;
     if let Some(smiley) = pd.type_capture_smiley {
         node.fields.push(RakuAstField {

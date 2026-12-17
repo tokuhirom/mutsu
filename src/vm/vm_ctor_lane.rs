@@ -93,6 +93,7 @@ impl Interpreter {
             method.as_str(),
             args,
         )
+        .map_err(RuntimeError::from)
         .transpose()
     }
 

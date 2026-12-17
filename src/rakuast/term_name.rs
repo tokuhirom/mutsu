@@ -5,8 +5,8 @@ use super::name_parts::{self, NameShape};
 use super::view::{name_from_identifier, node_field};
 use super::{RakuAstClass, RakuAstNode};
 use crate::ast::Expr;
+use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::RuntimeError;
 
 /// The parser resolved this name as an imported value. Keep that decision
 /// without changing the public constructor shape or reloading a module.
@@ -22,7 +22,7 @@ pub(super) fn imported(names: &NameScope, name: &str) -> RakuAstNode {
     node
 }
 
-pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Expr, RuntimeError> {
+pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Expr, ParseFailure> {
     let name = named_child_or_positional(node)?;
     if super::declared_routines::is_source_bareword(node)
         && let Some(NameShape::Identifier(name)) = name_parts::name_shape(name)
@@ -32,7 +32,7 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Expr, Runti
     lower_name(names, name)
 }
 
-fn lower_name(names: &NameScope, node: &RakuAstNode) -> Result<Expr, RuntimeError> {
+fn lower_name(names: &NameScope, node: &RakuAstNode) -> Result<Expr, ParseFailure> {
     match name_parts::name_shape(node).ok_or_else(|| unsupported(node))? {
         NameShape::Identifier(name) => Ok(match super::label_context::lookup(&name) {
             Some(value) if !name_parts::has_leading_empty(node) => {

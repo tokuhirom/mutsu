@@ -9,13 +9,13 @@
 use super::view::leaf_field;
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
+use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
 use crate::token_kind::TokenKind;
-use crate::value::RuntimeError;
 
 /// The `ApplyPostfix` of the `**` the parser built for a superscript power.
 // Cost: O(n), n = size of the operand.
-pub(super) fn view_power(names: &NameScope, power: &Expr) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn view_power(names: &NameScope, power: &Expr) -> Result<RakuAstNode, ParseFailure> {
     if let Expr::HyperOp {
         op, left, right, ..
     } = power
@@ -59,7 +59,7 @@ fn power_node(exponent: &crate::value::Value) -> RakuAstNode {
 
 /// The hyper `**` a `MetaPostfix::Hyper(Postfix::Power)` node lowers to.
 // Cost: O(1).
-pub(super) fn lower_hyper_power(power: &RakuAstNode, operand: Expr) -> Result<Expr, RuntimeError> {
+pub(super) fn lower_hyper_power(power: &RakuAstNode, operand: Expr) -> Result<Expr, ParseFailure> {
     let Expr::Binary { left, right, .. } = lower_power(power, operand)? else {
         return Err(super::lower::unsupported(power));
     };
@@ -74,7 +74,7 @@ pub(super) fn lower_hyper_power(power: &RakuAstNode, operand: Expr) -> Result<Ex
 
 /// The `**` a `Postfix::Power` node lowers to over `operand`.
 // Cost: O(1).
-pub(super) fn lower_power(postfix: &RakuAstNode, operand: Expr) -> Result<Expr, RuntimeError> {
+pub(super) fn lower_power(postfix: &RakuAstNode, operand: Expr) -> Result<Expr, ParseFailure> {
     // Positional (`.new(2)`) or named (`power => 2`).
     let Some(RakuAstFieldValue::Node(power)) = postfix.fields.first().map(|f| &f.value) else {
         return Err(super::lower::unsupported(postfix));

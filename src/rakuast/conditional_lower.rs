@@ -12,11 +12,11 @@ use super::if_branch::{
     ElseClause, IfChainClause, if_pointy_clause, lower_if_chain, unless_clause,
 };
 use super::with_branch::with_then_branch;
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::parsed::{
     BlockParams, ClauseKind, Conditional, ConditionalKind, ParsedBlock, ParsedStmt,
 };
 use crate::ast::{Expr, ParamDef, Stmt, WithBlockKind};
-use crate::value::RuntimeError;
 
 /// Lower a construct of a migrated statement family to the statement the
 /// compiler runs.
@@ -24,7 +24,7 @@ use crate::value::RuntimeError;
 pub(crate) fn lower_parsed(
     names: &crate::scope::NameScope,
     node: ParsedStmt,
-) -> Result<Stmt, RuntimeError> {
+) -> Result<Stmt, ParseFailure> {
     match node {
         ParsedStmt::Lowered { stmt, .. } => Ok(*stmt),
         ParsedStmt::Conditional(c) => lower(c),
@@ -54,7 +54,7 @@ pub(crate) fn lower_parsed(
         ParsedStmt::DoesDecl { decl, role, init } => {
             let name = match decl.as_ref() {
                 Stmt::VarDecl { name, .. } => name.clone(),
-                _ => return Err(RuntimeError::new("does declaration without a variable")),
+                _ => return Err(ParseFailure::new("does declaration without a variable")),
             };
             let init = init.map(|expr| Stmt::Assign {
                 name: name.clone(),
@@ -84,7 +84,7 @@ pub(crate) fn lower_parsed(
         ParsedStmt::TempDecl(decl) => {
             let name = match decl.as_ref() {
                 Stmt::VarDecl { name, .. } => name.clone(),
-                _ => return Err(RuntimeError::new("temp declaration without a variable")),
+                _ => return Err(ParseFailure::new("temp declaration without a variable")),
             };
             let save = crate::ast::temporize::save(&name, None, None, true);
             Ok(Stmt::SyntheticBlock(vec![*decl, save]))
@@ -124,7 +124,7 @@ pub(crate) fn lower_parsed(
         }
         ParsedStmt::ImmediateCall { decl, args } => {
             if !matches!(decl.as_ref(), Stmt::SubDecl { .. }) {
-                return Err(RuntimeError::new("immediate call without a named sub"));
+                return Err(ParseFailure::new("immediate call without a named sub"));
             }
             Ok(crate::ast::immediate_call::expand(*decl, args))
         }
@@ -132,11 +132,11 @@ pub(crate) fn lower_parsed(
             Ok(crate::ast::attribute_list::expand(attributes))
         }
         ParsedStmt::Temporize(t) => crate::ast::temporize::expand(*t)
-            .ok_or_else(|| RuntimeError::new("temp/let of something that is not a variable")),
+            .ok_or_else(|| ParseFailure::new("temp/let of something that is not a variable")),
         ParsedStmt::SignatureDecl(decl) => super::signature_expand::signature_decl(*decl),
         ParsedStmt::SignatureBind { signature, rhs } => {
             crate::ast::signature_bind::expand(signature, rhs)
-                .ok_or_else(|| RuntimeError::new("signature bind without a signature literal"))
+                .ok_or_else(|| ParseFailure::new("signature bind without a signature literal"))
         }
         ParsedStmt::MethodAssignDecl(form) => Ok(crate::ast::method_assign_decl::expand(*form)),
         ParsedStmt::SigillessDecl(d) => lower_sigilless(*d, &|name| {
@@ -169,7 +169,7 @@ pub(crate) fn lower_parsed(
 
 /// Lower `node` to the statement the compiler runs.
 // Cost: O(n), n = size of the conditional (each block body is moved once).
-pub(crate) fn lower(node: Conditional) -> Result<Stmt, RuntimeError> {
+pub(crate) fn lower(node: Conditional) -> Result<Stmt, ParseFailure> {
     match node.kind {
         ConditionalKind::If => lower_if(node),
         ConditionalKind::Unless => {
@@ -181,7 +181,7 @@ pub(crate) fn lower(node: Conditional) -> Result<Stmt, RuntimeError> {
 }
 
 // Cost: O(n), n = size of the conditional.
-fn lower_if(node: Conditional) -> Result<Stmt, RuntimeError> {
+fn lower_if(node: Conditional) -> Result<Stmt, ParseFailure> {
     let (params, body) = block_parts(node.then)?;
     let (binding_var, then_branch) = match params {
         Some(defs) => if_pointy_clause(defs, body)?,
@@ -201,7 +201,7 @@ fn lower_if(node: Conditional) -> Result<Stmt, RuntimeError> {
 /// `with` / `without`: the condition is evaluated once into a hidden temp,
 /// tested with `.defined`, and topicalizes the body.
 // Cost: O(n), n = size of the conditional.
-fn lower_with(node: Conditional) -> Result<Stmt, RuntimeError> {
+fn lower_with(node: Conditional) -> Result<Stmt, ParseFailure> {
     let is_without = node.kind == ConditionalKind::Without;
     let tmp_name = crate::with_desugar::next_tmp_name();
     let tmp_var = Expr::Var(tmp_name.clone());
@@ -239,7 +239,7 @@ fn lower_with(node: Conditional) -> Result<Stmt, RuntimeError> {
 fn lower_chain(
     clauses: Vec<crate::ast::parsed::ConditionalClause>,
     else_block: Option<ParsedBlock>,
-) -> Result<(Vec<IfChainClause>, Option<ElseClause>), RuntimeError> {
+) -> Result<(Vec<IfChainClause>, Option<ElseClause>), ParseFailure> {
     let mut lowered = Vec::with_capacity(clauses.len());
     let mut last_orwith: Option<Expr> = None;
     for clause in clauses {
@@ -284,7 +284,7 @@ fn lower_chain(
             // through `given`, like the clause itself.
             let mut defs = binding_params.unwrap_or_default();
             if defs.len() > 1 {
-                return Err(RuntimeError::new(
+                return Err(ParseFailure::new(
                     "an else after orwith takes a single pointy parameter",
                 ));
             }
@@ -306,7 +306,7 @@ fn lower_chain(
 
 /// A block's parameter list (`None` for a plain block) and its body.
 // Cost: O(1) (the body is moved).
-fn block_parts(block: ParsedBlock) -> Result<(Option<Vec<ParamDef>>, Vec<Stmt>), RuntimeError> {
+fn block_parts(block: ParsedBlock) -> Result<(Option<Vec<ParamDef>>, Vec<Stmt>), ParseFailure> {
     let params = match block.params {
         BlockParams::None => None,
         BlockParams::List(defs) => Some(defs),
@@ -318,14 +318,14 @@ fn block_parts(block: ParsedBlock) -> Result<(Option<Vec<ParamDef>>, Vec<Stmt>),
 /// The single topic parameter of a `with`-family block: its name and
 /// declaration, both `None` for a plain block or `-> { }`.
 // Cost: O(p), p = size of the parameter.
-fn topic_param(params: &BlockParams) -> Result<(Option<String>, Option<ParamDef>), RuntimeError> {
+fn topic_param(params: &BlockParams) -> Result<(Option<String>, Option<ParamDef>), ParseFailure> {
     match params {
         BlockParams::None => Ok((None, None)),
         BlockParams::Topic { name, def } => Ok((name.clone(), def.as_deref().cloned())),
         BlockParams::List(defs) => match defs.as_slice() {
             [] => Ok((None, None)),
             [def] => Ok((Some(def.name.clone()), Some(def.clone()))),
-            _ => Err(RuntimeError::new(
+            _ => Err(ParseFailure::new(
                 "RakuAST: with-family pointy block requires one parameter",
             )),
         },
@@ -335,7 +335,7 @@ fn topic_param(params: &BlockParams) -> Result<(Option<String>, Option<ParamDef>
 /// `loop` keeps its header; `repeat` holds its pointy parameter in the loop's
 /// `init` and runs `until` as `while` over a negated condition.
 // Cost: O(1) (the parts are moved).
-fn lower_loop(l: crate::ast::parsed::LoopStmt) -> Result<Stmt, RuntimeError> {
+fn lower_loop(l: crate::ast::parsed::LoopStmt) -> Result<Stmt, ParseFailure> {
     use crate::ast::parsed::LoopKind;
     if l.kind == LoopKind::Loop {
         return Ok(Stmt::Loop {
@@ -385,7 +385,7 @@ fn lower_loop(l: crate::ast::parsed::LoopStmt) -> Result<Stmt, RuntimeError> {
 pub(crate) fn lower_sigilless(
     d: crate::ast::parsed::SigillessSource,
     is_value_term: &dyn Fn(&str) -> bool,
-) -> Result<Stmt, RuntimeError> {
+) -> Result<Stmt, ParseFailure> {
     use crate::ast::parsed::SigillessForm;
     Ok(match d.form {
         SigillessForm::CallAssign => crate::ast::sigilless_decl::call_assign_expansion(

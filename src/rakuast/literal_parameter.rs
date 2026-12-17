@@ -3,8 +3,9 @@
 use super::view::{build_type_node, leaf_field, node_field, unsupported};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::ParamDef;
+use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{Value, ValueView};
 
 /// The parser's name for a literal-value parameter.
 pub(super) const NAME: &str = crate::ast::LITERAL_PARAM;
@@ -31,7 +32,7 @@ pub(super) fn view_node(
     names: &NameScope,
     pd: &ParamDef,
     value: &Value,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     if !pd.is_literal() {
         return Err(unsupported("literal-value parameter of another kind"));
     }
@@ -73,7 +74,7 @@ pub(super) fn special_num(pd: &ParamDef) -> Option<f64> {
 pub(super) fn special_num_view(
     names: &NameScope,
     pd: &ParamDef,
-) -> Option<Result<RakuAstNode, RuntimeError>> {
+) -> Option<Result<RakuAstNode, ParseFailure>> {
     let num = special_num(pd)?;
     let literal = ParamDef {
         name: NAME.to_string(),

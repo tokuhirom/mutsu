@@ -18,9 +18,9 @@
 use super::lower::{lower_block, lower_expr, named_child, named_child_or_positional};
 use super::view::{block_node, blockoid, name_from_identifier, node_field, true_field, view_expr};
 use super::{RakuAstClass, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, ParamDef, RoutineDeclarator, Stmt};
 use crate::scope::NameScope;
-use crate::value::RuntimeError;
 
 /// `react { body }`, or `react STATEMENT` (`blorst`), whose one statement the
 /// node holds directly.
@@ -29,7 +29,7 @@ pub(super) fn view_react(
     names: &NameScope,
     body: &[Stmt],
     blorst: bool,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let blorst = match (blorst, body) {
         (false, _) => block_node(names, body)?,
         (
@@ -86,7 +86,7 @@ pub(super) fn view_whenever(
     params: &[String],
     param_defs: &[ParamDef],
     body: &[Stmt],
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     // A bare block topicalizes the emitted value, which rakudo marks with
     // three flags ahead of the body.
     let block = if params.is_empty() && param_defs.is_empty() {
@@ -115,7 +115,7 @@ pub(super) fn view_whenever(
 
 /// `supply { body }` -> `StatementPrefix::Supply(Block)`.
 // Cost: O(n), n = size of the body.
-pub(super) fn view_supply(names: &NameScope, body: &[Stmt]) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn view_supply(names: &NameScope, body: &[Stmt]) -> Result<RakuAstNode, ParseFailure> {
     Ok(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::StatementPrefixSupply,
@@ -125,7 +125,7 @@ pub(super) fn view_supply(names: &NameScope, body: &[Stmt]) -> Result<RakuAstNod
 
 /// `StatementPrefix::Supply(Block)` -> the parser's expansion of the block.
 // Cost: O(n), n = size of the node.
-pub(super) fn lower_supply(names: &NameScope, node: &RakuAstNode) -> Result<Expr, RuntimeError> {
+pub(super) fn lower_supply(names: &NameScope, node: &RakuAstNode) -> Result<Expr, ParseFailure> {
     let block = named_child_or_positional(node)?;
     if block.class != RakuAstClass::Block {
         // `supply STATEMENT`: the statement is the whole body (#18801).
@@ -148,7 +148,7 @@ pub(super) fn view_done() -> RakuAstNode {
 
 /// `StatementPrefix::React` -> `Stmt::React`.
 // Cost: O(n), n = size of the node.
-pub(super) fn lower_react(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
+pub(super) fn lower_react(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     let blorst = named_child_or_positional(node)?;
     let (body, is_blorst) = match blorst.class {
         RakuAstClass::Block => (lower_block(names, blorst)?, false),
@@ -163,7 +163,7 @@ pub(super) fn lower_react(names: &NameScope, node: &RakuAstNode) -> Result<Stmt,
 
 /// `Statement::Whenever` -> `Stmt::Whenever`.
 // Cost: O(n), n = size of the node.
-pub(super) fn lower_whenever(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
+pub(super) fn lower_whenever(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     let supply = lower_expr(names, named_child(node, "trigger")?)?;
     let block = named_child(node, "body")?;
     if block.class == RakuAstClass::Block {

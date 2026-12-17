@@ -10,25 +10,26 @@ use super::view::{
 };
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Stmt;
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::parsed::{
     BlockParams, BlockSpans, ClauseKind, CompoundMeta, Conditional, ConditionalKind, LoopKind,
     LoopStmt, Modified, ModifierKind, ParsedBlock, ParsedExpr, ParsedStmt,
 };
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{Value, ValueView};
 
 /// The RakuAST node of a construct the parser built in its RakuAST shape.
 // Cost: O(n), n = size of the construct.
 pub(super) fn parsed_node(
     names: &NameScope,
     node: &ParsedStmt,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     Ok(match node {
         // The node the slang's action attached stands for the statement.
         ParsedStmt::Lowered { node, .. } => match node.view() {
             crate::value::ValueView::RakuAst(node) => node.clone(),
             _ => {
-                return Err(RuntimeError::new(
+                return Err(ParseFailure::new(
                     "RakuAST: a slang production's statement lost its node",
                 ));
             }
@@ -201,12 +202,12 @@ pub(super) fn parsed_node(
 pub(super) fn parsed_expr_node(
     names: &NameScope,
     node: &ParsedExpr,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     match node {
         // The node the slang's action attached stands for the expression.
         ParsedExpr::Lowered { node, .. } => match node.view() {
             crate::value::ValueView::RakuAst(node) => Ok(node.clone()),
-            _ => Err(RuntimeError::new(
+            _ => Err(ParseFailure::new(
                 "RakuAST: a slang production's expression lost its node",
             )),
         },
@@ -264,7 +265,7 @@ pub(super) fn parsed_expr_node(
 /// An inline `subset` term: the `Type::Subset` expression of the declaration
 /// as written.
 // Cost: O(n), n = size of the declaration.
-fn inline_subset_node(names: &NameScope, declaration: &Stmt) -> Result<RakuAstNode, RuntimeError> {
+fn inline_subset_node(names: &NameScope, declaration: &Stmt) -> Result<RakuAstNode, ParseFailure> {
     let mut statement = super::view::view_stmt(names, declaration)?
         .ok_or_else(|| super::view::unsupported("inline subset declaration"))?;
     let anonymous = matches!(declaration, Stmt::SubsetDecl { name, .. }
@@ -299,7 +300,7 @@ fn inline_subset_node(names: &NameScope, declaration: &Stmt) -> Result<RakuAstNo
 fn assignment_node(
     names: &NameScope,
     a: &crate::ast::parsed::Assign,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     // The source is converted first: a target that is a copy of a term
     // (`$n = $n.abs`) would otherwise take the range of the source's `$n`,
     // the one unclaimed term of its shape in the statement.
@@ -348,7 +349,7 @@ fn assignment_node(
 fn compound_assignment_node(
     names: &NameScope,
     a: &crate::ast::parsed::CompoundAssign,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     if a.meta == CompoundMeta::Dotty {
         return super::view::dotty_assignment(names, &a.target, &a.source);
     }
@@ -388,7 +389,7 @@ pub(super) fn meta_assignment_eq_node(
     depth: u8,
     target: RakuAstNode,
     source: RakuAstNode,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let class = match kind {
         crate::ast::parsed::BracketedMeta::Cross => RakuAstClass::MetaInfixCross,
         crate::ast::parsed::BracketedMeta::Zip => RakuAstClass::MetaInfixZip,
@@ -449,7 +450,7 @@ pub(super) fn compound_spelling(a: &crate::ast::parsed::CompoundAssign) -> Strin
 pub(super) fn with_compound_meta(
     mut node: RakuAstNode,
     meta: CompoundMeta,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let wrap = |inner: RakuAstNode, class: RakuAstClass| RakuAstNode {
         origin: Default::default(),
         class,
@@ -511,7 +512,7 @@ pub(super) fn with_compound_meta(
 /// double-underscore name (a user's `$__c`, or an anonymous `$`'s minted name)
 /// that an expression read refuses as an internal marker.
 // Cost: O(n), n = size of the target.
-fn target_node(names: &NameScope, target: &crate::ast::Expr) -> Result<RakuAstNode, RuntimeError> {
+fn target_node(names: &NameScope, target: &crate::ast::Expr) -> Result<RakuAstNode, ParseFailure> {
     let (sigil, name) = match target {
         crate::ast::Expr::Var(name) => ("$", name),
         crate::ast::Expr::ArrayVar(name) => ("@", name),
@@ -528,7 +529,7 @@ fn target_node(names: &NameScope, target: &crate::ast::Expr) -> Result<RakuAstNo
 /// and `loop-modifier`, and the positions the parser recorded for the
 /// modified expression and each modifier.
 // Cost: O(n), n = size of the statement and its modifiers' operands.
-fn modified_node(names: &NameScope, m: &Modified) -> Result<RakuAstNode, RuntimeError> {
+fn modified_node(names: &NameScope, m: &Modified) -> Result<RakuAstNode, ParseFailure> {
     // Terms of the modified statement and of each modifier that look alike
     // (`$n = $n.abs if $n.WHAT`) are told apart by the part they sit in.
     let mut node = {
@@ -626,7 +627,7 @@ fn modifier_class(kind: ModifierKind) -> RakuAstClass {
 /// `Statement::Loop` (C-style or bare) or `Statement::Loop::RepeatWhile` /
 /// `::RepeatUntil`.
 // Cost: O(n), n = size of the loop.
-fn loop_node(names: &NameScope, l: &LoopStmt) -> Result<RakuAstNode, RuntimeError> {
+fn loop_node(names: &NameScope, l: &LoopStmt) -> Result<RakuAstNode, ParseFailure> {
     let mut fields = label_fields(&l.label);
     if l.kind == LoopKind::Loop {
         if let Some(init) = l.init.as_deref() {
@@ -682,7 +683,7 @@ enum BlockKind {
 pub(super) fn conditional_node(
     names: &NameScope,
     node: &Conditional,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let topical = matches!(node.kind, ConditionalKind::With | ConditionalKind::Without);
     let (class, block_name) = match node.kind {
         ConditionalKind::If => (RakuAstClass::StatementIf, "then"),
@@ -741,7 +742,7 @@ fn clause_block(
     names: &NameScope,
     block: &ParsedBlock,
     topical: bool,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     view_block(
         names,
         block,
@@ -760,7 +761,7 @@ fn view_block(
     names: &NameScope,
     block: &ParsedBlock,
     kind: BlockKind,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let node = match &block.params {
         BlockParams::None => match kind {
             BlockKind::Signature => signature_block_node(names, &block.body)?,

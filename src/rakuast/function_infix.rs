@@ -9,13 +9,14 @@ use super::lower::{lower_expr, named_child, positional_leaf};
 use super::view::{node_field, view_expr};
 use super::{RakuAstClass, RakuAstNode};
 use crate::ast::Expr;
+use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, ValueView};
+use crate::value::ValueView;
 
 /// The `ApplyInfix(left, FunctionInfix(term), right)` the call `expr` was
 /// written as.
 // Cost: O(n), n = size of the operands.
-pub(super) fn view_spelled(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn view_spelled(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFailure> {
     let Expr::CallOn { target, args } = expr else {
         return Err(super::view::unsupported("a function infix that is no call"));
     };
@@ -43,7 +44,7 @@ pub(super) fn view_spelled(names: &NameScope, expr: &Expr) -> Result<RakuAstNode
 /// `ApplyInfix(left, FunctionInfix(term), right)` -> the call of `term` with
 /// both operands; `None` for any other node.
 // Cost: O(n), n = size of the node.
-pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Option<Result<Expr, RuntimeError>> {
+pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Option<Result<Expr, ParseFailure>> {
     if node.class != RakuAstClass::ApplyInfix {
         return None;
     }

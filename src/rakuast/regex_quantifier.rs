@@ -7,9 +7,10 @@
 //! quantified atom holds the `separator` and a `trailing-separator` flag.
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::regex_tree::{QuantifierKind, RegexBacktrack, RegexNode, RegexQuantifier};
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{Value, ValueView};
 
 const BACKTRACKS: [(RegexBacktrack, RakuAstClass); 3] = [
     (RegexBacktrack::Frugal, RakuAstClass::RegexBacktrackFrugal),
@@ -32,7 +33,7 @@ pub(super) fn view_node(
     atom: RakuAstNode,
     quantifier: &RegexQuantifier,
     separator: Option<RakuAstNode>,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let mut fields = vec![
         field("atom", Value::rakuast(Box::new(atom))),
         field(
@@ -57,7 +58,7 @@ pub(super) fn view_node(
 fn quantifier_node(
     names: &NameScope,
     quantifier: &RegexQuantifier,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let mut fields = Vec::new();
     let class = match &quantifier.kind {
         QuantifierKind::ZeroOrMore => RakuAstClass::RegexQuantifierZeroOrMore,
@@ -213,12 +214,12 @@ fn is_quantifier(value: &Value) -> bool {
     ))
 }
 
-fn named(args: &[Value]) -> Result<Vec<(String, Value)>, RuntimeError> {
+fn named(args: &[Value]) -> Result<Vec<(String, Value)>, ParseFailure> {
     args.iter()
         .map(|arg| match arg.view() {
             ValueView::Pair(k, v) => Ok((k.as_str().to_string(), v.clone())),
             ValueView::ValuePair(k, v) => Ok((k.to_string_value(), v.clone())),
-            _ => Err(RuntimeError::new(
+            _ => Err(ParseFailure::new(
                 "RakuAST::Regex quantifier constructors take only named arguments",
             )),
         })
@@ -232,7 +233,7 @@ pub(super) fn construct(
     class_name: &str,
     method: &str,
     args: &[Value],
-) -> Option<Result<Value, RuntimeError>> {
+) -> Option<Result<Value, ParseFailure>> {
     if method != "new" {
         return None;
     }
@@ -252,7 +253,7 @@ fn construct_class(
     class: RakuAstClass,
     class_name: &str,
     args: &[Value],
-) -> Result<Value, RuntimeError> {
+) -> Result<Value, ParseFailure> {
     let args = named(args)?;
     // Rakudo's field order, which the renderer follows.
     let order: &[&str] = match class {
@@ -278,7 +279,7 @@ fn construct_class(
             _ => true,
         };
         if !valid {
-            return Err(RuntimeError::new(format!(
+            return Err(ParseFailure::new(format!(
                 "{class_name}.new: `{name}` is not a valid value"
             )));
         }
@@ -298,14 +299,14 @@ fn construct_class(
         }
     }
     if let Some((key, _)) = args.iter().find(|(key, _)| !order.contains(&key.as_str())) {
-        return Err(RuntimeError::new(format!(
+        return Err(ParseFailure::new(format!(
             "{class_name}.new does not accept `{key}`"
         )));
     }
     if class == RakuAstClass::RegexQuantifiedAtom {
         for required in ["atom", "quantifier"] {
             if !fields.iter().any(|f| f.name == Some(required)) {
-                return Err(RuntimeError::new(format!(
+                return Err(ParseFailure::new(format!(
                     "{class_name}.new requires `{required}`"
                 )));
             }

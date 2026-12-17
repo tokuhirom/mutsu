@@ -22,8 +22,9 @@ use super::lower::{
 use super::view::{node_field, plain_infix, unsupported as unsupported_expr, view_expr};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
+use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{Value, ValueView};
 
 /// Whether the base operator `op` is list-associative, which makes a reversed
 /// application of it an `ApplyListInfix` (measured: `,` `min` `max` `minmax`
@@ -133,7 +134,7 @@ fn view_assign(
     left: &Expr,
     right: &Expr,
     whole: &Expr,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let class = match meta {
         "X" | "Z" => meta_class(meta).ok_or_else(|| unsupported_expr(&format!("{whole:?}")))?,
         _ => return Err(unsupported_expr(&format!("{whole:?}"))),
@@ -168,7 +169,7 @@ pub(super) fn view_node(
     left: &Expr,
     right: &Expr,
     whole: &Expr,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let Some(class) = meta_class(meta) else {
         return Err(unsupported_expr(&format!("{whole:?}")));
     };
@@ -226,7 +227,7 @@ pub(super) fn view_bracketed_assignment(
     names: &NameScope,
     expr: &Expr,
     depth: usize,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     if depth == 0 || depth > 128 {
         return Err(unsupported_expr(
             "a bracketed infix nested beyond 128 levels",
@@ -293,7 +294,7 @@ pub(super) fn view_bracketed_assignment(
 /// The `(meta, op)` an `infix` node of a metaoperator application spells, or
 /// `None` for an ordinary infix.
 // Cost: O(1).
-fn spelling(infix: &RakuAstNode) -> Result<Option<(&'static str, String)>, RuntimeError> {
+fn spelling(infix: &RakuAstNode) -> Result<Option<(&'static str, String)>, ParseFailure> {
     if let Some(meta) = meta_of(infix.class) {
         let base = super::lower::named_child_or_positional(infix)?;
         if base.class != RakuAstClass::Infix {
@@ -348,7 +349,7 @@ fn lower_eq_meta_assignment(
     node: &RakuAstNode,
     kind: crate::ast::parsed::BracketedMeta,
     depth: u8,
-) -> Result<Expr, RuntimeError> {
+) -> Result<Expr, ParseFailure> {
     let operands = list_field(node, "operands")?;
     if operands.len() != 2 {
         return Err(unsupported(node));
@@ -367,7 +368,7 @@ fn lower_eq_meta_assignment(
 /// A metaoperator application node as the parser's [`Expr::MetaOp`] chain, or
 /// `None` when `node` is not one.
 // Cost: O(n), n = nodes of the operands.
-pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Option<Result<Expr, RuntimeError>> {
+pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Option<Result<Expr, ParseFailure>> {
     match node.class {
         RakuAstClass::ApplyListInfix | RakuAstClass::ApplyInfix => {}
         _ => return None,
@@ -396,7 +397,7 @@ fn lower_assign(
     names: &NameScope,
     node: &RakuAstNode,
     assign: &RakuAstNode,
-) -> Option<Result<Expr, RuntimeError>> {
+) -> Option<Result<Expr, ParseFailure>> {
     let inner = super::lower::named_child_or_positional(assign).ok()?;
     let meta = meta_of(inner.class).filter(|m| *m != "R")?;
     Some((|| {
@@ -415,7 +416,7 @@ fn fold(
     node: &RakuAstNode,
     meta: &str,
     op: String,
-) -> Result<Expr, RuntimeError> {
+) -> Result<Expr, ParseFailure> {
     let operands = if node.class == RakuAstClass::ApplyInfix {
         vec![
             lower_expr(names, named_child(node, "left")?)?,

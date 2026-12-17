@@ -20,7 +20,8 @@ use std::cell::Cell;
 
 use super::{RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Stmt;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::ast::parse_failure::ParseFailure;
+use crate::value::{Value, ValueView};
 
 thread_local! {
     /// The line of the statement being lowered, for the call-site markers the
@@ -48,7 +49,7 @@ pub(super) fn trace_field(stmt: &Stmt) -> Option<RakuAstField> {
 
 /// Restore a trace hook before compiling the statement that owns it.
 // Cost: O(n), n = source text length.
-pub(super) fn trace_of(node: &RakuAstNode) -> Result<Option<Stmt>, RuntimeError> {
+pub(super) fn trace_of(node: &RakuAstNode) -> Result<Option<Stmt>, ParseFailure> {
     let Some(field) = node.fields.iter().find(|f| f.name == Some(TRACE_FIELD)) else {
         return Ok(None);
     };
@@ -156,14 +157,14 @@ fn line_in(value: &Value) -> Option<i64> {
 /// `set-origin($origin)`: the node's origin becomes `$origin` (a
 /// `RakuAST::Origin`, or its type object, which reads as none), answered back.
 // Cost: O(1).
-pub(crate) fn set_origin(node: &mut RakuAstNode, origin: &Value) -> Result<Value, RuntimeError> {
+pub(crate) fn set_origin(node: &mut RakuAstNode, origin: &Value) -> Result<Value, ParseFailure> {
     let is_origin = match origin.view() {
         ValueView::Instance { class_name, .. } => class_name == crate::sym!("RakuAST::Origin"),
         ValueView::Package(name) => name == crate::sym!("RakuAST::Origin"),
         _ => false,
     };
     if !is_origin {
-        return Err(RuntimeError::new(format!(
+        return Err(ParseFailure::new(format!(
             "X::TypeCheck::Binding::Parameter: Type check failed in binding to parameter \
              '$origin'; expected RakuAST::Origin but got {}",
             crate::value::type_name::value_type_name(origin)

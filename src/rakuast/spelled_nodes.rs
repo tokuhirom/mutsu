@@ -3,8 +3,9 @@
 use super::view::{leaf_field, view_expr};
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
+use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value};
+use crate::value::Value;
 
 /// `Statement::Empty`, the node of a bare `;`.
 // Cost: O(1).
@@ -22,7 +23,7 @@ pub(super) fn statement_empty() -> RakuAstNode {
 pub(super) fn hyper_meta_method(
     names: &NameScope,
     call: &Expr,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let mut node = view_expr(names, call)?;
     for field in &mut node.fields {
         if field.name == Some("postfix")

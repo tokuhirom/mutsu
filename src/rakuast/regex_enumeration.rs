@@ -11,9 +11,10 @@
 //! parenthesised expression.
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::regex_tree::{CharClassElement, EnumerationElement, PropertyPredicate};
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{Value, ValueView};
 
 fn named(name: &'static str, value: Value) -> RakuAstField {
     RakuAstField {
@@ -42,7 +43,7 @@ fn node(class: RakuAstClass, fields: Vec<RakuAstField>) -> Value {
 pub(super) fn view_node(
     names: &NameScope,
     elements: &[CharClassElement],
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     Ok(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::RegexAssertionCharClass,
@@ -53,7 +54,7 @@ pub(super) fn view_node(
     })
 }
 
-fn view_element(names: &NameScope, element: &CharClassElement) -> Result<Value, RuntimeError> {
+fn view_element(names: &NameScope, element: &CharClassElement) -> Result<Value, ParseFailure> {
     Ok(match element {
         CharClassElement::Enumeration { negated, elements } => {
             let mut fields = Vec::new();
@@ -98,7 +99,7 @@ fn view_element(names: &NameScope, element: &CharClassElement) -> Result<Value, 
 
 /// `<Latin>` as a words `QuotedString`, `(1)` as a parenthesised expression.
 // Cost: O(|predicate|).
-fn view_predicate(names: &NameScope, predicate: &PropertyPredicate) -> Result<Value, RuntimeError> {
+fn view_predicate(names: &NameScope, predicate: &PropertyPredicate) -> Result<Value, ParseFailure> {
     match predicate {
         PropertyPredicate::Words(text) => Ok(Value::rakuast(Box::new(super::view::word_quote(
             text.trim(),
@@ -274,7 +275,7 @@ pub(super) fn construct(
     class_name: &str,
     method: &str,
     args: &[Value],
-) -> Option<Result<Value, RuntimeError>> {
+) -> Option<Result<Value, ParseFailure>> {
     if method != "new" {
         return None;
     }
@@ -294,7 +295,7 @@ pub(super) fn construct(
         _ => return None,
     };
     let (named_args, positional_args) = pairs(args);
-    let error = |what: &str| Some(Err(RuntimeError::new(format!("{class_name}.new {what}"))));
+    let error = |what: &str| Some(Err(ParseFailure::new(format!("{class_name}.new {what}"))));
     let mut fields = Vec::new();
     match class {
         RakuAstClass::RegexAssertionCharClass => {

@@ -4,13 +4,13 @@
 
 use super::RakuAstNode;
 use super::view::{comma_list_node, unsupported};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, Stmt};
 use crate::scope::NameScope;
-use crate::value::RuntimeError;
 
 /// The comma list of a marked loop step.
 // Cost: O(n), n = size of the step's items.
-pub(super) fn view_node(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn view_node(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFailure> {
     let Expr::DoBlock { body, .. } = expr else {
         return Err(unsupported("loop step comma without its execution block"));
     };

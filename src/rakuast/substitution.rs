@@ -36,14 +36,15 @@ use super::view::{
     unsupported as unsupported_what, view_expr,
 };
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, SubstThunk};
 use crate::regex_tree::{RegexAdverb, RegexTree};
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{Value, ValueView};
 
 /// `s///`, `S///` and `tr///` as their RakuAST nodes.
 // Cost: O(n), n = size of the pattern and replacement.
-pub(super) fn view_node(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn view_node(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFailure> {
     match expr {
         Expr::Subst {
             samespace,
@@ -92,7 +93,7 @@ fn substitution(
     replacement: &str,
     thunk: Option<&SubstThunk>,
     tree: Option<&RegexTree>,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let tree =
         tree.ok_or_else(|| unsupported_what("substitution pattern without a source tree"))?;
     // `ss/a/b/` sets `samespace` without writing an adverb; `s:ss/a/b/` writes one.
@@ -168,7 +169,7 @@ fn transliteration(
     to: &str,
     destructive: bool,
     adverbs: &[String],
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let mut fields = vec![
         leaf_field(Some("destructive"), Value::truth(destructive)),
         node_field(Some("left"), quoted_string(Value::str(from.to_string()))),
@@ -194,8 +195,8 @@ fn transliteration(
 /// The `adverbs` field, left out when there are none.
 fn push_adverbs(
     fields: &mut Vec<RakuAstField>,
-    nodes: impl Iterator<Item = Result<RakuAstNode, RuntimeError>>,
-) -> Result<(), RuntimeError> {
+    nodes: impl Iterator<Item = Result<RakuAstNode, ParseFailure>>,
+) -> Result<(), ParseFailure> {
     let nodes = nodes
         .map(|node| node.map(|n| Value::rakuast(Box::new(n))))
         .collect::<Result<Vec<_>, _>>()?;
@@ -213,7 +214,7 @@ fn push_adverbs(
 pub(super) fn adverb_node(
     names: &NameScope,
     adverb: &RegexAdverb,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let digits = adverb
         .name
         .chars()
@@ -316,7 +317,7 @@ fn argument_text(node: &RakuAstNode) -> Option<String> {
 
 /// The adverbs a node lists, as the parser spells them.
 // Cost: O(a * n), a = number of adverbs, n = size of an argument.
-fn adverbs_of(names: &NameScope, node: &RakuAstNode) -> Result<Vec<RegexAdverb>, RuntimeError> {
+fn adverbs_of(names: &NameScope, node: &RakuAstNode) -> Result<Vec<RegexAdverb>, ParseFailure> {
     if !node.fields.iter().any(|f| f.name == Some("adverbs")) {
         return Ok(Vec::new());
     }
@@ -333,7 +334,7 @@ fn adverbs_of(names: &NameScope, node: &RakuAstNode) -> Result<Vec<RegexAdverb>,
 pub(super) fn lower_adverb(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<RegexAdverb, RuntimeError> {
+) -> Result<RegexAdverb, ParseFailure> {
     let string = |v: Value| match v.view() {
         ValueView::Str(s) => Ok(s.to_string()),
         _ => Err(unsupported(node)),
@@ -377,7 +378,7 @@ pub(super) struct LoweredMatchAdverbs {
 pub(super) fn lower_match_adverbs(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<LoweredMatchAdverbs, RuntimeError> {
+) -> Result<LoweredMatchAdverbs, ParseFailure> {
     let mut adverbs = Vec::new();
     let mut pos_expr = None;
     let mut continue_expr = None;
@@ -460,7 +461,7 @@ pub(super) fn is_plain_qq_source(text: &str) -> bool {
 pub(super) fn lower_substitution(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<Expr, RuntimeError> {
+) -> Result<Expr, ParseFailure> {
     let adverbs = adverbs_of(names, node)?;
     let samespace = bool_field(node, "samespace")?;
     // `None` for `s[a] = EXPR`, the operator of `s[a] OP= EXPR`.
@@ -576,7 +577,7 @@ pub(super) fn lower_substitution(
 }
 
 /// A table side: a quoted string of plain text.
-fn table_text(names: &NameScope, node: &RakuAstNode) -> Result<String, RuntimeError> {
+fn table_text(names: &NameScope, node: &RakuAstNode) -> Result<String, ParseFailure> {
     match lower_expr(names, node)? {
         Expr::Literal(v) | Expr::LiteralSrc(v, _) => match v.view() {
             crate::ast::LitView::Str(s) => Ok(s.to_string()),
@@ -591,7 +592,7 @@ fn table_text(names: &NameScope, node: &RakuAstNode) -> Result<String, RuntimeEr
 pub(super) fn lower_transliteration(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<Expr, RuntimeError> {
+) -> Result<Expr, ParseFailure> {
     let (mut delete, mut complement, mut squash) = (false, false, false);
     let mut written = Vec::new();
     for adverb in adverbs_of(names, node)? {

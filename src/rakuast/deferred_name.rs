@@ -4,15 +4,16 @@ use super::lower::{leaf_str, lower_expr, unsupported};
 use super::view::{leaf_field, view_expr, view_literal};
 use super::{RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
+use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
 use crate::symbol::Symbol;
-use crate::value::{RuntimeError, Value};
+use crate::value::Value;
 
 // Cost: O(n), n = nodes of the fallback expression.
 pub(super) fn view_node(
     names: &NameScope,
     expr: &Expr,
-) -> Option<Result<RakuAstNode, RuntimeError>> {
+) -> Option<Result<RakuAstNode, ParseFailure>> {
     match expr {
         Expr::ExportTermOrCall { name, call } => Some(view_expr(names, call).map(|mut node| {
             node.fields.push(leaf_field(
@@ -38,7 +39,7 @@ pub(super) fn view_node(
 }
 
 // Cost: O(n), n = nodes of the fallback expression.
-pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Option<Result<Expr, RuntimeError>> {
+pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Option<Result<Expr, ParseFailure>> {
     if node
         .fields
         .iter()

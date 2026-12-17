@@ -19,10 +19,11 @@
 use super::lower::{lower_block, named_child_or_positional};
 use super::view::{block_node, node_field, statement_expression};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{PhaserKind, Stmt};
 use crate::scope::NameScope;
 use crate::symbol::Symbol;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{Value, ValueView};
 
 /// The hidden field's name.
 const FIELD: &str = "condition-source";
@@ -45,7 +46,7 @@ pub(super) fn view_node(
     kind: &PhaserKind,
     body: &[Stmt],
     condition: &Symbol,
-) -> Result<Option<RakuAstNode>, RuntimeError> {
+) -> Result<Option<RakuAstNode>, ParseFailure> {
     let (class, is_pre) = match kind {
         PhaserKind::Pre => (RakuAstClass::StatementPrefixPhaserPre, true),
         PhaserKind::Post => (RakuAstClass::StatementPrefixPhaserPost, false),
@@ -100,7 +101,7 @@ pub(super) fn lower(
     names: &NameScope,
     node: &RakuAstNode,
     kind: PhaserKind,
-) -> Result<Stmt, RuntimeError> {
+) -> Result<Stmt, ParseFailure> {
     let condition = node
         .fields
         .iter()

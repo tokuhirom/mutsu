@@ -3,8 +3,9 @@
 use std::cell::RefCell;
 
 use crate::ast::Expr;
+use crate::ast::parse_failure::ParseFailure;
 use crate::symbol::Symbol;
-use crate::value::{RuntimeError, Value};
+use crate::value::Value;
 
 thread_local! {
     static LABELS: RefCell<Vec<(Symbol, Value)>> = const { RefCell::new(Vec::new()) };
@@ -21,7 +22,7 @@ impl Drop for Scope {
 }
 
 // Cost: O(n), n = label name length.
-pub(super) fn enter(name: Option<&str>) -> Result<Scope, RuntimeError> {
+pub(super) fn enter(name: Option<&str>) -> Result<Scope, ParseFailure> {
     let Some(name) = name else {
         return Ok(Scope(false));
     };
@@ -32,7 +33,7 @@ pub(super) fn enter(name: Option<&str>) -> Result<Scope, RuntimeError> {
         let mut labels = labels.borrow_mut();
         labels
             .try_reserve(1)
-            .map_err(|_| RuntimeError::new("RakuAST label scope is too large"))?;
+            .map_err(|_| ParseFailure::new("RakuAST label scope is too large"))?;
         labels.push((Symbol::intern(name), value));
         Ok(Scope(true))
     })

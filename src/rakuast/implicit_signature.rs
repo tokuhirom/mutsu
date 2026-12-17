@@ -14,6 +14,7 @@
 //! `self.n.item` (`.list` for `@`, `.hash` for `%`), also without origins.
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::value::{Value, ValueView};
 
 fn node(class: RakuAstClass, fields: Vec<RakuAstField>) -> Value {
@@ -244,7 +245,7 @@ pub(super) fn pkg(
     names: &crate::scope::NameScope,
     name: Option<crate::symbol::Symbol>,
     body: &[crate::ast::Stmt],
-) -> Result<RakuAstNode, crate::value::RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let _package = crate::scope::PackageGuard::enter(names, name.map(|n| n.resolve().to_string()));
     super::view::block_node(names, body)
 }

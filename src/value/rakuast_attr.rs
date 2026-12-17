@@ -44,6 +44,7 @@ impl Value {
         let index = crate::value::numeric_coerce::to_int(index);
         self.0.with_rakuast_inplace(|node| {
             crate::rakuast::statement_insert::insert_statement(node, index, statement.clone())
+                .map_err(Into::into)
         })
     }
 }

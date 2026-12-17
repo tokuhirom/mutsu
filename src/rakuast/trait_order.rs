@@ -10,13 +10,14 @@
 use super::view::node_field;
 use super::{RakuAstClass, RakuAstNode};
 use crate::ast::Expr;
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::parsed::TypeDeclSpans;
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value};
+use crate::value::Value;
 
 /// A trait node over a type named `name` (`Trait::Does(R)`, `Trait::Of(Int)`).
 // Cost: O(|name|).
-fn type_trait(names: &NameScope, class: RakuAstClass, name: &str) -> Result<Value, RuntimeError> {
+fn type_trait(names: &NameScope, class: RakuAstClass, name: &str) -> Result<Value, ParseFailure> {
     Ok(Value::rakuast(Box::new(RakuAstNode {
         origin: Default::default(),
         class,
@@ -34,7 +35,7 @@ pub(super) fn enum_traits(
     roles: &[String],
     export: Option<Value>,
     spans: Option<&TypeDeclSpans>,
-) -> Result<Vec<Value>, RuntimeError> {
+) -> Result<Vec<Value>, ParseFailure> {
     let does = roles
         .iter()
         .map(|role| type_trait(names, RakuAstClass::TraitDoes, role))
@@ -58,7 +59,7 @@ pub(super) fn subset_traits(
     custom_traits: &[(String, Option<Expr>)],
     of: Option<&str>,
     spans: Option<&TypeDeclSpans>,
-) -> Result<Vec<Value>, RuntimeError> {
+) -> Result<Vec<Value>, ParseFailure> {
     let others = super::decl_traits::view_node(names, custom_traits)?;
     let written = |at: u8, span: crate::ast::SrcSpan, default: u8| {
         if span.is_some() { at } else { default }

@@ -19,10 +19,11 @@ use super::view::{
     blockoid, build_type_node, node_field, package_header_fields, signature, unsupported,
 };
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{ParamDef, Stmt};
 use crate::scope::NameScope;
 use crate::symbol::Symbol;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{Value, ValueView};
 
 /// The fields of a `Stmt::RoleDecl` the RakuAST node is built from.
 pub(super) struct RoleDecl<'a> {
@@ -43,7 +44,7 @@ pub(super) struct RoleDecl<'a> {
 pub(super) fn view_node(
     names: &NameScope,
     role: RoleDecl<'_>,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let is_lexical = role.is_lexical;
     // Any plain trait name is a trait of the program's own (`is array_type(T)`),
     // rendered by name.
@@ -171,7 +172,7 @@ fn parent_clause(
     owner: &RakuAstNode,
     type_node: &RakuAstNode,
     from_is: bool,
-) -> Result<Stmt, RuntimeError> {
+) -> Result<Stmt, ParseFailure> {
     let name = super::type_lower::parent_type_constraint(names, owner, type_node)?;
     let args = super::type_lower::type_application_args(names, owner, type_node)?;
     Ok(Stmt::DoesDecl {
@@ -185,7 +186,7 @@ fn parent_clause(
 /// `RakuAST::Role` -> `Stmt::RoleDecl`, with the header clauses back at the
 /// front of the body.
 // Cost: O(n), n = size of the node.
-pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
+pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     let retained = super::role_header::retained_name(node)?;
     let head = package_head(names, node, || {
         retained.unwrap_or_else(crate::parser::next_anon_role_name)
@@ -297,7 +298,7 @@ pub(super) fn also_statement(
     names: &NameScope,
     role: &str,
     args: Option<&[crate::ast::Expr]>,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let does = RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::TraitDoes,
@@ -322,7 +323,7 @@ pub(super) fn also_statement(
 
 /// `Statement::Also` with one `Trait::Does` -> the `also`-flagged `DoesDecl`.
 // Cost: O(k), k = length of the role's spelling.
-pub(super) fn lower_also(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
+pub(super) fn lower_also(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     let Some(RakuAstField {
         value: RakuAstFieldValue::List(items),
         ..
@@ -453,6 +454,6 @@ pub(super) fn also_is_statement(trait_node: Value) -> RakuAstNode {
     }
 }
 
-fn unsupported_node(node: &RakuAstNode) -> RuntimeError {
+fn unsupported_node(node: &RakuAstNode) -> ParseFailure {
     super::lower::unsupported(node)
 }

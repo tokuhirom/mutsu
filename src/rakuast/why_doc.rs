@@ -9,7 +9,8 @@
 //! or lowering reads.
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::ast::parse_failure::ParseFailure;
+use crate::value::{Value, ValueView};
 
 /// The hidden field holding the documentation node.
 const FIELD: &str = "WHY";
@@ -87,7 +88,7 @@ pub(crate) fn why(node: &RakuAstNode) -> Value {
 /// Check that `value` is a `Doc::Declarator` (a node or its type object), as
 /// the `RakuAST::Doc::Declarator $WHY` parameter does.
 // Cost: O(1).
-fn check(value: &Value) -> Result<(), RuntimeError> {
+fn check(value: &Value) -> Result<(), ParseFailure> {
     let ok = match value.view() {
         ValueView::RakuAst(node) => node.class == RakuAstClass::DocDeclarator,
         ValueView::Package(name) => name == crate::sym!("RakuAST::Doc::Declarator"),
@@ -96,7 +97,7 @@ fn check(value: &Value) -> Result<(), RuntimeError> {
     if ok {
         return Ok(());
     }
-    Err(RuntimeError::new(format!(
+    Err(ParseFailure::new(format!(
         "X::TypeCheck::Binding::Parameter: Type check failed in binding to parameter '$WHY'; \
          expected RakuAST::Doc::Declarator but got {}",
         crate::value::type_name::value_type_name(value)
@@ -106,7 +107,7 @@ fn check(value: &Value) -> Result<(), RuntimeError> {
 /// `set-WHY($doc)`: keep `$doc` when it is defined (a type object leaves the
 /// stored documentation alone, as rakudo does) and answer `Nil`.
 // Cost: O(f), f = fields of the node.
-pub(crate) fn set_why(node: &mut RakuAstNode, doc: &Value) -> Result<Value, RuntimeError> {
+pub(crate) fn set_why(node: &mut RakuAstNode, doc: &Value) -> Result<Value, ParseFailure> {
     check(doc)?;
     if matches!(doc.view(), ValueView::RakuAst(_)) {
         let value = RakuAstFieldValue::Node(without_cycle(node, doc));
@@ -127,7 +128,7 @@ pub(crate) fn set_why(node: &mut RakuAstNode, doc: &Value) -> Result<Value, Runt
 pub(super) fn split_arg(
     class_name: &str,
     args: &[Value],
-) -> Result<(Vec<Value>, Option<Value>), RuntimeError> {
+) -> Result<(Vec<Value>, Option<Value>), ParseFailure> {
     if !super::ctor_names::declares(class_name, FIELD) {
         return Ok((args.to_vec(), None));
     }

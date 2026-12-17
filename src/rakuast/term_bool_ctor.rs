@@ -5,7 +5,8 @@
 //! (#18982).
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
-use crate::value::{RuntimeError, Value};
+use crate::ast::parse_failure::ParseFailure;
+use crate::value::Value;
 
 /// The node `class_name.method(args)` builds, or `None` when `class_name` is
 /// not `Term::True`/`Term::False` or `method` is not `new`.
@@ -14,7 +15,7 @@ pub(super) fn construct(
     class_name: &str,
     method: &str,
     args: &[Value],
-) -> Option<Result<Value, RuntimeError>> {
+) -> Option<Result<Value, ParseFailure>> {
     let identifier = match class_name {
         "RakuAST::Term::True" => "True",
         "RakuAST::Term::False" => "False",
@@ -24,7 +25,7 @@ pub(super) fn construct(
         return None;
     }
     if !args.is_empty() {
-        return Some(Err(RuntimeError::new(format!(
+        return Some(Err(ParseFailure::new(format!(
             "{class_name}.new expects no arguments"
         ))));
     }

@@ -418,7 +418,7 @@ impl Interpreter {
                     Ok(lowered) => lowered,
                     Err(refusal) => {
                         self.validate_eval_source(&stmts)?;
-                        return Err(refusal);
+                        return Err(refusal.into());
                     }
                 };
                 self.validate_and_run_eval_unit(stmts, false, Some(src))

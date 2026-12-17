@@ -17,13 +17,14 @@
 //!   node).
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::ast::parse_failure::ParseFailure;
+use crate::value::{Value, ValueView};
 
-fn block(node: &RakuAstNode, method: &str) -> Result<(), RuntimeError> {
+fn block(node: &RakuAstNode, method: &str) -> Result<(), ParseFailure> {
     if node.class == RakuAstClass::DocBlock {
         Ok(())
     } else {
-        Err(RuntimeError::new(format!(
+        Err(ParseFailure::new(format!(
             "{method} is only available on RakuAST::Doc::Block"
         )))
     }
@@ -44,8 +45,8 @@ fn in_constructor_order(node: &mut RakuAstNode) {
     node.fields.sort_by_key(rank);
 }
 
-fn type_error(param: &str, expected: &str, got: &Value) -> RuntimeError {
-    RuntimeError::new(format!(
+fn type_error(param: &str, expected: &str, got: &Value) -> ParseFailure {
+    ParseFailure::new(format!(
         "X::TypeCheck::Binding::Parameter: Type check failed in binding to parameter \
          '${param}'; expected {expected} but got {}",
         crate::value::type_name::value_type_name(got)
@@ -70,7 +71,7 @@ fn set_leaf(node: &mut RakuAstNode, name: &'static str, value: Option<Value>) {
 
 /// `set-type($type)`.
 // Cost: O(f), f = fields of the node.
-pub(crate) fn set_type(node: &mut RakuAstNode, value: &Value) -> Result<Value, RuntimeError> {
+pub(crate) fn set_type(node: &mut RakuAstNode, value: &Value) -> Result<Value, ParseFailure> {
     block(node, "set-type")?;
     if !matches!(value.view(), ValueView::Str(_)) {
         return Err(type_error("type", "Str", value));
@@ -82,7 +83,7 @@ pub(crate) fn set_type(node: &mut RakuAstNode, value: &Value) -> Result<Value, R
 
 /// `set-margin($margin)`.
 // Cost: O(f), f = fields of the node.
-pub(crate) fn set_margin(node: &mut RakuAstNode, value: &Value) -> Result<Value, RuntimeError> {
+pub(crate) fn set_margin(node: &mut RakuAstNode, value: &Value) -> Result<Value, ParseFailure> {
     block(node, "set-margin")?;
     if !matches!(value.view(), ValueView::Str(_)) {
         return Err(type_error("margin", "Str", value));
@@ -94,7 +95,7 @@ pub(crate) fn set_margin(node: &mut RakuAstNode, value: &Value) -> Result<Value,
 
 /// `set-level($level)`: `0` is no level at all.
 // Cost: O(f), f = fields of the node.
-pub(crate) fn set_level(node: &mut RakuAstNode, value: &Value) -> Result<Value, RuntimeError> {
+pub(crate) fn set_level(node: &mut RakuAstNode, value: &Value) -> Result<Value, ParseFailure> {
     block(node, "set-level")?;
     let Some(level) = value.as_int() else {
         return Err(type_error("level", "Int", value));
@@ -125,7 +126,7 @@ fn list_mut<'a>(node: &'a mut RakuAstNode, name: &'static str) -> &'a mut Vec<Va
 
 /// `set-paragraphs(@paragraphs)`.
 // Cost: O(f + n), f = fields of the node, n = paragraphs given.
-pub(crate) fn set_paragraphs(node: &mut RakuAstNode, value: &Value) -> Result<Value, RuntimeError> {
+pub(crate) fn set_paragraphs(node: &mut RakuAstNode, value: &Value) -> Result<Value, ParseFailure> {
     block(node, "set-paragraphs")?;
     let items = value
         .as_list_items()
@@ -140,7 +141,7 @@ pub(crate) fn set_paragraphs(node: &mut RakuAstNode, value: &Value) -> Result<Va
 pub(crate) fn add_paragraph(
     node: &mut RakuAstNode,
     paragraph: &Value,
-) -> Result<Value, RuntimeError> {
+) -> Result<Value, ParseFailure> {
     block(node, "add-paragraph")?;
     list_mut(node, "paragraphs").push(paragraph.clone());
     in_constructor_order(node);
@@ -150,7 +151,7 @@ pub(crate) fn add_paragraph(
 /// `set-config(%config)`: the pairs of a `Map`/`Hash` in key order, or a list
 /// of pairs as given; `Nil` is accepted and changes nothing.
 // Cost: O(f + k log k), f = fields of the node, k = keys given.
-pub(crate) fn set_config(node: &mut RakuAstNode, config: &Value) -> Result<Value, RuntimeError> {
+pub(crate) fn set_config(node: &mut RakuAstNode, config: &Value) -> Result<Value, ParseFailure> {
     block(node, "set-config")?;
     if config.is_nil() {
         return Ok(Value::NIL);
@@ -170,7 +171,7 @@ pub(crate) fn set_config(node: &mut RakuAstNode, config: &Value) -> Result<Value
             .collect()
     });
     let Some(pairs) = pairs else {
-        return Err(RuntimeError::new(format!(
+        return Err(ParseFailure::new(format!(
             "A doc block config must be a map or a list of pairs, got {}",
             crate::value::type_name::value_type_name(config)
         )));
@@ -186,7 +187,7 @@ pub(crate) fn add_config(
     node: &mut RakuAstNode,
     key: &Value,
     value: &Value,
-) -> Result<Value, RuntimeError> {
+) -> Result<Value, ParseFailure> {
     block(node, "add-config")?;
     let ValueView::Str(key) = key.view() else {
         return Err(type_error("key", "Str", key));
@@ -270,7 +271,7 @@ fn named_pairs(args: &[Value]) -> Vec<(String, Value)> {
 /// element ending in a newline (`""` when there are none). A missing lemma is
 /// the `Any` type object. The rest goes to `new` as it is.
 // Cost: O(a + n), a = arguments, n = size of the paragraphs.
-pub(crate) fn from_alias(args: &[Value]) -> Result<Value, RuntimeError> {
+pub(crate) fn from_alias(args: &[Value]) -> Result<Value, ParseFailure> {
     let mut pairs = named_pairs(args);
     let take = |pairs: &mut Vec<(String, Value)>, name: &str| {
         let at = pairs.iter().rposition(|(key, _)| key == name)?;
@@ -304,7 +305,7 @@ pub(crate) fn from_alias(args: &[Value]) -> Result<Value, RuntimeError> {
 /// `Doc::Block.from-config(:type, :$key, ...)`: a `Doc::Block` whose only
 /// paragraph is the key.
 // Cost: O(a), a = arguments.
-pub(crate) fn from_config(args: &[Value]) -> Result<Value, RuntimeError> {
+pub(crate) fn from_config(args: &[Value]) -> Result<Value, ParseFailure> {
     let mut pairs = named_pairs(args);
     let key = pairs
         .iter()
@@ -317,13 +318,13 @@ pub(crate) fn from_config(args: &[Value]) -> Result<Value, RuntimeError> {
 }
 
 // Cost: O(a), a = arguments.
-fn construct_block(pairs: Vec<(String, Value)>) -> Result<Value, RuntimeError> {
+fn construct_block(pairs: Vec<(String, Value)>) -> Result<Value, ParseFailure> {
     let args: Vec<Value> = pairs
         .into_iter()
         .map(|(name, value)| Value::pair(name, value))
         .collect();
     super::named_ctor::construct("RakuAST::Doc::Block", &args).unwrap_or_else(|| {
-        Err(RuntimeError::new(
+        Err(ParseFailure::new(
             "RakuAST::Doc::Block.new is not available",
         ))
     })

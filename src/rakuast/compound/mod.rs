@@ -4,6 +4,7 @@
 //! shape lives here, so the parser, the `.AST` view and `EVAL` of a
 //! hand-built tree share it.
 
+use crate::ast::parse_failure::ParseFailure;
 mod callon;
 pub(crate) mod expansion;
 pub(crate) mod lower;
@@ -29,8 +30,8 @@ use set::*;
 
 /// A compound-lowering failure as the runtime error `EVAL` raises.
 // Cost: O(n), n = length of the message.
-pub(crate) fn runtime_error(error: PError) -> crate::value::RuntimeError {
-    crate::value::RuntimeError::new(error.to_string())
+pub(crate) fn runtime_error(error: PError) -> ParseFailure {
+    ParseFailure::new(error.to_string())
 }
 
 /// `lhs OP= rhs` as the compiler runs it, for a consumer that holds the base

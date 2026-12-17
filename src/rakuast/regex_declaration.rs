@@ -1,10 +1,11 @@
 //! Regex declaration nodes and their parser-owned reflection provenance.
 use super::view::{leaf_field, name_from_identifier, node_field, regex_node, signature};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, ParamDef, Stmt};
 use crate::regex_tree::RegexTree;
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value};
+use crate::value::Value;
 
 /// `[my|our] token NAME(SIG) { … }`: scope precedes the method-style signature
 /// and body; the default `has` scope is omitted.
@@ -17,7 +18,7 @@ pub(super) fn view_node(
     placement: (Option<&str>, Option<&str>),
     param_defs: &[ParamDef],
     export_trait: Option<Value>,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let _underscore_scope = super::underscore_bindings::Scope::parameters(param_defs);
     with_body(
         names,
@@ -40,7 +41,7 @@ pub(super) fn with_body(
     param_defs: &[ParamDef],
     body: RakuAstNode,
     traits: Vec<Value>,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let (scope, multiness) = placement;
     let mut fields = Vec::with_capacity(6);
     if let Some(scope) = scope {
@@ -101,7 +102,7 @@ pub(super) fn is_source_field(field: &RakuAstField) -> bool {
 pub(super) fn restore_source(
     node: &RakuAstNode,
     value: crate::ast::regex_lit::RegexLit,
-) -> Result<crate::ast::regex_lit::RegexLit, RuntimeError> {
+) -> Result<crate::ast::regex_lit::RegexLit, ParseFailure> {
     if !node.fields.iter().any(is_source_field) {
         return Ok(value);
     }
@@ -112,7 +113,7 @@ pub(super) fn restore_source(
 /// The `scope` a `token`/`regex`/`rule` declaration was written with: `my`,
 /// `our` or none.
 // Cost: O(1).
-pub(super) fn scope(is_my: bool, is_our: bool) -> Result<Option<&'static str>, RuntimeError> {
+pub(super) fn scope(is_my: bool, is_our: bool) -> Result<Option<&'static str>, ParseFailure> {
     match (is_my, is_our) {
         (false, false) => Ok(None),
         (true, false) => Ok(Some("my")),

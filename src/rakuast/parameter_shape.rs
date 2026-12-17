@@ -5,16 +5,17 @@ use super::view::{
     view_expr,
 };
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, ParamDef};
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{Value, ValueView};
 
 /// Build Rakudo's `array-shape` predicate block from the parser's dimensions.
 // Cost: O(d), d = number of dimensions and their expression trees.
 pub(super) fn view_node(
     names: &NameScope,
     pd: &ParamDef,
-) -> Result<Option<RakuAstNode>, RuntimeError> {
+) -> Result<Option<RakuAstNode>, ParseFailure> {
     let Some(dimensions) = &pd.shape_constraints else {
         return Ok(None);
     };
@@ -101,7 +102,7 @@ fn apply_method(operand: RakuAstNode, name: &str, arg: Option<RakuAstNode>) -> R
 
 /// Decode the generated `.list.ACCEPTS($_.shape).Bool` predicate back to dimensions.
 // Cost: O(d), d = number of dimensions and their expression trees.
-pub(super) fn lower(names: &NameScope, block: &RakuAstNode) -> Result<Vec<Expr>, RuntimeError> {
+pub(super) fn lower(names: &NameScope, block: &RakuAstNode) -> Result<Vec<Expr>, ParseFailure> {
     let blockoid = named(block, "body")?;
     let statement_list = nested_value(
         &blockoid
@@ -156,10 +157,10 @@ pub(super) fn lower(names: &NameScope, block: &RakuAstNode) -> Result<Vec<Expr>,
     Ok(vec![lower_expr(names, dimensions)?])
 }
 
-fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, RuntimeError> {
+fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, ParseFailure> {
     super::lower::lower_expr(names, node)
 }
-fn named<'a>(node: &'a RakuAstNode, name: &str) -> Result<&'a RakuAstNode, RuntimeError> {
+fn named<'a>(node: &'a RakuAstNode, name: &str) -> Result<&'a RakuAstNode, ParseFailure> {
     let field = node
         .fields
         .iter()
@@ -170,7 +171,7 @@ fn named<'a>(node: &'a RakuAstNode, name: &str) -> Result<&'a RakuAstNode, Runti
 fn nested_value<'a>(
     value: &'a RakuAstFieldValue,
     context: &str,
-) -> Result<&'a RakuAstNode, RuntimeError> {
+) -> Result<&'a RakuAstNode, ParseFailure> {
     let RakuAstFieldValue::Node(value) = value else {
         return Err(unsupported(&format!(
             "array-shape {context} is not a node field"
@@ -183,7 +184,7 @@ fn nested_value<'a>(
     };
     Ok(node)
 }
-fn nested_value_field(value: &Value) -> Result<&RakuAstNode, RuntimeError> {
+fn nested_value_field(value: &Value) -> Result<&RakuAstNode, ParseFailure> {
     let ValueView::RakuAst(node) = value.view() else {
         return Err(unsupported("array-shape operand"));
     };
@@ -192,20 +193,20 @@ fn nested_value_field(value: &Value) -> Result<&RakuAstNode, RuntimeError> {
 fn method_operand<'a>(
     node: &'a RakuAstNode,
     expected: &str,
-) -> Result<&'a RakuAstNode, RuntimeError> {
+) -> Result<&'a RakuAstNode, ParseFailure> {
     if node.class != RakuAstClass::ApplyPostfix || !method_name(node, expected)? {
         return Err(unsupported("array-shape method"));
     }
     named(node, "operand")
 }
-fn method_name(node: &RakuAstNode, expected: &str) -> Result<bool, RuntimeError> {
+fn method_name(node: &RakuAstNode, expected: &str) -> Result<bool, ParseFailure> {
     let postfix = named(node, "postfix")?;
     if postfix.class != RakuAstClass::CallMethod {
         return Ok(false);
     }
     Ok(name(named(postfix, "name")?)? == expected)
 }
-fn name(node: &RakuAstNode) -> Result<String, RuntimeError> {
+fn name(node: &RakuAstNode) -> Result<String, ParseFailure> {
     if let Some(field) = node.fields.first()
         && field.name.is_none()
         && let RakuAstFieldValue::Node(value) = &field.value
@@ -238,7 +239,7 @@ fn name(node: &RakuAstNode) -> Result<String, RuntimeError> {
     };
     Ok(value.to_string())
 }
-fn positional(node: &RakuAstNode) -> Result<&Value, RuntimeError> {
+fn positional(node: &RakuAstNode) -> Result<&Value, ParseFailure> {
     node.fields
         .first()
         .map(|f| match &f.value {
@@ -248,7 +249,7 @@ fn positional(node: &RakuAstNode) -> Result<&Value, RuntimeError> {
         .transpose()?
         .ok_or_else(|| unsupported("array-shape leaf"))
 }
-fn string_field(node: &RakuAstNode, field: &str) -> Result<String, RuntimeError> {
+fn string_field(node: &RakuAstNode, field: &str) -> Result<String, ParseFailure> {
     let value = node
         .fields
         .iter()

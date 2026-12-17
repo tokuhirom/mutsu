@@ -3,8 +3,9 @@ use super::lower::{named_child, named_child_or_positional, positional_leaf};
 use super::routine_traits::export_tags;
 use super::{RakuAstClass, RakuAstNode};
 use crate::ast::Expr;
+use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, ValueView};
+use crate::value::ValueView;
 const DEFAULT_TAG: &str = "DEFAULT";
 
 /// The flag-valued `is` traits a routine can carry.
@@ -31,7 +32,7 @@ impl IsTraits {
         &mut self,
         names: &NameScope,
         t: &RakuAstNode,
-    ) -> Result<bool, RuntimeError> {
+    ) -> Result<bool, ParseFailure> {
         let Ok(name_node) = named_child(t, "name") else {
             // `Trait::Is(type => TYPE)` is a user type trait, lowered through
             // the routine's custom-trait path.
@@ -103,7 +104,7 @@ fn is_operator_reference(reference: &str) -> bool {
 }
 
 /// The word of an `is assoc<word>` argument (`QuotedString(<words val>)`).
-fn assoc_value(names: &NameScope, argument: &RakuAstNode) -> Result<Option<String>, RuntimeError> {
+fn assoc_value(names: &NameScope, argument: &RakuAstNode) -> Result<Option<String>, ParseFailure> {
     if argument.class == RakuAstClass::CircumfixParentheses {
         return Ok(
             match super::attribute::lower_paren_argument(names, argument, argument)? {
@@ -133,7 +134,7 @@ fn assoc_value(names: &NameScope, argument: &RakuAstNode) -> Result<Option<Strin
 fn precedence_reference(
     names: &NameScope,
     argument: &RakuAstNode,
-) -> Result<Option<String>, RuntimeError> {
+) -> Result<Option<String>, ParseFailure> {
     if argument.class == RakuAstClass::QuotedString {
         return assoc_value(names, argument);
     }

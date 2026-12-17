@@ -527,9 +527,11 @@ fn meta_object_of(
         return Some(Ok(own));
     }
     Some(
-        crate::rakuast::parameter_param_def(&crate::scope::NameScope::default(), node).map(|def| {
-            crate::value::signature::make_parameter_value_from_param_def(&def, Some(&*interp))
-        }),
+        crate::rakuast::parameter_param_def(&crate::scope::NameScope::default(), node)
+            .map(|def| {
+                crate::value::signature::make_parameter_value_from_param_def(&def, Some(&*interp))
+            })
+            .map_err(Into::into),
     )
 }
 

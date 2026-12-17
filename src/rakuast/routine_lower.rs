@@ -1,14 +1,14 @@
 //! Named subroutine lowering.
 use super::RakuAstNode;
 use super::lower::*;
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Stmt, SubScope};
 use crate::scope::NameScope;
-use crate::value::RuntimeError;
 
 /// Lower `sub NAME (SIG) { … }` to `Stmt::SubDecl`. Only bare positional scalar
 /// parameters are handled; typed/named/slurpy/defaulted parameters and anonymous
 /// subs in expression position are the current coverage boundary.
-pub(super) fn lower_sub(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
+pub(super) fn lower_sub(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     let (name, name_expr) = declarator_name(names, node)?;
     let (params, param_defs) = signature_positional_params(names, node)?;
     let mut is_traits = super::routine_traits::IsTraits::default();
@@ -76,7 +76,7 @@ pub(super) fn lower_sub(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, R
 pub(super) fn declarator_name(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<(String, Option<crate::ast::Expr>), RuntimeError> {
+) -> Result<(String, Option<crate::ast::Expr>), ParseFailure> {
     match super::symbolic_deref::lower_declarator_name(names, named_child(node, "name")?)? {
         Some((name, expr)) => Ok((name, Some(expr))),
         None => Ok((call_name_str(node)?, None)),

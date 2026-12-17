@@ -26,15 +26,16 @@
 use super::lower::{list_field, lower_expr, named_child, named_child_or_positional};
 use super::view::{leaf_field, node_field, unsupported, view_expr};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{ParamTrait, SignatureDecl, SignatureGroup, SignatureInit, SignatureVar, Stmt};
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{Value, ValueView};
 
 /// The `VarDeclaration::Signature` an expansion's source-form record describes.
 pub(super) fn view_node(
     names: &NameScope,
     decl: &SignatureDecl,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let is_binding = decl.init.as_ref().is_some_and(|init| init.is_binding);
     let parameters = if let Some(shape) = &decl.group_shape {
         shape
@@ -132,7 +133,7 @@ fn view_group(
     vars: &[SignatureVar],
     is_binding: bool,
     depth: usize,
-) -> Result<Value, RuntimeError> {
+) -> Result<Value, ParseFailure> {
     if depth > 128 {
         return Err(unsupported(
             "signature declaration group exceeds 128 levels",
@@ -183,7 +184,7 @@ fn parameter(
     names: &NameScope,
     var: &SignatureVar,
     is_binding: bool,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     if let Some(literal) = &var.literal_value {
         return super::signature_literal::view_node(names, literal);
     }
@@ -269,7 +270,7 @@ fn trait_name(param_trait: ParamTrait) -> &'static str {
 
 /// `VarDeclaration::Signature` -> the declaration as the parser holds it
 /// (`Stmt::Ast`), which the caller lowers.
-pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
+pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     let signature = named_child(node, "signature")?;
     let type_constraint = match signature
         .fields
@@ -348,7 +349,7 @@ fn lower_group_parameter(
     param: &RakuAstNode,
     vars: &mut Vec<SignatureVar>,
     depth: usize,
-) -> Result<SignatureGroup, RuntimeError> {
+) -> Result<SignatureGroup, ParseFailure> {
     if depth > 128 {
         return Err(super::lower::unsupported(param));
     }
@@ -372,7 +373,7 @@ fn lower_group_parameter(
 }
 
 /// A declarator-list element, back from its `Parameter`.
-fn lower_parameter(names: &NameScope, param: &RakuAstNode) -> Result<SignatureVar, RuntimeError> {
+fn lower_parameter(names: &NameScope, param: &RakuAstNode) -> Result<SignatureVar, ParseFailure> {
     let unsupported = || super::lower::unsupported(param);
     if param.class != RakuAstClass::Parameter {
         return Err(unsupported());

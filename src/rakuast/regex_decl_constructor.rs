@@ -2,7 +2,7 @@
 use super::*;
 
 // Cost: O(a + t), a = arguments, t = traits.
-pub(super) fn construct(class_name: &str, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+pub(super) fn construct(class_name: &str, args: &[Value]) -> Option<Result<Value, ParseFailure>> {
     let class = match class_name {
         "RakuAST::RegexDeclaration" => RakuAstClass::RegexDeclaration,
         "RakuAST::TokenDeclaration" => RakuAstClass::TokenDeclaration,
@@ -12,13 +12,13 @@ pub(super) fn construct(class_name: &str, args: &[Value]) -> Option<Result<Value
     Some(build(class, args))
 }
 
-fn build(class: RakuAstClass, args: &[Value]) -> Result<Value, RuntimeError> {
+fn build(class: RakuAstClass, args: &[Value]) -> Result<Value, ParseFailure> {
     let constructor = format!("{}.new", class.printed_name());
     let mut fields = Vec::new();
     for key in ["scope", "multiness"] {
         if let Some(value) = named_arg(args, key) {
             if !matches!(value.view(), ValueView::Str(_)) {
-                return Err(RuntimeError::new(format!(
+                return Err(ParseFailure::new(format!(
                     "{constructor} expects `{key}` to be Str"
                 )));
             }
@@ -40,7 +40,7 @@ fn build(class: RakuAstClass, args: &[Value]) -> Result<Value, RuntimeError> {
             if !matches!(value.view(), ValueView::RakuAst(node)
                 if super::type_object_does(node.class.printed_name(), "RakuAST::Trait"))
             {
-                return Err(RuntimeError::new(format!(
+                return Err(ParseFailure::new(format!(
                     "{constructor} expects trait nodes"
                 )));
             }
@@ -51,7 +51,7 @@ fn build(class: RakuAstClass, args: &[Value]) -> Result<Value, RuntimeError> {
         });
     }
     let body = named_arg(args, "body")
-        .ok_or_else(|| RuntimeError::new(format!("{constructor} requires `body`")))?;
+        .ok_or_else(|| ParseFailure::new(format!("{constructor} requires `body`")))?;
     // A proto's `{*}` body is a bare `OnlyStar`.
     if !matches!(body.view(), ValueView::RakuAst(node) if node.class == RakuAstClass::OnlyStar) {
         require_regex_node(&body, &constructor)?;

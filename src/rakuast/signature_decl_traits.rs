@@ -13,15 +13,16 @@ use super::view::{leaf_field, node_field, statement_expression, view_expr};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::SrcSpan;
+use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{Value, ValueView};
 
 /// Construct the same declaring signature shape produced by the parser.
 // Cost: O(a), a = number of constructor arguments (a fixed number of lookups).
-pub(super) fn construct(args: &[Value]) -> Result<Value, RuntimeError> {
+pub(super) fn construct(args: &[Value]) -> Result<Value, ParseFailure> {
     let ctor = "RakuAST::VarDeclaration::Signature.new";
     let signature = super::named_arg(args, "signature")
-        .ok_or_else(|| RuntimeError::new(format!("{ctor} requires `signature`")))?;
+        .ok_or_else(|| ParseFailure::new(format!("{ctor} requires `signature`")))?;
     super::require_rakuast_class(&signature, RakuAstClass::Signature, ctor)?;
     let mut fields = vec![RakuAstField {
         name: Some("signature"),
@@ -29,7 +30,7 @@ pub(super) fn construct(args: &[Value]) -> Result<Value, RuntimeError> {
     }];
     if let Some(scope) = super::named_arg(args, "scope") {
         if !matches!(scope.view(), ValueView::Str(_)) {
-            return Err(RuntimeError::new(format!(
+            return Err(ParseFailure::new(format!(
                 "{ctor} expects `scope` to be Str"
             )));
         }
@@ -46,7 +47,7 @@ pub(super) fn construct(args: &[Value]) -> Result<Value, RuntimeError> {
         if !matches!(init.view(), ValueView::RakuAst(n) if matches!(n.class,
             RakuAstClass::InitializerAssign | RakuAstClass::InitializerBind))
         {
-            return Err(RuntimeError::new(format!(
+            return Err(ParseFailure::new(format!(
                 "{ctor} expects an assignment or binding initializer"
             )));
         }
@@ -68,7 +69,7 @@ pub(super) fn construct(args: &[Value]) -> Result<Value, RuntimeError> {
 pub(super) fn default_trait(
     names: &NameScope,
     default: &Expr,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let semilist = RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::SemiList,
@@ -122,7 +123,7 @@ pub(super) fn with_declaration(target: &mut RakuAstNode, traits: &[RakuAstNode])
 pub(super) fn group_default(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<Option<Expr>, RuntimeError> {
+) -> Result<Option<Expr>, ParseFailure> {
     let Some(RakuAstFieldValue::List(traits)) = node
         .fields
         .iter()

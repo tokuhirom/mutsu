@@ -14,13 +14,14 @@
 //!   codes spelled out, then the meta).
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode, origin};
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::ast::parse_failure::ParseFailure;
+use crate::value::{Value, ValueView};
 
-fn only(node: &RakuAstNode, class: RakuAstClass, method: &str) -> Result<(), RuntimeError> {
+fn only(node: &RakuAstNode, class: RakuAstClass, method: &str) -> Result<(), ParseFailure> {
     if node.class == class {
         Ok(())
     } else {
-        Err(RuntimeError::new(format!(
+        Err(ParseFailure::new(format!(
             "{method} is only available on {}",
             class.printed_name()
         )))
@@ -29,15 +30,15 @@ fn only(node: &RakuAstNode, class: RakuAstClass, method: &str) -> Result<(), Run
 
 /// `Paragraph.from-string($text)`.
 // Cost: O(1).
-pub(crate) fn from_string(args: &[Value]) -> Result<Value, RuntimeError> {
+pub(crate) fn from_string(args: &[Value]) -> Result<Value, ParseFailure> {
     match args {
         [text] if let Some(text) = text.as_str() => paragraph_from_text(text),
-        [other] => Err(RuntimeError::new(format!(
+        [other] => Err(ParseFailure::new(format!(
             "X::TypeCheck::Binding::Parameter: Type check failed in binding to parameter \
              '$text'; expected Str but got {}",
             crate::value::type_name::value_type_name(other)
         ))),
-        _ => Err(RuntimeError::new(format!(
+        _ => Err(ParseFailure::new(format!(
             "Too few positionals passed; expected 2 arguments but got {}",
             args.len() + 1
         ))),
@@ -48,12 +49,12 @@ pub(crate) fn from_string(args: &[Value]) -> Result<Value, RuntimeError> {
 /// itself when it holds none (rakudo's `Paragraph.from-string`). A code
 /// whose closer never comes dies as on rakudo (#19040).
 // Cost: O(n), n = length of the text.
-pub(crate) fn paragraph_from_text(text: &str) -> Result<Value, RuntimeError> {
+pub(crate) fn paragraph_from_text(text: &str) -> Result<Value, ParseFailure> {
     match super::pod_blocks::cell_paragraph(text) {
         Ok(Some(node)) => Ok(Value::rakuast(Box::new(node))),
         Ok(None) => Ok(Value::str(text.to_string())),
         // A code whose closer never comes dies as on rakudo (#19040).
-        Err(why) => Err(RuntimeError::new(why.message())),
+        Err(why) => Err(ParseFailure::new(why.message())),
     }
 }
 
@@ -83,7 +84,7 @@ pub(crate) fn leading_whitespace(node: &RakuAstNode) -> Value {
 pub(crate) fn paragraph_add_atom(
     node: &mut RakuAstNode,
     atom: &Value,
-) -> Result<Value, RuntimeError> {
+) -> Result<Value, ParseFailure> {
     only(node, RakuAstClass::DocParagraph, "add-atom")?;
     node.fields.push(RakuAstField {
         name: None,
@@ -124,7 +125,7 @@ pub(crate) fn markup_add(
     node: &mut RakuAstNode,
     field: &'static str,
     item: &Value,
-) -> Result<Value, RuntimeError> {
+) -> Result<Value, ParseFailure> {
     only(node, RakuAstClass::DocMarkup, "add-atom/add-meta")?;
     list_mut(node, field).push(item.clone());
     Ok(item.clone())
@@ -136,7 +137,7 @@ pub(crate) fn markup_set_list(
     node: &mut RakuAstNode,
     field: &'static str,
     value: &Value,
-) -> Result<Value, RuntimeError> {
+) -> Result<Value, ParseFailure> {
     only(node, RakuAstClass::DocMarkup, "set-atoms/set-meta")?;
     *list_mut(node, field) = items_of(value);
     Ok(Value::NIL)
@@ -148,10 +149,10 @@ pub(crate) fn markup_set_delimiter(
     node: &mut RakuAstNode,
     field: &'static str,
     text: &Value,
-) -> Result<Value, RuntimeError> {
+) -> Result<Value, ParseFailure> {
     only(node, RakuAstClass::DocMarkup, "set-opener/set-closer")?;
     if !matches!(text.view(), ValueView::Str(_)) {
-        return Err(RuntimeError::new(format!(
+        return Err(ParseFailure::new(format!(
             "This type cannot unbox to a native string: P6opaque, {}",
             crate::value::type_name::unbox_debug_name(text)
         )));

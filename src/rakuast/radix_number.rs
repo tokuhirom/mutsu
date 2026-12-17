@@ -11,15 +11,16 @@ use super::lower::{lower_expr, named_child, unsupported};
 use super::view::{leaf_field, node_field, parenthesized_expression, view_expr};
 use super::{RakuAstClass, RakuAstNode};
 use crate::ast::Expr;
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::spelled::Spelling;
 use crate::scope::NameScope;
 use crate::symbol::Symbol;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{Value, ValueView};
 
 /// The `Term::RadixNumber` of a marked `UNBASE(radix, value)` call; any other
 /// marked shape renders as the call it wraps.
 // Cost: O(n), n = size of the value.
-pub(super) fn view_node(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn view_node(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFailure> {
     if let Expr::Call { name, args, .. } = expr
         && name.resolve() == "UNBASE"
         && let [Expr::Literal(radix), value] = args.as_slice()
@@ -42,7 +43,7 @@ pub(super) fn view_node(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, R
 /// `UNBASE(radix, value)`. A value that is not one parenthesized expression is
 /// refused.
 // Cost: O(n), n = size of the value.
-pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Expr, RuntimeError> {
+pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Expr, ParseFailure> {
     let radix = node
         .fields
         .iter()

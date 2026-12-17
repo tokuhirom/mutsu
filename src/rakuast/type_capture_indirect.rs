@@ -10,8 +10,9 @@ use super::lower::lower_expr;
 use super::view::{node_field, unsupported, view_expr};
 use super::{RakuAstClass, RakuAstNode, name_parts};
 use crate::ast::Expr;
+use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{Value, ValueView};
 
 /// The captured name `(EXPR)` of an indirect capture, as the parser spells it.
 pub(super) fn is_indirect(name: &str) -> bool {
@@ -20,7 +21,7 @@ pub(super) fn is_indirect(name: &str) -> bool {
 
 /// The `Type::Capture` node of the indirect capture `(EXPR)`.
 // Cost: O(n), n = size of the expression text.
-pub(super) fn capture_node(names: &NameScope, name: &str) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn capture_node(names: &NameScope, name: &str) -> Result<RakuAstNode, ParseFailure> {
     let inner = &name[1..name.len() - 1];
     let expr = crate::parser::parse_adverb_argument(inner)
         .ok_or_else(|| unsupported("indirect type capture the view cannot reparse"))?;

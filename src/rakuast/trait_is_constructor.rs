@@ -2,12 +2,13 @@
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use super::{named_arg, require_any_rakuast, require_rakuast_class};
-use crate::value::{RuntimeError, Value};
+use crate::ast::parse_failure::ParseFailure;
+use crate::value::Value;
 
 const CONSTRUCTOR: &str = "RakuAST::Trait::Is.new";
 
 // Cost: O(a), a = arguments.
-pub(super) fn construct(args: &[Value]) -> Result<Value, RuntimeError> {
+pub(super) fn construct(args: &[Value]) -> Result<Value, ParseFailure> {
     let mut fields = Vec::new();
     if let Some(name) = named_arg(args, "name")
         && !name.is_nil()

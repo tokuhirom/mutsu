@@ -12,8 +12,9 @@ use super::lower::{
 };
 use super::view::{leaf_field, node_field, view_expr};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{Value, ValueView};
 
 /// If `op` is an assignment meta-operator (`+=`, `~=`, `min=`, ...), return the
 /// base operator. Comparison/identity operators that merely *end* in `=` are
@@ -52,7 +53,7 @@ pub(super) fn hyper_infix(
     right: &Expr,
     dwim_left: bool,
     dwim_right: bool,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let compound_base = assignment_metaop_base(op);
     let mut hyper_fields = Vec::with_capacity(3);
     if dwim_left {
@@ -121,7 +122,7 @@ pub(super) fn hyper_infix(
 pub(super) fn lower_assign_hyper(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Option<Result<Expr, RuntimeError>> {
+) -> Option<Result<Expr, ParseFailure>> {
     let assign = named_child(node, "infix")
         .ok()
         .filter(|i| i.class == RakuAstClass::MetaInfixAssign)?;

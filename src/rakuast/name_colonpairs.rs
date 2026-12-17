@@ -15,8 +15,9 @@
 use super::view::{node_field, view_expr};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
+use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{Value, ValueView};
 
 /// Put the written colonpairs of the declared name onto `decl`'s
 /// `desigilname`, when the parse recorded them.
@@ -25,7 +26,7 @@ pub(super) fn apply(
     names: &NameScope,
     decl: &mut RakuAstNode,
     marks: &crate::ast::var_marks::VarMarks,
-) -> Result<(), RuntimeError> {
+) -> Result<(), ParseFailure> {
     let Some(written) = marks.name_colonpairs.as_deref() else {
         return Ok(());
     };
@@ -83,7 +84,7 @@ fn identifier(name: &RakuAstNode) -> Option<String> {
 /// the identifier, then each colonpair as the parser canonicalizes its source
 /// (`:foo<g h>`, `:bar`, `:<home>`). `None` for a name without colonpairs.
 // Cost: O(n), n = size of the colonpairs.
-pub(super) fn lower(names: &NameScope, name: &RakuAstNode) -> Option<Result<String, RuntimeError>> {
+pub(super) fn lower(names: &NameScope, name: &RakuAstNode) -> Option<Result<String, ParseFailure>> {
     let pairs = name.fields.iter().find(|f| f.name == Some("colonpairs"))?;
     let RakuAstFieldValue::List(pairs) = &pairs.value else {
         return None;
@@ -184,8 +185,8 @@ fn value_source(names: &NameScope, value: &RakuAstNode) -> Option<String> {
     }
 }
 
-fn unsupported() -> RuntimeError {
-    RuntimeError::new("RakuAST: a variable name whose colonpairs cannot be spelled".to_string())
+fn unsupported() -> ParseFailure {
+    ParseFailure::new("RakuAST: a variable name whose colonpairs cannot be spelled".to_string())
 }
 
 /// A word quote's processor: `<…>` or `«…»`.

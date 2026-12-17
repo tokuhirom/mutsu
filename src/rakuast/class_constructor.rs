@@ -2,29 +2,30 @@
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use super::{named_arg, rakuast_node_list, require_rakuast_class};
-use crate::value::{RuntimeError, Value};
+use crate::ast::parse_failure::ParseFailure;
+use crate::value::Value;
 
 // Cost: O(a + t + s), a = arguments, t = traits, s = stringified scope length.
-pub(super) fn construct(args: &[Value]) -> Result<Value, RuntimeError> {
+pub(super) fn construct(args: &[Value]) -> Result<Value, ParseFailure> {
     construct_as(args, RakuAstClass::Class)
 }
 
-pub(super) fn construct_native(args: &[Value]) -> Result<Value, RuntimeError> {
+pub(super) fn construct_native(args: &[Value]) -> Result<Value, ParseFailure> {
     construct_as(args, RakuAstClass::Native)
 }
 
 // Cost: O(a + t + s), a = arguments, t = traits, s = stringified scope length.
-pub(super) fn construct_grammar(args: &[Value]) -> Result<Value, RuntimeError> {
+pub(super) fn construct_grammar(args: &[Value]) -> Result<Value, ParseFailure> {
     construct_as(args, RakuAstClass::Grammar)
 }
 
 // Cost: O(a + t + s), a = arguments, t = traits, s = stringified scope length.
-pub(super) fn construct_role(args: &[Value]) -> Result<Value, RuntimeError> {
+pub(super) fn construct_role(args: &[Value]) -> Result<Value, ParseFailure> {
     construct_as(args, RakuAstClass::Role)
 }
 
 // Cost: O(a), a = arguments.
-pub(super) fn construct_role_body(args: &[Value]) -> Result<Value, RuntimeError> {
+pub(super) fn construct_role_body(args: &[Value]) -> Result<Value, ParseFailure> {
     let body = named_arg(args, "body").unwrap_or_else(super::empty_blockoid);
     require_rakuast_class(&body, RakuAstClass::Blockoid, "RakuAST::RoleBody.new")?;
     Ok(Value::rakuast(Box::new(super::role_implicit::add(
@@ -36,7 +37,7 @@ pub(super) fn construct_role_body(args: &[Value]) -> Result<Value, RuntimeError>
     ))))
 }
 
-fn construct_as(args: &[Value], class: RakuAstClass) -> Result<Value, RuntimeError> {
+fn construct_as(args: &[Value], class: RakuAstClass) -> Result<Value, ParseFailure> {
     let constructor = format!("{}.new", class.printed_name());
     let mut fields = Vec::new();
     if let Some(scope) = named_arg(args, "scope")

@@ -3,16 +3,17 @@
 use super::view::{Initializer, arg_list, leaf_field, node_field, unsupported, var_declaration};
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode, decl_traits};
 use crate::ast::method_assign_decl::MethodAssignDecl;
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::parsed::ParsedStmt;
 use crate::ast::{Expr, Stmt};
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{Value, ValueView};
 
 /// A declaration with a source-level `.=` initializer.
 pub(super) fn view_node(
     names: &NameScope,
     form: &MethodAssignDecl,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     if form.where_constraint.is_some()
         || form
             .custom_traits
@@ -65,7 +66,7 @@ pub(super) fn view_node(
 fn with_innermost_operand(
     chain: &RakuAstNode,
     operand: RakuAstNode,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let unsupported_chain = || unsupported("a `.=` declaration chain");
     if chain.class != RakuAstClass::ApplyPostfix {
         return Err(unsupported_chain());
@@ -115,7 +116,7 @@ pub(super) fn is_chained_declaration(node: &RakuAstNode) -> bool {
 /// The parser's statement for `my $o .= $m.uc`: the declaration's source
 /// form, now carrying the chain, applied over the declared variable.
 // Cost: O(n), n = size of the declaration and the chain.
-pub(super) fn lower_chained(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
+pub(super) fn lower_chained(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     let mut declaration = node.clone();
     while declaration.class == RakuAstClass::ApplyPostfix {
         declaration = super::lower::named_child(&declaration, "operand")?.clone();
@@ -142,7 +143,7 @@ pub(super) fn call_method(
     name: &str,
     args: &[Expr],
     modifier: Option<char>,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let name_node = super::view::name_from_identifier(name);
     // Field order matches raku: name, args, dispatch.
     let mut fields = vec![node_field(Some("name"), name_node)];

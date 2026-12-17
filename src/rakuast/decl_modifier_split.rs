@@ -1,9 +1,9 @@
 //! Splitting a `my`/`our` declaration out of a statement modifier: the
 //! declaration takes effect unconditionally, only its initializer is gated.
 
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, SignatureDecl, Stmt};
 use crate::symbol::Symbol;
-use crate::value::RuntimeError;
 
 /// Split a declaration under `if` / `unless` into its unconditional
 /// declaration and gated initializer (`rakuast::modifier_lower`).
@@ -12,7 +12,7 @@ pub(crate) fn conditional_declaration(
     stmt: &Stmt,
     condition: &Expr,
     is_unless: bool,
-) -> Result<Option<Stmt>, RuntimeError> {
+) -> Result<Option<Stmt>, ParseFailure> {
     if !is_declaration(stmt) {
         return Ok(None);
     }
@@ -36,7 +36,7 @@ pub(crate) fn topical_declaration(
     stmt: &Stmt,
     topic: &Expr,
     is_without: bool,
-) -> Result<Option<Stmt>, RuntimeError> {
+) -> Result<Option<Stmt>, ParseFailure> {
     if !is_declaration(stmt) {
         return Ok(None);
     }
@@ -276,7 +276,7 @@ fn try_split_decl_modifier(
     stmt: &Stmt,
     effective_cond: &Expr,
     is_unless: bool,
-) -> Result<Option<Stmt>, RuntimeError> {
+) -> Result<Option<Stmt>, ParseFailure> {
     if let Some(decl) = written_signature_declaration(stmt) {
         return split_signature_decl(decl, effective_cond, is_unless);
     }
@@ -386,7 +386,7 @@ fn split_simple_declaration(stmt: &Stmt, effective_cond: &Expr, is_unless: bool)
 /// does not apply to.
 fn split_decl_for_topic_modifier(
     stmt: &Stmt,
-) -> Result<Option<(Stmt, Option<Stmt>)>, RuntimeError> {
+) -> Result<Option<(Stmt, Option<Stmt>)>, ParseFailure> {
     if matches!(stmt, Stmt::VarDecl { constant, .. } if constant.is_some()) {
         return Ok(None);
     }
@@ -414,7 +414,7 @@ fn split_signature_decl(
     decl: &SignatureDecl,
     effective_cond: &Expr,
     is_unless: bool,
-) -> Result<Option<Stmt>, RuntimeError> {
+) -> Result<Option<Stmt>, ParseFailure> {
     let Some(init) = decl.init.as_ref() else {
         return Ok(None);
     };
@@ -502,7 +502,7 @@ fn split_signature_decl(
 /// declaration as the only one. Only the staging temp keeps its declaration.
 /// `None` for an element form this rewrite does not cover (sigilless or
 /// `is rw` binds), which keeps the generic modifier wrapping.
-fn rebind_staged_decls(decl: &SignatureDecl) -> Result<Option<Vec<Stmt>>, RuntimeError> {
+fn rebind_staged_decls(decl: &SignatureDecl) -> Result<Option<Vec<Stmt>>, ParseFailure> {
     let Stmt::DestructureGroup(stmts) =
         crate::rakuast::signature_expand::signature_decl(decl.clone())?
     else {

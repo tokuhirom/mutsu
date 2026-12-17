@@ -8,10 +8,11 @@ use super::type_build::return_constraint_node;
 use super::view::{blockoid, signature};
 use super::view::{leaf_field, node_field, unsupported};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::routine_trait::{ParentKind, RoutineTrait, TraitArgument};
 use crate::ast::{Expr, ParamDef, Stmt};
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{Value, ValueView};
 
 const SOURCE_SIGNATURE_ALTERNATES: &str = "source-signature-alternates";
 const SOURCE_SUPERSEDE: &str = "source-supersede";
@@ -26,7 +27,7 @@ pub(super) fn mark_legacy_sub_forms(
     node: &mut RakuAstNode,
     alternates: &[(Vec<String>, Vec<ParamDef>)],
     supersede: bool,
-) -> Result<(), RuntimeError> {
+) -> Result<(), ParseFailure> {
     if !alternates.is_empty() {
         let signatures = alternates
             .iter()
@@ -56,7 +57,7 @@ pub(super) fn package_supersede_field() -> RakuAstField {
 pub(super) fn lower_alternates(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<SignatureAlternates, RuntimeError> {
+) -> Result<SignatureAlternates, ParseFailure> {
     let Some(field) = node
         .fields
         .iter()
@@ -103,7 +104,7 @@ pub(super) fn is_legacy_source_field(field: &RakuAstField) -> bool {
 pub(super) fn trait_node(
     names: &NameScope,
     item: &RoutineTrait,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     Ok(match item {
         RoutineTrait::Is { name, argument } => {
             let argument = match argument {
@@ -187,7 +188,7 @@ pub(super) fn trait_node(
 /// written in front of its block, in written order. A class with no record
 /// wrote none.
 // Cost: O(t + a), t = written traits, a = size of their arguments.
-pub(super) fn header_traits(names: &NameScope, body: &[Stmt]) -> Result<Vec<Value>, RuntimeError> {
+pub(super) fn header_traits(names: &NameScope, body: &[Stmt]) -> Result<Vec<Value>, ParseFailure> {
     crate::ast::routine_trait::get(body)
         .unwrap_or_default()
         .iter()
@@ -200,7 +201,7 @@ pub(super) fn apply(
     names: &NameScope,
     node: &mut RakuAstNode,
     body: &[Stmt],
-) -> Result<bool, RuntimeError> {
+) -> Result<bool, ParseFailure> {
     // A method's implicit invocant parameter is typed by the enclosing package.
     node.origin.3 = names.enclosing_package().map(String::into_boxed_str);
     let Some(traits) = crate::ast::routine_trait::get(body) else {
@@ -284,7 +285,7 @@ pub(super) fn retain(
     names: &NameScope,
     node: &RakuAstNode,
     body: &mut Vec<Stmt>,
-) -> Result<(), RuntimeError> {
+) -> Result<(), ParseFailure> {
     if !node.fields.iter().any(|field| field.name == Some("traits")) {
         return Ok(());
     }
@@ -370,7 +371,7 @@ pub(super) fn routine_node(
     param_defs: &[ParamDef],
     body: &[Stmt],
     returns: Option<&str>,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let _underscore_scope = super::underscore_bindings::Scope::parameters(param_defs);
     let name_node = name_parts::operator_or_identifier(name);
     let mut fields = vec![node_field(Some("name"), name_node)];

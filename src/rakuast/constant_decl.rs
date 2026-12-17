@@ -5,9 +5,10 @@ use super::view::{
 };
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::spelled::Spelling;
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value};
+use crate::value::Value;
 
 /// `constant X = 5` -> `VarDeclaration::Constant(name => "X", initializer =>
 /// Initializer::Assign(...))`. Measured against rakudo 2026.07: the `name` is a
@@ -25,7 +26,7 @@ pub(super) fn view_node(
     custom_traits: &[(String, Option<Expr>)],
     type_constraint: &Option<String>,
     (is_our, export_trait): (bool, Option<Value>),
-) -> Result<Option<RakuAstNode>, RuntimeError> {
+) -> Result<Option<RakuAstNode>, ParseFailure> {
     let sigil = constant.as_str();
     // rakudo's `name` carries the sigil (`"@a"`, `"$x"`). The parser keeps
     // it in the name for `@` / `%` / `&` and strips a `$`.

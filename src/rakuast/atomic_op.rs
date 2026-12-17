@@ -10,10 +10,11 @@ use super::lower::{leaf_str, lower_expr, named_child, positional_leaf};
 use super::view::{leaf_field, node_field, plain_infix, postfix_operand, view_expr};
 use super::{RakuAstClass, RakuAstNode};
 use crate::ast::atomic_op::{self, Atomic, Category};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::parsed::AtomicVar;
 use crate::ast::{Expr, temporize};
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{Value, ValueView};
 
 fn prefix_op(operator: &str) -> RakuAstNode {
     RakuAstNode {
@@ -36,7 +37,7 @@ fn postfix_op(operator: &str) -> RakuAstNode {
 
 /// The node of `⚛$x` / `$x ⚛= VALUE`, the parser's [`AtomicVar`].
 // Cost: O(n), n = size of the stored value.
-pub(super) fn var_node(names: &NameScope, var: &AtomicVar) -> Result<RakuAstNode, RuntimeError> {
+pub(super) fn var_node(names: &NameScope, var: &AtomicVar) -> Result<RakuAstNode, ParseFailure> {
     match var {
         AtomicVar::Fetch { name } => Ok(RakuAstNode {
             origin: Default::default(),
@@ -71,7 +72,7 @@ pub(super) fn view_node(
     names: &NameScope,
     name: &str,
     args: &[Expr],
-) -> Option<Result<RakuAstNode, RuntimeError>> {
+) -> Option<Result<RakuAstNode, ParseFailure>> {
     // `(NaN)i` / `$x\i`: the imaginary-unit postfix operator over a term,
     // `ApplyPostfix(operand, Postfix "i")` like the literal `2i`.
     if name == "postfix:<i>"
@@ -149,7 +150,7 @@ fn atomic_operator(node: &RakuAstNode) -> Option<String> {
 /// The call the parser builds for the atomic operator `node` is, or `None`
 /// when `node` is not one.
 // Cost: O(n), n = size of the node.
-pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Option<Result<Expr, RuntimeError>> {
+pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Option<Result<Expr, ParseFailure>> {
     let (category, operator) = match node.class {
         RakuAstClass::ApplyPrefix => (
             Category::Prefix,

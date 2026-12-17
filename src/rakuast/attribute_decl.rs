@@ -10,13 +10,14 @@ use super::view::{
 };
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode, attribute};
 use crate::ast::Stmt;
+use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{Value, ValueView};
 
 pub(super) fn view_node(
     names: &NameScope,
     stmt: &Stmt,
-) -> Result<Option<RakuAstNode>, RuntimeError> {
+) -> Result<Option<RakuAstNode>, ParseFailure> {
     let Stmt::HasDecl {
         name,
         is_public,
@@ -182,7 +183,7 @@ fn call_assign(default: &crate::ast::Expr) -> Option<&crate::ast::Expr> {
 /// has the `our` scope and `my $.x` none. Its traits are read by
 /// `rakuast::attribute`, and an `Initializer::Assign` is the default (the
 /// implicit `WillBuild` beside it carries the same expression).
-pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
+pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     let traits = super::attribute::lower_traits(names, node)?;
     let mut default_is_bind = false;
     let initializer = match node.fields.iter().find(|f| f.name == Some("initializer")) {
@@ -226,7 +227,7 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, Runti
         },
     };
     if is_has && default_is_bind {
-        return Err(RuntimeError::new(
+        return Err(ParseFailure::new(
             "Cannot use := to initialize an attribute",
         ));
     }
@@ -402,7 +403,7 @@ fn lower_call_assign(
     names: &NameScope,
     node: &RakuAstNode,
     init: &RakuAstNode,
-) -> Result<crate::ast::Expr, RuntimeError> {
+) -> Result<crate::ast::Expr, ParseFailure> {
     let (method, callee, args) =
         super::dynamic_method::call_assign_initializer(names, named_child_or_positional(init)?)?;
     if callee.is_some() {

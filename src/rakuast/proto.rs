@@ -14,10 +14,11 @@ use super::lower::{
 use super::routine_traits::IsTraits;
 use super::view::{leaf_field, routine_node, unsupported};
 use super::{RakuAstClass, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, ParamDef, Stmt};
 use crate::scope::NameScope;
 use crate::symbol::Symbol;
-use crate::value::{RuntimeError, Value};
+use crate::value::Value;
 
 /// The fields of a `Stmt::ProtoDecl` the RakuAST node is built from.
 pub(super) struct ProtoDecl<'a> {
@@ -50,7 +51,7 @@ fn is_onlystar_body(body: &[Stmt]) -> bool {
 pub(super) fn view_node(
     names: &NameScope,
     proto: ProtoDecl<'_>,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     let (trait_names, trait_args) = proto.traits;
     // A proto that adopts a slang's parse-time stand-in (ADR-19903) holds
     // that live object, as a method does ("method with an internal trait").
@@ -119,7 +120,7 @@ pub(super) fn is_proto(node: &RakuAstNode) -> bool {
 
 /// A `proto` `Sub` / `Method` -> `Stmt::ProtoDecl`.
 // Cost: O(n), n = size of the node.
-pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeError> {
+pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     let is_our = match node.fields.iter().find(|f| f.name == Some("scope")) {
         None => false,
         Some(_) => match super::lower::leaf_str(node, "scope")?.as_str() {

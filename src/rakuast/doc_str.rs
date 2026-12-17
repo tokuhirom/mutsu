@@ -5,6 +5,7 @@
 //! (cells apart by two spaces, or by `|` when it has dividers).
 
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
+use crate::ast::parse_failure::ParseFailure;
 use crate::value::{Value, ValueView};
 
 /// The text of a Doc node.
@@ -118,8 +119,8 @@ fn row_text(node: &RakuAstNode) -> String {
 // Cost: O(n) plus `divider` per divider and line, n = size of the cells.
 pub(crate) fn legacy_row_text(
     node: &RakuAstNode,
-    divider: &mut dyn FnMut(&str) -> Result<String, crate::value::RuntimeError>,
-) -> Result<String, crate::value::RuntimeError> {
+    divider: &mut dyn FnMut(&str) -> Result<String, ParseFailure>,
+) -> Result<String, ParseFailure> {
     let cells: Vec<String> = field_items(node, "cells").iter().map(item_text).collect();
     let lines: Vec<Vec<&str>> = cells.iter().map(|c| c.split('\n').collect()).collect();
     let height = lines.iter().map(Vec::len).max().unwrap_or(0);

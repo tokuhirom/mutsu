@@ -14,7 +14,8 @@
 //! array does.
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode, node_accessor, origin};
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::ast::parse_failure::ParseFailure;
+use crate::value::{Value, ValueView};
 
 /// The hidden field holding an `ArgList`'s invocant.
 const INVOCANT: &str = "invocant";
@@ -57,9 +58,9 @@ fn mu() -> Value {
 
 /// `ArgList.from-invocant-list($colon-apply)`.
 // Cost: O(o), o = operands of the colon list.
-pub(crate) fn from_invocant_list(args: &[Value]) -> Result<Value, RuntimeError> {
+pub(crate) fn from_invocant_list(args: &[Value]) -> Result<Value, ParseFailure> {
     let [apply] = args else {
-        return Err(RuntimeError::new(format!(
+        return Err(ParseFailure::new(format!(
             "Too few positionals passed; expected 2 arguments but got {}",
             args.len() + 1
         )));
@@ -71,7 +72,7 @@ pub(crate) fn from_invocant_list(args: &[Value]) -> Result<Value, RuntimeError> 
                 .unwrap_or_default()
         }
         _ => {
-            return Err(RuntimeError::new(format!(
+            return Err(ParseFailure::new(format!(
                 "X::TypeCheck::Binding::Parameter: Type check failed in binding to parameter \
                  '$colon-apply'; expected RakuAST::ApplyListInfix but got {}",
                 crate::value::type_name::value_type_name(apply)
@@ -80,7 +81,7 @@ pub(crate) fn from_invocant_list(args: &[Value]) -> Result<Value, RuntimeError> 
     };
     let mut operands = operands.into_iter();
     let Some(invocant) = operands.next() else {
-        return Err(RuntimeError::new(
+        return Err(ParseFailure::new(
             "MVMArray: Can't shift from an empty array",
         ));
     };
@@ -98,14 +99,14 @@ pub(crate) fn from_invocant_list(args: &[Value]) -> Result<Value, RuntimeError> 
 
 /// `replace-args(@args)`: the arguments become the elements of `list`.
 // Cost: O(f + n), f = fields of the node, n = elements of the list.
-pub(crate) fn replace_args(node: &mut RakuAstNode, list: &Value) -> Result<(), RuntimeError> {
+pub(crate) fn replace_args(node: &mut RakuAstNode, list: &Value) -> Result<(), ParseFailure> {
     if node.class != RakuAstClass::ArgList {
-        return Err(RuntimeError::new(
+        return Err(ParseFailure::new(
             "replace-args is only available on RakuAST::ArgList",
         ));
     }
     let Some(items) = list.as_list_items().map(<[Value]>::to_vec) else {
-        return Err(RuntimeError::new(format!(
+        return Err(ParseFailure::new(format!(
             "X::TypeCheck::Binding::Parameter: Type check failed in binding to parameter \
              '@args'; expected List but got {}",
             crate::value::type_name::value_type_name(list)
@@ -126,20 +127,20 @@ pub(crate) fn set_arg_at_pos(
     node: &mut RakuAstNode,
     pos: &Value,
     arg: &Value,
-) -> Result<(), RuntimeError> {
+) -> Result<(), ParseFailure> {
     if node.class != RakuAstClass::ArgList {
-        return Err(RuntimeError::new(
+        return Err(ParseFailure::new(
             "set-arg-at-pos is only available on RakuAST::ArgList",
         ));
     }
     let ValueView::Int(pos) = pos.view() else {
-        return Err(RuntimeError::new(format!(
+        return Err(ParseFailure::new(format!(
             "This type cannot unbox to a native integer: P6opaque, {}",
             crate::value::type_name::unbox_debug_name(pos)
         )));
     };
     if !matches!(arg.view(), ValueView::RakuAst(_)) {
-        return Err(RuntimeError::new(format!(
+        return Err(ParseFailure::new(format!(
             "X::TypeCheck::Binding::Parameter: Type check failed in binding to parameter \
              '$arg'; expected RakuAST::Expression but got {}",
             crate::value::type_name::value_type_name(arg)
@@ -151,7 +152,7 @@ pub(crate) fn set_arg_at_pos(
     let len = i64::try_from(slots.len()).unwrap_or(i64::MAX);
     let at = if pos < 0 { len + pos } else { pos };
     let Some(at) = usize::try_from(at).ok().filter(|_| at >= 0) else {
-        return Err(RuntimeError::new("MVMArray: Index out of bounds"));
+        return Err(ParseFailure::new("MVMArray: Index out of bounds"));
     };
     if let Some(&slot) = slots.get(at) {
         node.fields[slot].value = RakuAstFieldValue::Node(arg.clone());

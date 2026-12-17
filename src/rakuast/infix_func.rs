@@ -33,8 +33,9 @@ use super::view::{
 };
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
+use crate::ast::parse_failure::ParseFailure;
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{Value, ValueView};
 
 /// The hidden field holding an `ApplyListInfix`'s adverbs.
 pub(super) const ADVERBS: &str = "adverbs";
@@ -49,27 +50,27 @@ pub(super) fn is_hidden_adverbs(node: &RakuAstNode, field: &RakuAstField) -> boo
 /// `colonpairs`) or an `ApplyListInfix` (its hidden adverbs), or a colonpair
 /// to a `Name`.
 // Cost: O(1) amortized.
-pub(crate) fn add_colonpair(node: &mut RakuAstNode, pair: Value) -> Result<(), RuntimeError> {
+pub(crate) fn add_colonpair(node: &mut RakuAstNode, pair: Value) -> Result<(), ParseFailure> {
     let field = match node.class {
         RakuAstClass::ApplyInfix => "colonpairs",
         RakuAstClass::ApplyListInfix => ADVERBS,
         // `Name.add-colonpair($pair)` (#18976).
         RakuAstClass::Name => "colonpairs",
         _ => {
-            return Err(RuntimeError::new(
+            return Err(ParseFailure::new(
                 "add-colonpair is only available on RakuAST::ApplyInfix and RakuAST::ApplyListInfix",
             ));
         }
     };
     if rakuast_node_of(&pair).is_none() {
-        return Err(RuntimeError::new("add-colonpair expects a RakuAST node"));
+        return Err(ParseFailure::new("add-colonpair expects a RakuAST node"));
     }
     match node.fields.iter_mut().find(|f| f.name == Some(field)) {
         Some(RakuAstField {
             value: RakuAstFieldValue::List(items),
             ..
         }) => items.push(pair),
-        Some(_) => return Err(RuntimeError::new("add-colonpair: malformed adverb list")),
+        Some(_) => return Err(ParseFailure::new("add-colonpair: malformed adverb list")),
         None => node.fields.push(RakuAstField {
             name: Some(field),
             value: RakuAstFieldValue::List(vec![pair]),
@@ -116,7 +117,7 @@ pub(super) fn view_node(
     right: &[Expr],
     modifier: &Option<String>,
     whole: &Expr,
-) -> Result<RakuAstNode, RuntimeError> {
+) -> Result<RakuAstNode, ParseFailure> {
     if modifier.is_some() || !is_operator_name(name) || right.is_empty() {
         return Err(unsupported_expr(&format!("{whole:?}")));
     }
@@ -300,7 +301,7 @@ fn is_declared(names: &NameScope, name: &str) -> bool {
 /// An infix application the parser makes an [`Expr::InfixFunc`] of, or `None`
 /// when `node` lowers as a plain `Expr::Binary` (or is not an infix at all).
 // Cost: O(n), n = nodes of the operands.
-pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Option<Result<Expr, RuntimeError>> {
+pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Option<Result<Expr, ParseFailure>> {
     match node.class {
         RakuAstClass::ApplyInfix | RakuAstClass::ApplyListInfix => {}
         _ => return None,
@@ -363,7 +364,7 @@ fn is_imported_list_chain(node: &RakuAstNode, name: &str) -> bool {
         && list_field(node, "operands").is_ok_and(|operands| operands.len() > 2)
 }
 
-fn fold(names: &NameScope, node: &RakuAstNode, name: String) -> Result<Expr, RuntimeError> {
+fn fold(names: &NameScope, node: &RakuAstNode, name: String) -> Result<Expr, ParseFailure> {
     let call = |left: Expr, right: Vec<Expr>| Expr::InfixFunc {
         name: name.clone(),
         left: Box::new(left),
