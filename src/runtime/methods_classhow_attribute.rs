@@ -430,7 +430,15 @@ impl Interpreter {
     ) -> Value {
         let sigil = decl.sigil;
         let is_public = decl.is_public;
-        let is_rw = decl.is_rw;
+        // A public attribute of an `is rw` class is rw too (#22512): the class
+        // body registered it with that effective flag before its traits run.
+        let is_rw = decl.is_rw
+            || self
+                .registry()
+                .classes
+                .get(owner)
+                .and_then(|class| class.attributes.iter().find(|a| a.name == attr_name))
+                .is_some_and(|attr| attr.is_rw);
         let type_constraint = decl.type_constraint.as_deref();
         let smiley = decl.type_smiley.as_deref();
         let full_name = format!("{}!{}", sigil, attr_name);
