@@ -116,11 +116,20 @@ impl Compiler {
             && self.code.ops.len() == mid + 1
             && let OpCode::GetLocal(right) = self.code.ops[mid]
         {
-            self.code.ops.truncate(start);
-            if let Some(prefix) = self.lex_import_builtin_infix_prefix(opcode) {
-                self.code.emit(prefix);
+            // Overwrite the two reads in place (`op_lines` stays in step):
+            // the prefix, when there is one, takes the first read's index.
+            let fused = OpCode::StrCmpLocals { left, right, kind };
+            match self.lex_import_builtin_infix_prefix(opcode) {
+                Some(prefix) => {
+                    self.code.ops[start] = prefix;
+                    self.code.ops[mid] = fused;
+                }
+                None => {
+                    self.code.ops[start] = fused;
+                    self.code.ops.truncate(mid);
+                    self.code.op_lines.truncate(mid);
+                }
             }
-            self.code.emit(OpCode::StrCmpLocals { left, right, kind });
             return true;
         }
         self.emit_lex_import_builtin_op(opcode);
