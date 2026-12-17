@@ -340,6 +340,19 @@ impl Interpreter {
                 self.types.last_registered_class_key = Some(resolved_name);
                 return Ok(());
             }
+            // A source prelude's stand-in for a type rakudo keeps in its
+            // setting (`Hash::Ordered`) yields to a role of that name a
+            // loaded module already declared: in rakudo the module's role
+            // sits in GLOBAL, the setting's class below it, and they never
+            // clash (TOP, #22455).
+            if custom_traits
+                .iter()
+                .any(|(t, _)| t == crate::runtime::PRELUDE_SUB_TRAIT)
+                && self.prelude_stand_in_is_shadowed(&qualified_name)
+            {
+                self.types.last_registered_class_key = Some(qualified_name);
+                return Ok(());
+            }
             // `unit class Foo::Bar; class Foo::Bar { }`: the written name
             // already denotes a class, and the nested one takes it over.
             if !*is_lexical
