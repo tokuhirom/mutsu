@@ -1,14 +1,6 @@
 use super::*;
 
-/// What a call site's argument descriptor says about its arguments
-/// ([`Interpreter::stack_arg_kinds`]).
-#[derive(Clone, Copy, Default)]
-pub(crate) struct CallArgKinds {
-    /// A syntactically named argument (ADR-0021).
-    pub(crate) named: bool,
-    /// A `|EXPR` argument-list interpolation (ADR-0054).
-    pub(crate) slip: bool,
-}
+pub(crate) use crate::opcode::arg_descriptor::CallArgKinds;
 use crate::symbol::Symbol;
 
 /// A call site's argument-source names, shared between the call op and the callee.
@@ -96,43 +88,14 @@ impl Interpreter {
         Self::decode_arg_slip_positions(code, arg_sources_idx).is_some()
     }
 
-    /// Whether this call site contains a syntactically named argument, and
-    /// whether it contains a `|EXPR` one ([`Self::stack_args_have_slip`]), in
-    /// one pass over the call site's descriptor (#12526).
-    ///
-    /// ADR-0021 makes namedness a call-site property. `FALSE` is the compact
-    /// descriptor for a named argument without an rw source; an array whose
-    /// first element is `FALSE` carries the ordinary rw-source descriptor in
-    /// its second element. This is deliberately separate from the runtime
-    /// Pair flavour, which cannot distinguish `f(:x)` from a positional Pair
-    /// by the time the positional-light binder sees the value.
+    /// [`crate::opcode::arg_descriptor::stack_arg_kinds`].
     // Cost: O(a), a = the call's compiled arguments.
     #[inline]
     pub(crate) fn stack_arg_kinds(
         code: &CompiledCode,
         arg_sources_idx: Option<u32>,
     ) -> CallArgKinds {
-        let mut kinds = CallArgKinds::default();
-        let Some(idx) = arg_sources_idx else {
-            return kinds;
-        };
-        let Some(items) = code.constants[idx as usize].as_array_data() else {
-            return kinds;
-        };
-        for item in items.iter() {
-            kinds.named |= Self::arg_source_entry_is_named(item);
-            kinds.slip |= item.as_bool() == Some(true);
-        }
-        kinds
-    }
-
-    #[inline]
-    fn arg_source_entry_is_named(item: &Value) -> bool {
-        item.as_bool() == Some(false)
-            || item
-                .as_array_data()
-                .and_then(|items| items.first())
-                .is_some_and(|marker| marker.as_bool() == Some(false))
+        crate::opcode::arg_descriptor::stack_arg_kinds(code, arg_sources_idx)
     }
 
     /// Spread a call's raw arguments by call-site syntax (ADR-0054 S1/S2),
@@ -487,40 +450,16 @@ impl Interpreter {
         Some((decode.names.clone(), decode.has_slip))
     }
 
+    /// [`crate::opcode::arg_descriptor::arg_sources_name_any`].
+    // Cost: O(a), a = arguments of the call site.
+    #[inline]
+    pub(crate) fn arg_sources_name_any(code: &CompiledCode, arg_sources_idx: Option<u32>) -> bool {
+        crate::opcode::arg_descriptor::arg_sources_name_any(code, arg_sources_idx)
+    }
+
     /// Decode the source half of an argument descriptor. Named arguments use
     /// `[FALSE, source]` so this helper keeps their source name/slot visible
     /// to rw writeback and container-sharing checks.
-    /// Whether any argument of the call site names a source variable, which is
-    /// what `decode_arg_sources` would report as a `Some` -- answered from the
-    /// descriptor without decoding (allocating) the names.
-    // Cost: O(a), a = arguments of the call site.
-    pub(crate) fn arg_sources_name_any(code: &CompiledCode, arg_sources_idx: Option<u32>) -> bool {
-        let Some(idx) = arg_sources_idx else {
-            return false;
-        };
-        let ValueView::Array(items, ..) = code.constants[idx as usize].view() else {
-            return false;
-        };
-        items.iter().any(Self::arg_source_entry_names_source)
-    }
-
-    /// [`Self::decode_arg_source_entry`]'s `is_some()`, without the decode.
-    fn arg_source_entry_names_source(item: &Value) -> bool {
-        match item.view() {
-            ValueView::Str(_) | ValueView::Pair(..) => true,
-            ValueView::Array(items, ..)
-                if items
-                    .first()
-                    .is_some_and(|marker| matches!(marker.view(), ValueView::Bool(false))) =>
-            {
-                items
-                    .get(1)
-                    .is_some_and(Self::arg_source_entry_names_source)
-            }
-            _ => false,
-        }
-    }
-
     pub(super) fn decode_arg_source_entry(item: &Value) -> Option<(String, Option<u32>)> {
         match item.view() {
             ValueView::Str(name) => Some((name.to_string(), None)),

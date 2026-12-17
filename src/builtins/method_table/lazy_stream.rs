@@ -20,6 +20,7 @@
 //! owner Rakudo declares the method on (`streams_are_declared_by_rakudo`), so
 //! `Range.flat`, which Rakudo declares on `Range` itself, finds no stream.
 
+use crate::core_ext::LazyListLazyPipeCtorsExt;
 use crate::runtime::Interpreter;
 use crate::value::{IndexTransform, LazyList, Value, ValueView};
 

@@ -2,6 +2,7 @@
 
 use super::vm_map_grep_pull::map_grep_pullable_by_prefix;
 use super::*;
+use crate::core_ext::MapGrepPlanSlotMapGrepPlanExt;
 use crate::value::{MapGrepItems, PullOut, SeqSource};
 
 impl Interpreter {

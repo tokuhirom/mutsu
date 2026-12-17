@@ -7,6 +7,7 @@ use super::regex_helpers::strip_marks_pattern;
 use super::regex_prefilter::regex_scan_positions;
 use crate::runtime::regex_types::RegexPattern;
 use std::sync::Arc;
+use crate::core_ext::RegexCapturesRegexSpanFinishExt;
 
 impl Interpreter {
     /// The parsed form of `pattern` when one parse can serve every match of a

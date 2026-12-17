@@ -11,7 +11,8 @@ one before starting such a task.
 mutsu is a Rust implementation of a Raku (Perl 6) compatible interpreter:
 Source → **Parser** (`crates/mutsu-syntax/src/parser/`) → **RakuAST** frontend (`crates/mutsu-syntax/src/rakuast/`, finalized and lowered
 in place for every compilation unit, ADR-10723) → **Compiler** (`src/compiler/`) → **bytecode VM**
-(`src/vm/`).
+(`src/vm/`). `Value`, the bytecode (`opcode`), `Env`, the GC and the leaf tables below the compiler
+live in `crates/mutsu-core/src/` (ADR-22524); the code paths stay `crate::value::...` everywhere.
 
 ## Start here
 

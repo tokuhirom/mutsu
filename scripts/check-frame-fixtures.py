@@ -42,6 +42,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src"
+# `Value`, `Env` and the GC live in `crates/mutsu-core` (ADR-22524).
+SRCS = (SRC, ROOT / "crates" / "mutsu-core" / "src")
 BASELINE_DIR = ROOT / "scripts" / "frame-fixtures.d"
 LAYERS = ("runtime", "vm", "builtins", "value", "gc", "jit")
 ROOT_FILES = ("env.rs", "symbol.rs", "interpreter.rs")
@@ -94,11 +96,14 @@ def count_source(src: str) -> int:
 
 
 def scanned_files() -> list[Path]:
-    files: list[Path] = [SRC / name for name in ROOT_FILES if (SRC / name).exists()]
-    for layer in LAYERS:
-        base = SRC / layer
-        if base.is_dir():
-            files.extend(sorted(base.rglob("*.rs")))
+    files: list[Path] = [
+        root / name for root in SRCS for name in ROOT_FILES if (root / name).exists()
+    ]
+    for root in SRCS:
+        for layer in LAYERS:
+            base = root / layer
+            if base.is_dir():
+                files.extend(sorted(base.rglob("*.rs")))
     return files
 
 

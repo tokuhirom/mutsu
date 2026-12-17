@@ -4,6 +4,7 @@ use crate::symbol::Symbol;
 use crate::value::ValueMap;
 use crate::value::ValueView;
 use crate::value::signature::{extract_sig_info, signature_smartmatch_with};
+use crate::core_ext::RegexCapturesRegexSpanFinishExt;
 
 /// One lexical a regex closure installed for the duration of a match: the
 /// binding it shadowed (`None` = the name was unbound) and the value it put

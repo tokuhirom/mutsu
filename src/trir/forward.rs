@@ -4,10 +4,16 @@
 
 use super::TrForward;
 
-impl TrForward {
+/// `TrForward` methods kept beside their callers: `TrForward` lives in `mutsu-core`,
+/// and an inherent method has to live in its type's crate (ADR-22524 D2).
+pub(crate) trait TrForwardForwardExt: Sized {
+    fn observe(&self, cf: &crate::opcode::CompiledFunction);
+}
+
+impl TrForwardForwardExt for TrForward {
     /// Link the site when the generic dispatch reached the proved callee.
     // Cost: O(1).
-    pub(crate) fn observe(&self, cf: &crate::opcode::CompiledFunction) {
+    fn observe(&self, cf: &crate::opcode::CompiledFunction) {
         if self.is_linked() || self.target() != Some(cf.fingerprint) {
             return;
         }

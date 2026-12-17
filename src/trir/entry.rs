@@ -13,6 +13,7 @@
 use super::exec::TrOutcome;
 use super::frame::TrFrame;
 use super::{TrChunk, TrKind};
+use crate::core_ext::TrLinkLinkExt;
 use crate::opcode::{CompiledCode, CompiledFns, CompiledFunction};
 use crate::runtime::Interpreter;
 use crate::symbol::Symbol;

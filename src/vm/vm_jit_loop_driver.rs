@@ -135,7 +135,7 @@ pub(super) fn driver_entry(
     match st.entry.load(Ordering::Acquire) {
         JIT_ENTRY_BAILOUT => DriverEntry::Never,
         0 => {
-            if !super::vm_jit::jit_enabled() {
+            if !crate::jit_flag::jit_enabled() {
                 return DriverEntry::Never;
             }
             if st.calls.fetch_add(1, Ordering::Relaxed) + 1 < super::vm_jit::jit_threshold() {
@@ -216,7 +216,7 @@ pub(crate) fn settled_range_entry(
     end: usize,
 ) -> Option<Result<JitEntryFn, ()>> {
     use std::sync::atomic::Ordering;
-    if !super::vm_jit::jit_enabled() {
+    if !crate::jit_flag::jit_enabled() {
         return Some(Err(()));
     }
     let cache_key = (((start as u64) << 32) | end as u64).wrapping_add(1);

@@ -23,6 +23,7 @@
 //! `Some(receiver)`, the value the row receives, or declines with `None`, and
 //! the guard goes on to its next step.
 
+use crate::core_ext::LazyListLazyPipeCtorsExt;
 use crate::runtime::Interpreter;
 use crate::value::{RuntimeError, SeqBody, SeqSource, Value, ValueView};
 use std::sync::Arc;

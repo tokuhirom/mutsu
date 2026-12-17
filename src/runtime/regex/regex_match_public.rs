@@ -1,6 +1,7 @@
 use super::super::*;
 use super::regex_casefold::needs_casefold_expansion;
 use super::regex_prefilter::regex_scan_positions;
+use crate::core_ext::RegexCapturesRegexSpanFinishExt;
 
 impl Interpreter {
     /// Write the current (never-restored) values of a `:my`/`:constant`

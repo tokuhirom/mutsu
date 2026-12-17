@@ -26,7 +26,7 @@ import sys
 DISPATCH = "src/vm/vm_exec_dispatch.rs"
 FRONT = "src/vm/vm_exec_front.rs"
 FRONT_FN = "exec_one_front"
-OPCODE = "src/opcode.rs"
+OPCODE = "crates/mutsu-core/src/opcode.rs"
 ROUTE = "src/vm/vm_exec_route.rs"
 EDITION = "2024"
 
@@ -52,7 +52,7 @@ impl Interpreter {
 
 def opcode_shapes():
     lines = open(OPCODE).read().split("\n")
-    start = next(i for i, l in enumerate(lines) if l.startswith("pub(crate) enum OpCode {"))
+    start = next(i for i, l in enumerate(lines) if l.startswith(("pub(crate) enum OpCode {", "pub enum OpCode {")))
     shapes = {}
     for line in lines[start + 1:]:
         if line.startswith("}"):

@@ -2,6 +2,7 @@ use super::super::*;
 use super::regex_helpers::{CaseFoldIter, map_pos, matches_named_builtin, strip_marks_pattern};
 use super::regex_prefilter::regex_scan_positions;
 use crate::builtins::cclass;
+use crate::core_ext::RegexCapturesRegexSpanFinishExt;
 
 impl Interpreter {
     pub(super) fn regex_match_class_ignorecase(
