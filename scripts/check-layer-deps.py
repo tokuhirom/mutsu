@@ -97,7 +97,7 @@ UPPER_UNLESS_PARSER = ["parser"]
 # out by its own slice, which narrows this list to files.
 SYNTAX = [
     "ast", "ast_visit", "parser", "rakuast", "token_kind", "symbol", "op_prec",
-    "regex_tree", "regex_syntax", "regex_code_nested", "regex_named_lookup", "regex_qq_atoms",
+    "regex_tree", "regex_code_nested", "regex_named_lookup", "regex_qq_atoms",
     "regex_source_scan", "qualified", "meta_ns", "scope", "source_comments",
     "source_excerpt", "unit_source_text", "decl_doc", "trace", "ucd",
     "grapheme_break", "grapheme_break_data", "grapheme_index", "codepoint", "str_scan",
@@ -120,6 +120,8 @@ SYNTAX = [
     "compile_session", "native_stack", "stack_budget",
     # The thread's current unit file and the EVAL unit counter.
     "unit_source_file",
+    # The runtime services the parser calls (ADR-21905 D6).
+    "parse_hooks",
 ]
 # lib.rs re-exports of modules outside SYNTAX, reachable as `crate::<Name>`.
 OUTSIDE_REEXPORTS = [

@@ -3,7 +3,11 @@
 //! The structural regex parser and the matcher share these parsed names.
 //! Neither the parsed spec nor its memo consults an Interpreter.
 
-use crate::value::regex_caps::SILENT_ACTION_MARKER_PREFIX;
+/// The capture-name prefix of a silent action marker: a `<.name>` subrule
+/// whose grammar action method (and its descendants') must still fire. The
+/// prefix is a control character that can never appear in a real capture
+/// name, so marker entries never collide with user captures.
+pub(crate) const SILENT_ACTION_MARKER_PREFIX: &str = "\u{1}silent\u{1}";
 use std::cell::RefCell;
 use std::sync::Arc;
 

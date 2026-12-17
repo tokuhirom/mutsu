@@ -5,12 +5,11 @@ use std::sync::Arc;
 use crate::ast::regex_lit::{RegexLit, RegexLitAdverbs};
 use crate::parser::helpers::skip_balanced_parens;
 use crate::parser::parse_result::{PError, PResult};
-use crate::regex_syntax::parse::regex_parse::validate_regex_structurally;
 use crate::symbol::Symbol;
 
 /// Validate a regex pattern at parse time, converting any ParseFailure to PError.
 pub(super) fn validate_regex_pattern_or_perror(pattern: &str) -> Result<(), PError> {
-    validate_regex_structurally(pattern).map_err(PError::from_runtime)
+    crate::parse_hooks::validate_regex(pattern).map_err(PError::from_runtime)
 }
 
 pub(super) fn regex_adverb_error(

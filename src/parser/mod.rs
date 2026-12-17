@@ -638,7 +638,6 @@ use std::cell::RefCell;
 use crate::ast::Stmt;
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::parse_failure::RuntimeErrorCode;
-use crate::value::Value;
 
 thread_local! {
     /// Collected parse warnings, tagged with the source file being parsed at
@@ -832,7 +831,7 @@ pub(crate) fn parse_fragment_unfinalized(
     input: &str,
 ) -> Result<(Vec<Stmt>, Option<String>), ParseFailure> {
     // See the matching call in `parse_program`.
-    crate::opcode::note_dispatcher_mention(input);
+    crate::parse_hooks::note_source(input);
     crate::parser::static_outer_latch::note_mention(input);
     let saved_warnings = PARSE_WARNINGS.with(|w| std::mem::take(&mut *w.borrow_mut()));
     let saved_markers = VCS_CONFLICT_MARKERS.with(|m| std::mem::take(&mut *m.borrow_mut()));
@@ -1582,13 +1581,13 @@ pub(crate) fn parse_program_unfinalized(
     let _origins = term_origins::begin(true);
     // Re-entrant (a nested EVAL or module load parses from inside a running
     // program), which the claim-at-exit rule handles without a depth counter.
-    let _region = crate::profile::enter(crate::profile::Region::Parse);
+    let _region = crate::parse_hooks::enter_parse_region();
     // A unit that mentions a deferral builtin needs method dispatch frames
     // from here on — decided on the source text, before any of its routines
     // can be called (a method body compiled only on demand would otherwise
     // reach the constant-pool check after its first call already skipped
     // the frame). See `opcode::dispatcher_possible`.
-    crate::opcode::note_dispatcher_mention(input);
+    crate::parse_hooks::note_source(input);
     crate::parser::static_outer_latch::note_mention(input);
     // Clear any stale parse warnings from previous/backtracked parses
     PARSE_WARNINGS.with(|w| w.borrow_mut().clear());
@@ -1760,10 +1759,10 @@ fn settle_soft_sorries(source: &str, has_check: bool) -> Option<PError> {
             return pending.into_iter().next();
         };
         let at = source.len().saturating_sub(remaining);
-        queued.push((Value::from_compile_error(exception), at));
+        queued.push((exception, at));
     }
     for (exception, at) in queued {
-        if !crate::unit_diagnostics::add_parse_sorry(&exception, source, at) {
+        if !crate::parse_hooks::queue_parse_sorry(exception, source, at) {
             return pending.drain(..).next();
         }
     }
