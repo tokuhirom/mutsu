@@ -35,7 +35,48 @@ impl Interpreter {
         matcher_kind: WhenMatcherKind,
     ) -> Result<bool, RuntimeError> {
         let topic_snapshot = self.when_topic(code);
+        self.when_topic_matches(topic_snapshot, cond_val, matcher_kind)
+    }
 
+    /// The test of a flattened ladder's clause (`OpCode::WhenTest`, ADR-22515
+    /// D2): the matcher on the stack against the topic in `slot`, as
+    /// `exec_when_op` decides a clause, leaving a `Bool`.
+    // Cost: O(1) plus the smartmatch.
+    pub(super) fn exec_when_test_op(
+        &mut self,
+        _code: &CompiledCode,
+        slot: u32,
+        matcher_kind: WhenMatcherKind,
+    ) -> Result<(), RuntimeError> {
+        let cond_val = self.stack.pop().unwrap_or(Value::NIL);
+        let topic = self.locals[slot as usize].clone();
+        let topic = if topic.is_container_ref() {
+            topic.deref_container()
+        } else {
+            topic
+        };
+        let matches = match cond_val.view() {
+            ValueView::Bool(b) => {
+                if topic.is_proxy_value() {
+                    self.fetch_proxy_operand(topic)?;
+                }
+                b
+            }
+            _ => self.when_topic_matches(topic, &cond_val, matcher_kind)?,
+        };
+        self.stack
+            .push(if matches { Value::TRUE } else { Value::FALSE });
+        Ok(())
+    }
+
+    /// [`Self::when_condition_matches`] for a topic already read.
+    // Cost: O(1) plus the smartmatch or the callable's call.
+    fn when_topic_matches(
+        &mut self,
+        topic_snapshot: Value,
+        cond_val: &Value,
+        matcher_kind: WhenMatcherKind,
+    ) -> Result<bool, RuntimeError> {
         // `when 2` on an `Int` topic: `Int.ACCEPTS` of a plain `Int` is `==`,
         // and the numeric-topic check below has nothing to say about an
         // `Int`. Answer it without the general smartmatch.

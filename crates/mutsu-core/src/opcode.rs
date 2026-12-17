@@ -4401,6 +4401,15 @@ pub enum OpCode {
         /// there and binds nothing by name. `None`: the env-held `$_`.
         topic_slot: Option<u32>,
     },
+    /// The test of one clause of a flattened `when`/`default` ladder
+    /// (ADR-22515 D2). Stack: `[matcher] -> [Bool]`. Smartmatches the topic
+    /// held in `slot` against the matcher, as [`Self::When`] does, and pushes
+    /// whether it matched; a `JumpIfFalse` to the next clause follows, and the
+    /// clause body ends with a `Jump` to the ladder's `GivenLeave`.
+    WhenTest {
+        slot: u32,
+        matcher_kind: WhenMatcherKind,
+    },
     /// `when MATCHER { ... }` as one compound op. Stack: `[matcher] → [v]`
     /// on the non-matching and `proceed` paths; a matching clause exits by
     /// raising the succeed signal instead.
