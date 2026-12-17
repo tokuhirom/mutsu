@@ -67,7 +67,14 @@ impl Em<'_, '_> {
 
     /// `x op y` (`+`, `-` or `*`) on two `Rat`/`Int` values, at least one a
     /// `Rat`: the helper's reduced parts, or a bail.
-    pub(super) fn rat_arith(&mut self, op: &OpCode, x: ClValue, kx: K, y: ClValue, ky: K) -> ClValue {
+    pub(super) fn rat_arith(
+        &mut self,
+        op: &OpCode,
+        x: ClValue,
+        kx: K,
+        y: ClValue,
+        ky: K,
+    ) -> ClValue {
         let (an, ad) = self.rat_parts(x, kx);
         let (bn, bd) = self.rat_parts(y, ky);
         let code = match op {
@@ -75,9 +82,9 @@ impl Em<'_, '_> {
             OpCode::Sub => 1,
             _ => 2,
         };
-        let out = self
-            .b
-            .create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 16, 3));
+        let out =
+            self.b
+                .create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 16, 3));
         let out_addr = self.b.ins().stack_addr(self.ptr, out, 0);
         let op_v = self.b.ins().iconst(types::I32, code);
         let f = self
@@ -98,11 +105,23 @@ impl Em<'_, '_> {
 
     /// `x cmp y` on two `Rat`/`Int` values: `an·bd cmp bn·ad` in `i128`, the
     /// denominators being positive.
-    pub(super) fn rat_compare(&mut self, cc: IntCC, x: ClValue, kx: K, y: ClValue, ky: K) -> ClValue {
+    pub(super) fn rat_compare(
+        &mut self,
+        cc: IntCC,
+        x: ClValue,
+        kx: K,
+        y: ClValue,
+        ky: K,
+    ) -> ClValue {
         let (an, ad) = self.rat_parts(x, kx);
         let (bn, bd) = self.rat_parts(y, ky);
         let wide = |em: &mut Self, v: ClValue| em.b.ins().sextend(types::I128, v);
-        let (an, ad, bn, bd) = (wide(self, an), wide(self, ad), wide(self, bn), wide(self, bd));
+        let (an, ad, bn, bd) = (
+            wide(self, an),
+            wide(self, ad),
+            wide(self, bn),
+            wide(self, bd),
+        );
         let l = self.b.ins().imul(an, bd);
         let r = self.b.ins().imul(bn, ad);
         self.b.ins().icmp(cc, l, r)

@@ -152,7 +152,13 @@ fn reduced_rat_op(op: RatOp, an: i64, ad: i64, bn: i64, bd: i64) -> Option<(i64,
 /// the reduced parts fit: the loop kernels' `Rat` arithmetic (ADR-22521 D3).
 /// `None` when they do not fit, so the caller takes the general path.
 // Cost: as `reduced_rat_op`.
-pub(crate) fn kernel_rat_parts(op: RatOp, an: i64, ad: i64, bn: i64, bd: i64) -> Option<(i64, i64)> {
+pub(crate) fn kernel_rat_parts(
+    op: RatOp,
+    an: i64,
+    ad: i64,
+    bn: i64,
+    bd: i64,
+) -> Option<(i64, i64)> {
     (ad > 0 && bd > 0)
         .then(|| reduced_rat_op(op, an, ad, bn, bd))
         .flatten()

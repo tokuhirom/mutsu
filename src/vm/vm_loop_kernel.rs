@@ -418,7 +418,11 @@ impl Interpreter {
         let mut str_lane = 0;
         for (i, &(slot, kind)) in info.carried.iter().enumerate() {
             let w = buf[at];
-            let w1 = if kind == SlotKind::Rat { buf[at + 1] } else { 0 };
+            let w1 = if kind == SlotKind::Rat {
+                buf[at + 1]
+            } else {
+                0
+            };
             at += super::vm_loop_kernel_compile::words(kind);
             if kind == SlotKind::Str {
                 self.strv_writeback(code, slot, &mut ctx.strv, str_lane, status != 0)?;
@@ -453,7 +457,11 @@ impl Interpreter {
             let mut at = at;
             for &(decl_ip, slot, kind) in info.decls.iter() {
                 let w = buf[at];
-                let w1 = if kind == SlotKind::Rat { buf[at + 1] } else { 0 };
+                let w1 = if kind == SlotKind::Rat {
+                    buf[at + 1]
+                } else {
+                    0
+                };
                 at += super::vm_loop_kernel_compile::words(kind);
                 self.exec_set_var_dynamic_op(code, &code.ops[decl_ip as usize]);
                 // A declaration is an `Int`, a `Num` or a `Rat`

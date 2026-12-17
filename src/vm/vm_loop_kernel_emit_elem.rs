@@ -117,7 +117,9 @@ impl Em<'_, '_> {
         let status = self.b.inst_results(call)[0];
         self.guard_status(status);
         let ty = match kind {
-            SlotKind::Int | SlotKind::StrLen | SlotKind::Obj | SlotKind::Str | SlotKind::Rat => types::I64,
+            SlotKind::Int | SlotKind::StrLen | SlotKind::Obj | SlotKind::Str | SlotKind::Rat => {
+                types::I64
+            }
             SlotKind::Num => types::F64,
         };
         self.b.ins().stack_load(self.ptr, ty, out, 0)
@@ -229,7 +231,9 @@ impl Em<'_, '_> {
         let status = self.b.inst_results(call)[0];
         self.guard_status(status);
         let ty = match kind {
-            SlotKind::Int | SlotKind::StrLen | SlotKind::Obj | SlotKind::Str | SlotKind::Rat => types::I64,
+            SlotKind::Int | SlotKind::StrLen | SlotKind::Obj | SlotKind::Str | SlotKind::Rat => {
+                types::I64
+            }
             SlotKind::Num => types::F64,
         };
         self.b.ins().stack_load(self.ptr, ty, out, 0)

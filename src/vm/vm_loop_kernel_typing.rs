@@ -350,7 +350,9 @@ impl Walk<'_> {
                 OpCode::LoadConst(c) if super::vm_loop_kernel_types::str_const(self.code, *c) => {
                     stack.push(K::StrConst(*c))
                 }
-                OpCode::LoadConst(c) if super::vm_loop_kernel_types::rat_const(self.code, *c).is_some() => {
+                OpCode::LoadConst(c)
+                    if super::vm_loop_kernel_types::rat_const(self.code, *c).is_some() =>
+                {
                     stack.push(K::Rat)
                 }
                 OpCode::LoadConst(c) => stack.push(num_const(self.code, *c)?.0),
