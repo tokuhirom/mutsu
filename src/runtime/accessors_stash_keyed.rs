@@ -51,7 +51,7 @@ impl Interpreter {
         // qualified name (`M::C`) but marked under its mangled registry
         // storage name (`M::C\0<decl-id>`), so the package-item marker alone
         // cannot identify this env entry.
-        if self.is_my_scoped_package_item(key_s) || self.is_my_scoped_type_name(key_s) {
+        if self.types.is_my_scoped_package_item(key_s) || self.is_my_scoped_type_name(key_s) {
             return None;
         }
         // GLOBAL's env scan sees the self-qualified mirror of a root
@@ -331,7 +331,7 @@ impl Interpreter {
             return None;
         }
         // Skip my-scoped subs (they should not appear in the package stash)
-        if self.is_my_scoped_package_item(
+        if self.types.is_my_scoped_package_item(
             crate::qualified::qualified(package, Symbol::intern(base)).as_str(),
         ) {
             return None;

@@ -85,7 +85,7 @@ impl Interpreter {
         if tracked.iter().all(|key| functions.materialized_contains(*key)) {
             // Holding the set keeps its address from naming another one.
             let present = (tracked.clone(), functions.version());
-            self.routines_mut().module_functions_present = Some(present);
+            self.types.routines_mut().module_functions_present = Some(present);
             return;
         }
         let mut missing: Vec<(Symbol, std::sync::Arc<FunctionDef>)> = Vec::new();

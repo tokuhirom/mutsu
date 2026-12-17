@@ -2150,7 +2150,7 @@ impl Interpreter {
                 } else {
                     self.run_build_phase(*class_name, &inv, &args)
                 };
-                let build_writes = self.pop_build_write_frame();
+                let build_writes = self.types.pop_build_write_frame();
                 match build_result? {
                     Ok(()) => {}
                     Err(failure) => return Ok(failure),

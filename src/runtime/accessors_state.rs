@@ -1125,25 +1125,11 @@ impl Interpreter {
             .push(super::MethodClassFrame::new(class_name, is_role));
     }
 
-    /// [`Self::push_method_class`] for a call a reflection handle authorizes:
-    /// the private-method trust check sees `class_name` as the caller.
-    pub(crate) fn push_method_class_authorizing_private(&mut self, class_name: &str) {
-        self.types
-            .method_class_stack
-            .push(super::MethodClassFrame::new_authorizing_private(
-                crate::symbol::Symbol::intern(class_name),
-            ));
-    }
 
     pub(crate) fn pop_method_class(&mut self) {
         self.types.method_class_stack.pop();
     }
 
-    /// Current `method_class_stack` depth (ADR-0072: recorded when a `CATCH`
-    /// region is entered).
-    pub(crate) fn method_class_depth(&self) -> usize {
-        self.types.method_class_stack.len()
-    }
 
     /// The package a closure created right now is lexically inside. A closure
     /// declared in a method of `C` is still lexically inside `C` — `self!priv`
@@ -1222,14 +1208,8 @@ impl Interpreter {
         pkg
     }
 
-    pub(crate) fn method_class_stack_top(&self) -> Option<String> {
-        self.types
-            .method_class_stack
-            .last()
-            .map(|f| f.name.resolve())
-    }
 
-    /// Borrowing form of [`Self::method_class_stack_top`]. The attribute cell-key
+    /// Borrowing form of [`crate::runtime::type_state::TypeState::method_class_stack_top`]. The attribute cell-key
     /// resolution consults this on every `$!x` read, where the owned clone was a
     /// per-access heap allocation.
     pub(crate) fn method_class_stack_top_str(&self) -> Option<&'static str> {
@@ -1262,12 +1242,6 @@ impl Interpreter {
         }
     }
 
-    /// The owners on the method-class stack, innermost first.
-    pub(crate) fn method_class_stack_syms_rev(
-        &self,
-    ) -> impl Iterator<Item = crate::symbol::Symbol> + '_ {
-        self.types.method_class_stack.iter().rev().map(|f| f.name)
-    }
 
     /// Set up a method dispatch frame for nextsame/callsame support.
     /// Returns true if a frame was pushed (caller must call pop_method_dispatch).
@@ -2195,6 +2169,36 @@ impl crate::runtime::resolution_caches::ResolutionCaches {
         self.method_body_fp_cache
             .insert(key, (def.body.clone(), fp));
         fp
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// [`Interpreter::push_method_class`] for a call a reflection handle authorizes:
+    /// the private-method trust check sees `class_name` as the caller.
+    pub(crate) fn push_method_class_authorizing_private(&mut self, class_name: &str) {
+        self.method_class_stack
+            .push(super::MethodClassFrame::new_authorizing_private(
+                crate::symbol::Symbol::intern(class_name),
+            ));
+    }
+
+    /// Current `method_class_stack` depth (ADR-0072: recorded when a `CATCH`
+    /// region is entered).
+    pub(crate) fn method_class_depth(&self) -> usize {
+        self.method_class_stack.len()
+    }
+
+    pub(crate) fn method_class_stack_top(&self) -> Option<String> {
+        self.method_class_stack
+            .last()
+            .map(|f| f.name.resolve())
+    }
+
+    /// The owners on the method-class stack, innermost first.
+    pub(crate) fn method_class_stack_syms_rev(
+        &self,
+    ) -> impl Iterator<Item = crate::symbol::Symbol> + '_ {
+        self.method_class_stack.iter().rev().map(|f| f.name)
     }
 }
 

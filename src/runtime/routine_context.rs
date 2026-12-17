@@ -98,15 +98,6 @@ impl SwapGenerations {
 }
 
 impl Interpreter {
-    /// The handle a closure created now records: this context's routine-table
-    /// cell.
-    // Cost: O(1), one weak-count increment.
-    #[inline]
-    pub(crate) fn routine_context_handle(&self) -> RoutineContextHandle {
-        let cell: std::sync::Weak<RoutineCell> = Arc::downgrade(&self.types.routines);
-        let cell: std::sync::Weak<dyn std::any::Any + Send + Sync> = cell;
-        RoutineContextHandle::new(cell)
-    }
 
     /// Install the current routine tables of the context a closure was created
     /// in, when they are not what this context resolves through already.
@@ -194,5 +185,17 @@ impl Interpreter {
             .registry_write_gen
             .store(generation, std::sync::atomic::Ordering::Relaxed);
         self.sync_fn_resolve_gen();
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// The handle a closure created now records: this context's routine-table
+    /// cell.
+    // Cost: O(1), one weak-count increment.
+    #[inline]
+    pub(crate) fn routine_context_handle(&self) -> RoutineContextHandle {
+        let cell: std::sync::Weak<RoutineCell> = Arc::downgrade(&self.routines);
+        let cell: std::sync::Weak<dyn std::any::Any + Send + Sync> = cell;
+        RoutineContextHandle::new(cell)
     }
 }

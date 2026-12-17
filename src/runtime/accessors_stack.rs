@@ -78,7 +78,7 @@ impl Interpreter {
         // were holding. Keeping `fn_resolve_gen == functions_version()` as a
         // whole-program invariant is also what makes the mirror easy to reason
         // about: there is exactly one name for "which map is installed".
-        self.routines_mut().renew_functions_version();
+        self.types.routines_mut().renew_functions_version();
         self.sync_fn_resolve_gen();
     }
 

@@ -209,7 +209,7 @@ impl Interpreter {
                     // name as well, as a renamed class's does.
                     if let Some(mixin_class) = self.mixin_class_of_type_object(&args[0]) {
                         crate::value::note_type_rename(&mixin_class, &new_name);
-                        self.type_metadata_mut(mixin_class)
+                        self.types.type_metadata_mut(mixin_class)
                             .insert("__set_name__".to_string(), Value::str(new_name.clone()));
                     }
                 }
@@ -228,13 +228,13 @@ impl Interpreter {
                     // instead, when the caller wants a scoped rename rather
                     // than a global one.
                     crate::value::note_type_rename(&resolved, &new_name);
-                    self.type_metadata_mut(resolved)
+                    self.types.type_metadata_mut(resolved)
                         .insert("__set_name__".to_string(), Value::str(new_name.clone()));
                 }
                 ValueView::Instance { class_name, .. } => {
                     let resolved = class_name.resolve();
                     crate::value::note_type_rename(&resolved, &new_name);
-                    self.type_metadata_mut(resolved)
+                    self.types.type_metadata_mut(resolved)
                         .insert("__set_name__".to_string(), Value::str(new_name.clone()));
                 }
                 _ => {}
@@ -260,7 +260,7 @@ impl Interpreter {
             } else {
                 Value::str(args[1].to_string_value())
             };
-            self.type_metadata_mut(name)
+            self.types.type_metadata_mut(name)
                 .insert(key, stored.clone());
             Ok(stored)
     }
@@ -273,7 +273,7 @@ impl Interpreter {
     // Cost: O(m), m = the members (methods, attributes, parents) of the type the call reads.
     pub(crate) fn mop_set_rw(&mut self, args: Vec<Value>) -> Result<Value, RuntimeError> {
             let name = self.mop_receiver_owner(&args[0]);
-            self.type_metadata_mut(name)
+            self.types.type_metadata_mut(name)
                 .insert("rw".to_string(), Value::TRUE);
             Ok(Value::int(1))
     }
@@ -307,7 +307,7 @@ impl Interpreter {
     // Cost: O(m), m = the members (methods, attributes, parents) of the type the call reads.
     pub(crate) fn mop_set_why(&mut self, args: Vec<Value>) -> Result<Value, RuntimeError> {
             let name = self.mop_receiver_owner(&args[0]);
-            self.type_metadata_mut(name)
+            self.types.type_metadata_mut(name)
                 .insert("__set_why__".to_string(), args[1].clone());
             Ok(args[1].clone())
     }
@@ -421,7 +421,7 @@ impl Interpreter {
                 // `dispatch_caret_name`'s equivalent fallback uses.
                 _ => {
                     let owner = self.dispatch_owner_name(&args[0]);
-                    self.builtin_display_name(owner)
+                    self.types.builtin_display_name(owner)
                 }
             };
             Ok(Value::str(name))

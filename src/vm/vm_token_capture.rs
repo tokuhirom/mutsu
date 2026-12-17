@@ -100,7 +100,8 @@ impl Interpreter {
                 return;
             }
             crate::runtime::regex::regex_token_closure::note_token_capture();
-            self.routines_mut()
+            self.types
+                .routines_mut()
                 .token_captures
                 .insert(key, std::sync::Arc::new(entries));
         }
@@ -137,7 +138,7 @@ impl Interpreter {
             if identity == key {
                 continue;
             }
-            let mut tables = self.routines_mut();
+            let mut tables = self.types.routines_mut();
             if tables.token_lexical_types.get(&key) != Some(&identity) {
                 tables.token_lexical_types.insert(key, identity);
                 crate::runtime::regex_parse::TOKEN_DEFS_GEN

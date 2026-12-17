@@ -123,7 +123,7 @@ impl Interpreter {
                 })
             })
             .clone();
-        let mut routines = self.routines_mut();
+        let mut routines = self.types.routines_mut();
         crate::runtime::cow_table_mut(&mut routines.functions).push_alias(PendingImportAlias {
             import,
             name: name.to_string(),

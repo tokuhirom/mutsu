@@ -926,7 +926,7 @@ mod base_name_tests {
             .get(&Symbol::intern("GLOBAL::alpha"))
             .cloned()
             .expect("alpha is registered");
-        i.routines_mut()
+        i.types.routines_mut()
             .functions_mut()
             .insert(Symbol::intern("GLOBAL::inner"), def);
         i.invalidate_fn_resolution_for_keys([Symbol::intern("GLOBAL::inner")]);

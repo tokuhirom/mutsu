@@ -295,7 +295,7 @@ impl Interpreter {
         };
         drop(module_owned_exports_r);
         let module_protos = self.module_protos_missing_from(&proto_functions);
-        let mut guard = self.routines_mut();
+        let mut guard = self.types.routines_mut();
         let registry = guard.deref_mut_tables();
         registry.functions = functions;
         registry.proto_functions = proto_functions;

@@ -172,7 +172,7 @@ impl Interpreter {
             return;
         }
         {
-            let mut registry = self.routines_mut();
+            let mut registry = self.types.routines_mut();
             let functions = registry.functions_mut();
             for (key, idx) in &planned {
                 functions

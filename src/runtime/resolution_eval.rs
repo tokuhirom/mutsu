@@ -846,7 +846,7 @@ impl Interpreter {
                 }
             }
             {
-                let mut reg = self.routines_mut();
+                let mut reg = self.types.routines_mut();
                 reg.functions = saved_functions;
                 reg.proto_subs_restore(saved_proto_subs);
                 reg.proto_functions = saved_proto_functions;

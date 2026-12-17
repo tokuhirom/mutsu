@@ -1310,7 +1310,8 @@ impl Interpreter {
                     if self.routines().routine_local_subs.get(&key)
                         != Some(&(def.decl_order, depth))
                     {
-                        self.routines_mut()
+                        self.types
+                            .routines_mut()
                             .deref_mut_tables()
                             .routine_local_subs
                             .insert(key, (def.decl_order, depth));

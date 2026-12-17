@@ -872,8 +872,8 @@ impl Interpreter {
         let enter_result = self.run_range(code, enter_start, body_start, compiled_fns);
         self.control.push_once_scope(once_scope);
         self.push_block_scope_depth();
-        self.push_lexical_class_scope();
-        self.push_enum_scope();
+        self.types.push_lexical_class_scope();
+        self.types.push_enum_scope();
         let stack_base = self.stack.len();
         let topic_before = self.topic_state.last_topic_value.clone();
         let end_phaser_mark_before = self.control.end_phaser_capture_mark();
@@ -1024,7 +1024,7 @@ impl Interpreter {
         // exempt from the "a Package declared in a block stays visible" rule
         // below. Without this the binding outlived the block and `{ my class B
         // { } }; B.new` resolved instead of reporting an undeclared name.
-        let lexical_class_names: Vec<String> = self.lexical_class_scope_names().to_vec();
+        let lexical_class_names: Vec<String> = self.types.lexical_class_scope_names().to_vec();
         // `restored_env` starts as the entry env and takes the writes that
         // propagate. Membership in the entry env is asked of it directly (a key
         // is only ever tested before its own insert), except for the keys that
@@ -1330,8 +1330,8 @@ impl Interpreter {
         }
         // Note: `our`-scoped variables persist in our_vars and are accessible
         // via package-qualified names (e.g., $Pkg::var) after block exit.
-        self.pop_enum_scope();
-        self.pop_lexical_class_scope();
+        self.types.pop_enum_scope();
+        self.types.pop_lexical_class_scope();
         self.pop_block_scope_depth();
         self.control.pop_once_scope();
         self.enter_result_stack.truncate(enter_result_base);

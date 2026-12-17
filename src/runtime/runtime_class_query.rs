@@ -174,7 +174,7 @@ impl Interpreter {
         // it). Without this, `{ my class A {} }; my A $x` would report the
         // in-scope "insufficiently type-like" BadType instead of raku's
         // "Type 'A' is not declared".
-        if !crate::qualified::is_qualified_str(name) && self.is_name_suppressed(name) {
+        if !crate::qualified::is_qualified_str(name) && self.types.is_name_suppressed(name) {
             return false;
         }
         self.module.chain_declared_packages.contains(name)
@@ -692,17 +692,6 @@ impl Interpreter {
         crate::runtime::routine_tables::RoutinesReadGuard::new(&self.types.routines)
     }
 
-    /// Write access to this execution context's routine tables. Moves the
-    /// registry write generation, as a registry write does: memos keyed by it
-    /// cover what the routine tables answer too.
-    #[inline]
-    pub(crate) fn routines_mut(&self) -> crate::runtime::routine_tables::RoutinesWriteGuard<'_> {
-        self.types.registry_write_gen.store(
-            crate::runtime::registry_gen::next_generation(),
-            std::sync::atomic::Ordering::Relaxed,
-        );
-        crate::runtime::routine_tables::RoutinesWriteGuard::new(&self.types.routines)
-    }
 
     /// Current registry write generation: a value that names the content of
     /// both the world registry and this thread's routine tables. It moves on
@@ -828,5 +817,19 @@ impl crate::runtime::io_state::IoState {
     // Cost: O(1) amortised.
     pub(super) fn insert_handle_state(&mut self, state: IoHandleState) -> usize {
         self.io_handles.insert(state)
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Write access to this execution context's routine tables. Moves the
+    /// registry write generation, as a registry write does: memos keyed by it
+    /// cover what the routine tables answer too.
+    #[inline]
+    pub(crate) fn routines_mut(&self) -> crate::runtime::routine_tables::RoutinesWriteGuard<'_> {
+        self.registry_write_gen.store(
+            crate::runtime::registry_gen::next_generation(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        crate::runtime::routine_tables::RoutinesWriteGuard::new(&self.routines)
     }
 }

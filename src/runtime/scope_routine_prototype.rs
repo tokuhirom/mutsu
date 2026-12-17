@@ -241,7 +241,7 @@ impl Interpreter {
             return;
         }
         {
-            let mut registry = self.routines_mut();
+            let mut registry = self.types.routines_mut();
             for def in registry.functions_mut().values_mut() {
                 let Some(id) = def.dispatchee.as_ref().and_then(dispatchee_id) else {
                     continue;

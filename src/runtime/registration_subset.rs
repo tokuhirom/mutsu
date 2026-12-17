@@ -183,7 +183,7 @@ impl Interpreter {
             self.registry_mut()
                 .subsets
                 .insert(storage.clone(), def.clone());
-            self.mark_my_scoped_package_item(storage.clone());
+            self.types.mark_my_scoped_package_item(storage.clone());
             canonical = storage;
         }
         // Keep the final name available by its leaf inside the declaring
@@ -210,7 +210,7 @@ impl Interpreter {
         }
         if is_my && self.enclosing_routine_exists() {
             let depth = self.routine_stack.len();
-            self.routines_mut()
+            self.types.routines_mut()
                 .routine_local_subsets
                 .insert(name.to_string(), (def.clone(), depth));
         }
@@ -223,7 +223,7 @@ impl Interpreter {
             // that reaches the registry's lexical index does not find the
             // block's storage name either (`pop_lexical_class_scope`).
             self.save_lexical_type_binding_for_scope_exit(name);
-            self.unsuppress_name(name);
+            self.types.unsuppress_name(name);
             if shadows_package_subset {
                 // The spelling still names the package subset once the scope
                 // exits, so it must not be suppressed then: only the env

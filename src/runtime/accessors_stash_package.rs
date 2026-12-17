@@ -674,7 +674,7 @@ impl Interpreter {
                 continue;
             }
             // Skip my-scoped classes (they should not appear in the package stash)
-            if self.is_my_scoped_package_item(class_name) {
+            if self.types.is_my_scoped_package_item(class_name) {
                 continue;
             }
             // A type only a metaobject minted (`Metamodel::GrammarHOW.new_type(
@@ -735,7 +735,7 @@ impl Interpreter {
             }
             // A `my role` is lexical: like a `my class` (classes loop above) it
             // is never a member of the enclosing package's stash.
-            if self.is_my_scoped_package_item(role_name) {
+            if self.types.is_my_scoped_package_item(role_name) {
                 continue;
             }
             let Some(rest) = Self::stash_member_tail(role_name, &package_name) else {
@@ -781,7 +781,7 @@ impl Interpreter {
             {
                 continue;
             }
-            if self.is_my_scoped_package_item(package_decl) {
+            if self.types.is_my_scoped_package_item(package_decl) {
                 continue;
             }
             let Some(rest) = Self::stash_member_tail(package_decl, &package_name) else {

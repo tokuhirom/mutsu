@@ -64,25 +64,15 @@ pub(crate) struct TaskRegistry(Arc<Registry>, Arc<RoutineTables>);
 use crate::runtime::routine_tables::RoutineTables;
 
 impl Interpreter {
-    /// The registry version this interpreter currently reads.
-    // Cost: O(1).
-    fn registry_arc(&self) -> Arc<Registry> {
-        self.types.registry.snapshot()
-    }
 
-    /// The routine-tables `Arc` this interpreter currently reads.
-    // Cost: O(1), one read-lock acquisition.
-    fn routines_arc(&self) -> Arc<RoutineTables> {
-        crate::runtime::routine_tables::RoutinesReadGuard::new(&self.types.routines).clone_arc()
-    }
 
     /// Run at the start of a pool task on a freshly forked interpreter: take
     /// over the caches the previous task on this worker left, when both were
     /// forked with the same registry (see the module docs).
     // Cost: O(1); the caches move, nothing is copied.
     pub(crate) fn adopt_worker_warm_caches(&mut self) -> TaskRegistry {
-        let registry = self.registry_arc();
-        let routines = self.routines_arc();
+        let registry = self.types.registry_arc();
+        let routines = self.types.routines_arc();
         if let Some(warm) = WARM.with(|w| w.borrow_mut().take())
             && Arc::ptr_eq(&warm.registry, &registry)
             && Arc::ptr_eq(&warm.routines, &routines)
@@ -112,8 +102,8 @@ impl Interpreter {
     // Cost: O(1); the caches move, nothing is copied.
     pub(crate) fn leave_worker_warm_caches(&mut self, forked_with: TaskRegistry) {
         let TaskRegistry(registry, routines) = forked_with;
-        let untouched = Arc::ptr_eq(&self.registry_arc(), &registry)
-            && Arc::ptr_eq(&self.routines_arc(), &routines);
+        let untouched = Arc::ptr_eq(&self.types.registry_arc(), &registry)
+            && Arc::ptr_eq(&self.types.routines_arc(), &routines);
         let warm = untouched.then(|| WarmCaches {
             registry,
             routines,
@@ -127,5 +117,19 @@ impl Interpreter {
         // A task that wrote its registry leaves nothing: the previous
         // task's caches were moved into this one at its start.
         WARM.with(|w| *w.borrow_mut() = warm);
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// The registry version this interpreter currently reads.
+    // Cost: O(1).
+    fn registry_arc(&self) -> Arc<Registry> {
+        self.registry.snapshot()
+    }
+
+    /// The routine-tables `Arc` this interpreter currently reads.
+    // Cost: O(1), one read-lock acquisition.
+    fn routines_arc(&self) -> Arc<RoutineTables> {
+        crate::runtime::routine_tables::RoutinesReadGuard::new(&self.routines).clone_arc()
     }
 }

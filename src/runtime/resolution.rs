@@ -231,12 +231,12 @@ impl Interpreter {
         crate::runtime::regex::regex_dynparams::note_token_def_routine_reads(&def.body);
         let def = std::sync::Arc::new(def);
         if multi {
-            std::sync::Arc::make_mut(&mut self.routines_mut().token_defs)
+            std::sync::Arc::make_mut(&mut self.types.routines_mut().token_defs)
                 .entry(key)
                 .or_default()
                 .push(def.clone());
         } else {
-            std::sync::Arc::make_mut(&mut self.routines_mut().token_defs)
+            std::sync::Arc::make_mut(&mut self.types.routines_mut().token_defs)
                 .insert(key, vec![def.clone()]);
         }
         // A package's rule is world state: every thread can call it (ADR-17216).

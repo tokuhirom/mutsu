@@ -76,7 +76,7 @@ impl Interpreter {
     // Cost: O(1).
     fn nqp_type_parameter_op(&mut self, op: &str, args: &[Value]) -> Result<Value, RuntimeError> {
         let ty = args.first().cloned().unwrap_or(Value::NIL);
-        let from = self.type_parameterization(&ty);
+        let from = self.types.type_parameterization(&ty);
         if op == "typeparameterized" {
             // The root, or null for a type that is not a parameterization.
             return Ok(from.map_or(Value::NIL, |(root, _)| root));

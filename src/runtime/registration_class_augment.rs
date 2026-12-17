@@ -462,7 +462,7 @@ impl Interpreter {
                             body_facts_cache: std::sync::OnceLock::new(),
                             routine_cell: method_cell.clone(),
                         };
-                        self.routines_mut().functions_mut().insert(
+                        self.types.routines_mut().functions_mut().insert(
                             Symbol::intern(&qualified_name),
                             std::sync::Arc::new(func_def),
                         );
@@ -502,7 +502,7 @@ impl Interpreter {
                             body_facts_cache: std::sync::OnceLock::new(),
                             routine_cell: method_cell.clone(),
                         };
-                        self.routines_mut().functions_mut().insert(
+                        self.types.routines_mut().functions_mut().insert(
                             Symbol::intern(&resolved_method_name),
                             std::sync::Arc::new(func_def.clone()),
                         );
@@ -510,12 +510,12 @@ impl Interpreter {
                             crate::qualified::qualified_text(name, &resolved_method_name)
                                 .as_str()
                                 .to_string();
-                        self.routines_mut().functions_mut().insert(
+                        self.types.routines_mut().functions_mut().insert(
                             Symbol::intern(&qualified_name),
                             std::sync::Arc::new(func_def),
                         );
                         self.invalidate_fn_resolution();
-                        self.mark_my_scoped_package_item(qualified_name);
+                        self.types.mark_my_scoped_package_item(qualified_name);
                     }
                     // ADR-0019 D3-6: `is export` on an augmented method,
                     // matching the class walker (confirmed against `raku`:
