@@ -94,7 +94,7 @@ fn entering_a_critical_section_keeps_a_same_named_lexical_over_own_writes() {
 
     interp.enter_critical_section();
     interp.set_shared_var_sym("*guard", None, Value::str("inner".to_string()));
-    interp.leave_critical_section();
+    interp.threads.leave_critical_section();
 
     // The outer frame's own `$guard`, entering a critical section later.
     interp.env.insert("*guard".to_string(), Value::str("outer".to_string()));
@@ -108,7 +108,7 @@ fn entering_a_critical_section_keeps_a_same_named_lexical_over_own_writes() {
         Some("outer".to_string()),
         "this thread's own earlier write must not replace the entering frame's lexical"
     );
-    interp.leave_critical_section();
+    interp.threads.leave_critical_section();
 }
 
 
@@ -120,8 +120,8 @@ fn seed_dirty_atomic_lane(interp: &mut Interpreter, name: &str, value_key: &str)
         .shared_vars
         .set(&name_key, Value::str(value_key.to_string()));
     interp.threads.shared_vars.set(value_key, Value::int(1));
-    interp.mark_shared_var_dirty(name);
-    interp.mark_shared_var_dirty(value_key);
+    interp.threads.mark_shared_var_dirty(name);
+    interp.threads.mark_shared_var_dirty(value_key);
 }
 
 #[test]

@@ -456,9 +456,19 @@ denominator change, per ADR-0085.
   "Regressed since the previous ledger" section lists what the rollup's records
   made worse than the ledger commit they replace (`ecosystem/.ledger-ref`, or
   `--previous-ref REF`): a status that dropped, or a baseline file that lost
-  parity, at an unchanged version (`ecosystem_common.regressions()`). The
-  sweep's run report and ledger commit message carry the same section; it is
-  where regressions are triaged from.
+  parity, at an unchanged version, or a green distribution whose new release
+  is not green (`ecosystem_common.regressions()`). The sweep's run report and
+  ledger commit message carry the same section.
+- **Issues**: that section only compares two adjacent runs, so a failure that
+  lasts, a new distribution or a newly baselined one never shows there. After
+  every published run, both the fez and the REA-only sweep end with a
+  `file-issues` job (`scripts/ecosystem-sweep-issues.py`): each in-scope
+  distribution that is `partial`, `red` or `blocked_load` gets one open issue
+  labelled `eco-sweep` + `todo:ticket` (marker `<!-- eco-sweep-dist:
+  KIND:DIST -->`), commented when what fails changes and closed when the
+  distribution is green again or recorded out of scope (`exclude.txt`,
+  `accepted-divergences.toml`). These issues are where sweep failures are
+  triaged from.
 - **Raw**: `ecosystem/dists/**.json` is the machine-readable artifact the issue
   asks for — stable schema, versioned by `schema`.
 

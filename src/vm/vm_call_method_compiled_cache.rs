@@ -1,6 +1,7 @@
 use super::vm_method_call_plan::MethodFastHints;
 use super::*;
 use crate::runtime::CallSite;
+use crate::runtime::where_plan_cache::CandidateShape;
 use crate::vm::vm_method_call_attrs::CallAttrs;
 
 /// Cache-key stand-in for the parser's synthetic test-assertion callsite-line
@@ -131,6 +132,8 @@ impl Interpreter {
         self.caches.native_ctor_plan_builtin.clear();
         self.caches.multi_resolve_cache.clear();
         self.caches.multi_type_cacheable.clear();
+        self.caches.where_plan_cache.clear();
+        self.caches.where_plan_cacheable.clear();
         self.caches.native_lever_a_override_cache.clear();
         self.caches.resolved_seq_cache.clear();
         self.caches.dispatch_multi_candidate.clear();
@@ -141,7 +144,7 @@ impl Interpreter {
         self.caches.nominal_param_defs.clear();
         self.caches.builtin_method_reached.clear();
         self.caches.builtin_method_from_mu.clear();
-        self.clear_private_zeroarg_method_cache();
+        self.caches.clear_private_zeroarg_method_cache();
     }
 
     /// Try compiled method fast path; fall back to interpreter.
@@ -421,7 +424,7 @@ impl Interpreter {
                 // `CArray`) dispatches on its class and the roles composed in:
                 // one symbol per composition node names both (#16373).
                 ValueView::Mixin(inner, mixins) => {
-                    match self.mixin_composition_key_sym(inner, mixins) {
+                    match self.caches.mixin_composition_key_sym(inner, mixins) {
                         Some(sym) => sym,
                         None => return false,
                     }
@@ -612,8 +615,23 @@ impl Interpreter {
         class_name: &str,
         method_name: &str,
     ) -> (bool, bool) {
+        let shape = self.method_candidate_shape_split(class_name, method_name);
+        (shape.any_multi, shape.value_dependent || shape.multi_where)
+    }
+
+    /// [`Self::method_candidate_shape`] with a `where` clause of a `multi`
+    /// candidate reported apart (`multi_where`) from
+    /// every other value dependence (`value_dependent`): the former is what
+    /// `where_plan_cache` replays (#22467).
+    // Cost: O(m * c * p), m = MRO length, c = candidates per class, p = params.
+    pub(crate) fn method_candidate_shape_split(
+        &mut self,
+        class_name: &str,
+        method_name: &str,
+    ) -> CandidateShape {
         let mro = self.class_mro(class_name);
         let mut any_multi = false;
+        let mut multi_where = false;
         let mut value_dependent = false;
         'outer: for cn in mro.iter() {
             // ADR-0019 F4a: `Registry::method_entries` (and thus the plain
@@ -643,6 +661,14 @@ impl Interpreter {
                 }
                 for pd in def.param_defs.iter() {
                     if pd.where_constraint.is_some() || pd.literal_value.is_some() {
+                        // Only a `where` clause of a multi candidate is
+                        // checked lazily (`resolution_lazy_where`), through
+                        // the hook that records it; a literal parameter is
+                        // decided in the candidate's ordinary match.
+                        if def.is_multi && pd.literal_value.is_none() {
+                            multi_where = true;
+                            continue;
+                        }
                         value_dependent = true;
                         break 'outer;
                     }
@@ -678,7 +704,11 @@ impl Interpreter {
                 }
             }
         }
-        (any_multi, value_dependent)
+        CandidateShape {
+            any_multi,
+            multi_where,
+            value_dependent,
+        }
     }
 
     /// True when `target`'s intrinsic native type (or an ancestor in its MRO,
@@ -863,6 +893,22 @@ impl Interpreter {
             }
             return Ok(resolved_arc);
         }
+        // 3b. A multi that is type-deterministic but for the `where` clauses
+        // of its multi candidates: replay the recorded `where` walk (#22467).
+        if let Some(mut arg_keys) = self.multi_arg_type_keys_with_named(args)
+            && self.multi_dispatch_where_plan_cacheable(class_sym, method_sym, cn, method)
+        {
+            if !crate::runtime::types::value_is_concrete(target) {
+                arg_keys.insert(0, key_syms::undefined_arg());
+            }
+            return self.resolve_via_where_plan(
+                cn,
+                method_sym,
+                (class_sym, method_sym, arg_keys),
+                args,
+                target,
+            );
+        }
         // 4. Resolve fresh; cache the result when it is non-multi.
         // ADR-0019 E3: resolve via the cached candidate sequence instead of a
         // live per-call MRO walk. See
@@ -874,7 +920,7 @@ impl Interpreter {
         // still answer another call.
         let cacheable = match &resolved_arc {
             Some((_, def)) => !def.is_multi,
-            None => self.method_sequence_is_empty(cn, method_sym),
+            None => self.caches.method_sequence_is_empty(cn, method_sym),
         };
         if cacheable {
             self.caches

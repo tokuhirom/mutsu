@@ -36,13 +36,12 @@ impl Interpreter {
             || name == "MAIN"
             || Self::is_monkey_see_no_eval_routine(name)
             || ctx.bare_file_module
-            // The importing unit is the program itself: no load is running,
-            // or only the load of the very module imported.
-            || !match self.module.module_load_stack.as_slice() {
-                [] => true,
-                [loading] => loading == ctx.module,
-                _ => false,
-            }
+            // The importing unit is the program itself (no load is running,
+            // or only the load of the very module imported), or a module
+            // mainline the cache served, whose registrations defer too
+            // (ADR-21203 amendment A2.1).
+            || !(self.import_is_programs(ctx.module)
+                || self.module.registration_deferral.is_some())
             || !self.module.import_scope_stack.is_empty()
             || self.module.lexical_import_capture.is_some()
             || self.module.import_target_package.is_some()
@@ -120,10 +119,11 @@ impl Interpreter {
                     package: self.current_package_sym(),
                     unit: self.current_unit,
                     module_load_stack: self.module.module_load_stack.clone(),
+                    in_module_load: !self.import_is_programs(ctx.module),
                 })
             })
             .clone();
-        let mut routines = self.routines_mut();
+        let mut routines = self.types.routines_mut();
         crate::runtime::cow_table_mut(&mut routines.functions).push_alias(PendingImportAlias {
             import,
             name: name.to_string(),
@@ -135,6 +135,17 @@ impl Interpreter {
         drop(routines);
         self.invalidate_fn_resolution_for_keys([target_key]);
         true
+    }
+
+    /// Whether an import running now is the program's own: no load is
+    /// running, or only the load of the module being imported.
+    // Cost: O(1).
+    fn import_is_programs(&self, module: &str) -> bool {
+        match self.module.module_load_stack.as_slice() {
+            [] => true,
+            [loading] => loading == module,
+            _ => false,
+        }
     }
 
     /// Whether the registrations pending under `base` for `key` are all
@@ -198,6 +209,14 @@ impl Interpreter {
             .into_iter()
             .filter(|key| !before.contains(key))
             .collect();
+        // An import inside a module load: its keys are the importing
+        // module's routines, which every later scope restore puts back
+        // (`reinstate_module_functions`), as the load epilogue records an
+        // eager import's (ADR-21203 amendment A2.1).
+        if alias.import.in_module_load && !installed.is_empty() {
+            let mut registered = self.module.world.module_registered_functions.write_guard();
+            crate::runtime::cow_table_mut(&mut registered).extend(installed.iter().copied());
+        }
         if !installed.is_empty() {
             self.module
                 .materialized_alias_keys

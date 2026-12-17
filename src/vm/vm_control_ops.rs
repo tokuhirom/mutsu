@@ -171,40 +171,6 @@ impl Interpreter {
         Some(Value::make_instance(Symbol::intern(class_name), attrs))
     }
 
-    /// Push a fresh loop-body declaration scope so `my` declarations inside the
-    /// body register as loop-local (see `Interpreter::loop_local_vars`). A closure created
-    /// in the body marks such free variables as `owned_captures`, giving Raku's
-    /// per-iteration binding semantics. Must be balanced by `pop_loop_local_scope`
-    /// on every exit path.
-    ///
-    /// `param_names` (ADR-0023) are the bare names this loop currently binds as
-    /// fresh per-iteration for-loop parameters — empty for loop forms with no
-    /// parameter (`while`/`until`/C-style/`repeat`) and for the branch-body
-    /// reuse of this scope mechanism. Consulted by `block_captured_scalars` to
-    /// keep such names off the cross-thread bare-name lane regardless of their
-    /// value's type.
-    ///
-    /// `rw_param_names` are the bare names this loop binds as genuinely **rw**
-    /// parameters — the ones that alias the source element rather than copying
-    /// it. Consulted by `freeze_readonly_owned_captures`; see
-    /// [`TopicState::active_loop_rw_param_names`](crate::runtime::topic_state::TopicState::active_loop_rw_param_names).
-    pub(super) fn push_loop_local_scope(
-        &mut self,
-        param_names: rustc_hash::FxHashSet<String>,
-        rw_param_names: rustc_hash::FxHashSet<String>,
-    ) {
-        self.topic_state
-            .loop_local_vars
-            .push(crate::runtime::topic_state::LoopLocals::default());
-        self.topic_state
-            .loop_local_saved_env
-            .push(rustc_hash::FxHashMap::default());
-        self.topic_state.active_loop_param_names.push(param_names);
-        self.topic_state
-            .active_loop_rw_param_names
-            .push(rw_param_names);
-    }
-
     /// Pop the loop-body declaration scope pushed by `push_loop_local_scope` and
     /// restore the env entries for loop-body-local `my` names to the values they
     /// shadowed before the loop (or remove names that did not exist before). This
@@ -362,8 +328,9 @@ impl Interpreter {
         // of the untouched entry env for just the names the branch declared.
         let block_tier = self.open_block_env_tier();
         let stack_base = self.stack.len();
-        let saved_when_matched = self.when_matched();
-        self.push_loop_local_scope(Default::default(), Default::default());
+        let saved_when_matched = self.topic_state.when_matched();
+        self.topic_state
+            .push_loop_local_scope(Default::default(), Default::default());
         // Track `my` declarations made directly in this branch.
         self.lexicals
             .block_declared_vars
@@ -386,7 +353,7 @@ impl Interpreter {
                 self.stack.truncate(stack_base);
                 // Reset the match flag too: an enclosing `given` breaks its body
                 // on it after every op (see `exec_do_block_expr_op`'s twin).
-                loan_env!(self, set_when_matched(saved_when_matched));
+                loan_env!(self, topic_state.set_when_matched(saved_when_matched));
                 Ok(())
             }
             other => other,
@@ -528,7 +495,7 @@ impl Interpreter {
         let body_start = *ip + 1;
         let body_end = body_end as usize;
         let stack_base = self.stack.len();
-        let saved_when_matched = self.when_matched();
+        let saved_when_matched = self.topic_state.when_matched();
         match self.run_range(code, body_start, body_end, compiled_fns) {
             Err(e) if e.is_succeed() => {
                 // Statement position: drop whatever the aborted body had pushed.
@@ -536,39 +503,12 @@ impl Interpreter {
                 // Reset the match flag too — an enclosing `given` breaks its body
                 // on it after every op, which would skip the rest of the given
                 // (the same reset `exec_do_block_expr_op` does).
-                loan_env!(self, set_when_matched(saved_when_matched));
+                loan_env!(self, topic_state.set_when_matched(saved_when_matched));
             }
             other => other?,
         }
         *ip = body_end;
         Ok(())
-    }
-
-    /// The ip a resumed loop iteration re-enters its body at. A suspension from
-    /// a loop nested in the body leaves that loop's resume state chained, and
-    /// the nested loop op is where execution stopped: replaying the body from
-    /// its first statement would run the statements before it a second time
-    /// (`my $d = @q.shift; for ... { take ... }` shifted again on every
-    /// resume). `None` when the iteration was not part-way through, or the
-    /// chained state has no loop op in this body to jump to.
-    // Cost: O(1).
-    pub(super) fn nested_loop_entry(
-        &self,
-        code: &CompiledCode,
-        in_body: bool,
-        body_start: usize,
-        loop_end: usize,
-    ) -> Option<usize> {
-        if !in_body {
-            return None;
-        }
-        let (code_id, op_ip) = self
-            .async_state
-            .gather_for_loop_resume
-            .as_ref()?
-            .resume_op_site();
-        (code_id == code.ops.as_ptr() as usize && (body_start..loop_end).contains(&op_ip))
-            .then_some(op_ip)
     }
 
     /// Pop a loop condition's value and test it (ADR-8819 D2). The
@@ -653,7 +593,9 @@ impl Interpreter {
             {
                 resume_in_body = in_body;
                 self.async_state.gather_for_loop_resume = inner.map(|b| *b);
-                body_entry = self.nested_loop_entry(code, resume_in_body, body_start, loop_end);
+                body_entry =
+                    self.async_state
+                        .nested_loop_entry(code, resume_in_body, body_start, loop_end);
                 if let Some(body_ip) = self.cond_loop_resume_entry(
                     code,
                     cond_start - 1,
@@ -675,7 +617,8 @@ impl Interpreter {
         // Track loop-body declarations for per-iteration closure capture
         // (owned_captures, incl. `while my $x = ...` condition declarations).
         // Balanced by pop on every exit path.
-        self.push_loop_local_scope(Default::default(), Default::default());
+        self.topic_state
+            .push_loop_local_scope(Default::default(), Default::default());
         // A DESTROY exists: the body's scalars die at each iteration end
         // (`vm_loop_body_release`), which a native kernel would skip. The
         // condition's own declarations are enclosing-scoped and stay.
@@ -947,5 +890,62 @@ impl Interpreter {
         }
         *ip = loop_end;
         Ok(())
+    }
+}
+
+impl crate::runtime::async_state::AsyncState {
+    /// The ip a resumed loop iteration re-enters its body at. A suspension from
+    /// a loop nested in the body leaves that loop's resume state chained, and
+    /// the nested loop op is where execution stopped: replaying the body from
+    /// its first statement would run the statements before it a second time
+    /// (`my $d = @q.shift; for ... { take ... }` shifted again on every
+    /// resume). `None` when the iteration was not part-way through, or the
+    /// chained state has no loop op in this body to jump to.
+    // Cost: O(1).
+    pub(super) fn nested_loop_entry(
+        &self,
+        code: &CompiledCode,
+        in_body: bool,
+        body_start: usize,
+        loop_end: usize,
+    ) -> Option<usize> {
+        if !in_body {
+            return None;
+        }
+        let (code_id, op_ip) = self.gather_for_loop_resume.as_ref()?.resume_op_site();
+        (code_id == code.ops.as_ptr() as usize && (body_start..loop_end).contains(&op_ip))
+            .then_some(op_ip)
+    }
+}
+
+impl crate::runtime::topic_state::TopicState {
+    /// Push a fresh loop-body declaration scope so `my` declarations inside the
+    /// body register as loop-local (see `Interpreter::loop_local_vars`). A closure created
+    /// in the body marks such free variables as `owned_captures`, giving Raku's
+    /// per-iteration binding semantics. Must be balanced by `pop_loop_local_scope`
+    /// on every exit path.
+    ///
+    /// `param_names` (ADR-0023) are the bare names this loop currently binds as
+    /// fresh per-iteration for-loop parameters — empty for loop forms with no
+    /// parameter (`while`/`until`/C-style/`repeat`) and for the branch-body
+    /// reuse of this scope mechanism. Consulted by `block_captured_scalars` to
+    /// keep such names off the cross-thread bare-name lane regardless of their
+    /// value's type.
+    ///
+    /// `rw_param_names` are the bare names this loop binds as genuinely **rw**
+    /// parameters — the ones that alias the source element rather than copying
+    /// it. Consulted by `freeze_readonly_owned_captures`; see
+    /// [`TopicState::active_loop_rw_param_names`](crate::runtime::topic_state::TopicState::active_loop_rw_param_names).
+    pub(super) fn push_loop_local_scope(
+        &mut self,
+        param_names: rustc_hash::FxHashSet<String>,
+        rw_param_names: rustc_hash::FxHashSet<String>,
+    ) {
+        self.loop_local_vars
+            .push(crate::runtime::topic_state::LoopLocals::default());
+        self.loop_local_saved_env
+            .push(rustc_hash::FxHashMap::default());
+        self.active_loop_param_names.push(param_names);
+        self.active_loop_rw_param_names.push(rw_param_names);
     }
 }

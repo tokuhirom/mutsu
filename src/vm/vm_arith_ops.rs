@@ -316,6 +316,29 @@ impl Interpreter {
         left: &Value,
         right: &Value,
     ) -> crate::value::RatOverflowScope {
+        self.rat_overflow_scope_where(left, right, false)
+    }
+
+    /// [`Self::rat_overflow_scope_for`] for `/`, where two Ints can make the
+    /// Rat themselves: `1 / 10 ** 1005` has a denominator past 64 bits, so
+    /// under `$*RAT-OVERFLOW = FatRat` it is a FatRat, not a Num (#22466).
+    /// Only a BigInt operand can do that (an i64 divisor bounds the reduced
+    /// denominator), so a plain Int / Int still pays nothing extra.
+    fn rat_overflow_scope_for_div(
+        &self,
+        left: &Value,
+        right: &Value,
+    ) -> crate::value::RatOverflowScope {
+        self.rat_overflow_scope_where(left, right, true)
+    }
+
+    fn rat_overflow_scope_where(
+        &self,
+        left: &Value,
+        right: &Value,
+        bigint_counts: bool,
+    ) -> crate::value::RatOverflowScope {
+        let is_big_int = |v: &Value| bigint_counts && matches!(v.view(), ValueView::BigInt(_));
         fn is_plain_rat_family(v: &Value) -> bool {
             match v.view() {
                 ValueView::Rat(..) => true,
@@ -328,7 +351,10 @@ impl Interpreter {
                 _ => false,
             }
         }
-        let prefers_fatrat = (is_plain_rat_family(left) || is_plain_rat_family(right))
+        let prefers_fatrat = (is_plain_rat_family(left)
+            || is_plain_rat_family(right)
+            || is_big_int(left)
+            || is_big_int(right))
             && self.get_dynamic_var("*RAT-OVERFLOW").is_ok_and(|v| {
                 matches!(v.view(), ValueView::Package(sym) if sym == crate::symbol::wk::fat_rat())
             });
@@ -605,7 +631,7 @@ impl Interpreter {
             self.stack.push(result);
             return Ok(());
         }
-        let _rat_overflow_scope = self.rat_overflow_scope_for(&left, &right);
+        let _rat_overflow_scope = self.rat_overflow_scope_for_div(&left, &right);
         let result = self.eval_binary_with_junctions(left, right, |vm, l, r| {
             if let Some(result) = vm.try_user_infix("infix:</>", &l, &r)? {
                 return Ok(result);

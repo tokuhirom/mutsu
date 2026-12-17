@@ -110,7 +110,7 @@ impl Interpreter {
             "emit" => {
                 let value = Self::supplier_emit_value(&args)?;
                 if Self::supply_is_terminated(&attrs)
-                    || self.on_demand_quit_pending(supplier_id_from_attrs(&attrs))
+                    || self.async_state.on_demand_quit_pending(supplier_id_from_attrs(&attrs))
                 {
                     return Ok((Value::NIL, attrs));
                 }
@@ -265,7 +265,7 @@ impl Interpreter {
                 // The on-demand body that owns this emitter is still running:
                 // deliver the quit after the values it emitted so far (#11237).
                 if let Some(supplier_id) = supplier_id_from_attrs(&attrs)
-                    && self.defer_on_demand_quit(supplier_id, &reason)
+                    && self.async_state.defer_on_demand_quit(supplier_id, &reason)
                 {
                     return Ok((Value::NIL, attrs));
                 }

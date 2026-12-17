@@ -24,6 +24,10 @@ const MAX_CARRIED: usize = 24;
 /// The most declarations a loop kernel's body makes.
 const MAX_DECLS: usize = 24;
 
+/// The most lanes of scalar-replaced objects a loop kernel's body
+/// declares, written back at exit after the declarations.
+const MAX_VIRT_LANES: usize = 16;
+
 /// The most arrays a loop kernel's body subscripts.
 const MAX_ELEMS: usize = super::vm_kernel_elem::ELEM_VIEWS;
 
@@ -156,8 +160,7 @@ impl Interpreter {
         let carried = &carried[..n];
         // The calls on carried objects, resolved now as their sites would
         // answer them (ADR-22416 D4, D5).
-        let Some((obj_inlines, obj_guard)) = self.loop_obj_inlines(code, &obj_sites, carried)
-        else {
+        let Some((objs, obj_guard, ctor_memos)) = self.loop_objs(code, &obj_sites, carried) else {
             return Ok(LoopOutcome::Declined);
         };
         // The arrays and hashes the body subscripts: each still served by its
@@ -222,21 +225,14 @@ impl Interpreter {
             return Ok(LoopOutcome::Declined);
         }
         let (elem_reads, elem_stores) = (&elem_reads[..nr], &elem_stores[..ns]);
-        let Some(info) = self.loop_kernel_variant(
-            code,
-            ip,
-            &shape,
-            carried,
-            (elem_reads, elem_stores),
-            &obj_inlines,
-        ) else {
+        let Some(info) =
+            self.loop_kernel_variant(code, ip, &shape, carried, (elem_reads, elem_stores), &objs)
+        else {
             return Ok(LoopOutcome::Declined);
         };
         // The kernel computes the calls it was compiled with; they must be the
         // ones the sites answer now (ADR-22416 D5).
-        if *info.obj_inlines != *obj_inlines
-            || (!obj_inlines.is_empty() && !self.loop_obj_entry_ok())
-        {
+        if info.objs != objs || (!objs.is_empty() && !self.loop_obj_entry_ok()) {
             return Ok(LoopOutcome::Declined);
         }
         // The kernel reads view `k` as `elem_reads[k]`'s, with no slot check
@@ -287,6 +283,13 @@ impl Interpreter {
                 return Ok(LoopOutcome::Declined);
             }
         }
+        // Each `@a.elems` site must reach the built-in row, answering the
+        // length the kernel reads from the array's view.
+        for &site_ip in info.elems_sites.iter() {
+            if !self.elems_site_is_builtin(code, site_ip as usize) {
+                return Ok(LoopOutcome::Declined);
+            }
+        }
         // Each sub call must reach a sub kernel, as the generic call would.
         let mut callees = [0usize; super::vm_loop_kernel_compile::MAX_CALLS];
         for (k, &(call_ip, arity)) in info.calls.iter().enumerate() {
@@ -309,7 +312,7 @@ impl Interpreter {
             };
             callees[k] = kernel.entry;
         }
-        let mut buf = [0u64; 2 + MAX_CARRIED + MAX_DECLS];
+        let mut buf = [0u64; 2 + MAX_CARRIED + MAX_DECLS + MAX_VIRT_LANES];
         let KernelRange {
             start,
             end,
@@ -412,6 +415,8 @@ impl Interpreter {
                 self.exec_set_local_op(code, slot)?;
                 self.publish_state_local(code, slot);
             }
+            // Each scalar-replaced object, built once from its lanes.
+            self.loop_virt_writeback(code, &info, &ctor_memos, &buf[base + info.decls.len()..])?;
             loan_env!(self, run_pending_instance_destroys())?;
         }
         Ok(LoopOutcome::Done)
@@ -426,7 +431,7 @@ impl Interpreter {
         shape: &LoopShape,
         carried: &[(u32, SlotKind)],
         (elem_reads, elem_stores): (&[super::vm_loop_kernel_types::ElemRead], &[(u32, bool)]),
-        obj_inlines: &[crate::opcode::kernel_slot::ObjInline],
+        objs: &crate::opcode::kernel_slot::ObjPrograms,
     ) -> Option<std::sync::Arc<LoopKernelInfo>> {
         let mut sites = code.jit.loop_kernels.sites.lock().ok()?;
         let site = sites.iter_mut().find(|s| s.ip == ip as u32)?;
@@ -462,8 +467,16 @@ impl Interpreter {
         if site.variants.len() >= 4 {
             return None;
         }
-        let compiled = type_region(code, shape, carried, elem_reads, elem_stores, obj_inlines)
-            .filter(|typed| typed.decls.len() <= MAX_DECLS)
+        let compiled = type_region(code, shape, carried, elem_reads, elem_stores, objs)
+            .filter(|typed| {
+                typed.decls.len() <= MAX_DECLS
+                    && typed
+                        .virt_decls
+                        .iter()
+                        .map(|d| typed.virt_lanes[&d.1].len())
+                        .sum::<usize>()
+                        <= MAX_VIRT_LANES
+            })
             .and_then(|typed| {
                 let entry = super::vm_loop_kernel_compile::compile(
                     code, shape, carried, elem_reads, &typed,
@@ -478,12 +491,18 @@ impl Interpreter {
                         .collect(),
                     readonly_checks: typed.readonly_checks.clone().into_boxed_slice(),
                     num_sites: typed.num_sites.clone().into_boxed_slice(),
+                    elems_sites: typed.elems_sites.clone().into_boxed_slice(),
                     calls: typed.calls.clone().into_boxed_slice(),
                     str_keys: typed.str_keys,
                     elem_read_slots: elem_reads.iter().map(|r| r.0).collect(),
                     upvalue_index_reads: typed.upvalue_index_reads,
                     lex_free_sites: typed.lex_free_sites.clone().into_boxed_slice(),
-                    obj_inlines: obj_inlines.into(),
+                    objs: objs.clone(),
+                    virt_decls: typed
+                        .virt_decls
+                        .iter()
+                        .map(|&(dip, slot)| (dip, slot, typed.virt_lanes[&slot].clone().into()))
+                        .collect(),
                 }))
             });
         if compiled.is_some() {

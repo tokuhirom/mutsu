@@ -148,8 +148,8 @@ impl Interpreter {
                     let cb_result = crate::runtime::stack_id::run_on_fresh_stack(|| {
                         thread_interp.vm_call_on_value(block, vec![promise_val], None)
                     });
-                    let out = std::mem::take(&mut thread_interp.output_sink_mut().output);
-                    let err = std::mem::take(&mut thread_interp.output_sink_mut().stderr_output);
+                    let out = std::mem::take(&mut thread_interp.io.output_sink_mut().output);
+                    let err = std::mem::take(&mut thread_interp.io.output_sink_mut().stderr_output);
                     thread_interp.resolve_promise_callback(
                         &new_promise,
                         cb_result,

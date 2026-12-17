@@ -37,7 +37,7 @@ impl Interpreter {
         if !persisted {
             return;
         }
-        self.package_lexicals_write(|table| {
+        self.lexicals.package_lexicals_write(|table| {
             if let Some(store) = table.get_mut(name) {
                 for static_name in declared_static_names {
                     static_name.with_str(|n| store.remove(n));

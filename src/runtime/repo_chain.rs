@@ -37,7 +37,7 @@ impl Interpreter {
     /// it made one, else the interpreter's own.
     // Cost: O(1).
     pub(crate) fn repo_chain_head(&self) -> Option<Value> {
-        self.get_process_dynamic("*REPO")
+        self.lexicals.get_process_dynamic("*REPO")
             .or_else(|| self.env.get("*REPO").cloned())
             .map(|head| head.deref_container())
     }
@@ -46,7 +46,7 @@ impl Interpreter {
     /// [`Self::repo_chain_head`] reads it.
     // Cost: O(1).
     pub(crate) fn set_repo_chain_head(&mut self, head: Value) {
-        if self.get_process_dynamic("*REPO").is_some() {
+        if self.lexicals.get_process_dynamic("*REPO").is_some() {
             self.publish_process_dynamic("*REPO", head.clone());
         }
         self.env.insert("*REPO".to_string(), head);

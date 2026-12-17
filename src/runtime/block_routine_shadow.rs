@@ -192,7 +192,7 @@ impl Interpreter {
         let records = self.lexicals.block_routine_shadows.clone();
         let mut bases = Vec::with_capacity(records.len());
         {
-            let mut routines = self.routines_mut();
+            let mut routines = self.types.routines_mut();
             // The outermost record of a key holds the unit's definition, the
             // innermost the live block's.
             let mut done: Vec<Symbol> = Vec::new();

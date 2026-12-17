@@ -196,7 +196,7 @@ impl Interpreter {
                 .resolve_method_with_owner_invocant(receiver_class, method_name, &args, &invocant)?
                 .map(|(owner, def)| super::method_dispatch_lazy::MethodDispatchWinner {
                     owner,
-                    fingerprint: self.method_def_fingerprint(&def),
+                    fingerprint: self.caches.method_def_fingerprint(&def),
                     rw_params: def.rw_scalar_positionals(),
                 }),
         };
@@ -225,7 +225,7 @@ impl Interpreter {
         let mut remaining: Vec<(Symbol, std::sync::Arc<super::MethodDef>)> = Vec::new();
         let mut skipped_chosen = false;
         for (owner, def) in all_candidates {
-            let fp = self.method_def_fingerprint(&def);
+            let fp = self.caches.method_def_fingerprint(&def);
             if !skipped_chosen && Some(fp) == chosen_fp {
                 skipped_chosen = true;
                 continue;

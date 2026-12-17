@@ -270,7 +270,7 @@ impl Interpreter {
         // `take` of a lazy-tail Slip adds the elements of its ending lazy
         // items (#13117).
         let val = self.reify_lazy_slip_tail(val)?;
-        if self.gather_items_len() > 0 {
+        if self.async_state.gather_items_len() > 0 {
             // Raku's `take` ALWAYS raises a `CX::Take` control exception, and
             // `gather` is only its outermost handler: a lexically nearer
             // `CONTROL { when CX::Take {...} }` (or a catch-all `default`)
@@ -326,7 +326,7 @@ impl Interpreter {
         // into. Those install where execution reaches them, so register each
         // site only once even when the opcode sits inside a repeatedly-called
         // closure.
-        if !self.register_end_phaser_site(site_id) {
+        if !self.control.register_end_phaser_site(site_id) {
             return;
         }
         // An `EVAL`'d snippet is compiled at run time in rakudo, so its ENDs

@@ -37,19 +37,14 @@
 
 use super::vm_accessor_lane::accessor_lane_slot_index;
 use super::vm_loop_kernel_compile::LoopCtx;
-use super::vm_loop_kernel_emit::Em;
-use super::vm_loop_kernel_k::K;
 use super::vm_method_kernel::KOp;
 use super::vm_method_kernel_value::KV;
 use super::vm_method_site_ic::MethodSiteIcAction;
 use super::*;
-use crate::opcode::kernel_slot::{InlineOp, ObjInline, SlotKind};
-
-use cranelift_codegen::ir::condcodes::IntCC;
-use cranelift_codegen::ir::{InstBuilder, StackSlotData, StackSlotKind, Value as ClValue, types};
+use crate::opcode::kernel_slot::{InlineOp, ObjInline, ObjVirt, SlotKind};
 
 /// A read helper's answer: the value is in `out`.
-const OBJ_READ_OK: u32 = 0;
+pub(super) const OBJ_READ_OK: u32 = 0;
 /// A read helper's answer: the read declines, and the iteration bails.
 const OBJ_READ_DECLINE: u32 = 1;
 
@@ -64,29 +59,33 @@ pub(super) struct ObjGuard {
 
 impl Interpreter {
     /// The inlined programs for the borrowed call shapes at `sites` whose
-    /// receiver is a carried object, with the guard they were resolved
-    /// under. `None`: a call on a carried object that cannot be inlined, so
-    /// the region declines.
+    /// receiver is a carried object or a scalar-replaced one (`virts`).
+    /// `None`: such a call that cannot be inlined, so the region declines.
     // Cost: O(s * k), s = sites, k = kernel ops; once per loop entry.
     pub(super) fn loop_obj_inlines(
         &mut self,
         code: &CompiledCode,
         sites: &[u32],
         carried: &[(u32, SlotKind)],
-    ) -> Option<(Vec<ObjInline>, ObjGuard)> {
-        // Read before the latches are asked (`crate::spec_gate`'s contract).
-        let spec_epoch = crate::spec_gate::snapshot_epoch();
-        let kind = |s: u32| carried.iter().find(|c| c.0 == s).map(|c| c.1);
+        virts: &[ObjVirt],
+    ) -> Option<Vec<ObjInline>> {
+        let is_obj = |s: u32| {
+            carried.iter().any(|c| c.0 == s && c.1 == SlotKind::Obj)
+                || virts.iter().any(|v| v.slot == s)
+        };
         let mut out = Vec::new();
         for &ip in sites {
+            if super::vm_loop_kernel_virt::ctor_site(code, ip as usize).is_some() {
+                continue;
+            }
             let shape = code.borrow_call_site(ip as usize)?;
             let slots = shape.slots();
-            if kind(slots[0]) != Some(SlotKind::Obj) {
+            if !is_obj(slots[0]) {
                 // Not an object call: the region types its ops one by one.
                 continue;
             }
             for (k, &s) in slots.iter().enumerate() {
-                if kind(s) != Some(SlotKind::Obj)
+                if !is_obj(s)
                     || slots[..k].contains(&s)
                     || !self.get_local_reads_plain_clone(code, s as usize)
                 {
@@ -95,12 +94,7 @@ impl Interpreter {
             }
             out.push(self.obj_inline_for(code, shape)?);
         }
-        let guard = ObjGuard {
-            method_generation: self.registry().method_generation,
-            write_generation: self.registry_write_generation(),
-            spec_epoch,
-        };
-        Some((out, guard))
+        Some(out)
     }
 
     /// The program for the borrowed call `shape`, every operand a carried
@@ -380,126 +374,4 @@ pub(super) unsafe extern "C" fn loop_obj_read(
     // SAFETY: `out` is the kernel's 8-byte stack slot (contract above).
     unsafe { *out = word };
     OBJ_READ_OK
-}
-
-impl Em<'_, '_> {
-    /// Emit `inline`'s program: its value and kind.
-    // Cost: O(k) instructions, k = program ops.
-    pub(super) fn obj_inline(&mut self, inline: &ObjInline) -> Option<(ClValue, K)> {
-        let mut stack: Vec<(ClValue, K)> = Vec::new();
-        for op in inline.ops.iter() {
-            match *op {
-                InlineOp::Int(v) => {
-                    let c = self.b.ins().iconst(types::I64, v);
-                    stack.push((c, K::Int));
-                }
-                InlineOp::Num(f) => {
-                    let c = self.b.ins().f64const(f);
-                    stack.push((c, K::Num));
-                }
-                InlineOp::Read {
-                    slot,
-                    layout,
-                    attr,
-                    num,
-                } => stack.push(self.obj_read(slot, layout, attr, num)),
-                InlineOp::Add | InlineOp::Sub | InlineOp::Mul => {
-                    let (y, ky) = stack.pop()?;
-                    let (x, kx) = stack.pop()?;
-                    stack.push(self.arith(*op, (x, kx), (y, ky)));
-                }
-                InlineOp::Pow(k) => {
-                    let (x, _) = stack.pop()?;
-                    let r = self.int_pow_const(x, k);
-                    stack.push((r, K::Int));
-                }
-                InlineOp::Sqrt => {
-                    let (x, k) = stack.pop()?;
-                    let x = self.as_f64(x, k);
-                    let r = self.b.ins().sqrt(x);
-                    stack.push((r, K::Num));
-                }
-                InlineOp::Negate => {
-                    let (x, k) = stack.pop()?;
-                    let r = if k == K::Int {
-                        let zero = self.b.ins().iconst(types::I64, 0);
-                        let (r, of) = self.b.ins().ssub_overflow(zero, x);
-                        let ok = self.b.ins().icmp_imm_s(IntCC::Equal, of, 0);
-                        self.guard(ok);
-                        r
-                    } else {
-                        self.b.ins().fneg(x)
-                    };
-                    stack.push((r, k));
-                }
-            }
-        }
-        let top = stack.pop()?;
-        stack.is_empty().then_some(top)
-    }
-
-    /// `x op y` as the method kernel's `num_arith` computes it.
-    // Cost: O(1).
-    fn arith(
-        &mut self,
-        op: InlineOp,
-        (x, kx): (ClValue, K),
-        (y, ky): (ClValue, K),
-    ) -> (ClValue, K) {
-        if kx == K::Int && ky == K::Int {
-            let (r, of) = match op {
-                InlineOp::Add => self.b.ins().sadd_overflow(x, y),
-                InlineOp::Sub => self.b.ins().ssub_overflow(x, y),
-                _ => self.b.ins().smul_overflow(x, y),
-            };
-            let ok = self.b.ins().icmp_imm_s(IntCC::Equal, of, 0);
-            self.guard(ok);
-            (r, K::Int)
-        } else {
-            let x = self.as_f64(x, kx);
-            let y = self.as_f64(y, ky);
-            let r = match op {
-                InlineOp::Add => self.b.ins().fadd(x, y),
-                InlineOp::Sub => self.b.ins().fsub(x, y),
-                _ => self.b.ins().fmul(x, y),
-            };
-            (r, K::Num)
-        }
-    }
-
-    /// One attribute read through [`loop_obj_read`]; a decline bails.
-    // Cost: O(1) instructions.
-    fn obj_read(&mut self, slot: u32, layout: u32, attr: u32, num: bool) -> (ClValue, K) {
-        let a = (u64::from(layout) << 32 | u64::from(attr)) as i64;
-        let b = i64::from(num);
-        let out =
-            self.b
-                .create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 8, 3));
-        let out_addr = self.b.ins().stack_addr(self.ptr, out, 0);
-        let (interp, _) = self.elem_ptrs();
-        let slot_v = self.b.ins().iconst(types::I32, i64::from(slot));
-        let a = self.b.ins().iconst(types::I64, a);
-        let b = self.b.ins().iconst(types::I64, b);
-        let f = self
-            .b
-            .ins()
-            .iconst(self.ptr, loop_obj_read as *const () as usize as i64);
-        let call = self.b.ins().call_indirect(
-            self.elem.read2,
-            f,
-            &[interp, self.ctxp, slot_v, a, b, out_addr],
-        );
-        let status = self.b.inst_results(call)[0];
-        let ok = self
-            .b
-            .ins()
-            .icmp_imm_s(IntCC::Equal, status, i64::from(OBJ_READ_OK));
-        self.guard(ok);
-        let (ty, k) = if num {
-            (types::F64, K::Num)
-        } else {
-            (types::I64, K::Int)
-        };
-        (self.b.ins().stack_load(self.ptr, ty, out, 0), k)
-    }
 }

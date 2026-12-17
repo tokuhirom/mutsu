@@ -449,7 +449,7 @@ impl Interpreter {
                             wrote_back.set(true);
                         }
                     };
-                    let saved_when_matched = vm.when_matched();
+                    let saved_when_matched = vm.topic_state.when_matched();
                     // This loop binds the block's param directly into `env`
                     // (above) instead of going through the normal call machinery
                     // (`bind_function_args_values`/`push_call_frame`), so
@@ -503,7 +503,7 @@ impl Interpreter {
                         // signal instead of returning normally — absorb it the
                         // same way the `Ok` arm does.
                         Err(e) if e.is_succeed() => {
-                            vm.set_when_matched(saved_when_matched);
+                            vm.topic_state.set_when_matched(saved_when_matched);
                             let val = e.return_value.unwrap_or(Value::NIL);
                             writeback(&mut src.buf, vm);
                             let val = vm.reify_finite_pipe_value(val)?;

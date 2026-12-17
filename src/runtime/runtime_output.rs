@@ -22,29 +22,29 @@ fn canonicalize_warning_file(file: Option<String>) -> Option<String> {
 
 impl Interpreter {
     pub fn output(&self) -> String {
-        self.output_sink().output.clone()
+        self.io.output_sink().output.clone()
     }
 
     /// Clear the output buffer and reset the output-emitted flag.
     pub fn clear_output(&mut self) {
-        let mut sink = self.output_sink_mut();
+        let mut sink = self.io.output_sink_mut();
         sink.output.clear();
         sink.output_emitted = false;
     }
 
     /// Take the output buffer, leaving it empty.
     pub(crate) fn take_output(&mut self) -> String {
-        std::mem::take(&mut self.output_sink_mut().output)
+        std::mem::take(&mut self.io.output_sink_mut().output)
     }
 
     /// Take the stderr buffer, leaving it empty.
     pub(crate) fn take_stderr_output(&mut self) -> String {
-        std::mem::take(&mut self.output_sink_mut().stderr_output)
+        std::mem::take(&mut self.io.output_sink_mut().stderr_output)
     }
 
     /// Returns true if any output was emitted since the last `clear_output`.
     pub fn has_output_emitted(&self) -> bool {
-        self.output_sink().output_emitted
+        self.io.output_sink().output_emitted
     }
 
     /// Write to the output buffer and also flush to real stdout.
@@ -59,12 +59,12 @@ impl Interpreter {
         }
         // The Stdout `bytes_written` accounting above touches `io_handles`; the
         // write decision + buffers live in `output_sink`.
-        self.output_sink_mut().emit(text);
+        self.io.output_sink_mut().emit(text);
     }
 
     /// Enable immediate flushing of output to stdout.
     pub fn set_immediate_stdout(&mut self, val: bool) {
-        self.output_sink_mut().immediate_stdout = val;
+        self.io.output_sink_mut().immediate_stdout = val;
     }
 
     /// Drain the shared stdout/stderr buffers that thread clones (`start`
@@ -73,56 +73,33 @@ impl Interpreter {
     /// fire-and-forget thread output is not lost. The Arc is cloned out so the
     /// `output_sink` guard is dropped before `emit_output` re-borrows `self`.
     pub(crate) fn drain_shared_thread_output(&mut self) {
-        let shared_out = self.output_sink().shared_thread_output.clone();
+        let shared_out = self.io.output_sink().shared_thread_output.clone();
         if let Some(shared) = shared_out {
             let drained = std::mem::take(&mut *shared.lock().unwrap());
             if !drained.is_empty() {
                 self.emit_output(&drained);
             }
         }
-        let shared_err = self.output_sink().shared_thread_stderr.clone();
+        let shared_err = self.io.output_sink().shared_thread_stderr.clone();
         if let Some(shared) = shared_err {
             let drained = std::mem::take(&mut *shared.lock().unwrap());
             if !drained.is_empty() {
-                self.output_sink_mut().stderr_output.push_str(&drained);
+                self.io.output_sink_mut().stderr_output.push_str(&drained);
             }
         }
     }
 
     pub fn flush_stderr_buffer(&mut self) {
-        let stderr = std::mem::take(&mut self.output_sink_mut().stderr_output);
+        let stderr = std::mem::take(&mut self.io.output_sink_mut().stderr_output);
         if !stderr.is_empty() {
             eprint!("{}", stderr);
             let _ = std::io::stderr().flush();
         }
     }
 
-    /// Enable or disable module precompilation cache.
-    pub fn set_precomp_enabled(&mut self, val: bool) {
-        self.module.precomp_enabled = val;
-        // The parser's module export scan cache runs before this interpreter
-        // is reachable, so it reads a process-wide mirror of this switch —
-        // otherwise `--no-precomp` would silently leave half the caching on.
-        crate::precomp::set_process_enabled(val);
-    }
 
-    /// Check if MONKEY-TYPING pragma is active.
-    pub(crate) fn monkey_typing_enabled(&self) -> bool {
-        self.module.monkey_typing
-    }
 
-    /// Install the callback that prints an uncaught mainline exception. `run`
-    /// calls it *before* the END phasers, matching rakudo (the exception is
-    /// reported first, then END runs). Without one, `run` just returns the
-    /// error and the caller prints it.
-    pub fn set_uncaught_reporter(&mut self, reporter: super::UncaughtReporter) {
-        self.control.uncaught_reporter = Some(reporter);
-    }
 
-    /// True when the installed reporter already printed the error `run` returned.
-    pub fn uncaught_reported(&self) -> bool {
-        self.control.uncaught_reported
-    }
 
     // Cost: O(1) plus the reporter's own rendering.
     pub(crate) fn report_uncaught_early(&mut self, err: &RuntimeError) {
@@ -199,35 +176,7 @@ impl Interpreter {
         self.is_halted()
     }
 
-    /// Make this the interpreter that adopts a worker thread's `exit`: it
-    /// unwinds its mainline, runs the END phasers and ends the process with
-    /// the worker's status (ADR-11617). Called once, by `main.rs`, on the
-    /// thread that runs the program.
-    pub fn adopt_worker_exits(&mut self) {
-        self.control.adopts_worker_exits = true;
-        crate::exit_handover::mark_adopter_thread();
-    }
 
-    /// Take over a pending worker `exit` as if this interpreter had called
-    /// `exit` itself, returning whether it did. A status this interpreter
-    /// already latched by its own `exit` wins. With `close`, the handover is
-    /// closed even when nothing is pending: the program is about to run its
-    /// END phasers, and a later worker `exit` must not wait for them to adopt
-    /// it (see `exit_handover::adopt`).
-    // Cost: O(1).
-    pub(crate) fn adopt_pending_worker_exit(&mut self, close: bool) -> bool {
-        if !self.control.adopts_worker_exits || !(close || crate::exit_handover::requested()) {
-            return false;
-        }
-        let Some(code) = crate::exit_handover::adopt(self.control.halted) else {
-            return false;
-        };
-        if !self.control.halted {
-            self.control.halted = true;
-            self.control.exit_code = code;
-        }
-        true
-    }
 
     /// Wait for every still-running non-`app_lifetime` `Thread` before the
     /// process terminates (`Type/Thread.rakudoc`: with `:!app_lifetime`, the
@@ -255,7 +204,7 @@ impl Interpreter {
     }
 
     pub(crate) fn is_thread_clone(&self) -> bool {
-        self.output_sink().is_thread_clone
+        self.io.output_sink().is_thread_clone
     }
 
     /// Write a message to stderr, respecting nested mode.
@@ -266,18 +215,12 @@ impl Interpreter {
         let exposed = crate::grapheme_break::unescape_literal_marker(text);
         let text: &str = &exposed;
         if self.eval.nested_mode {
-            self.output_sink_mut().stderr_output.push_str(text);
+            self.io.output_sink_mut().stderr_output.push_str(text);
         } else {
             eprint!("{}", text);
         }
     }
 
-    /// Everything `warn` has emitted on this interpreter so far, whatever sink
-    /// it went to. Lets a test assert on warnings without capturing stderr.
-    #[cfg(test)]
-    pub(crate) fn warnings_emitted(&self) -> &str {
-        &self.io.warn_output
-    }
 
     /// Emit a batch of parse warnings (module export scan, module load, EVAL,
     /// `require`, precompilation-cache replay, ...), skipping any `(file,
@@ -360,7 +303,7 @@ impl Interpreter {
             return;
         }
         let thread_shared_stderr = {
-            let sink = self.output_sink();
+            let sink = self.io.output_sink();
             if sink.is_thread_clone {
                 sink.shared_thread_stderr.clone()
             } else {
@@ -378,7 +321,7 @@ impl Interpreter {
         // Otherwise emit directly to the real stderr; if we also pushed
         // into `stderr_output`, the final flush would duplicate it.
         if self.eval.nested_mode {
-            self.output_sink_mut().stderr_output.push_str(&msg);
+            self.io.output_sink_mut().stderr_output.push_str(&msg);
         } else {
             eprint!("{}", msg);
         }
@@ -409,37 +352,15 @@ impl Interpreter {
             .push(self.control.control_handlers.len());
     }
 
-    pub(crate) fn pop_warn_suppression(&mut self) {
-        self.io.warn_suppression_depth = self.io.warn_suppression_depth.saturating_sub(1);
-        self.io.warn_suppression_boundaries.pop();
-    }
 
-    /// The current warning-suppression state, to hand back to
-    /// [`Self::restore_warn_suppression`] when an unwind leaves a region.
-    pub(crate) fn warn_suppression_mark(&self) -> (usize, usize) {
-        (
-            self.io.warn_suppression_depth,
-            self.io.warn_suppression_boundaries.len(),
-        )
-    }
 
-    /// Drop every suppression frame pushed since `mark` was taken — the
-    /// frames of `quietly` regions an error unwound out of before their
-    /// `WarnSuppressPop` ran.
-    pub(crate) fn restore_warn_suppression(&mut self, mark: (usize, usize)) {
-        self.io.warn_suppression_depth = mark.0;
-        self.io.warn_suppression_boundaries.truncate(mark.1);
-    }
 
-    pub(crate) fn warning_suppressed(&self) -> bool {
-        self.io.warn_suppression_depth > 0
-    }
 
     /// How far `try_control_inline` may search `control_handlers` for a `warn`
     /// raised right now: every handler, when nothing is suppressed, or only
     /// those registered since the innermost active suppression began.
     pub(crate) fn warn_control_handler_floor(&self) -> usize {
-        if self.warning_suppressed() {
+        if self.io.warning_suppressed() {
             self.io
                 .warn_suppression_boundaries
                 .last()
@@ -465,5 +386,124 @@ impl Interpreter {
                 state.out_buffer_pending.clear();
             }
         }
+    }
+}
+
+/// The embedding API keeps these on `Interpreter`; the state is the subsystems'.
+impl Interpreter {
+    /// See [`ControlState::set_uncaught_reporter`](crate::runtime::control_state::ControlState::set_uncaught_reporter).
+    pub fn set_uncaught_reporter(&mut self, reporter: super::UncaughtReporter) {
+        self.control.set_uncaught_reporter(reporter);
+    }
+
+    /// See [`ControlState::uncaught_reported`](crate::runtime::control_state::ControlState::uncaught_reported).
+    pub fn uncaught_reported(&self) -> bool {
+        self.control.uncaught_reported()
+    }
+
+    /// See [`ModuleState::set_precomp_enabled`](crate::runtime::module_state::ModuleState::set_precomp_enabled).
+    pub fn set_precomp_enabled(&mut self, val: bool) {
+        self.module.set_precomp_enabled(val);
+    }
+
+    /// See [`ModuleState::set_cli_use_count`](crate::runtime::module_state::ModuleState::set_cli_use_count).
+    pub fn set_cli_use_count(&mut self, count: usize) {
+        self.module.set_cli_use_count(count);
+    }
+}
+
+impl crate::runtime::io_state::IoState {
+    /// Everything `warn` has emitted on this interpreter so far, whatever sink
+    /// it went to. Lets a test assert on warnings without capturing stderr.
+    #[cfg(test)]
+    pub(crate) fn warnings_emitted(&self) -> &str {
+        &self.warn_output
+    }
+
+    pub(crate) fn pop_warn_suppression(&mut self) {
+        self.warn_suppression_depth = self.warn_suppression_depth.saturating_sub(1);
+        self.warn_suppression_boundaries.pop();
+    }
+
+    /// The current warning-suppression state, to hand back to
+    /// [`Self::restore_warn_suppression`] when an unwind leaves a region.
+    pub(crate) fn warn_suppression_mark(&self) -> (usize, usize) {
+        (
+            self.warn_suppression_depth,
+            self.warn_suppression_boundaries.len(),
+        )
+    }
+
+    /// Drop every suppression frame pushed since `mark` was taken — the
+    /// frames of `quietly` regions an error unwound out of before their
+    /// `WarnSuppressPop` ran.
+    pub(crate) fn restore_warn_suppression(&mut self, mark: (usize, usize)) {
+        self.warn_suppression_depth = mark.0;
+        self.warn_suppression_boundaries.truncate(mark.1);
+    }
+
+    pub(crate) fn warning_suppressed(&self) -> bool {
+        self.warn_suppression_depth > 0
+    }
+}
+
+impl crate::runtime::control_state::ControlState {
+    /// Install the callback that prints an uncaught mainline exception. `run`
+    /// calls it *before* the END phasers, matching rakudo (the exception is
+    /// reported first, then END runs). Without one, `run` just returns the
+    /// error and the caller prints it.
+    pub fn set_uncaught_reporter(&mut self, reporter: super::UncaughtReporter) {
+        self.uncaught_reporter = Some(reporter);
+    }
+
+    /// True when the installed reporter already printed the error `run` returned.
+    pub fn uncaught_reported(&self) -> bool {
+        self.uncaught_reported
+    }
+
+    /// Make this the interpreter that adopts a worker thread's `exit`: it
+    /// unwinds its mainline, runs the END phasers and ends the process with
+    /// the worker's status (ADR-11617). Called once, by `main.rs`, on the
+    /// thread that runs the program.
+    pub fn adopt_worker_exits(&mut self) {
+        self.adopts_worker_exits = true;
+        crate::exit_handover::mark_adopter_thread();
+    }
+
+    /// Take over a pending worker `exit` as if this interpreter had called
+    /// `exit` itself, returning whether it did. A status this interpreter
+    /// already latched by its own `exit` wins. With `close`, the handover is
+    /// closed even when nothing is pending: the program is about to run its
+    /// END phasers, and a later worker `exit` must not wait for them to adopt
+    /// it (see `exit_handover::adopt`).
+    // Cost: O(1).
+    pub(crate) fn adopt_pending_worker_exit(&mut self, close: bool) -> bool {
+        if !self.adopts_worker_exits || !(close || crate::exit_handover::requested()) {
+            return false;
+        }
+        let Some(code) = crate::exit_handover::adopt(self.halted) else {
+            return false;
+        };
+        if !self.halted {
+            self.halted = true;
+            self.exit_code = code;
+        }
+        true
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// Enable or disable module precompilation cache.
+    pub fn set_precomp_enabled(&mut self, val: bool) {
+        self.precomp_enabled = val;
+        // The parser's module export scan cache runs before this interpreter
+        // is reachable, so it reads a process-wide mirror of this switch —
+        // otherwise `--no-precomp` would silently leave half the caching on.
+        crate::precomp::set_process_enabled(val);
+    }
+
+    /// Check if MONKEY-TYPING pragma is active.
+    pub(crate) fn monkey_typing_enabled(&self) -> bool {
+        self.monkey_typing
     }
 }

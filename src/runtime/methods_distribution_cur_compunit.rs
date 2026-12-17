@@ -208,9 +208,11 @@ impl Interpreter {
         loaded
     }
 
+}
+
+impl crate::runtime::module_state::ModuleState {
     pub(crate) fn cur_repo_loaded_push(&mut self, prefix: &str, compunit: Value) {
-        self.module
-            .world
+        self.world
             .cur_repo
             .write_guard()
             .loaded

@@ -410,7 +410,7 @@ impl Interpreter {
             } else {
                 let prior = self.routines().functions.get(&k).cloned();
                 self.log_import_write(crate::runtime::ImportWrite::Function(k, prior));
-                self.routines_mut().functions_mut().insert(k, v);
+                self.types.routines_mut().functions_mut().insert(k, v);
                 installed_keys.push(k);
             }
         }
@@ -422,7 +422,7 @@ impl Interpreter {
         for (k, v) in proto_entries {
             let prior = self.routines().proto_functions.get(&k).cloned();
             self.log_import_write(crate::runtime::ImportWrite::Proto(k, prior));
-            self.routines_mut().proto_functions_mut().insert(k, v);
+            self.types.routines_mut().proto_functions_mut().insert(k, v);
         }
         // `has_proto` consults the `proto_subs` name set, not just
         // `proto_functions`, so an imported proto has to be recorded there
@@ -443,8 +443,8 @@ impl Interpreter {
                     false,
                 ));
             }
-            self.routines_mut().proto_subs_insert(target_single.clone());
-            self.record_imported_exported_proto(target_pkg, name, symbol_tags.iter().cloned());
+            self.types.routines_mut().proto_subs_insert(target_single.clone());
+            self.module.record_imported_exported_proto(target_pkg, name, symbol_tags.iter().cloned());
         }
 
         // A `token`/`rule`/`regex` marked `is export` lives in
@@ -464,7 +464,7 @@ impl Interpreter {
             .cloned();
         if let Some(defs) = exported_token {
             let key = Symbol::intern(&target_single);
-            let prior = std::sync::Arc::make_mut(&mut self.routines_mut().token_defs)
+            let prior = std::sync::Arc::make_mut(&mut self.types.routines_mut().token_defs)
                 .insert(key, defs);
             // A `use` in a block imports the token for that block only
             // (#21409): its scope's pop restores what this replaced.

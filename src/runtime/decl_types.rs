@@ -681,7 +681,7 @@ impl crate::value::signature::SubsetBases for crate::runtime::Interpreter {
 
     // Cost: O(1) expected, one cache hash probe.
     fn parameterized_type(&self, constraint: &str) -> Option<Value> {
-        self.cached_meta_parameterized_type(constraint)
+        self.caches.cached_meta_parameterized_type(constraint)
     }
 
     // Cost: O(1) expected, two env probes.

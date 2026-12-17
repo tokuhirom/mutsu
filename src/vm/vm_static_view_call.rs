@@ -23,6 +23,9 @@ impl Interpreter {
         arg_sources_idx: Option<u32>,
         compiled_fns: &CompiledFns,
     ) -> Option<Result<(), RuntimeError>> {
+        if !code.may_declare_static_view_routine() {
+            return None;
+        }
         let name = code.const_sym(name_idx);
         if !code
             .sub_decl_plans_named(name)

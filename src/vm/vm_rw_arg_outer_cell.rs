@@ -99,7 +99,7 @@ impl Interpreter {
         self.register_container_cell_constraint_for_name(&container, name);
         self.mark_fresh_cell_declared_untyped(&container, name);
         let pkg = self.current_package();
-        self.package_lexicals_write(|table| {
+        self.lexicals.package_lexicals_write(|table| {
             table
                 .entry(pkg)
                 .or_default()

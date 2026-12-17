@@ -711,14 +711,6 @@ impl Interpreter {
         Ok(self.tag_container_metadata(value, info))
     }
 
-    /// Whether no variable has been declared `is dynamic` (see
-    /// [`Self::is_var_dynamic`]): the gate that lets a call return skip the
-    /// dynamic-writeback walk over the caller env.
-    #[inline]
-    pub(crate) fn var_dynamic_flags_is_empty(&self) -> bool {
-        self.lexicals.var_dynamic_flags.is_empty()
-            && !crate::runtime::var_dynamic_scope::plain_var_dynamic_possible()
-    }
 
     pub(crate) fn is_var_dynamic(&self, name: &str) -> bool {
         let bare = Self::normalize_var_meta_name(name);
@@ -776,5 +768,16 @@ fn same_declared_type(
                 == Some(&format!("{},{k}", value_type.unwrap_or("Any")))
         }),
         _ => false,
+    }
+}
+
+impl crate::runtime::lexical_state::LexicalState {
+    /// Whether no variable has been declared `is dynamic` (see
+    /// [`Interpreter::is_var_dynamic`]): the gate that lets a call return skip the
+    /// dynamic-writeback walk over the caller env.
+    #[inline]
+    pub(crate) fn var_dynamic_flags_is_empty(&self) -> bool {
+        self.var_dynamic_flags.is_empty()
+            && !crate::runtime::var_dynamic_scope::plain_var_dynamic_possible()
     }
 }

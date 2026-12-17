@@ -325,7 +325,7 @@ impl Interpreter {
             for (key, def) in &replay.function_writes {
                 let prior = self.routines().functions.get(key).cloned();
                 self.log_import_write(crate::runtime::ImportWrite::Function(*key, prior));
-                self.routines_mut()
+                self.types.routines_mut()
                     .functions_mut()
                     .insert(*key, Arc::clone(def));
                 keys.push(*key);

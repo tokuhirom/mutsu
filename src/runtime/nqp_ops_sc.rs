@@ -214,11 +214,14 @@ impl Interpreter {
                 args.len()
             ))));
         }
-        Some(self.nqp_sc_op(op, args))
+        Some(self.types.nqp_sc_op(op, args))
     }
 
+}
+
+impl crate::runtime::type_state::TypeState {
     fn nqp_sc_op(&mut self, op: &str, args: &[Value]) -> Result<Value, RuntimeError> {
-        let sc_state = &mut self.types.sc;
+        let sc_state = &mut self.sc;
         match op {
             // nqp::createsc($handle): the SC with that handle, created empty
             // if there is none yet.

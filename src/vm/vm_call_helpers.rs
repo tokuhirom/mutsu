@@ -651,7 +651,7 @@ impl Interpreter {
         // (`runtime/main_unit_routines.rs`): a module's `make %hash` reaches
         // the builtin, which takes plain values. Keeping the `VarRef` here
         // made the builtin `make` store it as the `.ast` (App::RaCoCo).
-        if self.is_main_shadowing_routine(name_sym) && !self.main_shadow_visible_here() {
+        if self.module.is_main_shadowing_routine(name_sym) && !self.main_shadow_visible_here() {
             return plain_args;
         }
         // `fn_base_name_registered` is the cheap negative gate (#5574): when no
@@ -672,7 +672,7 @@ impl Interpreter {
             // unit's own table (`runtime/unit_private_routines.rs`), so the
             // probes above miss it. It is still a user routine, and its raw
             // or `is rw` parameters still bind the caller's variable (#19897).
-            || self.is_unit_scoped_routine_sym(name_sym)
+            || self.module.is_unit_scoped_routine_sym(name_sym)
         {
             raw_args
         } else {

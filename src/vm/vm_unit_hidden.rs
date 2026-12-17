@@ -78,26 +78,7 @@ impl Interpreter {
     // Cost: O(1).
     #[inline]
     pub(crate) fn code_is_foreign_unit(&self, code: &CompiledCode) -> bool {
-        code.static_name_lookup && self.code_is_loaded_module_code(code)
-    }
-
-    /// [`Self::code_is_foreign_unit`] without the `static_name_lookup`
-    /// requirement: `code` was compiled from a loaded module's file while no
-    /// module body runs. A bareword type read by such code never means a
-    /// type-only key the program declared (ADR-8751).
-    // Cost: O(1).
-    #[inline]
-    pub(crate) fn code_is_loaded_module_code(&self, code: &CompiledCode) -> bool {
-        self.module.module_load_stack.is_empty()
-            && self.module.module_scope_runs == 0
-            && code.source_file.is_some_and(|file| {
-                self.module
-                    .world
-                    .module_visibility
-                    .read()
-                    .loaded_unit_set
-                    .contains(&file)
-            })
+        code.static_name_lookup && self.module.code_is_loaded_module_code(code)
     }
 
     /// Hide from the running frame root, just marked
@@ -185,5 +166,25 @@ impl Interpreter {
             Arc::new(all)
         };
         self.env_mut().set_unit_hidden(Some(hidden));
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// [`Interpreter::code_is_foreign_unit`] without the `static_name_lookup`
+    /// requirement: `code` was compiled from a loaded module's file while no
+    /// module body runs. A bareword type read by such code never means a
+    /// type-only key the program declared (ADR-8751).
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn code_is_loaded_module_code(&self, code: &CompiledCode) -> bool {
+        self.module_load_stack.is_empty()
+            && self.module_scope_runs == 0
+            && code.source_file.is_some_and(|file| {
+                self.world
+                    .module_visibility
+                    .read()
+                    .loaded_unit_set
+                    .contains(&file)
+            })
     }
 }

@@ -239,7 +239,7 @@ impl Interpreter {
             None => {
                 // Default nl-in for unopened handles
                 let items: Vec<Value> = self
-                    .default_line_separators()
+                    .io.default_line_separators()
                     .iter()
                     .map(|s| Value::str(String::from_utf8_lossy(s).to_string()))
                     .collect();

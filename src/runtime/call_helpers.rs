@@ -20,7 +20,7 @@ impl Interpreter {
 
     /// Drop the pending call arg-source names without taking them: the shared
     /// list is released (a refcount decrement), where
-    /// [`Self::take_pending_call_arg_sources`] would copy it, every name
+    /// [`crate::runtime::dispatch_state::DispatchState::take_pending_call_arg_sources`] would copy it, every name
     /// included, whenever the call site's constant still shares it.
     // Cost: O(1).
     pub(crate) fn discard_pending_call_arg_sources(&mut self) {
@@ -48,33 +48,8 @@ impl Interpreter {
         result
     }
 
-    pub(crate) fn take_pending_call_arg_sources(&mut self) -> Option<Vec<Option<String>>> {
-        self.dispatch.call_arg_sources
-            .take()
-            .map(|shared| std::sync::Arc::try_unwrap(shared).unwrap_or_else(|shared| (*shared).clone()))
-    }
 
-    /// [`Self::take_pending_call_arg_sources`] for a reader that only borrows
-    /// the names: the shared list is handed over as it is, never copied.
-    // Cost: O(1).
-    pub(crate) fn take_pending_call_arg_sources_shared(
-        &mut self,
-    ) -> Option<std::sync::Arc<Vec<Option<String>>>> {
-        self.dispatch.call_arg_sources.take()
-    }
 
-    /// Non-consuming peek at the pending call arg-source names, used by the
-    /// method dispatch gate to decide whether a container argument shares the
-    /// caller's container with a plain scalar `$` param (Slice 2d).
-    /// A handle on the pending call's argument-source table: a reader that
-    /// keeps calling `&mut self` methods while it reads a name borrows the
-    /// name from the handle instead of copying it out.
-    // Cost: O(1), one refcount bump.
-    pub(crate) fn pending_call_arg_sources_handle(
-        &self,
-    ) -> Option<std::sync::Arc<Vec<Option<String>>>> {
-        self.dispatch.call_arg_sources.clone()
-    }
 
     pub(crate) fn pending_call_arg_sources(&self) -> Option<&Vec<Option<String>>> {
         self.dispatch.call_arg_sources.as_deref()
@@ -303,29 +278,8 @@ impl Interpreter {
         true
     }
 
-    pub(crate) fn pop_test_assertion_context(&mut self, pushed: bool) {
-        if pushed {
-            self.io.test_assertion_line_stack.pop();
-        }
-    }
 
-    /// Current depth of `test_assertion_line_stack`, for panic-unwind
-    /// recovery (`Interpreter::recover_call_frames_after_panic`). Pushed by
-    /// `push_test_assertion_context`, popped by `pop_test_assertion_context`
-    /// -- a stack separate from `call_frames`, so a panic caught mid-call
-    /// leaves it holding every entry pushed since the boundary too. See
-    /// `todo/deep/panic-unwind-leaks-side-channel-call-state.md`.
-    pub(crate) fn test_assertion_line_stack_depth(&self) -> usize {
-        self.io.test_assertion_line_stack.len()
-    }
 
-    /// Truncate `test_assertion_line_stack` back to `depth` (see
-    /// [`Self::test_assertion_line_stack_depth`]).
-    pub(crate) fn truncate_test_assertion_line_stack(&mut self, depth: usize) {
-        self.io
-            .test_assertion_line_stack
-            .truncate(depth.min(self.io.test_assertion_line_stack.len()));
-    }
 
     pub(crate) fn routine_is_test_assertion_by_name(&mut self, name: &str, args: &[Value]) -> bool {
         // Monotonic negative filter: unless some `is test-assertion` routine was
@@ -424,5 +378,60 @@ impl Interpreter {
             return Err(err);
         }
         Ok(val)
+    }
+}
+
+impl crate::runtime::io_state::IoState {
+    pub(crate) fn pop_test_assertion_context(&mut self, pushed: bool) {
+        if pushed {
+            self.test_assertion_line_stack.pop();
+        }
+    }
+
+    /// Current depth of `test_assertion_line_stack`, for panic-unwind
+    /// recovery (`Interpreter::recover_call_frames_after_panic`). Pushed by
+    /// `push_test_assertion_context`, popped by `pop_test_assertion_context`
+    /// -- a stack separate from `call_frames`, so a panic caught mid-call
+    /// leaves it holding every entry pushed since the boundary too. See
+    /// `todo/deep/panic-unwind-leaks-side-channel-call-state.md`.
+    pub(crate) fn test_assertion_line_stack_depth(&self) -> usize {
+        self.test_assertion_line_stack.len()
+    }
+
+    /// Truncate `test_assertion_line_stack` back to `depth` (see
+    /// [`Self::test_assertion_line_stack_depth`]).
+    pub(crate) fn truncate_test_assertion_line_stack(&mut self, depth: usize) {
+        self.test_assertion_line_stack
+            .truncate(depth.min(self.test_assertion_line_stack.len()));
+    }
+}
+
+impl crate::runtime::dispatch_state::DispatchState {
+    pub(crate) fn take_pending_call_arg_sources(&mut self) -> Option<Vec<Option<String>>> {
+        self.call_arg_sources
+            .take()
+            .map(|shared| std::sync::Arc::try_unwrap(shared).unwrap_or_else(|shared| (*shared).clone()))
+    }
+
+    /// [`Self::take_pending_call_arg_sources`] for a reader that only borrows
+    /// the names: the shared list is handed over as it is, never copied.
+    // Cost: O(1).
+    pub(crate) fn take_pending_call_arg_sources_shared(
+        &mut self,
+    ) -> Option<std::sync::Arc<Vec<Option<String>>>> {
+        self.call_arg_sources.take()
+    }
+
+    /// Non-consuming peek at the pending call arg-source names, used by the
+    /// method dispatch gate to decide whether a container argument shares the
+    /// caller's container with a plain scalar `$` param (Slice 2d).
+    /// A handle on the pending call's argument-source table: a reader that
+    /// keeps calling `&mut self` methods while it reads a name borrows the
+    /// name from the handle instead of copying it out.
+    // Cost: O(1), one refcount bump.
+    pub(crate) fn pending_call_arg_sources_handle(
+        &self,
+    ) -> Option<std::sync::Arc<Vec<Option<String>>>> {
+        self.call_arg_sources.clone()
     }
 }

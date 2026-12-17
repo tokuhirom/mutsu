@@ -78,7 +78,7 @@ impl Interpreter {
         if saved_topic_type.is_some() {
             self.set_var_type_constraint("_", None);
         }
-        let saved_when = self.when_matched();
+        let saved_when = self.topic_state.when_matched();
         let saved_topic_source = self.topic_state.topic_source_var.take();
         let saved_topic_rebound =
             std::mem::replace(&mut self.topic_state.given_topic_rebound, false);
@@ -218,7 +218,7 @@ impl Interpreter {
         }
         self.env_mut()
             .insert_sym(crate::symbol::wk::topic(), body_topic);
-        loan_env!(self, set_when_matched(false));
+        loan_env!(self, topic_state.set_when_matched(false));
         // A read-only topic (`given @a` / `given 42` / `given expr()`) forbids
         // `$_ = ...`; container *mutation* (`.push`) is still allowed and is
         // written back to the source below. A bare scalar var (`given $x`) is rw,
@@ -321,7 +321,7 @@ impl Interpreter {
                     );
                 }
             }
-            this.set_when_matched(saved_when);
+            this.topic_state.set_when_matched(saved_when);
             if let Some(v) = saved_topic.clone() {
                 this.env_mut().insert_sym(crate::symbol::wk::topic(), v);
             } else {
@@ -391,11 +391,11 @@ impl Interpreter {
             // counted only while a parkable `start` body runs here.
             let counted = !self.async_state.task_park.active.is_empty();
             if counted {
-                self.enter_task_range();
+                self.async_state.enter_task_range();
             }
             let step = self.exec_one_backedge_polled(code, &mut inner_ip, compiled_fns, polls);
             if counted {
-                self.leave_task_range();
+                self.async_state.leave_task_range();
             }
             if let Err(e) = step {
                 if e.is_succeed() {
@@ -431,7 +431,7 @@ impl Interpreter {
                 restore(self, false);
                 return Err(e);
             }
-            if self.when_matched() || self.is_halted() {
+            if self.topic_state.when_matched() || self.is_halted() {
                 break;
             }
         }
@@ -471,7 +471,7 @@ impl Interpreter {
         // value instead of EXPR.
         let topic_local_slot = self.find_local_slot(code, "_");
         let saved_local_topic = topic_local_slot.map(|s| self.locals[s].clone());
-        let saved_when = self.when_matched();
+        let saved_when = self.topic_state.when_matched();
         // An element-source topic (`do given @a[i]` — what `.=Int with @a[i]`
         // desugars to, see modifier.rs) aliases an lvalue element: `$_`'s final
         // value is written back to that element below, matching the
@@ -541,7 +541,7 @@ impl Interpreter {
             self.locals[slot] = topic.clone();
         }
         self.env_mut().insert_sym(crate::symbol::wk::topic(), topic);
-        loan_env!(self, set_when_matched(false));
+        loan_env!(self, topic_state.set_when_matched(false));
 
         let mut last = Value::NIL;
         let stack_base = self.stack.len();
@@ -572,10 +572,10 @@ impl Interpreter {
                     last = v;
                 }
                 self.stack.truncate(stack_base);
-                loan_env!(self, set_when_matched(true));
+                loan_env!(self, topic_state.set_when_matched(true));
             }
             Err(e) => {
-                loan_env!(self, set_when_matched(saved_when));
+                loan_env!(self, topic_state.set_when_matched(saved_when));
                 if let Some(v) = saved_topic {
                     self.env_mut().insert_sym(crate::symbol::wk::topic(), v);
                 } else {
@@ -605,7 +605,7 @@ impl Interpreter {
                 (src.0 == "_").then_some(saved_topic.as_ref()).flatten(),
             );
         }
-        loan_env!(self, set_when_matched(saved_when));
+        loan_env!(self, topic_state.set_when_matched(saved_when));
         if let Some(v) = saved_topic {
             self.env_mut().insert_sym(crate::symbol::wk::topic(), v);
         } else {
@@ -638,7 +638,7 @@ impl Interpreter {
         let end = body_end as usize;
         // A lazy-gather pull that suspended inside the matched body re-enters
         // here: the clause already matched, so continue the body (#20566).
-        if let Some(run_start) = self.take_try_catch_gather_resume(code, when_ip) {
+        if let Some(run_start) = self.async_state.take_try_catch_gather_resume(code, when_ip) {
             return self.exec_when_body(code, run_start, end, statement_modifier, ip, compiled_fns);
         }
         let cond_val = self.stack.pop().unwrap();
@@ -750,12 +750,12 @@ impl Interpreter {
                 return Ok(());
             }
             Err(e) if e.is_succeed() => {
-                loan_env!(self, set_when_matched(true));
+                loan_env!(self, topic_state.set_when_matched(true));
                 return Err(e);
             }
             Err(e) => return Err(e),
         }
-        loan_env!(self, set_when_matched(true));
+        loan_env!(self, topic_state.set_when_matched(true));
         let last = if self.stack.len() > stack_base {
             self.stack.pop().unwrap_or(Value::NIL)
         } else {

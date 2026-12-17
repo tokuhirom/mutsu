@@ -733,7 +733,7 @@ impl Interpreter {
                 let is_fff = map.get("is_fff").and_then(Value::as_bool) == Some(true);
 
                 let seq = self
-                    .get_state_var(key)
+                    .lexicals.get_state_var(key)
                     .and_then(|v| match v.view() {
                         ValueView::Int(i) if i > 0 => Some(i),
                         _ => None,
@@ -815,7 +815,7 @@ impl Interpreter {
                 if let Some(regex) = captured {
                     let text = self.regex_match_text(left);
                     // Push routine frame so &?ROUTINE resolves inside code blocks
-                    let invocation_id = self.take_invocation_id();
+                    let invocation_id = self.async_state.take_invocation_id();
                     let frame = super::super::RoutineFrame {
                         package,
                         lexical_package: None,

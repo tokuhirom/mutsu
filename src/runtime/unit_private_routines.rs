@@ -76,10 +76,10 @@ impl Interpreter {
         source_path: Option<&str>,
     ) {
         let key = Symbol::intern(crate::qualified::qualified_text(package, name).as_str());
-        let Some(def) = self.routines_mut().functions_mut().remove(&key) else {
+        let Some(def) = self.types.routines_mut().functions_mut().remove(&key) else {
             return;
         };
-        let unit = self.unit_of_source(source_path.or(def.source_file.as_deref()));
+        let unit = self.io.unit_of_source(source_path.or(def.source_file.as_deref()));
         crate::runtime::cow_table_mut(&mut self.module.world.unit_private_routines.write_guard())
             .entry(unit)
             .or_default()
@@ -113,14 +113,14 @@ impl Interpreter {
         role_name: &str,
         source_path: Option<&str>,
     ) {
-        let unit = self.unit_of_source(source_path);
+        let unit = self.io.unit_of_source(source_path);
         let removed = crate::runtime::cow_table_mut(&mut self.module.world.unit_private_routines.write_guard())
             .get_mut(&unit)
             .and_then(|routines| routines.remove(&Symbol::intern(name)));
         if let Some(def) = removed {
             let class_key = Symbol::intern(crate::qualified::qualified_text(class, name).as_str());
             let role_key = Symbol::intern(crate::qualified::qualified_text(role_name, name).as_str());
-            self.routines_mut().functions_mut().entry(role_key).or_insert(def);
+            self.types.routines_mut().functions_mut().entry(role_key).or_insert(def);
             self.invalidate_fn_resolution_for_keys([class_key, role_key]);
         }
     }
@@ -172,8 +172,8 @@ impl Interpreter {
             std::collections::HashSet::new()
         } else {
             match module {
-                Some(module) => self.own_exported_routine_names(module),
-                None => self.exported_routine_names(),
+                Some(module) => self.module.own_exported_routine_names(module),
+                None => self.module.exported_routine_names(),
             }
         };
         let mut secluded: Vec<(Symbol, Arc<FunctionDef>)> = Vec::new();
@@ -200,20 +200,20 @@ impl Interpreter {
             // Only a lexical `sub`/`my sub` is compunit-private -- exactly the
             // distinction `my_scoped_package_items` already records at
             // registration time (see `qualified_name_hidden_here`).
-            if !self.is_my_scoped_package_item(&key.resolve()) {
+            if !self.types.is_my_scoped_package_item(&key.resolve()) {
                 continue;
             }
             let name_sym = Symbol::intern(&name);
             if self.module.world.prelude_sub_names.read().contains(&name_sym) {
                 continue;
             }
-            let Some(def) = self.routines_mut().functions_mut().remove(&key) else {
+            let Some(def) = self.types.routines_mut().functions_mut().remove(&key) else {
                 continue;
             };
             if own_export && let Some(module) = module {
-                std::sync::Arc::make_mut(&mut self.routines_mut().our_scoped_functions)
+                std::sync::Arc::make_mut(&mut self.types.routines_mut().our_scoped_functions)
                     .remove(&key);
-                self.routines_mut()
+                self.types.routines_mut()
                     .functions_mut()
                     .entry(crate::qualified::qualified(
                         Symbol::intern(module),
@@ -235,7 +235,7 @@ impl Interpreter {
             // in it (zef's `sub DEBUG` inside `role Zef::Pluggable`) registers
             // during THIS load while remaining lexical to the role's file --
             // which is exactly where the role's methods look for it.
-            let unit = self.unit_of_source(Some(def.source_file.as_deref().unwrap_or(source_path)));
+            let unit = self.io.unit_of_source(Some(def.source_file.as_deref().unwrap_or(source_path)));
             crate::runtime::cow_table_mut(&mut self.module.world.unit_private_routines.write_guard())
                 .entry(unit)
                 .or_default()
@@ -314,7 +314,7 @@ impl Interpreter {
                 Self::toplevel_global_routine_name(head).map(str::to_string)
             })
             .collect();
-        let unit = self.unit_of_source(Some(source_path));
+        let unit = self.io.unit_of_source(Some(source_path));
         let mut moved = false;
         for (key, name_sym) in candidates {
             if multi_names.contains(name_sym.resolve().as_str())
@@ -337,10 +337,10 @@ impl Interpreter {
                 };
                 def
             } else {
-                let Some(def) = self.routines_mut().functions_mut().remove(&key) else {
+                let Some(def) = self.types.routines_mut().functions_mut().remove(&key) else {
                     continue;
                 };
-                std::sync::Arc::make_mut(&mut self.routines_mut().our_scoped_functions)
+                std::sync::Arc::make_mut(&mut self.types.routines_mut().our_scoped_functions)
                     .remove(&key);
                 def
             };
@@ -365,35 +365,7 @@ impl Interpreter {
         )
     }
 
-    /// Every routine name `module` itself exports, in any form.
-    fn own_exported_routine_names(&self, module: &str) -> std::collections::HashSet<String> {
-        let mut names = std::collections::HashSet::new();
-        for table in [
-            &self.module.world.exported_subs.read(),
-            &self.module.world.unit_module_exported_subs.read(),
-            &self.module.world.module_owned_exports.read(),
-        ] {
-            if let Some(exports) = table.get(module) {
-                names.extend(exports.keys().cloned());
-            }
-        }
-        names
-    }
 
-    /// Every routine name any loaded module has exported, in any form.
-    pub(super) fn exported_routine_names(&self) -> std::collections::HashSet<String> {
-        let mut names = std::collections::HashSet::new();
-        for table in self.module.world.exported_subs.read().values() {
-            names.extend(table.keys().cloned());
-        }
-        for table in self.module.world.unit_module_exported_subs.read().values() {
-            names.extend(table.keys().cloned());
-        }
-        for table in self.module.world.module_owned_exports.read().values() {
-            names.extend(table.keys().cloned());
-        }
-        names
-    }
 
     /// The bare routine name of a package-less top-level registry key, or
     /// `None` when `key` is not one. See
@@ -421,7 +393,7 @@ impl Interpreter {
         {
             return None;
         }
-        if let Some(def) = self.unit_private_routine_from(self.current_unit, name_sym) {
+        if let Some(def) = self.module.unit_private_routine_from(self.current_unit, name_sym) {
             return Some(def);
         }
         // `current_unit` is entered by the compiled-*sub* call paths
@@ -441,7 +413,7 @@ impl Interpreter {
         // is stamped from the closure's `SubData::source_file` at
         // `push_block_routine_with_location` — so a tap callback declared in a
         // module names that module's unit however it was invoked.
-        self.unit_private_routine_from(self.executing_unit_sym(), name_sym)
+        self.module.unit_private_routine_from(self.executing_unit_sym(), name_sym)
     }
 
     /// Every compunit-private routine visible to the code running right now —
@@ -515,31 +487,6 @@ impl Interpreter {
         })
     }
 
-    /// A private routine named `name_sym` declared by `unit`, or by a unit
-    /// `unit` is an `EVAL` of (an `EVAL` compiles in its caller's lexical
-    /// scope).
-    pub(crate) fn unit_private_routine_from(
-        &self,
-        unit: Symbol,
-        name_sym: Symbol,
-    ) -> Option<Arc<FunctionDef>> {
-        let mut unit = Some(unit);
-        // An EVAL nested in an EVAL nested in ... is bounded in practice; the
-        // cap only stops a cycle from hanging the VM.
-        for _ in 0..64 {
-            let sym = unit?;
-            if let Some(def) = self
-                .module
-                .world.unit_private_routines.read()
-                .get(&sym)
-                .and_then(|table| table.get(&name_sym))
-            {
-                return Some(def.clone());
-            }
-            unit = crate::runtime::eval_unit_parent(sym);
-        }
-        None
-    }
 
     /// True when `name` resolves differently depending on which compilation
     /// unit is asking, and therefore must not be answered from (or written to)
@@ -560,30 +507,9 @@ impl Interpreter {
         {
             return false;
         }
-        Symbol::lookup(name).is_some_and(|s| self.is_unit_scoped_routine_sym(s))
+        Symbol::lookup(name).is_some_and(|s| self.module.is_unit_scoped_routine_sym(s))
     }
 
-    /// [`Self::is_unit_scoped_routine_name`] for an already-interned name. A
-    /// module's own `our sub` counts too: whether it resolves depends on where
-    /// the module is merged (ADR-11136).
-    #[inline]
-    pub(crate) fn is_unit_scoped_routine_sym(&self, name: Symbol) -> bool {
-        // Every call through the name-keyed light caches asks this, so each
-        // world snapshot is borrowed once (#20099). Same answer as
-        // `is_main_shadowing_routine(name) || unit_private || provided`.
-        {
-            let visibility = self.module.world.module_visibility.read();
-            if (!visibility.main_shadowing_routines.is_empty()
-                && visibility.main_shadowing_routines.contains(&name))
-                || (!visibility.module_routine_providers.is_empty()
-                    && visibility.module_routine_providers.contains_key(&name))
-            {
-                return true;
-            }
-        }
-        let private = self.module.world.unit_private_names.read();
-        !private.is_empty() && private.contains(&name)
-    }
 }
 
 /// Whether the registry key tail `tail` names a multi candidate
@@ -595,5 +521,83 @@ fn has_candidate_separator(tail: &str) -> bool {
     match tail.split_once(":<") {
         Some((_, op)) => op.contains(">/"),
         None => tail.contains('/'),
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// Every routine name `module` itself exports, in any form.
+    fn own_exported_routine_names(&self, module: &str) -> std::collections::HashSet<String> {
+        let mut names = std::collections::HashSet::new();
+        for table in [
+            &self.world.exported_subs.read(),
+            &self.world.unit_module_exported_subs.read(),
+            &self.world.module_owned_exports.read(),
+        ] {
+            if let Some(exports) = table.get(module) {
+                names.extend(exports.keys().cloned());
+            }
+        }
+        names
+    }
+
+    /// Every routine name any loaded module has exported, in any form.
+    pub(super) fn exported_routine_names(&self) -> std::collections::HashSet<String> {
+        let mut names = std::collections::HashSet::new();
+        for table in self.world.exported_subs.read().values() {
+            names.extend(table.keys().cloned());
+        }
+        for table in self.world.unit_module_exported_subs.read().values() {
+            names.extend(table.keys().cloned());
+        }
+        for table in self.world.module_owned_exports.read().values() {
+            names.extend(table.keys().cloned());
+        }
+        names
+    }
+
+    /// A private routine named `name_sym` declared by `unit`, or by a unit
+    /// `unit` is an `EVAL` of (an `EVAL` compiles in its caller's lexical
+    /// scope).
+    pub(crate) fn unit_private_routine_from(
+        &self,
+        unit: Symbol,
+        name_sym: Symbol,
+    ) -> Option<Arc<FunctionDef>> {
+        let mut unit = Some(unit);
+        // An EVAL nested in an EVAL nested in ... is bounded in practice; the
+        // cap only stops a cycle from hanging the VM.
+        for _ in 0..64 {
+            let sym = unit?;
+            if let Some(def) = self.world.unit_private_routines.read()
+                .get(&sym)
+                .and_then(|table| table.get(&name_sym))
+            {
+                return Some(def.clone());
+            }
+            unit = crate::runtime::eval_unit_parent(sym);
+        }
+        None
+    }
+
+    /// [`Interpreter::is_unit_scoped_routine_name`] for an already-interned name. A
+    /// module's own `our sub` counts too: whether it resolves depends on where
+    /// the module is merged (ADR-11136).
+    #[inline]
+    pub(crate) fn is_unit_scoped_routine_sym(&self, name: Symbol) -> bool {
+        // Every call through the name-keyed light caches asks this, so each
+        // world snapshot is borrowed once (#20099). Same answer as
+        // `is_main_shadowing_routine(name) || unit_private || provided`.
+        {
+            let visibility = self.world.module_visibility.read();
+            if (!visibility.main_shadowing_routines.is_empty()
+                && visibility.main_shadowing_routines.contains(&name))
+                || (!visibility.module_routine_providers.is_empty()
+                    && visibility.module_routine_providers.contains_key(&name))
+            {
+                return true;
+            }
+        }
+        let private = self.world.unit_private_names.read();
+        !private.is_empty() && private.contains(&name)
     }
 }

@@ -145,7 +145,7 @@ impl Interpreter {
 
     /// Compile method bodies for a given class using the bytecode compiler.
     pub(crate) fn compile_class_methods(&mut self, class_name: &str) {
-        let dist = self.resolve_package_distribution(class_name);
+        let dist = self.module.resolve_package_distribution(class_name);
         self.registry_mut()
             .map_user_methods_in_place(Symbol::intern(class_name), |def| {
                 Self::compile_method_def_in_place_with_dist(def, class_name, dist.clone());
@@ -154,7 +154,7 @@ impl Interpreter {
 
     /// Compile method bodies for a given role.
     pub(crate) fn compile_role_methods(&mut self, role_name: &str) {
-        let dist = self.resolve_package_distribution(role_name);
+        let dist = self.module.resolve_package_distribution(role_name);
         if let Some(role_def) = self.registry_mut().roles.get_mut(role_name) {
             Self::compile_methods_for_map(&mut role_def.methods, role_name, dist);
         }
@@ -490,7 +490,7 @@ impl Interpreter {
         // candidates under an outer family has a family of its own, as
         // rakudo's derived proto is (ADR-20889 W1, #20983).
         let family_cell =
-            crate::runtime::wrap_tables::family_anchor(&candidates).map(|cand| self.family_cell_of(cand));
+            crate::runtime::wrap_tables::family_anchor(&candidates).map(|cand| self.dispatch.family_cell_of(cand));
         let mut base_env = self.env.clone();
         // The caller's callable kind belongs to its frame, not to the routine
         // being resolved. Stamp each candidate from its own declarator below.
@@ -1192,7 +1192,7 @@ impl Interpreter {
                 || Self::is_core_code_ref_function(lookup_name))
         {
             Value::routine_parts(Symbol::intern("GLOBAL"), Symbol::intern(lookup_name), false)
-        } else if core_visible && let Some(sub) = self.compiled_setting_sub(lookup_name) {
+        } else if core_visible && let Some(sub) = self.caches.compiled_setting_sub(lookup_name) {
             // A setting routine whose body is a method call (`&DEFINITE`,
             // `&WHAT`), once compiled: its `Sub` (ADR-20164).
             sub

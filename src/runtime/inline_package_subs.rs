@@ -390,7 +390,7 @@ impl Interpreter {
                     Some(suffix) => Symbol::intern(&format!("{name}/{suffix}")),
                     None => name_sym,
                 };
-                self.routines_mut()
+                self.types.routines_mut()
                     .functions_mut()
                     .entry(crate::qualified::qualified(tag_pkg, member))
                     .or_insert_with(|| def.clone());

@@ -74,9 +74,9 @@ impl Interpreter {
             Some(code),
             site,
         );
-        self.pop_samewith_context();
+        self.dispatch.pop_samewith_context();
         if pushed_dispatch {
-            self.pop_multi_dispatch();
+            self.dispatch.pop_multi_dispatch();
         }
         Some(result.and_then(|value| {
             loan_env!(

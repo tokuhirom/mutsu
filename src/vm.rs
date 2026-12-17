@@ -475,6 +475,8 @@ mod vm_loop_kernel;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_compile;
 #[cfg(feature = "jit")]
+mod vm_loop_kernel_elems;
+#[cfg(feature = "jit")]
 mod vm_loop_kernel_emit;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_emit_elem;
@@ -485,9 +487,13 @@ mod vm_loop_kernel_k;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_obj;
 #[cfg(feature = "jit")]
+mod vm_loop_kernel_obj_emit;
+#[cfg(feature = "jit")]
 mod vm_loop_kernel_types;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_typing;
+#[cfg(feature = "jit")]
+mod vm_loop_kernel_virt;
 mod vm_loop_writeback;
 mod vm_loop_writeback_quant;
 mod vm_loop_writeback_shaped;

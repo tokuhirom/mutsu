@@ -28,7 +28,7 @@ impl Interpreter {
                 continue;
             }
             self.env.insert_sym(key, value.into_container_ref());
-            self.note_caller_env_write(&name);
+            self.coherence.note_caller_env_write(&name);
         }
     }
 }

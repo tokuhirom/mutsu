@@ -326,7 +326,7 @@ impl Interpreter {
             }
             return Ok(Value::NIL);
         }
-        if self.record_slang_named_language(args) {
+        if self.regex_state.record_slang_named_language(args) {
             return Ok(Value::NIL);
         }
         let mut rules: Vec<SlangRuleOverride> = Vec::new();

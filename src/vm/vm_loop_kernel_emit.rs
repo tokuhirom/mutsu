@@ -29,9 +29,14 @@ pub(super) fn clty(k: K) -> types::Type {
         // The row index a grid's first subscript applied.
         K::Row(_) => types::I64,
         // A placeholder word, and a `"prefix$i"` key's Int.
-        K::StrConst(_) | K::IntKey(_) | K::IntWrap(..) | K::StrSlot(_) | K::StrItem | K::Sunk => {
-            types::I64
-        }
+        K::StrConst(_)
+        | K::IntKey(_)
+        | K::IntWrap(..)
+        | K::StrSlot(_)
+        | K::StrItem
+        | K::Sunk
+        | K::Ctor(_)
+        | K::Virt(_) => types::I64,
     }
 }
 
@@ -62,8 +67,10 @@ pub(super) struct Em<'f, 'c> {
     pub(super) elem_reads: Vec<super::vm_loop_kernel_types::ElemRead>,
     /// Element helper signatures and context offsets.
     pub(super) elem: super::vm_loop_kernel_emit_elem::ElemSigs,
-    /// The inlined calls on carried objects (ADR-22416 D4).
-    pub(super) obj_inlines: Vec<crate::opcode::kernel_slot::ObjInline>,
+    /// The inlined calls and scalar-replaced constructions (ADR-22416).
+    pub(super) objs: crate::opcode::kernel_slot::ObjPrograms,
+    /// The lanes of each scalar-replaced slot, in argument order.
+    pub(super) virt_vars: BTreeMap<u32, Vec<(Variable, K)>>,
 }
 
 impl Em<'_, '_> {
@@ -265,10 +272,8 @@ impl Em<'_, '_> {
                 i += 1;
                 continue;
             }
-            if let Some(k) = self.obj_inlines.iter().position(|o| o.ip as usize == i) {
-                let inline = self.obj_inlines[k].clone();
-                stack.push(self.obj_inline(&inline)?);
-                i = inline.call_ip as usize + 1;
+            if let Some(next) = self.obj_emit(i, &mut stack)? {
+                i = next;
                 continue;
             }
             let op = &self.code.ops[i];
@@ -281,6 +286,12 @@ impl Em<'_, '_> {
                 };
                 stack.push((v, K::Num));
                 i += 1;
+                continue;
+            }
+            if let Some(s) = super::vm_loop_kernel_elems::elems_call(self.code, i) {
+                let len = self.elems_len(s)?;
+                stack.push((len, K::Int));
+                i += 2;
                 continue;
             }
             if let Some((inclusive, var, body_start, body_end, resume)) = nested_range(self.code, i)

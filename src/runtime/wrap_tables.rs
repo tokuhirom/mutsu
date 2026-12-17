@@ -32,7 +32,7 @@ pub(crate) struct WrapTables {
         HashMap<usize, (std::sync::Weak<crate::compiled_lazy::LazyFn>, crate::value::RoutineCell)>,
     /// The handles of wraps made while a `BEGIN` ran: they belong to the
     /// routine's declaration, so every clone of it made later keeps them
-    /// ([`Interpreter::fresh_clone_cell`]); a run-time wrap stays on the
+    /// ([`crate::runtime::dispatch_state::DispatchState::fresh_clone_cell`]); a run-time wrap stays on the
     /// clone it was made on.
     pub(crate) static_handles: rustc_hash::FxHashSet<u64>,
     /// The static prototypes of scope routine declarations a parse-time
@@ -196,6 +196,27 @@ impl Interpreter {
         result
     }
 
+
+
+    /// An owned copy of routine `data`'s wrap chain, if it has one: a caller
+    /// runs the wrappers, which may wrap or unwrap in turn.
+    // Cost: O(c), c = wrappers in the chain; O(1) when nothing was wrapped.
+    pub(crate) fn wrap_chain_of(&self, data: &crate::value::SubData) -> Option<Vec<(u64, Value)>> {
+        if !crate::value::RoutineCell::any_wrapped() {
+            return None;
+        }
+        self.wrap_cell_of(data).wrappers()
+    }
+}
+
+/// A wrap handle id no other wrap of this process has had, on any thread.
+// Cost: O(1), one atomic increment.
+pub(crate) fn next_wrap_handle_id() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+impl crate::runtime::dispatch_state::DispatchState {
     /// The cell a multi family anchored by candidate `cand` ([`family_anchor`])
     /// keeps its `.wrap` chain in (ADR-20889 W1): one per
     /// declaration of `cand`, whichever registration of it this is.
@@ -211,7 +232,7 @@ impl Interpreter {
                 return Default::default();
             };
             let key = std::sync::Arc::as_ptr(body) as usize;
-            self.dispatch.wraps.write(|wraps| {
+            self.wraps.write(|wraps| {
                 match wraps.family_cells.get(&key) {
                     Some((weak, cell)) if weak.strong_count() > 0 => cell.clone(),
                     _ => {
@@ -235,25 +256,8 @@ impl Interpreter {
         cell: &crate::value::RoutineCell,
     ) -> crate::value::RoutineCell {
         let fresh = cell.forked();
-        let wraps = self.dispatch.wraps.read();
+        let wraps = self.wraps.read();
         fresh.edit_wrappers(|chain| chain.retain(|(h, _)| wraps.static_handles.contains(h)));
         fresh
     }
-
-    /// An owned copy of routine `data`'s wrap chain, if it has one: a caller
-    /// runs the wrappers, which may wrap or unwrap in turn.
-    // Cost: O(c), c = wrappers in the chain; O(1) when nothing was wrapped.
-    pub(crate) fn wrap_chain_of(&self, data: &crate::value::SubData) -> Option<Vec<(u64, Value)>> {
-        if !crate::value::RoutineCell::any_wrapped() {
-            return None;
-        }
-        self.wrap_cell_of(data).wrappers()
-    }
-}
-
-/// A wrap handle id no other wrap of this process has had, on any thread.
-// Cost: O(1), one atomic increment.
-pub(crate) fn next_wrap_handle_id() -> u64 {
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }

@@ -30,7 +30,16 @@ fn call(
     positional: &[Value],
     named: Named<'_>,
 ) -> Option<Answer> {
-    let bound_named = row.bind_named(named.pairs());
+    use super::packed_row::name_fact;
+    // What the method's name says about this call, settled once per name
+    // (`PackedRow::name_facts`) instead of compared against the lists below
+    // on every call (#14633).
+    let facts = row.name_facts();
+    let bound_named = if named.pairs().is_empty() {
+        std::borrow::Cow::Borrowed(named.pairs())
+    } else {
+        row.bind_named(named.pairs())
+    };
     let named = Named::new(&bound_named);
     // A random answer cannot be checked by running the call a second time.
     let rerunnable = !row.flags.skips_cross_check();
@@ -41,11 +50,10 @@ fn call(
     // A `.pick`/`.roll` row with no interpreter cannot run user code, so it
     // is a leaf read too: it reads the live receiver under the stripe instead
     // of a whole-node snapshot (ADR-0068 §22).
-    let sample_leaf = crate::value::container_read::is_element_sample_read(row.name())
-        && !row.handler.needs_interp();
-    let leaf_read = sample_leaf || crate::value::container_read::is_leaf_structure_read(row.name());
-    let _read_exclusion = if crate::value::container_lock::multi_mutator_threads_live() && leaf_read
-    {
+    let sample_leaf = facts & name_fact::SAMPLE_READ != 0 && !row.handler.needs_interp();
+    let mutators = crate::value::container_lock::multi_mutator_threads_live();
+    let leaf_read = sample_leaf || facts & name_fact::LEAF_READ != 0;
+    let _read_exclusion = if mutators && leaf_read {
         crate::value::container_lock::ContainerStructGuard::acquire_for(None, target)
     } else {
         None
@@ -53,10 +61,15 @@ fn call(
     // `Any`'s methods written on `self.iterator` read the elements of a
     // receiver whose class declares its own `iterator` (`IO::Path::Parts`'s
     // pairs), not the receiver as one item.
-    let iterated = iterated_receiver(row, target);
+    let iterated = if facts & name_fact::VIA_ITERATOR != 0 {
+        iterated_receiver(row, target)
+    } else {
+        None
+    };
     let target = iterated.as_ref().unwrap_or(target);
     // #12456: user code runs over the elements, so run on a snapshot instead.
-    let snapshot = if sample_leaf {
+    // (No snapshot is taken while a single mutator thread exists.)
+    let snapshot = if sample_leaf || !mutators {
         None
     } else {
         crate::value::container_read::snapshot_read_receiver(row.name(), target)
@@ -89,8 +102,11 @@ fn call(
     // #11217: a renderer (`.Str` / `.gist` / `.raku`) that ran out of native
     // stack truncated its text; raise instead of answering with it.
     answer.map(|(result, rerunnable)| {
-        let result =
-            result.map(|value| super::native_array_result::retype(target, row.name(), value));
+        let result = if facts & name_fact::RETYPES != 0 {
+            result.map(|value| super::native_array_result::retype(target, row.name(), value))
+        } else {
+            result
+        };
         (crate::value::render_guard::check_render(result), rerunnable)
     })
 }

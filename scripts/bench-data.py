@@ -7,6 +7,9 @@ The bench CI (.github/workflows/bench.yml) records three series on the
     wall/YYYY-MM.tsv[.gz]     wall clock, with the rakudo / rakupp ratios
     det/YYYY-MM.tsv[.gz]      callgrind instruction + heap allocation counts
     runners/YYYY-MM.tsv[.gz]  the host CPU of each bench run
+    rakupp-suite/YYYY-MM.tsv[.gz]
+                              Raku++'s own benchmark kernels, timed daily on
+                              mutsu, Rakudo and Raku++ (the wall columns)
 
 Every file starts with its own header line. Only the current month's file is
 plain `.tsv` and only it is ever appended to; the first write in a new month
@@ -53,6 +56,8 @@ SERIES = {
     "wall": "bench-history.tsv",
     "det": "bench-det-history.tsv",
     "runners": "bench-runners.tsv",
+    # Added after the monthly layout: it never had a root file.
+    "rakupp-suite": None,
 }
 
 MONTH_FILE = re.compile(r"^(\d{4}-\d{2})\.tsv(\.gz)?$")
@@ -67,6 +72,8 @@ Written by `.github/workflows/bench.yml` on `tokuhirom/mutsu`; read it with
 - `wall/YYYY-MM.tsv` -- wall clock, with the rakudo / rakupp ratios
 - `det/YYYY-MM.tsv` -- callgrind instruction + heap allocation counts
 - `runners/YYYY-MM.tsv` -- the host CPU of each bench run
+- `rakupp-suite/YYYY-MM.tsv` -- Raku++'s own benchmark kernels, daily, on
+  mutsu, Rakudo and Raku++ (the wall columns)
 
 One file per UTC month, each with its own header line. Only the current month
 is plain `.tsv` and appended to; finished months are `.tsv.gz` and never
@@ -167,7 +174,7 @@ def read_series(src, series, since=None):
         header = h or header
         rows.extend(r)
     legacy = SERIES[series]
-    if src.exists(legacy):
+    if legacy and src.exists(legacy):
         # Before `migrate` the whole history; after it, the rows a bench run
         # from before the switch appended to a file it recreated.
         h, r = split_header(read_text(src, legacy, False))
@@ -240,6 +247,8 @@ def migrate(root, month):
     legacy file left it does nothing."""
     notes = []
     for series, legacy in SERIES.items():
+        if legacy is None:
+            continue
         lpath = os.path.join(root, legacy)
         if not os.path.isfile(lpath):
             continue

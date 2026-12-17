@@ -180,13 +180,6 @@ impl Interpreter {
         self.env.insert_sym_noting(key, Value::int(id));
     }
 
-    /// The `routine_stack` height the innermost running module mainline
-    /// started at, or `None` outside a module load. Frames below it belong to
-    /// the code that triggered the load.
-    // Cost: O(1).
-    pub(crate) fn module_mainline_routine_floor(&self) -> Option<usize> {
-        self.module.module_toplevel.depth.map(|depth| depth.routines)
-    }
 
     /// Whether the executing code is a loaded module's mainline, directly at
     /// the depths it started at (see [`Self::run_module_mainline`]).
@@ -208,6 +201,16 @@ impl Interpreter {
             None => self.module.module_toplevel.callable_ids.get(&key).copied(),
         }
         .filter(|id| *id != 0)
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// The `routine_stack` height the innermost running module mainline
+    /// started at, or `None` outside a module load. Frames below it belong to
+    /// the code that triggered the load.
+    // Cost: O(1).
+    pub(crate) fn module_mainline_routine_floor(&self) -> Option<usize> {
+        self.module_toplevel.depth.map(|depth| depth.routines)
     }
 }
 

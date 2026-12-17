@@ -65,7 +65,12 @@ impl Interpreter {
             {
                 resume_in_body = in_body;
                 self.async_state.gather_for_loop_resume = inner.map(|b| *b);
-                body_entry = self.nested_loop_entry(code, resume_in_body, body_start, step_begin);
+                body_entry = self.async_state.nested_loop_entry(
+                    code,
+                    resume_in_body,
+                    body_start,
+                    step_begin,
+                );
                 if let Some(body_ip) = self.cond_loop_resume_entry(
                     code,
                     cond_start - 1,
@@ -86,7 +91,8 @@ impl Interpreter {
 
         // Track loop-body declarations for per-iteration closure capture
         // (owned_captures). Balanced by pop on every exit path.
-        self.push_loop_local_scope(Default::default(), Default::default());
+        self.topic_state
+            .push_loop_local_scope(Default::default(), Default::default());
         // A DESTROY exists: the body's scalars die at each iteration end
         // (`vm_loop_body_release`), which a native kernel would skip.
         let release = Self::loop_body_release_slots(code, body_start, step_begin);
@@ -435,7 +441,9 @@ impl Interpreter {
             }) = self.async_state.gather_for_loop_resume.take()
             {
                 self.async_state.gather_for_loop_resume = inner.map(|b| *b);
-                body_entry = self.nested_loop_entry(code, in_body, body_start, cond_start);
+                body_entry = self
+                    .async_state
+                    .nested_loop_entry(code, in_body, body_start, cond_start);
                 if let Some(body_ip) =
                     self.cond_loop_resume_entry(code, loop_ip, site, resume_body_ip, body_stack)
                 {
@@ -451,7 +459,8 @@ impl Interpreter {
 
         // Track loop-body declarations for per-iteration closure capture
         // (owned_captures). Balanced by pop on every exit path.
-        self.push_loop_local_scope(Default::default(), Default::default());
+        self.topic_state
+            .push_loop_local_scope(Default::default(), Default::default());
         // See `vm_loop_body_release`.
         let release = Self::loop_body_release_slots(code, body_start, cond_start);
 

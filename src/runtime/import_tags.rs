@@ -9,13 +9,32 @@
 use super::*;
 
 impl Interpreter {
+
+    /// `X::Import::NoSuchTag` for a `use` of `module` asking for `tag`.
+    // Cost: O(1).
+    pub(crate) fn no_such_import_tag(module: &str, tag: &str) -> RuntimeError {
+        let message = format!("Error while importing from '{module}': no such tag '{tag}'");
+        let mut attrs = std::collections::HashMap::new();
+        attrs.insert("source-package".to_string(), Value::str(module.to_string()));
+        attrs.insert("tag".to_string(), Value::str(tag.to_string()));
+        attrs.insert("message".to_string(), Value::str(message.clone()));
+        let mut err = RuntimeError::new(message);
+        err.exception = Some(Box::new(Value::make_instance(
+            crate::symbol::Symbol::intern("X::Import::NoSuchTag"),
+            attrs,
+        )));
+        err
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
     /// The first of `tags` (a `use`'s import tags; none means `:DEFAULT`) that
     /// `module`, which is loaded, does not declare: `DEFAULT`, `ALL` and
     /// `MANDATORY` always exist, any other tag only when an export of the
     /// module carries it.
     // Cost: O(e·t + r), e = the module's exports, t = tags per export, r = `tags`.
     pub(crate) fn unknown_import_tag(&self, module: &str, tags: &[String]) -> Option<String> {
-        let world = &self.module.world;
+        let world = &self.world;
         let mut known: HashSet<String> = ["DEFAULT", "ALL", "MANDATORY"]
             .iter()
             .map(|tag| tag.to_string())
@@ -32,21 +51,5 @@ impl Interpreter {
             known.extend(vars.values().flatten().cloned());
         }
         tags.iter().find(|tag| !known.contains(*tag)).cloned()
-    }
-
-    /// `X::Import::NoSuchTag` for a `use` of `module` asking for `tag`.
-    // Cost: O(1).
-    pub(crate) fn no_such_import_tag(module: &str, tag: &str) -> RuntimeError {
-        let message = format!("Error while importing from '{module}': no such tag '{tag}'");
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("source-package".to_string(), Value::str(module.to_string()));
-        attrs.insert("tag".to_string(), Value::str(tag.to_string()));
-        attrs.insert("message".to_string(), Value::str(message.clone()));
-        let mut err = RuntimeError::new(message);
-        err.exception = Some(Box::new(Value::make_instance(
-            crate::symbol::Symbol::intern("X::Import::NoSuchTag"),
-            attrs,
-        )));
-        err
     }
 }

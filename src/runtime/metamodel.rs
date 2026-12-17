@@ -11,15 +11,15 @@ impl Interpreter {
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
         match method {
-            "create_type" => self.mp_create_type(args),
+            "create_type" => self.types.mp_create_type(args),
             "configure_type_checking" => self.mp_configure_type_checking(args),
-            "compose_type" => self.mp_compose_type(args),
-            "rebless" => self.mp_rebless(args),
+            "compose_type" => self.types.mp_compose_type(args),
+            "rebless" => self.types.mp_rebless(args),
             "is_type" => self.mp_is_type(args),
             "install_method_cache" => self.mp_install_method_cache(args),
-            "set_parameterizer" => self.mp_set_parameterizer(args),
+            "set_parameterizer" => self.types.mp_set_parameterizer(args),
             "parameterize_type" => self.mp_parameterize_type(args),
-            "configure_destroy" => self.mp_configure_destroy(args),
+            "configure_destroy" => self.types.mp_configure_destroy(args),
             _ => Err(RuntimeError::new(format!(
                 "X::Method::NotFound: No such method '{}' for Metamodel::Primitives",
                 method
@@ -27,35 +27,6 @@ impl Interpreter {
         }
     }
 
-    /// Metamodel::Primitives.create_type($how, $repr?, :$mixin)
-    fn mp_create_type(&mut self, args: Vec<Value>) -> Result<Value, RuntimeError> {
-        let how = args
-            .first()
-            .cloned()
-            .ok_or_else(|| RuntimeError::new("create_type requires a HOW argument"))?;
-
-        let mut repr = "P6opaque".to_string();
-
-        // Named options such as `:mixin` are accepted but not modelled.
-        for arg in args.iter().skip(1) {
-            if let ValueView::Str(s) = arg.view() {
-                repr = s.to_string();
-            }
-        }
-
-        let id = next_instance_id();
-        self.types.custom_type_data.insert(
-            id,
-            CustomTypeData::new(),
-        );
-
-        Ok(Value::custom_type(
-            Box::new(how),
-            repr,
-            Symbol::intern(""),
-            id,
-        ))
-    }
 
     /// Metamodel::Primitives.configure_type_checking($type, @cache, :$authoritative, :$call_accepts)
     fn mp_configure_type_checking(&mut self, args: Vec<Value>) -> Result<Value, RuntimeError> {
@@ -116,28 +87,6 @@ impl Interpreter {
         Ok(type_val)
     }
 
-    /// Metamodel::Primitives.compose_type($type, $configuration)
-    fn mp_compose_type(&mut self, args: Vec<Value>) -> Result<Value, RuntimeError> {
-        let type_val = args
-            .first()
-            .cloned()
-            .ok_or_else(|| RuntimeError::new("compose_type requires a type argument"))?;
-
-        let id = match type_val.view() {
-            ValueView::CustomType(c) => c.id,
-            _ => {
-                return Err(RuntimeError::new(
-                    "compose_type: first argument must be a custom type",
-                ));
-            }
-        };
-
-        if let Some(data) = self.types.custom_type_data.get_mut(&id) {
-            data.composed = true;
-        }
-
-        Ok(type_val)
-    }
 
     fn custom_type_id(type_val: &Value, op: &str) -> Result<u64, RuntimeError> {
         match type_val.view() {
@@ -179,24 +128,6 @@ impl Interpreter {
         Ok(Value::NIL)
     }
 
-    /// Metamodel::Primitives.set_parameterizer($obj, &parameterizer)
-    // Cost: O(1).
-    fn mp_set_parameterizer(&mut self, args: Vec<Value>) -> Result<Value, RuntimeError> {
-        if args.len() < 2 {
-            return Err(RuntimeError::new("set_parameterizer requires two arguments"));
-        }
-        // A package or a custom type may carry the cache; key it by identity.
-        let id = match args[0].view() {
-            ValueView::CustomType(c) => c.id,
-            _ => package_cache_id(&args[0]),
-        };
-        let entry = self.types.custom_type_data.entry(id).or_insert_with(|| {
-            CustomTypeData::new()
-        });
-        entry.parameterizer = Some(args[1].clone());
-        entry.parameterizations.clear();
-        Ok(Value::NIL)
-    }
 
     /// Metamodel::Primitives.parameterize_type($obj, @args): the cached
     /// parameterization for these arguments, produced on first use by the
@@ -270,7 +201,7 @@ impl Interpreter {
     /// `nqp::setparameterizer($type, $code)`.
     // Cost: O(1).
     pub(crate) fn nqp_set_parameterizer(&mut self, args: Vec<Value>) -> Result<Value, RuntimeError> {
-        self.mp_set_parameterizer(args)
+        self.types.mp_set_parameterizer(args)
     }
 
     /// `nqp::parameterizetype($type, $params)`.
@@ -279,12 +210,6 @@ impl Interpreter {
         self.mp_parameterize_type(args)
     }
 
-    /// The `(root, params)` a parameterization was made from, if it is one.
-    // Cost: O(1).
-    pub(crate) fn type_parameterization(&self, ty: &Value) -> Option<(Value, Value)> {
-        let id = type_cache_id(ty)?;
-        self.types.custom_type_data.get(&id)?.parameterized_from.clone()
-    }
 
     /// The method-cache entry for `name` on a custom type object: `Some(Ok(v))`
     /// when installed, `Some(Err)` when the cache is authoritative and lacks it,
@@ -319,24 +244,6 @@ impl Interpreter {
         ))))
     }
 
-    /// Metamodel::Primitives.rebless($obj, $type)
-    fn mp_rebless(&mut self, args: Vec<Value>) -> Result<Value, RuntimeError> {
-        if args.len() < 2 {
-            return Err(RuntimeError::new("rebless requires two arguments"));
-        }
-
-        let obj = &args[0];
-        let target_type = &args[1];
-
-        match (obj.view(), target_type.view()) {
-            (ValueView::CustomTypeInstance(d), ValueView::CustomType(c)) => {
-                // Store the new HOW in the rebless map so .HOW returns the new type
-                self.types.rebless_map.insert(d.id, (*c.how).clone());
-                Ok(obj.clone())
-            }
-            _ => Ok(args[0].clone()),
-        }
-    }
 
     /// Metamodel::Primitives.is_type($obj, $type)
     fn mp_is_type(&mut self, args: Vec<Value>) -> Result<Value, RuntimeError> {
@@ -979,4 +886,104 @@ fn package_cache_id(root: &Value) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     crate::value::which_key::value_which_key(root).hash(&mut h);
     h.finish() | (1 << 63)
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Metamodel::Primitives.create_type($how, $repr?, :$mixin)
+    fn mp_create_type(&mut self, args: Vec<Value>) -> Result<Value, RuntimeError> {
+        let how = args
+            .first()
+            .cloned()
+            .ok_or_else(|| RuntimeError::new("create_type requires a HOW argument"))?;
+
+        let mut repr = "P6opaque".to_string();
+
+        // Named options such as `:mixin` are accepted but not modelled.
+        for arg in args.iter().skip(1) {
+            if let ValueView::Str(s) = arg.view() {
+                repr = s.to_string();
+            }
+        }
+
+        let id = next_instance_id();
+        self.custom_type_data.insert(
+            id,
+            CustomTypeData::new(),
+        );
+
+        Ok(Value::custom_type(
+            Box::new(how),
+            repr,
+            Symbol::intern(""),
+            id,
+        ))
+    }
+
+    /// Metamodel::Primitives.compose_type($type, $configuration)
+    fn mp_compose_type(&mut self, args: Vec<Value>) -> Result<Value, RuntimeError> {
+        let type_val = args
+            .first()
+            .cloned()
+            .ok_or_else(|| RuntimeError::new("compose_type requires a type argument"))?;
+
+        let id = match type_val.view() {
+            ValueView::CustomType(c) => c.id,
+            _ => {
+                return Err(RuntimeError::new(
+                    "compose_type: first argument must be a custom type",
+                ));
+            }
+        };
+
+        if let Some(data) = self.custom_type_data.get_mut(&id) {
+            data.composed = true;
+        }
+
+        Ok(type_val)
+    }
+
+    /// Metamodel::Primitives.set_parameterizer($obj, &parameterizer)
+    // Cost: O(1).
+    fn mp_set_parameterizer(&mut self, args: Vec<Value>) -> Result<Value, RuntimeError> {
+        if args.len() < 2 {
+            return Err(RuntimeError::new("set_parameterizer requires two arguments"));
+        }
+        // A package or a custom type may carry the cache; key it by identity.
+        let id = match args[0].view() {
+            ValueView::CustomType(c) => c.id,
+            _ => package_cache_id(&args[0]),
+        };
+        let entry = self.custom_type_data.entry(id).or_insert_with(|| {
+            CustomTypeData::new()
+        });
+        entry.parameterizer = Some(args[1].clone());
+        entry.parameterizations.clear();
+        Ok(Value::NIL)
+    }
+
+    /// The `(root, params)` a parameterization was made from, if it is one.
+    // Cost: O(1).
+    pub(crate) fn type_parameterization(&self, ty: &Value) -> Option<(Value, Value)> {
+        let id = type_cache_id(ty)?;
+        self.custom_type_data.get(&id)?.parameterized_from.clone()
+    }
+
+    /// Metamodel::Primitives.rebless($obj, $type)
+    fn mp_rebless(&mut self, args: Vec<Value>) -> Result<Value, RuntimeError> {
+        if args.len() < 2 {
+            return Err(RuntimeError::new("rebless requires two arguments"));
+        }
+
+        let obj = &args[0];
+        let target_type = &args[1];
+
+        match (obj.view(), target_type.view()) {
+            (ValueView::CustomTypeInstance(d), ValueView::CustomType(c)) => {
+                // Store the new HOW in the rebless map so .HOW returns the new type
+                self.rebless_map.insert(d.id, (*c.how).clone());
+                Ok(obj.clone())
+            }
+            _ => Ok(args[0].clone()),
+        }
+    }
 }

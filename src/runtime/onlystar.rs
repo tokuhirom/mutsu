@@ -27,7 +27,7 @@ impl Interpreter {
         method_ctx: Option<ProtoMethodCtx>,
         literal_native_args: u32,
     ) {
-        let dispatch_token = self.next_dispatch_token();
+        let dispatch_token = self.dispatch.next_dispatch_token();
         self.dispatch.proto_dispatch_stack.push(ProtoDispatchFrame {
             name,
             args,
@@ -57,37 +57,19 @@ impl Interpreter {
         }
     }
 
-    /// Leave the proto body entered by `push_proto_dispatch_frame`.
-    // Cost: O(1).
-    pub(crate) fn pop_proto_dispatch_frame(&mut self) {
-        self.dispatch.proto_dispatch_stack.pop();
-    }
 
     /// Run `f` as a method call: a `{*}` reached from inside it finds this
     /// call's dispatcher before any enclosing proto body's (#10746).
     // Cost: O(1) plus `f`.
     #[inline]
     pub(crate) fn in_method_call<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
-        self.enter_method_call();
+        self.dispatch.enter_method_call();
         let result = f(self);
-        self.leave_method_call();
+        self.dispatch.leave_method_call();
         result
     }
 
-    /// Open a method call for `resolve_onlystar`; pair with
-    /// `leave_method_call` on every path, the error path included.
-    // Cost: O(1).
-    #[inline]
-    pub(crate) fn enter_method_call(&mut self) {
-        self.dispatch.method_call_depth += 1;
-    }
 
-    /// Close the method call opened by `enter_method_call`.
-    // Cost: O(1).
-    #[inline]
-    pub(crate) fn leave_method_call(&mut self) {
-        self.dispatch.method_call_depth -= 1;
-    }
 
     /// What a `{*}` executing now means, decided from the dynamic call chain
     /// as rakudo does (#10746): it reaches the nearest caller that has a
@@ -139,5 +121,28 @@ impl Interpreter {
         Err(Self::no_dispatcher_error(
             routine.as_deref().unwrap_or("<unit>"),
         ))
+    }
+}
+
+impl crate::runtime::dispatch_state::DispatchState {
+    /// Leave the proto body entered by `push_proto_dispatch_frame`.
+    // Cost: O(1).
+    pub(crate) fn pop_proto_dispatch_frame(&mut self) {
+        self.proto_dispatch_stack.pop();
+    }
+
+    /// Open a method call for `resolve_onlystar`; pair with
+    /// `leave_method_call` on every path, the error path included.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn enter_method_call(&mut self) {
+        self.method_call_depth += 1;
+    }
+
+    /// Close the method call opened by `enter_method_call`.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn leave_method_call(&mut self) {
+        self.method_call_depth -= 1;
     }
 }

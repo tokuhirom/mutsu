@@ -87,7 +87,7 @@ impl Interpreter {
         }
         Ok(DeferralTail::Lazy(Box::new(LazyDeferralTail {
             method_name: Symbol::intern(method_name),
-            chosen_fp: self.method_def_fingerprint(chosen_def),
+            chosen_fp: self.caches.method_def_fingerprint(chosen_def),
             invocant: invocant.clone(),
             drop_if_empty,
         })))
@@ -133,17 +133,18 @@ impl Interpreter {
         }
     }
 
+}
+
+impl crate::runtime::dispatch_state::DispatchState {
     /// Pop the frame `run_resolved_instance_method` pushed under `token`,
     /// unless building its lazy tail already removed it.
     // Cost: O(1).
     pub(crate) fn pop_method_dispatch_frame_with_token(&mut self, token: u64) {
-        if self
-            .dispatch
-            .method_dispatch_stack
+        if self.method_dispatch_stack
             .last()
             .is_some_and(|frame| frame.dispatch_token == token)
         {
-            self.dispatch.method_dispatch_stack.pop();
+            self.method_dispatch_stack.pop();
         }
     }
 }

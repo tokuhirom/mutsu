@@ -51,36 +51,7 @@ impl Interpreter {
         err
     }
 
-    /// The metadata map of type `name`, created empty when missing, for a
-    /// write. Each type's map is shared behind its own `Arc`, so a write copies
-    /// the outer table and the one map it touches -- never every type's map,
-    /// which a thread clone still sharing the table used to pay for in full
-    /// (#12981).
-    // Cost: O(1) expected; O(t + m) when the table (t types) or the type's
-    // map (m entries) is still shared with another interpreter.
-    pub(crate) fn type_metadata_mut(&mut self, name: impl Into<String>) -> &mut ValueMap {
-        std::sync::Arc::make_mut(
-            crate::runtime::cow_table_mut(&mut self.types.type_metadata)
-                .entry(name.into())
-                .or_default(),
-        )
-    }
 
-    /// Give the lexical type stored under `storage` (`Name\0<decl_id>`) the
-    /// metadata its declaration's adverbs recorded under the name the program
-    /// spelled (`:ver<…>`, `:auth<…>`, `__MUTSU_SET_META__`), which runs just
-    /// before the declaration registers (#17477).
-    // Cost: O(1) (an `Arc` clone and one table write).
-    pub(crate) fn adopt_lexical_type_metadata(&mut self, storage: &str) {
-        let facing = crate::value::user_facing_type_name(storage);
-        if facing.as_ref() == storage {
-            return;
-        }
-        if let Some(meta) = self.types.type_metadata.get(facing.as_ref()).cloned() {
-            crate::runtime::cow_table_mut(&mut self.types.type_metadata)
-                .insert(storage.to_string(), meta);
-        }
-    }
 
     /// Store a specific language version as type metadata for ^language-revision.
     pub(crate) fn store_language_revision_from_version(&mut self, name: &str, version: &str) {
@@ -98,7 +69,7 @@ impl Interpreter {
         {
             return;
         }
-        let meta = self.type_metadata_mut(name.to_string());
+        let meta = self.types.type_metadata_mut(name.to_string());
         meta.insert("language-revision".to_string(), Value::str(revision));
     }
 }
@@ -167,6 +138,39 @@ impl<'ast> Visit<'ast> for AttrScan<'_, '_> {
                 self.ctx,
                 format!("{sigil}!{attr_name}"),
             ));
+        }
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// The metadata map of type `name`, created empty when missing, for a
+    /// write. Each type's map is shared behind its own `Arc`, so a write copies
+    /// the outer table and the one map it touches -- never every type's map,
+    /// which a thread clone still sharing the table used to pay for in full
+    /// (#12981).
+    // Cost: O(1) expected; O(t + m) when the table (t types) or the type's
+    // map (m entries) is still shared with another interpreter.
+    pub(crate) fn type_metadata_mut(&mut self, name: impl Into<String>) -> &mut ValueMap {
+        std::sync::Arc::make_mut(
+            crate::runtime::cow_table_mut(&mut self.type_metadata)
+                .entry(name.into())
+                .or_default(),
+        )
+    }
+
+    /// Give the lexical type stored under `storage` (`Name\0<decl_id>`) the
+    /// metadata its declaration's adverbs recorded under the name the program
+    /// spelled (`:ver<…>`, `:auth<…>`, `__MUTSU_SET_META__`), which runs just
+    /// before the declaration registers (#17477).
+    // Cost: O(1) (an `Arc` clone and one table write).
+    pub(crate) fn adopt_lexical_type_metadata(&mut self, storage: &str) {
+        let facing = crate::value::user_facing_type_name(storage);
+        if facing.as_ref() == storage {
+            return;
+        }
+        if let Some(meta) = self.type_metadata.get(facing.as_ref()).cloned() {
+            crate::runtime::cow_table_mut(&mut self.type_metadata)
+                .insert(storage.to_string(), meta);
         }
     }
 }

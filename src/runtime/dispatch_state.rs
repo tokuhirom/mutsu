@@ -105,6 +105,10 @@ pub(crate) struct DispatchState {
     /// specific (an ambiguous dispatch). Consumed by the caller to raise an
     /// `X::Multi::Ambiguous` error instead of silently picking one.
     pub(crate) dispatch_ambiguous: bool,
+    /// Armed while a multi method's `where` plan records a new path
+    /// (`where_plan_cache`): the `where` checks the resolution runs, and the
+    /// outcomes the replay already decided.
+    pub(crate) where_trace: Option<super::where_plan_cache::WhereTrace>,
     /// Set while a multi DISPATCHER wrap's terminal re-dispatch is running
     /// (`dispatcher_wrap::redispatch_after_dispatcher_wrap`): the method
     /// name plus the VM call-frame and routine-stack depths it was set at.

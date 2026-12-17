@@ -226,7 +226,7 @@ impl Interpreter {
     /// driven one (or a CONTROL handler) further out.
     // Cost: O(1) amortized (one push onto the gather's buffer).
     pub(super) fn builtin_take_value(&mut self, value: Value) -> Result<Value, RuntimeError> {
-        if self.gather_items_len() > 0 {
+        if self.async_state.gather_items_len() > 0 {
             if let Err(e) = self.take_value(value.clone()) {
                 // A bounded lazy pull suspends here: the resumed expression
                 // continues with what this call returns (#19830).
@@ -460,7 +460,7 @@ impl Interpreter {
             // and the process runs its END phasers on the way out. Those
             // belong to the main program's interpreter, so a worker hands its
             // `exit` over to it (ADR-11617) instead of returning.
-            if self.output_sink().is_thread_clone {
+            if self.io.output_sink().is_thread_clone {
                 self.exit_from_worker(code);
             }
         }
@@ -478,7 +478,7 @@ impl Interpreter {
     pub(crate) fn exit_from_worker(&mut self, code: i64) -> ! {
         use std::io::Write;
         let (out, err, shared_out, shared_err) = {
-            let mut sink = self.output_sink_mut();
+            let mut sink = self.io.output_sink_mut();
             (
                 std::mem::take(&mut sink.output),
                 std::mem::take(&mut sink.stderr_output),
@@ -569,7 +569,7 @@ impl Interpreter {
         // resumes it (the default handler, `quietly`, a CONTROL block's
         // `.resume`): `$fh || warn(...)` is then 0 (Git::Config).
         if self.control.control_handler_depth == 0 {
-            if !self.warning_suppressed() {
+            if !self.io.warning_suppressed() {
                 self.write_warn_to_stderr(&message);
             }
             return Ok(Value::int(0));
@@ -652,7 +652,7 @@ impl Interpreter {
         resume: Value,
     ) -> Result<Value, RuntimeError> {
         if self.control.control_handler_depth == 0 {
-            if !self.warning_suppressed() {
+            if !self.io.warning_suppressed() {
                 self.write_warn_to_stderr(message);
             }
             return Ok(resume);

@@ -88,7 +88,8 @@ impl Interpreter {
             self.closures_created += 1;
         }
         let compiled_code = Self::resolve_closure_code(code, cc_idx);
-        self.note_frame_lexical_closure_body(code, idx, &compiled_code);
+        self.lexicals
+            .note_frame_lexical_closure_body(code, idx, &compiled_code);
         // A block closes over its creator's topic binding. Share its container
         // so later assignments are visible in either direction. Blocks with
         // their own `$_` parameter (including WhateverCode) own that binding.
@@ -260,7 +261,7 @@ impl Interpreter {
             _state_scope_guard: state_scope_guard,
             captured_readonly,
             routine_cell: spec.routine_cell.unwrap_or_default(),
-            routine_ctx: self.routine_context_handle(),
+            routine_ctx: self.types.routine_context_handle(),
         });
         if let Some(shared) = shared_param_syms
             && shared.get().is_none()

@@ -255,23 +255,6 @@ impl Interpreter {
         }
     }
 
-    /// The parkable frame claimed by [`Self::claim_task_root`] is leaving.
-    /// When it parked, its caller (if any) saves itself next, from the
-    /// operand stack its call site armed.
-    // Cost: O(1).
-    #[cold]
-    #[inline(never)]
-    pub(super) fn leave_task_root(&mut self, parked: bool) {
-        let park = &mut self.async_state.task_park;
-        let Some(frame) = park.active.pop() else {
-            return;
-        };
-        if parked && let Some(caller) = frame.caller {
-            park.parked_stack = Some(caller.stack);
-            park.parked_frame_base = caller.frame_base;
-        }
-    }
-
     /// Rebuild a parkable frame from `frame` over the one the call just
     /// opened, and answer the instruction to continue at: the `await` or call
     /// op that parked, or the outermost loop or `try` op it parked in, which
@@ -295,5 +278,24 @@ impl Interpreter {
         *self.env_mut() = frame.env;
         self.async_state.gather_for_loop_resume = frame.loop_resume;
         frame.ip
+    }
+}
+
+impl crate::runtime::async_state::AsyncState {
+    /// The parkable frame claimed by [`Interpreter::claim_task_root`] is leaving.
+    /// When it parked, its caller (if any) saves itself next, from the
+    /// operand stack its call site armed.
+    // Cost: O(1).
+    #[cold]
+    #[inline(never)]
+    pub(super) fn leave_task_root(&mut self, parked: bool) {
+        let park = &mut self.task_park;
+        let Some(frame) = park.active.pop() else {
+            return;
+        };
+        if parked && let Some(caller) = frame.caller {
+            park.parked_stack = Some(caller.stack);
+            park.parked_frame_base = caller.frame_base;
+        }
     }
 }

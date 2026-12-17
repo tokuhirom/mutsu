@@ -58,7 +58,7 @@ impl Interpreter {
         code: &CompiledCode,
         op_ip: usize,
     ) -> Option<usize> {
-        let resume_ip = self.take_try_catch_gather_resume(code, op_ip)?;
+        let resume_ip = self.async_state.take_try_catch_gather_resume(code, op_ip)?;
         self.resume_body_stack();
         Some(resume_ip)
     }

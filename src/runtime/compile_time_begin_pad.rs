@@ -180,7 +180,7 @@ impl Interpreter {
         let stale_protos: Vec<Symbol> =
             self.routines().proto_functions.keys().filter(|key| wanted(key)).copied().collect();
         {
-            let mut registry = self.routines_mut();
+            let mut registry = self.types.routines_mut();
             let functions = registry.functions_mut();
             for key in stale_functions {
                 functions.remove(&key);
@@ -190,7 +190,7 @@ impl Interpreter {
             }
         }
         {
-            let mut registry = self.routines_mut();
+            let mut registry = self.types.routines_mut();
             let protos = registry.proto_functions_mut();
             for key in stale_protos {
                 protos.remove(&key);
@@ -209,7 +209,7 @@ impl Interpreter {
                 .any(|key| wanted_marker(key) && now.contains(key) != before.contains(key))
         };
         if changed {
-            let mut registry = self.routines_mut();
+            let mut registry = self.types.routines_mut();
             registry.proto_subs_retain(|key| !wanted_marker(key) || before.contains(key));
             for key in before.iter().filter(|key| wanted_marker(key)) {
                 if !registry.proto_subs_contains(key) {

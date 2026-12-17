@@ -15,7 +15,7 @@ use super::vm_loop_kernel_types::{
     num_method_call, plain_decl,
 };
 use super::*;
-use crate::opcode::kernel_slot::{ObjInline, SlotKind};
+use crate::opcode::kernel_slot::{ObjPrograms, SlotKind};
 use std::collections::BTreeMap;
 
 /// What the typing pass settled.
@@ -30,6 +30,8 @@ pub(super) struct Typed {
     pub(super) readonly_checks: Vec<(bool, u32)>,
     /// `.Num` call sites `(ip, receiver kind)`, vouched for at entry.
     pub(super) num_sites: Vec<(u32, SlotKind)>,
+    /// `@a.elems` sites (the `GetLocal` ip), vouched for at entry.
+    pub(super) elems_sites: Vec<u32>,
     /// Sub calls `(ip, arity)` in region order; each must reach a sub kernel
     /// (resolved at entry, ADR-19288 D3), and its index here is its slot in
     /// the kernel's callee table.
@@ -44,31 +46,37 @@ pub(super) struct Typed {
     pub(super) upvalue_index_reads: bool,
     /// The ips of the region's scalar `GetLexFree` reads.
     pub(super) lex_free_sites: Vec<u32>,
-    /// The inlined calls on carried objects the region was typed with.
-    pub(super) obj_inlines: Vec<ObjInline>,
+    /// The inlined calls and scalar-replaced constructions the region was
+    /// typed with (ADR-22416).
+    pub(super) objs: ObjPrograms,
+    /// The lane kinds of each scalar-replaced slot (ADR-22416 D2).
+    pub(super) virt_lanes: BTreeMap<u32, Vec<SlotKind>>,
+    /// The scalar-replaced declarations `(SetVarDynamic ip, slot)` of the
+    /// outermost body, taken out of `decls`.
+    pub(super) virt_decls: Vec<(u32, u32)>,
 }
 
-struct Walk<'c> {
-    code: &'c CompiledCode,
+pub(super) struct Walk<'c> {
+    pub(super) code: &'c CompiledCode,
     topic: bool,
     /// A `Str` list loop's variable slot (`ListKind::Str`): its reads are the
     /// item's index (`K::StrItem`).
     str_var: Option<u32>,
-    t: Typed,
+    pub(super) t: Typed,
     /// Loop variables: readable, never written.
     loop_vars: Vec<u32>,
     /// Declared slots, and those assigned so far in the current iteration.
     declared: Vec<u32>,
-    live: Vec<u32>,
+    pub(super) live: Vec<u32>,
     /// Nesting depth of the walk (0 = the kernel's own body).
-    depth: u32,
+    pub(super) depth: u32,
     /// The shape and element kind of each array or hash the region reads,
     /// settled at entry.
     elem_reads: &'c [ElemRead],
     /// The arrays and hashes the region stores into (`true` = a hash).
     elem_stores: &'c [(u32, bool)],
-    /// The inlined calls on carried objects, settled at entry (ADR-22416).
-    obj_inlines: &'c [ObjInline],
+    /// The inlined calls and constructions, settled at entry (ADR-22416).
+    pub(super) objs: &'c ObjPrograms,
 }
 
 impl Walk<'_> {
@@ -122,15 +130,9 @@ impl Walk<'_> {
                 i += 1;
                 continue;
             }
-            // An inlined call on carried objects (ADR-22416 D4): its whole
-            // borrowed shape, which no jump may enter, pushes its result.
-            if let Some(inline) = self.obj_inlines.iter().find(|o| o.ip as usize == i) {
-                let call_ip = inline.call_ip as usize;
-                if incoming.range(i + 1..=call_ip).next().is_some() {
-                    return None;
-                }
-                stack.push(K::of(inline.result));
-                i = call_ip + 1;
+            // An inlined call or a scalar-replaced construction (ADR-22416).
+            if let Some(next) = self.obj_step(i, &mut stack, pending, &incoming)? {
+                i = next;
                 continue;
             }
             let op = &self.code.ops[i];
@@ -139,6 +141,17 @@ impl Walk<'_> {
                 self.t.num_sites.push((i as u32, k));
                 stack.push(K::Num);
                 i += 1;
+                continue;
+            }
+            // `@a.elems`: the length of a read array's view, an `Int`.
+            if let Some(s) = super::vm_loop_kernel_elems::elems_call(self.code, i) {
+                let &(_, shape, _) = self.elem_reads.iter().find(|e| e.0 == s)?;
+                if shape != ElemShape::Array {
+                    return None;
+                }
+                self.t.elems_sites.push(i as u32);
+                stack.push(K::Int);
+                i += 2;
                 continue;
             }
             if let Some((_, var, body_start, body_end, resume)) = nested_range(self.code, i) {
@@ -471,6 +484,10 @@ impl Walk<'_> {
                         return None;
                     }
                     pending = None;
+                    if self.virt_store(*slot, &mut stack)? {
+                        i += 1;
+                        continue;
+                    }
                     let v = stack.pop()?.slot_kind()?;
                     if self
                         .t
@@ -507,7 +524,7 @@ pub(super) fn type_region(
     carried: &[(u32, SlotKind)],
     elem_reads: &[ElemRead],
     elem_stores: &[(u32, bool)],
-    obj_inlines: &[ObjInline],
+    objs: &ObjPrograms,
 ) -> Option<Typed> {
     let mut w = Walk {
         code,
@@ -527,12 +544,15 @@ pub(super) fn type_region(
             decls: Vec::new(),
             readonly_checks: Vec::new(),
             num_sites: Vec::new(),
+            elems_sites: Vec::new(),
             calls: Vec::new(),
             joins: BTreeMap::new(),
             str_keys: false,
             upvalue_index_reads: false,
             lex_free_sites: Vec::new(),
-            obj_inlines: obj_inlines.to_vec(),
+            objs: objs.clone(),
+            virt_lanes: BTreeMap::new(),
+            virt_decls: Vec::new(),
         },
         loop_vars: Vec::new(),
         declared: Vec::new(),
@@ -540,7 +560,7 @@ pub(super) fn type_region(
         depth: 0,
         elem_reads,
         elem_stores,
-        obj_inlines,
+        objs,
     };
     if let Some(LoopVar::Slot(s)) = shape.loop_var() {
         // A `Str` list's variable holds no machine value (`K::StrItem`).

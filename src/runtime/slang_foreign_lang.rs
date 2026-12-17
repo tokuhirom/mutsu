@@ -11,6 +11,10 @@
 use super::*;
 
 impl Interpreter {
+
+}
+
+impl crate::runtime::regex_grammar_state::RegexGrammarState {
     /// `define_slang($name, $grammar, $actions?)` for a named language: a name
     /// other than `MAIN` with a real grammar rather than a `.^mixin` handle
     /// (`define_slang('Grammar::BNF', Grammar::BNF, Grammar::BNF-actions)`).
@@ -26,7 +30,7 @@ impl Interpreter {
             return false;
         }
         let actions = args.get(2).cloned().unwrap_or(Value::NIL);
-        let languages = &mut self.regex_state.slang_named_languages;
+        let languages = &mut self.slang_named_languages;
         languages.retain(|(known, _, _)| *known != name);
         languages.push((name, grammar.clone(), actions));
         true
@@ -41,8 +45,7 @@ impl Interpreter {
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
         let name = args.first().map(Value::to_string_value).unwrap_or_default();
-        self.regex_state
-            .slang_named_languages
+        self.slang_named_languages
             .iter()
             .find(|(known, _, _)| *known == name)
             .map(|(_, grammar, actions)| Value::array(vec![grammar.clone(), actions.clone()]))

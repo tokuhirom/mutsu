@@ -288,7 +288,7 @@ impl Interpreter {
         if crate::qualified::is_qualified_str(name) {
             return Ok(());
         }
-        let Some(pkg_name) = self.is_poisoned_enum_alias(name) else {
+        let Some(pkg_name) = self.types.is_poisoned_enum_alias(name) else {
             return Ok(());
         };
         let pkg_name = pkg_name.to_string();

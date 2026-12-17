@@ -223,3 +223,32 @@ previous commit", because a one-commit move on this runner pool is mostly noise:
   median of the last 10 points; the charts show the history.
 - `python3 scripts/bench-data.py cat wall | python3 scripts/bench-visualize.py --report` prints every losing row,
   worst first, with its tracking issues, as a Markdown table for an issue or a status report.
+
+## Raku++'s benchmark suite (the rakupp-suite series)
+
+Raku++ ([ash/rakupp](https://github.com/ash/rakupp)) keeps its own benchmark kernels in
+`tools/bench/` and publishes how they run on Raku++, Rakudo and mutsu in its
+`docs/status/BENCHMARKS.md`, on its machine and at its release cadence. The `rakupp-suite`
+series takes the same kernels to our bench runner, so that comparison is a trend here too:
+
+- **What runs:** the kernel list of Raku++'s `tools/run-bench.raku`, read from a checkout at
+  the release tag whose binary the bench job installs (`RAKUPP_VERSION` in
+  `.github/workflows/bench.yml`, which also pins the binary the wall series compares against).
+  Bumping that pin moves the engine and the suite together. A kernel the list marks
+  `:rat<fat>` runs as Raku++'s harness runs it (`--rat=fat` for Raku++, `-MRatFat` for Rakudo
+  and mutsu); one marked `:needs<Module>` is skipped.
+- **How:** `scripts/bench-rakupp-suite.py`. Each kernel first runs once on every engine; Rakudo
+  is the oracle, and a kernel mutsu fails, times out on or answers differently gets no mutsu
+  point (the job summary lists the reason). Then 7 interleaved rounds; whole-script time,
+  startup included, mutsu with the JIT on. A lane whose first run takes over 30 s is not
+  repeated. Locally: `python3 scripts/bench-rakupp-suite.py --rakupp-src <rakupp checkout>`.
+- **When:** at most once a day, by the first hourly bench run whose newest `rakupp-suite` row
+  is over 23 hours old, inside that run's job so it reuses its build (about 10 minutes more).
+  A manual `workflow_dispatch` measures it too.
+- **Where:** `rakupp-suite/YYYY-MM.tsv` on `bench-data`, with the wall series' columns
+  (`python3 scripts/bench-data.py cat rakupp-suite`), rendered as `rakupp-suite-trend.html` on
+  the site, linked from the bench-trend page.
+- **Tracking:** a kernel mutsu loses to Rakudo gets a `todo:perf` issue and an entry in
+  [`benchmarks/rakupp-suite-tracking.toml`](../benchmarks/rakupp-suite-tracking.toml). Losing
+  only to Raku++ is shown but not tracked per kernel. A wrong answer is a bug issue, unless the
+  kernel relies on a Raku++ or Rakudo artefact (then it is noted there, not matched).

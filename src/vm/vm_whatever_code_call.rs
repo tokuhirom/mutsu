@@ -50,7 +50,7 @@ impl Interpreter {
         }
         // Runtime-created routine objects can carry only an AST body. Share
         // the cached compilation used by ordinary value calls to those objects.
-        let (code, fns) = self.value_call_compiled_body(data);
+        let (code, fns) = self.caches.value_call_compiled_body(data);
         self.call_compiled_closure(data, &code, args, &fns)
     }
 

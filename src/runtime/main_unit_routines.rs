@@ -106,18 +106,17 @@ impl Interpreter {
         false
     }
 
+}
+
+impl crate::runtime::module_state::ModuleState {
     /// Whether the main program declared a routine under the core name `name`
     /// (its resolution then depends on the asking compunit).
     // Cost: O(1).
     pub(crate) fn is_main_shadowing_routine(&self, name: Symbol) -> bool {
-        !self
-            .module
-            .world.module_visibility.read()
+        !self.world.module_visibility.read()
             .main_shadowing_routines
             .is_empty()
-            && self
-                .module
-                .world.module_visibility.read()
+            && self.world.module_visibility.read()
                 .main_shadowing_routines
                 .contains(&name)
     }

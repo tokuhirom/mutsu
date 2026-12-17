@@ -894,7 +894,7 @@ impl Interpreter {
             }
         };
         in_registry
-            && (!self.operator_has_import_scope(name)
+            && (!self.module.operator_has_import_scope(name)
                 || self.scoped_family_visible(name, base_keys, true))
     }
 
@@ -915,7 +915,7 @@ impl Interpreter {
         let base_keys = self.peek_fn_keys_for_base(name);
         let base_keys = base_keys.as_deref();
         self.routines().has_multi_function(base_keys, &packages, name)
-            && (!self.operator_has_import_scope(name)
+            && (!self.module.operator_has_import_scope(name)
                 || self.any_visible_candidate_of(base_keys, &packages, name))
     }
 

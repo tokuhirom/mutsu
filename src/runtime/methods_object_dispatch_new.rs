@@ -310,7 +310,7 @@ impl Interpreter {
         let owner = Symbol::intern(role_name);
         self.registry_mut().clear_user_methods_for_owner(owner);
         self.registry_mut().sync_accessor_entries(owner);
-        self.clear_private_zeroarg_method_cache();
+        self.caches.clear_private_zeroarg_method_cache();
         self.caches.native_ctor_plan_cache.clear();
         self.caches.native_ctor_plan_builtin.clear();
     }
@@ -2150,7 +2150,7 @@ impl Interpreter {
                 } else {
                     self.run_build_phase(*class_name, &inv, &args)
                 };
-                let build_writes = self.pop_build_write_frame();
+                let build_writes = self.types.pop_build_write_frame();
                 match build_result? {
                     Ok(()) => {}
                     Err(failure) => return Ok(failure),

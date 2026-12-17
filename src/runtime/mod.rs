@@ -10,6 +10,60 @@ pub(crate) mod cmp_candidate_tie;
 mod complex_real;
 mod module_check_restart;
 mod mop_macro_refute;
+impl crate::runtime::lexical_state::LexicalState {
+    /// The single mutation funnel for `unit_lexicals`, bumping
+    /// [`LexicalState::unit_lexical_gen`](crate::runtime::lexical_state::LexicalState::unit_lexical_gen) so caches keyed on it invalidate.
+    ///
+    /// The table is world state shared by every thread (ADR-17216 §2.5,
+    /// #18136): `f` runs under its write lock and the result is published to
+    /// every thread, so `f` must not touch `unit_lexicals` itself.
+    // Cost: O(1) plus `f`; the table is copied (O(n), n = entries) only while
+    // another thread holds a snapshot of it.
+    #[inline]
+    pub(crate) fn unit_lexicals_write<R>(
+        &mut self,
+        f: impl FnOnce(&mut PackageLexicals) -> R,
+    ) -> R {
+        self.unit_lexical_gen = self.unit_lexical_gen.wrapping_add(1);
+        self.unit_lexicals.write(f)
+    }
+
+    /// The generation TRIR's free-variable cache (`trir_outer_cache`) is
+    /// keyed on: this thread's [`LexicalState::unit_lexical_gen`](crate::runtime::lexical_state::LexicalState::unit_lexical_gen) plus the
+    /// world generation of `package_lexicals`, so a package lexical another
+    /// thread adds or rebinds invalidates this thread's cached resolutions
+    /// too. Both parts only ever grow, so their sum changes whenever either
+    /// does.
+    // Cost: O(1), one atomic load.
+    #[inline]
+    pub(crate) fn trir_outer_cache_gen(&self) -> u64 {
+        self.unit_lexical_gen
+            .wrapping_add(self.package_lexicals.generation())
+            .wrapping_add(self.unit_lexicals.generation())
+    }
+
+    /// The mutation funnel for `package_lexicals`. It bumps the same
+    /// [`LexicalState::unit_lexical_gen`](crate::runtime::lexical_state::LexicalState::unit_lexical_gen), because TRIR's free-variable cache
+    /// also holds bindings read out of this table (a `package P { my $x }`
+    /// lexical, which is often a plain value rather than a cell). Writing
+    /// through a cell already in the table needs no bump, as for
+    /// `unit_lexicals`.
+    ///
+    /// The table is world state shared by every thread (ADR-17216 slice 4a):
+    /// `f` runs under its write lock and the result is published to every
+    /// thread, so `f` must not touch `package_lexicals` itself.
+    // Cost: O(1) plus `f`; the table is copied (O(n), n = entries) only while
+    // another thread holds a snapshot of it.
+    #[inline]
+    pub(crate) fn package_lexicals_write<R>(
+        &mut self,
+        f: impl FnOnce(&mut PackageLexicals) -> R,
+    ) -> R {
+        self.unit_lexical_gen = self.unit_lexical_gen.wrapping_add(1);
+        self.package_lexicals.write(f)
+    }
+}
+
 #[cfg(test)]
 #[path = "our_writeback_tests.rs"]
 mod our_writeback_tests;
@@ -21,7 +75,7 @@ mod qualified_param_type;
 mod readonly_set;
 mod rw_writeback_slots;
 pub(crate) mod setting_subs;
-mod slot_coherence;
+pub(crate) mod slot_coherence;
 pub(crate) mod smartmatch_type_probe;
 mod supply_derived_prewire;
 mod supply_interval;
@@ -1823,60 +1877,7 @@ pub(crate) fn cow_table_mut<T: Clone>(table: &mut std::sync::Arc<T>) -> &mut T {
     std::sync::Arc::make_mut(table)
 }
 
-impl Interpreter {
-    /// The single mutation funnel for `unit_lexicals`, bumping
-    /// [`LexicalState::unit_lexical_gen`](crate::runtime::lexical_state::LexicalState::unit_lexical_gen) so caches keyed on it invalidate.
-    ///
-    /// The table is world state shared by every thread (ADR-17216 §2.5,
-    /// #18136): `f` runs under its write lock and the result is published to
-    /// every thread, so `f` must not touch `unit_lexicals` itself.
-    // Cost: O(1) plus `f`; the table is copied (O(n), n = entries) only while
-    // another thread holds a snapshot of it.
-    #[inline]
-    pub(crate) fn unit_lexicals_write<R>(
-        &mut self,
-        f: impl FnOnce(&mut PackageLexicals) -> R,
-    ) -> R {
-        self.lexicals.unit_lexical_gen = self.lexicals.unit_lexical_gen.wrapping_add(1);
-        self.lexicals.unit_lexicals.write(f)
-    }
-
-    /// The generation TRIR's free-variable cache (`trir_outer_cache`) is
-    /// keyed on: this thread's [`LexicalState::unit_lexical_gen`](crate::runtime::lexical_state::LexicalState::unit_lexical_gen) plus the
-    /// world generation of `package_lexicals`, so a package lexical another
-    /// thread adds or rebinds invalidates this thread's cached resolutions
-    /// too. Both parts only ever grow, so their sum changes whenever either
-    /// does.
-    // Cost: O(1), one atomic load.
-    #[inline]
-    pub(crate) fn trir_outer_cache_gen(&self) -> u64 {
-        self.lexicals
-            .unit_lexical_gen
-            .wrapping_add(self.lexicals.package_lexicals.generation())
-            .wrapping_add(self.lexicals.unit_lexicals.generation())
-    }
-
-    /// The mutation funnel for `package_lexicals`. It bumps the same
-    /// [`LexicalState::unit_lexical_gen`](crate::runtime::lexical_state::LexicalState::unit_lexical_gen), because TRIR's free-variable cache
-    /// also holds bindings read out of this table (a `package P { my $x }`
-    /// lexical, which is often a plain value rather than a cell). Writing
-    /// through a cell already in the table needs no bump, as for
-    /// `unit_lexicals`.
-    ///
-    /// The table is world state shared by every thread (ADR-17216 slice 4a):
-    /// `f` runs under its write lock and the result is published to every
-    /// thread, so `f` must not touch `package_lexicals` itself.
-    // Cost: O(1) plus `f`; the table is copied (O(n), n = entries) only while
-    // another thread holds a snapshot of it.
-    #[inline]
-    pub(crate) fn package_lexicals_write<R>(
-        &mut self,
-        f: impl FnOnce(&mut PackageLexicals) -> R,
-    ) -> R {
-        self.lexicals.unit_lexical_gen = self.lexicals.unit_lexical_gen.wrapping_add(1);
-        self.lexicals.package_lexicals.write(f)
-    }
-}
+impl Interpreter {}
 
 /// The CURRENT call site's static-argument facts (`OpCode::CallFunc::
 /// static_arg_types`), published for the callee's binder.

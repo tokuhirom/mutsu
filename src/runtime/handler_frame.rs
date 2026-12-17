@@ -231,27 +231,7 @@ impl Interpreter {
             .filter(|f| f.saved_locals_base.as_ref().map(|c| c.base()) == Some(base))
     }
 
-    /// The importer's env for the `sub EXPORT` hook whose call frame sits at
-    /// `depth`, if one is running there.
-    // Cost: O(h), h = hooks running at once (nested `use`s).
-    fn hook_importer_env(&self, depth: usize) -> Option<&crate::env::Env> {
-        self.module
-            .export_hook_importer_envs
-            .iter()
-            .rev()
-            .find(|(d, _)| *d == depth)
-            .map(|(_, e)| e)
-    }
 
-    // Cost: O(h), h = hooks running at once (nested `use`s).
-    fn hook_importer_env_mut(&mut self, depth: usize) -> Option<&mut crate::env::Env> {
-        self.module
-            .export_hook_importer_envs
-            .iter_mut()
-            .rev()
-            .find(|(d, _)| *d == depth)
-            .map(|(_, e)| e)
-    }
 
     /// Make the installing activation's env the executing one for an inline
     /// handler run, so the handler's by-name reads (`GetGlobal`,
@@ -273,7 +253,7 @@ impl Interpreter {
         let frame_env = self.installing_call_frame(base, depth)?.saved_env.clone();
         // A `sub EXPORT` hook's frame saved the module's env; the importer
         // that installed the handler lives in the env the use site kept.
-        let installing = self.hook_importer_env(depth).cloned().unwrap_or(frame_env);
+        let installing = self.module.hook_importer_env(depth).cloned().unwrap_or(frame_env);
         let dynamics = self.env().tier_dynamic_entries();
         let mut env = crate::env::Env::scoped_child(installing);
         for (k, v) in &dynamics {
@@ -412,7 +392,7 @@ impl Interpreter {
             // two same-shaped cyclic object graphs (a tree whose nodes point
             // back at their parent) recursed until the stack overflowed (#11014).
             let installing = self
-                .hook_importer_env(depth)
+                .module.hook_importer_env(depth)
                 .or_else(|| self.call_frames.get(depth).map(|f| &f.saved_env));
             let same_var = match (
                 self.env().get_sym(*k),
@@ -430,7 +410,7 @@ impl Interpreter {
             if same_var && !own_live {
                 self.write_throw_env(*k, v.clone());
             }
-            if let Some(e) = self.hook_importer_env_mut(depth) {
+            if let Some(e) = self.module.hook_importer_env_mut(depth) {
                 e.insert_sym(*k, v.clone());
             } else if let Some(f) = self.call_frames.get_mut(depth) {
                 f.saved_env.insert_sym(*k, v.clone());
@@ -442,38 +422,16 @@ impl Interpreter {
     /// in between hand it back up on return. It is logged for the carrier the
     /// throw site may be running in (`warn`, `EVAL`), so that frame
     /// reconciles its slot of that name; the handler's own run is not logged
-    /// there (see [`Self::suspend_carrier_for_handler`]).
+    /// there (see [`crate::runtime::slot_coherence::SlotCoherence::suspend_carrier_for_handler`]).
     // Cost: O(1).
     fn write_throw_env(&mut self, k: crate::symbol::Symbol, v: Value) {
         if self.coherence.carrier_writes.is_some() {
-            k.with_str(|name| self.note_caller_env_write(name));
+            k.with_str(|name| self.coherence.note_caller_env_write(name));
         }
         self.env_mut().insert_sym(k, v);
     }
 
-    /// Set aside the throw site's carrier log while a handler runs on an env
-    /// of its own (`enter_handler_env`): the handler's by-name writes belong to
-    /// the installing activation, and logged there they would make the frame
-    /// that threw reconcile its same-named slot from an env that does not hold
-    /// that variable. `None` (nothing set aside) when the handler runs on the
-    /// throw site's env. Undone by [`Self::resume_carrier_after_handler`].
-    // Cost: O(1).
-    pub(crate) fn suspend_carrier_for_handler(
-        &mut self,
-        own_env: bool,
-    ) -> Option<Option<std::collections::HashSet<String>>> {
-        own_env.then(|| self.coherence.carrier_writes.take())
-    }
 
-    // Cost: O(1).
-    pub(crate) fn resume_carrier_after_handler(
-        &mut self,
-        saved: Option<Option<std::collections::HashSet<String>>>,
-    ) {
-        if let Some(log) = saved {
-            self.coherence.carrier_writes = log;
-        }
-    }
 }
 
 /// The throw site's env, set aside while an inline handler runs in the
@@ -490,4 +448,52 @@ pub(crate) struct HandlerEnv {
     /// site, so `leave_installing_frame` writes the handler's changes to its
     /// own locals straight into them and no env needs to carry them.
     live_slots: bool,
+}
+
+impl crate::runtime::slot_coherence::SlotCoherence {
+    /// Set aside the throw site's carrier log while a handler runs on an env
+    /// of its own (`enter_handler_env`): the handler's by-name writes belong to
+    /// the installing activation, and logged there they would make the frame
+    /// that threw reconcile its same-named slot from an env that does not hold
+    /// that variable. `None` (nothing set aside) when the handler runs on the
+    /// throw site's env. Undone by [`Self::resume_carrier_after_handler`].
+    // Cost: O(1).
+    pub(crate) fn suspend_carrier_for_handler(
+        &mut self,
+        own_env: bool,
+    ) -> Option<Option<std::collections::HashSet<String>>> {
+        own_env.then(|| self.carrier_writes.take())
+    }
+
+    // Cost: O(1).
+    pub(crate) fn resume_carrier_after_handler(
+        &mut self,
+        saved: Option<Option<std::collections::HashSet<String>>>,
+    ) {
+        if let Some(log) = saved {
+            self.carrier_writes = log;
+        }
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// The importer's env for the `sub EXPORT` hook whose call frame sits at
+    /// `depth`, if one is running there.
+    // Cost: O(h), h = hooks running at once (nested `use`s).
+    fn hook_importer_env(&self, depth: usize) -> Option<&crate::env::Env> {
+        self.export_hook_importer_envs
+            .iter()
+            .rev()
+            .find(|(d, _)| *d == depth)
+            .map(|(_, e)| e)
+    }
+
+    // Cost: O(h), h = hooks running at once (nested `use`s).
+    fn hook_importer_env_mut(&mut self, depth: usize) -> Option<&mut crate::env::Env> {
+        self.export_hook_importer_envs
+            .iter_mut()
+            .rev()
+            .find(|(d, _)| *d == depth)
+            .map(|(_, e)| e)
+    }
 }

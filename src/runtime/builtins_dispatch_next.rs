@@ -101,32 +101,6 @@ impl Interpreter {
             .or_else(|| self.native_baggy_storage_base(invocant, method_name, args))
     }
 
-    /// ADR-0019 E9b-0: `wrap_dispatch_stack`, `method_dispatch_stack`, and
-    /// `multi_dispatch_stack` are independent stacks, each stamped with a
-    /// shared monotonic `dispatch_token` at push time. `callsame`/`nextsame`/
-    /// `lastcall`/`nextcallee` must resolve to the INNERMOST live dynamic
-    /// dispatch context — the frame with the highest token among the three
-    /// stacks' top frames — rather than a fixed wrap-then-method-then-multi
-    /// search order, which lets an outer frame on one stack shadow a more
-    /// recently pushed frame on a different stack (e.g. a method deferral
-    /// nested inside a sub wrapper, or vice versa).
-    fn innermost_dispatch_stack(&self) -> Option<DispatchFrameKind> {
-        let mut best: Option<(u64, DispatchFrameKind)> = None;
-        if let Some(frame) = self.dispatch.wrap_dispatch_stack.last() {
-            best = Some((frame.dispatch_token, DispatchFrameKind::Wrap));
-        }
-        if let Some(frame) = self.dispatch.method_dispatch_stack.last()
-            && best.is_none_or(|(t, _)| frame.dispatch_token > t)
-        {
-            best = Some((frame.dispatch_token, DispatchFrameKind::Method));
-        }
-        if let Some(entry) = self.dispatch.multi_dispatch_stack.last()
-            && best.is_none_or(|(t, _)| entry.4 > t)
-        {
-            best = Some((entry.4, DispatchFrameKind::Multi));
-        }
-        best.map(|(_, kind)| kind)
-    }
 
     pub(super) fn no_dispatcher_error(func_name: &str) -> RuntimeError {
         let mut attrs = HashMap::new();
@@ -150,7 +124,7 @@ impl Interpreter {
         // Clear remaining candidates of the innermost live dispatch frame
         // (ADR-0019 E9b-0: chosen by dispatch_token, not a fixed stack order).
         self.materialize_pending_method_dispatch()?;
-        match self.innermost_dispatch_stack() {
+        match self.dispatch.innermost_dispatch_stack() {
             Some(DispatchFrameKind::Wrap) => {
                 if let Some(frame) = self.dispatch.wrap_dispatch_stack.last_mut() {
                     frame.remaining.clear();
@@ -274,36 +248,9 @@ impl Interpreter {
         ))
     }
 
-    /// Record the innermost dynamic samewith context into `env` so a closure
-    /// captured from it (today: a lazy `gather` body) can still redispatch.
-    /// By the time the body is forced, the declaring routine's dynamic frame
-    /// is gone, and the frame on top belongs to whichever routine forces it.
-    /// `samewith` is lexical in Rakudo (it re-dispatches `&?ROUTINE`), so the
-    /// gather's env carries it (`wk::samewith_lexical_name` and
-    /// `wk::samewith_lexical_invocant`, the latter absent for a plain sub).
-    pub(crate) fn capture_samewith_context_into(&self, env: &mut crate::env::Env) {
-        let Some(ctx) = self.dispatch.samewith_context_stack.last() else {
-            return;
-        };
-        env.insert_sym(
-            crate::symbol::wk::samewith_lexical_name(),
-            Value::str(ctx.name.to_string()),
-        );
-        if let Some(inv) = &ctx.invocant {
-            env.insert_sym(crate::symbol::wk::samewith_lexical_invocant(), inv.clone());
-        }
-        if let Some(owner) = ctx.proto_method_owner {
-            env.insert_sym(
-                crate::symbol::wk::samewith_lexical_proto_owner(),
-                Value::package(owner),
-            );
-        } else {
-            env.remove_sym(crate::symbol::wk::samewith_lexical_proto_owner());
-        }
-    }
 
     /// Re-push the samewith context `env` captured (see
-    /// [`Self::capture_samewith_context_into`]) for the duration of a lazy
+    /// [`crate::runtime::dispatch_state::DispatchState::capture_samewith_context_into`]) for the duration of a lazy
     /// `gather` body's execution, so `samewith` written in that body resolves
     /// to the routine the body was written in. Returns whether a frame was
     /// pushed; the caller must then `pop_captured_samewith_context`.
@@ -336,7 +283,7 @@ impl Interpreter {
     /// Undo a [`Self::push_captured_samewith_context`] that returned `true`.
     pub(crate) fn pop_captured_samewith_context(&mut self, pushed: bool) {
         if pushed {
-            self.pop_samewith_context();
+            self.dispatch.pop_samewith_context();
         }
     }
 
@@ -1100,7 +1047,7 @@ impl Interpreter {
         // so an outer sub/method wrap does not shadow a more recently pushed
         // frame on a different stack (and vice versa).
         self.materialize_pending_method_dispatch()?;
-        let innermost = self.innermost_dispatch_stack();
+        let innermost = self.dispatch.innermost_dispatch_stack();
         // Try wrap dispatch stack first (SUB wraps only — ADR-0019 E9b-2 moved
         // method wraps into `method_dispatch_stack` as `DeferralEntry::Wrapper`
         // prefix entries, so this stack no longer carries a `sub_id == 0`
@@ -1634,7 +1581,7 @@ impl Interpreter {
             // `forward_resolved_delegation` was deleted (#3680). Delegation forwarders
             // keep their synthesized empty body uncompiled.
             if method_def.compiled_code.is_none() && method_def.delegation.is_none() {
-                let dist = self.resolve_package_distribution(&owner_class);
+                let dist = self.module.resolve_package_distribution(&owner_class);
                 Self::compile_method_def_in_place_with_dist(std::sync::Arc::make_mut(&mut method_def), &owner_class, dist);
             }
             // ADR-0019 E9b-2: a candidate freshly reached right after a
@@ -2158,7 +2105,7 @@ impl Interpreter {
         // ADR-0019 E9b-0: resolve to the innermost live dispatch context, same
         // as dispatch_next_candidate/builtin_lastcall.
         self.materialize_pending_method_dispatch()?;
-        let innermost = self.innermost_dispatch_stack();
+        let innermost = self.dispatch.innermost_dispatch_stack();
         // Check wrap dispatch stack first (wrapper chains) — only when it is
         // genuinely the innermost context.
         if innermost == Some(DispatchFrameKind::Wrap)
@@ -2313,5 +2260,62 @@ impl Interpreter {
             self.env.clone(),
             next_def.compiled_fn().cloned(),
         ))
+    }
+}
+
+impl crate::runtime::dispatch_state::DispatchState {
+    /// ADR-0019 E9b-0: `wrap_dispatch_stack`, `method_dispatch_stack`, and
+    /// `multi_dispatch_stack` are independent stacks, each stamped with a
+    /// shared monotonic `dispatch_token` at push time. `callsame`/`nextsame`/
+    /// `lastcall`/`nextcallee` must resolve to the INNERMOST live dynamic
+    /// dispatch context — the frame with the highest token among the three
+    /// stacks' top frames — rather than a fixed wrap-then-method-then-multi
+    /// search order, which lets an outer frame on one stack shadow a more
+    /// recently pushed frame on a different stack (e.g. a method deferral
+    /// nested inside a sub wrapper, or vice versa).
+    fn innermost_dispatch_stack(&self) -> Option<DispatchFrameKind> {
+        let mut best: Option<(u64, DispatchFrameKind)> = None;
+        if let Some(frame) = self.wrap_dispatch_stack.last() {
+            best = Some((frame.dispatch_token, DispatchFrameKind::Wrap));
+        }
+        if let Some(frame) = self.method_dispatch_stack.last()
+            && best.is_none_or(|(t, _)| frame.dispatch_token > t)
+        {
+            best = Some((frame.dispatch_token, DispatchFrameKind::Method));
+        }
+        if let Some(entry) = self.multi_dispatch_stack.last()
+            && best.is_none_or(|(t, _)| entry.4 > t)
+        {
+            best = Some((entry.4, DispatchFrameKind::Multi));
+        }
+        best.map(|(_, kind)| kind)
+    }
+
+    /// Record the innermost dynamic samewith context into `env` so a closure
+    /// captured from it (today: a lazy `gather` body) can still redispatch.
+    /// By the time the body is forced, the declaring routine's dynamic frame
+    /// is gone, and the frame on top belongs to whichever routine forces it.
+    /// `samewith` is lexical in Rakudo (it re-dispatches `&?ROUTINE`), so the
+    /// gather's env carries it (`wk::samewith_lexical_name` and
+    /// `wk::samewith_lexical_invocant`, the latter absent for a plain sub).
+    pub(crate) fn capture_samewith_context_into(&self, env: &mut crate::env::Env) {
+        let Some(ctx) = self.samewith_context_stack.last() else {
+            return;
+        };
+        env.insert_sym(
+            crate::symbol::wk::samewith_lexical_name(),
+            Value::str(ctx.name.to_string()),
+        );
+        if let Some(inv) = &ctx.invocant {
+            env.insert_sym(crate::symbol::wk::samewith_lexical_invocant(), inv.clone());
+        }
+        if let Some(owner) = ctx.proto_method_owner {
+            env.insert_sym(
+                crate::symbol::wk::samewith_lexical_proto_owner(),
+                Value::package(owner),
+            );
+        } else {
+            env.remove_sym(crate::symbol::wk::samewith_lexical_proto_owner());
+        }
     }
 }

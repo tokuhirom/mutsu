@@ -128,7 +128,7 @@ impl Interpreter {
     /// assigned it. A BUILD bind counts even when what it bound is undefined
     /// (`submethod BUILD(:$!api)` called without `:api`), as rakudo's
     /// `nqp::attrinited` says (API::Discord's `Message`). `build_writes` is
-    /// the BUILD phase's write frame ([`Self::pop_build_write_frame`]).
+    /// the BUILD phase's write frame ([`crate::runtime::type_state::TypeState::pop_build_write_frame`]).
     ///
     /// A `:D`-typed attribute cannot hold the undefined value such a bind
     /// leaves: rakudo rejects the bind itself (`X::TypeCheck::Assignment`),
@@ -244,20 +244,6 @@ impl Interpreter {
         }
     }
 
-    /// Whether `cell`'s BUILD phase has ancestor initializers staged.
-    pub(crate) fn has_staged_ancestor_attr_defaults(
-        &self,
-        cell: &crate::gc::Gc<crate::value::InstanceAttrs>,
-    ) -> bool {
-        let addr = crate::gc::Gc::as_ptr(cell) as usize;
-        self.types
-            .build_attr_writes
-            .borrow()
-            .iter()
-            .rev()
-            .find(|f| f.cell_addr == addr)
-            .is_some_and(|f| f.staged.is_some())
-    }
 
     /// Before the BUILD step of MRO class `owner`, apply the staged
     /// initializers of every class before it (see
@@ -309,7 +295,7 @@ impl Interpreter {
     }
 
     /// Start recording attribute writes against `inv`'s shared cell for the
-    /// duration of its BUILD phase. Paired with [`Self::pop_build_write_frame`].
+    /// duration of its BUILD phase. Paired with [`crate::runtime::type_state::TypeState::pop_build_write_frame`].
     pub(crate) fn push_build_write_frame(&self, inv: &Value) {
         let Some(cell) = Self::self_instance_attrs(inv) else {
             return;
@@ -324,15 +310,6 @@ impl Interpreter {
             });
     }
 
-    /// Stop recording and return the attribute cell keys BUILD assigned.
-    pub(crate) fn pop_build_write_frame(&self) -> HashSet<Symbol> {
-        self.types
-            .build_attr_writes
-            .borrow_mut()
-            .pop()
-            .map(|f| f.written)
-            .unwrap_or_default()
-    }
 
     /// Whether the slot still holds exactly what the seed pass put there, i.e.
     /// nothing in BUILD changed it. Containers compare by emptiness rather than
@@ -353,7 +330,7 @@ impl Interpreter {
 
     /// Apply the deferred initializers to `inv` now that its BUILD phase has
     /// run, skipping every attribute BUILD set. `written` comes from
-    /// [`Self::pop_build_write_frame`].
+    /// [`crate::runtime::type_state::TypeState::pop_build_write_frame`].
     pub(crate) fn apply_post_build_attr_defaults(
         &mut self,
         class_key: &str,
@@ -994,5 +971,30 @@ impl Interpreter {
         Some(std::sync::Arc::new(crate::env_capture_view::CaptureView::single(
             std::sync::Arc::new(crate::env_tier::Tier::new(cells)),
         )))
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Whether `cell`'s BUILD phase has ancestor initializers staged.
+    pub(crate) fn has_staged_ancestor_attr_defaults(
+        &self,
+        cell: &crate::gc::Gc<crate::value::InstanceAttrs>,
+    ) -> bool {
+        let addr = crate::gc::Gc::as_ptr(cell) as usize;
+        self.build_attr_writes
+            .borrow()
+            .iter()
+            .rev()
+            .find(|f| f.cell_addr == addr)
+            .is_some_and(|f| f.staged.is_some())
+    }
+
+    /// Stop recording and return the attribute cell keys BUILD assigned.
+    pub(crate) fn pop_build_write_frame(&self) -> HashSet<Symbol> {
+        self.build_attr_writes
+            .borrow_mut()
+            .pop()
+            .map(|f| f.written)
+            .unwrap_or_default()
     }
 }

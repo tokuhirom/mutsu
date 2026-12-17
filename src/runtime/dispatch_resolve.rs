@@ -443,7 +443,7 @@ impl Interpreter {
         // answer is memoized (#9081, `plain_fn_resolve_memo.rs`).
         let plain_key = self.plain_fn_resolve_key(name);
         if let Some(key) = &plain_key
-            && let Some(def) = self.plain_fn_resolve_memo_get(key)
+            && let Some(def) = self.caches.plain_fn_resolve_memo_get(key)
         {
             return Ok(Some(def));
         }
@@ -616,7 +616,7 @@ impl Interpreter {
         // belonging to the scope that loaded it (`runtime/unit_private_routines.rs`).
         if let Some(def) = self.current_unit_private_routine(name) {
             if let Some(key) = plain_key {
-                self.plain_fn_resolve_memo_insert(key, &def);
+                self.caches.plain_fn_resolve_memo_insert(key, &def);
             }
             return Ok(Some(def));
         }
@@ -626,7 +626,7 @@ impl Interpreter {
             if let Some(key) = plain_key
                 && key.5.is_some()
             {
-                self.plain_fn_resolve_memo_insert(key, &def);
+                self.caches.plain_fn_resolve_memo_insert(key, &def);
             }
             return Ok(Some(def));
         }
@@ -670,7 +670,7 @@ impl Interpreter {
                     if let Some(key) = plain_key
                         && (key.5.is_none() || self.module_routine_visible_statically(qkey))
                     {
-                        self.plain_fn_resolve_memo_insert(key, &def);
+                        self.caches.plain_fn_resolve_memo_insert(key, &def);
                     }
                     return Ok(Some(def));
                 }
@@ -926,7 +926,7 @@ mod base_name_tests {
             .get(&Symbol::intern("GLOBAL::alpha"))
             .cloned()
             .expect("alpha is registered");
-        i.routines_mut()
+        i.types.routines_mut()
             .functions_mut()
             .insert(Symbol::intern("GLOBAL::inner"), def);
         i.invalidate_fn_resolution_for_keys([Symbol::intern("GLOBAL::inner")]);

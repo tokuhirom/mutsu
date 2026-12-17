@@ -527,7 +527,7 @@ impl Interpreter {
         if crate::value::render_guard::take_render_overflow() {
             return Err(crate::value::render_guard::render_overflow_error());
         }
-        self.output_sink_mut().last_handle_result = None;
+        self.io.output_sink_mut().last_handle_result = None;
         if let Some(handle) = self.get_dynamic_handle(name) {
             // `$*OUT = $handle` leaves the handle in a Scalar cell; the
             // dispatch below is on the handle itself (#15647).
@@ -567,7 +567,7 @@ impl Interpreter {
             match printed {
                 Ok(answer) => {
                     // The routine's value is what the handle's `print` answered.
-                    self.output_sink_mut().last_handle_result = Some(answer);
+                    self.io.output_sink_mut().last_handle_result = Some(answer);
                     return Ok(());
                 }
                 // The handle has no usable `print` at all: the text goes to
@@ -578,7 +578,7 @@ impl Interpreter {
                 Err(e) => return Err(e),
             }
             if name == "$*ERR" {
-                self.output_sink_mut().stderr_output.push_str(&payload);
+                self.io.output_sink_mut().stderr_output.push_str(&payload);
             }
             self.emit_output(&payload);
             return Ok(());
@@ -589,7 +589,7 @@ impl Interpreter {
             text.to_string()
         };
         if name == "$*ERR" {
-            self.output_sink_mut().stderr_output.push_str(&payload);
+            self.io.output_sink_mut().stderr_output.push_str(&payload);
         }
         self.emit_output(&payload);
         Ok(())
@@ -877,30 +877,13 @@ impl Interpreter {
     pub(super) fn resolve_path(&self, path: &str) -> PathBuf {
         let pb = PathBuf::from(path);
         if pb.is_absolute() {
-            self.apply_chroot(pb)
+            self.io.apply_chroot(pb)
         } else {
             let cwd = self.get_cwd_path();
-            self.apply_chroot(cwd.join(pb))
+            self.io.apply_chroot(cwd.join(pb))
         }
     }
 
-    pub(super) fn apply_chroot(&self, path: PathBuf) -> PathBuf {
-        if let Some(root) = &self.io.chroot_root {
-            if path.starts_with(root) {
-                return path;
-            }
-            if path.is_absolute() {
-                if let Ok(stripped_root) = path.strip_prefix(root) {
-                    return root.join(stripped_root);
-                }
-                if let Ok(stripped_slash) = path.strip_prefix("/") {
-                    return root.join(stripped_slash);
-                }
-                return root.join(path);
-            }
-        }
-        path
-    }
 
     pub(super) fn stringify_path(path: &Path) -> String {
         path.to_string_lossy().to_string()
@@ -955,5 +938,25 @@ impl Interpreter {
             "IO::Path"
         };
         Value::make_instance(Symbol::intern(class), attrs)
+    }
+}
+
+impl crate::runtime::io_state::IoState {
+    pub(super) fn apply_chroot(&self, path: PathBuf) -> PathBuf {
+        if let Some(root) = &self.chroot_root {
+            if path.starts_with(root) {
+                return path;
+            }
+            if path.is_absolute() {
+                if let Ok(stripped_root) = path.strip_prefix(root) {
+                    return root.join(stripped_root);
+                }
+                if let Ok(stripped_slash) = path.strip_prefix("/") {
+                    return root.join(stripped_slash);
+                }
+                return root.join(path);
+            }
+        }
+        path
     }
 }

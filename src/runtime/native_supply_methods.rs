@@ -530,14 +530,14 @@ impl Interpreter {
         quit_cb: Value,
         reason: Value,
     ) -> QuitOutcome {
-        let saved_when = self.when_matched();
-        self.set_when_matched(false);
+        let saved_when = self.topic_state.when_matched();
+        self.topic_state.set_when_matched(false);
         // Per-thread, not per-process: the phaser body runs synchronously here,
         // so only a `done` raised on this thread can be its doing.
         let done_before = thread_supplier_done_count();
         let result = self.call_sub_value(quit_cb, vec![reason]);
-        let matched = self.when_matched();
-        self.set_when_matched(saved_when);
+        let matched = self.topic_state.when_matched();
+        self.topic_state.set_when_matched(saved_when);
         // If the phaser called `done` (it ran `$emitter.done()`), the supply
         // was already completed via the emitter — don't let the caller fire the
         // downstream done a second time. The `done` rewrite returns from the

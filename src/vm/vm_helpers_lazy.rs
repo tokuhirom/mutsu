@@ -1186,7 +1186,7 @@ impl Interpreter {
         let caller_code = self.current_code;
         // The body runs under its OWN readonly context, not the consumer
         // frame's (see take_readonly_state).
-        let saved_readonly = self.take_readonly_state();
+        let saved_readonly = self.lexicals.take_readonly_state();
         // A `samewith` in the body means the routine the gather was WRITTEN in,
         // not whichever routine is forcing it now — re-push the context the
         // gather captured at creation.
@@ -1232,7 +1232,7 @@ impl Interpreter {
             e.set_return_target_callable_id(Some(id));
         }
         self.pop_captured_samewith_context(pushed_samewith);
-        self.restore_readonly_state(saved_readonly);
+        self.lexicals.restore_readonly_state(saved_readonly);
         self.reconcile_caller_after_lazy_force(caller_code);
         // A full force read the source to its end (#17908).
         if r.is_ok() {
@@ -1449,9 +1449,9 @@ impl Interpreter {
         self.inherit_puller_dynamics(&puller);
 
         // Push gather items collector
-        let saved_gather_len = self.gather_items_len();
-        self.push_gather_items(Vec::new());
-        self.push_gather_take_limit(None);
+        let saved_gather_len = self.async_state.gather_items_len();
+        self.async_state.push_gather_items(Vec::new());
+        self.async_state.push_gather_take_limit(None);
         Self::set_gather_running_collector(list, Some(saved_gather_len));
 
         // Initialize locals for the compiled code
@@ -1478,7 +1478,7 @@ impl Interpreter {
                 Ok(()) => {}
                 Err(e) if e.is_last() && e.label.is_none() => break,
                 Err(e) if e.is_warn() => {
-                    if !self.warning_suppressed() {
+                    if !self.io.warning_suppressed() {
                         self.write_warn_to_stderr(&e.message);
                     }
                     if let Some(v) = e.return_value {
@@ -1500,14 +1500,14 @@ impl Interpreter {
         drop(gather_last_guard);
         self.leave_gather_defining_unit(gather_scope);
         // Collect gather items
-        let items = self.pop_gather_items().unwrap_or_default();
-        self.pop_gather_take_limit();
+        let items = self.async_state.pop_gather_items().unwrap_or_default();
+        self.async_state.pop_gather_take_limit();
         Self::set_gather_running_collector(list, None);
 
         // Clean up extra gather items if needed
-        while self.gather_items_len() > saved_gather_len {
-            self.pop_gather_items();
-            self.pop_gather_take_limit();
+        while self.async_state.gather_items_len() > saved_gather_len {
+            self.async_state.pop_gather_items();
+            self.async_state.pop_gather_take_limit();
         }
 
         // Sync locals back to env before reading the result environment.
@@ -1574,7 +1574,8 @@ impl Interpreter {
         // slots, exactly like a `map`/`grep` callback. Without this the gather
         // case relied solely on the blanket `env_dirty` reconcile (the surface
         // docs/captured-outer-cell-sharing.md is retiring).
-        self.record_eager_block_free_var_writeback(cc.as_ref(), &[]);
+        self.coherence
+            .record_eager_block_free_var_writeback(cc.as_ref(), &[]);
 
         // Restore Interpreter state
         self.lexicals.state_scope_id.set(saved_state_scope);

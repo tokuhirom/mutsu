@@ -194,6 +194,26 @@ impl Interpreter {
         Ok(())
     }
 
+    /// The alias pass of a `RegisterSub` op: the signature's type spellings
+    /// that name an alias in the declaring scope, resolved (#11555).
+    // Cost: O(s), s = the signature's type spellings (scope lookups).
+    pub(super) fn resolve_signature_aliases(
+        &self,
+        code: &CompiledCode,
+        param_defs: &[crate::ast::ParamDef],
+        return_type: Option<&str>,
+    ) -> crate::runtime::function_table_pending::ResolvedSignature {
+        let frame_aliases = self.frame_signature_type_aliases(code, param_defs, return_type);
+        let param_defs = self.canonical_signature_param_types_with(param_defs, &frame_aliases);
+        let return_type =
+            return_type.and_then(|rt| self.declared_type_alias_target_with(rt, &frame_aliases));
+        crate::runtime::function_table_pending::ResolvedSignature {
+            frame_aliases,
+            param_defs,
+            return_type,
+        }
+    }
+
     pub(super) fn exec_register_sub_op(
         &mut self,
         code: &CompiledCode,
@@ -373,19 +393,35 @@ impl Interpreter {
             // A replayed deferred declaration was deferred only because its
             // signature names no alias (ADR-21203); the declaring frame the
             // alias pass reads is gone by then.
-            let hoisting = pass.hoisted || self.module.registration_materializing != 0;
-            let frame_aliases = if hoisting {
-                Vec::new()
-            } else {
-                self.frame_signature_type_aliases(code, param_defs, return_type.as_deref())
-            };
-            let canon_defs = (!hoisting)
-                .then(|| self.canonical_signature_param_types_with(param_defs, &frame_aliases))
+            // ADR-18012 S2b: a deferred `is native` declaration was deferred
+            // with its alias pass already run in the declaring scope.
+            let replay_resolved = (self.module.registration_materializing != 0)
+                .then(|| crate::runtime::function_table_pending::take_replay_signature(idx, code))
                 .flatten();
-            let canon_return = return_type
-                .as_deref()
-                .filter(|_| !hoisting)
-                .and_then(|rt| self.declared_type_alias_target_with(rt, &frame_aliases));
+            let (frame_aliases, canon_defs, canon_return) = match replay_resolved {
+                Some(resolved) => (
+                    resolved.frame_aliases,
+                    resolved.param_defs,
+                    resolved.return_type,
+                ),
+                None => {
+                    let hoisting = pass.hoisted || self.module.registration_materializing != 0;
+                    if hoisting {
+                        (Vec::new(), None, None)
+                    } else {
+                        let resolved = self.resolve_signature_aliases(
+                            code,
+                            param_defs,
+                            return_type.as_deref(),
+                        );
+                        (
+                            resolved.frame_aliases,
+                            resolved.param_defs,
+                            resolved.return_type,
+                        )
+                    }
+                }
+            };
             // The rewritten declaration is a different one from what a
             // registration that saw no alias (the hoist pass, before the
             // `use` that binds it ran) installed, so it must not take the
@@ -569,6 +605,13 @@ impl Interpreter {
                     )
                 })?
             };
+            // ADR-18012 S2a: the log keys a deferrable trait by the plan's
+            // site, which a warm load's registration op reads.
+            if let Some(site) = site_fp
+                && !custom_traits.is_empty()
+            {
+                crate::runtime::begin_replay::take_native_trait_note(*site, reg_fp);
+            }
             if let Some(before) = pre_hoist_defs {
                 self.note_hoisted_decl(&resolved_name, *multi, before);
             }
@@ -648,7 +691,8 @@ impl Interpreter {
                         && matches!(val.view(), ValueView::Mixin(..))
                     {
                         let val = val.clone();
-                        self.record_exported_sub_value(pkg, resolved_name.clone(), val);
+                        self.module
+                            .record_exported_sub_value(pkg, resolved_name.clone(), val);
                     }
                 } else if !*is_export
                     && !self.module.suppress_exports
@@ -860,7 +904,7 @@ impl Interpreter {
             // scopes that may each declare the same name — so a block-declared
             // sub gets its own `UNIT<block ...>` bucket.
             let capture_bucket: Option<String> = if self.at_eval_unit_top_level()
-                && !self.module_load_active()
+                && !self.module.module_load_active()
                 && !self.is_thread_clone()
                 && let Some(key) = self.module.eval_unit_capture_key.clone()
             {
@@ -877,7 +921,7 @@ impl Interpreter {
                 // the unit's top level has its bucket (above), the block its own.
                 || self.in_block_of_eval_unit())
                 && self.current_package_sym() == crate::symbol::wk::global_package()
-                && !self.module_load_active()
+                && !self.module.module_load_active()
                 && !self.is_thread_clone()
             {
                 if self.block_scope_depth() == 0 && self.routine_stack().is_empty() {
@@ -1147,7 +1191,7 @@ impl Interpreter {
                         self.locals[slot_idx] = cell.clone();
                         self.env_mut().insert(name.clone(), cell.clone());
                     }
-                    self.unit_lexicals_write(|table| {
+                    self.lexicals.unit_lexicals_write(|table| {
                         table
                             .entry(unit_key.clone())
                             .or_default()
@@ -1266,7 +1310,8 @@ impl Interpreter {
                     if self.routines().routine_local_subs.get(&key)
                         != Some(&(def.decl_order, depth))
                     {
-                        self.routines_mut()
+                        self.types
+                            .routines_mut()
                             .deref_mut_tables()
                             .routine_local_subs
                             .insert(key, (def.decl_order, depth));
@@ -1482,7 +1527,7 @@ impl Interpreter {
         let key = crate::qualified::qualified(self.current_package_sym(), member);
         let defs = self.routines().token_defs.get(&key).cloned();
         if let Some(defs) = defs {
-            self.record_exported_token_defs(name, defs);
+            self.module.record_exported_token_defs(name, defs);
         }
         self.register_exported_sub(pkg, name.to_string(), export_tags.to_vec());
     }

@@ -101,15 +101,15 @@ impl Interpreter {
             return None;
         }
         let target = self.locals.get(idx)?;
-        if !matches!(target.view(), ValueView::Array(..) | ValueView::Hash(_))
-            || target.hash_is_itemized()
-            || self.wrap_chains_may_reach(target)
-            || Self::aggregate_current_view(target).is_some()
-        {
-            return None;
-        }
-        let method = Self::const_str(code, *name_idx);
-        if method == "VAR" {
+        // One view answers both the kind and the composed-role question
+        // (`aggregate_current_view` has a view only for a composed node, and
+        // a composed one declines here either way).
+        let composed = match target.view() {
+            ValueView::Array(node, _) => node.composition.is_composed(),
+            ValueView::Hash(node) => node.composition.is_composed(),
+            _ => return None,
+        };
+        if composed || target.hash_is_itemized() || self.wrap_chains_may_reach(target) {
             return None;
         }
         let receiver = Receiver::of(target)?;
@@ -129,7 +129,14 @@ impl Interpreter {
         if !entry.handler.is_pure() || entry.flags.contains(method_table::RowFlags::EFFECTS) {
             return None;
         }
-        if Self::renders_receiver_elements(method) && Self::holds_nested_proxy(target) {
+        // The row is one of the method's own (`method_table::resolve` keys
+        // rows by name), so its name facts are the method's: `.VAR` and the
+        // element renderers are asked without reading the name (#14633).
+        let facts = entry.name_facts();
+        if facts & method_table::name_fact::VAR != 0
+            || (facts & method_table::name_fact::RENDERS_ELEMENTS != 0
+                && Self::holds_nested_proxy(target))
+        {
             return None;
         }
         // An `Array`/`Hash` receiver is no inert scalar: the row's own
