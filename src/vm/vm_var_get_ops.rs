@@ -468,10 +468,8 @@ impl Interpreter {
                 && !self.is_known_package(&real)
                 && crate::qualified::is_qualified(name_sym)
             {
-                let in_current_package = crate::qualified::qualified(
-                    Symbol::intern(&self.current_package()),
-                    name_sym,
-                );
+                let in_current_package =
+                    crate::qualified::qualified(Symbol::intern(&self.current_package()), name_sym);
                 let declared = if self.registry().classes.contains_key(name) {
                     Some(name_sym)
                 } else if self
