@@ -1,6 +1,6 @@
 # ADR-20336: A C ABI for embedding mutsu (`libmutsu` and `mutsu.h`)
 
-- **Status**: Proposed
+- **Status**: Accepted (tokuhirom, 2026-12-18)
 - **Date**: 2026-12-18
 - **Deciders**: tokuhirom, Claude
 - **Issue**: [#20336](https://github.com/tokuhirom/mutsu/issues/20336)
