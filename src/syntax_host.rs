@@ -3,9 +3,9 @@
 
 use crate::ast::compile_error::CompileError;
 use crate::ast::{HostValue, ParamDef};
-use crate::parse_hooks::LabelSite;
+use crate::parse_hooks::{LabelSite, SignatureParam, SignatureSource};
 use crate::symbol::Symbol;
-use crate::value::{HostValueExt, Value};
+use crate::value::{HostValueExt, Value, ValueView};
 
 static PARSE_HOOKS: crate::parse_hooks::ParseHooks = crate::parse_hooks::ParseHooks {
     validate_regex: |pattern| {
@@ -43,10 +43,80 @@ static PARSE_HOOKS: crate::parse_hooks::ParseHooks = crate::parse_hooks::ParseHo
     },
     compile_error_value: |error| HostValue::new(Value::from_compile_error(error)),
     cache_version: crate::precomp::interpreter_version,
+    signature_params,
 };
 
 /// Install everything the syntax side asks the runtime.
 // Cost: O(1).
 pub(crate) fn install() {
     crate::parse_hooks::install(&PARSE_HOOKS);
+}
+
+/// [`crate::parse_hooks::ParseHooks::signature_params`]: the parameters of the
+/// `Signature` object.
+// Cost: O(p), p = signature parameters.
+fn signature_params(source: SignatureSource<'_>) -> Option<Vec<SignatureParam>> {
+    let built;
+    let literal = match source {
+        SignatureSource::Params(defs, return_type) => {
+            let info = crate::value::signature::param_defs_to_sig_info(defs, return_type.cloned());
+            built = crate::value::signature::make_signature_value(info, None);
+            &built
+        }
+        SignatureSource::Host(host) => host.value(),
+    };
+    let ValueView::Instance {
+        class_name,
+        attributes,
+        ..
+    } = literal.view()
+    else {
+        return None;
+    };
+    if class_name != crate::sym!("Signature") {
+        return None;
+    }
+    let attributes = attributes.as_map();
+    let params = attributes.get("params")?;
+    let ValueView::Array(params, ..) = params.view() else {
+        return None;
+    };
+    Some(
+        params
+            .iter()
+            .map(|param| match param.view() {
+                ValueView::Instance { attributes, .. } => {
+                    let attrs = attributes.as_map();
+                    let sigiled_name = match attrs.get("name").map(Value::view) {
+                        Some(ValueView::Str(name)) => name.to_string(),
+                        _ => String::new(),
+                    };
+                    let is_named = matches!(
+                        attrs.get("named").map(Value::view),
+                        Some(ValueView::Bool(true))
+                    );
+                    let named_keys = match attrs.get("named_names").map(Value::view) {
+                        Some(ValueView::Array(names, ..)) => names
+                            .iter()
+                            .filter_map(|value| match value.view() {
+                                ValueView::Str(name) => Some(name.to_string()),
+                                _ => None,
+                            })
+                            .collect(),
+                        _ => Vec::new(),
+                    };
+                    SignatureParam {
+                        sigiled_name,
+                        is_named,
+                        named_keys,
+                    }
+                }
+                _ => SignatureParam {
+                    sigiled_name: String::new(),
+                    is_named: false,
+                    named_keys: Vec::new(),
+                },
+            })
+            .collect(),
+    )
 }

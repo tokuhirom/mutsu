@@ -34,6 +34,26 @@ pub(crate) struct ParseHooks {
     /// The interpreter's version stamp, which keys the parser's on-disk
     /// module scan cache as it keys the precompilation cache.
     pub(crate) cache_version: fn() -> String,
+    /// The parameters of a signature literal as a signature bind
+    /// (`:($a, :$b) := ...`) declares them.
+    pub(crate) signature_params: fn(SignatureSource<'_>) -> Option<Vec<SignatureParam>>,
+}
+
+/// A signature literal: its parameters, or the `Signature` object the
+/// runtime built for it.
+pub(crate) enum SignatureSource<'a> {
+    Params(&'a [ParamDef], Option<&'a String>),
+    Host(&'a HostValue),
+}
+
+/// One parameter of a signature, as a signature bind reads it.
+#[derive(Debug)]
+pub(crate) struct SignatureParam {
+    /// `.name` of the parameter (`$a`), empty when it binds no variable.
+    pub(crate) sigiled_name: String,
+    pub(crate) is_named: bool,
+    /// The names a named argument may be passed by.
+    pub(crate) named_keys: Vec<String>,
 }
 
 /// Where a loop label is declared: what its `Label` object reports.
@@ -110,4 +130,10 @@ pub(crate) fn compile_error_value(error: &CompileError) -> Option<HostValue> {
 // Cost: O(|version|) (the runtime computes it once per process).
 pub(crate) fn cache_version() -> Option<String> {
     HOOKS.get().map(|h| (h.cache_version)())
+}
+
+/// [`ParseHooks::signature_params`]; `None` with no runtime.
+// Cost: O(p), p = the parameters.
+pub(crate) fn signature_params(source: SignatureSource<'_>) -> Option<Vec<SignatureParam>> {
+    (HOOKS.get()?.signature_params)(source)
 }

@@ -20,6 +20,7 @@
 //! So registration rewrites each spelling that names a type alias to the
 //! aliased type's own name, once, while the declaring scope is live.
 
+use crate::value::{FunctionDefHostExt};
 use super::*;
 
 const VALUE_CONSTRAINT_SUFFIX: &str = "\u{0}constraint";
@@ -54,7 +55,7 @@ impl Interpreter {
     pub(crate) fn note_routine_value_constraints(&self, name: &str, param_defs: &[ParamDef]) {
         let key = crate::symbol::Symbol::intern(self.current_package_qualified(name));
         if let Some(def) = self.routines().functions.get(&key) {
-            self.note_value_constraints_on(&def.routine_cell, param_defs, true);
+            self.note_value_constraints_on(&def.routine_cell(), param_defs, true);
         }
     }
 

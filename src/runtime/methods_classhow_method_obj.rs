@@ -1,3 +1,4 @@
+use crate::value::{FunctionDefHostExt};
 use crate::value::StmtConstantExt;
 use super::*;
 use crate::meta_ns::MetaNs;
@@ -793,7 +794,7 @@ impl Interpreter {
         let cell = if is_dispatcher {
             owner_class
                 .and_then(|owner| self.registry().method_entry_proto(owner, name))
-                .map(|proto| proto.routine_cell.clone())
+                .map(|proto| proto.routine_cell().clone())
         } else {
             Some(method_def.routine_cell.clone())
         };

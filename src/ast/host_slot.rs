@@ -75,6 +75,14 @@ impl std::fmt::Debug for HostSlot {
 pub(crate) struct HostCell(Arc<OnceLock<Arc<HostAny>>>);
 
 impl HostCell {
+    /// A cell already filled with `value`.
+    // Cost: O(1), two allocations.
+    pub(crate) fn filled<T: Any + Send + Sync>(value: T) -> Self {
+        let cell = OnceLock::new();
+        let _ = cell.set(Arc::new(value) as Arc<HostAny>);
+        HostCell(Arc::new(cell))
+    }
+
     /// The contents, if the cell is filled with a `T`.
     // Cost: O(1).
     #[inline]

@@ -1,6 +1,7 @@
 //! The declared candidates of a routine, by name, in declaration order --
 //! the list `&name.candidates` exposes and `RUN-MAIN`'s usage message walks.
 
+use crate::value::{FunctionDefHostExt};
 use super::*;
 use crate::ast::FunctionDef;
 use std::sync::Arc;
@@ -120,7 +121,7 @@ impl Interpreter {
             .routine_candidate_defs("GLOBAL", name)
             .into_iter()
             .filter(|(def, _)| {
-                def.dispatchee.is_none()
+                def.dispatchee().is_none()
                     && def.source_file.is_some()
                     && self.unit_of_declaring_file(def.source_file.as_deref()) == unit
             })

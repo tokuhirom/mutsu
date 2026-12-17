@@ -15,6 +15,7 @@
 //! the samewith context, and the light bind. Only the binding changes; the
 //! candidate choice is the proto's.
 
+use crate::value::{FunctionDefHostExt};
 use super::*;
 use crate::compiled_lazy::RoutineBodySlot;
 
@@ -37,7 +38,7 @@ impl Interpreter {
         let name = name_sym.as_str();
         // The general entry runs a dispatchee and the deprecation report; a
         // winner with either keeps it.
-        if def.dispatchee.is_some() || def.deprecated_message.is_some() {
+        if def.dispatchee().is_some() || def.deprecated_message.is_some() {
             return None;
         }
         let cf = def.compiled_fn()?.clone();

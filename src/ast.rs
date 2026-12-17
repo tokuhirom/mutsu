@@ -1,7 +1,6 @@
 use crate::symbol::Symbol;
 pub(crate) mod quote_processing;
 use crate::token_kind::TokenKind;
-use crate::value::Value;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
@@ -318,10 +317,11 @@ pub(crate) struct ParamDef {
     pub(crate) sub_signature: Option<Vec<ParamDef>>,
     pub(crate) where_constraint: Option<Box<Expr>>,
     pub(crate) traits: Vec<String>,
-    /// The `Parameter` object this declaration's custom traits mutated
-    /// (`crate::value::param_trait_meta`). Shared by clones; not serialized.
+    /// The `Parameter` object this declaration's custom traits mutated: the
+    /// host's `ParamTraitMeta`, read through `ParamDefHostExt::trait_meta`.
+    /// Shared by clones; not serialized.
     #[serde(skip)]
-    pub(crate) trait_meta: crate::value::param_trait_meta::ParamTraitMeta,
+    pub(crate) trait_host: host_slot::HostCell,
     /// The captured argument for a *custom* (non-builtin) parameter trait that
     /// carries one, e.g. the `<!>` in `is option<!>` (Getopt::Long, #8560) or
     /// the `('utf8')` in a hypothetical `is myencoding('utf8')`. Sparse: only
@@ -566,7 +566,7 @@ impl ParamDef {
             does_target: Default::default(),
             target: Default::default(),
             spans: Default::default(),
-            trait_meta: Default::default(),
+            trait_host: Default::default(),
             type_capture: None,
             type_capture_smiley: None,
             name: name.to_string(),
@@ -999,8 +999,9 @@ pub(crate) struct FunctionDef {
     /// running it calls this value, so the candidate keeps its captured
     /// lexicals instead of resolving them against its caller. `None` for every
     /// declared routine.
+    /// Read through `FunctionDefHostExt::dispatchee` (a host `Value`).
     #[serde(skip)]
-    pub(crate) dispatchee: Option<Value>,
+    pub(crate) dispatchee_host: host_slot::HostSlot,
     /// Memoized [`Self::body_fingerprint`]. Derived state, so it is neither
     /// serialized nor part of the declaration; a deserialized or cloned def
     /// simply recomputes it on first use.
@@ -1014,12 +1015,14 @@ pub(crate) struct FunctionDef {
     /// code value of a routine whose free variables belong to no running
     /// routine frame (#11070); see `Interpreter::capture_declaring_readonly_state`.
     /// `None` (synthetic defs, a deserialized def) records nothing.
+    /// Read through `FunctionDefHostExt::captured_readonly`.
     #[serde(skip)]
-    pub(crate) captured_readonly: Option<crate::value::CapturedReadonly>,
+    pub(crate) captured_readonly_host: host_slot::HostSlot,
     /// The routine's composition cell (ADR-11827): every code object rebuilt
     /// from this def shares it, so a `does` on one is seen by all.
+    /// Read through `FunctionDefHostExt::routine_cell`; made on first use.
     #[serde(skip)]
-    pub(crate) routine_cell: crate::value::RoutineCell,
+    pub(crate) routine_host: host_slot::HostCell,
 }
 
 /// Properties of a routine body that the on-the-fly compilation gates ask about.
@@ -3988,6 +3991,7 @@ pub(crate) mod bind_decl;
 mod body_local_names;
 mod chains;
 mod param_default_ref;
+pub(crate) mod implicit_args;
 pub(crate) mod param_display;
 pub(crate) use param_default_ref::default_reads_earlier_positional;
 pub(crate) mod decl_compound_assign;
@@ -4281,14 +4285,14 @@ pub(crate) fn has_var_decl(stmts: &[Stmt], name: &str) -> bool {
 /// arity.
 ///
 /// The scan is the ADR-0137 visitor shared with the signature-less-routine
-/// case ([`crate::method_signature_shared::auto_signature_uses`]): a nested
+/// case ([`implicit_args::auto_signature_uses`]): a nested
 /// routine or package declaration binds its own `@_` and is not looked into.
 /// It replaced a `format!("{stmts:?}")` probe, which recursed without bound
 /// through a literal value holding a cyclic structure (an object whose
 /// attribute refers back to it) and overflowed the stack.
 // Cost: O(n), n = size of `stmts` outside nested routine declarations.
 pub(crate) fn body_reads_args_array(stmts: &[Stmt]) -> bool {
-    crate::method_signature_shared::auto_signature_uses(stmts).0
+    implicit_args::auto_signature_uses(stmts).0
 }
 
 /// Whether `stmts` reads the legacy named-argument hash `%_`.
@@ -4300,7 +4304,7 @@ pub(crate) fn body_reads_args_array(stmts: &[Stmt]) -> bool {
 /// aggregates have different call-arity semantics.
 // Cost: O(n), n = size of `stmts` outside nested routine declarations.
 pub(crate) fn body_reads_args_hash(stmts: &[Stmt]) -> bool {
-    crate::method_signature_shared::auto_signature_uses(stmts).1
+    implicit_args::auto_signature_uses(stmts).1
 }
 
 /// Create an `Expr::AnonSub` or `Expr::AnonSubParams` depending on whether
@@ -4330,7 +4334,7 @@ pub(crate) fn make_anon_sub(stmts: Vec<Stmt>) -> Expr {
                     does_target: Default::default(),
                     target: Default::default(),
                     spans: Default::default(),
-                    trait_meta: Default::default(),
+                    trait_host: Default::default(),
                     type_capture: None,
                     type_capture_smiley: None,
                     name: name.clone(),
@@ -4390,7 +4394,7 @@ pub(crate) fn make_anon_sub(stmts: Vec<Stmt>) -> Expr {
                     does_target: Default::default(),
                     target: Default::default(),
                     spans: Default::default(),
-                    trait_meta: Default::default(),
+                    trait_host: Default::default(),
                     type_capture: None,
                     type_capture_smiley: None,
                     name: name.clone(),
@@ -4426,7 +4430,7 @@ pub(crate) fn make_anon_sub(stmts: Vec<Stmt>) -> Expr {
                 does_target: Default::default(),
                 target: Default::default(),
                 spans: Default::default(),
-                trait_meta: Default::default(),
+                trait_host: Default::default(),
                 type_capture: None,
                 type_capture_smiley: None,
                 name: "%_".to_string(),

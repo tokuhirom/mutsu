@@ -1,19 +1,12 @@
 //! Source form and executable expansion for binding a signature literal.
 
-use crate::value::ExprConstantExt;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::{AssignOp, Expr, Stmt};
-use crate::value::{Value, ValueView};
 
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 
-#[derive(Debug)]
-struct ParamInfo {
-    sigiled_name: String,
-    is_named: bool,
-    named_keys: Vec<String>,
-}
+use crate::parse_hooks::SignatureParam as ParamInfo;
 
 /// The statements that execute a signature literal bind: the one lowering of
 /// `ParsedStmt::SignatureBind`.
@@ -50,13 +43,13 @@ pub(crate) fn expand(signature: Expr, rhs: Expr) -> Option<Stmt> {
             args: vec![
                 signature,
                 Expr::Var(temp_name),
-                Expr::Literal(crate::ast::Literal::from(Value::array(
+                Expr::ArrayLiteral(
                     params
                         .iter()
                         .filter(|param| !param.sigiled_name.is_empty())
-                        .map(|param| Value::str(bind_var_name(param)))
+                        .map(|param| Expr::Literal(crate::ast::Literal::str(bind_var_name(param))))
                         .collect(),
-                ))),
+                ),
             ],
             listop: false,
         },
@@ -126,74 +119,21 @@ pub(crate) fn run_time_signature_literal(
         .then_some((param_defs.as_slice(), return_type.as_ref()))
 }
 
-/// Extract parameter names and named-argument metadata from a Signature value.
+/// Extract parameter names and named-argument metadata from a signature
+/// literal; the runtime reads them off the `Signature` object (`None` with no
+/// runtime).
 // Cost: O(p), p = signature parameters.
 fn param_infos(expr: &Expr) -> Option<Vec<ParamInfo>> {
-    if let Some((param_defs, return_type)) = run_time_signature_literal(expr) {
-        let info =
-            crate::value::signature::param_defs_to_sig_info(param_defs, return_type.cloned());
-        return signature_param_infos(&crate::value::signature::make_signature_value(info, None));
-    }
-    signature_param_infos(&expr.constant_value()?)
-}
-
-/// [`param_infos`] of a `Signature` value.
-// Cost: O(p), p = signature parameters.
-fn signature_param_infos(literal: &Value) -> Option<Vec<ParamInfo>> {
-    let ValueView::Instance {
-        class_name,
-        attributes,
-        ..
-    } = literal.view()
-    else {
-        return None;
+    use crate::parse_hooks::SignatureSource;
+    let source = match run_time_signature_literal(expr) {
+        Some((defs, return_type)) => SignatureSource::Params(defs, return_type),
+        None => match expr {
+            Expr::Literal(lit) => SignatureSource::Host(lit.host()?),
+            Expr::Host(host) => SignatureSource::Host(host),
+            _ => return None,
+        },
     };
-    if class_name != crate::sym!("Signature") {
-        return None;
-    }
-    let attributes = attributes.as_map();
-    let params = attributes.get("params")?;
-    let ValueView::Array(params, ..) = params.view() else {
-        return None;
-    };
-    Some(
-        params
-            .iter()
-            .map(|param| match param.view() {
-                ValueView::Instance { attributes, .. } => {
-                    let attrs = attributes.as_map();
-                    let sigiled_name = match attrs.get("name").map(Value::view) {
-                        Some(ValueView::Str(name)) => name.to_string(),
-                        _ => String::new(),
-                    };
-                    let is_named = matches!(
-                        attrs.get("named").map(Value::view),
-                        Some(ValueView::Bool(true))
-                    );
-                    let named_keys = match attrs.get("named_names").map(Value::view) {
-                        Some(ValueView::Array(names, ..)) => names
-                            .iter()
-                            .filter_map(|value| match value.view() {
-                                ValueView::Str(name) => Some(name.to_string()),
-                                _ => None,
-                            })
-                            .collect(),
-                        _ => Vec::new(),
-                    };
-                    ParamInfo {
-                        sigiled_name,
-                        is_named,
-                        named_keys,
-                    }
-                }
-                _ => ParamInfo {
-                    sigiled_name: String::new(),
-                    is_named: false,
-                    named_keys: Vec::new(),
-                },
-            })
-            .collect(),
-    )
+    crate::parse_hooks::signature_params(source)
 }
 
 /// Extract a static key-to-value map from literal named arguments, if present.

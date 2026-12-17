@@ -15,6 +15,7 @@
 //! carries the mixin over, as rakudo's clone of the traited routine keeps
 //! them.
 
+use crate::value::{FunctionDefHostExt};
 use crate::value::{Value, ValueView};
 
 use super::Interpreter;
@@ -217,7 +218,7 @@ impl Interpreter {
         let Some(first) = self.registry().role_body_traited_subs.get(key).cloned() else {
             return false;
         };
-        if first.def.as_ref().is_some_and(|def| def.routine_cell.has_wrappers()) {
+        if first.def.as_ref().is_some_and(|def| def.routine_cell().has_wrappers()) {
             return false;
         }
         let Some(mixin) = first.mixin else {
@@ -244,9 +245,9 @@ impl Interpreter {
         };
         let composed = Value::mixin_with_state(fresh.clone(), (**mixins).clone());
         if let Some(def) = self.routines().functions.get(&fq)
-            && Self::routine_cell_of(&fresh).is_none_or(|cell| !cell.same(&def.routine_cell))
+            && Self::routine_cell_of(&fresh).is_none_or(|cell| !cell.same(&def.routine_cell()))
         {
-            Self::store_composition(&def.routine_cell, composed.clone(), None);
+            Self::store_composition(&def.routine_cell(), composed.clone(), None);
         }
         let composed = Self::note_routine_composition(composed, None);
         self.env.insert(code_var_key, composed);

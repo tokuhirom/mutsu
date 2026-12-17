@@ -1,3 +1,4 @@
+use crate::value::{FunctionDefHostExt};
 use crate::value::ItemValueExt;
 use crate::compiled_lazy::RoutineBodySlot;
 use super::*;
@@ -1916,7 +1917,7 @@ impl Interpreter {
             // same candidate forever (stack overflow in
             // `t/multi-where-otf-dispatch.t`). It also must not push a samewith
             // context, matching the interpreter entry this replaces.
-            let result = if let Some(code) = &next_def.dispatchee {
+            let result = if let Some(code) = next_def.dispatchee() {
                 // An `add_dispatchee` code value runs as itself (#10929).
                 self.vm_call_on_value(code.clone(), call_args.clone(), None)
             } else {
@@ -2248,7 +2249,7 @@ impl Interpreter {
         self.dispatch.multi_dispatch_stack[stack_len - 1] =
             (_name, remaining, orig_args, rw_params, dispatch_token);
         // Return as a callable Sub value
-        if let Some(code) = &next_def.dispatchee {
+        if let Some(code) = next_def.dispatchee() {
             return Ok(code.clone());
         }
         Ok(Value::make_sub_for_routine(

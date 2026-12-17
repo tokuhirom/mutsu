@@ -17,7 +17,6 @@
 //! source name merely because it resembles an old anonymous-state spelling.
 
 use super::{Expr, Stmt};
-use crate::value::Value;
 
 const STATE_PREFIX: &str = "__ANON_STATE#";
 const STATE_PER_CALL_PREFIX: &str = "__ANON_STATE#PC_";
@@ -68,15 +67,15 @@ pub(crate) fn is_hash(name: &str) -> bool {
 pub(crate) fn implicit_decl(name: String) -> Stmt {
     // The empty container a `state @x;` / `state %h;` starts as.
     let initial = match name.chars().next() {
-        Some('@') => Value::real_array(Vec::new()),
-        Some('%') => Value::hash(crate::value::ValueMap::default()),
-        _ => Value::NIL,
+        Some('@') => Expr::Literal(crate::ast::Literal::empty_array()),
+        Some('%') => Expr::Hash(Vec::new(), crate::ast::HashSpelling::Composer),
+        _ => Expr::Literal(crate::ast::Literal::NIL),
     };
     Stmt::VarDecl {
         marks: Default::default(),
         anonymous: true,
         name,
-        expr: Expr::Literal(crate::ast::Literal::from(initial)),
+        expr: initial,
         type_constraint: None,
         is_state: true,
         is_our: false,

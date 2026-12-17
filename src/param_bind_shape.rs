@@ -273,7 +273,7 @@ pub(crate) fn def_is_plain_positional(pd: &ParamDef) -> bool {
 // Cost: O(t), t = the parameter's trait count.
 fn plain_positional_shape(pd: &ParamDef, type_checked_elsewhere: bool) -> bool {
     let ParamDef {
-        trait_meta: _,
+        trait_host: _,
         name: _,
         target: _,
         default,

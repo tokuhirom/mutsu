@@ -31,7 +31,7 @@ pub(crate) fn method_sub_form_params(
                 .filter(|p| p.as_str() != "self")
                 .cloned(),
         );
-        let self_param = crate::ast::ParamDef { spans: Default::default(), trait_meta: Default::default(),
+        let self_param = crate::ast::ParamDef { spans: Default::default(), trait_host: Default::default(),
             implicit_invocant: true,
             does_target: Default::default(),
             target: Default::default(),
@@ -99,7 +99,7 @@ impl Interpreter {
             sub_param_defs.push(inv);
             &method_param_defs[1..]
         } else {
-            sub_param_defs.push(ParamDef { spans: Default::default(), trait_meta: Default::default(),
+            sub_param_defs.push(ParamDef { spans: Default::default(), trait_host: Default::default(),
                 implicit_invocant: true,
                 does_target: Default::default(),
                 target: Default::default(),
@@ -236,11 +236,11 @@ impl Interpreter {
             scope_depth: 0,
             parse_order: None,
             compiled: Default::default(),
-            dispatchee: None,
+            dispatchee_host: Default::default(),
             body_fp_cache: std::sync::OnceLock::new(),
-            captured_readonly: None,
+            captured_readonly_host: Default::default(),
             body_facts_cache: std::sync::OnceLock::new(),
-            routine_cell: Default::default(),
+            routine_host: Default::default(),
         };
         // The forwarding body is compiled once here, so a call of the exported
         // sub runs bytecode instead of recompiling the AST (#14572).

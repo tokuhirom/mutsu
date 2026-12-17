@@ -645,6 +645,10 @@ mod error_typed;
 mod host_value_ext;
 pub(crate) use host_value_ext::install_codec as install_host_value_codec;
 pub(crate) use host_value_ext::{install_host_factory, make_scalar_cell};
+mod ast_host_state;
+pub(crate) use ast_host_state::{
+    FunctionDefHostExt, ParamDefHostExt, captured_readonly_slot, dispatchee_slot, routine_cell_slot,
+};
 mod ast_constant;
 mod literal_value;
 mod slang_lang_value;

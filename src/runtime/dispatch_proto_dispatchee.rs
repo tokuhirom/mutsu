@@ -1,6 +1,7 @@
 //! `Routine::Dispatcher.add_dispatchee`: adding candidates to a `proto` after
 //! its declaration (ecosystem `JSON::Fast::Hyper`, `CLI::Version`,
 //! `shorten-sub-commands`).
+use crate::value::{FunctionDefHostExt};
 use super::*;
 use crate::symbol::Symbol;
 use crate::value::ValueView;
@@ -244,11 +245,11 @@ impl Interpreter {
             scope_depth: 0,
             parse_order: None,
             compiled: Default::default(),
-            dispatchee: Some(code.clone()),
+            dispatchee_host: crate::value::dispatchee_slot(code.clone()),
             body_fp_cache,
-            captured_readonly: None,
+            captured_readonly_host: Default::default(),
             body_facts_cache: std::sync::OnceLock::new(),
-            routine_cell: Default::default(),
+            routine_host: Default::default(),
         })
     }
 
@@ -280,7 +281,7 @@ impl Interpreter {
             let Some((winner, remaining, key_decided)) = answer? else {
                 return Ok(None);
             };
-            let Some(code) = winner.dispatchee.clone() else {
+            let Some(code) = winner.dispatchee().cloned() else {
                 return Ok(None);
             };
             return Ok(Some((
@@ -316,7 +317,7 @@ impl Interpreter {
         let Some(winner) = self.choose_best_in_scope_candidate(family, args, rows, None, &CallSite::none())? else {
             return Ok(None);
         };
-        let Some(code) = winner.dispatchee.clone() else {
+        let Some(code) = winner.dispatchee().cloned() else {
             return Ok(None);
         };
         self.sort_candidates_by_specificity(&mut ordered);

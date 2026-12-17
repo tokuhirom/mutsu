@@ -1,3 +1,4 @@
+use crate::value::{ParamDefHostExt};
 use super::Value;
 use super::ValueView;
 use super::sig_elem_flags;
@@ -806,7 +807,7 @@ pub(crate) fn param_def_to_sig_param(p: &ParamDef) -> SigParam {
         } else {
             p.traits.clone()
         },
-        trait_meta: p.trait_meta.clone(),
+        trait_meta: p.trait_meta().clone(),
         code_signature: p
             .code_signature
             .as_ref()

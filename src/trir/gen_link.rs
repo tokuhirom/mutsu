@@ -30,6 +30,7 @@
 //! a `$` parameter would share, a type the chunk cannot bind) takes the
 //! generic path instead, exactly as the first call did.
 
+use crate::value::{FunctionDefHostExt};
 use std::sync::Arc;
 
 use super::exec::TrOutcome;
@@ -223,7 +224,7 @@ impl Interpreter {
             && target
                 .def
                 .as_ref()
-                .is_some_and(|def| def.routine_cell.has_wrappers())
+                .is_some_and(|def| def.routine_cell().has_wrappers())
         {
             return Ok(GenOutcome::NotLinked);
         }

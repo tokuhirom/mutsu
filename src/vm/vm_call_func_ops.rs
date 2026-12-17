@@ -1,3 +1,4 @@
+use crate::value::{FunctionDefHostExt};
 use super::vm_call_helpers::CallArgKinds;
 use super::*;
 use crate::compiled_lazy::RoutineBodySlot;
@@ -2206,7 +2207,7 @@ impl Interpreter {
         let binding = match binding {
             CodeVarBinding::Routine(def) => match self.call_me_view_of_def(&def) {
                 Some(current) => CodeVarBinding::Bound(current),
-                None if def.routine_cell.has_wrappers() => {
+                None if def.routine_cell().has_wrappers() => {
                     CodeVarBinding::Bound(self.sub_value_from_function_def((*def).clone()))
                 }
                 None => CodeVarBinding::Routine(def),
