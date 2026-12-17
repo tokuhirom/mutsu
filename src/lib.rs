@@ -11,21 +11,20 @@ pub(crate) use mutsu_syntax::builtin_enum_consts;
 pub(crate) use mutsu_syntax::builtin_functions;
 use mutsu_syntax::builtin_types;
 mod builtins;
+use mutsu_compiler::compiler;
+pub(crate) use mutsu_compiler::coverage_log;
 pub(crate) use mutsu_core::closure_entry_params;
 use mutsu_core::compiled_lazy;
 use mutsu_core::compiled_operator;
+pub(crate) use mutsu_core::const_pool_stats;
 pub(crate) use mutsu_syntax::bundle_paths;
 pub(crate) use mutsu_syntax::c_types;
 pub(crate) use mutsu_syntax::cache_files;
-pub(crate) use mutsu_syntax::chain_compare;
 pub(crate) use mutsu_syntax::codepoint;
 use mutsu_syntax::compile_session;
 pub(crate) use mutsu_syntax::compile_time_loader;
-mod compiler;
-pub(crate) use mutsu_core::const_pool_stats;
 pub(crate) use mutsu_syntax::core_infix_names;
 pub(crate) use mutsu_syntax::core_type_names;
-pub(crate) mod coverage_log;
 pub mod crash_report;
 pub(crate) use mutsu_syntax::decl_doc;
 pub mod doc_mode;
@@ -38,12 +37,11 @@ pub(crate) use mutsu_core::exit_handover;
 pub(crate) use mutsu_core::gc;
 pub(crate) use mutsu_syntax::grapheme_break;
 mod interpreter;
+use mutsu_compiler::lexical_builtin_op;
 pub(crate) use mutsu_core::jit_flag;
-use mutsu_core::lex_scope;
+use mutsu_core::light_closure_shape;
 pub(crate) use mutsu_syntax::known_compound_types;
 pub(crate) use mutsu_syntax::known_types;
-mod lexical_builtin_op;
-use mutsu_core::light_closure_shape;
 pub(crate) use mutsu_syntax::lvalue_call;
 pub(crate) mod lvalue_call_values;
 pub(crate) use mutsu_core::map_grep_plan_data;
@@ -51,6 +49,7 @@ pub(crate) use mutsu_core::method_signature_shared;
 pub(crate) use mutsu_syntax::meta_ns;
 pub(crate) use mutsu_syntax::module_display_files;
 pub mod native_exit_gate;
+use mutsu_compiler::outer_frame_vars;
 pub(crate) use mutsu_core::block_operator_set_id;
 pub(crate) use mutsu_core::compile_hooks;
 pub(crate) use mutsu_core::compile_shared;
@@ -62,19 +61,15 @@ pub(crate) use mutsu_core::nqp_pure;
 use mutsu_core::opcode;
 use mutsu_core::opcode_native_int_step;
 pub(crate) use mutsu_core::opcode_sites;
-pub(crate) use mutsu_syntax::native_stack;
-pub(crate) use mutsu_syntax::native_types;
-pub(crate) use mutsu_syntax::op_names;
-use mutsu_syntax::op_prec;
-mod outer_frame_vars;
 pub(crate) use mutsu_core::param_bind_shape;
 pub(crate) use mutsu_core::param_code;
 pub(crate) use mutsu_core::poll_state;
+pub(crate) use mutsu_syntax::native_stack;
+pub(crate) use mutsu_syntax::native_types;
+use mutsu_syntax::op_prec;
 pub(crate) use mutsu_syntax::packed_strs;
-use mutsu_syntax::param_destructure;
 use mutsu_syntax::parse_dispatch;
 use mutsu_syntax::parser;
-use mutsu_syntax::placeholder_order;
 pub(crate) mod precomp;
 pub(crate) use mutsu_core::precomp_codec;
 pub(crate) use mutsu_core::profile;
@@ -106,7 +101,6 @@ pub(crate) use mutsu_syntax::source_excerpt;
 pub(crate) use mutsu_syntax::stack_budget;
 mod state_scope;
 pub(crate) use mutsu_core::static_code_info;
-pub(crate) use mutsu_core::static_str;
 use mutsu_core::stats_gate;
 pub(crate) use mutsu_core::supply_serialize;
 pub(crate) use mutsu_core::thread_compat;
@@ -117,7 +111,8 @@ pub(crate) use mutsu_syntax::term_names;
 use mutsu_syntax::token_kind;
 use mutsu_syntax::trace;
 pub(crate) mod trir;
-pub(crate) mod trir_compile;
+#[cfg(test)]
+use mutsu_compiler::trir_compile;
 pub(crate) use mutsu_core::trir_ir;
 pub(crate) use mutsu_core::unit_diagnostics;
 pub(crate) use mutsu_syntax::type_captures;
@@ -164,6 +159,17 @@ mod core_test_regex_syntax_grapheme;
 #[cfg(test)]
 #[path = "core_tests/value_seq_body_gather_source.rs"]
 mod core_test_value_seq_body_gather_source;
+
+// Tests of `mutsu-compiler` modules that need the interpreter (ADR-22524).
+#[cfg(test)]
+#[path = "compiler_tests/class_def_guard.rs"]
+mod compiler_test_class_def_guard;
+#[cfg(test)]
+#[path = "compiler_tests/const_fold.rs"]
+mod compiler_test_const_fold;
+#[cfg(test)]
+#[path = "compiler_tests/method_body_byte_parity.rs"]
+mod compiler_test_method_body_byte_parity;
 
 /// The methods the layers here define on `mutsu-core` types (ADR-22524 D2).
 /// An inherent method has to live in its type's crate, so these are traits;
