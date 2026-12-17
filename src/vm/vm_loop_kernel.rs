@@ -95,7 +95,7 @@ impl Interpreter {
             return Ok(LoopOutcome::Declined);
         }
         // The site: its carried slots, decided once.
-        let (carried_slots_list, elems, obj_sites) = {
+        let (carried_slots_list, elems, obj_sites, str_appended, str_assigned) = {
             let Ok(mut sites) = code.jit.loop_kernels.sites.lock() else {
                 return Ok(LoopOutcome::Declined);
             };
@@ -108,12 +108,15 @@ impl Interpreter {
                         Some((c, e, o)) => (Some(c.into()), e.into(), o.into()),
                         None => (None, Vec::new().into(), Vec::new().into()),
                     };
+                    let (appended, assigned) = super::vm_loop_kernel_strv::str_roles(code, &shape);
                     sites.push(LoopSite {
                         ip: ip as u32,
                         entries: 0,
                         carried,
                         elems,
                         obj_sites,
+                        str_appended: appended.into(),
+                        str_assigned: assigned.into(),
                         variants: Vec::new(),
                     });
                     sites.len() - 1
@@ -127,13 +130,22 @@ impl Interpreter {
             if !hot && site.entries < LOOP_ENTRY_THRESHOLD && site.variants.is_empty() {
                 return Ok(LoopOutcome::Declined);
             }
-            (carried, site.elems.clone(), site.obj_sites.clone())
+            (
+                carried,
+                site.elems.clone(),
+                site.obj_sites.clone(),
+                site.str_appended.clone(),
+                site.str_assigned.clone(),
+            )
         };
         // The carried slots' current values, each a plain Int or Num. Fixed
         // arrays: a kernel entry allocates nothing.
         let n = carried_slots_list.len();
         let mut carried = [(0u32, SlotKind::Int); MAX_CARRIED];
         let mut words = [0u64; MAX_CARRIED];
+        // The `Str` value slots' lanes (ADR-22513), moved into the run's
+        // context below.
+        let mut strv = super::vm_kernel_strv::StrLanes::EMPTY;
         for (i, &slot) in carried_slots_list.iter().enumerate() {
             self.exec_get_local_op(code, slot)?;
             let Some(v) = self.stack.pop() else {
@@ -144,8 +156,20 @@ impl Interpreter {
                 ValueView::Num(f) => ((slot, SlotKind::Num), f.to_bits()),
                 // A `Str` the region may only append to (the typing pass
                 // declines any other use): its word is the byte length.
-                ValueView::Str(s) if self.kernel_str_slot_ok(code, slot) => {
+                ValueView::Str(s)
+                    if str_appended.contains(&slot) && self.kernel_str_slot_ok(code, slot) =>
+                {
                     ((slot, SlotKind::StrLen), s.len() as u64)
+                }
+                // Any other `Str` is a value lane (ADR-22513 D1).
+                ValueView::Str(_)
+                    if !str_appended.contains(&slot)
+                        && self.strv_slot_ok(code, slot, &v, str_assigned.contains(&slot)) =>
+                {
+                    if strv.push_slot(v.clone()).is_none() {
+                        return Ok(LoopOutcome::Declined);
+                    }
+                    ((slot, SlotKind::Str), 0)
                 }
                 // A plain instance only an inlined call may read (ADR-22416
                 // D1): the kernel holds no word for it.
@@ -262,6 +286,10 @@ impl Interpreter {
         if info.str_keys && crate::runtime::find_method_intercept::any_user_find_method() {
             return Ok(LoopOutcome::Declined);
         }
+        // A `~` over `Str` lanes is the plain-operand branch of `infix:<~>`.
+        if info.str_concat && !self.strv_concat_ok() {
+            return Ok(LoopOutcome::Declined);
+        }
         // A captured array's element read answers through the core subscript
         // only while these hold; each changes only when code runs, and a
         // kernel runs none, so they are asked once here (`vm_kernel_upvalue`).
@@ -352,6 +380,7 @@ impl Interpreter {
             elem_store_nodes: store_nodes.table(),
             str_held: super::vm_kernel_str::HeldStr::NONE,
             obj_guard,
+            strv,
         };
         LOOP_KERNEL_ENTRIES.fetch_add(1, Relaxed);
         // SAFETY: `info.entry` is a finalized loop kernel compiled for this
@@ -373,8 +402,14 @@ impl Interpreter {
         ctx.str_held.put_back(self);
         let iterations = buf[1];
         // The carried slots back, through the ordinary store, where they moved.
+        let mut str_lane = 0;
         for (i, &(slot, kind)) in info.carried.iter().enumerate() {
             let w = buf[2 + i];
+            if kind == SlotKind::Str {
+                self.strv_writeback(code, slot, &mut ctx.strv, str_lane, status != 0)?;
+                str_lane += 1;
+                continue;
+            }
             if kind == SlotKind::StrLen {
                 // Appended where it stands; a bail cuts the bailed
                 // iteration's appends off again.
@@ -503,6 +538,7 @@ impl Interpreter {
                         .iter()
                         .map(|&(dip, slot)| (dip, slot, typed.virt_lanes[&slot].clone().into()))
                         .collect(),
+                    str_concat: typed.strv.concat,
                 }))
             });
         if compiled.is_some() {
@@ -524,7 +560,7 @@ impl Interpreter {
         let (sample, expect) = match kind {
             SlotKind::Int => (Value::int(7), method.apply(7.0)),
             SlotKind::Num => (Value::num(7.5), method.apply(7.5)),
-            SlotKind::StrLen | SlotKind::Obj => return false,
+            SlotKind::StrLen | SlotKind::Obj | SlotKind::Str => return false,
         };
         self.stack.push(sample);
         let answer = self.site_lane_answer(code, ip, name_idx, 0, target);
