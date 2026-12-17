@@ -40,7 +40,9 @@ pub(super) fn clty(k: K) -> types::Type {
         | K::Virt(_)
         | K::StrVal(_)
         | K::InlineStr(_)
-        | K::StrAttr(_) => types::I64,
+        | K::StrAttr(_)
+        | K::VirtRef(_)
+        | K::VTemp(_) => types::I64,
     }
 }
 
@@ -75,6 +77,9 @@ pub(super) struct Em<'f, 'c> {
     pub(super) objs: crate::opcode::kernel_slot::ObjPrograms,
     /// The lanes of each scalar-replaced slot, in argument order.
     pub(super) virt_vars: BTreeMap<u32, Vec<(Variable, K)>>,
+    /// Each virtual temporary's lanes, by the index of the call that built
+    /// it (ADR-22539 D1).
+    pub(super) temps: BTreeMap<u32, Vec<(ClValue, K)>>,
     /// `kernel_rat_op`'s signature (ADR-22521 D3).
     pub(super) rat_sig: SigRef,
     /// The `Str` lanes of the region (ADR-22513).
@@ -278,6 +283,10 @@ impl Em<'_, '_> {
             }
             if !open {
                 i += 1;
+                continue;
+            }
+            if let Some(next) = self.call_emit(i, &mut stack)? {
+                i = next;
                 continue;
             }
             if let Some(next) = self.obj_emit(i, &mut stack)? {

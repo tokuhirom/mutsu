@@ -56,6 +56,9 @@ pub(super) struct Typed {
     pub(super) virt_decls: Vec<(u32, u32)>,
     /// The `Str` lanes of the region (ADR-22513).
     pub(super) strv: super::vm_loop_kernel_strv::StrvTyped,
+    /// The lane kinds of each virtual temporary, by the index of the call in
+    /// `ObjPrograms::calls` that builds it (ADR-22539 D1).
+    pub(super) temp_lanes: BTreeMap<u32, Vec<SlotKind>>,
 }
 
 pub(super) struct Walk<'c> {
@@ -132,6 +135,11 @@ impl Walk<'_> {
             }
             if !open {
                 i += 1;
+                continue;
+            }
+            // A call on a virtual receiver (ADR-22539).
+            if let Some(next) = self.call_step(i, &mut stack, &incoming)? {
+                i = next;
                 continue;
             }
             // An inlined call or a scalar-replaced construction (ADR-22416).
@@ -637,6 +645,7 @@ pub(super) fn type_region(
             virt_lanes: BTreeMap::new(),
             virt_decls: Vec::new(),
             strv: super::vm_loop_kernel_strv::StrvTyped::new(carried),
+            temp_lanes: BTreeMap::new(),
         },
         loop_vars: Vec::new(),
         declared: Vec::new(),

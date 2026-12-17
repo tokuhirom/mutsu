@@ -358,6 +358,8 @@ pub(super) fn carried_slots(
     // inlined call when its receiver holds an object, otherwise its ops are
     // typed one by one as before.
     let mut obj_sites = Vec::new();
+    // The slots of the constructions above (`ctor_site`), in region order.
+    let mut virt_slots: Vec<u32> = Vec::new();
     for (start, end, _) in shape.segments() {
         let ops = code.ops.get(start..end)?;
         let mut k = 0;
@@ -391,7 +393,18 @@ pub(super) fn carried_slots(
             // `my $v = C.new(k => e, ...)`: a construction the typing pass
             // may scalar-replace (ADR-22416 D2); its class's `GetBareWord`
             // only feeds it.
-            if super::vm_loop_kernel_virt::ctor_site(code, i).is_some() {
+            if let Some((_, slot)) = super::vm_loop_kernel_virt::ctor_site(code, i) {
+                virt_slots.push(slot);
+                obj_sites.push(i as u32);
+                continue;
+            }
+            // A call on such an object, or on what a call on one returned
+            // (ADR-22539 D3): resolved at entry.
+            if let Some((_, arity)) = super::vm_loop_kernel_call::plain_call(code, i)
+                && let Some(r) = super::vm_loop_kernel_call::recv_producer(code, i, arity)
+                && (matches!(code.ops[r], OpCode::GetLocal(s) if virt_slots.contains(&s))
+                    || obj_sites.contains(&(r as u32)))
+            {
                 obj_sites.push(i as u32);
                 continue;
             }

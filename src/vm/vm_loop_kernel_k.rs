@@ -57,6 +57,13 @@ pub(super) enum K {
     /// `i >> 16`, not read yet: the `~` that consumes it reads the attribute
     /// in place (ADR-22513 D3).
     StrAttr(u32),
+    /// A read of the scalar-replaced local `slot` as the receiver of a call
+    /// (ADR-22539 D3): only that call consumes it.
+    VirtRef(u32),
+    /// The virtual temporary the call at this index of `ObjPrograms::calls`
+    /// built (ADR-22539 D1): only the call the entry resolved on it
+    /// consumes it.
+    VTemp(u32),
 }
 
 impl K {
@@ -96,7 +103,9 @@ impl K {
             | K::Virt(_)
             | K::StrVal(_)
             | K::InlineStr(_)
-            | K::StrAttr(_) => None,
+            | K::StrAttr(_)
+            | K::VirtRef(_)
+            | K::VTemp(_) => None,
         }
     }
 
@@ -130,5 +139,7 @@ pub(super) fn k_is_pending(k: &K) -> bool {
             | K::StrVal(_)
             | K::InlineStr(_)
             | K::StrAttr(_)
+            | K::VirtRef(_)
+            | K::VTemp(_)
     )
 }
