@@ -33,6 +33,10 @@ pub(crate) struct PendingImportContext {
     pub(crate) unit: Symbol,
     /// `module_load_stack` when the import ran.
     pub(crate) module_load_stack: Vec<String>,
+    /// The import ran inside a module load (ADR-21203 amendment A2.1): what
+    /// its replay installs is the importing module's, as the load epilogue
+    /// would have recorded it.
+    pub(crate) in_module_load: bool,
 }
 
 /// One deferred import of an exported routine family.
