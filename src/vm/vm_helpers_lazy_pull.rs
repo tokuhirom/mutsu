@@ -326,7 +326,7 @@ impl Interpreter {
                     break;
                 }
                 Err(e) if e.is_warn() => {
-                    if !self.warning_suppressed() {
+                    if !self.io.warning_suppressed() {
                         self.write_warn_to_stderr(&e.message);
                     }
                     if let Some(v) = e.return_value {
@@ -465,7 +465,8 @@ impl Interpreter {
         // Precise (env_dirty-independent) writeback of the gather body's
         // captured-outer writes — see the matching comment in
         // `force_lazy_list_vm_inner`.
-        self.record_eager_block_free_var_writeback(cc.as_ref(), &[]);
+        self.coherence
+            .record_eager_block_free_var_writeback(cc.as_ref(), &[]);
 
         // Restore Interpreter state
         self.lexicals.state_scope_id.set(saved_state_scope);

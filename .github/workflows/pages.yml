@@ -174,6 +174,20 @@ jobs:
           # the renderer reads, reading the fetched ref without a checkout.
           git fetch --depth 1 origin bench-data 2>/dev/null || true
           bd() { python3 scripts/bench-data.py cat "$1" --ref FETCH_HEAD -o "$2"; }
+          # Raku++'s own benchmark kernels (bench.yml's daily rakupp-suite
+          # series) on a page of their own: they are Raku++'s workloads, not
+          # mutsu's, so they do not join the cards of benchmarks/.
+          suite_link=()
+          if bd rakupp-suite /tmp/bench-rakupp-suite.tsv; then
+            python3 scripts/bench-visualize.py --standalone --site-chrome \
+              --title "Raku++ benchmark suite" --series rakupp-suite \
+              --tracking benchmarks/rakupp-suite-tracking.toml \
+              --intro 'These are the kernels of <a href="https://github.com/ash/rakupp/tree/main/tools/bench">Raku++&rsquo;s own benchmark suite</a>, at the release tag the bench runner pins, timed once a day on mutsu (JIT on), Rakudo and Raku++ by <span class="mono">scripts/bench-rakupp-suite.py</span>. Whole-script times, startup included; a kernel mutsu fails or answers differently from Rakudo has no mutsu point.' \
+              /tmp/bench-rakupp-suite.tsv -o site/rakupp-suite-trend.html
+            suite_link=(--intro 'Raku++&rsquo;s own benchmark kernels have <a href="rakupp-suite-trend.html">a page of their own</a>.')
+          else
+            echo "no rakupp-suite history on bench-data yet; skipping rakupp-suite-trend"
+          fi
           if bd wall /tmp/bench-history.tsv; then
             det=()
             if bd det /tmp/bench-det-history.tsv; then
@@ -182,7 +196,7 @@ jobs:
               echo "no deterministic history on bench-data yet; rendering wall clock only"
             fi
             python3 scripts/bench-visualize.py --standalone --site-chrome \
-              "${det[@]}" /tmp/bench-history.tsv -o site/bench-trend.html
+              "${det[@]}" "${suite_link[@]}" /tmp/bench-history.tsv -o site/bench-trend.html
           else
             echo "no wall-clock history on bench-data yet; skipping bench-trend"
           fi

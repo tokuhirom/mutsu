@@ -142,38 +142,6 @@ pub(crate) fn expand_capture_parts(
 }
 
 impl Interpreter {
-    /// The [`SubstReplPlan`] for the `qq` replacement source `src`, parsing
-    /// it on first use and caching the result (a `:g` substitution asks for
-    /// the same plan once per op execution, and the plan is reused across
-    /// every match).
-    pub(super) fn subst_replacement_plan(
-        &mut self,
-        src: &str,
-    ) -> Result<SubstReplPlan, RuntimeError> {
-        if let Some(plan) = self.caches.subst_repl_plans.get(src) {
-            return Ok(plan.clone());
-        }
-        let expr = crate::parse_dispatch::parse_qq_interpolation(src)?;
-        let plan = match &expr {
-            Expr::Literal(v) => match v.view() {
-                crate::ast::LitView::Str(s) => Some(SubstReplPlan::Static(Arc::from(s))),
-                _ => None,
-            },
-            _ => None,
-        }
-        .unwrap_or_else(|| SubstReplPlan::Dynamic {
-            capture_parts: capture_parts_of(&expr).map(Arc::new),
-            body: Arc::new(vec![Stmt::Expr(expr)]),
-            // Drawn from the same global counter as `SubData::id`, so it can
-            // never collide with a closure's carrier-compile-cache entry.
-            cache_id: crate::value::next_instance_id(),
-        });
-        self.caches
-            .subst_repl_plans
-            .insert(src.to_string(), plan.clone());
-        Ok(plan)
-    }
-
     /// Evaluate a dynamic replacement body for the current match. `$/` and the
     /// numbered capture env entries must already be bound by the caller.
     pub(super) fn eval_subst_replacement(
@@ -207,5 +175,37 @@ impl Interpreter {
             self.env_mut().insert("_".to_string(), topic);
         }
         Ok(result?.to_string_value())
+    }
+}
+
+impl crate::runtime::resolution_caches::ResolutionCaches {
+    /// The [`SubstReplPlan`] for the `qq` replacement source `src`, parsing
+    /// it on first use and caching the result (a `:g` substitution asks for
+    /// the same plan once per op execution, and the plan is reused across
+    /// every match).
+    pub(super) fn subst_replacement_plan(
+        &mut self,
+        src: &str,
+    ) -> Result<SubstReplPlan, RuntimeError> {
+        if let Some(plan) = self.subst_repl_plans.get(src) {
+            return Ok(plan.clone());
+        }
+        let expr = crate::parse_dispatch::parse_qq_interpolation(src)?;
+        let plan = match &expr {
+            Expr::Literal(v) => match v.view() {
+                crate::ast::LitView::Str(s) => Some(SubstReplPlan::Static(Arc::from(s))),
+                _ => None,
+            },
+            _ => None,
+        }
+        .unwrap_or_else(|| SubstReplPlan::Dynamic {
+            capture_parts: capture_parts_of(&expr).map(Arc::new),
+            body: Arc::new(vec![Stmt::Expr(expr)]),
+            // Drawn from the same global counter as `SubData::id`, so it can
+            // never collide with a closure's carrier-compile-cache entry.
+            cache_id: crate::value::next_instance_id(),
+        });
+        self.subst_repl_plans.insert(src.to_string(), plan.clone());
+        Ok(plan)
     }
 }

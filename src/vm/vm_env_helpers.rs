@@ -64,6 +64,7 @@ impl Interpreter {
                 .get_env_with_main_alias(name)
                 .is_some_and(|value| matches!(value.view(), crate::value::ValueView::Package(_)))
             || self
+                .module
                 .package_symbol_alias(name)
                 .is_some_and(|value| matches!(value.view(), crate::value::ValueView::Package(_)))
     }
@@ -352,8 +353,9 @@ impl Interpreter {
         }
         self.stack.truncate(entry_stack_depth.min(self.stack.len()));
         self.truncate_caller_env_stack(entry_caller_env_depth);
-        self.truncate_let_saves(entry_let_saves_mark);
-        self.truncate_test_assertion_line_stack(entry_test_assertion_depth);
+        self.control.truncate_let_saves(entry_let_saves_mark);
+        self.io
+            .truncate_test_assertion_line_stack(entry_test_assertion_depth);
     }
 
     fn twigil_dynamic_alias(name: &str) -> Option<String> {
@@ -972,8 +974,10 @@ impl Interpreter {
     // Cost: O(1); the common case (no EVAL unit running) is one field test.
     pub(super) fn eval_unit_declaring_key(&self) -> Option<std::sync::Arc<str>> {
         let key = self.module.eval_unit_capture_key.as_ref()?;
-        (self.at_eval_unit_top_level() && !self.module_load_active() && !self.is_thread_clone())
-            .then(|| key.clone())
+        (self.at_eval_unit_top_level()
+            && !self.module.module_load_active()
+            && !self.is_thread_clone())
+        .then(|| key.clone())
     }
 
     /// The `unit_lexicals` bucket the running routine's own captured free
@@ -2356,50 +2360,6 @@ impl Interpreter {
         }
     }
 
-    /// Record a by-name caller-lexical env write that did NOT flow through
-    /// `set_env_with_main_alias` (the single by-name writer that auto-logs). Some
-    /// ops mutate a caller lexical with a direct `env_mut().insert` — e.g. the
-    /// `$x ~~ s///` writeback to its LHS variable. For the reverse sync to stay
-    /// precise *and* complete (Slice C', open-question #2), every such write must
-    /// log into the active carrier set so the carrier-return
-    /// `writeback_carrier_writes` reconciles the caller slot — without this, an
-    /// EVAL/carrier that dropped its blanket net (a fully-reconciled bareword
-    /// carrier, #3227/#3231) would silently lose the write. Call this right after
-    /// the direct insert, for each caller-visible name written.
-    pub(crate) fn note_caller_env_write(&mut self, name: &str) {
-        if let Some(set) = self.coherence.carrier_writes.as_mut() {
-            set.insert(name.to_string());
-        }
-    }
-
-    /// Begin a carrier region: start logging by-name env writes. Returns the
-    /// previously-active log (if a carrier was already running, e.g. nested
-    /// EVAL) so the caller can restore + merge on `end_carrier`. See Slice B.
-    pub(crate) fn begin_carrier(&mut self) -> Option<std::collections::HashSet<String>> {
-        self.coherence
-            .carrier_writes
-            .replace(std::collections::HashSet::new())
-    }
-
-    /// End a carrier region: take this carrier's logged names and restore the
-    /// outer carrier's log (merging this carrier's names into it so an enclosing
-    /// carrier also reconciles any of its own frame's slots the inner carrier
-    /// wrote). Returns the names this carrier wrote, for the caller to hand to
-    /// `writeback_carrier_writes` — but only on the success path: if the carrier
-    /// errored, the frame unwinds, so reconciling its slots is moot (yet the log
-    /// state must still be restored here so a `Some` does not leak into a CATCH).
-    pub(crate) fn end_carrier(
-        &mut self,
-        saved: Option<std::collections::HashSet<String>>,
-    ) -> std::collections::HashSet<String> {
-        let written = self.coherence.carrier_writes.take().unwrap_or_default();
-        self.coherence.carrier_writes = saved.map(|mut s| {
-            s.extend(written.iter().cloned());
-            s
-        });
-        written
-    }
-
     /// A local value that is safe to overwrite from env during a carrier
     /// writeback: an immutable, cell-free scalar. A container (Array/Hash/...),
     /// an Instance, or a binding cell/ref may hold *live* `:=` cells whose
@@ -2990,29 +2950,6 @@ impl Interpreter {
         }
     }
 
-    /// The values of the pending by-name caller writes (see
-    /// [`Self::propagate_pending_caller_writes`]) a dying METHOD frame holds in
-    /// `current`, minus the names the method declared itself; the method return
-    /// merge inserts them into the caller env, since its own filters never see
-    /// a runtime-named write (`CALLER::LEXICAL::<$x> = v`).
-    // Cost: O(w), w = pending runtime-name writes (empty for nearly every program).
-    pub(super) fn carried_runtime_name_writes(
-        &self,
-        current: &crate::env::Env,
-        is_local: &dyn Fn(&str) -> bool,
-    ) -> Vec<(String, Value)> {
-        self.coherence
-            .pending_runtime_name_writes
-            .iter()
-            .filter(|name| !is_local(name))
-            .filter_map(|name| {
-                current
-                    .get_through_callers(name)
-                    .map(|v| (name.clone(), v.clone()))
-            })
-            .collect()
-    }
-
     /// Carry a still-unclaimed RUNTIME-NAME write ACROSS a frame boundary.
     ///
     /// `pending_runtime_name_writes` names a lexical that some nested frame wrote
@@ -3588,5 +3525,72 @@ impl Interpreter {
         if let Some(slot) = self.find_local_slot(code, name) {
             self.locals[slot] = val;
         }
+    }
+}
+
+impl crate::runtime::slot_coherence::SlotCoherence {
+    /// Record a by-name caller-lexical env write that did NOT flow through
+    /// `set_env_with_main_alias` (the single by-name writer that auto-logs). Some
+    /// ops mutate a caller lexical with a direct `env_mut().insert` — e.g. the
+    /// `$x ~~ s///` writeback to its LHS variable. For the reverse sync to stay
+    /// precise *and* complete (Slice C', open-question #2), every such write must
+    /// log into the active carrier set so the carrier-return
+    /// `writeback_carrier_writes` reconciles the caller slot — without this, an
+    /// EVAL/carrier that dropped its blanket net (a fully-reconciled bareword
+    /// carrier, #3227/#3231) would silently lose the write. Call this right after
+    /// the direct insert, for each caller-visible name written.
+    pub(crate) fn note_caller_env_write(&mut self, name: &str) {
+        if let Some(set) = self.carrier_writes.as_mut() {
+            set.insert(name.to_string());
+        }
+    }
+
+    /// Begin a carrier region: start logging by-name env writes. Returns the
+    /// previously-active log (if a carrier was already running, e.g. nested
+    /// EVAL) so the caller can restore + merge on `end_carrier`. See Slice B.
+    pub(crate) fn begin_carrier(&mut self) -> Option<std::collections::HashSet<String>> {
+        self.carrier_writes
+            .replace(std::collections::HashSet::new())
+    }
+
+    /// End a carrier region: take this carrier's logged names and restore the
+    /// outer carrier's log (merging this carrier's names into it so an enclosing
+    /// carrier also reconciles any of its own frame's slots the inner carrier
+    /// wrote). Returns the names this carrier wrote, for the caller to hand to
+    /// `writeback_carrier_writes` — but only on the success path: if the carrier
+    /// errored, the frame unwinds, so reconciling its slots is moot (yet the log
+    /// state must still be restored here so a `Some` does not leak into a CATCH).
+    pub(crate) fn end_carrier(
+        &mut self,
+        saved: Option<std::collections::HashSet<String>>,
+    ) -> std::collections::HashSet<String> {
+        let written = self.carrier_writes.take().unwrap_or_default();
+        self.carrier_writes = saved.map(|mut s| {
+            s.extend(written.iter().cloned());
+            s
+        });
+        written
+    }
+
+    /// The values of the pending by-name caller writes (see
+    /// [`Interpreter::propagate_pending_caller_writes`]) a dying METHOD frame holds in
+    /// `current`, minus the names the method declared itself; the method return
+    /// merge inserts them into the caller env, since its own filters never see
+    /// a runtime-named write (`CALLER::LEXICAL::<$x> = v`).
+    // Cost: O(w), w = pending runtime-name writes (empty for nearly every program).
+    pub(super) fn carried_runtime_name_writes(
+        &self,
+        current: &crate::env::Env,
+        is_local: &dyn Fn(&str) -> bool,
+    ) -> Vec<(String, Value)> {
+        self.pending_runtime_name_writes
+            .iter()
+            .filter(|name| !is_local(name))
+            .filter_map(|name| {
+                current
+                    .get_through_callers(name)
+                    .map(|v| (name.clone(), v.clone()))
+            })
+            .collect()
     }
 }

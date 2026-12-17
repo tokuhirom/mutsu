@@ -274,7 +274,7 @@ impl Interpreter {
             .type_constraint
             .as_deref()
             .filter(|_| matches!(sigil, '$' | '&'))
-            .and_then(|tc| self.cached_meta_parameterized_type(tc));
+            .and_then(|tc| self.caches.cached_meta_parameterized_type(tc));
         meta.insert(
             "type".to_string(),
             declared_type.unwrap_or_else(|| Value::package(Symbol::intern(&type_name))),

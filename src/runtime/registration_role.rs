@@ -462,7 +462,7 @@ impl Interpreter {
         compiled_fns: &crate::opcode::CompiledFns,
         role_id: u64,
     ) -> Result<(), RuntimeError> {
-        self.clear_private_zeroarg_method_cache();
+        self.caches.clear_private_zeroarg_method_cache();
         // Like a class, a role remembers the compilation unit that declared
         // it, so a lexical (`my role R`) one is visible in that unit's own
         // `UNIT::` and not in an importer's (`my_scoped_type_visible_here`).

@@ -34,7 +34,7 @@ impl Interpreter {
         match entry {
             Entry::Program => {
                 interpreter.set_immediate_stdout(true);
-                interpreter.adopt_worker_exits();
+                interpreter.control.adopt_worker_exits();
             }
             Entry::Repl => {
                 interpreter.set_program_path("<repl>");

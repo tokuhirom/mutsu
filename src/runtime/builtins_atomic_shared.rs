@@ -306,7 +306,7 @@ impl Interpreter {
         if !self.container_lane_applies(arr_name) {
             return false;
         }
-        self.atomic_array_entry_exists(arr_name)
+        self.threads.atomic_array_entry_exists(arr_name)
             || self
                 .threads
                 .shared_vars
@@ -314,20 +314,6 @@ impl Interpreter {
                 .is_some_and(|v| matches!(v.view(), ValueView::Array(..)))
     }
 
-    pub(crate) fn atomic_array_entry_exists(&self, arr_name: &str) -> bool {
-        let atomic_key = atomic_lane_str_key(arr_name, false);
-        matches!(
-            self.threads
-                .shared_vars
-                .atomic_lane_scope(arr_name)
-                .own_map()
-                .read()
-                .unwrap()
-                .get(atomic_key)
-                .map(Value::view),
-            Some(ValueView::Array(..))
-        )
-    }
 
     /// Generic thread-safe read-modify-write of a plain lexical `@arr` through
     /// the `__mutsu_atomic_arr::` shared store: seeds the atomic entry (same
@@ -416,11 +402,11 @@ impl Interpreter {
             // competing Gc handle (reads prefer the atomic entry anyway).
             let dirty_marker = MetaNs::SharedDirty.owned_key_for_str(arr_name);
             if !self.env.contains_key(&dirty_marker) {
-                self.mark_shared_var_dirty(arr_name);
+                self.threads.mark_shared_var_dirty(arr_name);
                 self.env.insert(dirty_marker, Value::TRUE);
             }
         } else {
-            self.mark_shared_var_dirty(arr_name);
+            self.threads.mark_shared_var_dirty(arr_name);
             // Update the local env so this thread observes its own push
             // immediately even on direct env reads. A `ContainerRef` binding is
             // written *through*: the cell is the array's identity for every
@@ -899,5 +885,21 @@ impl Interpreter {
         // enforcement (shared with the array code form — see
         // `builtins_atomic_cas_code.rs`).
         self.cas_cell_code_loop(&hash_name, &cell, &code)
+    }
+}
+
+impl crate::runtime::thread_sharing::ThreadSharing {
+    pub(crate) fn atomic_array_entry_exists(&self, arr_name: &str) -> bool {
+        let atomic_key = atomic_lane_str_key(arr_name, false);
+        matches!(
+            self.shared_vars
+                .atomic_lane_scope(arr_name)
+                .own_map()
+                .read()
+                .unwrap()
+                .get(atomic_key)
+                .map(Value::view),
+            Some(ValueView::Array(..))
+        )
     }
 }

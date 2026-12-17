@@ -139,9 +139,12 @@ impl Interpreter {
         };
         let alias_keys = alias_tags
             .as_deref()
-            .map(|tags| self.export_alias_family_keys(package.as_str(), &name, tags))
+            .map(|tags| {
+                self.module
+                    .export_alias_family_keys(package.as_str(), &name, tags)
+            })
             .unwrap_or_default();
-        let unit_module = self.declared_unit_module_here().cloned();
+        let unit_module = self.module.declared_unit_module_here().cloned();
         let suppress_exports = self.module.suppress_exports;
         let unit = self.current_unit;
         let loading_module = self.module.module_load_stack.last().cloned();
@@ -154,7 +157,7 @@ impl Interpreter {
         } else {
             Vec::new()
         };
-        let mut routines = self.routines_mut();
+        let mut routines = self.types.routines_mut();
         let table = crate::runtime::cow_table_mut(&mut routines.functions);
         // A key the live table already has (a redeclaration, a re-load) keeps
         // its eager, error-raising path.
@@ -245,7 +248,7 @@ impl Interpreter {
         // §2.4); both leave the table first, so the registration code sees
         // nothing pending under the base.
         let (entries, aliases) = {
-            let mut routines = self.routines_mut();
+            let mut routines = self.types.routines_mut();
             let table = crate::runtime::cow_table_mut(&mut routines.functions);
             (table.take_pending_base(base), table.take_aliases_base(base))
         };
@@ -265,7 +268,7 @@ impl Interpreter {
             return;
         }
         let (entries, aliases) = {
-            let mut routines = self.routines_mut();
+            let mut routines = self.types.routines_mut();
             let table = crate::runtime::cow_table_mut(&mut routines.functions);
             let entries = table.take_pending_under(package);
             let mut aliases = table.take_aliases_under(package);
@@ -314,7 +317,7 @@ impl Interpreter {
             return;
         }
         let (entries, aliases) = {
-            let mut routines = self.routines_mut();
+            let mut routines = self.types.routines_mut();
             let table = crate::runtime::cow_table_mut(&mut routines.functions);
             (table.take_all_pending(), table.take_all_aliases())
         };

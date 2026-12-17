@@ -4528,7 +4528,7 @@ impl Interpreter {
             }
             // Cost: O(1).
             OpCode::WarnSuppressPop => {
-                self.pop_warn_suppression();
+                self.io.pop_warn_suppression();
                 *ip += 1;
             }
             // Cost: O(l), l = locals synced into env for the block to capture,
@@ -4736,10 +4736,10 @@ impl Interpreter {
                 // carrier (`EVAL`), log the write and drain it into this
                 // frame's slots so a later slot read sees it.
                 let lex_write = Self::nqp_op_binds_lexical(*id);
-                let carrier_saved = lex_write.then(|| self.begin_carrier());
+                let carrier_saved = lex_write.then(|| self.coherence.begin_carrier());
                 let ran = self.exec_nqp_op(*id, *arity as usize);
                 if let Some(saved) = carrier_saved {
-                    let written = self.end_carrier(saved);
+                    let written = self.coherence.end_carrier(saved);
                     if ran.is_ok() {
                         self.writeback_carrier_writes(code, &written);
                     }
@@ -6488,7 +6488,7 @@ impl Interpreter {
                 if *declare_ancestors {
                     self.declare_package_ancestors(code.const_sym(*name_idx));
                 }
-                self.release_foreign_provenance(&name);
+                self.module.release_foreign_provenance(&name);
                 // A child module's `unit package Parent;` runs after `Parent`
                 // declared itself a class (`unit class Parent; use Parent::Child;`):
                 // the package statement re-opens the namespace, it does not
@@ -6546,19 +6546,20 @@ impl Interpreter {
                 self.update_local_if_exists(code, &name, &pkg_val);
                 if storage != name {
                     self.bind_lexical_type_keys(&storage, &[name.as_str()]);
-                    self.adopt_lexical_type_metadata(&storage);
+                    self.types.adopt_lexical_type_metadata(&storage);
                 }
                 // Mark as my-scoped so the package is hidden from global
                 // lookups and package stash resolution outside its scope.
-                self.mark_my_scoped_package_item(storage.clone());
+                self.types.mark_my_scoped_package_item(storage.clone());
                 let name_sym = Symbol::intern(&name);
                 self.record_lexical_package_unit(name_sym);
                 // A module's routine names `Name::member` from wherever it is
                 // called, through its unit's record of the lexical heads; a
                 // package holding no type records no type key (#17720).
-                if storage != name && self.module_load_active() {
+                if storage != name && self.module.module_load_active() {
                     let unit = self.executing_unit_sym_for_module_load();
-                    self.record_unit_lexical_types(unit, std::iter::once(&storage));
+                    self.module
+                        .record_unit_lexical_types(unit, std::iter::once(&storage));
                 }
                 // Mark as block-declared so the name is cleaned up
                 // when the enclosing block scope exits.
@@ -6892,14 +6893,14 @@ impl Interpreter {
                 if name == "attributes"
                     && let ValueView::Str(s) = value.view()
                 {
-                    loan_env!(self, set_attributes_pragma(&s));
+                    loan_env!(self, module.set_attributes_pragma(&s));
                 }
                 *ip += 1;
             }
             // Cost: O(t), t = length of the message (one write to the stderr sink).
             OpCode::Trace(text_idx) => {
                 let text = Self::const_str(code, *text_idx);
-                self.output_sink_mut().emit_stderr(text);
+                self.io.output_sink_mut().emit_stderr(text);
                 *ip += 1;
             }
             // Cost: O(r), r = length of the record (a hash lookup; one write the first time).

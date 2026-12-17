@@ -580,7 +580,7 @@ impl Interpreter {
         if composed.is_empty() {
             return;
         }
-        self.clear_private_zeroarg_method_cache();
+        self.caches.clear_private_zeroarg_method_cache();
         let mut registry = self.registry_mut();
         if !registry.classes.contains_key(class_name) {
             return;

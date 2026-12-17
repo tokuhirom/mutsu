@@ -19,13 +19,17 @@
 use super::*;
 
 impl Interpreter {
+
+}
+
+impl crate::runtime::module_state::ModuleState {
     /// Keep the error of a preload of `module` whose body died.
     // Cost: O(1) amortized (a copy-on-write table insert).
     pub(crate) fn note_failed_preload(&mut self, module: &str, err: &RuntimeError) {
-        if err.is_unsatisfied_dependency() || self.module.world.loaded_modules.read().contains(module) {
+        if err.is_unsatisfied_dependency() || self.world.loaded_modules.read().contains(module) {
             return;
         }
-        crate::runtime::cow_table_mut(&mut self.module.world.module_visibility.write_guard().failed_preloads)
+        crate::runtime::cow_table_mut(&mut self.world.module_visibility.write_guard().failed_preloads)
             .entry(module.to_string())
             .or_insert_with(|| (err.message.to_string(), err.exception.as_deref().cloned()));
     }
@@ -34,10 +38,10 @@ impl Interpreter {
     /// with `err`: the preload's, if the preload's module body died first.
     // Cost: O(1).
     pub(crate) fn in_place_use_error(&mut self, module: &str, err: RuntimeError) -> RuntimeError {
-        if self.module.world.module_visibility.read().failed_preloads.is_empty() {
+        if self.world.module_visibility.read().failed_preloads.is_empty() {
             return err;
         }
-        match crate::runtime::cow_table_mut(&mut self.module.world.module_visibility.write_guard().failed_preloads)
+        match crate::runtime::cow_table_mut(&mut self.world.module_visibility.write_guard().failed_preloads)
             .remove(module)
         {
             Some((message, exception)) => {

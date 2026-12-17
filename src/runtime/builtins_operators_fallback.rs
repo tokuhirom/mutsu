@@ -1239,7 +1239,7 @@ impl Interpreter {
                 // the head's meaning on the bareword path too.
                 if !is_enum
                     && (constants_only || !self.is_declared_package(target))
-                    && !self.is_published_outer_package(head.as_str(), target)
+                    && !self.module.is_published_outer_package(head.as_str(), target)
                 {
                     return None;
                 }

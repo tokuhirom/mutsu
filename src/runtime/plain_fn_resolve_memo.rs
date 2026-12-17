@@ -48,7 +48,7 @@ use super::*;
 ///
 /// The executing units -- [`Interpreter::executing_unit_sym`] and its
 /// module-load variant -- are recorded only for a compunit-scoped name
-/// ([`Interpreter::is_unit_scoped_routine_sym`]), the one kind whose answer
+/// ([`crate::runtime::module_state::ModuleState::is_unit_scoped_routine_sym`]), the one kind whose answer
 /// can also depend on the frame that runs the call: the unit-private
 /// fallback and the merge check of an exported routine both read them. With
 /// them in the key, such a name is memoized like any other (ADR-12529
@@ -79,7 +79,7 @@ impl Interpreter {
         }
         // An imported operator's visibility depends on the executing frame,
         // not only on `current_unit` (#9944).
-        if self.operator_has_import_scope(name) {
+        if self.module.operator_has_import_scope(name) {
             return None;
         }
         if !self.dispatch.empty_sig_proto_names.is_empty()
@@ -87,7 +87,7 @@ impl Interpreter {
         {
             return None;
         }
-        let executing_units = self.is_unit_scoped_routine_sym(name_sym).then(|| {
+        let executing_units = self.module.is_unit_scoped_routine_sym(name_sym).then(|| {
             (
                 self.executing_unit_sym(),
                 self.executing_unit_sym_for_module_load(),
@@ -105,26 +105,7 @@ impl Interpreter {
         ))
     }
 
-    pub(crate) fn plain_fn_resolve_memo_get(
-        &self,
-        key: &PlainFnResolveKey,
-    ) -> Option<Arc<FunctionDef>> {
-        self.caches
-            .plain_fn_resolve_memo
-            .get(self.caches.fn_resolve_gen, key)
-            .cloned()
-    }
 
-    pub(crate) fn plain_fn_resolve_memo_insert(
-        &mut self,
-        key: PlainFnResolveKey,
-        def: &Arc<FunctionDef>,
-    ) {
-        let generation = self.caches.fn_resolve_gen;
-        self.caches
-            .plain_fn_resolve_memo
-            .insert(generation, key, def.clone());
-    }
 
     /// The routine `name` of the executing package, when a compunit-private
     /// routine of the same name would otherwise answer the bare name first.
@@ -149,7 +130,7 @@ impl Interpreter {
         // Only a routine of the same compunit is an inner scope of it: the
         // current package can still be a caller's when a routine of another
         // compunit runs (a module's export called from a second module).
-        let private_unit = self.unit_of_source(private.source_file.as_deref());
+        let private_unit = self.io.unit_of_source(private.source_file.as_deref());
         let frame = self.routine_stack.last();
         let packages = [
             Some(self.current_package_sym()),
@@ -164,7 +145,7 @@ impl Interpreter {
                 self.routines()
                     .functions
                     .get(&crate::qualified::qualified(package, name_sym))
-                    .filter(|def| self.unit_of_source(def.source_file.as_deref()) == private_unit)
+                    .filter(|def| self.io.unit_of_source(def.source_file.as_deref()) == private_unit)
                     .cloned()
             })
     }
@@ -182,7 +163,28 @@ impl Interpreter {
         {
             return None;
         }
-        self.unit_private_routine_from(self.current_unit, name_sym)
+        self.module.unit_private_routine_from(self.current_unit, name_sym)
+    }
+}
+
+impl crate::runtime::resolution_caches::ResolutionCaches {
+    pub(crate) fn plain_fn_resolve_memo_get(
+        &self,
+        key: &PlainFnResolveKey,
+    ) -> Option<Arc<FunctionDef>> {
+        self.plain_fn_resolve_memo
+            .get(self.fn_resolve_gen, key)
+            .cloned()
+    }
+
+    pub(crate) fn plain_fn_resolve_memo_insert(
+        &mut self,
+        key: PlainFnResolveKey,
+        def: &Arc<FunctionDef>,
+    ) {
+        let generation = self.fn_resolve_gen;
+        self.plain_fn_resolve_memo
+            .insert(generation, key, def.clone());
     }
 }
 
@@ -205,7 +207,7 @@ mod tests {
             .expect("setup program runs");
         let first = resolve(&mut i, "plain").expect("plain resolves");
         let key = i.plain_fn_resolve_key("plain").expect("keyable name");
-        let memo = i.plain_fn_resolve_memo_get(&key).expect("memoized");
+        let memo = i.caches.plain_fn_resolve_memo_get(&key).expect("memoized");
         assert!(Arc::ptr_eq(&first, &memo));
 
         let before = i.caches.fn_resolve_gen;
@@ -216,7 +218,7 @@ mod tests {
             "a registration moves the generation"
         );
         assert!(
-            i.plain_fn_resolve_memo_get(&key).is_none(),
+            i.caches.plain_fn_resolve_memo_get(&key).is_none(),
             "the old answer is not served under the new generation"
         );
         let again = resolve(&mut i, "plain").expect("plain still resolves");
@@ -232,6 +234,6 @@ mod tests {
             .expect("setup program runs");
         let _ = resolve(&mut i, "m");
         let key = i.plain_fn_resolve_key("m").expect("keyable name");
-        assert!(i.plain_fn_resolve_memo_get(&key).is_none());
+        assert!(i.caches.plain_fn_resolve_memo_get(&key).is_none());
     }
 }

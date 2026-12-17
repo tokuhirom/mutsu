@@ -216,7 +216,7 @@ impl Interpreter {
         let mut def = only.clone();
         // Compile once at plan build instead of per construction.
         if def.compiled_code.is_none() {
-            let dist = self.resolve_package_distribution(mro_class);
+            let dist = self.module.resolve_package_distribution(mro_class);
             Self::compile_method_def_in_place_with_dist(&mut def, mro_class, dist);
             def.compiled_code.as_ref()?;
         }
@@ -273,7 +273,7 @@ impl Interpreter {
         // Every step receives the same arguments: their half of the lean
         // frame's per-call check is answered once (`vm_phase_step_lean`).
         let pargs = crate::vm::vm_phase_step_lean::PhaseStepArgs::new(args, live_has_alias);
-        let staged = method_name == "BUILD" && self.has_staged_ancestor_attr_defaults(&cell);
+        let staged = method_name == "BUILD" && self.types.has_staged_ancestor_attr_defaults(&cell);
         for step in steps.iter() {
             crate::alloc_scope!("phase-steps:step");
             if staged {

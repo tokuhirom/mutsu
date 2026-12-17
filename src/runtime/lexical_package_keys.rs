@@ -128,19 +128,8 @@ impl Interpreter {
         self.env_mut()
             .insert(short.as_str().to_string(), value.clone());
         if let ValueView::Package(storage) = value.view() {
-            self.register_package_block_type(name_sym, storage);
+            self.types.register_package_block_type(name_sym, storage);
         }
-    }
-
-    /// Record that `qualified` (`M::G`) was declared inside its package's
-    /// block, stored as `storage` (see `TypeState::package_block_types`).
-    // Cost: O(1) expected; a copy of the table when a thread clone shares it.
-    pub(crate) fn register_package_block_type(&mut self, qualified: Symbol, storage: Symbol) {
-        if self.types.package_block_types.get(&qualified) == Some(&storage) {
-            return;
-        }
-        crate::runtime::cow_table_mut(&mut self.types.package_block_types)
-            .insert(qualified, storage);
     }
 
     /// The storage name of the type or package `name` that the running
@@ -205,5 +194,17 @@ impl Interpreter {
             && text.as_bytes()[name.len()] == 0
             && self.has_type_direct(text))
         .then_some(storage)
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Record that `qualified` (`M::G`) was declared inside its package's
+    /// block, stored as `storage` (see `TypeState::package_block_types`).
+    // Cost: O(1) expected; a copy of the table when a thread clone shares it.
+    pub(crate) fn register_package_block_type(&mut self, qualified: Symbol, storage: Symbol) {
+        if self.package_block_types.get(&qualified) == Some(&storage) {
+            return;
+        }
+        crate::runtime::cow_table_mut(&mut self.package_block_types).insert(qualified, storage);
     }
 }

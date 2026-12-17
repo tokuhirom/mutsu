@@ -502,7 +502,7 @@ impl Interpreter {
                 let type_name = args[0].to_string_value();
                 let key = args[1].to_string_value();
                 let value = args[2].clone();
-                self.type_metadata_mut(type_name)
+                self.types.type_metadata_mut(type_name)
                     .insert(key, value);
                 Ok(Value::NIL)
             }
@@ -985,7 +985,7 @@ impl Interpreter {
                 if is_callable {
                     self.push_warn_suppression();
                     let result = self.call_sub_value(first, Vec::new());
-                    self.pop_warn_suppression();
+                    self.io.pop_warn_suppression();
                     match result {
                         Err(e) if e.is_warn() => Ok(Value::NIL),
                         other => other,

@@ -253,7 +253,7 @@ impl Interpreter {
                 let (root, mut mixed) = if local || non_transitive {
                     (class_name.clone(), Vec::new())
                 } else {
-                    self.mixin_class_walk_receiver(class_name.clone())
+                    self.types.mixin_class_walk_receiver(class_name.clone())
                 };
                 let mut base = self.collect_roles_for_class(&root, local, non_transitive, is_instance);
                 mixed.append(&mut base);

@@ -326,7 +326,7 @@ impl Interpreter {
         // into. Those install where execution reaches them, so register each
         // site only once even when the opcode sits inside a repeatedly-called
         // closure.
-        if !self.register_end_phaser_site(site_id) {
+        if !self.control.register_end_phaser_site(site_id) {
             return;
         }
         // An `EVAL`'d snippet is compiled at run time in rakudo, so its ENDs

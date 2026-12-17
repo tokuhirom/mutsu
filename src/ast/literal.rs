@@ -297,6 +297,7 @@ impl Literal {
             Repr::Num(f) => Repr::Num(-f),
             Repr::Rat(n, d) => Repr::Rat(n.checked_neg()?, *d),
             Repr::BigRat(n, d) => Repr::BigRat(Arc::new(-&**n), Arc::clone(d)),
+            Repr::Complex(re, im) => Repr::Complex(-re, -im),
             _ => return None,
         }))
     }

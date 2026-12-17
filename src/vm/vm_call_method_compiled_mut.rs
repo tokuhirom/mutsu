@@ -203,7 +203,7 @@ impl Interpreter {
         // Native default construction (see `try_compiled_method_or_interpret`).
         // The ctor lane's nomination is read before the construction runs:
         // its BUILD/TWEAK calls clear the candidate (`vm_ctor_lane`).
-        let ctor_nominated = new_on_package.is_some_and(|c| self.ctor_lane_nominated(c));
+        let ctor_nominated = new_on_package.is_some_and(|c| self.caches.ctor_lane_nominated(c));
         if let Some(class_name) = new_on_package
             && let Some(result) = loan_env!(self, try_native_default_construct(class_name, &args))
         {
@@ -309,7 +309,7 @@ impl Interpreter {
         // BUILD/TWEAK calls clear the candidate (`vm_bless_lane`).
         let bless_nominated = method == "bless"
             && match target.view() {
-                ValueView::Package(name) => self.take_bless_lane_nomination(&target, name),
+                ValueView::Package(name) => self.caches.take_bless_lane_nomination(&target, name),
                 _ => false,
             };
         if method == "bless"

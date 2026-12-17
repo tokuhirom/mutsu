@@ -162,7 +162,7 @@ impl Interpreter {
             && !value.is_nil()
             // Skip `my`-scoped package items for indirect type lookup (::())
             // since they should not be visible outside their declaring scope.
-            && (!self.is_my_scoped_package_item(name)
+            && (!self.types.is_my_scoped_package_item(name)
                 && (!self.is_my_scoped_type_name(name) || self.my_scoped_type_visible_here(name)))
         {
             // A positional or associative variable a routine's capture shares
@@ -239,7 +239,7 @@ impl Interpreter {
         // and `roast/S11-modules/require.t`'s `GlobalOuter.load` case.
         let name_sym = Symbol::intern(name);
         let name_is_qualified = crate::qualified::is_qualified(name_sym);
-        if !self.is_require_loaded_type_name(name)
+        if !self.module.is_require_loaded_type_name(name)
             && ((name_is_qualified
                 && (crate::known_compound_types::is_known_compound_type(name)
                     // Every core metamodel class and role is reachable as
@@ -254,7 +254,7 @@ impl Interpreter {
                 || self.has_class(name)
                 || self.is_role(name)
                 || (self.registry().enum_types.contains_key(name)
-                    && !self.is_my_scoped_package_item(name))
+                    && !self.types.is_my_scoped_package_item(name))
                 // An `our` subset is a package symbol like a class (ADR-17216:
                 // one declared by `EVAL` on another thread, or in a routine
                 // that has returned, is still found). A `my subset` also files
@@ -321,7 +321,7 @@ impl Interpreter {
                     // in a returned routine, or on another thread): the enum's
                     // stash lists its keys.
                     || (self.registry().enum_types.contains_key(first)
-                        && !self.is_my_scoped_package_item(first))))
+                        && !self.types.is_my_scoped_package_item(first))))
         {
             Value::package(Symbol::intern(first))
         } else {

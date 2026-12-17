@@ -174,7 +174,7 @@ impl Interpreter {
         // it). Without this, `{ my class A {} }; my A $x` would report the
         // in-scope "insufficiently type-like" BadType instead of raku's
         // "Type 'A' is not declared".
-        if !crate::qualified::is_qualified_str(name) && self.is_name_suppressed(name) {
+        if !crate::qualified::is_qualified_str(name) && self.types.is_name_suppressed(name) {
             return false;
         }
         self.module.chain_declared_packages.contains(name)
@@ -692,17 +692,6 @@ impl Interpreter {
         crate::runtime::routine_tables::RoutinesReadGuard::new(&self.types.routines)
     }
 
-    /// Write access to this execution context's routine tables. Moves the
-    /// registry write generation, as a registry write does: memos keyed by it
-    /// cover what the routine tables answer too.
-    #[inline]
-    pub(crate) fn routines_mut(&self) -> crate::runtime::routine_tables::RoutinesWriteGuard<'_> {
-        self.types.registry_write_gen.store(
-            crate::runtime::registry_gen::next_generation(),
-            std::sync::atomic::Ordering::Relaxed,
-        );
-        crate::runtime::routine_tables::RoutinesWriteGuard::new(&self.types.routines)
-    }
 
     /// Current registry write generation: a value that names the content of
     /// both the world registry and this thread's routine tables. It moves on
@@ -765,36 +754,16 @@ impl Interpreter {
         &self.io.io_handles
     }
 
-    /// Read access to the shared [`OutputSink`]. Same guard discipline as
-    /// [`Self::io_handles`]: never hold the returned guard across a call that
-    /// re-enters another output operation.
-    #[inline]
-    pub(crate) fn output_sink(&self) -> output_sink::OutputSinkReadGuard<'_> {
-        output_sink::OutputSinkReadGuard::new(&self.io.output_sink, "output_sink")
-    }
 
-    /// Write access to the shared [`OutputSink`]. Same guard discipline as
-    /// [`Self::output_sink`].
-    #[inline]
-    pub(crate) fn output_sink_mut(&self) -> output_sink::OutputSinkWriteGuard<'_> {
-        output_sink::OutputSinkWriteGuard::new(&self.io.output_sink, "output_sink")
-    }
 
     /// What the last output routine got back from a user handle's `print`
     /// (see `OutputSink::last_handle_result`), taken so a later routine's value
     /// cannot be mistaken for it.
     // Cost: O(1).
     pub(crate) fn take_output_handle_result(&self) -> Option<Value> {
-        self.output_sink_mut().last_handle_result.take()
+        self.io.output_sink_mut().last_handle_result.take()
     }
 
-    /// Allocate a fresh handle id, store `state` under it, and return the id.
-    /// Build `state` fully (including anything that needs `&self`, e.g.
-    /// `default_line_separators()`) *before* calling this.
-    // Cost: O(1) amortised.
-    pub(super) fn insert_handle_state(&mut self, state: IoHandleState) -> usize {
-        self.io.io_handles.insert(state)
-    }
 
     /// Normalize a scoped `state`-variable storage key into a form stable across
     /// mutsu's two compilations of the same routine (the registered body `&f` and
@@ -823,5 +792,44 @@ impl Interpreter {
             }
         }
         out
+    }
+}
+
+impl crate::runtime::io_state::IoState {
+    /// Read access to the shared [`OutputSink`]. Same guard discipline as
+    /// [`Interpreter::io_handles`]: never hold the returned guard across a call that
+    /// re-enters another output operation.
+    #[inline]
+    pub(crate) fn output_sink(&self) -> output_sink::OutputSinkReadGuard<'_> {
+        output_sink::OutputSinkReadGuard::new(&self.output_sink, "output_sink")
+    }
+
+    /// Write access to the shared [`OutputSink`]. Same guard discipline as
+    /// [`Self::output_sink`].
+    #[inline]
+    pub(crate) fn output_sink_mut(&self) -> output_sink::OutputSinkWriteGuard<'_> {
+        output_sink::OutputSinkWriteGuard::new(&self.output_sink, "output_sink")
+    }
+
+    /// Allocate a fresh handle id, store `state` under it, and return the id.
+    /// Build `state` fully (including anything that needs `&self`, e.g.
+    /// `default_line_separators()`) *before* calling this.
+    // Cost: O(1) amortised.
+    pub(super) fn insert_handle_state(&mut self, state: IoHandleState) -> usize {
+        self.io_handles.insert(state)
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Write access to this execution context's routine tables. Moves the
+    /// registry write generation, as a registry write does: memos keyed by it
+    /// cover what the routine tables answer too.
+    #[inline]
+    pub(crate) fn routines_mut(&self) -> crate::runtime::routine_tables::RoutinesWriteGuard<'_> {
+        self.registry_write_gen.store(
+            crate::runtime::registry_gen::next_generation(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        crate::runtime::routine_tables::RoutinesWriteGuard::new(&self.routines)
     }
 }

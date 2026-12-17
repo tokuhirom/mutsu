@@ -37,13 +37,13 @@ impl Interpreter {
         });
         let [export, export_all, export_default] = *FIXED;
         let owner = Symbol::intern(package);
-        self.record_export_namespace(unit, owner, export);
-        self.record_export_namespace(unit, owner, export_all);
+        self.module.record_export_namespace(unit, owner, export);
+        self.module.record_export_namespace(unit, owner, export_all);
         if tags.is_empty() {
-            self.record_export_namespace(unit, owner, export_default);
+            self.module.record_export_namespace(unit, owner, export_default);
         }
         for tag in tags {
-            self.record_export_namespace(
+            self.module.record_export_namespace(
                 unit,
                 owner,
                 crate::qualified::qualified(export, Symbol::intern(tag)),
@@ -51,14 +51,17 @@ impl Interpreter {
         }
     }
 
+}
+
+impl crate::runtime::module_state::ModuleState {
     fn record_export_namespace(&mut self, unit: Symbol, owner: Symbol, name: Symbol) {
-        if !self.module.world.unit_export_namespaces.read().contains(&(unit, name)) {
-            cow_table_mut(&mut self.module.world.unit_export_namespaces.write_guard()).insert((unit, name));
+        if !self.world.unit_export_namespaces.read().contains(&(unit, name)) {
+            cow_table_mut(&mut self.world.unit_export_namespaces.write_guard()).insert((unit, name));
         }
         if !crate::qualified::is_global_package(owner) {
             let public = crate::qualified::qualified(owner, name);
-            if !self.module.world.package_export_namespaces.read().contains(&public) {
-                cow_table_mut(&mut self.module.world.package_export_namespaces.write_guard()).insert(public);
+            if !self.world.package_export_namespaces.read().contains(&public) {
+                cow_table_mut(&mut self.world.package_export_namespaces.write_guard()).insert(public);
             }
         }
     }

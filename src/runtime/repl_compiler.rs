@@ -380,7 +380,7 @@ impl Interpreter {
         if !ctx.routines.is_empty() {
             let keys: Vec<Symbol> = ctx.routines.iter().map(|(k, _)| *k).collect();
             {
-                let mut registry = self.routines_mut();
+                let mut registry = self.types.routines_mut();
                 let functions = registry.functions_mut();
                 for (key, def) in &ctx.routines {
                     functions.insert(*key, def.clone());

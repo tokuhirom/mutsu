@@ -98,8 +98,8 @@ impl Interpreter {
             // answers the compile-time `$*CU`, so `scope =:= $*CU` holds for
             // the unit scope.
             // A BEGIN of a nested block is in that block's scope (#17515).
-            "current-scope" if self.begin_block_scope_id() != 0 => {
-                let id = self.begin_block_scope_id();
+            "current-scope" if self.control.begin_block_scope_id() != 0 => {
+                let id = self.control.begin_block_scope_id();
                 Some(Ok(self
                     .module
                     .begin_block_scopes
@@ -198,7 +198,7 @@ impl Interpreter {
         // A nested block's own scope holds only what the block declares,
         // which the resolver does not model at BEGIN time: nothing of the
         // unit's view is in it (#17515).
-        if current_scope_only && self.begin_block_scope_id() != 0 {
+        if current_scope_only && self.control.begin_block_scope_id() != 0 {
             return Ok(Value::NIL);
         }
         if let Some(routine) = name.strip_prefix('&') {
@@ -233,12 +233,6 @@ impl Interpreter {
         Ok(Value::NIL)
     }
 
-    /// The block id of the innermost open BEGIN-time region: 0 for the unit's
-    /// own scope (#17515).
-    // Cost: O(1).
-    fn begin_block_scope_id(&self) -> u32 {
-        self.control.check_phaser_scopes.last().copied().unwrap_or(0)
-    }
 
     /// The sigilless term `name` a BEGIN phaser sees: a binding of its scope,
     /// or one a `sub EXPORT` bound in an import set open around it.
@@ -256,5 +250,14 @@ impl Interpreter {
         let mut attrs = std::collections::HashMap::new();
         attrs.insert("lexical-name".to_string(), Value::str(name));
         Value::make_instance(Symbol::intern("RakuAST::Declaration::Import"), attrs)
+    }
+}
+
+impl crate::runtime::control_state::ControlState {
+    /// The block id of the innermost open BEGIN-time region: 0 for the unit's
+    /// own scope (#17515).
+    // Cost: O(1).
+    fn begin_block_scope_id(&self) -> u32 {
+        self.check_phaser_scopes.last().copied().unwrap_or(0)
     }
 }

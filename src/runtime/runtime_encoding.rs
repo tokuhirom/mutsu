@@ -99,63 +99,9 @@ impl Interpreter {
         })
     }
 
-    /// Register a user-defined encoding. Returns Ok(()) on success,
-    /// or the conflicting name on failure.
-    pub(crate) fn register_encoding(&mut self, entry: EncodingEntry) -> Result<(), String> {
-        // Check for conflicts
-        let name_fc = entry.name.to_lowercase();
-        for existing in self.io.encoding_registry.iter() {
-            if existing.name.to_lowercase() == name_fc {
-                return Err(entry.name);
-            }
-            if existing
-                .alternative_names
-                .iter()
-                .any(|alt| alt.to_lowercase() == name_fc)
-            {
-                return Err(entry.name);
-            }
-        }
-        for alt in &entry.alternative_names {
-            let alt_fc = alt.to_lowercase();
-            for existing in self.io.encoding_registry.iter() {
-                if existing.name.to_lowercase() == alt_fc {
-                    return Err(alt.clone());
-                }
-                if existing
-                    .alternative_names
-                    .iter()
-                    .any(|a| a.to_lowercase() == alt_fc)
-                {
-                    return Err(alt.clone());
-                }
-            }
-        }
-        crate::runtime::cow_table_mut(&mut self.io.encoding_registry).push(entry);
-        Ok(())
-    }
 
-    pub(crate) fn suppress_name(&mut self, name: &str) {
-        crate::runtime::cow_table_mut(&mut self.types.suppressed_names).insert(name.to_string());
-    }
 
-    pub(crate) fn unsuppress_name(&mut self, name: &str) {
-        crate::runtime::cow_table_mut(&mut self.types.suppressed_names).remove(name);
-    }
 
-    /// Record that `name` is the short name of a type declared inside a class
-    /// body, so bareword resolution keeps probing the owner package chain for it
-    /// even after `unsuppress_name` clears the suppression (see
-    /// `class_scoped_short_names`).
-    pub(crate) fn register_class_scoped_short_name(&mut self, name: &str) {
-        // Already recorded (a re-run declaration): no write, so no copy of a
-        // table a thread clone still shares (#13010).
-        if self.types.class_scoped_short_names.contains(name) {
-            return;
-        }
-        crate::runtime::cow_table_mut(&mut self.types.class_scoped_short_names)
-            .insert(name.to_string());
-    }
 
     /// Whether the innermost named routine running is a method of `package`
     /// (a `my class` declared now is lexical to that method, not part of
@@ -169,40 +115,7 @@ impl Interpreter {
             .is_some_and(|frame| frame.is_method && frame.package == package)
     }
 
-    /// Push a new lexical class scope frame.
-    pub(crate) fn push_lexical_class_scope(&mut self) {
-        self.types.lexical_class_scopes.push(Vec::new());
-        self.types.lexical_class_pending_scopes.push(Vec::new());
-    }
 
-    /// Pop a lexical class scope frame, suppressing all class names registered
-    /// in it (see `lexical_class_scope_names`) and releasing this frame's
-    /// pending-stub records (see `lexical_class_pending`). Restoring the *env
-    /// binding* each of those names shadowed is not this function's job any
-    /// more (ADR-0047 D2/P2): a `my class Foo` registers its resolved name
-    /// through `register_lexical_class`, which also enrolls it in
-    /// `block_declared_vars` exactly like a `my $x` — the general block-exit
-    /// restore in `vm_misc_scope.rs` (the `saved_env`/`current_env`/
-    /// `block_declared` dance) then reverts the bare-name env binding to
-    /// whatever the enclosing scope had, the same way it reverts an ordinary
-    /// lexical variable. This function only has to keep the name suppressed so
-    /// bareword resolution outside the block does not fall back to a
-    /// registry hit for the (now out-of-scope) storage name.
-    pub(crate) fn pop_lexical_class_scope(&mut self) {
-        if let Some(names) = self.types.lexical_class_scopes.pop() {
-            for name in names {
-                crate::runtime::cow_table_mut(&mut self.types.suppressed_names).insert(name);
-            }
-        }
-        if let Some(owned) = self.types.lexical_class_pending_scopes.pop() {
-            for (qualified, storage) in owned {
-                if self.types.lexical_class_pending.get(&qualified) == Some(&storage) {
-                    self.types.lexical_class_pending.remove(&qualified);
-                }
-                self.types.lexical_class_awaiting.remove(&storage);
-            }
-        }
-    }
 
     /// A storage name a currently-open lexical scope registered `qualified`
     /// under, if that declaration is STILL a stub (`class C { ... }` not yet
@@ -264,28 +177,7 @@ impl Interpreter {
             .then_some(storage)
     }
 
-    /// Record `storage` as `qualified`'s current declaration in the innermost
-    /// open lexical scope, so a later same-scope statement can find it via
-    /// `lexical_class_pending_stub` if it is still a stub when that happens.
-    pub(crate) fn record_lexical_class_pending(&mut self, qualified: String, storage: String) {
-        self.types
-            .lexical_class_pending
-            .insert(qualified.clone(), storage.clone());
-        if let Some(frame) = self.types.lexical_class_pending_scopes.last_mut() {
-            frame.push((qualified, storage));
-        }
-    }
 
-    /// The names the innermost lexical class scope has claimed so far. Block exit
-    /// consults this to keep a `my class` binding from propagating out with the
-    /// general "a Package declared in a block stays visible" rule.
-    pub(crate) fn lexical_class_scope_names(&self) -> &[String] {
-        self.types
-            .lexical_class_scopes
-            .last()
-            .map(Vec::as_slice)
-            .unwrap_or(&[])
-    }
 
     /// Register a class name as lexically scoped in the current block.
     ///
@@ -477,43 +369,10 @@ impl Interpreter {
         self.registry_mut().namespaced_lexical_types.insert(fq_name);
     }
 
-    pub(crate) fn mark_my_scoped_package_item(&mut self, fq_name: String) {
-        // Already marked (a re-run declaration): no write, so no copy of a
-        // table a thread clone still shares.
-        if self.types.my_scoped_package_items.contains(&fq_name) {
-            return;
-        }
-        crate::runtime::cow_table_mut(&mut self.types.my_scoped_package_items).insert(fq_name);
-    }
 
-    /// Mark a fully-qualified name as explicitly `our`-scoped, overriding any
-    /// `my`-scoped marking of the same name. Needed where one Raku routine is
-    /// registered from several declarations of differing scope: an
-    /// `our proto sub` publishes the name while each bare `multi` candidate
-    /// would otherwise mark it lexical.
-    pub(crate) fn mark_our_scoped_package_item(&mut self, fq_name: String) {
-        crate::runtime::cow_table_mut(&mut self.types.my_scoped_package_items).remove(&fq_name);
-        crate::runtime::cow_table_mut(&mut self.types.our_scoped_package_items).insert(fq_name);
-    }
 
-    /// Check if a fully-qualified name is `my`-scoped within its parent package.
-    pub(crate) fn is_my_scoped_package_item(&self, fq_name: &str) -> bool {
-        self.types.my_scoped_package_items.contains(fq_name)
-            && !self.types.our_scoped_package_items.contains(fq_name)
-    }
 
-    /// Mark `name` as registered while loading a foreign compunit via runtime
-    /// `require` (see [`ModuleState::require_loaded_type_names`](crate::runtime::module_state::ModuleState::require_loaded_type_names)'s doc comment).
-    pub(crate) fn mark_require_loaded_type_name(&mut self, name: String) {
-        crate::runtime::cow_table_mut(&mut self.module.require_loaded_type_names).insert(name);
-    }
 
-    /// Check whether `name` was registered while loading a foreign compunit
-    /// via runtime `require`, and so must not be trusted by a lookup that
-    /// ignores the declaring call frame's lifetime.
-    pub(crate) fn is_require_loaded_type_name(&self, name: &str) -> bool {
-        self.module.require_loaded_type_names.contains(name)
-    }
 
     /// Check whether `fq_name` is the source-facing name of a lexically scoped
     /// type. Lexical types use an opaque NUL-suffixed registry key, so the
@@ -537,13 +396,13 @@ impl Interpreter {
             || registry.roles.contains_key(fq_name)
             || registry.enum_types.contains_key(fq_name)
             || registry.subsets.contains_key(fq_name);
-        if exact_key && self.is_my_scoped_package_item(fq_name) {
+        if exact_key && self.types.is_my_scoped_package_item(fq_name) {
             return true;
         }
         registry
             .lexical_type_keys_for(fq_name)
             .iter()
-            .any(|key| self.is_my_scoped_package_item(key))
+            .any(|key| self.types.is_my_scoped_package_item(key))
     }
 
     /// Whether a lexically scoped type's source-facing name is visible from
@@ -616,7 +475,7 @@ impl Interpreter {
                 .chain(registry.roles.keys())
                 .find(|key| {
                     (key.starts_with(&prefix) || key.as_str() == fq_name)
-                        && self.is_my_scoped_package_item(key)
+                        && self.types.is_my_scoped_package_item(key)
                 })
                 .cloned()
         };
@@ -673,20 +532,10 @@ impl Interpreter {
     /// in 'M'" for `M::f()` — from *inside* the declaring package as well as
     /// from outside. Only `our sub f` is a package symbol.
     pub(crate) fn qualified_name_hidden_here(&self, fq_name: &str) -> bool {
-        crate::qualified::is_qualified_str(fq_name) && self.is_my_scoped_package_item(fq_name)
+        crate::qualified::is_qualified_str(fq_name) && self.types.is_my_scoped_package_item(fq_name)
     }
 
-    pub(crate) fn is_name_suppressed(&self, name: &str) -> bool {
-        self.types.suppressed_names.contains(name)
-    }
 
-    /// Check if a bare enum variant name is poisoned (declared by multiple enums).
-    pub(crate) fn is_poisoned_enum_alias(&self, name: &str) -> Option<&str> {
-        self.types
-            .poisoned_enum_aliases
-            .get(name)
-            .map(|s| s.as_str())
-    }
 
     /// Record a bare enum name in the current scope for poisoning detection.
     /// Only marks as poisoned if the name was already declared in the *same*
@@ -721,20 +570,7 @@ impl Interpreter {
         }
     }
 
-    /// Push a new enum scope frame (called on block enter).
-    pub(crate) fn push_enum_scope(&mut self) {
-        self.types.enum_scope_names.push(Vec::new());
-    }
 
-    /// Pop an enum scope frame, removing poisoned aliases for names
-    /// that were introduced in the exiting scope.
-    pub(crate) fn pop_enum_scope(&mut self) {
-        if let Some(names) = self.types.enum_scope_names.pop() {
-            for (name, _) in names {
-                crate::runtime::cow_table_mut(&mut self.types.poisoned_enum_aliases).remove(&name);
-            }
-        }
-    }
 
     /// Resolve a nested class short name to its qualified form through the owner
     /// package chain. For example, if we are inside class `Forest`, this returns
@@ -791,7 +627,7 @@ impl Interpreter {
             }
         }
         // Check method class stack
-        for class_name in self.method_class_stack_syms_rev() {
+        for class_name in self.types.method_class_stack_syms_rev() {
             let qualified = crate::qualified::qualified_text(class_name, name)
                 .as_str()
                 .to_string();
@@ -890,13 +726,6 @@ impl Interpreter {
         self.rebind_argfiles();
     }
 
-    /// The program text begins with `count` `use` statements the command line
-    /// wrote for `-M` (after a leading version pragma): they load and import
-    /// as written, but the program's `$*CU` does not list them (#21119).
-    // Cost: O(1).
-    pub fn set_cli_use_count(&mut self, count: usize) {
-        self.module.cli_use_count = count;
-    }
 
     /// Seed `%*COMPILING<%?OPTIONS>` with mutsu's own subset of the CLI
     /// options this compilation was invoked with (issue #8572). Called once
@@ -959,5 +788,197 @@ impl Interpreter {
             return;
         }
         self.chain_repo_before_default_head(&path);
+    }
+}
+
+impl crate::runtime::io_state::IoState {
+    /// Register a user-defined encoding. Returns Ok(()) on success,
+    /// or the conflicting name on failure.
+    pub(crate) fn register_encoding(&mut self, entry: EncodingEntry) -> Result<(), String> {
+        // Check for conflicts
+        let name_fc = entry.name.to_lowercase();
+        for existing in self.encoding_registry.iter() {
+            if existing.name.to_lowercase() == name_fc {
+                return Err(entry.name);
+            }
+            if existing
+                .alternative_names
+                .iter()
+                .any(|alt| alt.to_lowercase() == name_fc)
+            {
+                return Err(entry.name);
+            }
+        }
+        for alt in &entry.alternative_names {
+            let alt_fc = alt.to_lowercase();
+            for existing in self.encoding_registry.iter() {
+                if existing.name.to_lowercase() == alt_fc {
+                    return Err(alt.clone());
+                }
+                if existing
+                    .alternative_names
+                    .iter()
+                    .any(|a| a.to_lowercase() == alt_fc)
+                {
+                    return Err(alt.clone());
+                }
+            }
+        }
+        crate::runtime::cow_table_mut(&mut self.encoding_registry).push(entry);
+        Ok(())
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// Mark `name` as registered while loading a foreign compunit via runtime
+    /// `require` (see [`ModuleState::require_loaded_type_names`](crate::runtime::module_state::ModuleState::require_loaded_type_names)'s doc comment).
+    pub(crate) fn mark_require_loaded_type_name(&mut self, name: String) {
+        crate::runtime::cow_table_mut(&mut self.require_loaded_type_names).insert(name);
+    }
+
+    /// Check whether `name` was registered while loading a foreign compunit
+    /// via runtime `require`, and so must not be trusted by a lookup that
+    /// ignores the declaring call frame's lifetime.
+    pub(crate) fn is_require_loaded_type_name(&self, name: &str) -> bool {
+        self.require_loaded_type_names.contains(name)
+    }
+
+    /// The program text begins with `count` `use` statements the command line
+    /// wrote for `-M` (after a leading version pragma): they load and import
+    /// as written, but the program's `$*CU` does not list them (#21119).
+    // Cost: O(1).
+    pub fn set_cli_use_count(&mut self, count: usize) {
+        self.cli_use_count = count;
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    pub(crate) fn suppress_name(&mut self, name: &str) {
+        crate::runtime::cow_table_mut(&mut self.suppressed_names).insert(name.to_string());
+    }
+
+    pub(crate) fn unsuppress_name(&mut self, name: &str) {
+        crate::runtime::cow_table_mut(&mut self.suppressed_names).remove(name);
+    }
+
+    /// Record that `name` is the short name of a type declared inside a class
+    /// body, so bareword resolution keeps probing the owner package chain for it
+    /// even after `unsuppress_name` clears the suppression (see
+    /// `class_scoped_short_names`).
+    pub(crate) fn register_class_scoped_short_name(&mut self, name: &str) {
+        // Already recorded (a re-run declaration): no write, so no copy of a
+        // table a thread clone still shares (#13010).
+        if self.class_scoped_short_names.contains(name) {
+            return;
+        }
+        crate::runtime::cow_table_mut(&mut self.class_scoped_short_names)
+            .insert(name.to_string());
+    }
+
+    /// Push a new lexical class scope frame.
+    pub(crate) fn push_lexical_class_scope(&mut self) {
+        self.lexical_class_scopes.push(Vec::new());
+        self.lexical_class_pending_scopes.push(Vec::new());
+    }
+
+    /// Pop a lexical class scope frame, suppressing all class names registered
+    /// in it (see `lexical_class_scope_names`) and releasing this frame's
+    /// pending-stub records (see `lexical_class_pending`). Restoring the *env
+    /// binding* each of those names shadowed is not this function's job any
+    /// more (ADR-0047 D2/P2): a `my class Foo` registers its resolved name
+    /// through `register_lexical_class`, which also enrolls it in
+    /// `block_declared_vars` exactly like a `my $x` — the general block-exit
+    /// restore in `vm_misc_scope.rs` (the `saved_env`/`current_env`/
+    /// `block_declared` dance) then reverts the bare-name env binding to
+    /// whatever the enclosing scope had, the same way it reverts an ordinary
+    /// lexical variable. This function only has to keep the name suppressed so
+    /// bareword resolution outside the block does not fall back to a
+    /// registry hit for the (now out-of-scope) storage name.
+    pub(crate) fn pop_lexical_class_scope(&mut self) {
+        if let Some(names) = self.lexical_class_scopes.pop() {
+            for name in names {
+                crate::runtime::cow_table_mut(&mut self.suppressed_names).insert(name);
+            }
+        }
+        if let Some(owned) = self.lexical_class_pending_scopes.pop() {
+            for (qualified, storage) in owned {
+                if self.lexical_class_pending.get(&qualified) == Some(&storage) {
+                    self.lexical_class_pending.remove(&qualified);
+                }
+                self.lexical_class_awaiting.remove(&storage);
+            }
+        }
+    }
+
+    /// Record `storage` as `qualified`'s current declaration in the innermost
+    /// open lexical scope, so a later same-scope statement can find it via
+    /// `lexical_class_pending_stub` if it is still a stub when that happens.
+    pub(crate) fn record_lexical_class_pending(&mut self, qualified: String, storage: String) {
+        self.lexical_class_pending
+            .insert(qualified.clone(), storage.clone());
+        if let Some(frame) = self.lexical_class_pending_scopes.last_mut() {
+            frame.push((qualified, storage));
+        }
+    }
+
+    /// The names the innermost lexical class scope has claimed so far. Block exit
+    /// consults this to keep a `my class` binding from propagating out with the
+    /// general "a Package declared in a block stays visible" rule.
+    pub(crate) fn lexical_class_scope_names(&self) -> &[String] {
+        self.lexical_class_scopes
+            .last()
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+    }
+
+    pub(crate) fn mark_my_scoped_package_item(&mut self, fq_name: String) {
+        // Already marked (a re-run declaration): no write, so no copy of a
+        // table a thread clone still shares.
+        if self.my_scoped_package_items.contains(&fq_name) {
+            return;
+        }
+        crate::runtime::cow_table_mut(&mut self.my_scoped_package_items).insert(fq_name);
+    }
+
+    /// Mark a fully-qualified name as explicitly `our`-scoped, overriding any
+    /// `my`-scoped marking of the same name. Needed where one Raku routine is
+    /// registered from several declarations of differing scope: an
+    /// `our proto sub` publishes the name while each bare `multi` candidate
+    /// would otherwise mark it lexical.
+    pub(crate) fn mark_our_scoped_package_item(&mut self, fq_name: String) {
+        crate::runtime::cow_table_mut(&mut self.my_scoped_package_items).remove(&fq_name);
+        crate::runtime::cow_table_mut(&mut self.our_scoped_package_items).insert(fq_name);
+    }
+
+    /// Check if a fully-qualified name is `my`-scoped within its parent package.
+    pub(crate) fn is_my_scoped_package_item(&self, fq_name: &str) -> bool {
+        self.my_scoped_package_items.contains(fq_name)
+            && !self.our_scoped_package_items.contains(fq_name)
+    }
+
+    pub(crate) fn is_name_suppressed(&self, name: &str) -> bool {
+        self.suppressed_names.contains(name)
+    }
+
+    /// Check if a bare enum variant name is poisoned (declared by multiple enums).
+    pub(crate) fn is_poisoned_enum_alias(&self, name: &str) -> Option<&str> {
+        self.poisoned_enum_aliases
+            .get(name)
+            .map(|s| s.as_str())
+    }
+
+    /// Push a new enum scope frame (called on block enter).
+    pub(crate) fn push_enum_scope(&mut self) {
+        self.enum_scope_names.push(Vec::new());
+    }
+
+    /// Pop an enum scope frame, removing poisoned aliases for names
+    /// that were introduced in the exiting scope.
+    pub(crate) fn pop_enum_scope(&mut self) {
+        if let Some(names) = self.enum_scope_names.pop() {
+            for (name, _) in names {
+                crate::runtime::cow_table_mut(&mut self.poisoned_enum_aliases).remove(&name);
+            }
+        }
     }
 }

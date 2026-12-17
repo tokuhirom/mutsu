@@ -802,7 +802,7 @@ impl Interpreter {
         why: Value,
     ) -> Result<Value, RuntimeError> {
         let name = self.mop_receiver_owner(target);
-        self.type_metadata_mut(name)
+        self.types.type_metadata_mut(name)
             .insert("__set_why__".to_string(), why.clone());
         Ok(why)
     }
@@ -1434,30 +1434,11 @@ impl Interpreter {
                         _ => {}
                     }
                 }
-                self.builtin_display_name(value_type_name(target))
+                self.types.builtin_display_name(value_type_name(target))
             }
         }))
     }
 
-    /// Resolve a builtin type's `.^name` display name, honoring a global
-    /// rename made via `Foo.^set_name(...)` on that type's shared `Package`
-    /// value. `base` is the type's internal name (e.g. `"Hash"`), the same
-    /// key `dispatch_classhow_method`'s `"set_name"` handler writes
-    /// `__set_name__` under for a `ValueView::Package` — including builtins,
-    /// since real Rakudo genuinely renames a builtin type process-wide when
-    /// `.^set_name` is called directly on its shared type object (verified
-    /// against `raku`: `Hash.^set_name("X")` makes every `%h.^name` report
-    /// `"X"`, not just `Hash.^name` itself). Values whose `.^name` is
-    /// resolved elsewhere (`Package`, `Instance`, `Mixin`, ...) have their
-    /// own overrides and never reach this helper.
-    pub(super) fn builtin_display_name(&self, base: &'static str) -> String {
-        self.types
-            .type_metadata
-            .get(base)
-            .and_then(|m| m.get("__set_name__"))
-            .map(Value::to_string_value)
-            .unwrap_or_else(|| base.to_string())
-    }
 }
 
 /// The native types rakudo's `NativeHOW` governs (`int8`, `num32`, `str`, ...);
@@ -1470,4 +1451,25 @@ fn is_native_type_name(name: &str) -> bool {
             | "uint" | "uint8" | "uint16" | "uint32" | "uint64"
             | "byte" | "atomicint" | "num" | "num32" | "num64" | "str"
     )
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Resolve a builtin type's `.^name` display name, honoring a global
+    /// rename made via `Foo.^set_name(...)` on that type's shared `Package`
+    /// value. `base` is the type's internal name (e.g. `"Hash"`), the same
+    /// key `dispatch_classhow_method`'s `"set_name"` handler writes
+    /// `__set_name__` under for a `ValueView::Package` — including builtins,
+    /// since real Rakudo genuinely renames a builtin type process-wide when
+    /// `.^set_name` is called directly on its shared type object (verified
+    /// against `raku`: `Hash.^set_name("X")` makes every `%h.^name` report
+    /// `"X"`, not just `Hash.^name` itself). Values whose `.^name` is
+    /// resolved elsewhere (`Package`, `Instance`, `Mixin`, ...) have their
+    /// own overrides and never reach this helper.
+    pub(super) fn builtin_display_name(&self, base: &'static str) -> String {
+        self.type_metadata
+            .get(base)
+            .and_then(|m| m.get("__set_name__"))
+            .map(Value::to_string_value)
+            .unwrap_or_else(|| base.to_string())
+    }
 }

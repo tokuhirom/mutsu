@@ -162,7 +162,7 @@ impl Interpreter {
         if missing.is_empty() {
             return;
         }
-        let mut routines = self.routines_mut();
+        let mut routines = self.types.routines_mut();
         for entry in missing {
             match entry {
                 WorldTokenEntry::Token { key, def, .. } => {

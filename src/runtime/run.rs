@@ -646,7 +646,7 @@ impl Interpreter {
         // prologue would end it, running its END phasers.
         if parse_result.is_err() && self.control.halted {
             self.finish()?;
-            return Ok(self.output_sink().output.clone());
+            return Ok(self.io.output_sink().output.clone());
         }
         let (mut stmts, finish_content) = match parse_result {
             Ok(parsed) => parsed,
@@ -943,7 +943,7 @@ impl Interpreter {
         // ends as if the mainline had called `exit` there. Whatever the
         // interrupted op left behind (an `await` that gave up on its promise)
         // is not an error of the program's.
-        let body_result = if self.adopt_pending_worker_exit(false) {
+        let body_result = if self.control.adopt_pending_worker_exit(false) {
             body_result.or(Ok(None))
         } else {
             body_result
@@ -1035,7 +1035,7 @@ impl Interpreter {
             && Self::is_inline_catchable(e)
         {
             self.finish()?;
-            return Ok(self.output_sink().output.clone());
+            return Ok(self.io.output_sink().output.clone());
         }
         if let Err(e) = body_result {
             self.report_uncaught_early(&e);
@@ -1142,7 +1142,7 @@ impl Interpreter {
         // when nothing can observe it (no DESTROY classes, no gc log/verify/
         // stats) — see `gc::collect_at_program_end`.
         crate::gc::collect_at_program_end(self.registry_has_destroy_methods());
-        Ok(self.output_sink().output.clone())
+        Ok(self.io.output_sink().output.clone())
     }
 
     /// Whether the mainline's final statement yields a fresh rvalue whose value
@@ -1643,7 +1643,7 @@ impl Interpreter {
         self.drain_shared_thread_output();
         // A worker's `exit` still pending is adopted here at the latest; one
         // that arrives after this point ends the process directly (ADR-11617).
-        self.adopt_pending_worker_exit(true);
+        self.control.adopt_pending_worker_exit(true);
         // LEAVE phasers a top-level `use` attached to the main compunit
         // (`runtime::attach_target`): the mainline is left before END runs.
         // An `exit` leaves no scope in raku, so it skips them.
@@ -1687,7 +1687,7 @@ impl Interpreter {
             // warning) is swallowed in every END body; only a CONTROL handler
             // the body installs itself sees it. Suppression models exactly
             // that: it still lets a handler registered after this point run.
-            let warn_mark = self.warn_suppression_mark();
+            let warn_mark = self.io.warn_suppression_mark();
             self.push_warn_suppression();
             for phaser in phasers.iter().rev() {
                 let (body, captured_env, package) = (&phaser.body, &phaser.env, &phaser.package);
@@ -1809,7 +1809,7 @@ impl Interpreter {
                     self.control.halted = false;
                 }
                 if body_result.is_err() {
-                    self.restore_warn_suppression(warn_mark);
+                    self.io.restore_warn_suppression(warn_mark);
                 }
                 body_result?;
                 // Remove only the overlay keys (captured lexicals not in
@@ -1818,7 +1818,7 @@ impl Interpreter {
                     self.env.remove(k);
                 }
             }
-            self.restore_warn_suppression(warn_mark);
+            self.io.restore_warn_suppression(warn_mark);
             // Restore the halt for anything downstream that reads it, then drop
             // the status lock: `finish` also runs for a nested in-process
             // program (`is_run`), whose interpreter goes on being used.
@@ -1828,8 +1828,8 @@ impl Interpreter {
         self.run_pending_instance_destroys()?;
         // Print deprecation report to stderr at program exit
         if let Some(report) = super::deprecation::take_report() {
-            self.output_sink_mut().stderr_output.push_str(&report);
-            self.output_sink_mut().stderr_output.push('\n');
+            self.io.output_sink_mut().stderr_output.push_str(&report);
+            self.io.output_sink_mut().stderr_output.push('\n');
         }
         mainline_leave
     }

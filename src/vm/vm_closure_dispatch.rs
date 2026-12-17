@@ -500,7 +500,7 @@ impl Interpreter {
         // so the return path freezes its capture. Only the main return path can
         // have registered one; the two early exits above it are argument-binding
         // failures that never run the body.
-        let end_phaser_mark_before = self.end_phaser_capture_mark();
+        let end_phaser_mark_before = self.control.end_phaser_capture_mark();
         let saved_stack_depth = self.call_frames.last().unwrap().saved_stack_depth;
         // Only resolved when the body has state variables, to keep the common
         // dispatch free of `sub_state_scope_id`'s env probe.
@@ -2092,14 +2092,15 @@ impl Interpreter {
         // unfrozen and keep reading live. This runs before the `_for_keys`
         // refresh below, which covers the complementary case (a *captured* outer
         // name the body mutated, which stays live in the caller).
-        if self.end_phaser_capture_mark() > end_phaser_mark_before {
+        if self.control.end_phaser_capture_mark() > end_phaser_mark_before {
             let current = self.clone_env();
             let dying: crate::runtime::NameSet = current
                 .keys()
                 .filter(|k| !restored_env.contains_key_sym_through_callers(**k))
                 .copied()
                 .collect();
-            self.update_end_phaser_envs(end_phaser_mark_before, &current, &dying);
+            self.control
+                .update_end_phaser_envs(end_phaser_mark_before, &current, &dying);
         }
 
         // A by-name write whose target name only exists at run time (`$::($n) = v`,
@@ -2137,7 +2138,7 @@ impl Interpreter {
         // env is not a scoped overlay at all (then `keys()` is the whole env,
         // so the narrowing would cost more than it saves).
         let end_refresh_keys: Vec<Symbol> =
-            if self.has_end_phasers() && data.env.len_upper_bound() > 0 {
+            if self.control.has_end_phasers() && data.env.len_upper_bound() > 0 {
                 if self.coherence.pending_runtime_name_writes.is_empty()
                     && self.control.inline_env_write_gen == inline_control_writes_at_entry
                     && self.env().len() < data.env.len_upper_bound()
@@ -2174,7 +2175,7 @@ impl Interpreter {
         // names, and asking first is what keeps the `clone_env()` flatten below
         // off every closure return in a program that merely declares an `END`
         // (#7565).
-        if !end_refresh_keys.is_empty() && self.end_phasers_watch_any(&end_refresh_keys) {
+        if !end_refresh_keys.is_empty() && self.control.end_phasers_watch_any(&end_refresh_keys) {
             // The refresh reads the live env ONE KEY AT A TIME
             // (`current_env.get_sym`), and a scoped env's `get_sym` already
             // walks its parent chain — so it needs the full lexical *view*, not
@@ -2184,7 +2185,8 @@ impl Interpreter {
             // instructions per iteration of a loop in a file that had done
             // nothing but `use Test` (#7565).
             let current = self.take_env();
-            self.update_end_phaser_envs_for_keys(&end_refresh_keys, &current);
+            self.control
+                .update_end_phaser_envs_for_keys(&end_refresh_keys, &current);
             self.set_env(current);
         }
 

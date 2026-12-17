@@ -81,22 +81,6 @@ impl Interpreter {
             .any(|rd| rd.methods.contains_key("DESTROY"))
     }
 
-    /// Whether a type was declared under Raku 6.e+ semantics, keyed on the
-    /// type's *declaration* revision (captured as type metadata). DESTROY/BUILD
-    /// run long after parsing, when the globally-current language version may
-    /// have been reset to the default, so reading that global would be wrong.
-    pub(crate) fn type_decl_is_6e(&self, name: &str) -> bool {
-        match self
-            .types
-            .type_metadata
-            .get(name)
-            .and_then(|meta| meta.get("language-revision"))
-            .map(Value::view)
-        {
-            Some(ValueView::Str(rev)) => rev.as_str() >= "e",
-            _ => crate::parser::current_language_version().starts_with("6.e"),
-        }
-    }
 
     fn run_pending_instance_destroys_inner(
         &mut self,
@@ -110,7 +94,7 @@ impl Interpreter {
             let instance_class = item.class_name.resolve();
             // 6.e role-submethod DESTROY dispatch is keyed on the instance's
             // class declaration revision, not the globally-current version.
-            let is_6e = self.type_decl_is_6e(&instance_class);
+            let is_6e = self.types.type_decl_is_6e(&instance_class);
             // Collect the MRO so we call DESTROY on each class in order (child → parent).
             let mro: std::sync::Arc<[crate::symbol::Symbol]> = self
                 .registry()
@@ -205,7 +189,12 @@ impl Interpreter {
             def.param_defs
                 .iter()
                 .filter(|pd| !(pd.named || (pd.slurpy && pd.name.starts_with('%'))))
-                .map(|pd| (pd.literal_value.clone(), pd.where_constraint.is_some()))
+                .map(|pd| {
+                    (
+                        pd.literal_value.as_ref().map(|lit| lit.to_value()),
+                        pd.where_constraint.is_some(),
+                    )
+                })
                 .collect()
         };
         let pa = positionals(a);
@@ -676,6 +665,23 @@ impl Interpreter {
         }
         sig.push_str("*%_)");
         sig
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Whether a type was declared under Raku 6.e+ semantics, keyed on the
+    /// type's *declaration* revision (captured as type metadata). DESTROY/BUILD
+    /// run long after parsing, when the globally-current language version may
+    /// have been reset to the default, so reading that global would be wrong.
+    pub(crate) fn type_decl_is_6e(&self, name: &str) -> bool {
+        match self.type_metadata
+            .get(name)
+            .and_then(|meta| meta.get("language-revision"))
+            .map(Value::view)
+        {
+            Some(ValueView::Str(rev)) => rev.as_str() >= "e",
+            _ => crate::parser::current_language_version().starts_with("6.e"),
+        }
     }
 }
 

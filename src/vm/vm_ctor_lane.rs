@@ -385,23 +385,8 @@ impl Interpreter {
         std::sync::Arc::ptr_eq(installed, current).then(|| std::sync::Arc::clone(installed))
     }
 
-    /// Whether this dispatch's gate nominated exactly `class_sym` for the
-    /// lane. Asked where the chain reaches the native default constructor,
-    /// before it runs: a BUILD/TWEAK body makes calls of its own, whose gates
-    /// clear the candidate, and they are not part of the chain the memo
-    /// proves.
-    ///
-    /// The candidate is cleared by every `CallMethodMut` gate, so a nested
-    /// dispatch run from inside a probe cannot leave its own key behind for an
-    /// outer call to install; and the equality check means an outer call can
-    /// only ever install the class it was nominated with.
-    // Cost: O(1).
-    pub(crate) fn ctor_lane_nominated(&self, class_sym: crate::symbol::Symbol) -> bool {
-        self.caches.ctor_lane_candidate == Some((class_sym, crate::symbol::wk::new_method()))
-    }
-
     /// Record that the whole chain was inert for `class_sym`, for a dispatch
-    /// the gate nominated ([`Self::ctor_lane_nominated`]) whose native default
+    /// the gate nominated ([`crate::runtime::resolution_caches::ResolutionCaches::ctor_lane_nominated`]) whose native default
     /// construction succeeded.
     // Cost: one plan fetch and the eligibility checks, once per class and
     // generation.
@@ -419,5 +404,22 @@ impl Interpreter {
             return;
         }
         self.caches.ctor_lane.insert(class_sym, plan);
+    }
+}
+
+impl crate::runtime::resolution_caches::ResolutionCaches {
+    /// Whether this dispatch's gate nominated exactly `class_sym` for the
+    /// lane. Asked where the chain reaches the native default constructor,
+    /// before it runs: a BUILD/TWEAK body makes calls of its own, whose gates
+    /// clear the candidate, and they are not part of the chain the memo
+    /// proves.
+    ///
+    /// The candidate is cleared by every `CallMethodMut` gate, so a nested
+    /// dispatch run from inside a probe cannot leave its own key behind for an
+    /// outer call to install; and the equality check means an outer call can
+    /// only ever install the class it was nominated with.
+    // Cost: O(1).
+    pub(crate) fn ctor_lane_nominated(&self, class_sym: crate::symbol::Symbol) -> bool {
+        self.ctor_lane_candidate == Some((class_sym, crate::symbol::wk::new_method()))
     }
 }

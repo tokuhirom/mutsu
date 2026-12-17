@@ -179,7 +179,7 @@ impl Interpreter {
         // An enum key declared in a class body is lexical to that class.  In
         // particular, two classes may each declare an `Error` member without
         // poisoning either class's bare `Error` term.
-        self.push_enum_scope();
+        self.types.push_enum_scope();
         // `$?CLASS` names this class only inside its body (ADR-12529): its
         // frame record is undone when the body finishes (ADR-14843).
         let fixtures_mark = self.begin_class_scope(Symbol::intern(name));
@@ -453,7 +453,7 @@ impl Interpreter {
         // Unconditional cleanup (see the comment above `walk_result`): restore
         // the interpreter's runtime package no matter how the walk ended.
         self.lexicals.nested_capture_owners.pop();
-        self.pop_enum_scope();
+        self.types.pop_enum_scope();
         self.set_current_package(cx.saved_package.clone());
         if let Err(e) = walk_result {
             // Mirror the class_own_attrs/BUILD-TWEAK early-return precedent

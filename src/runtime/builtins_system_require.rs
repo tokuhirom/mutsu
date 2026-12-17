@@ -111,7 +111,7 @@ impl Interpreter {
         let unit_text = crate::unit_source_text::UnitSourceTextGuard::enter(&preprocessed);
         crate::unit_source_text::mark_module_unit();
         let unit_parse = crate::unit_source_text::UnitParseGuard::enter_module(&preprocessed);
-        let own_unit = self.unit_of_source(Some(&path.to_string_lossy()));
+        let own_unit = self.io.unit_of_source(Some(&path.to_string_lossy()));
         self.module
             .module_loading_unit_stack
             .push((own_unit, self.routine_stack_len()));
@@ -250,7 +250,7 @@ impl Interpreter {
                 .values()
                 .any(|m| m.contains_key("MAIN"));
             Self::remove_leaked_main_routines(
-                self.routines_mut().functions_mut(),
+                self.types.routines_mut().functions_mut(),
                 &before_function_keys,
                 main_exported,
             );
@@ -293,7 +293,7 @@ impl Interpreter {
             .cloned()
             .collect();
         for name in new_type_names {
-            self.mark_require_loaded_type_name(name);
+            self.module.mark_require_loaded_type_name(name);
         }
 
         if let Some(pkg) = package_hint
@@ -315,7 +315,7 @@ impl Interpreter {
                 }
             }
             for (alias, def) in fn_aliases {
-                self.routines_mut().functions_mut().insert(alias, def);
+                self.types.routines_mut().functions_mut().insert(alias, def);
             }
             // Invalidate name-keyed resolution caches.
             self.invalidate_fn_resolution();
@@ -418,7 +418,7 @@ impl Interpreter {
             for (key, def) in to_promote {
                 let global_key = key.replacen(&format!("{pkg}::"), "GLOBAL::", 1);
                 let gsym = Symbol::intern(&global_key);
-                self.routines_mut()
+                self.types.routines_mut()
                     .functions_mut()
                     .entry(gsym)
                     .or_insert(def);
@@ -505,7 +505,7 @@ impl Interpreter {
             .collect();
         let mut functions = Vec::with_capacity(keys.len());
         for k in keys {
-            if let Some(v) = self.routines_mut().functions_mut().remove(&k) {
+            if let Some(v) = self.types.routines_mut().functions_mut().remove(&k) {
                 functions.push((k, v));
             }
         }
@@ -531,7 +531,7 @@ impl Interpreter {
             }
         }
         let aliases = if self.routines().functions.has_pending() {
-            crate::runtime::cow_table_mut(&mut self.routines_mut().functions).take_alias_map()
+            crate::runtime::cow_table_mut(&mut self.types.routines_mut().functions).take_alias_map()
         } else {
             None
         };
@@ -558,13 +558,13 @@ impl Interpreter {
             aliases,
         } = hidden;
         if aliases.is_some() {
-            crate::runtime::cow_table_mut(&mut self.routines_mut().functions)
+            crate::runtime::cow_table_mut(&mut self.types.routines_mut().functions)
                 .restore_alias_map(aliases);
             self.invalidate_fn_resolution();
         }
         if !functions.is_empty() {
             for (k, v) in functions {
-                self.routines_mut().functions_mut().insert(k, v);
+                self.types.routines_mut().functions_mut().insert(k, v);
             }
             self.invalidate_fn_resolution();
         }
@@ -828,7 +828,7 @@ impl Interpreter {
             }
             RequiredKey::EnumKey => {
                 let key = crate::runtime::enum_bare_names::enum_bare_key_for_insert(symbol);
-                self.unsuppress_name(symbol);
+                self.types.unsuppress_name(symbol);
                 self.import_env_insert(&key, value.clone());
             }
             RequiredKey::TermKey(term) => {
@@ -884,7 +884,7 @@ impl Interpreter {
             self.record_infix_import_gate(name);
         }
         for (k, v) in function_entries {
-            self.routines_mut().functions_mut().insert(k, v);
+            self.types.routines_mut().functions_mut().insert(k, v);
         }
         // Invalidate name-keyed resolution caches.
         self.invalidate_fn_resolution();

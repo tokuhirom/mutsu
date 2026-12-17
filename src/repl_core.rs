@@ -204,7 +204,7 @@ mod tests {
                 outputs.push(text);
             }
         }
-        (outputs, interpreter.warnings_emitted().to_string())
+        (outputs, interpreter.io.warnings_emitted().to_string())
     }
 
     /// A line's last statement is the value the prompt shows, so it is not sink

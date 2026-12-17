@@ -114,7 +114,7 @@ impl Interpreter {
     // Cost: O(t), t = tags.
     pub(crate) fn export_tags_recorded(&self, package: &str, name: &str, tags: &[String]) -> bool {
         let module = &self.module;
-        let unit_mod = self.declared_unit_module_here();
+        let unit_mod = self.module.declared_unit_module_here();
         let loading = module.module_load_stack.last();
         tags_recorded(&module.world.exported_subs.read(), package, name, tags)
             && loading
@@ -172,7 +172,7 @@ impl Interpreter {
             return;
         }
         {
-            let mut registry = self.routines_mut();
+            let mut registry = self.types.routines_mut();
             let functions = registry.functions_mut();
             for (key, idx) in &planned {
                 functions
@@ -189,45 +189,6 @@ impl Interpreter {
         );
     }
 
-    /// The family keys `install_export_aliases` would alias an export of
-    /// `name` from `package` under (`EXPORT::<tag>::name`,
-    /// `package::EXPORT::<tag>::name` and the loading module's spelling),
-    /// without a candidate suffix. A deferred registration lists them so a
-    /// key or stash question about those packages sees it (ADR-21203).
-    // Cost: O(t), t = tags.
-    pub(crate) fn export_alias_family_keys(
-        &self,
-        package: &str,
-        name: &str,
-        tags: &[String],
-    ) -> Vec<Symbol> {
-        let default_tags = ["DEFAULT".to_string()];
-        let tags = if tags.is_empty() { &default_tags[..] } else { tags };
-        let owner = self
-            .module
-            .module_load_stack
-            .last()
-            .map(String::as_str)
-            .filter(|owner| *owner != package);
-        // One reused buffer instead of a `format!` per spelling: this runs
-        // for every deferred exported declaration of a cache-served module.
-        let mut key = String::new();
-        export_alias_spellings(package, owner, tags)
-            .into_iter()
-            .map(|(qualifier, tag)| {
-                key.clear();
-                if let Some(qualifier) = qualifier {
-                    key.push_str(qualifier);
-                    key.push_str("::");
-                }
-                key.push_str("EXPORT::");
-                key.push_str(tag);
-                key.push_str("::");
-                key.push_str(name);
-                Symbol::intern(&key)
-            })
-            .collect()
-    }
 
     fn register_exported_sub_inner(
         &mut self,
@@ -321,7 +282,7 @@ impl Interpreter {
         // Mirror this export into the unit-module export table so that
         // `import_module` can validate tags for `unit module X` files whose
         // runtime package registration used "GLOBAL".
-        if let Some(unit_mod) = self.declared_unit_module_here().cloned() {
+        if let Some(unit_mod) = self.module.declared_unit_module_here().cloned() {
             self.declare_export_namespaces(&unit_mod, tags);
             record_export_tags(
                 &mut self.module.world.unit_module_exported_subs.write_guard(),
@@ -341,7 +302,7 @@ impl Interpreter {
         // second metadata entry under that path when the declared unit package
         // is different, so `use Lingua::EN::Numbers :short` can validate the
         // export even though the file says `unit module Numbers`.
-        if self.declared_unit_module_here().is_some()
+        if self.module.declared_unit_module_here().is_some()
             && let Some(module) = self.module.module_load_stack.last().cloned()
         {
             self.declare_export_namespaces(&module, tags);
@@ -349,7 +310,7 @@ impl Interpreter {
             // The unit-module table is read by the requested compunit path as
             // well (`import_module`), which is how a bodied `proto` of a
             // `unit module` named differently from its file is found.
-            if module != unit_mod_name_for_path(self.declared_unit_module_here()) {
+            if module != unit_mod_name_for_path(self.module.declared_unit_module_here()) {
                 record_export_tags(&mut self.module.world.unit_module_exported_subs.write_guard(), &module, name, tags);
             }
         }
@@ -410,7 +371,7 @@ impl Interpreter {
             }
             None if self.module.module_load_stack.is_empty() => None,
             None => self
-                .imported_exported_proto_tags(&package, name)
+                .module.imported_exported_proto_tags(&package, name)
                 .map(|tags| tags.into_iter().collect()),
         };
         if let Some(tags) = tags {
@@ -422,4 +383,44 @@ impl Interpreter {
 /// The declared `unit module` name as plain text (empty when none).
 fn unit_mod_name_for_path(unit_mod: Option<&String>) -> &str {
     unit_mod.map_or("", String::as_str)
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// The family keys `install_export_aliases` would alias an export of
+    /// `name` from `package` under (`EXPORT::<tag>::name`,
+    /// `package::EXPORT::<tag>::name` and the loading module's spelling),
+    /// without a candidate suffix. A deferred registration lists them so a
+    /// key or stash question about those packages sees it (ADR-21203).
+    // Cost: O(t), t = tags.
+    pub(crate) fn export_alias_family_keys(
+        &self,
+        package: &str,
+        name: &str,
+        tags: &[String],
+    ) -> Vec<Symbol> {
+        let default_tags = ["DEFAULT".to_string()];
+        let tags = if tags.is_empty() { &default_tags[..] } else { tags };
+        let owner = self.module_load_stack
+            .last()
+            .map(String::as_str)
+            .filter(|owner| *owner != package);
+        // One reused buffer instead of a `format!` per spelling: this runs
+        // for every deferred exported declaration of a cache-served module.
+        let mut key = String::new();
+        export_alias_spellings(package, owner, tags)
+            .into_iter()
+            .map(|(qualifier, tag)| {
+                key.clear();
+                if let Some(qualifier) = qualifier {
+                    key.push_str(qualifier);
+                    key.push_str("::");
+                }
+                key.push_str("EXPORT::");
+                key.push_str(tag);
+                key.push_str("::");
+                key.push_str(name);
+                Symbol::intern(&key)
+            })
+            .collect()
+    }
 }

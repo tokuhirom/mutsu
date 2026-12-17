@@ -242,7 +242,7 @@ impl Interpreter {
         if let Some(entry) = self.dispatch.registered_fn_fingerprints.get_mut(&fq_sym) {
             entry.1 = fresh.clone();
         }
-        self.routines_mut()
+        self.types.routines_mut()
             .deref_mut_tables()
             .install_function(fq_sym, fresh);
         self.invalidate_fn_resolution_for_keys([fq_sym]);
@@ -319,7 +319,7 @@ impl Interpreter {
             return none;
         }
         let mut registry = self.registry_mut();
-        let mut routines = self.routines_mut();
+        let mut routines = self.types.routines_mut();
         for key in hidden {
             routines.functions_mut().remove(&key);
         }
@@ -387,7 +387,7 @@ impl Interpreter {
         let def = std::sync::Arc::new(def);
         let mut redeclared = self.dispatch.rewritten_unit_candidates.take();
         let installed = {
-            let mut registry = self.routines_mut();
+            let mut registry = self.types.routines_mut();
             let funcs = registry.functions_mut();
             let mut key = Symbol::intern(base_key);
             let mut idx = 1usize;
@@ -1233,7 +1233,7 @@ impl Interpreter {
                 self.dispatch
                     .prepared_fn_defs
                     .insert(fq_sym, (site_fp, cached.clone()));
-                self.routines_mut()
+                self.types.routines_mut()
                     .deref_mut_tables()
                     .install_function(fq_sym, cached.clone());
                 self.note_main_unit_routine(&pkg, name);
@@ -1247,7 +1247,7 @@ impl Interpreter {
                     .registered_fn_fingerprints
                     .insert(fq_sym, (site_fp, cached));
                 if !crate::qualified::is_global_name(&pkg) {
-                    self.mark_my_scoped_package_item(fq);
+                    self.types.mark_my_scoped_package_item(fq);
                 }
                 self.note_registration_callable_id(&pkg, name);
                 return Ok(SubRegisterOutcome::Installed {
@@ -1751,7 +1751,7 @@ impl Interpreter {
             if same
                 && new_def.compiled.is_some()
                 && existing.compiled.is_none()
-                && let Some(slot) = self.routines_mut().functions_mut().get_mut(&single_key_sym)
+                && let Some(slot) = self.types.routines_mut().functions_mut().get_mut(&single_key_sym)
             {
                 std::sync::Arc::make_mut(slot)
                     .compiled
@@ -1759,7 +1759,7 @@ impl Interpreter {
             }
             if same && !has_user_custom_traits {
                 if imported_routine_alias {
-                    self.remove_imported_routine_alias(&package, name);
+                    self.module.remove_imported_routine_alias(&package, name);
                     self.env.remove(&format!("&{name}"));
                     self.env.remove(&format!("&{package}::{name}"));
                 }
@@ -1885,7 +1885,7 @@ impl Interpreter {
         if !multi && (allow_lexical_shadow || imported_routine_alias) && !is_our_scoped {
             let lexical_single = self.current_package_qualified(name).to_string();
             let lexical_multi_prefix = format!("{}::{}/", self.current_package(), name);
-            self.routines_mut().functions_mut().retain(|key, _| {
+            self.types.routines_mut().functions_mut().retain(|key, _| {
                 let resolved = key.resolve();
                 resolved != lexical_single && !resolved.starts_with(&lexical_multi_prefix)
             });
@@ -1911,7 +1911,7 @@ impl Interpreter {
                 self.current_package_sym(),
                 crate::qualified::known_symbol(name),
             );
-            self.routines_mut().functions_mut().remove(&lexical_single);
+            self.types.routines_mut().functions_mut().remove(&lexical_single);
             self.invalidate_fn_resolution();
         }
         if let Some(assoc) = associativity {
@@ -1973,7 +1973,7 @@ impl Interpreter {
                 } else {
                     let fq_sym = Symbol::intern(&fq);
                     let mut redeclared = self.dispatch.rewritten_unit_candidates.take();
-                    match self.routines_mut().functions_mut().entry(fq_sym) {
+                    match self.types.routines_mut().functions_mut().entry(fq_sym) {
                         std::collections::hash_map::Entry::Vacant(entry) => {
                             entry.insert(std::sync::Arc::new(def.clone()));
                             installed_multi_keys.push(fq_sym);
@@ -2044,7 +2044,7 @@ impl Interpreter {
             } else {
                 self.dispatch.registered_fn_fingerprints.remove(&fq_sym);
             }
-            self.routines_mut().functions_mut().insert(fq_sym, arc);
+            self.types.routines_mut().functions_mut().insert(fq_sym, arc);
             // Invalidate name-keyed resolution caches — one key moved (#8314).
             self.invalidate_fn_resolution_for_keys([fq_sym]);
             self.note_main_unit_routine(&package, name);
@@ -2119,7 +2119,7 @@ impl Interpreter {
                 // Also published to the package stash every thread shares
                 // (ADR-17216 slice 4b).
                 self.publish_our_routine(Symbol::intern(&fq), f.clone());
-                std::sync::Arc::make_mut(&mut self.routines_mut().our_scoped_functions)
+                std::sync::Arc::make_mut(&mut self.types.routines_mut().our_scoped_functions)
                     .insert(Symbol::intern(&fq), f);
             }
         }
@@ -2131,7 +2131,7 @@ impl Interpreter {
         // other package.
         if !is_our_scoped {
             let fq = self.current_package_qualified(name).to_string();
-            self.mark_my_scoped_package_item(fq);
+            self.types.mark_my_scoped_package_item(fq);
         }
         self.note_registration_callable_id(&self.current_package(), name);
         if is_method_value_decl {
@@ -2239,7 +2239,7 @@ impl Interpreter {
             Some(self.nested_sub_trait_key(name, registration_identity(&def)))
         })
         .flatten();
-        let at_begin = self.in_begin_time();
+        let at_begin = self.control.in_begin_time();
         let replayed = match &nested_trait_key {
             Some(key) if !at_begin => self.replay_nested_sub_traits(key, name),
             _ => role_trait_key
@@ -2457,7 +2457,7 @@ impl Interpreter {
             }
         }
         if imported_routine_alias {
-            self.remove_imported_routine_alias(&package, name);
+            self.module.remove_imported_routine_alias(&package, name);
             // A custom `sub EXPORT` may have installed a callable value in
             // env in addition to the registry alias. Remove both spellings
             // so an explicit `&name` follows the local declaration too.
@@ -2556,7 +2556,7 @@ impl Interpreter {
     // Cost: O(1) expected.
     pub(crate) fn note_our_token(&mut self, name: &str) {
         let key = crate::qualified::qualified(self.current_package_sym(), Symbol::intern(name));
-        std::sync::Arc::make_mut(&mut self.routines_mut().our_tokens).insert(key);
+        std::sync::Arc::make_mut(&mut self.types.routines_mut().our_tokens).insert(key);
     }
 
     /// [`Self::register_token_decl`], extracting its arguments from a raw
@@ -2635,7 +2635,7 @@ impl Interpreter {
         // our-visibility up front and let it win. This applies at the root
         // (GLOBAL) package too, same as `mark_my_scoped_package_item` above.
         if is_our {
-            self.mark_our_scoped_package_item(key.clone());
+            self.types.mark_our_scoped_package_item(key.clone());
         } else {
             // ... and the negative half, for the same reason: a BARE proto keeps
             // the whole multi lexical however its candidates are declared, so
@@ -2645,7 +2645,7 @@ impl Interpreter {
             // neither side -- a plain `sub` marks itself my-scoped, but a
             // candidate that says `our` does not, and the proto said nothing --
             // so the qualified call resolved.
-            self.mark_my_scoped_package_item(key.clone());
+            self.types.mark_my_scoped_package_item(key.clone());
         }
         // A `proto` declared inside an inner lexical scope SHADOWS an outer
         // routine of the same name instead of redeclaring it: raku gives the
@@ -2715,7 +2715,7 @@ impl Interpreter {
             ]))
             .is_some();
         let mut removed: Vec<Symbol> = Vec::new();
-        self.routines_mut()
+        self.types.routines_mut()
             .functions_mut()
             .retain(|existing, _def| {
                 let resolved = existing.resolve();
@@ -2728,7 +2728,7 @@ impl Interpreter {
         // Invalidate name-keyed resolution caches; the base-name key index
         // drops only the candidates removed (#12026).
         self.invalidate_fn_resolution_changing_keys(removed);
-        self.routines_mut().proto_subs_insert(key);
+        self.types.routines_mut().proto_subs_insert(key);
         let fq = self.current_package_qualified(name).to_string();
         // `proto bar {*}` declares an empty signature; record it so dispatch
         // can reject calls with arguments ("will never work with signature of
@@ -2743,7 +2743,7 @@ impl Interpreter {
                 .empty_sig_proto_names
                 .insert(Symbol::intern(name));
         }
-        self.routines_mut().proto_functions_mut().insert(
+        self.types.routines_mut().proto_functions_mut().insert(
             Symbol::intern(&fq),
             std::sync::Arc::new(FunctionDef {
                 is_cached: false,
@@ -2821,7 +2821,7 @@ impl Interpreter {
             // be a spurious redeclaration error, so skip it.
             return Ok(());
         }
-        self.routines_mut().proto_subs_insert(key.clone());
+        self.types.routines_mut().proto_subs_insert(key.clone());
         let proto_empty_sig = params.is_empty() && param_defs.is_empty() && {
             let (use_pos, use_named) = crate::method_signature_shared::auto_signature_uses(body);
             !use_pos && !use_named
@@ -2831,7 +2831,7 @@ impl Interpreter {
                 .empty_sig_proto_names
                 .insert(Symbol::intern(name));
         }
-        self.routines_mut().proto_functions_mut().insert(
+        self.types.routines_mut().proto_functions_mut().insert(
             Symbol::intern(&key),
             std::sync::Arc::new(FunctionDef {
                 is_cached: false,
@@ -2883,11 +2883,11 @@ impl Interpreter {
             crate::runtime::regex::regex_dynparams::note_token_def_params(param_defs);
             let params = std::sync::Arc::new(param_defs.to_vec());
             published_params = Some(params.clone());
-            self.routines_mut()
+            self.types.routines_mut()
                 .proto_token_params
                 .insert(key.clone(), params);
         }
-        std::sync::Arc::make_mut(&mut self.routines_mut().proto_tokens).insert(key.clone());
+        std::sync::Arc::make_mut(&mut self.types.routines_mut().proto_tokens).insert(key.clone());
         self.publish_world_proto_token(&key, published_params);
     }
 
@@ -3081,7 +3081,7 @@ impl Interpreter {
         // declared a non-`my` type (#8683) -- does not resurrect it once its
         // block has exited.
         if is_my && !is_anonymous {
-            self.mark_my_scoped_package_item(name.to_string());
+            self.types.mark_my_scoped_package_item(name.to_string());
         }
         // `enum Flags does Weird (...)`: record the composition the same way a
         // class's `does` does, so type checks (`A ~~ Weird`), method dispatch on
@@ -3106,7 +3106,7 @@ impl Interpreter {
                 if !crate::qualified::is_qualified(Symbol::intern(name))
                     && (self.has_class(&owner) || self.is_role(&owner))
                 {
-                    self.register_class_scoped_short_name(name);
+                    self.types.register_class_scoped_short_name(name);
                 }
             }
         }

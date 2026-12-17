@@ -543,7 +543,7 @@ pub(crate) fn mark_anon_package_stmt(stmt: &mut Stmt) {
 /// declaration was given by its own parser.
 fn mangle_named_anon_decl(name: &mut Symbol) {
     let resolved = name.resolve();
-    if crate::value::is_internal_anon_type_name(&resolved) {
+    if crate::anon_names::is_internal_anon_type_name(&resolved) {
         return;
     }
     let id = crate::ast::next_class_decl_id();

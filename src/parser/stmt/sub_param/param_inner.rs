@@ -1,7 +1,7 @@
+use crate::ast::LitView;
 use crate::ast::ParamDef;
 use crate::parser::helpers::{ws, ws1};
 use crate::parser::parse_result::{PError, PResult, parse_char};
-use crate::value::ValueView;
 
 pub(crate) fn parse_single_param(input: &str) -> PResult<'_, ParamDef> {
     let anon_states_before = crate::parser::stmt::simple::current_scope_anon_state_count();
@@ -876,7 +876,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         // (`parse_literal_param_value` leaves `after_lit` past the whitespace.)
         if super::helpers::literal_constrains_param(after_lit) {
             let (r, mut p) = parse_single_param_inner(after_lit)?;
-            let literal = crate::ast::Expr::Literal(crate::ast::Literal::from(v));
+            let literal = crate::ast::Expr::Literal(v);
             p.where_constraint = Some(Box::new(match p.where_constraint.take() {
                 None => literal,
                 Some(existing) => crate::ast::Expr::Call {
@@ -892,12 +892,12 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         p.type_constraint = type_constraint.or_else(|| {
             Some(
                 match v.view() {
-                    ValueView::Int(_) | ValueView::BigInt(_) => "Int",
-                    ValueView::Num(_) => "Num",
-                    ValueView::Rat(..) | ValueView::FatRat(..) | ValueView::BigRat(..) => "Rat",
-                    ValueView::Str(_) => "Str",
-                    ValueView::Bool(_) => "Bool",
-                    ValueView::Complex(..) => "Complex",
+                    LitView::Int(_) | LitView::BigInt(_) => "Int",
+                    LitView::Num(_) => "Num",
+                    LitView::Rat(..) | LitView::FatRat | LitView::BigRat => "Rat",
+                    LitView::Str(_) => "Str",
+                    LitView::Bool(_) => "Bool",
+                    LitView::Complex(..) => "Complex",
                     _ => return None,
                 }
                 .to_string(),

@@ -886,7 +886,7 @@ impl Interpreter {
             );
         }
         // Sub without compiled_code: compile on-the-fly (mirrors vm_call_on_value).
-        let (cc, own_compiled_fns) = self.value_call_compiled_body(&data);
+        let (cc, own_compiled_fns) = self.caches.value_call_compiled_body(&data);
         let data = data.clone();
         let fns = if own_compiled_fns.is_empty() {
             &empty_fns
@@ -1205,7 +1205,7 @@ impl Interpreter {
             && !data.body.is_empty()
         {
             // Compiled once per body and signature, then reused.
-            let (cc, own_compiled_fns) = self.value_call_compiled_body(&data);
+            let (cc, own_compiled_fns) = self.caches.value_call_compiled_body(&data);
             let data = data.clone();
             let empty_fns = CompiledFns::default();
             let fns = if !own_compiled_fns.is_empty() {

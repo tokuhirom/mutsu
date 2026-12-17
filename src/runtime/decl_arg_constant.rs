@@ -13,6 +13,9 @@
 use super::*;
 
 impl Interpreter {
+}
+
+impl crate::runtime::module_state::ModuleState {
     /// `arg`'s value when evaluating it could not observe anything: a literal,
     /// or a term keyword no `sub EXPORT` hook installed. `None` when it has to
     /// run.
@@ -45,6 +48,6 @@ impl Interpreter {
             }
             crate::opcode::DeclTraitArg::Literal(_) => return None,
         };
-        (!self.module.export_term_override_names.contains(&name)).then_some(fallback)
+        (!self.export_term_override_names.contains(&name)).then_some(fallback)
     }
 }

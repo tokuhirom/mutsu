@@ -1634,7 +1634,7 @@ impl Interpreter {
             // `forward_resolved_delegation` was deleted (#3680). Delegation forwarders
             // keep their synthesized empty body uncompiled.
             if method_def.compiled_code.is_none() && method_def.delegation.is_none() {
-                let dist = self.resolve_package_distribution(&owner_class);
+                let dist = self.module.resolve_package_distribution(&owner_class);
                 Self::compile_method_def_in_place_with_dist(std::sync::Arc::make_mut(&mut method_def), &owner_class, dist);
             }
             // ADR-0019 E9b-2: a candidate freshly reached right after a

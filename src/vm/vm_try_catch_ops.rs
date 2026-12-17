@@ -74,7 +74,7 @@ impl Interpreter {
         // suppressed for the rest of the process. `quietly` nests lexically
         // inside this region, so the suppression state on every exit equals
         // the state on entry.
-        let warn_suppression_base = self.warn_suppression_mark();
+        let warn_suppression_base = self.io.warn_suppression_mark();
         let result = self.exec_try_catch_op_inner(
             code,
             catch_start,
@@ -90,7 +90,7 @@ impl Interpreter {
             compiled_fns,
         );
         self.begin_time_unwind_to(begin_time_base);
-        self.restore_warn_suppression(warn_suppression_base);
+        self.io.restore_warn_suppression(warn_suppression_base);
         if traps {
             self.module.fatal_mode = saved_fatal_mode;
             self.module.lexical_fatal_mode = saved_lexical_fatal_mode;
@@ -200,7 +200,7 @@ impl Interpreter {
         // `when` this `try` already caught as its OWN match and end early too
         // (`given 5 { try { when 5 { ... } }; say "after" }` must still run
         // `say "after"`).
-        let saved_when_matched = self.when_matched();
+        let saved_when_matched = self.topic_state.when_matched();
         // Guard the protected body with a panic->X:: boundary so an internal
         // Rust panic (overflow/OOB/unwrap) raised anywhere inside it becomes a
         // catchable exception routed to the CATCH handler, instead of crashing.
@@ -263,7 +263,7 @@ impl Interpreter {
                     && !self.module.lexical_fatal_mode
                     && self.fail_returns_past_catch(&e) =>
             {
-                self.discard_let_saves(let_mark);
+                self.control.discard_let_saves(let_mark);
                 Err(e)
             }
             Ok(()) => {
@@ -338,8 +338,8 @@ impl Interpreter {
                     if let Some(topic) = signal_topic.clone() {
                         self.env_mut().insert("_".to_string(), topic);
                     }
-                    let saved_when = self.when_matched();
-                    loan_env!(self, set_when_matched(false));
+                    let saved_when = self.topic_state.when_matched();
+                    loan_env!(self, topic_state.set_when_matched(false));
                     let control_result = self.run_handler_range(
                         code,
                         control_begin,
@@ -355,10 +355,10 @@ impl Interpreter {
                     // whether anything in it matched) silently turned every
                     // such `return`'s value into Nil.
                     let handled = match &control_result {
-                        Ok(()) => self.when_matched(),
+                        Ok(()) => self.topic_state.when_matched(),
                         Err(control_err) => control_err.is_succeed(),
                     };
-                    loan_env!(self, set_when_matched(saved_when));
+                    loan_env!(self, topic_state.set_when_matched(saved_when));
                     if let Some(v) = saved_topic {
                         self.env_mut().insert("_".to_string(), v);
                     } else {
@@ -370,7 +370,7 @@ impl Interpreter {
                         return Err(control_err);
                     }
                     if handled {
-                        self.discard_let_saves(let_mark);
+                        self.control.discard_let_saves(let_mark);
                         self.stack.truncate(saved_depth);
                         self.stack.push(Value::NIL);
                         *ip = end;
@@ -417,7 +417,7 @@ impl Interpreter {
                         compiled_fns,
                     )
                 } else {
-                    self.discard_let_saves(let_mark);
+                    self.control.discard_let_saves(let_mark);
                     Err(e)
                 }
             }
@@ -438,9 +438,9 @@ impl Interpreter {
             // routed through this try's CATCH either — it simply ends the
             // try, like a normal fall-off.
             Err(e) if e.is_succeed() && control_begin >= end => {
-                self.discard_let_saves(let_mark);
+                self.control.discard_let_saves(let_mark);
                 self.stack.truncate(saved_depth);
-                loan_env!(self, set_when_matched(saved_when_matched));
+                loan_env!(self, topic_state.set_when_matched(saved_when_matched));
                 *ip = end;
                 Ok(())
             }
@@ -451,7 +451,7 @@ impl Interpreter {
                     && !e.is_take()
                     && !e.is_emit() =>
             {
-                self.discard_let_saves(let_mark);
+                self.control.discard_let_saves(let_mark);
                 Err(e)
             }
             // Control signals (warn, last, next, redo, etc.) without a CONTROL
@@ -477,7 +477,7 @@ impl Interpreter {
                     && !e.is_illegal_control()
                     && control_begin >= end =>
             {
-                self.discard_let_saves(let_mark);
+                self.control.discard_let_saves(let_mark);
                 Err(e)
             }
             // A `succeed` (or another control signal) WITH a CONTROL block
@@ -499,10 +499,10 @@ impl Interpreter {
                     || e.is_supply_body_done())
                     && control_begin < end =>
             {
-                self.discard_let_saves(let_mark);
+                self.control.discard_let_saves(let_mark);
                 self.stack.truncate(saved_depth);
                 let saved_topic = self.env().get("_").cloned();
-                let saved_when = self.when_matched();
+                let saved_when = self.topic_state.when_matched();
                 let mut pending_err = e;
                 // A CONTROL block always *runs*, but it only **handles** the
                 // signal when a `when`/`default` inside it matched — the same
@@ -540,7 +540,7 @@ impl Interpreter {
                     if let Some(topic) = signal_topic.clone() {
                         self.env_mut().insert("_".to_string(), topic);
                     }
-                    loan_env!(self, set_when_matched(false));
+                    loan_env!(self, topic_state.set_when_matched(false));
                     let control_result = self.run_handler_range(
                         code,
                         control_begin,
@@ -550,14 +550,14 @@ impl Interpreter {
                     );
                     let next_resume = match control_result {
                         Ok(()) => {
-                            handled = self.when_matched();
+                            handled = self.topic_state.when_matched();
                             None
                         }
                         Err(ref ce) if ce.is_succeed() => None,
                         // Re-throwing a CX::Warn from CONTROL acts like the
                         // default warn handler: print to stderr and resume.
                         Err(ce) if ce.is_warn() => {
-                            if !self.warning_suppressed() {
+                            if !self.io.warning_suppressed() {
                                 self.write_warn_to_stderr(&ce.message);
                             }
                             self.take_resume_ip_for(code)
@@ -567,7 +567,7 @@ impl Interpreter {
                             self.take_resume_ip_for(code)
                         }
                         Err(ce) => {
-                            loan_env!(self, set_when_matched(saved_when));
+                            loan_env!(self, topic_state.set_when_matched(saved_when));
                             if let Some(v) = saved_topic {
                                 self.env_mut().insert("_".to_string(), v);
                             } else {
@@ -579,7 +579,7 @@ impl Interpreter {
                     match next_resume {
                         None => break,
                         Some(resume_point) => {
-                            loan_env!(self, set_when_matched(saved_when));
+                            loan_env!(self, topic_state.set_when_matched(saved_when));
                             if let Some(v) = saved_topic.clone() {
                                 self.env_mut().insert("_".to_string(), v);
                             } else {
@@ -666,7 +666,7 @@ impl Interpreter {
                         }
                     }
                 }
-                loan_env!(self, set_when_matched(saved_when));
+                loan_env!(self, topic_state.set_when_matched(saved_when));
                 if let Some(v) = saved_topic {
                     self.env_mut().insert("_".to_string(), v);
                 } else {
@@ -797,7 +797,7 @@ impl Interpreter {
                 installing_call_depth: self.call_frames.len(),
                 installing_scope,
                 installing_routine_depth: self.routine_stack_len(),
-                installing_method_depth: self.method_class_depth(),
+                installing_method_depth: self.types.method_class_depth(),
                 return_target,
                 installing_package: self.current_package_sym(),
                 installing_readonly_journal: self.lexicals.readonly_undo.borrow().len(),

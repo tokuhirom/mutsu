@@ -5,6 +5,9 @@ use crate::value::{RuntimeError, Value, ValueView};
 use super::Interpreter;
 
 impl Interpreter {
+}
+
+impl crate::runtime::type_state::TypeState {
     /// `Metamodel::Primitives.configure_destroy($type, $destroy)`: whether
     /// instances of `$type` are finalized (their `DESTROY` run), as rakudo's
     /// `nqp::settypefinalize`. Returns the type. A true flag enables the
@@ -25,10 +28,10 @@ impl Interpreter {
         };
         if let Some(name) = name {
             if enable {
-                self.types.finalize_disabled.remove(&name);
+                self.finalize_disabled.remove(&name);
                 crate::value::note_destroy_method_declared();
             } else {
-                self.types.finalize_disabled.insert(name);
+                self.finalize_disabled.insert(name);
             }
         }
         Ok(type_val)

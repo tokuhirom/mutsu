@@ -86,7 +86,7 @@ impl Interpreter {
                         .find(|attr| attr.name == bare && attr.sigil == sigil)
                         .and_then(|attr| {
                             let pred = attr.where_constraint.clone()?;
-                            Some((pred, self.attribute_decl_scope(attr, cls.as_str())))
+                            Some((pred, self.module.attribute_decl_scope(attr, cls.as_str())))
                         })
                 })
         })
@@ -252,7 +252,7 @@ impl Interpreter {
         let entry_stack_depth = self.stack.len();
         let entry_caller_env_depth = self.caller_frame_depth();
         let entry_let_saves_mark = self.let_saves_len();
-        let entry_test_assertion_depth = self.test_assertion_line_stack_depth();
+        let entry_test_assertion_depth = self.io.test_assertion_line_stack_depth();
         let entry_given_depth = self.topic_state.inline_given_scopes.len();
         // Every frame run restores its caller's chunk address, whatever path it
         // leaves by (the frame's own chunk may be dropped on return).
@@ -296,7 +296,7 @@ impl Interpreter {
         let entry_stack_depth = self.stack.len();
         let entry_caller_env_depth = self.caller_frame_depth();
         let entry_let_saves_mark = self.let_saves_len();
-        let entry_test_assertion_depth = self.test_assertion_line_stack_depth();
+        let entry_test_assertion_depth = self.io.test_assertion_line_stack_depth();
         let entry_given_depth = self.topic_state.inline_given_scopes.len();
         let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| body(self)));
         IN_VM_PANIC_BOUNDARY.with(|f| f.set(prev));
@@ -352,8 +352,8 @@ impl Interpreter {
             }
         }
         self.load_state_locals(code);
-        let root_once_scope = self.next_once_scope_id();
-        self.push_once_scope(root_once_scope);
+        let root_once_scope = self.control.next_once_scope_id();
+        self.control.push_once_scope(root_once_scope);
         // CheckPhaserStart/CheckPhaserEnd are ops inlined into `code` around a
         // CHECK/BEGIN phaser body (`compile_check_phaser`); a normal run pairs
         // every Start with a matching End. When the phaser body throws, the
@@ -405,7 +405,7 @@ impl Interpreter {
                     continue;
                 }
                 if e.is_warn() && self.control.control_handler_depth == 0 {
-                    if !self.warning_suppressed() {
+                    if !self.io.warning_suppressed() {
                         self.write_warn_to_stderr(&e.message);
                     }
                     if let Some(v) = e.return_value {
@@ -417,7 +417,7 @@ impl Interpreter {
                 }
                 self.unwind_inline_given_scopes(entry_given_depth);
                 self.sync_state_locals(code);
-                self.pop_once_scope();
+                self.control.pop_once_scope();
                 // An uncaught CX::Return signal that escapes the top-level
                 // Interpreter loop means the lexical target routine was not on the
                 // dynamic call stack when `return` executed, so it surfaces
@@ -490,7 +490,7 @@ impl Interpreter {
         }
         self.unwind_inline_given_scopes(entry_given_depth);
         self.sync_state_locals(code);
-        self.pop_once_scope();
+        self.control.pop_once_scope();
         // ADR-0041 §9 safety net: a BEGIN-time region whose closing opcode was
         // skipped (a caught throw, a `halt`) would otherwise keep sub
         // declarations rolled out of the registry for the rest of the program.
@@ -810,8 +810,8 @@ impl Interpreter {
             }
         }
         self.load_state_locals(code);
-        let root_once_scope = self.next_once_scope_id();
-        self.push_once_scope(root_once_scope);
+        let root_once_scope = self.control.next_once_scope_id();
+        self.control.push_once_scope(root_once_scope);
         let mut ip = 0;
         // VM poll (design doc §1.2): between instructions no container borrow
         // is live, so a cycle collect may run here. Fires on worker threads
@@ -846,7 +846,7 @@ impl Interpreter {
                     continue;
                 }
                 if e.is_warn() && self.control.control_handler_depth == 0 {
-                    if !self.warning_suppressed() {
+                    if !self.io.warning_suppressed() {
                         self.write_warn_to_stderr(&e.message);
                     }
                     if let Some(v) = e.return_value {
@@ -858,7 +858,7 @@ impl Interpreter {
                 }
                 self.unwind_inline_given_scopes(entry_given_depth);
                 self.sync_state_locals(code);
-                self.pop_once_scope();
+                self.control.pop_once_scope();
                 return Err(e);
             }
             poll_due = ip <= op_ip;
@@ -868,7 +868,7 @@ impl Interpreter {
         }
         self.unwind_inline_given_scopes(entry_given_depth);
         self.sync_state_locals(code);
-        self.pop_once_scope();
+        self.control.pop_once_scope();
         Ok(())
     }
 
@@ -1100,7 +1100,7 @@ impl Interpreter {
         let entry_stack_depth = self.stack.len();
         let entry_caller_env_depth = self.caller_frame_depth();
         let entry_let_saves_mark = self.let_saves_len();
-        let entry_test_assertion_depth = self.test_assertion_line_stack_depth();
+        let entry_test_assertion_depth = self.io.test_assertion_line_stack_depth();
         let entry_given_depth = self.topic_state.inline_given_scopes.len();
         let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             self.run_range(code, start, end, compiled_fns)
@@ -1279,7 +1279,7 @@ impl Interpreter {
             return self.run_range_from(code, target_ip, start, end, compiled_fns, false);
         }
         if e.is_warn() && self.control.control_handler_depth == 0 {
-            if !self.warning_suppressed() {
+            if !self.io.warning_suppressed() {
                 self.write_warn_to_stderr(&e.message);
             }
             if let Some(v) = e.return_value.clone() {
@@ -1338,7 +1338,7 @@ impl Interpreter {
                 }
                 // Handle warn signals inline when no CONTROL handler is active.
                 if e.is_warn() && self.control.control_handler_depth == 0 {
-                    if !self.warning_suppressed() {
+                    if !self.io.warning_suppressed() {
                         self.write_warn_to_stderr(&e.message);
                     }
                     if let Some(v) = e.return_value {

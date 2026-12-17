@@ -712,11 +712,11 @@ impl Interpreter {
         if self.lexicals.amp_param_shadowed_names.is_empty()
             && self.module.export_amp_override_names.is_empty()
         {
-            self.is_unit_scoped_routine_sym(name_sym)
+            self.module.is_unit_scoped_routine_sym(name_sym)
         } else {
             self.lexicals.amp_param_shadowed_names.contains(&name_sym)
                 || self.module.export_amp_override_names.contains(&name_sym)
-                || self.is_unit_scoped_routine_sym(name_sym)
+                || self.module.is_unit_scoped_routine_sym(name_sym)
         }
     }
 
@@ -3406,9 +3406,9 @@ impl Interpreter {
         // a real value, so the writeback must be explicit
         // (t/require-expression.t `BEGIN try EVAL`).
         let reg_gen_before = self.registry_write_generation();
-        let carrier_saved = self.begin_carrier();
+        let carrier_saved = self.coherence.begin_carrier();
         let result = self.vm_call_function_at(name, args, site);
-        let written = self.end_carrier(carrier_saved);
+        let written = self.coherence.end_carrier(carrier_saved);
         self.writeback_carrier_writes(code, &written);
         self.set_pending_call_arg_sources(None);
         // Interpreter function calls (e.g. `require`) may register

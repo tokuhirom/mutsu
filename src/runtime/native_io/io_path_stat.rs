@@ -285,7 +285,7 @@ impl Interpreter {
         if Path::new(p).is_absolute() {
             self.resolve_path(p)
         } else if let Some(cwd) = &instance_cwd {
-            self.apply_chroot(PathBuf::from(cwd).join(Path::new(p)))
+            self.io.apply_chroot(PathBuf::from(cwd).join(Path::new(p)))
         } else {
             self.resolve_path(p)
         }

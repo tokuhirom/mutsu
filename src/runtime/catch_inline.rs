@@ -288,8 +288,8 @@ impl Interpreter {
         let scope_view = installing_scope.map(|scope| scope.visible_locals.as_ref());
         self.env_mut().assign_error_var(Value::NIL);
         self.env_mut().insert("_".to_string(), err_val.clone());
-        let saved_when = self.when_matched();
-        self.set_when_matched(false);
+        let saved_when = self.topic_state.when_matched();
+        self.topic_state.set_when_matched(false);
 
         let needs_slot_writeback = !same_frame
             || installing_scope.is_some()
@@ -304,11 +304,11 @@ impl Interpreter {
         // The handler runs on the throw site's operand stack; isolate its effects
         // so the suspended computation's stack is left exactly as it was.
         let saved_stack = self.stack.len();
-        let carrier = self.suspend_carrier_for_handler(handler_env.is_some());
+        let carrier = self.coherence.suspend_carrier_for_handler(handler_env.is_some());
         let result = self.run_handler_range(code, catch_begin, control_begin, fns, Some(err_val.clone()));
-        self.resume_carrier_after_handler(carrier);
+        self.coherence.resume_carrier_after_handler(carrier);
         self.stack.truncate(saved_stack);
-        let handled = self.when_matched();
+        let handled = self.topic_state.when_matched();
         if let Some(frame) = frame {
             let on_installing = handler_env.as_ref().is_some_and(|h| h.on_installing);
             self.leave_installing_frame(code, frame, on_installing, scope_view);
@@ -317,7 +317,7 @@ impl Interpreter {
             self.leave_installing_env(code, installing_call_depth, st, scope_view);
         }
 
-        self.set_when_matched(saved_when);
+        self.topic_state.set_when_matched(saved_when);
         if let Some(v) = saved_topic {
             self.env_mut().insert("_".to_string(), v);
         } else {

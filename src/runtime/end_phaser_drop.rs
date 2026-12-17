@@ -15,7 +15,7 @@ impl Interpreter {
                     .then_some(*index)
             })
             .collect();
-        self.drop_end_phaser_indices(&indices);
+        self.control.drop_end_phaser_indices(&indices);
     }
 
     /// Remove only the original ENDs of the EVAL compunit being rewritten.
@@ -28,25 +28,28 @@ impl Interpreter {
             .last_mut()
             .map(|frame| std::mem::take(&mut frame.end_indices))
             .unwrap_or_default();
-        self.drop_end_phaser_indices(&indices);
+        self.control.drop_end_phaser_indices(&indices);
     }
 
+}
+
+impl crate::runtime::control_state::ControlState {
     /// Remove preinstalled slots, then remap every surviving source index.
     // Cost: O(e log e), e = registered END phasers.
     fn drop_end_phaser_indices(&mut self, indices: &[u32]) {
         let mut slots: Vec<usize> = indices
             .iter()
-            .filter_map(|index| self.control.main_end_slots.remove(index))
+            .filter_map(|index| self.main_end_slots.remove(index))
             .collect();
         if slots.is_empty() {
             return;
         }
         slots.sort_unstable();
-        for slot in self.control.main_end_slots.values_mut() {
+        for slot in self.main_end_slots.values_mut() {
             *slot -= slots.partition_point(|removed| *removed < *slot);
         }
         let mut index = 0;
-        self.control.end_phasers.retain(|_| {
+        self.end_phasers.retain(|_| {
             let keep = slots.binary_search(&index).is_err();
             index += 1;
             keep

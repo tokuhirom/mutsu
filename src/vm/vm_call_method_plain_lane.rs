@@ -258,7 +258,7 @@ impl Interpreter {
         self.refresh_method_caches_for_generation();
         // The tail this note runs in records its plan for the new key too
         // (ADR-15737 D1, `install_method_call_plan`, right after this).
-        self.want_method_call_plan(&key);
+        self.caches.want_method_call_plan(&key);
         self.caches.plain_method_lane.insert(key);
     }
 

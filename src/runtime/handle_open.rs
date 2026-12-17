@@ -470,7 +470,7 @@ impl Interpreter {
             bin,
             chomp,
             Self::normalize_line_separators(
-                nl_in.unwrap_or_else(|| self.default_line_separators()),
+                nl_in.unwrap_or_else(|| self.io.default_line_separators()),
             ),
             out_buffer,
             nl_out,
@@ -624,7 +624,7 @@ impl Interpreter {
                 state.utf16_bom_written = true;
             }
         }
-        let id = self.insert_handle_state(state);
+        let id = self.io.insert_handle_state(state);
         Ok(self.make_handle_instance_with_bin(id, bin))
     }
 }

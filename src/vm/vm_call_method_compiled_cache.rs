@@ -141,7 +141,7 @@ impl Interpreter {
         self.caches.nominal_param_defs.clear();
         self.caches.builtin_method_reached.clear();
         self.caches.builtin_method_from_mu.clear();
-        self.clear_private_zeroarg_method_cache();
+        self.caches.clear_private_zeroarg_method_cache();
     }
 
     /// Try compiled method fast path; fall back to interpreter.
@@ -421,7 +421,7 @@ impl Interpreter {
                 // `CArray`) dispatches on its class and the roles composed in:
                 // one symbol per composition node names both (#16373).
                 ValueView::Mixin(inner, mixins) => {
-                    match self.mixin_composition_key_sym(inner, mixins) {
+                    match self.caches.mixin_composition_key_sym(inner, mixins) {
                         Some(sym) => sym,
                         None => return false,
                     }
@@ -874,7 +874,7 @@ impl Interpreter {
         // still answer another call.
         let cacheable = match &resolved_arc {
             Some((_, def)) => !def.is_multi,
-            None => self.method_sequence_is_empty(cn, method_sym),
+            None => self.caches.method_sequence_is_empty(cn, method_sym),
         };
         if cacheable {
             self.caches

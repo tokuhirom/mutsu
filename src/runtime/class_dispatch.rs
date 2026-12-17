@@ -634,7 +634,7 @@ impl Interpreter {
         let method_def: &MethodDef =
             if method_def.compiled_code.is_none() && method_def.delegation.is_none() {
                 let mut owned = method_def.clone();
-                let dist = self.resolve_package_distribution(owner_class);
+                let dist = self.module.resolve_package_distribution(owner_class);
                 Self::compile_method_def_in_place_with_dist(&mut owned, owner_class, dist);
                 compiled_holder = Some(owned);
                 compiled_holder.as_ref().unwrap()
@@ -665,7 +665,7 @@ impl Interpreter {
         crate::alloc_scope_end!(_sc_cc);
         crate::alloc_scope_named!(_sc_call, "resolved-method-celled:call");
         let saved_unit = self.current_unit;
-        self.current_unit = self.unit_of_source(method_def.source_file.as_deref());
+        self.current_unit = self.io.unit_of_source(method_def.source_file.as_deref());
         let call_result = self.call_compiled_method(
             receiver_class_name,
             owner_sym,

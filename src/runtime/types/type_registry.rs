@@ -330,7 +330,7 @@ impl Interpreter {
         // through this mechanism, and a later re-declaration un-suppresses the name.
         // The suppression probe first: it is one set lookup and almost always
         // misses, so the name is interned only for a suppressed short name.
-        if self.is_name_suppressed(name) && !crate::qualified::is_qualified(Symbol::intern(name)) {
+        if self.types.is_name_suppressed(name) && !crate::qualified::is_qualified(Symbol::intern(name)) {
             return false;
         }
         if self.has_type_direct(name) {
@@ -360,7 +360,7 @@ impl Interpreter {
                 .term_binding(name)
                 .map(|v| v.deref_container())
                 .or_else(|| self.env.get(name).cloned())
-                .or_else(|| self.package_symbol_alias(name).map(|v| v.deref_container()));
+                .or_else(|| self.module.package_symbol_alias(name).map(|v| v.deref_container()));
             if let Some(ValueView::Package(target)) = alias.as_ref().map(Value::view) {
                 let resolved = target.resolve();
                 if resolved != name && self.has_type_direct(&resolved) {
@@ -473,7 +473,7 @@ impl Interpreter {
                     .cloned();
             }
         }
-        (self.has_type_direct(target) || self.is_published_outer_package(name, target))
+        (self.has_type_direct(target) || self.module.is_published_outer_package(name, target))
             .then(|| target.clone())
     }
 
@@ -939,7 +939,7 @@ impl Interpreter {
         // suppressed at the scope's end, and only a type a class or role body
         // declared stays visible through its package (#17750).
         if found.contains('\u{0}')
-            && self.is_name_suppressed(name)
+            && self.types.is_name_suppressed(name)
             && !self.types.class_scoped_short_names.contains(name)
         {
             return None;
@@ -1455,10 +1455,6 @@ impl Interpreter {
         false
     }
 
-    pub(crate) fn set_attributes_pragma(&mut self, smiley: &str) {
-        // smiley is ":D", ":U", ":_", or empty
-        self.module.attributes_pragma = smiley.to_string();
-    }
 
     /// Check if a constraint string refers to a known type (built-in or user-defined).
     /// Used for __type_only__ params to distinguish real type constraints (Str, Int)
@@ -1489,7 +1485,7 @@ impl Interpreter {
         // A `my`-scoped user type whose enclosing block has exited is suppressed
         // and no longer resolvable under its bare short name (built-in types are
         // never suppressed, so this never hides a core type). Mirrors `has_type`.
-        if self.is_name_suppressed(base) && !crate::qualified::is_qualified(Symbol::intern(base)) {
+        if self.types.is_name_suppressed(base) && !crate::qualified::is_qualified(Symbol::intern(base)) {
             return false;
         }
         // Check built-in types
@@ -1776,5 +1772,12 @@ impl Interpreter {
             }
         }
         current
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    pub(crate) fn set_attributes_pragma(&mut self, smiley: &str) {
+        // smiley is ":D", ":U", ":_", or empty
+        self.attributes_pragma = smiley.to_string();
     }
 }
