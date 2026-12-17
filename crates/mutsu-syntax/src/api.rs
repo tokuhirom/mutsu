@@ -71,9 +71,10 @@ impl Parsed {
             .iter()
             .map(|d| serde_json::json!({ "line": d.line, "from": d.from, "message": d.message }))
             .collect();
-        let tree = self
-            .tree()
-            .map_or(serde_json::Value::Null, crate::rakuast::json_dump::node_json);
+        let tree = self.tree().map_or(
+            serde_json::Value::Null,
+            crate::rakuast::json_dump::node_json,
+        );
         serde_json::json!({ "tree": tree, "errors": errors })
     }
 }
@@ -116,8 +117,9 @@ pub fn parse(source: &str, _options: &ParseOptions) -> Parsed {
                     .map(|e| diagnostic(e, source)),
             );
             let unit_docs = crate::parser::decl_doc::take_unit_docs();
-            let tree =
-                crate::rakuast::statement_list_of_stmts(&names, source, stmts, unit_docs, no_check, None);
+            let tree = crate::rakuast::statement_list_of_stmts(
+                &names, source, stmts, unit_docs, no_check, None,
+            );
             let tree = match tree {
                 Ok(tree) => Some(tree),
                 Err(e) => {

@@ -163,6 +163,6 @@ pub mod with_desugar;
 pub mod word_wrap;
 
 pub use api::{Diagnostic, ParseOptions, Parsed, arm_stack_guard, parse, walk};
-pub use rakuast::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 pub use rakuast::item::{Item, ItemView};
 pub use rakuast::json_dump;
+pub use rakuast::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};

@@ -5489,6 +5489,9 @@ pub fn view_literal(
             LitView::Str(_) => return Ok(quoted_string(Item::Lit(lit.clone()))),
             _ => {}
         }
+        if let Some(node) = super::literal_node::spelled(names, lit) {
+            return node;
+        }
     }
     match super::model_hooks::hooks() {
         Some(hooks) => (hooks.view_value_literal)(names, lit),

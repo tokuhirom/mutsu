@@ -235,7 +235,12 @@ fn name_json(name: &RakuAstNode, at: &RakuAstNode) -> Option<Json> {
     let class = name.class.printed_name();
     if let Some(idents) = simple_identifiers(name) {
         let args = idents.iter().map(|i| field_json(None, json!(i))).collect();
-        return Some(call_json(class, Some(identifier_ctor(&idents)), args, Some(at)));
+        return Some(call_json(
+            class,
+            Some(identifier_ctor(&idents)),
+            args,
+            Some(at),
+        ));
     }
     let mut args: Vec<Json> = Vec::new();
     if let Some(parts) = name.fields.iter().find(|f| f.name == Some("parts")) {

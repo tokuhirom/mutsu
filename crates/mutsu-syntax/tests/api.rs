@@ -14,13 +14,18 @@ fn on_parser_thread<R: Send + 'static>(f: impl FnOnce() -> R + Send + 'static) -
             mutsu_syntax::arm_stack_guard(STACK);
             f()
         })
-        .and_then(|t| t.join().map_err(|_| std::io::Error::other("parser thread panicked")))
+        .and_then(|t| {
+            t.join()
+                .map_err(|_| std::io::Error::other("parser thread panicked"))
+        })
         .expect("the parser thread finishes")
 }
 
 fn classes(node: &RakuAstNode) -> Vec<(String, usize)> {
     let mut out = Vec::new();
-    walk(node, &mut |n, depth| out.push((n.class.printed_name().to_string(), depth)));
+    walk(node, &mut |n, depth| {
+        out.push((n.class.printed_name().to_string(), depth))
+    });
     out
 }
 
@@ -32,8 +37,16 @@ fn parse_returns_the_rakuast_statement_list() {
         classes(parsed.tree().expect("a tree"))
     });
     assert_eq!(found[0], ("RakuAST::StatementList".to_string(), 0));
-    assert!(found.contains(&("RakuAST::Statement::If".to_string(), 1)), "{found:?}");
-    assert!(found.iter().any(|(c, _)| c.starts_with("RakuAST::Call::Name")), "{found:?}");
+    assert!(
+        found.contains(&("RakuAST::Statement::If".to_string(), 1)),
+        "{found:?}"
+    );
+    assert!(
+        found
+            .iter()
+            .any(|(c, _)| c.starts_with("RakuAST::Call::Name")),
+        "{found:?}"
+    );
 }
 
 #[test]
@@ -47,9 +60,8 @@ fn nothing_runs_while_parsing() {
 
 #[test]
 fn json_carries_constructor_form_and_positions() {
-    let json = on_parser_thread(|| {
-        parse("my $x = 1;\nsay $x;", &ParseOptions::default()).to_json()
-    });
+    let json =
+        on_parser_thread(|| parse("my $x = 1;\nsay $x;", &ParseOptions::default()).to_json());
     assert_eq!(json["errors"], serde_json::json!([]));
     let tree = &json["tree"];
     assert_eq!(tree["class"], "RakuAST::StatementList");
@@ -69,5 +81,8 @@ fn a_parse_error_keeps_the_rest_of_the_tree() {
     });
     assert!(!diagnostics.is_empty());
     assert_eq!(diagnostics[0].line, Some(2), "{diagnostics:?}");
-    assert!(statements >= 2, "the readable statements stay: {statements}");
+    assert!(
+        statements >= 2,
+        "the readable statements stay: {statements}"
+    );
 }

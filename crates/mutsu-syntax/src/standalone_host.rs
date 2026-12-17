@@ -181,7 +181,10 @@ static HOST: ItemHost = ItemHost {
             .attrs
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        attrs.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone())
+        attrs
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.clone())
     },
     set_attr: |host, name, value| {
         let Some(object) = instance(host) else {
