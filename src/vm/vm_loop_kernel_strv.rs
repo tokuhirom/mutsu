@@ -101,8 +101,18 @@ pub(super) fn str_roles(code: &CompiledCode, shape: &LoopShape) -> (Vec<u32>, Ve
             match code.ops.get(i) {
                 Some(OpCode::ConcatAssignLocal(s, _)) => {
                     appended.push(*s);
-                    if let Some(OpCode::GetLocal(src)) =
-                        i.checked_sub(1).and_then(|j| code.ops.get(j))
+                    // The appended operand's read, past the read-only check
+                    // `~=` puts between it and the append: a slot it reads is
+                    // an append source (`kernel_str_append_slot`), not a lane.
+                    let mut j = i;
+                    while let Some(k) = j.checked_sub(1) {
+                        j = k;
+                        if !matches!(code.ops.get(j), Some(OpCode::CheckReadOnlyModify(_))) {
+                            break;
+                        }
+                    }
+                    if j < i
+                        && let Some(OpCode::GetLocal(src)) = code.ops.get(j)
                     {
                         appended.push(*src);
                     }
