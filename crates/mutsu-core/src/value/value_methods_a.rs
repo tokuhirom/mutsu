@@ -641,6 +641,7 @@ impl Value {
     }
     /// The value a `ValueRepr::VarRef` wraps, or `self` when it is not one.
     /// The binder strips the wrapper here once it has taken the name it needs.
+    #[inline]
     pub fn unwrap_varref(&self) -> &Value {
         if !self.0.is_varref() {
             return self;

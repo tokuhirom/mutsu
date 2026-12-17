@@ -44,6 +44,7 @@ pub fn stack_arg_kinds(code: &CompiledCode, arg_sources_idx: Option<u32>) -> Cal
 }
 
 #[inline]
+#[inline]
 fn arg_source_entry_is_named(item: &Value) -> bool {
     item.as_bool() == Some(false)
         || item
@@ -67,6 +68,7 @@ pub fn arg_sources_name_any(code: &CompiledCode, arg_sources_idx: Option<u32>) -
 }
 
 /// The VM's `decode_arg_source_entry(..).is_some()`, without the decode.
+#[inline]
 fn arg_source_entry_names_source(item: &Value) -> bool {
     match item.view() {
         ValueView::Str(_) | ValueView::Pair(..) => true,
