@@ -46,15 +46,16 @@ cd "$(dirname "$0")/.."
 
 # -- str (ADR-0117) --
 # The layers that must delegate: every nqp:: op table, the VM's nqp call path,
-# and TRIR's runtime. (TRIR's lowering, `src/trir/compile/`, inspects source
+# and TRIR's runtime. (TRIR's lowering, `crates/mutsu-compiler/src/trir_compile/`, inspects source
 # names at compile time, which is not a Str primitive.)
 STR_SCOPE='^src/runtime/nqp_[a-z_]*\.rs$|^src/vm/vm_call_nqp\.rs$|^src/trir/[^/]*\.rs$'
 STR_RE='\.chars\(\)|\.char_indices\(\)|\.graphemes\(|\.grapheme_indices\(|Vec<char>|\.to_uppercase\(\)|\.to_lowercase\(\)|\.nfc\(\)|\.nfd\(\)|\.nfkc\(\)|\.nfkd\(\)|\.repeat\(|\.rev\(\)\.collect::<String>'
 
 # -- int (ADR-0118) --
-# Everything except the home itself and the parser/compiler.
+# Everything in src/ except the home itself (the parser and the compiler are
+# their own crates, which this does not scan).
 INT_SCOPE='^src/'
-INT_EXEMPT='^src/builtins/arith/|^crates/mutsu-syntax/src/parser/|^src/compiler/'
+INT_EXEMPT='^src/builtins/arith/|^crates/mutsu-syntax/src/parser/'
 INT_RE='Integer::(div_floor|mod_floor)|[^a-z_](div_floor|mod_floor)\(&'
 
 # -- native (ADR-0118) --

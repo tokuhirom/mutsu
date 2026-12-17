@@ -85,6 +85,109 @@ pub struct ClassOperandSite {
     cache: std::sync::Mutex<Option<(u64, Symbol)>>,
 }
 
+/// The key `nqp::getattr` probes first for `name`: the name without its
+/// twigil, the key mutsu's instance maps store an attribute under.
+// Cost: O(1).
+pub fn nqp_attr_bare(name: &str) -> &str {
+    name.strip_prefix("$!")
+        .or_else(|| name.strip_prefix("@!"))
+        .or_else(|| name.strip_prefix("%!"))
+        .or_else(|| name.strip_prefix("&!"))
+        .unwrap_or(name)
+}
+
+impl NqpAttrName {
+    // Cost: O(n), n = chars of the name; paid once per compiled site.
+    pub fn new(name: &str) -> Self {
+        let write = name
+            .trim_start_matches(['$', '@', '%', '&'])
+            .trim_start_matches(['!', '.']);
+        Self {
+            name: Symbol::intern(name),
+            read_key: Symbol::intern(nqp_attr_bare(name)),
+            write_key: (!write.is_empty()).then(|| Symbol::intern(write)),
+            container_storage: matches!(write, "storage" | "reified" | "descriptor"),
+            code_do: matches!(
+                name,
+                "$!do" | "$!signature" | "@!BUILDPLAN" | "@!BUILDALLPLAN"
+            ),
+        }
+    }
+}
+
+impl NqpAttrConv {
+    /// The form of op `op` (`getattr_i`, `bindattr`, ...).
+    pub fn of_op(op: &str) -> Self {
+        if op.ends_with("_i") {
+            Self::Int
+        } else if op.ends_with("_n") {
+            Self::Num
+        } else if op.ends_with("_s") {
+            Self::Str
+        } else {
+            Self::Obj
+        }
+    }
+
+    /// The bind op of this form, as an error message names it.
+    pub fn bind_op(self) -> &'static str {
+        match self {
+            Self::Obj => "bindattr",
+            Self::Int => "bindattr_i",
+            Self::Num => "bindattr_n",
+            Self::Str => "bindattr_s",
+        }
+    }
+}
+
+impl NqpAttrSite {
+    /// The site for op `op` called with `argc` operands whose third is the
+    /// literal `name`. `None`: not an attribute op, or the operand count is
+    /// not the op's, and the site keeps the generic dispatch.
+    // Cost: O(n), n = chars of the name; paid once per compiled site.
+    pub fn of_op(op: &str, argc: usize, name: &str) -> Option<Self> {
+        // A Match's `$!made` is the match's `.made`, which only the generic op
+        // (with the interpreter at hand) writes (#16888).
+        if name == "$!made" {
+            return None;
+        }
+        let kind = match (op, argc) {
+            ("getattr" | "getattr_i" | "getattr_n" | "getattr_s", 3) => NqpAttrSiteKind::Get,
+            ("bindattr" | "bindattr_i" | "bindattr_n" | "bindattr_s", 4) => NqpAttrSiteKind::Bind,
+            ("p6bindattrinvres", 4) => NqpAttrSiteKind::BindInvres,
+            _ => return None,
+        };
+        Some(Self {
+            name: NqpAttrName::new(name),
+            // `p6bindattrinvres` stores its value as given, like `bindattr`.
+            conv: NqpAttrConv::of_op(op),
+            kind,
+        })
+    }
+
+    /// Operands the site leaves on the stack: the literal name is not one.
+    pub fn operands(self) -> usize {
+        match self.kind {
+            NqpAttrSiteKind::Get => 2,
+            NqpAttrSiteKind::Bind | NqpAttrSiteKind::BindInvres => 3,
+        }
+    }
+
+    /// The op's name, as `use fatal` and error messages spell it.
+    pub fn op_name(self) -> &'static str {
+        match self.kind {
+            NqpAttrSiteKind::Get => match self.conv {
+                NqpAttrConv::Obj => "getattr",
+                NqpAttrConv::Int => "getattr_i",
+                NqpAttrConv::Num => "getattr_n",
+                NqpAttrConv::Str => "getattr_s",
+            },
+            NqpAttrSiteKind::Bind => self.conv.bind_op(),
+            NqpAttrSiteKind::BindInvres => "p6bindattrinvres",
+        }
+    }
+}
+
 impl ClassOperandSite {
     /// The class operand of an attribute op, whose value is ignored.
     pub fn new(name: Symbol) -> Self {

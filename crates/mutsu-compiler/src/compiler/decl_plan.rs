@@ -1,0 +1,1422 @@
+//! Lowering a source declaration into its typed declaration plan (ADR-0019).
+//!
+//! A declaration carries expressions of its own, separate from any routine body:
+//! the computed name of `sub ::($name) {...}` and the argument of each custom
+//! trait (`is native(LIB)`). They are compiled here, once, into child chunks the
+//! VM runs through its normal re-entrant bytecode entry at registration time.
+use super::*;
+mod attr_ref_scan;
+mod attribute_chunks;
+
+impl Compiler {
+    /// Lower a declaration-time expression to its own bytecode chunk (ADR-0019 C5).
+    ///
+    /// This replaces compiling the expression at every registration through
+    /// `Interpreter::compile_block_value`, and it is deliberately compiled the
+    /// same way that helper compiled it: a standalone unit with no local slots,
+    /// so every variable it names resolves through the environment the
+    /// declaration registers in. The package and distribution come from the
+    /// declaration's own lexical position rather than from whatever routine
+    /// frame happens to be live when registration runs.
+    pub fn compile_decl_expr(&self, expr: &Expr) -> crate::opcode::CompiledDeclExpr {
+        self.compile_decl_expr_inner(expr, false)
+    }
+
+    /// The shared setup [`Self::compile_decl_expr_inner`] and
+    /// [`Self::compile_decl_stmts_chunk_in_package`] both need: a standalone
+    /// child `Compiler` with no local slots, so every variable the chunk
+    /// names resolves through the environment the declaration registers in.
+    /// The package and distribution come from the declaration's own lexical
+    /// position rather than from whatever routine frame happens to be live
+    /// when registration runs.
+    pub(super) fn new_decl_chunk_compiler(&self) -> Compiler {
+        let mut chunk_compiler = Compiler::new();
+        self.nest_static_info(&mut chunk_compiler, "");
+        // A declaration chunk (a class body) belongs to this compilation
+        // unit, so it shares the unit's fold state: its `use` has to disable
+        // literal folding in the unit's method bodies too (#9944).
+        chunk_compiler.fold_ctx = std::sync::Arc::clone(&self.fold_ctx);
+        chunk_compiler.fold_root = false;
+        // A constant visible at the declaration is known to its chunks, as it
+        // is to a sub body (`inherit_fold_ctx`): a hoisted registration runs
+        // a chunk before the mainline has stored the constant (#21992).
+        chunk_compiler.outer_constant_values = self
+            .outer_constant_values
+            .iter()
+            .chain(self.constant_values.iter())
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        chunk_compiler.is_routine = self.is_routine;
+        chunk_compiler.lexically_in_routine = self.lexically_in_routine;
+        chunk_compiler.in_closure_body = self.in_closure_body;
+        chunk_compiler.static_class_hidden = self.static_class_hidden;
+        chunk_compiler.enclosing_package = Some(
+            self.enclosing_package
+                .clone()
+                .unwrap_or_else(|| self.current_package.clone()),
+        );
+        chunk_compiler.set_current_package(self.current_package.clone());
+        chunk_compiler.current_distribution = self.current_distribution.clone();
+        chunk_compiler.last_source_line = self.last_source_line;
+        // An attribute default or a class-body statement calls what the `use`s
+        // around the declaration imported (ADR-8751).
+        chunk_compiler.lexical_import_chain = self.lexical_import_chain.clone();
+        chunk_compiler.import_region_chain = self.import_region_chain.clone();
+        self.inherit_deferred_unit_sets(&mut chunk_compiler);
+        // The `&` variables around the declaration, so a method of a type the
+        // chunk declares (`class G { class A { method m { f() } } }` in
+        // `sub mk(&f)`) reads `f` as that variable and its declaring frame
+        // captures it, as a method of the outer type does.
+        chunk_compiler.code.outer_code_var_names = self.visible_code_var_names();
+        chunk_compiler.type_aliases = self
+            .outer_type_aliases
+            .iter()
+            .chain(self.type_aliases.iter())
+            .map(|(name, target)| (name.clone(), target.clone()))
+            .collect();
+        chunk_compiler
+    }
+
+    fn compile_decl_expr_inner(
+        &self,
+        expr: &Expr,
+        mint_named_pair: bool,
+    ) -> crate::opcode::CompiledDeclExpr {
+        let mut chunk_compiler = self.new_decl_chunk_compiler();
+        // ADR-0021 I2/I3: a bareword-keyed fat-arrow (or colonpair, same AST
+        // shape) written directly as a declaration-time trait/role argument
+        // (`is foo(:bar(1))`, `role B does A[:a(1)]`) mints the named
+        // flavour — this chunk is conceptually an argument list, even
+        // though it's compiled as a standalone top-level statement.
+        if mint_named_pair
+            && matches!(expr, Expr::Binary { op, .. } if *op == crate::token_kind::TokenKind::FatArrow)
+        {
+            chunk_compiler.mint_named_pair = true;
+        }
+        let body = [Stmt::Expr(expr.clone())];
+        let (code, fns) = chunk_compiler.compile(&body);
+        crate::opcode::CompiledDeclExpr {
+            code: std::sync::Arc::new(code),
+            fns: std::sync::Arc::new(fns),
+            reads_attributes: true,
+        }
+    }
+
+    /// Compile a class-body statement (or, for `ClassBodyOp::LeavePhaser`, a
+    /// phaser's own inner statement list) into its own standalone bytecode
+    /// chunk (ADR-0019 D6-3b/c), qualifying bare variable/sub names against
+    /// `package` instead of this (outer) compiler's own ambient
+    /// `current_package` (ADR-0019 D6-3d) — the statement-shaped
+    /// generalization of [`Self::compile_decl_expr`]: same standalone-unit
+    /// compile, but for a `&[Stmt]` rather than one wrapped `Expr`, since
+    /// `ClassBodyOp::Other`'s statement kinds (`use`/`need`, nested
+    /// `class`/`role`, BEGIN/CHECK, EVAL, `my`/`our` lexicals, ...) are not
+    /// expressions.
+    ///
+    /// A class-body statement is lexically INSIDE the class, so
+    /// `qualify_variable_name`/`qualify_package_name` must resolve as if
+    /// `current_package` were the class's own name — mirroring
+    /// `compile_method_body`'s
+    /// `method_compiler.set_current_package(package_name.to_string())` and
+    /// the registration-time throwaway compile it replaces
+    /// (`compile_method_def_in_place_with_dist`). Without this override, a
+    /// bare `$foo = 42` in a top-level `class Foo { $foo = 42 }` would
+    /// qualify against the OUTER (GLOBAL) package instead of `Foo::`,
+    /// diverging from `run_block_raw`'s registration-time compile (which
+    /// qualifies against the interpreter's `current_package()`, already
+    /// switched to `Foo` by the time the class body walk runs).
+    ///
+    /// `ClassBodyOp::LeavePhaser` calls this with a `will leave { ... }`
+    /// phaser's own *inner* body, NOT the wrapping `Stmt::Phaser` statement
+    /// — `compiler/stmt.rs`'s `Stmt::Phaser { .. } => {}` catch-all arm
+    /// compiles an un-lowered `PhaserKind::Leave` statement to a no-op
+    /// (LEAVE is normally driven by the enclosing `BlockScope` registering
+    /// a callback, not by direct statement compilation), which would make
+    /// the chunk silently empty.
+    pub(super) fn compile_decl_stmts_chunk_in_package(
+        &self,
+        stmts: &[Stmt],
+        package: &str,
+        class_body_static_code_vars: &std::collections::HashSet<String>,
+        class_body_type_aliases: &std::collections::HashMap<String, String>,
+        package_body_lexicals: &PackageChunkLexicals,
+        static_class: Option<(&str, bool)>,
+    ) -> crate::opcode::CompiledDeclExpr {
+        let chunk_compiler = self.package_chunk_compiler(
+            package,
+            class_body_static_code_vars,
+            class_body_type_aliases,
+            package_body_lexicals,
+            static_class,
+        );
+        Self::compile_decl_chunk(chunk_compiler, stmts)
+    }
+
+    /// The child compiler of a package-scoped declaration chunk.
+    // Cost: O(v + a + l), v/a/l = the static code vars, type aliases and body lexicals.
+    fn package_chunk_compiler(
+        &self,
+        package: &str,
+        class_body_static_code_vars: &std::collections::HashSet<String>,
+        class_body_type_aliases: &std::collections::HashMap<String, String>,
+        package_body_lexicals: &PackageChunkLexicals,
+        static_class: Option<(&str, bool)>,
+    ) -> Compiler {
+        let mut chunk_compiler = self.new_decl_chunk_compiler();
+        chunk_compiler.set_current_package(package.to_string());
+        // The chunk's code runs in `package`: its `$?PACKAGE`, and that of a
+        // routine or `BEGIN` it declares, names `package`, not the scope the
+        // declaration sits in (#20998).
+        chunk_compiler.enclosing_package = Some(package.to_string());
+        chunk_compiler.static_class = static_class.map(|(name, _)| name.to_string());
+        chunk_compiler.static_class_hidden = static_class.is_some_and(|(_, hidden)| hidden);
+        chunk_compiler.class_body_static_code_vars = class_body_static_code_vars.clone();
+        chunk_compiler.class_body_our_code_vars = self.class_body_our_code_vars.clone();
+        chunk_compiler.package_body_lexicals = package_body_lexicals.names.clone();
+        chunk_compiler.enclosing_package_ours = package_body_lexicals.ours.clone();
+        chunk_compiler
+            .type_aliases
+            .extend(class_body_type_aliases.clone());
+        chunk_compiler
+    }
+
+    // Cost: O(n), n = size of `stmts`.
+    fn compile_decl_chunk(
+        chunk_compiler: Compiler,
+        stmts: &[Stmt],
+    ) -> crate::opcode::CompiledDeclExpr {
+        let (code, fns) = chunk_compiler.compile(stmts);
+        crate::opcode::CompiledDeclExpr {
+            code: std::sync::Arc::new(code),
+            fns: std::sync::Arc::new(fns),
+            reads_attributes: true,
+        }
+    }
+
+    /// Lower one custom trait's argument. A constant needs no chunk: it is
+    /// already the value registration will use.
+    pub(super) fn compile_decl_trait_arg(&self, expr: &Expr) -> crate::opcode::DeclTraitArg {
+        match expr {
+            Expr::Literal(value) => {
+                crate::opcode::DeclTraitArg::Literal(crate::value::Value::from(value.clone()))
+            }
+            _ => crate::opcode::DeclTraitArg::Compiled(self.compile_decl_expr_inner(expr, true)),
+        }
+    }
+
+    /// Precompile the runtime-resolved-name chunk of each top-level `method`/
+    /// `submethod` declaration in a class or role body (ADR-0019 D3-1), one
+    /// entry per method encountered after `SyntheticBlock` flattening —
+    /// mirroring `run_class_body`/`walk_role_body`'s own flattening exactly,
+    /// so registration can read a chunk by position instead of recompiling
+    /// `name_expr` from raw AST on every registration. A method's fallback
+    /// `name: Symbol` is not a reliable key here (unlike an attribute's
+    /// unique name): an indirect declaration with a non-literal expression
+    /// falls back to a shared placeholder, and ordinary multi methods
+    /// legitimately share a literal name — position is the only key both
+    /// sides can agree on.
+    fn compile_method_name_chunks(
+        &self,
+        body: &[Stmt],
+    ) -> Vec<Option<crate::opcode::CompiledDeclExpr>> {
+        crate::ast::scope_members(body)
+            .filter_map(|stmt| match stmt {
+                Stmt::MethodDecl { name_expr, .. } => {
+                    Some(name_expr.as_ref().map(|e| self.compile_decl_expr(e)))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Lower a declaration's custom-trait arguments, index-aligned with its
+    /// `custom_traits` list.
+    fn compile_decl_trait_args(
+        &self,
+        custom_traits: &[(String, Option<Expr>)],
+    ) -> Vec<Option<crate::opcode::DeclTraitArg>> {
+        custom_traits
+            .iter()
+            .map(|(_, arg)| arg.as_ref().map(|e| self.compile_decl_trait_arg(e)))
+            .collect()
+    }
+
+    /// Lower a `SubDecl` into the declaration-plan pool, compiling its
+    /// declaration-time expressions (computed name, custom-trait arguments) into
+    /// child chunks first.
+    pub fn add_sub_decl_plan(&mut self, stmt: &Stmt, pass: crate::ast::DeclPass) -> u32 {
+        let Stmt::SubDecl {
+            name_expr,
+            custom_traits,
+            is_export,
+            ..
+        } = stmt
+        else {
+            panic!("add_sub_decl_plan expects SubDecl");
+        };
+        if *is_export {
+            self.unit_exports_routine = true;
+        }
+        let name_chunk = name_expr.as_ref().map(|e| self.compile_decl_expr(e));
+        let trait_args = self.compile_decl_trait_args(custom_traits);
+        self.bubble_trait_arg_writes(trait_args.iter().flatten());
+        // A trait argument runs at registration, before the mainline's own
+        // declarations: a container it captures (`is probe(("x", $v))`) is the
+        // one `my $v` fills at run time, so that declaration boxes it into a
+        // shared cell (ADR-19885, through ADR-0032's capture edges).
+        if self.is_mainline {
+            for arg in trait_args.iter().flatten() {
+                if let crate::opcode::DeclTraitArg::Compiled(chunk) = arg
+                    && !chunk.code.container_ref_capture_syms.is_empty()
+                {
+                    let syms = chunk.code.container_ref_capture_syms.clone();
+                    self.bubble_container_ref_capture_syms(&syms);
+                }
+            }
+        }
+        let definite = match stmt {
+            Stmt::SubDecl { return_type, .. } => Self::definite_return_value(return_type.as_ref()),
+            _ => Some(false),
+        };
+        let idx = match self.with_param_type_aliases_resolved(stmt) {
+            Some(resolved) => self
+                .code
+                .add_sub_decl_plan(&resolved, name_chunk, trait_args, pass, definite),
+            None => self
+                .code
+                .add_sub_decl_plan(stmt, name_chunk, trait_args, pass, definite),
+        };
+        // A block's own built-in operator routine or multi candidate binds in
+        // the block's operator set (#17771, #18617).
+        if let Stmt::SubDecl {
+            name,
+            name_expr: None,
+            ..
+        } = stmt
+            && let Some(set) = self.block_operator_set_for(*name)
+            && let Some(plan) = self.code.sub_decl_plans.last_mut()
+        {
+            plan.block_operator_set = Some(set);
+        }
+        // ADR-20766: a routine of a mainline block (`runtime/block_routine_shadow.rs`).
+        if self.is_mainline
+            && !self.in_lexical_scope
+            && self.hoist_level() > self.unit_root_scope + 1
+            && let Some(plan) = self.code.sub_decl_plans.last_mut()
+        {
+            plan.mainline_block = true;
+        }
+        idx
+    }
+
+    /// Box the outer lexicals a routine's custom-trait argument closures write
+    /// into shared cells at their declaration, as a nested named sub's writes
+    /// are: the closure (`is mm({ ++$seen })`) outlives the registration and
+    /// must update the lexical itself, not a copy of it (#16326).
+    // Cost: O(n), n = names the trait arguments write.
+    fn bubble_trait_arg_writes<'a>(
+        &mut self,
+        args: impl Iterator<Item = &'a crate::opcode::DeclTraitArg>,
+    ) {
+        let mut writes: Vec<Symbol> = Vec::new();
+        for arg in args {
+            let crate::opcode::DeclTraitArg::Compiled(chunk) = arg else {
+                continue;
+            };
+            let code = &chunk.code;
+            for sym in code
+                .free_var_writes
+                .iter()
+                .chain(code.free_var_container_writes.iter())
+                .chain(code.needs_cell_named_sub_free.iter())
+            {
+                if sym.with_str(crate::env::is_plain_user_lexical) && !writes.contains(sym) {
+                    writes.push(*sym);
+                }
+            }
+        }
+        if !writes.is_empty() {
+            self.code.named_sub_captures.push((writes, Vec::new()));
+        }
+    }
+
+    /// [`Self::add_sub_decl_plan`] for a class declaration.
+    pub fn add_class_decl_plan(&mut self, stmt: &Stmt, pass: crate::ast::DeclPass) -> u32 {
+        let expanded = Self::with_expression_methods(stmt);
+        let stmt = expanded.as_ref().unwrap_or(stmt);
+        let Stmt::ClassDecl {
+            name,
+            name_expr,
+            custom_traits,
+            body,
+            parent_args,
+            is_hidden,
+            is_lexical,
+            decl_id,
+            marks,
+            ..
+        } = stmt
+        else {
+            panic!("add_class_decl_plan expects ClassDecl");
+        };
+        let name_chunk = name_expr.as_ref().map(|e| self.compile_decl_expr(e));
+        let trait_args = self.compile_decl_trait_args(custom_traits);
+        let attr_decls = self.compile_class_attr_decls(body);
+        self.bubble_attr_decl_captures(&attr_decls);
+        let method_name_chunks = self.compile_method_name_chunks(body);
+        let parent_arg_chunks = self.compile_parent_arg_chunks(parent_args);
+        // ADR-0019 D3-8a: only a statically-named class (`name_expr` absent —
+        // a `class ::($n) {...}` has no compile-time-known package to key
+        // method bodies under) gets its methods' bodies compiled here; the
+        // computed-name case leaves every entry `None` and keeps using the
+        // registration-time throwaway compile. A hoisted forward-reference
+        // shell (`hoist_type_decl_shells`) carries a full copy of every method
+        // body too, but only the SOURCE-ORDER declaration's plan is ever the
+        // one D3-8b/c would install from (the shell's own `RegisterDecl` is
+        // superseded at runtime by the real one) — mirrors the sub side,
+        // where only the source-order site compiles the body. Skip the
+        // (otherwise-redundant) compile there. `exec_register_class_op`
+        // skips the shell's registration-time compile to match: with no
+        // keys to install from, that pass used to compile every body from
+        // scratch and then have the whole `MethodDef` set thrown away
+        // unread by the real declaration's registration.
+        let is_hoisted_shell = pass.hoisted;
+        // ADR-0019 D3-8d: a class declared inside a sub/method/closure body
+        // (e.g. `subtest "..." => { my class C { ... } }`) compiles under a
+        // synthetic STATE-SCOPE pseudo-package (`current_package` containing
+        // `::&`, pure compile-time bookkeeping for `state`-variable key
+        // uniqueness — see `qualify_variable_name`/`qualify_package_name`),
+        // which does NOT track the runtime's `current_package()`. This used
+        // to bail out entirely here; `qualified_class_decl_name` now resolves
+        // the correct runtime package in that case too (via
+        // `enclosing_package`, propagated unchanged through arbitrarily deep
+        // closure nesting — see its doc comment), so no special-casing is
+        // needed at this call site.
+        let package_name = if name_expr.is_none() && !is_hoisted_shell {
+            Some(self.declared_class_storage_name(
+                &name.resolve(),
+                self.decl_name_is_prequalified(),
+                *is_lexical,
+                *decl_id,
+            ))
+        } else {
+            None
+        };
+        let lexical_type_name = (*is_lexical).then(|| name.resolve());
+        let lexical_type_short_name = lexical_type_name.as_deref().and_then(|name| {
+            (self.in_unit_package
+                && !name.starts_with("GLOBAL::")
+                && marks.source_compound_name.is_none())
+            .then(|| name.rsplit("::").next().unwrap_or(name).to_string())
+        });
+        let method_outer_lexical_slots = self.local_slots_by_name();
+        let saved_method_writes = self.type_body_method_writes.replace(Default::default());
+        // Class-body methods auto-detect a bare `@_` read the way
+        // `class_body_method_decl` does (`apply_auto_positional_slurpy:
+        // true`); `is_hidden` gates the implicit `*%_` the same way too.
+        let method_compiled_keys = self.compile_method_body_keys(
+            body,
+            package_name.as_deref(),
+            lexical_type_name.as_deref(),
+            lexical_type_short_name.as_deref(),
+            *is_hidden,
+            true,
+            is_hoisted_shell,
+        );
+        let method_writes =
+            std::mem::replace(&mut self.type_body_method_writes, saved_method_writes)
+                .unwrap_or_default();
+        // A body `our &t` is assignable from the body's own later statements
+        // (`&t = sub { ... }`), each compiled as a chunk of its own (#19152).
+        let saved_our_code_vars = self.class_body_our_code_vars.clone();
+        self.class_body_our_code_vars
+            .extend(Self::body_our_code_var_names(body));
+        let body_plan =
+            self.compile_class_body_plan(body, package_name.as_deref(), *is_hidden, &method_writes);
+        self.class_body_our_code_vars = saved_our_code_vars;
+        let plan_idx = self.code.add_class_decl_plan(
+            stmt,
+            name_expr.is_none() && self.decl_name_is_prequalified(),
+            name_chunk,
+            trait_args,
+            attr_decls,
+            method_name_chunks,
+            parent_arg_chunks,
+            method_compiled_keys,
+            method_outer_lexical_slots,
+            body_plan,
+            pass,
+        );
+        if let Some(plan) = self.code.class_decl_plans.last_mut() {
+            plan.in_nested_scope = self.decl_scope_depth > 0;
+        }
+        plan_idx
+    }
+
+    /// Lower a class body into its ordered, typed op mirror (ADR-0019
+    /// D6-3a), then compile every remaining raw-statement arm's own
+    /// standalone chunk (ADR-0019 D6-3b/c) —
+    /// `crate::opcode::class_body_plan` classifies statements purely from
+    /// the AST; only this compiler-side pass can turn a raw statement into
+    /// a `CompiledDeclExpr`, since that needs a child `Compiler`
+    /// (package/distribution context), not just pattern matching.
+    /// `ClassSub` shares `Other`'s chunk mechanism (a top-level `SubDecl`
+    /// runs through the same `class_body_other_stmt` path at registration,
+    /// `ClassSub` only adds the `class_subs` tail-probe fact on top).
+    /// `CodeAlias`/`ProtoMethod` (D6-3c) compile the same way — each still
+    /// executes its raw statement wholesale at registration
+    /// (`class_body_code_alias`'s trailing `run_block_raw`,
+    /// `class_body_proto_method_decl`'s `FunctionDef.body` clone), so a
+    /// single-statement chunk mirrors each exactly. `LeavePhaser` compiles
+    /// its *inner* `body` instead of the wrapping `Stmt::Phaser` — see
+    /// [`Self::compile_decl_stmts_chunk_in_package`]'s doc comment for why
+    /// the wrapper itself would compile to a no-op — mirroring
+    /// `run_class_body_leave_phasers`'s per-phaser `run_block_raw(body)`
+    /// exactly. `token`/`rule` statements never reach this per-statement
+    /// chunk match at all — `crate::opcode::class_body_plan` classifies
+    /// them straight into `ClassBodyOp::TokenRule` (ADR-0019 F7 slice 2),
+    /// which carries its own typed plan and needs no `CompiledDeclExpr`
+    /// chunk (the regex body stays interpreter-executed per ADR-0009).
+    /// After this, `body_plan` is a
+    /// complete, compiled mirror of `legacy_body` with zero consumers.
+    ///
+    /// `package_name` is `None` exactly when [`Self::compile_method_body_keys`]
+    /// also gets `None` (a computed class name / hoisted shell — no
+    /// compile-time-known package to qualify bare variable/sub names
+    /// against, see [`Self::compile_decl_stmts_chunk_in_package`]): every op
+    /// keeps `chunk: None` in that case too, falling back to the
+    /// registration-time `run_block_raw` path exactly like the method-body
+    /// precedent falls back to `compile_method_def_in_place_with_dist`.
+    fn compile_class_body_plan(
+        &self,
+        body: &[Stmt],
+        package_name: Option<&str>,
+        is_hidden: bool,
+        method_writes: &(Vec<Symbol>, Vec<Symbol>),
+    ) -> Vec<crate::opcode::ClassBodyOp> {
+        let mut ops = crate::opcode::class_body_plan(body);
+        // A method that adopts an object a slang's action minted at parse time
+        // (ADR-19903) holds that live object: no cache can stand in for it.
+        if body.iter().any(|stmt| {
+            matches!(stmt, Stmt::MethodDecl { custom_traits: traits, .. }
+                | Stmt::ProtoDecl { trait_args: traits, .. }
+                if traits.iter().any(|(name, _)| name == crate::rakuast::model_hooks::MINTED_ROUTINE_TRAIT))
+        }) {
+            super::compile_inputs::mark_uncacheable("a method adopting a parse-time meta-object");
+        }
+        let Some(package_name) = package_name else {
+            return ops;
+        };
+        let class_body_static_code_vars = body
+            .iter()
+            .filter_map(|stmt| match stmt {
+                Stmt::VarDecl {
+                    name,
+                    is_our: false,
+                    is_dynamic: false,
+                    ..
+                } if name.starts_with('&') => Some(name.clone()),
+                _ => None,
+            })
+            .collect();
+        let body_lexicals = self.package_chunk_lexicals(body);
+        let class_body_type_aliases = body
+            .iter()
+            .filter_map(|stmt| match stmt {
+                Stmt::VarDecl {
+                    name,
+                    expr: Expr::BareWord(target),
+                    custom_traits,
+                    constant,
+                    ..
+                } if constant.is_some() && !name.starts_with(['$', '@', '%', '&']) => {
+                    Some((name.clone(), target.clone()))
+                }
+                _ => None,
+            })
+            .collect::<std::collections::HashMap<_, _>>();
+        let does_args: Vec<Option<&Vec<Expr>>> = crate::ast::scope_members(body)
+            .filter_map(|stmt| match stmt {
+                Stmt::DoesDecl { args, .. } => Some(args.as_ref()),
+                _ => None,
+            })
+            .collect();
+        let mut does_idx = 0;
+        for op in &mut ops {
+            if let crate::opcode::ClassBodyOp::Does { args, .. } = op {
+                *args = does_args.get(does_idx).copied().flatten().map(|exprs| {
+                    exprs
+                        .iter()
+                        .map(|expr| self.compile_decl_trait_arg(expr))
+                        .collect()
+                });
+                does_idx += 1;
+                continue;
+            }
+            if let crate::opcode::ClassBodyOp::TokenRule { plan } = op {
+                plan.qq_thunk_chunks =
+                    self.token_decl_qq_thunk_chunks(&plan.params, &plan.raw_body);
+                continue;
+            }
+            if let crate::opcode::ClassBodyOp::LeavePhaser { chunk, raw } = op {
+                let Stmt::Phaser {
+                    body: phaser_body, ..
+                } = raw
+                else {
+                    unreachable!("LeavePhaser op's raw statement must be Stmt::Phaser");
+                };
+                *chunk = Some(self.compile_decl_stmts_chunk_in_package(
+                    phaser_body,
+                    package_name,
+                    &class_body_static_code_vars,
+                    &class_body_type_aliases,
+                    &body_lexicals,
+                    Some((package_name, is_hidden)),
+                ));
+                continue;
+            }
+            if let crate::opcode::ClassBodyOp::ClassSub {
+                chunk,
+                hoist_chunk,
+                raw,
+                ..
+            } = op
+            {
+                *chunk = Some(self.compile_decl_stmts_chunk_in_package(
+                    std::slice::from_ref(raw),
+                    package_name,
+                    &class_body_static_code_vars,
+                    &class_body_type_aliases,
+                    &body_lexicals,
+                    Some((package_name, is_hidden)),
+                ));
+                let hoisted_raw = Self::hoisted_class_sub_decl(raw);
+                let mut hoist_compiler = self.package_chunk_compiler(
+                    package_name,
+                    &class_body_static_code_vars,
+                    &class_body_type_aliases,
+                    &body_lexicals,
+                    Some((package_name, is_hidden)),
+                );
+                hoist_compiler.next_sub_decl_pass = crate::ast::DeclPass {
+                    hoisted: true,
+                    ..Default::default()
+                };
+                *hoist_chunk = Some(Self::compile_decl_chunk(
+                    hoist_compiler,
+                    std::slice::from_ref(&hoisted_raw),
+                ));
+                continue;
+            }
+            let (chunk, raw) = match op {
+                crate::opcode::ClassBodyOp::Other { chunk, raw, .. }
+                | crate::opcode::ClassBodyOp::CodeAlias { chunk, raw }
+                | crate::opcode::ClassBodyOp::ProtoMethod { chunk, raw } => (chunk, raw),
+                _ => continue,
+            };
+            let mut chunk_compiler = self.package_chunk_compiler(
+                package_name,
+                &class_body_static_code_vars,
+                &class_body_type_aliases,
+                &body_lexicals,
+                Some((package_name, is_hidden)),
+            );
+            // A body `my` a method writes or rebinds is declared in a shared
+            // cell, as a named sub's outer write is: a method called while the
+            // body still runs then writes the body's variable through it, not
+            // a copy in its own frame.
+            let (writes, rebinds) = method_writes;
+            let declared: Vec<Symbol> = crate::ast::scope_members(std::slice::from_ref(raw))
+                .filter_map(|stmt| match stmt {
+                    Stmt::VarDecl { name, .. } => Some(Symbol::intern(name)),
+                    _ => None,
+                })
+                .filter(|sym| writes.contains(sym) || rebinds.contains(sym))
+                .collect();
+            for sym in declared.iter().filter(|sym| rebinds.contains(sym)) {
+                chunk_compiler.code.note_rebound_name(&sym.resolve());
+            }
+            if !declared.is_empty() {
+                chunk_compiler
+                    .code
+                    .named_sub_captures
+                    .push((declared, Vec::new()));
+            }
+            *chunk = Some(Self::compile_decl_chunk(
+                chunk_compiler,
+                std::slice::from_ref(raw),
+            ));
+        }
+        ops
+    }
+
+    /// Clone a class-body `Stmt::SubDecl` (to be registered in the hoist pass)
+    /// with user-defined custom traits stripped, mirroring the per-statement hoist
+    /// copy `Compiler::hoist_sub_decls` builds at the compilation-unit level
+    /// (`lexical_hoist: false` — a class body is a package scope, not a
+    /// nested lexical one, so lexical-hoist's local-slot writeback does
+    /// not apply here). A custom trait like `is native(LIB)` may depend on a
+    /// `use` that has not run yet this early; the in-sequence registration
+    /// (the unmarked `chunk`, still compiled from `raw` unchanged) validates
+    /// traits for real once every preceding class-body statement has run.
+    fn hoisted_class_sub_decl(raw: &Stmt) -> Stmt {
+        let mut hoisted = raw.clone();
+        if let Stmt::SubDecl { custom_traits, .. } = &mut hoisted {
+            custom_traits.retain(|(t, _)| {
+                t.starts_with("__") || t == "default" || t.starts_with("DEPRECATED")
+            });
+        }
+        hoisted
+    }
+
+    /// Compile each top-level `method`/`submethod` declaration's body to
+    /// main-pass bytecode (ADR-0019 D3-8a), in the same `SyntheticBlock`-
+    /// flattened order [`Self::compile_method_name_chunks`] and
+    /// `compile_method_decls` (`opcode.rs`) already walk, so the returned
+    /// vec shares their position cursor. `package_name` is `None` when the
+    /// declaring class/role's own name is computed — no static package to
+    /// key bodies under, so every entry stays `None`. A method whose OWN
+    /// name is computed (`method ::($n) {...}`) also stays `None` regardless
+    /// of the package, mirroring D3-1's `method_name_chunks` fallback for
+    /// the same case.
+    ///
+    /// This pass is also where a class/role body's outer-lexical captures are
+    /// harvested: [`Self::compile_method_body`] records them as a byproduct of
+    /// the one compile it already does, and the methods it skips fall back to
+    /// [`Self::record_type_body_captures_uncompiled`]. `is_hoisted_shell`
+    /// suppresses even that fallback — the shell is superseded by the real,
+    /// source-position declaration, whose own pass records the identical set.
+    #[allow(clippy::too_many_arguments)]
+    fn compile_method_body_keys(
+        &mut self,
+        body: &[Stmt],
+        package_name: Option<&str>,
+        lexical_type_name: Option<&str>,
+        lexical_type_short_name: Option<&str>,
+        is_hidden: bool,
+        apply_auto_positional_slurpy: bool,
+        is_hoisted_shell: bool,
+    ) -> Vec<Option<Symbol>> {
+        let flattened = crate::ast::scope_members(body);
+        let package_name = package_name.map(str::to_string);
+        let mut keys = Vec::new();
+        // A `my &k` declared in the type body is an assignable Callable
+        // container for every method body (`&k = ...` is not a routine-name
+        // assignment); the scope-blind method compilers learn it from here.
+        let saved_static_code_vars = self.class_body_static_code_vars.clone();
+        // A body `our &t` is assignable from a method body too (`&t = ...`
+        // writes the package cell the body declaration shares, #19159).
+        let saved_method_our_code_vars = self.class_body_our_code_vars.clone();
+        self.class_body_our_code_vars
+            .extend(Self::body_our_code_var_names(body));
+        self.class_body_static_code_vars
+            .extend(crate::ast::scope_members(body).filter_map(|s| match s {
+                Stmt::VarDecl {
+                    name,
+                    is_our: false,
+                    is_dynamic: false,
+                    ..
+                } if name.starts_with('&') => Some(name.clone()),
+                _ => None,
+            }));
+        // The type body's own `Stmt::SetLine` markers are what tell each method
+        // which line its `method` keyword sits on. The nested `method_compiler`
+        // `compile_method_body` spins up is a bare `Compiler::new()` with no
+        // line history of its own, and the method BODY's first `SetLine` is the
+        // first statement's line (not the declaration's), so the declaration
+        // line has to be tracked here, walking the body in source order.
+        let mut decl_line = self.last_source_line;
+        for stmt in flattened {
+            if let Stmt::SetLine(line, _) = stmt {
+                decl_line = Some(*line);
+                continue;
+            }
+            // The walk is in source order, so a `use fatal` in a role body
+            // covers the methods declared after it (#11452).
+            if self.in_role_body
+                && let Stmt::Use { module, .. } = stmt
+                && module == "fatal"
+            {
+                self.fatal_pragma_active = true;
+                continue;
+            }
+            // A non-trivial `proto method` body is compiled here too, so it
+            // sees the routines the `use`s around the class bound
+            // (`lexical_import_chain`); registration finds it by its
+            // deterministic key (`proto_method_body_key`) and not by position.
+            if let Stmt::ProtoDecl {
+                name,
+                param_defs,
+                body,
+                return_type,
+                is_method: true,
+                ..
+            } = stmt
+                && let Some(package_name) = &package_name
+                && !body
+                    .iter()
+                    .filter(|s| !s.is_marker())
+                    .all(|s| matches!(s, Stmt::Expr(Expr::Whatever)))
+            {
+                self.compile_method_body(
+                    package_name,
+                    lexical_type_name,
+                    lexical_type_short_name,
+                    &name.resolve(),
+                    param_defs,
+                    body,
+                    false,
+                    false,
+                    false,
+                    return_type.as_ref(),
+                    decl_line,
+                );
+                continue;
+            }
+            // A `sub` / `my sub` of the type body is installed at run time like a
+            // method, with no closure-creation op: the frame lexicals it writes
+            // must be boxed at their declaration like a method's (#15782).
+            if let Stmt::SubDecl {
+                params,
+                param_defs,
+                body,
+                ..
+            } = stmt
+            {
+                if !is_hoisted_shell {
+                    self.record_type_body_captures_uncompiled(params, param_defs, body);
+                }
+                continue;
+            }
+            let Stmt::MethodDecl {
+                name,
+                params,
+                param_defs,
+                body,
+                is_rw,
+                is_raw,
+                return_type,
+                ..
+            } = stmt
+            else {
+                continue;
+            };
+            // A dynamically named method (`method ::('x') { ... }`) is compiled
+            // here too: its body must see the routines the `use`s around the
+            // class bound (`lexical_import_chain`), which the registration-time
+            // compile never learns. The method name only feeds the key text; the
+            // registration finds the key by position.
+            let key = match &package_name {
+                Some(package_name) => self.compile_method_body(
+                    package_name,
+                    lexical_type_name,
+                    lexical_type_short_name,
+                    &name.resolve(),
+                    param_defs,
+                    body,
+                    is_hidden,
+                    apply_auto_positional_slurpy,
+                    // The rw-tail compile keys off the whole rw-capability
+                    // declaration, not the `is rw` trait alone — same rule the
+                    // `sub` path states (`compile_sub_body`'s `is_rw || is_raw`).
+                    *is_rw || *is_raw,
+                    return_type.as_ref(),
+                    decl_line,
+                ),
+                _ => None,
+            };
+            if key.is_none() && !is_hoisted_shell {
+                self.record_type_body_captures_uncompiled(params, param_defs, body);
+            }
+            keys.push(key);
+        }
+        self.class_body_static_code_vars = saved_static_code_vars;
+        self.class_body_our_code_vars = saved_method_our_code_vars;
+        keys
+    }
+
+    /// The code variables a type body declares `our` (`our &t`), by their
+    /// `VarDecl` name.
+    // Cost: O(s), s = the body's top-level statements.
+    fn body_our_code_var_names(body: &[Stmt]) -> impl Iterator<Item = String> + '_ {
+        crate::ast::scope_members(body).filter_map(|s| match s {
+            Stmt::VarDecl {
+                name, is_our: true, ..
+            } if name.starts_with('&') => Some(name.clone()),
+            _ => None,
+        })
+    }
+
+    /// Lower each parent/role bracket argument list to declaration-trait-arg
+    /// chunks (ADR-0019 D4-2), keyed by the same concatenated parent string
+    /// `parents`/`does_parents`/`hidden_parents` already use as a registry
+    /// lookup key. No consumer reads this yet (D4-3).
+    fn compile_parent_arg_chunks(
+        &self,
+        parent_args: &[(String, Vec<Expr>)],
+    ) -> Vec<(String, Vec<crate::opcode::DeclTraitArg>)> {
+        parent_args
+            .iter()
+            .map(|(key, args)| {
+                (
+                    key.clone(),
+                    args.iter()
+                        .map(|e| self.compile_decl_trait_arg(e))
+                        .collect(),
+                )
+            })
+            .collect()
+    }
+
+    /// Precompile a full `CompiledAttrDecl` for each `has` declaration a
+    /// class body declares directly in its own body (ADR-0019 D2b
+    /// remainder/D10), keyed by attribute name so `class_body_has_decl` can
+    /// look one up without depending on its registration-time walk visiting
+    /// attributes in exactly this order. Includes a class-level `our`/`my`
+    /// attribute too (unlike `class_own_attribute_names`, which is
+    /// per-instance-attribute-only and correctly keeps excluding them) —
+    /// `class_body_has_decl` branches on `decl.is_our`/`decl.is_my` itself
+    /// once it has the descriptor, so there is no reason for this table not
+    /// to carry every `has` statement's descriptor. Traversal
+    /// (SyntheticBlock-flattened top level, plus everything
+    /// [`crate::opcode::collect_nested_has_decl_stmts`] finds nested inside a
+    /// body `sub`/`method` or any control-flow block within either, #8441)
+    /// is the same shape `class_own_attribute_names`/
+    /// `collect_nested_has_decl_names` use, which the earlier
+    /// `collect_attr_is_default_chunks` did NOT share, double-pushing a
+    /// nested-sub `has ... is default` (once from the `SubDecl` arm's direct
+    /// loop, once from its own recursive call re-matching the same
+    /// statement). Sharing the one walker avoids that trap by construction.
+    fn compile_class_attr_decls(
+        &self,
+        body: &[Stmt],
+    ) -> Vec<(Symbol, crate::opcode::CompiledAttrDecl)> {
+        let flattened = crate::ast::scope_members(body);
+        // Mirrors `compile_method_body_keys`'s `decl_line` walk: the type
+        // body's own `Stmt::SetLine` markers are what tell each `has` which
+        // line its keyword sits on, so the line has to be tracked here,
+        // walking the body in source order, rather than read off `stmt`
+        // itself (`Stmt::HasDecl` carries no line of its own).
+        let mut decl_line = self.last_source_line;
+        let mut out: Vec<(Symbol, crate::opcode::CompiledAttrDecl)> = Vec::new();
+        for stmt in flattened {
+            if let Stmt::SetLine(line, _) = stmt {
+                decl_line = Some(*line);
+                continue;
+            }
+            if let Stmt::HasDecl { name, .. } = stmt {
+                let mut decl = self.compile_class_attr_decl(stmt);
+                decl.decl_line = decl_line;
+                out.push((*name, decl));
+            }
+        }
+        let mut nested = Vec::new();
+        crate::opcode::collect_nested_has_decl_stmts(body, &mut nested);
+        for stmt in nested {
+            if let Stmt::HasDecl { name, .. } = stmt {
+                out.push((*name, self.compile_class_attr_decl(stmt)));
+            }
+        }
+        out
+    }
+
+    /// Hand the outer lexicals the attribute DEFAULT and `where` expressions
+    /// of a class/role body name to the declaring frame: their reads join its
+    /// capture set ([`Self::bubble_decl_time_free_reads`]), and every one of
+    /// them, read or written, is boxed into a shared cell at its declaration,
+    /// as a method body's writes are (`compile_method_body`'s
+    /// `named_sub_captures` push).
+    ///
+    /// The expressions run at construction time, long after registration and
+    /// usually from another frame. Registration captures each named lexical's
+    /// binding (`Interpreter::capture_attr_decl_lexicals`), and only a cell
+    /// is that binding rather than a copy of its value: a write from the
+    /// default (`has $.n = ++$count`) has to reach the lexical, and a read has
+    /// to see the declaring scope's later writes (#13340).
+    // Cost: O(n), n = names the attribute expressions read or write.
+    fn bubble_attr_decl_captures(
+        &mut self,
+        attr_decls: &[(Symbol, crate::opcode::CompiledAttrDecl)],
+    ) {
+        let reads = self.attr_decl_free_var_syms(attr_decls);
+        let mut writes: Vec<Symbol> = Vec::new();
+        for (_, decl) in attr_decls {
+            for arg in decl.declaration_args() {
+                let crate::opcode::DeclTraitArg::Compiled(chunk) = arg else {
+                    continue;
+                };
+                let code = &chunk.code;
+                for sym in code
+                    .free_var_writes
+                    .iter()
+                    .chain(code.free_var_container_writes.iter())
+                    .chain(code.needs_cell_named_sub_free.iter())
+                {
+                    if sym.with_str(crate::env::is_plain_user_lexical) && !writes.contains(sym) {
+                        writes.push(*sym);
+                    }
+                }
+            }
+        }
+        let mut cells = writes.clone();
+        for sym in &reads {
+            if !cells.contains(sym) {
+                cells.push(*sym);
+            }
+        }
+        self.bubble_decl_time_free_reads(reads);
+        if !cells.is_empty() {
+            self.code.named_sub_captures.push((cells, Vec::new()));
+        }
+    }
+
+    /// Free plain-lexical names referenced by the attribute DEFAULT and
+    /// `where` expressions of a class/role body, so the declaring frame can
+    /// capture them (see [`Self::bubble_decl_time_free_reads`]). These chunks
+    /// run at object-construction time — long after the declaring block's own
+    /// frame is gone — and are compiled as standalone units
+    /// ([`Self::compile_decl_expr_inner`]) that the enclosing frame's free-var
+    /// scan never walks, so `my $l = 42; my &blk = { my class C { has $.a = $l
+    /// }; C.new.a }; blk()` would otherwise read `Any`.
+    ///
+    /// A standalone chunk owns no locals, so every name it touches looks free;
+    /// the plain-user-lexical filter keeps attribute/dynamic/special names
+    /// (which resolve through their own stores) out of the capture set.
+    fn attr_decl_free_var_syms(
+        &self,
+        attr_decls: &[(Symbol, crate::opcode::CompiledAttrDecl)],
+    ) -> Vec<Symbol> {
+        let mut out: Vec<Symbol> = Vec::new();
+        for (_, decl) in attr_decls {
+            for arg in decl.declaration_args() {
+                let syms: Vec<Symbol> = match arg {
+                    crate::opcode::DeclTraitArg::Compiled(chunk) => chunk
+                        .code
+                        .free_var_syms
+                        .iter()
+                        .copied()
+                        .filter(|sym| sym.with_str(crate::env::is_plain_user_lexical))
+                        .collect(),
+                    crate::opcode::DeclTraitArg::Ast(expr) => {
+                        self.decl_time_expr_free_var_syms(expr)
+                    }
+                    crate::opcode::DeclTraitArg::Literal(_) => Vec::new(),
+                };
+                for sym in syms {
+                    if !out.contains(&sym) {
+                        out.push(sym);
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Build one attribute's typed descriptor, precompiling its `is
+    /// default(...)`, defaults, constraints and custom trait arguments
+    /// (ADR-0019 D2c-1/D2c-4) inline instead of leaving them as raw `Expr`s
+    /// for a registration-time `eval_block_value`/`.as_expr()` call.
+    fn compile_class_attr_decl(&self, stmt: &Stmt) -> crate::opcode::CompiledAttrDecl {
+        crate::opcode::CompiledAttrDecl::from_stmt(stmt, self.compile_attr_decl_chunks(stmt))
+    }
+
+    /// [`Self::add_sub_decl_plan`] for a role declaration. A role's name is
+    /// always compile-time known, so only its trait arguments are lowered.
+    pub fn add_role_decl_plan(&mut self, stmt: &Stmt, pass: crate::ast::DeclPass) -> u32 {
+        let expanded = Self::with_expression_methods(stmt);
+        let stmt = expanded.as_ref().unwrap_or(stmt);
+        let Stmt::RoleDecl {
+            name,
+            custom_traits,
+            is_lexical,
+            body,
+            type_param_defs,
+            marks,
+            ..
+        } = stmt
+        else {
+            panic!("add_role_decl_plan expects RoleDecl");
+        };
+        let trait_args = self.compile_decl_trait_args(custom_traits);
+        let attr_decls = self.compile_role_attr_decls(body);
+        self.bubble_attr_decl_captures(&attr_decls);
+        let method_name_chunks = self.compile_method_name_chunks(body);
+        let parent_ops = self.compile_role_parent_ops(body);
+        // ADR-0019 D3-8a: `role_body_method_decl` always passes `is_hidden:
+        // false` and never auto-detects a bare `@_` read (unlike the class
+        // walker) — see its doc comment — so mirror both here exactly. Skip
+        // the (otherwise fully redundant — the role hoist shell keeps the
+        // whole original body, unlike the class shell) compile for a
+        // hoisted forward-reference shell, mirroring `add_class_decl_plan`.
+        let is_hoisted_shell = pass.hoisted;
+        // ADR-0019 D3-8d: see `add_class_decl_plan`'s identical comment — a
+        // role declared inside a sub/closure body (e.g. `subtest "..." => {
+        // my role R { ... } }`) compiles under a synthetic STATE-SCOPE
+        // pseudo-package, but `qualified_role_decl_name` now resolves the
+        // correct runtime package in that case via `enclosing_package`, so no
+        // special-casing is needed at this call site either.
+        let package_name = if is_hoisted_shell {
+            None
+        } else {
+            Some(self.declared_type_name(&name.resolve(), self.decl_name_is_prequalified()))
+        };
+        let lexical_type_name = is_lexical.then(|| name.resolve());
+        let lexical_type_short_name = lexical_type_name.as_deref().and_then(|name| {
+            (self.in_unit_package
+                && !name.starts_with("GLOBAL::")
+                && marks.source_compound_name.is_none())
+            .then(|| name.rsplit("::").next().unwrap_or(name).to_string())
+        });
+        let role_param_scope: crate::compiler::lex_scope::ScopeFrame = type_param_defs
+            .iter()
+            .filter(|p| p.name.starts_with('&'))
+            .map(|p| (p.name.clone(), None))
+            .collect();
+        let saved_role_param_scope = std::mem::replace(
+            &mut self.role_param_scope,
+            (!role_param_scope.is_empty()).then_some(role_param_scope),
+        );
+        let saved_in_role_body = std::mem::replace(&mut self.in_role_body, true);
+        // An enclosing `use fatal` does not reach a role body (rakudo; #11452):
+        // only a `use fatal` written inside the body does, from where it stands.
+        let saved_fatal_pragma_active = std::mem::replace(&mut self.fatal_pragma_active, false);
+        let saved_fatalize_calls = std::mem::replace(&mut self.fatalize_calls, false);
+        let saved_role_type_params = std::mem::replace(
+            &mut self.role_type_param_names,
+            type_param_defs.iter().map(|p| p.name.clone()).collect(),
+        );
+        let method_compiled_keys = self.compile_method_body_keys(
+            body,
+            package_name.as_deref(),
+            lexical_type_name.as_deref(),
+            lexical_type_short_name.as_deref(),
+            false,
+            false,
+            is_hoisted_shell,
+        );
+        self.in_role_body = saved_in_role_body;
+        self.role_param_scope = saved_role_param_scope;
+        self.role_type_param_names = saved_role_type_params;
+        // ADR-0019 D8-2: unlike `method_compiled_keys` above (whose
+        // `package_name`-gated skip is harmless — the shell registration
+        // installs uncompiled `MethodDef`s that the real declaration
+        // replaces, and the two on-demand compile nets
+        // `populate_uncompiled_method` / `run_resolved_method_celled` cover
+        // the narrow window in between), `deferred_body_ops` is
+        // the ONLY source `run_role_body_for_composition`/
+        // `run_composed_role_deferred_body` read since D8-2's consumer
+        // cutover. A role's hoisted shell is not a throwaway stub the
+        // way a class's is — it "keeps the whole original body" (D3-8a's
+        // comment above) and is the SAME plan the real, source-position
+        // declaration re-registers from (confirmed via `rust-gdb`:
+        // `exec_register_role_op` reads the identical `idx` both times for
+        // a top-level role). Gating this on `is_hoisted_shell` therefore
+        // left it permanently empty for any top-level role with a deferred
+        // body statement, silently skipping composition side effects
+        // (`t/indirect-declarator-names.t`'s `role RIndirect { my constant
+        // rname = 'rsecond'; ... method ::(rname) {...} ... }` caught this:
+        // the indirect method name never resolved because the constant
+        // that names it never ran). Always compute it.
+        let deferred_body_ops = self.compile_role_deferred_body(
+            body,
+            &package_name.unwrap_or_else(|| {
+                self.declared_type_name(&name.resolve(), self.decl_name_is_prequalified())
+            }),
+        );
+        self.fatal_pragma_active = saved_fatal_pragma_active;
+        self.fatalize_calls = saved_fatalize_calls;
+        let method_outer_lexical_slots = self.local_slots_by_name();
+        self.code.add_role_decl_plan(
+            stmt,
+            self.decl_name_is_prequalified(),
+            trait_args,
+            attr_decls,
+            method_name_chunks,
+            parent_ops,
+            method_compiled_keys,
+            method_outer_lexical_slots,
+            deferred_body_ops,
+            pass,
+        )
+    }
+
+    /// The names a statement chunk of the package body `body` resolves as
+    /// lexicals rather than as package variables: the body's own `my`s and
+    /// the declaring scopes' lexicals, less what the body declares `our`.
+    // Cost: O(b + l), b = body statements, l = lexicals of the declaring scopes.
+    fn package_chunk_lexicals(&self, body: &[Stmt]) -> PackageChunkLexicals {
+        // The declaring scope's lexicals are in scope for the body too, and a
+        // lexical always wins over a same-named package variable: a body
+        // statement `$z = 4` writes the outer `my $z`, not `$C::z`. Compiling
+        // it package-qualified made the write land on a stray `C::z` that the
+        // registration then copied over the outer binding by value, cutting a
+        // method capture off the outer variable's shared cell (#11086). A
+        // name the body itself declares `our` is a package variable there.
+        let mut body_lexicals = Self::package_body_lexical_names(body);
+        let body_our_names = Self::package_body_our_names(body);
+        // A package declared in a package body: the outer body's chunk names
+        // these as lexicals, and so does the inner one's (#21002).
+        body_lexicals.extend(
+            self.package_body_lexicals
+                .iter()
+                .filter(|name| !body_our_names.contains(name.as_str()))
+                .cloned(),
+        );
+        // So are the `our` names of the bodies around it: each is a lexical
+        // alias of its package's variable there (#21009).
+        body_lexicals.extend(
+            self.enclosing_package_ours
+                .iter()
+                .filter(|name| !body_our_names.contains(name.as_str()))
+                .cloned(),
+        );
+        body_lexicals.extend(
+            self.local_map
+                .keys()
+                .filter(|name| !body_our_names.contains(name.as_str()))
+                .cloned(),
+        );
+        // So does a lexical of an enclosing compilation (the program's `my
+        // $read` for a class declared in a routine): qualified (`$C::read`),
+        // it became no free variable of the declaring routine, which then
+        // captured nothing for it, and the statement read whatever the env
+        // held under the bare name (#13675).
+        body_lexicals.extend(
+            self.enclosing_scopes
+                .iter()
+                .flat_map(|frame| frame.keys())
+                .filter(|name| !name.contains("::") && !body_our_names.contains(name.as_str()))
+                .cloned(),
+        );
+        let mut ours = self.enclosing_package_ours.clone();
+        ours.extend(body_our_names);
+        PackageChunkLexicals {
+            names: body_lexicals,
+            ours,
+        }
+    }
+
+    /// Precompile each deferred role-body statement into a
+    /// [`crate::opcode::DeferredBodyOp`] (ADR-0019 D8-1) — reuses D7-4's
+    /// `RoleBodyOp::Deferred` raw statements as its input, one op per
+    /// `Deferred` entry `crate::opcode::role_body_plan` produces, in the
+    /// same order. `package_name` is the role's own qualified name.
+    ///
+    /// Only a `TypeDecl` op gets a compiled chunk: a nested `class`/`role`
+    /// declared directly in the role body always registers under the
+    /// role's OWN package regardless of where composition happens (every
+    /// consumer's `run_composed_role_deferred_body`/
+    /// `run_role_body_for_composition` explicitly overrides
+    /// `current_package` to the role's name for exactly this op kind), so
+    /// `package_name` is a verified-correct, composition-independent
+    /// target. `Plain` deliberately stays `chunk: None` (ADR-0019 D8-2's V1
+    /// verification): a `Plain` statement is supposed to run under
+    /// whatever package was AMBIENT at the composition call site (a class
+    /// declared inside `package Foo { ... does R[Int] ... }` composes with
+    /// `Foo` ambient, one composed from the mainline composes with
+    /// `GLOBAL` ambient) — that ambient package is a per-composition fact,
+    /// not knowable at role-declaration compile time, so freezing it to
+    /// the role's own name is simply wrong whenever the statement's own
+    /// qualification is package-sensitive. `t/generics-nominalizable-class.t`
+    /// caught this: `my package G { class A is Array[T] {} }` (a `Plain`
+    /// op) compiled against the role's package resolved `G`/`A` under the
+    /// wrong package and broke `G::A` lookups from the composed class's
+    /// methods. `TokenRule` already falls back to `raw` for the symmetric
+    /// reason (composing-class package, also unknown at role-declaration
+    /// time).
+    fn compile_role_deferred_body(
+        &self,
+        body: &[Stmt],
+        package_name: &str,
+    ) -> Vec<crate::opcode::DeferredBodyOp> {
+        // Tracks the running `Stmt::SetLine` value across the walk, exactly
+        // like `class_body_plan` does for a class body's own `token`/`rule`
+        // statements — a role's `TokenRule` op carries no line of its own
+        // (see `DeferredBodyOp::source_line`), only the `SetLine` marker
+        // immediately preceding it in the body does. `RoleBodyOp::Deferred`'s
+        // catch-all (D7-4) matches `SetLine` markers too, so they are seen
+        // here before the loop below filters them out (along with the
+        // `__mutsu_stub_die`/`__mutsu_stub_warn` stub markers) the same way
+        // the original `.filter()` did — see that filter's own doc comment,
+        // preserved below, for why both must still be dropped from the
+        // output.
+        let mut decl_line: Option<i64> = None;
+        let mut out = Vec::new();
+        for op in crate::opcode::role_body_plan(body) {
+            let crate::opcode::RoleBodyOp::Deferred { raw, .. } = op else {
+                continue;
+            };
+            if let Stmt::SetLine(line, _) = raw.as_ref() {
+                decl_line = Some(*line);
+                continue;
+            }
+            // `walk_role_body`'s own runtime dispatch treats neither a
+            // `SetLine` marker (silent skip) nor a stub marker (sets
+            // `is_stub_role` instead of deferring) as a deferred statement.
+            // Dropping them here keeps `deferred_body_ops` empty exactly when
+            // it should be — without it, a method-only role body (no real
+            // deferred statement) still produced non-empty
+            // `deferred_body_ops` from its `SetLine` markers alone, and
+            // D8-2's consumer cutover would then run
+            // `run_composed_role_deferred_body`/`run_role_body_for_composition`
+            // where baseline's `.is_empty()` early-return skipped it
+            // entirely — spuriously calling `bind_type_capture` on every
+            // role param (including `&`/`$`-sigil VALUE params it was never
+            // meant for) and clobbering a `&f`-typed parameter's env binding
+            // with a type object instead of the callable
+            // (`t/role-double-parametric-args-distinct.t`'s
+            // `role R5[&f] { method v() { f(3) } }` caught this).
+            if matches!(
+                raw.as_ref(),
+                Stmt::Expr(Expr::Call { name, .. })
+                    if crate::ast::stub::is_marker(name.as_str())
+            ) {
+                continue;
+            }
+            let kind = crate::opcode::classify_deferred_body_op_kind(&raw);
+            // A `BEGIN` runs in the role's own package at declaration, so it
+            // compiles there too (#21001).
+            let chunk = if matches!(
+                kind,
+                crate::opcode::DeferredBodyOpKind::TypeDecl
+                    | crate::opcode::DeferredBodyOpKind::Begin
+            ) {
+                // A `BEGIN` reads and writes the declaring scope's lexicals,
+                // as a class body statement does, not same-named variables of
+                // the role's package.
+                let lexicals = if kind == crate::opcode::DeferredBodyOpKind::Begin {
+                    self.package_chunk_lexicals(body)
+                } else {
+                    PackageChunkLexicals::default()
+                };
+                Some(self.compile_decl_stmts_chunk_in_package(
+                    std::slice::from_ref(raw.as_ref()),
+                    package_name,
+                    &std::collections::HashSet::new(),
+                    &std::collections::HashMap::new(),
+                    &lexicals,
+                    None,
+                ))
+            } else {
+                None
+            };
+            let declared_vars = crate::opcode::deferred_body_op_declared_vars(&raw);
+            let source_line = (kind == crate::opcode::DeferredBodyOpKind::TokenRule)
+                .then_some(decl_line)
+                .flatten();
+            let qq_thunk_chunks = match raw.as_ref() {
+                Stmt::TokenDecl { params, body, .. } | Stmt::RuleDecl { params, body, .. } => {
+                    self.token_decl_qq_thunk_chunks(params, body)
+                }
+                _ => Vec::new(),
+            };
+            out.push(crate::opcode::DeferredBodyOp {
+                kind,
+                chunk,
+                declared_vars,
+                source_line,
+                qq_thunk_chunks,
+                raw: *raw,
+            });
+        }
+        out
+    }
+
+    /// Precompile each `does`/`hides`/`is hidden` clause of a role's own body
+    /// into a typed [`crate::opcode::RoleParentOp`] (ADR-0019 D7-3), one per
+    /// `DoesDecl` statement in source order after the same `SyntheticBlock`
+    /// flatten `compile_role_attr_decls` uses — `walk_role_body` flattens
+    /// identically, so the runtime cursor and this vec stay aligned. The
+    /// parser folds `does`/`is Parent`/`hides` clauses from the role header
+    /// (and the `is hidden` trait) into synthetic `DoesDecl` statements
+    /// prepended to the body; a `hides Parent` clause contributes two
+    /// statements (the plain parent, then the `__mutsu_role_hides__` marker),
+    /// which this precompute turns into two typed ops rather than collapsing
+    /// them, preserving the walk's exact statement-by-statement shape.
+    fn compile_role_parent_ops(&self, body: &[Stmt]) -> Vec<crate::opcode::RoleParentOp> {
+        crate::ast::scope_members(body)
+            .filter_map(|stmt| match stmt {
+                Stmt::DoesDecl {
+                    name,
+                    args,
+                    from_is,
+                    ..
+                } => {
+                    let name_str = name.resolve();
+                    if name_str == "__mutsu_role_hidden__" {
+                        return Some(crate::opcode::RoleParentOp {
+                            name: Symbol::intern(""),
+                            hides: false,
+                            hidden: true,
+                            args: None,
+                            from_is: false,
+                        });
+                    }
+                    if let Some(hidden_name) = name_str.strip_prefix("__mutsu_role_hides__") {
+                        return Some(crate::opcode::RoleParentOp {
+                            name: Symbol::intern(hidden_name),
+                            hides: true,
+                            hidden: false,
+                            args: None,
+                            from_is: false,
+                        });
+                    }
+                    Some(crate::opcode::RoleParentOp {
+                        name: *name,
+                        hides: false,
+                        hidden: false,
+                        args: args.as_ref().map(|exprs| {
+                            exprs
+                                .iter()
+                                .map(|e| self.compile_decl_trait_arg(e))
+                                .collect()
+                        }),
+                        from_is: *from_is,
+                    })
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Precompile a full `CompiledAttrDecl` for each attribute a role body
+    /// declares (ADR-0019 D2b remainder), keyed by attribute name — see
+    /// `compile_class_attr_decls`. Mirrors `role_body_prescan`'s scope-member
+    /// `SyntheticBlock` flatten with no nested-sub surfacing (roles have none
+    /// — `walk_role_body`'s own comment confirms it) and includes class-level
+    /// (`our`/`my`) attributes, unlike the class side: `role_body_has_decl`
+    /// handles both kinds through the same arm. Precompiles `is default(...)`/
+    /// `default`/`where_constraint` the same way the class side does
+    /// (ADR-0019 D2c-4) — role attribute defaults reference the role's type
+    /// parameters as ordinary env variables bound before evaluation, not as
+    /// AST substitution, so a single compile-time chunk is sound regardless
+    /// of which concrete class later composes this role (confirmed by the
+    /// D2c research pass).
+    fn compile_role_attr_decls(
+        &self,
+        body: &[Stmt],
+    ) -> Vec<(Symbol, crate::opcode::CompiledAttrDecl)> {
+        crate::ast::scope_members(body)
+            .filter_map(|stmt| match stmt {
+                Stmt::HasDecl { name, .. } => Some((
+                    *name,
+                    crate::opcode::CompiledAttrDecl::from_stmt(
+                        stmt,
+                        self.compile_attr_decl_chunks(stmt),
+                    ),
+                )),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+/// The names a statement chunk of a package body resolves as lexicals
+/// ([`Compiler::package_body_lexicals`]), and the `our` names of that body and
+/// the bodies around it, which a body nested in it resolves as lexicals too
+/// ([`Compiler::enclosing_package_ours`]).
+#[derive(Default)]
+pub(super) struct PackageChunkLexicals {
+    pub(super) names: std::collections::HashSet<String>,
+    pub(super) ours: std::collections::HashSet<String>,
+}

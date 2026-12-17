@@ -60,9 +60,15 @@ pub mod alloc_stats;
 #[doc(hidden)]
 pub mod binding_desc;
 #[doc(hidden)]
+pub mod block_operator_set_id;
+#[doc(hidden)]
 pub mod builtin_enum_values;
 #[doc(hidden)]
 pub mod closure_entry_params;
+#[doc(hidden)]
+pub mod compile_hooks;
+#[doc(hidden)]
+pub mod compile_shared;
 #[doc(hidden)]
 pub mod compiled_lazy;
 #[doc(hidden)]
@@ -86,6 +92,8 @@ pub mod jit_flag;
 #[doc(hidden)]
 pub mod lex_scope;
 #[doc(hidden)]
+pub mod lexical_import_marks;
+#[doc(hidden)]
 pub mod light_closure_shape;
 #[doc(hidden)]
 pub mod map_grep_plan_data;
@@ -97,6 +105,8 @@ pub mod native_values;
 pub mod nqp_istype_site;
 #[doc(hidden)]
 pub mod nqp_op_ids;
+#[doc(hidden)]
+pub mod nqp_pure;
 #[doc(hidden)]
 pub mod op_scan_index;
 #[doc(hidden)]

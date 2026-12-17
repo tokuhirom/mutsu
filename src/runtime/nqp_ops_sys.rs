@@ -8,16 +8,6 @@
 use crate::runtime::{Interpreter, RuntimeError};
 use crate::value::Value;
 
-/// `nqp::const::UNAME_*`: the indices of `nqp::uname`'s result.
-pub(crate) fn uname_const_value(name: &str) -> Option<i64> {
-    Some(match name {
-        "UNAME_SYSNAME" => 0,
-        "UNAME_RELEASE" => 1,
-        "UNAME_VERSION" => 2,
-        "UNAME_MACHINE" => 3,
-        _ => return None,
-    })
-}
 
 impl Interpreter {
     /// Try a process / system / time `nqp::` op. `None` means "not an op this

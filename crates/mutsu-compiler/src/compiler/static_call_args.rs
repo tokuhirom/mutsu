@@ -1,0 +1,241 @@
+//! Which call sites rakudo's optimizer checks against the callee's signature
+//! at compile time (#10640). Rakudo raises the compile-time
+//! `X::TypeCheck::Argument` ("Calling f(Str) will never work with declared
+//! signature (Int $i)") only when it knows every argument's type statically;
+//! any other binding failure is the run-time
+//! `X::TypeCheck::Binding::Parameter`. mutsu binds at run time either way, so
+//! the call site records which of the two shapes it is
+//! (`OpCode::CallFunc::static_arg_types`) and the binder picks the exception
+//! from it.
+use super::*;
+
+impl Compiler {
+    /// Whether every argument of a call has a type known at compile time: a
+    /// numeric/string/`Bool`/`Nil` literal, a type object, or a variable
+    /// declared with a nominal type (`my Str $s; f($s)`). A named argument, a
+    /// flattened one, or any computed expression (`f(-1)`, `f(1 + 1)`,
+    /// `f(G.new)`, `f($untyped)`) makes the whole call a run-time one, as in
+    /// rakudo (`raku -e 'sub f(Str $) {}; f(1 + 1)'` dies at run time with
+    /// `X::TypeCheck::Binding::Parameter`, while `f(2)` is a compile error).
+    ///
+    /// Known gap: the parser folds `pi`/`e`/`tau` into numeric literals, so
+    /// `f(pi)` is treated as static here where rakudo checks it at run time.
+    pub(super) fn static_arg_types(&mut self, args: &[Expr]) -> crate::opcode::StaticArgTypes {
+        use crate::opcode::StaticArgTypes;
+        if !args.iter().all(|arg| self.is_static_typed_arg(arg)) {
+            return StaticArgTypes::NONE;
+        }
+        // The declared type of each typed-variable argument rides on the site,
+        // so a run-time binding failure can tell a variable declared with a
+        // supertype of its parameter (rakudo leaves that to the binder, #19071).
+        let declared: Vec<Value> = args
+            .iter()
+            .filter(|arg| !Self::is_callsite_line_marker(arg))
+            .map(|arg| match arg {
+                Expr::Var(name) => self
+                    .local_types
+                    .get(name)
+                    .map_or(Value::NIL, |tc| Value::str(tc.clone())),
+                _ => Value::NIL,
+            })
+            .collect();
+        if declared.iter().all(Value::is_nil) {
+            return StaticArgTypes::STATIC;
+        }
+        let idx = self.code.add_constant(Value::array(declared));
+        StaticArgTypes::with_var_types(idx)
+    }
+
+    /// The parser's synthetic `__mutsu_test_callsite_line => N` argument.
+    fn is_callsite_line_marker(arg: &Expr) -> bool {
+        Self::callsite_line_marker_const(arg).is_some()
+    }
+
+    fn is_static_typed_arg(&self, arg: &Expr) -> bool {
+        match arg {
+            Expr::Literal(v) => matches!(
+                v.view(),
+                crate::ast::LitView::Int(_)
+                    | crate::ast::LitView::BigInt(_)
+                    | crate::ast::LitView::Num(_)
+                    | crate::ast::LitView::Rat(..)
+                    | crate::ast::LitView::Str(_)
+                    | crate::ast::LitView::Bool(_)
+                    | crate::ast::LitView::Nil
+            ),
+            // A type object (`F`). A bareword is also how a no-paren
+            // zero-argument sub call parses, so only a name the parser
+            // registered as a type, or a core type, counts. A definite-type
+            // object (`Str:D`) is a run-time check in rakudo.
+            // A type object that is a supertype of its parameter's type
+            // (`f(Cool)` for `Int $x`, or `Mu`) is still a static argument;
+            // the binding-error wrapper declines to call such a site refuted
+            // (`Interpreter::static_args_may_bind`, #10944).
+            Expr::BareWord(name) => {
+                !name.contains(':')
+                    && (super::compile_inputs::is_user_declared_type(name)
+                        || crate::known_types::is_known_type_constraint(name))
+            }
+            // The synthetic marker the parser appends to a parenthesized
+            // zero-argument call (`f()`) is not an argument at all.
+            Expr::Binary {
+                left,
+                op: TokenKind::FatArrow,
+                ..
+            } if matches!(left.as_ref(), Expr::Literal(v)
+                if matches!(v.view(), crate::ast::LitView::Str(s)
+                    if s == crate::parser::TEST_CALLSITE_LINE_KEY)) =>
+            {
+                true
+            }
+            Expr::Var(name) => self
+                .local_types
+                .get(name)
+                .is_some_and(|tc| !tc.contains('(') && !tc.contains('[')),
+            _ => false,
+        }
+    }
+}
+
+impl Compiler {
+    /// The parser's synthetic callsite-line marker
+    /// (`__mutsu_test_callsite_line => LINE`, `callsite_line_arg`) as the
+    /// named Pair `MakeNamedArg` would build from it, or `None` for any other
+    /// argument. Both halves are literals, so the Pair is a constant.
+    // Cost: O(1).
+    pub(super) fn callsite_line_marker_const(arg: &Expr) -> Option<Value> {
+        let Expr::Binary {
+            left,
+            op: TokenKind::FatArrow,
+            right,
+            ..
+        } = arg
+        else {
+            return None;
+        };
+        let (Expr::Literal(key), Expr::Literal(line)) = (left.as_ref(), right.as_ref()) else {
+            return None;
+        };
+        let crate::ast::LitView::Str(key) = key.view() else {
+            return None;
+        };
+        if key != crate::parser::TEST_CALLSITE_LINE_KEY
+            || !matches!(line.view(), crate::ast::LitView::Int(_))
+        {
+            return None;
+        }
+        Some(Value::pair(
+            key.to_string(),
+            crate::value::Value::from(line.clone()),
+        ))
+    }
+}
+
+impl super::Compiler {
+    /// The index of the op just emitted, when it is a `CallFunc`: the call
+    /// whose result is the value the expression compiled last left on the
+    /// stack.
+    // Cost: O(1).
+    pub(super) fn last_call_func_ip(&self) -> Option<usize> {
+        let ip = self.code.ops.len().checked_sub(1)?;
+        matches!(self.code.ops[ip], crate::opcode::OpCode::CallFunc { .. }).then_some(ip)
+    }
+
+    /// [`Self::last_call_func_ip`] for a positional argument just compiled:
+    /// the argument compiler may follow the call with a `ContainerizePair`,
+    /// which turns a bare Pair into a positional one and leaves every other
+    /// value alone (a call owes its argument's Scalar only for a non-Pair
+    /// result, `call_compiled_function_positional_light_impl`).
+    // Cost: O(1).
+    pub(super) fn arg_call_func_ip(&self) -> Option<usize> {
+        use crate::opcode::OpCode;
+        let mut ip = self.code.ops.len().checked_sub(1)?;
+        if matches!(self.code.ops[ip], OpCode::ContainerizePair) {
+            ip = ip.checked_sub(1)?;
+        }
+        matches!(self.code.ops[ip], OpCode::CallFunc { .. }).then_some(ip)
+    }
+
+    /// Whether `opcode` reads its operands only for their values: the
+    /// arithmetic and numeric-comparison ops, which read a container operand
+    /// through (`numeric_pair_through_cells`) and never hand it on.
+    // Cost: O(1).
+    pub(super) fn reads_operand_values_only(opcode: &crate::opcode::OpCode) -> bool {
+        use crate::opcode::OpCode;
+        matches!(
+            opcode,
+            OpCode::Add
+                | OpCode::Sub
+                | OpCode::Mul
+                | OpCode::NumLt
+                | OpCode::NumLe
+                | OpCode::NumGt
+                | OpCode::NumGe
+                | OpCode::NumEq
+                | OpCode::NumNe
+        )
+    }
+
+    /// Mark the `CallFunc` at `ip` as a site whose result is read only for
+    /// its value (`StaticArgTypes::with_value_only_result`, #20099).
+    // Cost: O(1).
+    pub(super) fn mark_call_result_value_only(&mut self, ip: usize) {
+        if let crate::opcode::OpCode::CallFunc {
+            static_arg_types, ..
+        } = &mut self.code.ops[ip]
+        {
+            *static_arg_types = static_arg_types.with_value_only_result();
+        }
+    }
+}
+
+impl super::Compiler {
+    /// Mark the `CallFunc` at `ip`, whose result a `Return` hands on, as an
+    /// owed-result site (ADR-20111).
+    // Cost: O(1).
+    pub(super) fn mark_owed_return_site(&mut self, ip: usize) {
+        if let crate::opcode::OpCode::CallFunc {
+            static_arg_types, ..
+        } = &mut self.code.ops[ip]
+        {
+            *static_arg_types = static_arg_types.with_owed_arg_result();
+        }
+    }
+
+    /// ADR-20111: mark the `CallFunc` just emitted, with `arity` stack
+    /// arguments, as the consumer of the call results among its positional
+    /// arguments (`call_result_args`, each its position and the op index of
+    /// the call producing it), and mark each producing call as an
+    /// owed-argument site. A position past 31 is left unmarked: its producer
+    /// then always makes the Scalar itself.
+    // Cost: O(a), a = call-result arguments.
+    pub(super) fn mark_owed_arg_sites(&mut self, call_result_args: &[(usize, usize)], arity: u32) {
+        use crate::opcode::OpCode;
+        let Some(consumer) = self.last_call_func_ip() else {
+            return;
+        };
+        let mut mask = 0u32;
+        for &(pos, ip) in call_result_args {
+            if pos >= 32 || pos >= arity as usize {
+                continue;
+            }
+            if let OpCode::CallFunc {
+                static_arg_types, ..
+            } = &mut self.code.ops[ip]
+            {
+                *static_arg_types = static_arg_types.with_owed_arg_result();
+                mask |= 1 << pos;
+            }
+        }
+        if mask == 0 {
+            return;
+        }
+        if let OpCode::CallFunc {
+            static_arg_types, ..
+        } = &mut self.code.ops[consumer]
+        {
+            *static_arg_types = static_arg_types.with_owed_arg_consumer();
+        }
+        self.code.note_owed_arg_consumer(consumer, mask);
+    }
+}

@@ -280,16 +280,6 @@ fn nqp_native_str_operand(val: &Value) -> Result<Value, RuntimeError> {
     )))
 }
 
-/// NQP unboxes a numeric literal at its call site before a string op sees it.
-/// A runtime numeric object still fails native string unboxing.
-// Cost: O(n), n = digits in the literal's string form.
-pub(crate) fn nqp_string_literal(val: &Value) -> Option<Value> {
-    matches!(
-        val.view(),
-        ValueView::Int(_) | ValueView::Num(_) | ValueView::Rat(..)
-    )
-    .then(|| Value::str(val.to_string_value()))
-}
 
 /// `nqp::strtocodes($str, $normalization, $target)`: decompose or compose
 /// `src` per the `NORMALIZE_*` mode, put the codepoints in `target`, and

@@ -53,21 +53,6 @@ impl Interpreter {
         super::deprecation::record_deprecation("Method", name, package, message, &file, line);
     }
 
-    /// Recursively collect variable names from sub_signature parameters.
-    pub(crate) fn collect_sub_signature_names(
-        sub_sig: &Option<Vec<crate::ast::ParamDef>>,
-        names: &mut std::collections::HashSet<String>,
-    ) {
-        if let Some(params) = sub_sig {
-            for sp in params {
-                if !sp.name.is_empty() {
-                    names.insert(sp.storage_name().into_owned());
-                }
-                Self::collect_sub_signature_names(&sp.sub_signature, names);
-            }
-        }
-    }
-
     /// Build the positional/named argument type-name list used for the
     /// `arguments` attribute of `X::TypeCheck::Argument` (and call profiles).
     /// Skips the internal callsite-line pair and all named (Pair) arguments,

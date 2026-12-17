@@ -171,3 +171,23 @@ pub fn assisted_inline_answer(val: &Value, kind: crate::opcode::FastParamType) -
         _ => None,
     }
 }
+
+/// Whether a type name is one of the basic types that the fast type check
+/// handles: a light-checkable name, or a boxed concrete one with a `:D`/`:U`
+/// smiley (see [`crate::opcode::FastParamCheck::of_param`]).
+// Cost: O(1).
+pub fn is_fast_type_name(name: &str) -> bool {
+    match crate::opcode::TypeSmiley::split(name) {
+        (base, None) => crate::opcode::FastParamType::of(base).is_some(),
+        (base, Some(_)) => crate::opcode::FastParamType::of(base)
+            .is_some_and(crate::opcode::TypeSmiley::param_kind_admits),
+    }
+}
+
+/// [`is_fast_type_name`] for a declared return type, which may also carry a
+/// `:D` / `:U` smiley (`--> Bool:D`): the light return check answers the
+/// smiley itself and the base by tag.
+// Cost: O(1).
+pub fn is_fast_return_type_name(name: &str) -> bool {
+    is_fast_type_name(crate::opcode::TypeSmiley::split(name).0)
+}

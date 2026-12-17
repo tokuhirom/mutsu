@@ -815,33 +815,7 @@ fn is_positional_pragma(stmt: &Stmt) -> bool {
     is_known_pragma_name(module)
 }
 
-/// The lowercase names mutsu applies as positional run-time state. Any other lowercase name is an ordinary
-/// module that happens to be spelled like a pragma (`use vars <$x @y>`, whose
-/// `sub EXPORT` a later BEGIN observes), so it is a BEGIN-time load.
-// Cost: O(1), a fixed set of names compared against one string.
-pub(crate) fn is_known_pragma_name(module: &str) -> bool {
-    matches!(
-        module,
-        "strict"
-            | "fatal"
-            | "soft"
-            | "nqp"
-            | "isms"
-            | "oo"
-            | "class"
-            | "experimental"
-            | "customtrait"
-            | "warnings"
-            | "worries"
-            | "precompilation"
-            | "trace"
-            | "internals"
-            | "variables"
-            | "attributes"
-            | "dynamic-scope"
-            | "newline"
-    )
-}
+pub(crate) use crate::compile_shared::is_known_pragma_name;
 
 /// Split a `will begin` group: the declaration's static half and each `begin`
 /// phaser go to the prologue, in source order, with `$_` bound to the declared

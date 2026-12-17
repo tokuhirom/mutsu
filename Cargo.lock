@@ -744,6 +744,7 @@ dependencies = [
  "libffi",
  "libloading",
  "memchr",
+ "mutsu-compiler",
  "mutsu-core",
  "mutsu-syntax",
  "num-bigint",
@@ -769,6 +770,16 @@ dependencies = [
  "mutsu",
  "serde_json",
  "tikv-jemallocator",
+]
+
+[[package]]
+name = "mutsu-compiler"
+version = "1.0.0"
+dependencies = [
+ "mutsu-core",
+ "mutsu-syntax",
+ "rustc-hash",
+ "serde",
 ]
 
 [[package]]
