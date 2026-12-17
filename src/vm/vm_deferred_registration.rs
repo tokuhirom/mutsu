@@ -237,6 +237,20 @@ impl Interpreter {
         }
     }
 
+    /// For a routine read by its sigiled name (`&name`, as `CALLERS::<&name>`
+    /// reads it): register every routine deferred under its base first. Any
+    /// other name does nothing.
+    // Cost: O(1) unless `name` is a routine's and something is pending.
+    pub(crate) fn materialize_pending_code_name(&mut self, name: &str) {
+        if let Some(routine) = name.strip_prefix('&')
+            && self.routines().functions.has_pending()
+        {
+            self.materialize_pending_base(Symbol::intern(
+                crate::runtime::dispatch_resolve::function_key_base_name(routine),
+            ));
+        }
+    }
+
     /// Register every routine deferred under `base`.
     // Cost: O(1) when nothing is pending; otherwise each deferred
     // declaration's ordinary registration.

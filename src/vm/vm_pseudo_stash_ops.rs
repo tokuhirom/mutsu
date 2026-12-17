@@ -379,6 +379,7 @@ impl Interpreter {
             && let ValueView::Str(key_str) = key.deref_container().view()
             && let Some(routine) = key_str.strip_prefix('&')
         {
+            self.materialize_pending_code_name(&key_str);
             let found = self.caller_scope_routine(routine, true);
             let mut entries: ValueMap = ValueMap::default();
             if let Some(value) = found {
