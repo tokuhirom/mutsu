@@ -273,7 +273,8 @@ directly when **all** of these hold:
    from one typed role of the pinned `NativeCall/Types.rakumod` (the D2 check, applied to
    `ASSIGN-POS`).
 3. The value has the type the role's direct candidate takes: an `Int` (machine word) for
-   `IntTypedCArray`/`UIntTypedCArray`, a `Num` for `NumTypedCArray`, any value for
+   `IntTypedCArray`, a non-negative `Int` for `UIntTypedCArray` (a negative one keeps upstream's
+   path), a `Num` for `NumTypedCArray`, any value for
    `TypedCArray` (whose every `ASSIGN-POS` is `nqp::bindpos(self, $pos, nqp::decont(value))`).
    Any other value (a `Str` into an int array, which upstream coerces with `.Int`; a type
    object, which no candidate takes) goes to the general path, so coercions and errors stay
@@ -282,11 +283,18 @@ directly when **all** of these hold:
 The intrinsic runs the same Rust function as the candidate's `nqp::bindpos_i`/`_u`/`_n`/`bindpos`
 op, with the same operands, and answers what the assignment answers today.
 
+Where the check runs: for a target held in a plain `$` lexical (`my $c = CArray[Str].new;
+$c[$i] = ...`, the shape both scripts use), at the start of the element-store op, before its
+generic layers (lazy reification, shared-array striping, the package-lexical seeding); for any
+other target, where the index-assign op has resolved `ASSIGN-POS` on the receiver, just before
+it would call the method. A bind (`:=`) never takes it.
+
 ### D6. `CArray[T].new()` with no arguments
 
 A method call `.new` with no arguments on a type object that is a typed `CArray` parameterization
-(its class's `new` candidates are the pinned `Types.rakumod` `CArray` class's own three, and the
-class adds none) answers `nqp::create(self)`, which is what the `new(::?CLASS:)` candidate does.
+(its class takes `AT-POS` from one pinned typed role, as D2 checks, and the first class in its MRO
+that declares `new` is the pinned `Types.rakumod` `CArray` class, every candidate from the pinned
+file) answers `nqp::create(self)`, which is what the `new(::?CLASS:)` candidate does.
 A call with arguments, a user subclass (another class, whose `new` may be its own), and an
 `.^add_method('new', ...)` take the general path. The check sits on the method-call op's
 type-object path, ahead of method resolution; it reads only the receiver's class and the
@@ -301,8 +309,27 @@ switch off: int/uint/num/Str stores, a store past the end (the array grows), a `
 array (`.Int` coercion), a type object stored into a `CArray[Str]` (a NULL), a subclass with its
 own `ASSIGN-POS` or `new`, `CArray[T].new(1, 2, 3)`, and `.new` on a subclass.
 
-### Expected gain
+An existing pin, `tests/carray_store_takes_straight_line_lane.rs` (#16215: a CArray store takes
+the straight-line role-method lane, not a full method frame), now runs with
+`MUTSU_NATIVECALL_INTRINSICS=0`. With D5 on, those stores never reach a method; the lane is still
+what every store D5 declines takes, so the pin keeps guarding it.
+
+### Expected gain, and what was measured
 
 Per store ~19k to ~6k, per `new()` ~61k to ~10k. Trie-creation-native's `native-trie-insert`
 for an 8-token word: ~519k to ~350k (about −30% of the script's hot loop); Find-clusters'
 `euclidean-distance`: two `new` and six stores, ~180k of its ~330k. About 150 lines of Rust.
+
+Measured on the implementation (branch `perf/22471-carray-store-new`, profiling build, callgrind
+per op; wall times on the same binary with all four intrinsics on vs `MUTSU_NATIVECALL_INTRINSICS=0`,
+two runs each):
+
+| | before | after |
+|---|---|---|
+| `CArray[Str]` / `CArray[num64]` element store | ~22k / ~20k Ir | ~8k / ~7k Ir |
+| `CArray[Str].new` | ~67k Ir | ~26k Ir |
+| `native-trie-insert`, 8-token word | ~519k Ir | ~264k Ir |
+| Trie-creation-native | 31.6 s | 16.0 s (−49%) |
+| Find-clusters (`srand(7)` prepended) | 54.0 s | 38.0 s (−30%) |
+
+S1 and S2 alone gave −17% and −10% on the same two scripts.
