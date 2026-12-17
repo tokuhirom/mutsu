@@ -525,6 +525,7 @@ impl DispatchShape {
     /// Whether this is an opaque instance shape (`opaque.rs`): it reaches its
     /// own owners' rows and no ancestor's.
     // Cost: O(1).
+    #[inline]
     pub const fn is_opaque(self) -> bool {
         self.opaque_owners().is_some()
     }

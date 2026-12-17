@@ -10,6 +10,7 @@ use crate::value::Value;
 
 /// Strip a type smiley suffix (:U, :D, :_) from a constraint string.
 /// Returns (base_type, smiley) where smiley is Some(":U"), Some(":D"), Some(":_") or None.
+#[inline]
 pub fn strip_type_smiley(constraint: &str) -> (&str, Option<&str>) {
     for smiley in [":U", ":D", ":_"] {
         if let Some(base) = constraint.strip_suffix(smiley)

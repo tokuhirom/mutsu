@@ -36,6 +36,7 @@ impl CompiledCode {
     /// dynamic half still needs. `0` = the static half already declines.
     // Cost: O(1) after the first call per chunk; O(L * (o + s)) once, L =
     // locals, o / s = `our` / `state` locals.
+    #[inline]
     pub fn env_free_decl_static(&self, idx: usize) -> u8 {
         let slots = self.env_free_decl_slots.get_or_init(|| {
             (0..self.locals.len())

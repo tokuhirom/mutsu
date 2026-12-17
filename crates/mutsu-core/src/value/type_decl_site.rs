@@ -42,6 +42,7 @@ impl TypeDeclSiteCaches {
     /// The memo words; `sites` is the chunk's constant count when the table is
     /// first built. A constant appended later has no word and never hits.
     // Cost: O(1) once built; the first call allocates O(sites).
+    #[inline]
     fn words(&self, sites: usize) -> &[AtomicU64] {
         self.0
             .get_or_init(|| (0..sites).map(|_| AtomicU64::new(0)).collect())

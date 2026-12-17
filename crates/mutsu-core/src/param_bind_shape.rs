@@ -77,6 +77,7 @@ pub fn name_is_itemize_exempt(name: &str) -> bool {
 /// `Positional(Any)` (a coercion whose nominal target is `Positional`) all
 /// reduce to `Positional`; a qualified `Foo::Bar` stays whole.
 // Cost: O(len(tc)).
+#[inline]
 pub fn nominal_base(tc: &str) -> &str {
     let base = tc.split(['(', '[']).next().unwrap_or(tc);
     crate::type_smiley::strip_type_smiley(base)

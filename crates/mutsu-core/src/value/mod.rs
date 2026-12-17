@@ -941,6 +941,7 @@ pub fn note_destroy_method_declared() {
 }
 
 /// Whether any user `DESTROY` submethod has been registered.
+#[inline]
 pub fn any_destroy_method_declared() -> bool {
     ANY_DESTROY_DECLARED.load(Ordering::Acquire)
 }

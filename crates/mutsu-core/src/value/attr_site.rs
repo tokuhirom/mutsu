@@ -27,6 +27,7 @@ impl Clone for AttrSiteCaches {
 }
 
 impl AttrSiteCaches {
+    #[inline]
     fn words(&self, sites: usize) -> &[AtomicU64] {
         self.0
             .get_or_init(|| (0..sites).map(|_| AtomicU64::new(0)).collect())

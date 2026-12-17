@@ -623,6 +623,7 @@ impl Value {
     /// The `(name, value, index)` of a `ValueRepr::VarRef`, or `None`.
     /// Tag-probe gated: runs once per bound parameter, and a `view()` on a
     /// lazy Match would materialize it just to see it is not a VarRef.
+    #[inline]
     pub fn as_varref(&self) -> Option<(Symbol, &Value, Option<u32>)> {
         if !self.0.is_varref() {
             return None;

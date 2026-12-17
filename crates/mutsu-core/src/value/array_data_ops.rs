@@ -19,6 +19,7 @@ impl ArrayData {
 
     /// The live elements as a slice (what `Vec::as_slice` answered before
     /// `Deref` moved to `[Value]`).
+    #[inline]
     pub fn as_slice(&self) -> &[Value] {
         self.items()
     }

@@ -749,6 +749,7 @@ impl NanBox {
 }
 
 impl Clone for NanBox {
+    #[inline]
     fn clone(&self) -> Self {
         let bits = self.0.get();
         if peek_typed::word_is_kind(bits, Kind::Str) {
@@ -774,6 +775,7 @@ impl Clone for NanBox {
 }
 
 impl Drop for NanBox {
+    #[inline]
     fn drop(&mut self) {
         let bits = self.0.get();
         // An inline Int or Num owns nothing, and neither does `Nil`, the

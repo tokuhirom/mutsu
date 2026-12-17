@@ -37,6 +37,7 @@ impl MethodSiteCaches {
     /// The memo words; `sites` is the chunk's constant count when the table is
     /// first built. A constant appended later has no word and never hits.
     // Cost: O(1) once built; the first call allocates O(sites).
+    #[inline]
     fn words(&self, sites: usize) -> &[Word] {
         self.0
             .get_or_init(|| (0..sites).map(|_| Mutex::new(None)).collect())

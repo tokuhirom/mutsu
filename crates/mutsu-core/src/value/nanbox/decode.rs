@@ -56,6 +56,7 @@ impl NanBox {
 /// # Safety
 /// `bits` must be a live kind word of kind `kind` whose payload ownership is
 /// being consumed exactly once.
+#[inline]
 unsafe fn decode_kind(kind: Kind, bits: u64) -> ValueRepr {
     match kind {
         Kind::Str => ValueRepr::Str(unsafe { take_arc::<crate::value::StrBody>(bits) }),

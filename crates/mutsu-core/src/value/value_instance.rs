@@ -12,6 +12,7 @@ impl<'a> AttrReadGuard<'a> {
 
 impl std::ops::Deref for AttrReadGuard<'_> {
     type Target = AttrMap;
+    #[inline]
     fn deref(&self) -> &Self::Target {
         self.guard.as_ref().expect("attr read guard live")
     }
@@ -164,6 +165,7 @@ impl InstanceAttrs {
     /// no other node carries it: it stays out of the DESTROY dedup table
     /// (ADR-19510 D4).
     // Cost: O(1) plus the map move.
+    #[inline]
     pub fn new_fresh(class_name: Symbol, attributes: AttrMap, id: u64) -> Self {
         Self::build(class_name, attributes, id, true, None)
     }
@@ -425,6 +427,7 @@ impl InstanceAttrs {
     // write lock and happen in place (visible to every alias).
 
     /// Take a read lock over the attribute map. The guard derefs to `&HashMap`.
+    #[inline]
     pub fn as_map(&self) -> AttrReadGuard<'_> {
         read_attrs(self.cell())
     }

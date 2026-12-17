@@ -992,6 +992,7 @@ pub fn requeue_candidate_entries(entries: Vec<ErasedWeakGc>) {
 static COLLECTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Whether a collect's reclaim phase is currently in progress on this process.
+#[inline]
 pub fn collecting() -> bool {
     COLLECTING.load(Ordering::Relaxed)
 }
@@ -1112,6 +1113,7 @@ pub fn gc_finalize(node: &ErasedGc) {
 /// `Gc::drop`'s survivor path (once per handle drop, millions of times on
 /// class-heavy programs), where the `OnceLock` fast path's state-check +
 /// cell-read double load is measurable; the cache makes it one relaxed load.
+#[inline]
 pub fn gc_enabled() -> bool {
     // 0 = uninitialized, 1 = off, 2 = on.
     static CACHE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);

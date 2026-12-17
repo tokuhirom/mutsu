@@ -10110,6 +10110,7 @@ impl CompiledCode {
     /// not an attribute twigil. Built once per chunk (see `local_attr_keys`): the
     /// VM's `$!x` / `$.x` read and write paths would otherwise re-parse the
     /// twigil and re-intern the bare name on every access.
+    #[inline]
     pub fn local_attr_key(&self, idx: usize) -> Option<(Symbol, bool, char)> {
         let slots = self.local_attr_keys.get_or_init(|| {
             self.locals
@@ -10150,6 +10151,7 @@ impl CompiledCode {
     /// Memoized per chunk for the same reason [`Self::local_attr_key`] is: this
     /// runs on the single most frequent opcode in the VM, and the byte tests
     /// plus the attribute-key probe are a pure function of the chunk.
+    #[inline]
     pub fn local_read_plain(&self, idx: usize) -> bool {
         matches!(
             self.local_read_class(idx),
@@ -10163,6 +10165,7 @@ impl CompiledCode {
     /// a sigilless parameter shadowing a forced free var. The rest of that
     /// fast path's conditions are runtime facts the caller checks (#20170).
     // Cost: O(1) (memoized per chunk with `local_read_plain`).
+    #[inline]
     pub fn local_read_front_plain(&self, idx: usize) -> bool {
         self.local_read_class(idx) == LOCAL_READ_PLAIN_SCALAR
     }
@@ -10187,6 +10190,7 @@ impl CompiledCode {
     /// declares, and not an `our` or `state` variable: the chunk-settled half
     /// of the lean element store's conditions (#19285).
     // Cost: O(1) (memoized per chunk with `local_read_plain`).
+    #[inline]
     pub fn lean_element_store_slot(&self, idx: usize) -> bool {
         self.local_read_class(idx) == LOCAL_READ_PLAIN_USER_ARRAY
     }
@@ -10733,6 +10737,7 @@ impl CompiledCode {
     /// The interned name of local `idx`. Served from the pre-interned table; a
     /// hand-built chunk that never ran `compute_locals_sym` falls back to
     /// interning on the spot, so a by-Symbol slot match is never silently missed.
+    #[inline]
     pub fn local_sym(&self, idx: usize) -> Option<Symbol> {
         match self.locals_sym.get(idx) {
             Some(sym) => Some(*sym),
@@ -10745,6 +10750,7 @@ impl CompiledCode {
     /// Served from the pre-interned table; a hand-built chunk that never ran
     /// `compute_locals_sym` falls back to interning it on the spot, so the probe
     /// is never silently skipped.
+    #[inline]
     fn local_slot_index(&self) -> &LocalSlotIndex {
         self.local_slot_index.get_or_init(|| {
             let mut index = LocalSlotIndex::default();
