@@ -75,11 +75,7 @@ impl Interpreter {
         };
         let mut out = Vec::new();
         for &ip in sites {
-            // A construction, or a call on a virtual receiver (ADR-22539,
-            // `vm_loop_kernel_call`).
-            if super::vm_loop_kernel_virt::ctor_site(code, ip as usize).is_some()
-                || !code.borrow_call_sites().starts_at(ip as usize)
-            {
+            if super::vm_loop_kernel_virt::ctor_site(code, ip as usize).is_some() {
                 continue;
             }
             let shape = code.borrow_call_site(ip as usize)?;

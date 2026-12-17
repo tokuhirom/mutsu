@@ -100,16 +100,6 @@ pub(crate) struct CtorKernel {
 }
 
 impl CtorKernel {
-    /// The layout every instance this kernel builds has (its template's),
-    /// when the template has one and no undeclared attribute.
-    // Cost: O(1).
-    pub(crate) fn layout_id(&self) -> Option<u32> {
-        if self.template.has_undeclared() {
-            return None;
-        }
-        self.template.layout().map(|l| l.id())
-    }
-
     /// For a Pair-free call whose argument `pos` carries key `order[pos]`
     /// (`n` arguments): the slot each argument goes to, when every argument
     /// is stored as it is for a built-in scalar -- a `$` attribute with no

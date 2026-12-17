@@ -128,65 +128,6 @@ pub(crate) struct ObjVirt {
     pub(crate) layout: u32,
     /// The layout slot argument `k` is stored into: lane `k`.
     pub(crate) attrs: Box<[u32]>,
-    /// The class the construction builds.
-    pub(crate) class: Symbol,
-}
-
-/// One op of a call on a virtual receiver (ADR-22539 D3), over a stack of
-/// machine `Int`s and `Num`s.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) enum CallOp {
-    Int(i64),
-    Num(f64),
-    /// The receiver's lane holding layout slot `attr`.
-    SelfAttr(u32),
-    /// The positional argument at this index.
-    Arg(u8),
-    Add,
-    Sub,
-    Mul,
-    /// `** k` on an `Int`.
-    Pow(u32),
-    Sqrt,
-    Negate,
-    /// The construction ending the program (ADR-22539 D1): the top values,
-    /// one per lane of the call's `temp`, become a virtual temporary.
-    New,
-}
-
-/// Where a call's virtual receiver comes from (ADR-22539 D3).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CallRecv {
-    /// A read of the scalar-replaced body local `slot` (ADR-22416 D2).
-    Slot(u32),
-    /// The virtual temporary the call at this index of
-    /// `ObjPrograms::calls` produced.
-    Temp(u32),
-}
-
-/// A virtual temporary's shape: its class and the layout slot each lane
-/// holds, in lane order (ADR-22539 D1).
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct TempShape {
-    pub(crate) class: Symbol,
-    pub(crate) layout: u32,
-    pub(crate) attrs: Box<[u32]>,
-}
-
-/// A `CallMethod` / `CallMethodMut` on a virtual receiver, computed inline
-/// (ADR-22539 D3): the receiver's value is pushed at `recv_ip` and only the
-/// call at `call_ip` consumes it, after its `arity` positional arguments.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct ObjCall {
-    pub(crate) recv_ip: u32,
-    pub(crate) call_ip: u32,
-    pub(crate) recv: CallRecv,
-    /// Each argument's kind: `true` for a `Num`, `false` for an `Int`.
-    pub(crate) args: Box<[bool]>,
-    pub(crate) ops: Box<[CallOp]>,
-    /// The temporary the program's `New` builds; `None` for a program whose
-    /// value is an `Int` or a `Num`.
-    pub(crate) temp: Option<TempShape>,
 }
 
 /// What a loop kernel computes about objects (ADR-22416): the inlined calls
@@ -195,14 +136,12 @@ pub(crate) struct ObjCall {
 pub(crate) struct ObjPrograms {
     pub(crate) inlines: Box<[ObjInline]>,
     pub(crate) virts: Box<[ObjVirt]>,
-    /// The calls on virtual receivers (ADR-22539), in region order.
-    pub(crate) calls: Box<[ObjCall]>,
 }
 
 impl ObjPrograms {
     /// Whether the region computes nothing about objects.
     pub(crate) fn is_empty(&self) -> bool {
-        self.inlines.is_empty() && self.virts.is_empty() && self.calls.is_empty()
+        self.inlines.is_empty() && self.virts.is_empty()
     }
 
     /// The construction scalar-replacing local `slot`, if any.
