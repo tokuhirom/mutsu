@@ -1,0 +1,36 @@
+//! Precedence-level expression parsers and meta-operator helpers: facade
+//! re-exporting themed submodules.
+//!
+//! The original monolithic `precedence_meta_ops.rs` has been split into:
+//! - `meta_bracket`: bracket/meta-op utilities (parse_meta_op, BracketInfix, etc.)
+//! - `set_ops`:      set operator parsing + structural_expr
+//! - `hyper_concat`: hyper expression parsing + concat_expr / replication_expr
+//! - `hyper_spelling`: hyper operator markers / base-op extraction
+//! - `arith`:        additive, multiplicative, power expression parsers
+
+mod arith;
+mod hyper_concat;
+mod hyper_spelling;
+mod infix_term;
+mod meta_bracket;
+mod reverse_assoc;
+mod set_ops;
+
+// Re-exports preserving original pub(super) visibility
+pub(super) use arith::{
+    additive_expr, multiplicative_expr, power_expr, power_expr_continue, power_expr_tight,
+};
+pub(super) use hyper_concat::concat_expr;
+pub use hyper_concat::hyper_assignment_after;
+pub(super) use infix_term::{InfixTermOp, infix_term_call, parse_infix_term_op};
+pub(super) use meta_bracket::{
+    BracketInfix, block_newline_terminates, cannot_meta_loose_bracket_assign_error,
+    cannot_meta_ternary_error, op_str_to_token_kind, parse_bracket_infix_op, parse_infix_func_op,
+    parse_meta_op,
+};
+pub use meta_bracket::{
+    op_str_to_token_kind as infix_spelling_to_token, parse_meta_op as parse_meta_op_spelling,
+    strip_sequence_op,
+};
+pub(super) use set_ops::structural_expr;
+pub use set_ops::{negated_glyph_relation, set_relation_tail, starts_with_set_infix_op};

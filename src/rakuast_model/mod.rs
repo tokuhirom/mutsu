@@ -44,7 +44,6 @@ pub(crate) mod origin_range;
 pub(crate) mod package_children;
 pub(crate) mod parameter_queries;
 pub(crate) mod pragma_statics;
-pub(crate) mod regex_interpolation_origins;
 pub(crate) mod sink_call;
 pub(crate) mod statement_insert;
 pub(crate) mod type_queries;

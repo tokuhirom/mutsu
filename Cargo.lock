@@ -744,6 +744,7 @@ dependencies = [
  "libffi",
  "libloading",
  "memchr",
+ "mutsu-syntax",
  "num-bigint",
  "num-integer",
  "num-traits",
@@ -778,6 +779,27 @@ dependencies = [
  "mutsu",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "mutsu-syntax"
+version = "1.0.0"
+dependencies = [
+ "bincode",
+ "emojis",
+ "foldhash",
+ "libc",
+ "memchr",
+ "num-bigint",
+ "num-integer",
+ "num-traits",
+ "regex",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "stacker",
+ "unicode-normalization",
+ "unicode_names2",
 ]
 
 [[package]]
