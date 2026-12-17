@@ -78,6 +78,7 @@ static LITERAL_HOST: crate::ast::literal::LiteralHost = crate::ast::literal::Lit
     to_string: |lit| lit.to_value().to_string_value(),
     truthy: |lit| lit.to_value().truthy(),
     type_name: |lit| crate::value::what_type_name(&lit.to_value()),
+    to_num: |lit| lit.to_value().to_f64(),
 };
 
 /// Install the runtime's answers about literals.

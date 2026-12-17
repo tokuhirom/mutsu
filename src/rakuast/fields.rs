@@ -65,9 +65,7 @@ impl Absent {
         Some(match self {
             Absent::TypeObject(name) => Item::package(Symbol::intern(name)),
             Absent::EmptyList => Item::array(Vec::new()),
-            Absent::EmptyMap => {
-                Item::from(crate::value::Value::hash(crate::value::ValueMap::default()))
-            }
+            Absent::EmptyMap => Item::make_hash(Vec::new())?,
             Absent::False => Item::truth(false),
             Absent::Zero => Item::int(0),
             Absent::Str(s) => Item::str(s.to_string()),

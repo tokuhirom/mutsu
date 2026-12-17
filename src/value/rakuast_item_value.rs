@@ -111,6 +111,15 @@ static ITEM_HOST: crate::rakuast::item::ItemHost = crate::rakuast::item::ItemHos
         }
         Item::from_value(Value::hash_bare_values(crate::value::HashData::new(map)))
     },
+    make_map: |entries| {
+        let mut map = crate::value::ValueMap::default();
+        for (k, v) in entries {
+            map.insert(k, v.to_value());
+        }
+        let mut data = crate::value::HashData::new(map);
+        data.declared_type = Some("Map".into());
+        Item::from_value(Value::hash_bare_values(data))
+    },
     hash_entries: |host| match host.value().view() {
         ValueView::Hash(map) => Some(
             map.iter()
@@ -126,6 +135,7 @@ static ITEM_HOST: crate::rakuast::item::ItemHost = crate::rakuast::item::ItemHos
     },
     fill_compunit: |pending, full| pending.to_value().rakuast_fill_compunit(&full.to_value()),
     replace_node: |held, node| held.to_value().replace_rakuast_node(node),
+    host_node: |host| value_node_of(host.value()),
     debug_name: |item| crate::value::type_name::unbox_debug_name(&item.to_value()).into_owned(),
 };
 
@@ -165,4 +175,14 @@ pub(crate) fn node_accessor_value(
     method: &str,
 ) -> Option<Value> {
     crate::rakuast::node_accessor(node, method).map(|item| item.to_value())
+}
+
+/// The RakuAST node `v` is, seeing through `but` mixins.
+// Cost: O(d), d = depth of nested mixins.
+fn value_node_of(v: &Value) -> Option<&crate::rakuast::RakuAstNode> {
+    match v.view() {
+        ValueView::RakuAst(node) => Some(node),
+        ValueView::Mixin(inner, _) => value_node_of(inner),
+        _ => None,
+    }
 }

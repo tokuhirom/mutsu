@@ -28,6 +28,10 @@ pub(crate) struct ModelHooks {
     pub(crate) minted_stand_in: fn(&RakuAstNode) -> Option<HostValue>,
     /// Note a value a parse-time `BEGIN` left in a variable (ADR-20166).
     pub(crate) note_begin_left: fn(&crate::ast::Literal),
+    /// The pattern tree a host regex value keeps, if it is one.
+    pub(crate) host_regex_tree: fn(&HostValue) -> Option<std::sync::Arc<crate::regex_tree::RegexTree>>,
+    /// The host regex value with its tree replaced by `tree`.
+    pub(crate) with_host_regex_tree: fn(&HostValue, crate::regex_tree::RegexTree) -> crate::ast::Literal,
 }
 
 /// The internal trait lowering puts on a declaration whose node holds a

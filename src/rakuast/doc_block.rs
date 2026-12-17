@@ -10,22 +10,12 @@
 
 use crate::rakuast::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::rakuast::{Item, ItemView};
-use crate::value::ItemValueExt;
-use crate::value::{Value, ValueView};
 
 /// The `config` pairs a constructor's `config` argument (a `Map`/`Hash`)
 /// stands for, in key order.
 // Cost: O(k log k), k = keys.
 pub(crate) fn config_pairs(config: &Item) -> Option<Vec<Item>> {
-    let config = config.to_value();
-    let ValueView::Hash(hash) = config.view() else {
-        return None;
-    };
-    let mut pairs: Vec<(String, Item)> = hash
-        .map
-        .iter()
-        .map(|(key, value)| (key.to_string(), Item::from_value(value)))
-        .collect();
+    let mut pairs = config.hash_entries()?;
     pairs.sort_by(|a, b| a.0.cmp(&b.0));
     Some(
         pairs
@@ -57,17 +47,15 @@ pub(crate) fn accessor(node: &RakuAstNode, method: &str) -> Option<Item> {
                 .any(|flag| field(flag).is_some()),
         )),
         "config" => {
-            let mut map = crate::value::ValueMap::default();
+            let mut entries = Vec::new();
             if let Some(RakuAstFieldValue::List(pairs)) = field("config").map(|f| &f.value) {
                 for pair in pairs {
                     if let ItemView::Pair(key, value) = pair.view() {
-                        map.insert(key.to_string_value(), value.to_value());
+                        entries.push((key.to_string_value(), value.clone()));
                     }
                 }
             }
-            let mut data = crate::value::HashData::new(map);
-            data.declared_type = Some("Map".into());
-            Some(Item::from(Value::hash_bare_values(data)))
+            Item::make_map(entries)
         }
         _ => None,
     }

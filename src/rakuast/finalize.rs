@@ -12,7 +12,6 @@
 //! nodes themselves (`view`, `lower`).
 
 use crate::scope::NameScope;
-use crate::value::LiteralValueExt;
 use std::cell::Cell;
 
 use crate::ast::parse_failure::ParseFailure;
@@ -535,14 +534,14 @@ impl VisitMut for Finalize<'_> {
                     let mut tree = tree.clone();
                     crate::ast_visit::walk_regex_tree_mut(self, &mut tree);
                     *value = crate::ast::Literal::regex_lit(lit.with_source_tree(tree));
-                } else if value.host().is_some()
-                    && let Some(tree) = value.to_value().regex_source_tree()
-                    && carried::has_code(tree)
+                } else if let Some(host) = value.host()
+                    && let Some(hooks) = super::model_hooks::hooks()
+                    && let Some(tree) = (hooks.host_regex_tree)(host)
+                    && carried::has_code(&tree)
                 {
-                    let mut tree = tree.clone();
+                    let mut tree = (*tree).clone();
                     crate::ast_visit::walk_regex_tree_mut(self, &mut tree);
-                    *value =
-                        crate::ast::Literal::from(value.to_value().with_regex_source_tree(tree));
+                    *value = (hooks.with_host_regex_tree)(host, tree);
                 }
             }
             Expr::RegexLiteral { value, tree } | Expr::MatchRegexTree { value, tree }
@@ -749,18 +748,18 @@ fn names_setting_item(name: &str) -> bool {
 /// Rakudo's compile-time answer to a bareword nothing declares.
 // Cost: O(k), k = length of the name.
 fn undeclared_routine(name: &str, line: i64) -> ParseFailure {
-    let mut err = crate::value::RuntimeError::undeclared_routine_symbols(
-        name,
-        format!("Undeclared routine:\n    {name} used at line {line}"),
-        Vec::new(),
+    let mut err = ParseFailure::typed(
+        crate::ast::compile_error::CompileError::undeclared_routine_symbols(
+            name,
+            format!("Undeclared routine:\n    {name} used at line {line}"),
+        ),
     );
-    err.set_code(Some(
-        crate::ast::parse_failure::RuntimeErrorCode::ParseGeneric,
-    ));
+    let detail = err.detail_mut();
+    detail.code = Some(crate::ast::parse_failure::RuntimeErrorCode::ParseGeneric);
     if line > 0 {
-        err.set_line(Some(line as usize));
+        detail.line = Some(line as usize);
     }
-    err.into()
+    err
 }
 
 /// The short names of the types a unit declares, wherever.

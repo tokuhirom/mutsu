@@ -295,6 +295,8 @@ pub(crate) struct ItemHost {
     pub(crate) make_instance: fn(Symbol, Vec<(String, Item)>) -> Item,
     /// A new hash holding `entries`.
     pub(crate) make_hash: fn(Vec<(String, Item)>) -> Item,
+    /// A new `Map` (an immutable hash) holding `entries`.
+    pub(crate) make_map: fn(Vec<(String, Item)>) -> Item,
     /// A host hash's entries, `None` for a non-hash.
     pub(crate) hash_entries: fn(&HostValue) -> Option<Vec<(String, Item)>>,
     /// The item's `.raku`.
@@ -310,6 +312,8 @@ pub(crate) struct ItemHost {
     /// Replace the node `held` shares with `node`, in place: every holder of
     /// it sees the new one.
     pub(crate) replace_node: fn(&Item, RakuAstNode) -> bool,
+    /// The RakuAST node a host value is, seeing through `but` mixins.
+    pub(crate) host_node: fn(&HostValue) -> Option<&RakuAstNode>,
 }
 
 /// The host's answers; `None` before the runtime installs them (a parse with
@@ -397,6 +401,17 @@ impl Item {
         }
     }
 
+    /// The RakuAST node the item is or a host value wraps (a node with a role
+    /// mixed in with `but`).
+    // Cost: O(d), d = depth of nested mixins.
+    pub fn node_of(&self) -> Option<&RakuAstNode> {
+        match self {
+            Item::Node(node) => Some(node),
+            Item::Lit(lit) => (item_host()?.host_node)(lit.host()?),
+            _ => None,
+        }
+    }
+
     /// The host object the item is, if it is one.
     // Cost: O(1).
     #[inline]
@@ -447,6 +462,12 @@ impl Item {
     // Cost: O(e), e = entries, besides the host's work.
     pub fn make_hash(entries: Vec<(String, Item)>) -> Option<Item> {
         Some((item_host()?.make_hash)(entries))
+    }
+
+    /// A new host `Map` holding `entries`; `None` with no host installed.
+    // Cost: O(e), e = entries, besides the host's work.
+    pub fn make_map(entries: Vec<(String, Item)>) -> Option<Item> {
+        Some((item_host()?.make_map)(entries))
     }
 
     /// The entries of the host hash the item is.

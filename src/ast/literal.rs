@@ -110,6 +110,8 @@ pub(crate) struct LiteralHost {
     pub(crate) truthy: fn(&Literal) -> bool,
     /// The literal's type name (`Int`, `Str`, `Rat`, ...).
     pub(crate) type_name: fn(&Literal) -> String,
+    /// The literal's value as a `Num` (`.Num`).
+    pub(crate) to_num: fn(&Literal) -> f64,
 }
 
 static LITERAL_HOST: std::sync::OnceLock<&'static LiteralHost> = std::sync::OnceLock::new();
@@ -165,6 +167,17 @@ impl Literal {
                 _ => "Any",
             }
             .to_string(),
+        }
+    }
+
+    /// The literal's `.Num`: an integer or a float here, any other value
+    /// through the host (`None` with no host).
+    // Cost: O(1) for an `Int` or `Num`; the host's conversion otherwise.
+    pub fn to_num(&self) -> Option<f64> {
+        match &self.0 {
+            Repr::Int(n) => Some(*n as f64),
+            Repr::Num(f) => Some(*f),
+            _ => LITERAL_HOST.get().map(|host| (host.to_num)(self)),
         }
     }
 }
