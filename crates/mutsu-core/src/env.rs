@@ -716,6 +716,7 @@ fn empty_overlay() -> Arc<Tier> {
 
 /// Borrowed access to the shared empty overlay singleton, for identity checks
 /// that must not pay the `Arc` refcount round-trip a `clone` would cost.
+#[inline]
 fn empty_overlay_ref() -> &'static Arc<Tier> {
     static EMPTY: std::sync::OnceLock<Arc<Tier>> = std::sync::OnceLock::new();
     EMPTY.get_or_init(|| Arc::new(Tier::default()))
