@@ -34,7 +34,25 @@ impl Interpreter {
     /// Reads only the method's signature and compiled code, the argument
     /// list, the receiver (`base`) and its attribute cell; writes nothing.
     // Cost: O(p * a), p = parameters, a = arguments.
+    #[inline]
     pub(crate) fn method_fast_gate(
+        &mut self,
+        method_def: &crate::runtime::MethodDef,
+        cc: &CompiledCode,
+        owner_class: &str,
+        base: &Value,
+        attributes: CallAttrs<'_>,
+        args: &[Value],
+    ) -> MethodFastGate {
+        self.method_fast_gate_with::<false>(method_def, cc, owner_class, base, attributes, args)
+    }
+
+    /// [`Self::method_fast_gate`]; `WHERE_TRUSTED` says the dispatch already
+    /// ran the callee's `where` clauses against `args` (a multi winner,
+    /// `CallSite::skip_constraint_recheck`), so a `where` parameter does not
+    /// keep the call off the fast binder.
+    // Cost: O(p * a), p = parameters, a = arguments.
+    pub(crate) fn method_fast_gate_with<const WHERE_TRUSTED: bool>(
         &mut self,
         method_def: &crate::runtime::MethodDef,
         cc: &CompiledCode,
@@ -280,7 +298,11 @@ impl Interpreter {
                 }
                 pd.slurpy
                     || pd.double_slurpy
-                    || pd.where_constraint.is_some()
+                    // A `where` the multi dispatch just ran against these
+                    // arguments needs no second run (`skip_constraint_recheck`),
+                    // except one whose match is the `$/` the body sees.
+                    || (pd.where_constraint.is_some()
+                        && !(WHERE_TRUSTED && !pd.where_is_regex_match()))
                     || pd.sub_signature.is_some()
                     || pd.outer_sub_signature.is_some()
                     || pd.code_signature.is_some()
