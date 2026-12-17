@@ -11,7 +11,7 @@ default = []
 # The native stack guard grows the parser's stack with `stacker`, and the
 # on-disk scan cache writes its files privately (unix). The `mutsu` library's
 # `native` feature turns this on.
-native = ["stacker"]
+native = ["stacker", "dep:libc"]
 stacker = ["dep:stacker"]
 
 [dependencies]
@@ -30,7 +30,7 @@ bincode = { version = "2", default-features = false, features = ["std", "serde",
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # The scan cache's private file writes and the native stack guard (`native`).
-libc = "0.2"
+libc = { version = "0.2", optional = true }
 
 [dev-dependencies]
 # The Unicode name and emoji table generators (`ucd::*_gen`) verify the

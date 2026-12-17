@@ -43,7 +43,7 @@ pub fn sigiled_scalar_name(name: &str) -> String {
 /// keys a closure body reaches exclusively through a `GetGlobal`-family opcode,
 /// so the compiler's `free_var_syms` set already lists every one a closure can
 /// reference. The closure-capture upvalue path
-/// ([`crate::runtime::Interpreter::capture_closure_env`], single-store Slice E)
+/// (`crate::runtime::Interpreter::capture_closure_env`, single-store Slice E)
 /// uses this to drop the *non-free* plain lexicals from a closure's captured env
 /// while keeping everything else.
 ///
@@ -197,7 +197,7 @@ pub fn is_attr_twigil_env_key(name: &str) -> bool {
 /// A lexically scoped `my class Foo` binds `env["Foo"]` to a `Package` naming its
 /// mangled storage symbol, and several bare-name type lookups resolve a short
 /// name through exactly that binding (see
-/// [`crate::runtime::Interpreter::resolve_bare_type_name`]). The topic `$_` is
+/// `crate::runtime::Interpreter::resolve_bare_type_name`). The topic `$_` is
 /// stored sigil-less as `"_"`, which collides with the identifier `_` in that
 /// namespace: entering a routine seeds the implicit topic with the `Any` type
 /// object, so `env.get("_")` answers `Package(Any)` and those lookups read the

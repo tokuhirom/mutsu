@@ -301,6 +301,7 @@ mod will_build_origins;
 mod zip_chain;
 pub use user_prefix::user_prefix_overrides_core;
 mod node_origin_debug;
+pub mod json_dump;
 mod regex_interpolation_origins;
 mod var_decl_constructor;
 mod var_does;
@@ -2111,7 +2112,7 @@ fn parse_unit_ast(
 
 /// Convert a unit's original parser tree without parsing its source again.
 // Cost: O(n * d), n = nodes of the tree, d = scope depth.
-fn statement_list_of_stmts(
+pub(crate) fn statement_list_of_stmts(
     names: &NameScope,
     source: &str,
     mut stmts: Vec<crate::ast::Stmt>,
@@ -2371,7 +2372,7 @@ pub fn node_gist(node: &RakuAstNode) -> String {
     render::render_node(node, 0)
 }
 
-/// [`crate::rakuast_model::construct::construct`] for its arguments as items.
+/// `crate::rakuast_model::construct::construct` for its arguments as items.
 // Cost: O(n), n = arguments and contained list elements or identifier bytes.
 pub fn construct_values(
     names: &NameScope,

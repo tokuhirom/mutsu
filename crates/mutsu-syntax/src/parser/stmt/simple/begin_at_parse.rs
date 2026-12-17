@@ -564,7 +564,7 @@ pub fn defaulted_scalar_cell(
 
 /// The unit-pad container of `stmt`, a `my` scalar with a core type and
 /// nothing else (`my Channel $c`), in its static state (see
-/// [`typed_scalar_cell`]). `None` for any other declaration.
+/// `typed_scalar_cell`). `None` for any other declaration.
 // Cost: O(1).
 fn typed_scalar_pad_container(stmt: &Stmt) -> Option<(String, crate::ast::Literal)> {
     let (name, ty) = typed_var_decl(stmt)?;

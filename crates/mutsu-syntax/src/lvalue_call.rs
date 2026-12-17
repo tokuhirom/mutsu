@@ -249,7 +249,7 @@ pub enum LvalueCall<'a> {
 
 /// Read the call `callee(args)` as a write-through call, `None` when the callee
 /// is no such name or the argument count does not match the layout in the module
-/// docs (the index forms use [`classify_values`] after evaluation).
+/// docs (the index forms use `classify_values` after evaluation).
 // Cost: O(1).
 pub fn classify<'a>(callee: &str, args: &'a [Expr]) -> Option<LvalueCall<'a>> {
     match callee {

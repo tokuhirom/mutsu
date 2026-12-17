@@ -7,7 +7,7 @@
 //!
 //! Parse-time code (a `BEGIN` block, a module loaded by `use`) can fail with a
 //! runtime error of the interpreter's own. Such an error crosses the parse
-//! untouched: [`ParseFailure::host`] carries it, opaquely, and the interpreter
+//! untouched: `ParseFailure::host` carries it, opaquely, and the interpreter
 //! gets the very same error back.
 
 use super::compile_error::CompileError;

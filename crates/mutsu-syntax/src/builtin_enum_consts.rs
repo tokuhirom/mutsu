@@ -12,7 +12,7 @@
 //! Now nothing is built at start-up. A name is recognized when it is interned:
 //! [`is_name`] sets two bits of its symbol flags, one saying an env lookup may
 //! find it, and one saying it is a built-in enum constant. A base tier that
-//! misses such a symbol asks [`get`], which builds the value on its first
+//! misses such a symbol asks `get`, which builds the value on its first
 //! lookup into a slot the whole process shares. The values are plain enum
 //! data, so the slots hold nothing the collector has to trace.
 

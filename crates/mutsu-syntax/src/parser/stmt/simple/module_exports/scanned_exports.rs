@@ -46,7 +46,7 @@ pub(super) fn record_scanned_exports(module: &str, scan: &ModuleScanResult) {
 /// the source file the load resolves it to) are their canonical ones: what a
 /// scan of the file finds, not whatever this thread's parse history left
 /// (a `use` met under the recursion guard records nothing usable), so a
-/// compile's [`crate::compiler::compile_inputs`] answer depends on the used
+/// compile's `crate::compiler::compile_inputs` answer depends on the used
 /// modules alone (ADR-11756 §2.2). Dropping the guard puts the thread's
 /// entries back.
 pub struct CanonicalScans {

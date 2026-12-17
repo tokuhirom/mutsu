@@ -383,7 +383,7 @@ pub fn lookup_unicode_name_string(name: &str) -> Option<String> {
 
 /// Unary operator name for the negation the precomposed negated set glyphs
 /// (`\u{2209}`, `\u{2284}`, ...) apply per Junction eigenstate; see
-/// [`OpCode::NotThreaded`](crate::opcode::OpCode::NotThreaded).
+/// `OpCode::NotThreaded`.
 pub const NOT_THREADED: &str = "not-threaded";
 
 /// One part of a version literal (`v1.2.*`).

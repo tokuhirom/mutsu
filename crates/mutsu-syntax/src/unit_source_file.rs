@@ -1,6 +1,6 @@
 //! The compilation unit a bytecode chunk belongs to (ADR-0106 Slice 0).
 //!
-//! [`crate::opcode::CompiledCode`] carries a static ip -> line table
+//! `crate::opcode::CompiledCode` carries a static ip -> line table
 //! (`op_lines`), so it can say "instruction 412 is line 89" but not "…of which
 //! file". The file was only recoverable at runtime, from three unrelated
 //! places: a `?FILE` env probe (`Interpreter::current_source_file`), the

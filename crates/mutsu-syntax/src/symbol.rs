@@ -316,7 +316,7 @@ pub mod flags {
     /// the `__mutsu_callable_id::` marker installed beside it. Together these
     /// are exactly the env keys a block scope has to save and restore, so that
     /// a block-local `sub`/`my &foo` does not leak into the caller
-    /// ([`crate::env::Env::code_env_keys`]).
+    /// (`crate::env::Env::code_env_keys`).
     ///
     /// A superset of [`CALLABLE_ID_META`], deliberately: the block-scope
     /// predicate asks the two questions together, and fusing them into one bit
@@ -325,7 +325,7 @@ pub mod flags {
     pub const CODE_ENV_ENTRY: u32 = 1 << 9;
     /// A `__mutsu_sigilless_alias::<var>` alias entry. The env tier asks this
     /// about every string-valued insert, to keep
-    /// [`crate::sigilless_alias_index`] a superset of the live alias entries.
+    /// `crate::sigilless_alias_index` a superset of the live alias entries.
     pub const SIGILLESS_ALIAS_KEY: u32 = 1 << 10;
     /// A system name whose VALUE is rewritten in the ordinary course of
     /// execution: the topic family (`_`, `@_`, `%_`) and the per-routine
@@ -381,7 +381,7 @@ pub mod flags {
     /// key bound to a value other than `Package(<this symbol>)`, its own type
     /// object -- or handed out `&mut` access to such an entry. A monotonic
     /// runtime latch like [`EVER_ENV_KEY`] (ADR-19638), set by
-    /// [`crate::env_tier::note_entry`] / [`crate::symbol::note_foreign_binding`].
+    /// `crate::env_tier::note_entry` / [`crate::symbol::note_foreign_binding`].
     /// A clear bit proves every env lookup of the symbol answers nothing or
     /// the symbol's own type object. See [`crate::symbol::may_bind_foreign`].
     pub const FOREIGN_BINDING: u32 = 1 << 19;
@@ -785,7 +785,7 @@ fn store_str(idx: usize, s: &'static str) {
 /// Record that `sym` has been used as an env key.
 ///
 /// Call this from every site that can put a key into an env tier — the set is
-/// closed and small precisely because [`crate::env_tier::Tier`] keeps its map
+/// closed and small precisely because `crate::env_tier::Tier` keeps its map
 /// private (see that module's doc comment), and the two base tiers are
 /// installed once each. Over-marking is free; under-marking is not, so a new
 /// key-adding path must come through here.
@@ -828,7 +828,7 @@ static DYNAMIC_TIER_KEY_SEEN: std::sync::atomic::AtomicBool =
 
 /// [`mark_env_key`] for a key written into an env tier: also latches
 /// [`dynamic_tier_key_seen`] when the key names a dynamic variable. Every site
-/// that puts a key into a [`crate::env_tier::Tier`] calls this one.
+/// that puts a key into a `crate::env_tier::Tier` calls this one.
 // Cost: O(1).
 #[inline]
 pub fn mark_tier_key(sym: Symbol) {

@@ -3,7 +3,7 @@
 //! A `use Foo;` makes mutsu read `Foo`'s source twice: the parser scans it to
 //! learn what it exports (so the importing unit can parse calls to those
 //! exports), and the runtime loads it to execute it. The runtime half has had a
-//! precompilation cache for a long time ([`crate::precomp`]); the parser half
+//! precompilation cache for a long time (`crate::precomp`); the parser half
 //! had none, so every process re-parsed every `use`d module's source from
 //! scratch. That scan was measured at 209 M instructions — 63% of a warm
 //! `use YAMLish; say "ok"` run (GH-8095).

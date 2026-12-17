@@ -20,7 +20,7 @@ pub enum LitView<'a> {
     BigRat,
     Complex(f64, f64),
     Package(crate::symbol::Symbol),
-    /// A pair with a string key; [`Literal::pair_value`] gives its value.
+    /// A pair with a string key; `Literal::pair_value` gives its value.
     Pair(&'a str),
     /// A regex; `adverbs` when it was written with adverbs (`rx:i/.../`).
     Regex {

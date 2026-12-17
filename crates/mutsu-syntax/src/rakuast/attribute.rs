@@ -515,7 +515,7 @@ fn is_bind_adverb(argument: &Expr) -> bool {
 /// (`.traits` still answers it): `decl` without it, or `None` when there is
 /// none to hide.
 // Cost: O(f + t), f = fields of `decl`, t = its traits.
-pub(super) fn without_implicit_traits(decl: &RakuAstNode) -> Option<RakuAstNode> {
+pub(crate) fn without_implicit_traits(decl: &RakuAstNode) -> Option<RakuAstNode> {
     let is_will_build = |v: &Item| matches!(v.view(), ItemView::RakuAst(t) if t.class == RakuAstClass::TraitWillBuild);
     let traits = decl.fields.iter().find(|f| f.name == Some("traits"))?;
     let RakuAstFieldValue::List(items) = &traits.value else {

@@ -5,7 +5,7 @@
 //! A large amount of per-binding metadata — is this name a sigilless alias, is
 //! it `:=`-bound, does it carry a type or key-type constraint, is it a `state`
 //! variable, is its array shaped — is not stored *on* the binding. It is stored
-//! as a sibling entry in the same string-keyed [`Env`](crate::env::Env), under a
+//! as a sibling entry in the same string-keyed `Env`, under a
 //! key derived from the variable's own name. So the only way to get from a
 //! binding to its own metadata is to build that derived name and probe the env
 //! with it, and the obvious way to build it is `format!`.

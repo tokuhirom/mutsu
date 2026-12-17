@@ -125,7 +125,7 @@ pub(super) fn add(body: RakuAstNode) -> RakuAstNode {
 
 /// A `RoleBody` without the implicit statements, or `None` when it has none.
 // Cost: O(s), s = statements of the body.
-pub(super) fn shown(body: &RakuAstNode) -> Option<RakuAstNode> {
+pub(crate) fn shown(body: &RakuAstNode) -> Option<RakuAstNode> {
     if body.class != C::RoleBody {
         return None;
     }
