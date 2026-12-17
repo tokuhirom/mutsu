@@ -168,11 +168,17 @@ impl Interpreter {
         // parser reads what it registered (ADR-17558 slice 4).
         // The module's own load does not see its importer's parse-time imports.
         let hidden_imports = self.hide_parse_time_imports();
-        let result = if request.activates_slang {
-            self.load_activating_slang(bare, args_key, preload)
-        } else {
-            preload(self)
-        };
+        // A `CATCH` around the unit being compiled does not see what the load
+        // throws at its throw site: the failure becomes the unit's compile
+        // error first (`use_error_as_compile_time`), as rakudo's compiler
+        // catches it before any handler of the code that asked to compile.
+        let result = self.with_catch_marker(|interp| {
+            if request.activates_slang {
+                interp.load_activating_slang(bare, args_key, preload)
+            } else {
+                preload(interp)
+            }
+        });
         self.restore_parse_time_imports(hidden_imports);
         self.module.parse_time_hook_depth = saved_hook_depth;
         self.module.parse_time_hook_site = saved_hook_site;
@@ -210,7 +216,7 @@ impl Interpreter {
             // unit runs (a `use lib` the parser could not fold, a repository a
             // BEGIN registers): the in-position `use` loads it, or reports it.
             Err(err) if err.is_unsatisfied_dependency() => LoadOutcome::NotTaken,
-            Err(err) => LoadOutcome::Failed(err.into()),
+            Err(err) => LoadOutcome::Failed(self.use_error_as_compile_time(err).into()),
         }
     }
 }
