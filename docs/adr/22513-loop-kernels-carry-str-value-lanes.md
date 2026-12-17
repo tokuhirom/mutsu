@@ -1,6 +1,6 @@
 # ADR-22513: Loop kernels carry plain `Str` values in owned lanes
 
-- **Status**: Proposed
+- **Status**: Accepted (2026-12-17, tokuhirom)
 - **Deciders**: tokuhirom, Claude
 - **Issue**: [#22513](https://github.com/tokuhirom/mutsu/issues/22513)
 - **Related**:
