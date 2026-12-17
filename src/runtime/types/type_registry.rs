@@ -1677,7 +1677,14 @@ impl Interpreter {
         // an alias of `Any` and be accepted, where rakudo (and
         // `t/lang/eval-parse-failure-propagates-through-block-call.t`) requires
         // it to die.
-        if !name.starts_with(|c: char| c.is_ascii_alphabetic()) {
+        // A leading underscore is an identifier too (`constant __syscall_slong_t
+        // = int64`, MQ::Posix, #22447), as long as a word character follows:
+        // the topic `_` and the interpreter's `__mutsu_*` keys stay out.
+        let identifier = name.starts_with(|c: char| c.is_ascii_alphabetic())
+            || (name.starts_with('_')
+                && !name.starts_with("__mutsu")
+                && name[1..].starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_'));
+        if !identifier {
             return None;
         }
         // Nor can a composite spelling -- a coercion type (`Bool(Mu)`, probed
