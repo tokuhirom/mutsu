@@ -2388,11 +2388,7 @@ pub(crate) enum OpCode {
     /// Stack: `[] → [Bool]`. When a slot is not a plain `Str` read, or a user
     /// candidate of the operator is in scope, it runs exactly what
     /// `GetLocal(left); GetLocal(right); <the comparison>` would.
-    StrCmpLocals {
-        left: u32,
-        right: u32,
-        kind: u8,
-    },
+    StrCmpLocals { left: u32, right: u32, kind: u8 },
     /// Infix `lt` (string less than, by codepoint). Stack: `[left, right] → [Bool]` (right on top). See
     /// [`Self::StrEq`] for the shared coercion and Junction threading.
     StrLt,

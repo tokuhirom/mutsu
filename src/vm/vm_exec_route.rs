@@ -154,9 +154,9 @@ impl Interpreter {
             | OpCode::ScalarizeRegexMatchResult
             | OpCode::SmartMatchExpr { .. }
             | OpCode::Spaceship
+            | OpCode::StrCmpLocals { .. }
             | OpCode::StrEq
             | OpCode::StrEqLocalConst { .. }
-            | OpCode::StrCmpLocals { .. }
             | OpCode::StrGe
             | OpCode::StrGt
             | OpCode::StrLe
