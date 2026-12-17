@@ -467,7 +467,7 @@ impl Interpreter {
         let big_val = match value.view() {
             // The common case, machine arithmetic and no allocation.
             ValueView::Int(n) => {
-                return native_types::wrap_native_int_value(constraint, n).unwrap_or(value);
+                return crate::native_values::wrap_native_int_value(constraint, n).unwrap_or(value);
             }
             ValueView::BigInt(n) => (**n).clone(),
             _ => return value,
@@ -596,7 +596,7 @@ impl Interpreter {
             return value;
         }
         match value.view() {
-            ValueView::Int(n) => native_types::wrap_native_int_value(base, n).unwrap_or(value),
+            ValueView::Int(n) => crate::native_values::wrap_native_int_value(base, n).unwrap_or(value),
             ValueView::BigInt(n) => {
                 let wrapped = native_types::wrap_native_int(base, &n);
                 wrapped

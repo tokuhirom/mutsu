@@ -19,7 +19,6 @@
 use std::sync::OnceLock;
 
 use crate::symbol::{Symbol, SymbolMemo};
-use crate::value::{EnumValue, Value};
 
 /// A core enum: its name and its variants in declaration order. Its type
 /// name reads as the enum's type object (`::('Order') === Order`, #21197).
@@ -29,39 +28,12 @@ pub(crate) struct BuiltinEnum {
 }
 
 impl BuiltinEnum {
-    /// The variants as the `(name, value)` list the registry's enum types and
-    /// the type-constraint tables hold.
-    // Cost: O(v), v = the enum's variants.
-    pub(crate) fn variants_owned(&self) -> Vec<(String, EnumValue)> {
-        self.variants
-            .iter()
-            .map(|(name, value)| ((*name).to_string(), EnumValue::Int(*value)))
-            .collect()
-    }
-
-    /// Variant `index`'s value.
-    // Cost: O(1).
-    pub(crate) fn variant_value(&self, index: usize) -> Value {
-        let (name, value) = self.variants[index];
-        Value::enum_parts(
-            Symbol::intern(self.name),
-            Symbol::intern(name),
-            EnumValue::Int(value),
-            index,
-        )
-    }
-
     /// The index of the variant called `name`.
     // Cost: O(v), v = the enum's variants.
     pub(crate) fn variant_index(&self, name: &str) -> Option<usize> {
         self.variants
             .iter()
             .position(|(variant, _)| *variant == name)
-    }
-
-    // Cost: O(1).
-    fn type_value(&self) -> Value {
-        Value::package(Symbol::intern(self.name))
     }
 }
 
@@ -131,25 +103,25 @@ pub(crate) const ENUMS: [&BuiltinEnum; 7] = [
 ];
 
 /// The most variants an enum has (`Signal`'s 35), plus the type name's slot.
-const SLOTS_PER_ENUM: usize = 36;
+pub(crate) const SLOTS_PER_ENUM: usize = 36;
 
 /// A constant: enum `enum_index`, and slot 0 for its type name or `v + 1` for
 /// its variant `v`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-struct Constant {
-    enum_index: usize,
-    slot: usize,
+pub(crate) struct Constant {
+    pub(crate) enum_index: usize,
+    pub(crate) slot: usize,
 }
 
 impl Constant {
     // Cost: O(1).
-    fn encode(self) -> u16 {
+    pub(crate) fn encode(self) -> u16 {
         // + 1: 0 is "not a constant" in the memo.
         (self.enum_index * SLOTS_PER_ENUM + self.slot + 1) as u16
     }
 
     // Cost: O(1).
-    fn decode(code: u16) -> Option<Self> {
+    pub(crate) fn decode(code: u16) -> Option<Self> {
         let n = (code as usize).checked_sub(1)?;
         Some(Self {
             enum_index: n / SLOTS_PER_ENUM,
@@ -167,7 +139,7 @@ fn enum_named(name: &str) -> Option<usize> {
 /// The constant spelled `name`, if any.
 // Cost: O(e + v) string compares, e = enums, v = variants of one enum; a name
 // that does not start with an ASCII capital is rejected at once.
-fn constant(name: &str) -> Option<Constant> {
+pub(crate) fn constant(name: &str) -> Option<Constant> {
     if !name.as_bytes().first().is_some_and(u8::is_ascii_uppercase) {
         return None;
     }
@@ -203,7 +175,7 @@ fn constant(name: &str) -> Option<Constant> {
 /// The enum and variant index of the bare variant `name`.
 // Cost: O(V) string compares, V = all variants (about 55); a `SIG` name
 // searches `Signal` only.
-fn variant_named(name: &str) -> Option<(usize, usize)> {
+pub(crate) fn variant_named(name: &str) -> Option<(usize, usize)> {
     if name.starts_with("SIG") {
         let signal = enum_named(SIGNAL.name)?;
         return SIGNAL.variant_index(name).map(|v| (signal, v));
@@ -231,52 +203,11 @@ pub(crate) fn is_variant(name: &str) -> bool {
     variant_named(name).is_some()
 }
 
-/// The value of the core enum variant spelled `name` (`Same` is
-/// `Order::Same`), or `None` when no core enum has such a variant.
-// Cost: as `variant_named`, plus the value's construction.
-pub(crate) fn variant_value(name: &str) -> Option<Value> {
-    variant_named(name).map(|(e, v)| ENUMS[e].variant_value(v))
-}
-
 /// Each symbol's constant, memoized (0: none).
-static CONSTANT_OF: SymbolMemo = SymbolMemo::new();
-
-/// Each constant's value, built on its first lookup.
-static VALUES: [[OnceLock<Value>; SLOTS_PER_ENUM]; ENUMS.len()] =
-    [const { [const { OnceLock::new() }; SLOTS_PER_ENUM] }; ENUMS.len()];
+pub(crate) static CONSTANT_OF: SymbolMemo = SymbolMemo::new();
 
 /// Every constant's symbol and slot, interned on the first whole-tier walk.
 static ALL: OnceLock<Box<[(Symbol, Constant)]>> = OnceLock::new();
-
-// Cost: O(1) after the constant's first lookup.
-fn value_of(c: Constant) -> &'static Value {
-    VALUES[c.enum_index][c.slot].get_or_init(|| {
-        let e = ENUMS[c.enum_index];
-        match c.slot {
-            0 => e.type_value(),
-            slot => e.variant_value(slot - 1),
-        }
-    })
-}
-
-/// The value of the constant `key`, if it is one: what a base tier answers
-/// for a name its map does not hold.
-// Cost: O(1), one flag load, for a symbol that is not a constant; for one that
-// is, O(1) after its first lookup in the process.
-#[inline]
-pub(crate) fn get(key: Symbol) -> Option<&'static Value> {
-    if key.flags() & crate::symbol::flags::BUILTIN_ENUM_CONST == 0 {
-        return None;
-    }
-    lookup(key)
-}
-
-// Cost: O(1) after the symbol's first lookup.
-#[cold]
-fn lookup(key: Symbol) -> Option<&'static Value> {
-    let code = CONSTANT_OF.get(key, |name| constant(name).map_or(0, Constant::encode));
-    Constant::decode(code).map(value_of)
-}
 
 /// Whether `key` is a constant.
 // Cost: O(1).
@@ -286,7 +217,7 @@ pub(crate) fn contains(key: Symbol) -> bool {
 }
 
 // Cost: O(1) after the first call, which interns every constant's name.
-fn all() -> &'static [(Symbol, Constant)] {
+pub(crate) fn all() -> &'static [(Symbol, Constant)] {
     ALL.get_or_init(|| {
         let mut out = Vec::new();
         for (enum_index, e) in ENUMS.iter().enumerate() {
@@ -314,12 +245,6 @@ fn all() -> &'static [(Symbol, Constant)] {
 // Cost: O(1) to create; walking it is O(C), C = constants.
 pub(crate) fn keys() -> impl Iterator<Item = &'static Symbol> {
     all().iter().map(|(sym, _)| sym)
-}
-
-/// Every constant and its value, building them all.
-// Cost: O(1) to create; walking it is O(C), plus each first build.
-pub(crate) fn iter() -> impl Iterator<Item = (&'static Symbol, &'static Value)> {
-    all().iter().map(|(sym, c)| (sym, value_of(*c)))
 }
 
 #[cfg(test)]
@@ -370,21 +295,6 @@ mod tests {
         assert_eq!(
             keys().count(),
             7 + 2 * ENUMS.iter().map(|e| e.variants.len()).sum::<usize>()
-        );
-    }
-
-    #[test]
-    fn a_constant_is_flagged_and_built_on_lookup() {
-        let less = Symbol::intern("Order::Less");
-        assert!(contains(less));
-        assert!(crate::symbol::maybe_env_key(less));
-        let v = get(less).expect("constant");
-        assert_eq!(v.to_string_value(), "Less");
-        assert!(std::ptr::eq(v, get(Symbol::intern("Less")).unwrap()));
-        assert!(get(Symbol::intern("Ordinary")).is_none());
-        assert_eq!(
-            get(Symbol::intern("ProtocolFamily")).map(|v| v.to_string_value()),
-            Some(Value::package(Symbol::intern("ProtocolFamily")).to_string_value())
         );
     }
 }

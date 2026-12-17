@@ -3974,12 +3974,7 @@ impl std::fmt::Debug for RegexName {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub(crate) enum VersionPart {
-    Num(i64),
-    Str(String),
-    Whatever,
-}
+pub(crate) use crate::token_kind::VersionPart;
 
 /// Specification for a lazy infinite sequence (e.g. `1...*`, `2, 4 ... *`).
 /// Stored in `LazyList` to allow on-demand element generation beyond the

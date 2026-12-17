@@ -155,23 +155,6 @@ pub(crate) fn is_native_type_name(name: &str) -> bool {
     is_native_array_element_type(name) || name == "array"
 }
 
-/// An Int-valued enum value (Bool included: Bool `does Int`) unboxes to its
-/// integer value when stored in or bound to a native integer slot -- matching
-/// raku (`my int $x = 3 >= 2` -> 1, `sub f(int $x); f(True)` -> 1,
-/// `enum E <A B C>; my int $y = C` -> 2). Any other value passes through
-/// unchanged, so this is a safe prelude for every native-int store/bind path
-/// (scalar assign, array element, parameter binding).
-// Cost: O(1).
-pub(crate) fn unbox_enum_to_native_int(val: crate::value::Value) -> crate::value::Value {
-    match val.view() {
-        crate::value::ValueView::Bool(b) => crate::value::Value::int(i64::from(b)),
-        crate::value::ValueView::Enum {
-            value: crate::value::EnumValue::Int(n),
-            ..
-        } => crate::value::Value::int(*n),
-        _ => val,
-    }
-}
 
 /// Map a native type to the generic family name Rakudo uses in messages such as
 /// `Cannot bind to a native <family> array` (e.g. `int8`/`int64` -> `int`,
@@ -203,16 +186,6 @@ pub(crate) fn native_family(name: &str) -> Option<&'static str> {
     }
 }
 
-/// The value an unwritten slot of a native container holds: `0` for the
-/// integer families, `0e0` for `num`, `""` for `str` (`my int16 @a; @a[3] = 5`
-/// leaves `0 0 0 5`). `None` for a boxed type, whose hole is its type object.
-pub(crate) fn native_zero_value(name: &str) -> Option<crate::value::Value> {
-    Some(match native_family(name)? {
-        "num" => crate::value::Value::num(0.0),
-        "str" => crate::value::Value::str(String::new()),
-        _ => crate::value::Value::int(0),
-    })
-}
 
 /// Returns (min, max) bounds for a native integer type as BigInt values.
 /// `byte` is an alias for `uint8`.
@@ -296,17 +269,6 @@ pub(crate) fn wrap_native_int_i128(type_name: &str, value: i128) -> Option<i128>
     })
 }
 
-/// [`wrap_native_int_i128`] for an `Int` value, producing the wrapped `Value`
-/// (an `Int` when the result fits an `i64`, which it always does for a signed
-/// type; a `uint64` result above `i64::MAX` boxes). `None` for a name that is
-/// not a native integer type.
-pub(crate) fn wrap_native_int_value(type_name: &str, value: i64) -> Option<crate::value::Value> {
-    let wrapped = wrap_native_int_i128(type_name, value as i128)?;
-    Some(match i64::try_from(wrapped) {
-        Ok(n) => crate::value::Value::int(n),
-        Err(_) => crate::value::Value::bigint(NumBigInt::from(wrapped)),
-    })
-}
 
 /// Wrap a BigInt value to fit within the native type's range.
 /// This performs modular wrapping (like C integer overflow).
@@ -358,22 +320,6 @@ pub(crate) fn is_in_native_range(type_name: &str, value: &NumBigInt) -> bool {
     }
 }
 
-/// The default ("zero") value for a native array element type.
-/// Native integer types default to 0, native floats (num/num32/num64) to 0e0,
-/// and native `str` to the empty string. Returns `None` for non-native types
-/// (e.g. `Int`, `Str`), which keep their type-object default.
-// Cost: O(1).
-pub(crate) fn native_element_default(value_type: &str) -> Option<crate::value::Value> {
-    if is_native_int_type(value_type) {
-        Some(crate::value::Value::int(0))
-    } else if matches!(value_type, "num" | "num32" | "num64") {
-        Some(crate::value::Value::num(0.0))
-    } else if value_type == "str" {
-        Some(crate::value::Value::str_from(""))
-    } else {
-        None
-    }
-}
 
 #[cfg(test)]
 mod tests {

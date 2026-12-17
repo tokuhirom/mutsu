@@ -1894,8 +1894,8 @@ impl Interpreter {
         // compile-time source name is only known here, so keep what the
         // post-store share needs (`share_scalar_attr_store_with_source`).
         let attr_share = if name == crate::lvalue_call::ASSIGN_METHOD
-            && let Some(crate::lvalue_call::ValueLvalueCall::AssignMethod(call)) =
-                crate::lvalue_call::classify_values(&name, &args)
+            && let Some(crate::lvalue_call_values::ValueLvalueCall::AssignMethod(call)) =
+                crate::lvalue_call_values::classify_values(&name, &args)
             && let Some(Some(source)) = arg_sources
                 .as_ref()
                 .and_then(|s| s.get(crate::lvalue_call::ASSIGN_METHOD_VALUE_ARG_INDEX))
@@ -1915,8 +1915,8 @@ impl Interpreter {
         };
         let package_index_lvalue = name == crate::lvalue_call::INDEX_ASSIGN_METHOD
             && matches!(
-                crate::lvalue_call::classify_values(&name, &args),
-                Some(crate::lvalue_call::ValueLvalueCall::IndexAssignMethod(call))
+                crate::lvalue_call_values::classify_values(&name, &args),
+                Some(crate::lvalue_call_values::ValueLvalueCall::IndexAssignMethod(call))
                     if matches!(call.invocant.view(), ValueView::Package(_))
             );
         // Snapshot the target's CURRENT env value so the writeback below can tell
@@ -2492,8 +2492,8 @@ impl Interpreter {
         // it here, the same way an ordinary call to `f(...)` does a few hundred
         // lines above, and hand the callable form the value.
         if name == crate::lvalue_call::ASSIGN_NAMED_SUB
-            && let Some(crate::lvalue_call::ValueLvalueCall::AssignNamedSub(call)) =
-                crate::lvalue_call::classify_values(name, &args)
+            && let Some(crate::lvalue_call_values::ValueLvalueCall::AssignNamedSub(call)) =
+                crate::lvalue_call_values::classify_values(name, &args)
             && let Some(callee) = call.routine.as_str()
         {
             let ampname = format!("&{}", callee);

@@ -23,6 +23,25 @@ pub(crate) fn publish_parsed_unit(source: &str, stmts: &[Stmt]) {
     });
 }
 
+/// A unit's retained source-syntax parser tree and its declarator docs (what
+/// `$*CU` is built from), as a module's precompilation entry stores it.
+pub(crate) type RetainedUnit = (Vec<crate::ast::Stmt>, Vec<crate::decl_doc::DocComment>);
+
+/// Encode a retained unit for [`decode_retained_unit`].
+// Cost: O(n), n = size of the tree.
+pub(crate) fn encode_retained_unit(unit: &RetainedUnit) -> Option<Vec<u8>> {
+    bincode::serde::encode_to_vec(unit, bincode::config::standard()).ok()
+}
+
+/// Decode a retained unit written by [`encode_retained_unit`]. A host value
+/// in the bytes decodes through the codec the runtime installed at start-up.
+// Cost: O(n), n = size of the encoding.
+pub(crate) fn decode_retained_unit(bytes: &[u8]) -> Option<RetainedUnit> {
+    bincode::serde::decode_from_slice(bytes, bincode::config::standard().with_limit::<{ 256 * 1024 * 1024 }>())
+        .ok()
+        .map(|(unit, _)| unit)
+}
+
 /// The retained parser tree of the unit compiling `source`, encoded for the
 /// module's precompilation entry, so a load that hits the entry builds `$*CU`
 /// from it instead of parsing the source again (#17558 plan B.5). `None`
@@ -37,7 +56,7 @@ pub(crate) fn encoded_parsed_unit(source: &str) -> Option<Vec<u8>> {
             .rev()
             .find(|unit| unit.source.as_ref() == source)?;
         let parsed = unit_parsed(unit)?;
-        crate::precomp::encode_retained_unit(&parsed)
+        encode_retained_unit(&parsed)
     })
 }
 
@@ -60,10 +79,10 @@ pub(crate) fn publish_encoded_unit(source: &str, encoded: Rc<[u8]>) {
 /// The unit's retained tree: the one its parse published, or the one its
 /// precompilation entry carried, decoded.
 // Cost: O(n), n = size of the tree (a clone or a decode).
-pub(super) fn unit_parsed(unit: &Unit) -> Option<crate::precomp::RetainedUnit> {
+pub(super) fn unit_parsed(unit: &Unit) -> Option<RetainedUnit> {
     match (&unit.parsed, &unit.parsed_encoded) {
         (Some(parsed), _) => Some(parsed.clone()),
-        (None, Some(encoded)) => crate::precomp::decode_retained_unit(encoded),
+        (None, Some(encoded)) => decode_retained_unit(encoded),
         (None, None) => None,
     }
 }

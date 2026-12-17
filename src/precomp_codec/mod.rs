@@ -28,7 +28,6 @@ use bincode::de::{BorrowDecoder, Decoder};
 use bincode::enc::Encoder;
 use bincode::error::{DecodeError, EncodeError};
 use bincode::{BorrowDecode, Decode, Encode};
-use std::cell::RefCell;
 
 pub(crate) use compiled::diff::first_difference;
 pub(crate) use compiled::{decode_compiled, encode_compiled};
@@ -37,21 +36,6 @@ pub(crate) use compiled::{decode_compiled, encode_compiled};
 /// shared with every nested decode of the same entry.
 pub(crate) struct DecodeCtx {
     symbols: std::sync::Arc<[Symbol]>,
-}
-
-/// The string table an [`encode`] call is building.
-#[derive(Default)]
-struct EncodeTable {
-    index: rustc_hash::FxHashMap<Symbol, u32>,
-    strings: Vec<&'static str>,
-}
-
-thread_local! {
-    static ENCODE_TABLE: RefCell<Option<EncodeTable>> = const { RefCell::new(None) };
-    /// The symbols of the entry being decoded, for a value that reaches the
-    /// codec through a serde impl and so cannot see the decoder's context
-    /// (see [`current_decode_symbols`]).
-    static DECODE_SYMBOLS: RefCell<Option<std::sync::Arc<[Symbol]>>> = const { RefCell::new(None) };
 }
 
 /// Whether an [`encode`] call is running on this thread.
@@ -187,45 +171,7 @@ pub(crate) fn decode_body<T: Decode<DecodeCtx>>(
     Ok(value)
 }
 
-/// The table index of `sym` in the entry an [`encode`] call is building, or
-/// `None` outside one. A `Symbol` that reaches the codec through a serde impl
-/// (an AST fragment inside compiled code) serializes as this index instead of
-/// its text, the way a natively encoded one does, so decoding it costs a table
-/// lookup instead of an intern (see `Symbol`'s serde impls).
-// Cost: O(1) amortized (one hash probe into the entry's table).
-pub(crate) fn serde_symbol_index(sym: Symbol) -> Option<u32> {
-    ENCODE_TABLE.with(|t| {
-        let mut t = t.borrow_mut();
-        let t = t.as_mut()?;
-        Some(t.index_of(sym))
-    })
-}
-
-/// Whether a [`decode`] call is running on this thread, so a serde-decoded
-/// `Symbol` is a [`serde_symbol_index`] index rather than text.
-// Cost: O(1).
-pub(crate) fn serde_symbols_active() -> bool {
-    DECODE_SYMBOLS.with(|s| s.borrow().is_some())
-}
-
-/// The symbol at `idx` of the entry a [`decode`] call is reading.
-// Cost: O(1).
-pub(crate) fn serde_symbol_at(idx: u32) -> Option<Symbol> {
-    DECODE_SYMBOLS.with(|s| s.borrow().as_ref()?.get(idx as usize).copied())
-}
-
-impl EncodeTable {
-    /// The index of `sym`, adding it to the table on first use.
-    // Cost: O(1) amortized.
-    fn index_of(&mut self, sym: Symbol) -> u32 {
-        let next = self.strings.len() as u32;
-        let idx = *self.index.entry(sym).or_insert(next);
-        if idx == next {
-            self.strings.push(sym.as_str());
-        }
-        idx
-    }
-}
+use crate::symbol_serde::{DECODE_SYMBOLS, ENCODE_TABLE, EncodeTable};
 
 impl Encode for Symbol {
     // Cost: O(1) amortized (one hash probe into the entry's table).

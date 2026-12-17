@@ -1,4 +1,3 @@
-use crate::value::VersionPart;
 use num_bigint::BigInt as NumBigInt;
 use std::hash::{Hash, Hasher};
 
@@ -388,3 +387,11 @@ pub(crate) fn lookup_unicode_name_string(name: &str) -> Option<String> {
 /// (`\u{2209}`, `\u{2284}`, ...) apply per Junction eigenstate; see
 /// [`OpCode::NotThreaded`](crate::opcode::OpCode::NotThreaded).
 pub(crate) const NOT_THREADED: &str = "not-threaded";
+
+/// One part of a version literal (`v1.2.*`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub(crate) enum VersionPart {
+    Num(i64),
+    Str(String),
+    Whatever,
+}
