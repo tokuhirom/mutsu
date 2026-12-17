@@ -327,7 +327,7 @@ impl Interpreter {
             let remaining = super::MultiRemaining::from_vec(remaining, None);
             let rw_params =
                 super::builtins_dispatch_next::rw_scalar_positional_params(&def.param_defs);
-            let dispatch_token = self.next_dispatch_token();
+            let dispatch_token = self.dispatch.next_dispatch_token();
             self.dispatch.multi_dispatch_stack.push((
                 proto_name.clone(),
                 remaining,
@@ -348,7 +348,7 @@ impl Interpreter {
         if had_rw_sources {
             self.set_pending_call_arg_sources(None);
         }
-        self.pop_samewith_context();
+        self.dispatch.pop_samewith_context();
         if pushed_dispatch {
             self.dispatch.multi_dispatch_stack.pop();
         }

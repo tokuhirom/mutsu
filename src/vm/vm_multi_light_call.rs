@@ -138,9 +138,9 @@ impl Interpreter {
                 site,
             )
         };
-        self.pop_samewith_context();
+        self.dispatch.pop_samewith_context();
         if pushed_dispatch {
-            self.pop_multi_dispatch();
+            self.dispatch.pop_multi_dispatch();
         }
         let result = match result {
             Ok(v) => loan_env!(self, maybe_fetch_rw_proxy(v, cf.fetches_returned_proxy()))?,

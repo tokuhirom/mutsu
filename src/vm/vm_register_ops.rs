@@ -369,7 +369,7 @@ impl Interpreter {
             // its dynamic dispatch frame has been popped. Capture the context
             // with the env snapshot so it survives (Digest::SHA3's `Keccak`
             // ends in `gather for samewith $inputBytes, ...`).
-            self.capture_samewith_context_into(&mut env);
+            self.dispatch.capture_samewith_context_into(&mut env);
             // A forward aggregate free var with no baked parent slot is the
             // self-reference in a binding initializer (`my @a := gather {
             // ... @a ... }`). Tag it before the LazyList is built; GetArrayVar

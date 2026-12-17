@@ -843,7 +843,7 @@ impl Interpreter {
             ValueView::Package(_) => {
                 let was_lvalue = self.in_lvalue_assignment;
                 self.in_lvalue_assignment = true;
-                let saved_sources = self.take_pending_call_arg_sources();
+                let saved_sources = self.dispatch.take_pending_call_arg_sources();
                 let result =
                     self.call_method_with_values(target.clone(), method, method_args.clone());
                 self.set_pending_call_arg_sources(saved_sources);
@@ -869,7 +869,7 @@ impl Interpreter {
             ValueView::Mixin(..) => {
                 let was_lvalue = self.in_lvalue_assignment;
                 self.in_lvalue_assignment = true;
-                let saved_sources = self.take_pending_call_arg_sources();
+                let saved_sources = self.dispatch.take_pending_call_arg_sources();
                 let result = self.call_method_with_values(target.clone(), method, method_args);
                 self.set_pending_call_arg_sources(saved_sources);
                 self.in_lvalue_assignment = was_lvalue;
@@ -923,7 +923,7 @@ impl Interpreter {
                 }
                 let was_lvalue = self.in_lvalue_assignment;
                 self.in_lvalue_assignment = true;
-                let saved_sources = self.take_pending_call_arg_sources();
+                let saved_sources = self.dispatch.take_pending_call_arg_sources();
                 let result = self.call_method_with_values(target.clone(), method, method_args);
                 self.set_pending_call_arg_sources(saved_sources);
                 self.in_lvalue_assignment = was_lvalue;
@@ -1021,7 +1021,7 @@ impl Interpreter {
             let invocant = Value::instance_parts(class_name, attributes.clone(), target_id);
             let was_lvalue = self.in_lvalue_assignment;
             self.in_lvalue_assignment = true;
-            let saved_sources = self.take_pending_call_arg_sources();
+            let saved_sources = self.dispatch.take_pending_call_arg_sources();
             let result = self.call_method_with_values(
                 invocant,
                 "FALLBACK",
@@ -1727,7 +1727,7 @@ impl Interpreter {
         // supplies values, not source names, so clear them for the duration.
         // Mirrors `try_rw_method_container_lvalue`, the type-object-invocant
         // half of the same lvalue return, which already does this.
-        let saved_sources = self.take_pending_call_arg_sources();
+        let saved_sources = self.dispatch.take_pending_call_arg_sources();
         let method_result = self.call_method_with_values(target.clone(), method, method_args);
         self.set_pending_call_arg_sources(saved_sources);
         self.in_lvalue_assignment = was_lvalue;

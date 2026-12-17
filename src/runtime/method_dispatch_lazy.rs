@@ -171,7 +171,7 @@ impl Interpreter {
         if !crate::opcode::dispatcher_possible() {
             return Ok(false);
         }
-        let dispatch_token = self.next_dispatch_token();
+        let dispatch_token = self.dispatch.next_dispatch_token();
         // The resolver already tested this exact winner. Keep its identity and
         // writeback metadata so building a frame cannot run its predicates again.
         let winner = chosen.map(|(owner, def)| MethodDispatchWinner {
@@ -243,7 +243,7 @@ impl Interpreter {
         if !crate::opcode::dispatcher_possible() {
             return false;
         }
-        let dispatch_token = self.next_dispatch_token();
+        let dispatch_token = self.dispatch.next_dispatch_token();
         self.dispatch
             .method_dispatch_stack
             .push(super::MethodDispatchFrame {

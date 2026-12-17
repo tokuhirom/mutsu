@@ -20,7 +20,7 @@ impl Interpreter {
 
     /// Drop the pending call arg-source names without taking them: the shared
     /// list is released (a refcount decrement), where
-    /// [`Self::take_pending_call_arg_sources`] would copy it, every name
+    /// [`crate::runtime::dispatch_state::DispatchState::take_pending_call_arg_sources`] would copy it, every name
     /// included, whenever the call site's constant still shares it.
     // Cost: O(1).
     pub(crate) fn discard_pending_call_arg_sources(&mut self) {
@@ -48,33 +48,8 @@ impl Interpreter {
         result
     }
 
-    pub(crate) fn take_pending_call_arg_sources(&mut self) -> Option<Vec<Option<String>>> {
-        self.dispatch.call_arg_sources
-            .take()
-            .map(|shared| std::sync::Arc::try_unwrap(shared).unwrap_or_else(|shared| (*shared).clone()))
-    }
 
-    /// [`Self::take_pending_call_arg_sources`] for a reader that only borrows
-    /// the names: the shared list is handed over as it is, never copied.
-    // Cost: O(1).
-    pub(crate) fn take_pending_call_arg_sources_shared(
-        &mut self,
-    ) -> Option<std::sync::Arc<Vec<Option<String>>>> {
-        self.dispatch.call_arg_sources.take()
-    }
 
-    /// Non-consuming peek at the pending call arg-source names, used by the
-    /// method dispatch gate to decide whether a container argument shares the
-    /// caller's container with a plain scalar `$` param (Slice 2d).
-    /// A handle on the pending call's argument-source table: a reader that
-    /// keeps calling `&mut self` methods while it reads a name borrows the
-    /// name from the handle instead of copying it out.
-    // Cost: O(1), one refcount bump.
-    pub(crate) fn pending_call_arg_sources_handle(
-        &self,
-    ) -> Option<std::sync::Arc<Vec<Option<String>>>> {
-        self.dispatch.call_arg_sources.clone()
-    }
 
     pub(crate) fn pending_call_arg_sources(&self) -> Option<&Vec<Option<String>>> {
         self.dispatch.call_arg_sources.as_deref()
@@ -428,5 +403,35 @@ impl crate::runtime::io_state::IoState {
     pub(crate) fn truncate_test_assertion_line_stack(&mut self, depth: usize) {
         self.test_assertion_line_stack
             .truncate(depth.min(self.test_assertion_line_stack.len()));
+    }
+}
+
+impl crate::runtime::dispatch_state::DispatchState {
+    pub(crate) fn take_pending_call_arg_sources(&mut self) -> Option<Vec<Option<String>>> {
+        self.call_arg_sources
+            .take()
+            .map(|shared| std::sync::Arc::try_unwrap(shared).unwrap_or_else(|shared| (*shared).clone()))
+    }
+
+    /// [`Self::take_pending_call_arg_sources`] for a reader that only borrows
+    /// the names: the shared list is handed over as it is, never copied.
+    // Cost: O(1).
+    pub(crate) fn take_pending_call_arg_sources_shared(
+        &mut self,
+    ) -> Option<std::sync::Arc<Vec<Option<String>>>> {
+        self.call_arg_sources.take()
+    }
+
+    /// Non-consuming peek at the pending call arg-source names, used by the
+    /// method dispatch gate to decide whether a container argument shares the
+    /// caller's container with a plain scalar `$` param (Slice 2d).
+    /// A handle on the pending call's argument-source table: a reader that
+    /// keeps calling `&mut self` methods while it reads a name borrows the
+    /// name from the handle instead of copying it out.
+    // Cost: O(1), one refcount bump.
+    pub(crate) fn pending_call_arg_sources_handle(
+        &self,
+    ) -> Option<std::sync::Arc<Vec<Option<String>>>> {
+        self.call_arg_sources.clone()
     }
 }

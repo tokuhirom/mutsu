@@ -1428,7 +1428,8 @@ impl Interpreter {
             && !data.is_bare_block
             && !self.samewith_context_is_family_of(data.name);
         if pushed_samewith_context {
-            self.push_samewith_callable_context(Value::sub_value(data.clone()));
+            self.dispatch
+                .push_samewith_callable_context(Value::sub_value(data.clone()));
         }
         let mut result = Ok(());
         let mut explicit_return: Option<Value> = None;
@@ -1618,7 +1619,7 @@ impl Interpreter {
         // panic mid-loop above, the guard's `Drop` still runs during unwind
         // even though this line is never reached.
         if pushed_samewith_context {
-            self.pop_samewith_context();
+            self.dispatch.pop_samewith_context();
         }
         let mut ret_val = if result.is_ok() {
             if self.stack.len() > saved_stack_depth {

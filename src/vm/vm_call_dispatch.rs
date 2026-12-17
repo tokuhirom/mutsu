@@ -646,7 +646,7 @@ impl Interpreter {
         // binder only. Held here and handed back right before it, so neither
         // a TRIR run nor a light call below (which never consume them) leaves
         // them for an unrelated nested call to bind against (mutsu#10520).
-        let arg_sources = self.take_pending_call_arg_sources();
+        let arg_sources = self.dispatch.take_pending_call_arg_sources();
         loan_env!(
             self,
             check_deprecation_for_def_with_line(def, callsite_line)
@@ -822,9 +822,9 @@ impl Interpreter {
             self.call_compiled_function_named(&cf, args, fns, def.package, def.name, &site)
         };
 
-        self.pop_samewith_context();
+        self.dispatch.pop_samewith_context();
         if pushed_dispatch {
-            self.pop_multi_dispatch();
+            self.dispatch.pop_multi_dispatch();
         }
 
         result
@@ -860,9 +860,9 @@ impl Interpreter {
         // against them (mutsu#10520).
         let result = self.vm_call_on_value(code, args, Some(compiled_fns));
         self.set_pending_call_arg_sources(None);
-        self.pop_samewith_context();
+        self.dispatch.pop_samewith_context();
         if pushed_dispatch {
-            self.pop_multi_dispatch();
+            self.dispatch.pop_multi_dispatch();
         }
         result
     }

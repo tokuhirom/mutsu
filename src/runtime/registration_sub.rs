@@ -223,7 +223,7 @@ impl Interpreter {
             return def;
         }
         let mut fresh = (*def).clone();
-        fresh.routine_cell = self.fresh_clone_cell(&def.routine_cell);
+        fresh.routine_cell = self.dispatch.fresh_clone_cell(&def.routine_cell);
         std::sync::Arc::new(fresh)
     }
 
