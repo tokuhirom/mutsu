@@ -76,7 +76,7 @@ impl Em<'_, '_> {
 
     /// `x op y` as the method kernel's `num_arith` computes it.
     // Cost: O(1).
-    fn arith(
+    pub(super) fn arith(
         &mut self,
         op: InlineOp,
         (x, kx): (ClValue, K),
