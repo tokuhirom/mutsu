@@ -283,7 +283,13 @@ impl Interpreter {
                 ip = cf.code.ops.len();
                 r
             } else {
-                self.exec_one_backedge_polled(&cf.code, &mut ip, compiled_fns, polls)
+                self.exec_one_ladder_polled(
+                    &cf.code,
+                    &mut ip,
+                    compiled_fns,
+                    polls,
+                    entry_given_depth,
+                )
             };
             match step {
                 Ok(()) => {}

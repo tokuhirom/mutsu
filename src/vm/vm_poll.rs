@@ -180,6 +180,32 @@ impl Interpreter {
     /// ADR-0106 §8 gate 4.
     // Cost: O(1) on top of `exec_one` (an `ip` compare; a poll only on a
     // backward transfer, or per op while the profiler is armed).
+    /// [`Self::exec_one_backedge_polled`] for a loop that runs a whole body,
+    /// which resumes a callee's `succeed`/`proceed` a flattened ladder it
+    /// opened catches (ADR-22515 D4); `given_base` is the scope-record depth
+    /// at the loop's entry.
+    // Cost: as `exec_one_backedge_polled`; a failed op pays `ladder_catch`'s
+    // O(1) probe.
+    #[inline(always)]
+    pub(crate) fn exec_one_ladder_polled(
+        &mut self,
+        code: &CompiledCode,
+        ip: &mut usize,
+        compiled_fns: &crate::opcode::CompiledFns,
+        polls: DispatchPolls,
+        given_base: usize,
+    ) -> Result<(), crate::value::RuntimeError> {
+        let op_ip = *ip;
+        let r = self.exec_one_backedge_polled(code, ip, compiled_fns, polls);
+        if let Err(e) = &r
+            && let Some(target) = self.ladder_catch(code, given_base, op_ip, e)
+        {
+            *ip = target;
+            return Ok(());
+        }
+        r
+    }
+
     #[inline(always)]
     pub(crate) fn exec_one_backedge_polled(
         &mut self,

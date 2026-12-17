@@ -405,6 +405,7 @@ impl Interpreter {
         let mut fail_bypass = false;
         let polls = crate::vm::vm_poll::DispatchPolls::enter(&cf.code);
         let frame_caller_code = self.current_code;
+        let given_base = self.topic_state.inline_given_scopes.len();
         while ip < cf.code.ops.len() {
             // JIT entry (ADR-0004 J2): same hook as vm_call_light.rs — at body
             // start, run the whole body natively when the chunk is hot and
@@ -417,7 +418,7 @@ impl Interpreter {
                 ip = cf.code.ops.len();
                 r
             } else {
-                self.exec_one_backedge_polled(&cf.code, &mut ip, compiled_fns, polls)
+                self.exec_one_ladder_polled(&cf.code, &mut ip, compiled_fns, polls, given_base)
             };
             match step {
                 Ok(()) => {}

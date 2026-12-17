@@ -31,7 +31,7 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
         let scope_depth = self.topic_state.inline_given_scopes.len();
-        self.exec_inline_given_enter(code, slot, topic_readonly);
+        self.exec_inline_given_enter(code, slot, topic_readonly, None);
         let result = self.run_range(code, *ip + 1, body_end as usize, compiled_fns);
         match result {
             Ok(()) => self.exec_inline_given_leave(),
@@ -54,6 +54,7 @@ impl Interpreter {
         code: &CompiledCode,
         slot: u32,
         topic_readonly: bool,
+        ladder_ip: Option<u32>,
     ) {
         let topic = self.stack.pop().unwrap_or(Value::NIL);
         let source = self.take_container_ref_for(code);
@@ -112,6 +113,7 @@ impl Interpreter {
                 saved_container_source,
                 saved_when,
                 mirror,
+                ladder_ip,
             });
     }
 
@@ -159,5 +161,71 @@ impl Interpreter {
             let scope = self.topic_state.inline_given_scopes.pop().unwrap();
             self.restore_inline_given_scope(scope);
         }
+    }
+
+    /// Where the interpreter loop running `code` resumes after `e`, a
+    /// `succeed` or `proceed` that left the op at `op_ip`, when a catching
+    /// ladder this loop opened (a scope record above `base`) takes it
+    /// (ADR-22515 D4): a `succeed` at the innermost such ladder's
+    /// `GivenLeave`, with its value as the clause value; a `proceed` at the
+    /// next clause's test of the innermost ladder with a clause body holding
+    /// `op_ip`. The records above the catching one are restored, and the
+    /// operand stack is cut back to the catching ladder's entry height.
+    /// `None` leaves `e` to propagate as before.
+    // Cost: O(1) unless a succeed/proceed arrives; then O(s + c), s = scope
+    // records above `base`, c = clauses of the ladders searched.
+    #[inline]
+    pub(crate) fn ladder_catch(
+        &mut self,
+        code: &CompiledCode,
+        base: usize,
+        op_ip: usize,
+        e: &RuntimeError,
+    ) -> Option<usize> {
+        if !(e.is_succeed() || e.is_proceed()) || self.topic_state.inline_given_scopes.len() <= base
+        {
+            return None;
+        }
+        self.ladder_catch_slow(code, base, op_ip, e)
+    }
+
+    #[cold]
+    fn ladder_catch_slow(
+        &mut self,
+        code: &CompiledCode,
+        base: usize,
+        op_ip: usize,
+        e: &RuntimeError,
+    ) -> Option<usize> {
+        let succeed = e.is_succeed();
+        let op_ip = op_ip as u32;
+        let scopes = &self.topic_state.inline_given_scopes;
+        let (depth, target) = (base..scopes.len()).rev().find_map(|i| {
+            let gip = scopes[i].ladder_ip?;
+            let OpCode::GivenEnter {
+                catch: Some(catch), ..
+            } = code.ops.get(gip as usize)?
+            else {
+                return None;
+            };
+            let target = if succeed {
+                catch.end
+            } else {
+                catch
+                    .clauses
+                    .iter()
+                    .find(|c| (c.body_start..c.body_end).contains(&op_ip))?
+                    .next
+            };
+            Some((i, target))
+        })?;
+        self.unwind_inline_given_scopes(depth + 1);
+        let stack_base = self.topic_state.inline_given_scopes[depth].stack_base;
+        self.stack.truncate(stack_base);
+        if succeed {
+            self.stack
+                .push(e.return_value.clone().unwrap_or(Value::NIL));
+        }
+        Some(target as usize)
     }
 }
