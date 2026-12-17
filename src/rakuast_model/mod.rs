@@ -50,4 +50,5 @@ pub(crate) mod type_queries;
 pub(crate) mod var_queries;
 
 #[cfg(test)]
+#[path = "frontend_tests.rs"]
 mod frontend_tests;

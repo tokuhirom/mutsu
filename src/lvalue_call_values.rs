@@ -137,4 +137,5 @@ pub(crate) fn classify_values<'a>(callee: &str, args: &'a [Value]) -> Option<Val
 }
 
 #[cfg(test)]
+#[path = "lvalue_call_values/value_tests.rs"]
 mod value_tests;

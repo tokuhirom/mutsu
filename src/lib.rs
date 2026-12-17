@@ -129,8 +129,10 @@ use mutsu_syntax::ucd;
 pub(crate) mod unit_diagnostics;
 pub(crate) use mutsu_syntax::unit_source_file;
 #[cfg(test)]
+#[path = "scan_cache_tests.rs"]
 mod scan_cache_tests;
 #[cfg(test)]
+#[path = "unit_source_file_tests.rs"]
 mod unit_source_file_tests;
 pub(crate) use mutsu_syntax::unit_source_text;
 pub(crate) mod unit_values;

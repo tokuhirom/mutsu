@@ -6,10 +6,10 @@
 # (`Less`, `Kept`) renders as `Term::Enum`, any other defined symbol
 # (`IterationEnd`, `Order::Less`) as `Term::Name`. The node column is what
 # rakudo's own `.AST` answers for the bare name, so the file records the
-# measurement rather than a rule. src/rakuast/core_term_names.txt is this
+# measurement rather than a rule. crates/mutsu-syntax/src/rakuast/core_term_names.txt is this
 # script's output; regenerate it with
 #
-#   raku scripts/gen-core-term-names.raku > src/rakuast/core_term_names.txt
+#   raku scripts/gen-core-term-names.raku > crates/mutsu-syntax/src/rakuast/core_term_names.txt
 #
 # The companion list of type names is scripts/gen-core-type-names.raku.
 

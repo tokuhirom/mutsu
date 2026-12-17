@@ -129,7 +129,7 @@ else
 fi
 note "2/3 training on $count files (path hash modulo $step) with $jobs jobs"
 # The instrumented binary sits in pgo-gen/, where none of its exe-relative
-# bundle locations (src/bundle_paths.rs) reach the checkout's `modules/`, so
+# bundle locations (crates/mutsu-syntax/src/bundle_paths.rs) reach the checkout's `modules/`, so
 # `use Test` would fail in every file and the profile would cover nothing but
 # a compile error. Name the bundle explicitly.
 fails=$(printf '%s\n' "$corpus" \

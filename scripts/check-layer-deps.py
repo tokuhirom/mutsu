@@ -19,14 +19,9 @@ must be re-cut, so the list only ever shrinks:
     scripts/check-layer-deps.py --update     # re-cut after removing an edge
     scripts/check-layer-deps.py --self-test
 
-A second boundary (ADR-21905 D7) guards the split of the tokenizer, parser and
-RakuAST frontend into `crates/mutsu-syntax`: the modules listed in SYNTAX are
-the ones that move, and every `crate::<module>` path from a SYNTAX file to a
-module outside SYNTAX (or to one of lib.rs's re-exports of such a module, like
-`crate::Value`) counts once. Those counts live in
-scripts/syntax-boundary-baseline.txt and follow the same rule: they may go down,
-never up, and `--update` re-cuts both baselines. The physical move happens when
-that baseline is empty.
+The tokenizer, the parser and the RakuAST frontend live in
+`crates/mutsu-syntax` (ADR-21905), which does not depend on this crate, so the
+compiler enforces that boundary and no ratchet is needed for it.
 
 Test code is excluded the same way scripts/check-panic-surface.py excludes it,
 and so are comments and string literals.
@@ -90,88 +85,6 @@ UPPER = ["runtime", "vm", "compiler", "builtins", "trir", "interpreter", "Interp
 UPPER_UNLESS_PARSER = ["parser"]
 
 
-# The top-level modules that move to `crates/mutsu-syntax` (ADR-21905 D1): the
-# AST, the parser, the RakuAST frontend and the leaf tables they read. A module
-# joins this list when the split decides it moves; removing one needs the ADR.
-# The RakuAST object model (ADR-21905 D5) is still inside `rakuast`; it is cut
-# out by its own slice, which narrows this list to files.
-SYNTAX = [
-    "ast", "ast_visit", "parser", "rakuast", "token_kind", "symbol", "op_prec",
-    "regex_tree", "regex_code_nested", "regex_named_lookup", "regex_qq_atoms",
-    "regex_source_scan", "qualified", "meta_ns", "scope", "source_comments",
-    "source_excerpt", "unit_source_text", "decl_doc", "trace", "ucd",
-    "grapheme_break", "grapheme_break_data", "raku_text", "grapheme_index", "codepoint", "str_scan",
-    "static_str_set", "term_names", "anon_names", "adverb_name", "type_smiley",
-    "type_captures", "known_types", "known_compound_types", "native_types",
-    "c_types", "core_type_names", "core_infix_names", "builtin_functions",
-    "builtin_enum_consts", "signal_table", "op_names", "lvalue_call",
-    "whatever_curry", "with_desugar", "chain_compare", "placeholder_order",
-    "predicate_shape", "param_destructure", "parse_dispatch", "var_trait_lift",
-    "module_display_files", "word_wrap", "numeral_text",
-    # The parse-time execution seams; they become the `ParseHost` trait
-    # (ADR-21905 D6), which the syntax crate defines.
-    "compile_time_loader", "slang_link", "slang_replay",
-    # Env-key spelling classifiers, moved below `env` (ADR-21905 slice 2).
-    "env_key_names",
-    # The packed string tables the Unicode name tables are built from.
-    "packed_strs",
-    # The parse-time temp-name counter, and the native stack guard the parser
-    # recurses under (ADR-21905 D9 has the crate provide it).
-    "compile_session", "native_stack", "stack_budget",
-    # The thread's current unit file and the EVAL unit counter.
-    "unit_source_file",
-    # The runtime services the parser calls (ADR-21905 D6).
-    "parse_hooks", "symbol_serde", "alias_key_log", "cache_files", "scan_cache",
-    "bundle_paths", "type_id", "builtin_types",
-]
-# lib.rs re-exports of modules outside SYNTAX, reachable as `crate::<Name>`.
-OUTSIDE_REEXPORTS = [
-    "Interpreter", "Entry", "Value", "HashKey", "RuntimeError", "RuntimeErrorCode",
-    "translate_nl_in", "ProfileCliOptions",
-]
-SYNTAX_BASELINE = ROOT / "scripts" / "syntax-boundary-baseline.txt"
-
-
-def top_level_modules() -> list[str]:
-    names = set()
-    for p in SRC.iterdir():
-        if p.is_dir() and any(p.rglob("*.rs")):
-            names.add(p.name)
-        elif p.suffix == ".rs" and p.stem not in ("lib", "main"):
-            names.add(p.stem)
-    return sorted(names)
-
-
-def outside_re(modules: list[str]) -> re.Pattern[str]:
-    outside = [m for m in modules if m not in SYNTAX] + OUTSIDE_REEXPORTS
-    return re.compile(r"\bcrate::(?:" + "|".join(sorted(outside)) + r")\b")
-
-
-def syntax_files() -> list[Path]:
-    out: list[Path] = []
-    for name in SYNTAX:
-        d, f = SRC / name, SRC / f"{name}.rs"
-        if d.is_dir():
-            out.extend(sorted(d.rglob("*.rs")))
-        if f.is_file():
-            out.append(f)
-    return out
-
-
-def syntax_counts() -> dict[str, int]:
-    skip = _ps.test_only_module_files()
-    pat = outside_re(top_level_modules())
-    counts: dict[str, int] = {}
-    for path in syntax_files():
-        if path.resolve() in skip:
-            continue
-        masked = _ps.blank_test_regions(_ps.mask_non_code(path.read_text(encoding="utf-8")))
-        n = len(pat.findall(masked))
-        if n:
-            counts[path.relative_to(ROOT).as_posix()] = n
-    return counts
-
-
 def upper_re(in_parser: bool) -> re.Pattern[str]:
     names = UPPER + ([] if in_parser else UPPER_UNLESS_PARSER)
     return re.compile(r"\bcrate::(?:" + "|".join(names) + r")\b")
@@ -229,16 +142,6 @@ HEADER = """\
 """
 
 
-SYNTAX_HEADER = """\
-# References from the files that move to crates/mutsu-syntax (SYNTAX in
-# scripts/check-layer-deps.py) to modules that stay in the interpreter, per
-# file (ADR-21905 D7). Format: <path> <count>
-# Counts may only go down; the crate split happens when this list is empty.
-# Re-cut with
-#   scripts/check-layer-deps.py --update
-"""
-
-
 def write_baseline(counts: dict[str, int], path: Path = BASELINE, header: str = HEADER) -> None:
     width = max((len(p) for p in counts), default=0)
     lines = [header]
@@ -262,17 +165,6 @@ mod tests { use crate::runtime::T; }
         print(f"check-layer-deps: self-test expected (4, 3), got ({below}, {inside})",
               file=sys.stderr)
         return 1
-    pat = outside_re(["ast", "parser", "value", "runtime", "symbol", "gc"])
-    syn = """
-use crate::value::{Value, ValueView};
-use crate::symbol::Symbol;
-fn f(e: crate::Value) { crate::gc::Gc::new(1); crate::ast::x(); crate::sym!(a); }
-// crate::runtime::commented
-"""
-    n = len(pat.findall(_ps.blank_test_regions(_ps.mask_non_code(syn))))
-    if n != 3:
-        print(f"check-layer-deps: syntax self-test expected 3, got {n}", file=sys.stderr)
-        return 1
     print("check-layer-deps: self-test ok")
     return 0
 
@@ -282,7 +174,6 @@ def main(argv: list[str]) -> int:
         return self_test()
     boundaries = [
         ("upward", current_counts(), BASELINE, HEADER),
-        ("syntax-boundary", syntax_counts(), SYNTAX_BASELINE, SYNTAX_HEADER),
     ]
     if "--init" in argv:
         for label, current, path, header in boundaries:

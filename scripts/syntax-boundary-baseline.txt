@@ -1,7 +1,0 @@
-# References from the files that move to crates/mutsu-syntax (SYNTAX in
-# scripts/check-layer-deps.py) to modules that stay in the interpreter, per
-# file (ADR-21905 D7). Format: <path> <count>
-# Counts may only go down; the crate split happens when this list is empty.
-# Re-cut with
-#   scripts/check-layer-deps.py --update
-

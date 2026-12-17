@@ -141,7 +141,7 @@ mod tests {
         let (stmts, _) = crate::parser::parse_program(":(:$a is raw);").unwrap();
         assert!(matches!(
             stmts.as_slice(),
-            [Stmt::Expr(Expr::Host(host))] if matches!(host.value().view(), ValueView::Instance { class_name, .. } if class_name == crate::sym!("Signature"))
+            [Stmt::SetLine(..), Stmt::Expr(Expr::Host(host))] if matches!(host.value().view(), ValueView::Instance { class_name, .. } if class_name == crate::sym!("Signature"))
         ));
     }
 }
