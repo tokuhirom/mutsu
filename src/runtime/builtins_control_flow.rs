@@ -254,13 +254,21 @@ impl Interpreter {
         Err(sig)
     }
 
-    pub(super) fn builtin_return_rw(&self, args: &[Value]) -> Result<Value, RuntimeError> {
+    pub(super) fn builtin_return_rw(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         // `return-rw $a, $b` returns the whole list, exactly as `return $a, $b`
         // does (the plain form is lowered to `Stmt::Return(ArrayLiteral)` by the
         // parser; `return-rw` stays a call, so build the list here).
         let value = match args {
             [] => Value::NIL,
-            [single] => single.clone(),
+            [single] => {
+                // rakudo runs a returned Proxy's FETCH once as `return-rw`
+                // hands it back (the Proxy itself is still what returns).
+                // Red's `.^create` relies on it to materialize the new row.
+                if single.is_proxy_value() || single.deref_container().is_proxy_value() {
+                    self.auto_fetch_proxy(single)?;
+                }
+                single.clone()
+            }
             multiple => Value::array(multiple.to_vec()),
         };
         Err(RuntimeError {
