@@ -108,6 +108,21 @@ has no op left to catch it, so the scope record catches it instead:
   does not restore that record: `GivenLeave` at `L` does.
 - A record without `succeed_end` (a when-free `given`) does not catch, as today.
 
+A `proceed` is dynamic too: `sub p { proceed }` called from a `when` body moves on to the next
+clause, on rakudo and on mutsu today (`given 1 { when Int { p() }; when 1 { "second" } }`
+gives `second`). D1 only declines a `proceed` written in the body, so the flattened form must
+also catch one from a callee:
+
+- The compiler writes a clause table for each flattened ladder: for each `when` body, its ip
+  range and the ip of the next clause's test (or `L` after the last one). `GivenEnter` names the
+  table, and the record keeps it.
+- When a proceed signal reaches the range boundary and the innermost record opened in this range
+  has a table, the unwinder looks up the ip the `Err` left from, truncates the stack to the
+  record's entry height, and resumes at that clause's next-test ip. An ip outside every body
+  (a `proceed` from the topic expression or a condition) does not catch, which is what `Given`
+  does today.
+- The hot path pays nothing: the table is read only when a signal arrives.
+
 This is the one new behaviour of the range loop: it can resume after a caught `Err`, at a
 target fixed by the compiler. Today only try/CATCH region ops do that.
 
@@ -139,7 +154,7 @@ test in §3 runs both settings.
 - New invariant: a succeed signal caught at a range boundary resumes at a compiler-fixed ip with
   the stack at the record's entry height. The differential test runs the same ladders through
   the flattened form and through `Given`, the latter forced by a nested-block `when`, and must
-  agree. It covers value position, statement position, a callee `succeed`, a `die` out of a
+  agree. It covers value position, statement position, a callee `succeed`, a callee `proceed`, a `die` out of a
   `when` body, `last`/`next` out of a ladder inside a loop, and a ladder inside a gather.
 - `when` in a `for` body and `proceed` keep their current paths.
 
