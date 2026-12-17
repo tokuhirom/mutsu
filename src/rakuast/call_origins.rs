@@ -7,10 +7,10 @@
 //! Every range is read off the source text and checked against it: exact or
 //! absent.
 
-use crate::value::ValueView;
 use super::origin::set_span;
 use super::{RakuAstFieldValue, RakuAstNode};
 use crate::rakuast::{Item, ItemView};
+use crate::value::ValueView;
 
 /// The character offset an origin ends at.
 // Cost: O(1).

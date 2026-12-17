@@ -4,10 +4,10 @@
 //! the list's statements, and an index outside `0 .. count` dies with
 //! `Cannot insert a statement at $i in a list of $n statements`.
 
-use crate::value::ValueView;
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::rakuast::{Item, ItemView};
+use crate::value::ValueView;
 
 /// Insert `statement` at statement index `index` of the list `node`.
 // Cost: O(f), f = fields of the list.

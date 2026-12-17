@@ -7,7 +7,6 @@
 //! silently-wrong node.
 
 pub(super) use super::angle_subscript::{angle_key_text, angle_subscript_node};
-use crate::value::{Value, ValueView};
 use super::bareword::simple_type_node;
 use super::method_assign_decl::call_method;
 use super::nested_methods::unhoist;
@@ -31,7 +30,7 @@ use crate::op_names::token_kind_to_op_name;
 use crate::rakuast::{Item, ItemView};
 use crate::regex_tree::RegexTree;
 use crate::scope::NameScope;
-use RuntimeError;
+use crate::value::{RuntimeError, Value, ValueView};
 
 pub(super) fn unsupported(what: &str) -> ParseFailure {
     ParseFailure::new(format!(
@@ -5454,10 +5453,7 @@ fn term_name_node(name: &str) -> RakuAstNode {
     }
 }
 
-pub(super) fn view_literal(
-    names: &NameScope,
-    v: &Value,
-) -> Result<RakuAstNode, ParseFailure> {
+pub(super) fn view_literal(names: &NameScope, v: &Value) -> Result<RakuAstNode, ParseFailure> {
     // `Nil` is a type object written as a bareword, not a literal value: raku
     // renders it `Type::Simple.new(Name.from-identifier("Nil"))`, exactly like
     // `Int`. mutsu's parser resolves the bareword to the value eagerly, so the
@@ -5472,9 +5468,7 @@ pub(super) fn view_literal(
             class: RakuAstClass::IntLiteral,
             fields: vec![leaf_field(None, Item::from_value(v))],
         }),
-        ValueView::Rat(..)
-        | ValueView::FatRat(..)
-        | ValueView::BigRat(..) => Ok(RakuAstNode {
+        ValueView::Rat(..) | ValueView::FatRat(..) | ValueView::BigRat(..) => Ok(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::RatLiteral,
             fields: vec![leaf_field(None, Item::from_value(v))],
@@ -5487,9 +5481,7 @@ pub(super) fn view_literal(
         ValueView::Str(_) => Ok(quoted_string(Item::from_value(v))),
         // A type the parser resolved to its type object (`Any`) is the same
         // `Type::Simple` an unresolved bareword type (`Int`) renders as.
-        ValueView::Package(name) => {
-            super::type_call::package_literal(names, &name.resolve())
-        }
+        ValueView::Package(name) => super::type_call::package_literal(names, &name.resolve()),
         // The parser folds the term `Empty` to the empty Slip it denotes;
         // raku keeps the name.
         ValueView::Slip(items) if items.is_empty() => Ok(RakuAstNode {
@@ -5538,17 +5530,13 @@ pub(super) fn view_literal(
         // `:(Int $x)`: the parser folds a signature literal to a `Signature`
         // value, which keeps the declared parameters it was built from;
         // rakudo wraps them in a `FakeSignature`.
-        ValueView::Instance { class_name, .. }
-            if class_name == crate::sym!("Signature") =>
-        {
+        ValueView::Instance { class_name, .. } if class_name == crate::sym!("Signature") => {
             signature_literal(names, v)
         }
         // The parser defers a Perl 5 construct's `X::Obsolete` into the unit as
         // `die(<instance>)`; rakudo throws it while compiling, so it is the
         // unit's compile error, not a conversion gap.
-        ValueView::Instance { class_name, .. }
-            if class_name == crate::sym!("X::Obsolete") =>
-        {
+        ValueView::Instance { class_name, .. } if class_name == crate::sym!("X::Obsolete") => {
             Err(RuntimeError::from_exception_value(v.clone()).into())
         }
         // `regex { }` / `token { }` / `rule { }` as a term: the parser keeps
@@ -5559,13 +5547,11 @@ pub(super) fn view_literal(
             _ => Err(unsupported("literal Regex without a declarator tree")),
         },
         // `∅`
-        ValueView::Set(set, false) if set.iter().next().is_none() => {
-            Ok(RakuAstNode {
-                origin: Default::default(),
-                class: RakuAstClass::TermEmptySet,
-                fields: Vec::new(),
-            })
-        }
+        ValueView::Set(set, false) if set.iter().next().is_none() => Ok(RakuAstNode {
+            origin: Default::default(),
+            class: RakuAstClass::TermEmptySet,
+            fields: Vec::new(),
+        }),
         _ => super::object_literal::view_node(v),
     }
 }
@@ -5605,10 +5591,7 @@ fn anon_regex_declaration(
 /// `:(...)` literal. A signature without its declared parameters (the permissive
 /// fallback parse) stays the boundary.
 // Cost: O(n), n = size of the parameter list.
-fn signature_literal(
-    names: &NameScope,
-    v: &Value,
-) -> Result<RakuAstNode, ParseFailure> {
+fn signature_literal(names: &NameScope, v: &Value) -> Result<RakuAstNode, ParseFailure> {
     let info = crate::value::signature::extract_sig_info(v)
         .ok_or_else(|| unsupported("signature literal"))?;
     let Some(defs) = info.param_defs.as_deref() else {

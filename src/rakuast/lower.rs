@@ -8,8 +8,8 @@
 
 #[path = "lower_conditional.rs"]
 mod conditional;
-use crate::value::{Value, ValueView};
 use crate::scope::NameScope;
+use crate::value::{Value, ValueView};
 use conditional::*;
 
 use super::name_parts::{self, NameShape};

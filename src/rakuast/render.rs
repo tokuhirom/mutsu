@@ -8,9 +8,9 @@
 //! forces the multi-line form (e.g. `Postfix.new(operator => "++")` is
 //! multi-line despite its single leaf, because the field is named).
 
-use crate::value::{Value, ValueView};
 use super::{Constructor, RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::rakuast::{Item, ItemView};
+use crate::value::{Value, ValueView};
 
 pub(super) fn render_node(node: &RakuAstNode, indent: usize) -> String {
     let docs = super::declarator_docs::suffix(node, indent);

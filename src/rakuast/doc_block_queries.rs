@@ -11,9 +11,9 @@
 //!   `RakuAST::Doc::LegacyRow` paragraph, `False` for any other `table`
 //!   block, and the junction `any(False, False)` for a block of any other type.
 
-use crate::value::{JunctionKind, Value};
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::rakuast::{Item, ItemView};
+use crate::value::{JunctionKind, Value};
 
 fn type_of(node: &RakuAstNode) -> String {
     node.fields
@@ -43,10 +43,7 @@ pub(crate) fn visual_table(node: &RakuAstNode) -> Item {
     if node.class != RakuAstClass::DocBlock || type_of(node) != "table" {
         return Item::from(Value::junction(
             JunctionKind::Any,
-            vec![
-                Value::truth(false),
-                Value::truth(false),
-            ],
+            vec![Value::truth(false), Value::truth(false)],
         ));
     }
     let rows = node
