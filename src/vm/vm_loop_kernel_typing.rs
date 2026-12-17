@@ -54,6 +54,8 @@ pub(super) struct Typed {
     /// The scalar-replaced declarations `(SetVarDynamic ip, slot)` of the
     /// outermost body, taken out of `decls`.
     pub(super) virt_decls: Vec<(u32, u32)>,
+    /// The `Str` lanes of the region (ADR-22513).
+    pub(super) strv: super::vm_loop_kernel_strv::StrvTyped,
 }
 
 pub(super) struct Walk<'c> {
@@ -85,7 +87,7 @@ impl Walk<'_> {
     fn readable(&self, s: u32) -> Option<SlotKind> {
         let k = *self.t.slot_kind.get(&s)?;
         // A carried object is read only by an inlined call (ADR-22416 D3).
-        if matches!(k, SlotKind::StrLen | SlotKind::Obj)
+        if matches!(k, SlotKind::StrLen | SlotKind::Obj | SlotKind::Str)
             || (self.declared.contains(&s) && !self.live.contains(&s))
         {
             return None;
@@ -134,6 +136,11 @@ impl Walk<'_> {
             }
             // An inlined call or a scalar-replaced construction (ADR-22416).
             if let Some(next) = self.obj_step(i, &mut stack, pending, &incoming)? {
+                i = next;
+                continue;
+            }
+            // A `Str` value read, `~` or store (ADR-22513).
+            if let Some(next) = self.strv_step(i, &mut stack)? {
                 i = next;
                 continue;
             }
@@ -627,6 +634,7 @@ pub(super) fn type_region(
             objs: objs.clone(),
             virt_lanes: BTreeMap::new(),
             virt_decls: Vec::new(),
+            strv: super::vm_loop_kernel_strv::StrvTyped::new(carried),
         },
         loop_vars: Vec::new(),
         declared: Vec::new(),

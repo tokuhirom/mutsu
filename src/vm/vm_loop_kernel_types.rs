@@ -104,6 +104,7 @@ pub(super) fn carried_code(k: SlotKind) -> u8 {
         SlotKind::StrLen => u8::MAX - 2,
         // Clear of the element codes and the list markers too.
         SlotKind::Obj => u8::MAX - 3,
+        SlotKind::Str => u8::MAX - 4,
         _ => k as u8,
     }
 }
@@ -512,6 +513,8 @@ pub(super) fn carried_slots(
                 | OpCode::Index { .. }
                 | OpCode::StringConcat(2)
                 | OpCode::StringConcat(3)
+                // `~` over `Str` value lanes, constants and `Int`s (ADR-22513).
+                | OpCode::Concat
                 | OpCode::SinkPop(..)
                 | OpCode::SinkPopAssign
                 | OpCode::NumLt
