@@ -1,4 +1,7 @@
 use super::*;
+use crate::core_ext::NqpAttrCSiteNqpAttrExt;
+use crate::core_ext::NqpAttrConvNqpAttrExt;
+use crate::core_ext::NqpAttrSiteNqpAttrExt;
 
 impl Interpreter {
     /// `OpCode::CallFunc` whose callee is an `nqp::` op.

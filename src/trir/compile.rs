@@ -643,7 +643,6 @@ mod expr;
 mod for_loop;
 mod inline;
 mod inline_call;
-pub(crate) use inline_call::inlining_enabled;
 mod inline_remap;
 mod method;
 mod nqp;

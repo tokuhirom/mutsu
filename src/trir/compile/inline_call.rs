@@ -43,12 +43,7 @@ use crate::value::Value;
 /// boundary per call (#8673).
 const INLINE_BUDGET: usize = 32;
 
-/// Whether `MUTSU_TRIR_INLINE=0` has turned inlining off.
-// Cost: O(1) after the first call.
-pub(crate) fn inlining_enabled() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("MUTSU_TRIR_INLINE").map_or(true, |v| v != "0"))
-}
+pub(crate) use crate::trir_ir::inlining_enabled;
 
 /// Where a callee's `is rw` native parameter points in the caller.
 #[derive(Clone, Copy)]

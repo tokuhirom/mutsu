@@ -1,6 +1,7 @@
 use super::super::*;
 use super::regex_helpers::{map_pos, strip_marks_pattern};
 use super::regex_prefilter::regex_scan_positions;
+use crate::core_ext::RegexCapturesRegexSpanFinishExt;
 
 /// One match's span, capture texts for replacements, and span-bearing capture
 /// slots for the Match object left in `$/`.

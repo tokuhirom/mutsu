@@ -8,6 +8,7 @@
 
 use super::super::*;
 use crate::value::ValueView;
+use crate::core_ext::RegexCapturesRegexSpanFinishExt;
 
 /// Where a multi-match `m//` (`:g`, `:ov`, `:ex`, `:nth`, `:x`) starts its
 /// scan: the `:c` / `:pos` offset (a char index), and whether `:pos` anchors

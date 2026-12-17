@@ -1,4 +1,5 @@
 use super::*;
+use crate::core_ext::LazyListLazyPipeCtorsExt;
 
 impl Interpreter {
     /// Whether the receiver has a built-in Iterator protocol row at this

@@ -2,6 +2,7 @@ use crate::value::StmtConstantExt;
 use super::super::*;
 use crate::symbol::Symbol;
 use crate::value::ValueMap;
+use crate::core_ext::RegexCapturesRegexSpanFinishExt;
 
 impl Interpreter {
     /// Reset capture env vars left over from a previous match: numeric keys

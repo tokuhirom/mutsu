@@ -54,7 +54,16 @@ fn reads_user_lexical(arg: Option<&DeclTraitArg>) -> bool {
     }
 }
 
-impl CompiledClassDeclPlan {
+/// `CompiledClassDeclPlan` methods kept beside their callers: `CompiledClassDeclPlan` lives in `mutsu-core`,
+/// and an inherent method has to live in its type's crate (ADR-22524 D2).
+pub(crate) trait CompiledClassDeclPlanRegistrationClassSiteExt: Sized {
+    fn reentry_is_static(&self) -> bool;
+    fn body_runs_per_entry(&self) -> bool;
+    fn reentry_keeps_type(&self) -> bool;
+    fn reentry_header_is_static(&self) -> bool;
+}
+
+impl CompiledClassDeclPlanRegistrationClassSiteExt for CompiledClassDeclPlan {
     /// Whether registering this declaration depends on nothing but the plan
     /// and its resolved parents: a lexical or anonymous, non-stub class with a fixed name,
     /// no custom traits or metaclass, no parent or role arguments evaluated
@@ -64,7 +73,7 @@ impl CompiledClassDeclPlan {
     /// phaser, a `token`) runs per entry, so a declaration with one is never
     /// reused.
     // Cost: O(a + m + o), a = attributes, m = methods, o = body statements.
-    pub(crate) fn reentry_is_static(&self) -> bool {
+    fn reentry_is_static(&self) -> bool {
         self.reentry_header_is_static() && !self.body_runs_per_entry()
     }
 
@@ -74,7 +83,7 @@ impl CompiledClassDeclPlan {
     /// runs that part where the unit reaches its declaration (ADR-19959
     /// §2.2); its header was composed at parse time.
     // Cost: O(o), o = body statements.
-    pub(crate) fn body_runs_per_entry(&self) -> bool {
+    fn body_runs_per_entry(&self) -> bool {
         !self.body_bind_source_slots.is_empty()
             || !self.declared_static_names.is_empty()
             || !self.body_plan.iter().all(|op| {
@@ -101,7 +110,7 @@ impl CompiledClassDeclPlan {
     /// class itself (`use`, a nested type, a BEGIN/CHECK phaser, an `EVAL`
     /// that may declare attributes) keeps the declaration on the full path.
     // Cost: O(a + m + o), as `reentry_is_static`.
-    pub(crate) fn reentry_keeps_type(&self) -> bool {
+    fn reentry_keeps_type(&self) -> bool {
         use crate::ast::Stmt;
         self.reentry_header_is_static()
             && self.body_plan.iter().all(|op| match op {

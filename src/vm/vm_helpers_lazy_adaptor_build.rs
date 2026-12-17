@@ -5,6 +5,8 @@
 
 use super::vm_helpers_lazy_adaptor::{is_infinite_operand, is_unbounded_operand, pull_operand_of};
 use super::*;
+use crate::core_ext::DistinctStateUniqueSquishExt;
+use crate::core_ext::LazyListLazyPipeCtorsExt;
 use crate::value::{
     DistinctMode, DistinctState, IndexTransform, PipeAdaptor, PullOperand, RowCombine,
 };

@@ -3,6 +3,8 @@ use crate::env::Env;
 use crate::runtime::map_grep_plan::{InlineLoopKind, MapGrepPlanSlot};
 use crate::runtime::resolution_grep_loop::{LoopFeed, LoopSource};
 use crate::value::{PullOut, SubData};
+use crate::core_ext::MapGrepPlanSlotMapGrepPlanExt;
+use crate::core_ext::MapGrepPlanSlotSourceExt;
 
 /// A matcher callback runs in a nested register scope, but a regex match is
 /// visible through the caller's routine-scoped `$/.`  The shared env mirror is

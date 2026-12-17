@@ -56,7 +56,7 @@ impl Interpreter {
         // rw writeback to defer. Avoid creating a MapGrep source merely to
         // reify it immediately as empty; this is the mutable-array route
         // used by attribute TWEAKs such as `@!resources.map(*.flat)`.
-        if items.len() == 0 {
+        if items.is_empty() {
             return Ok(Value::seq(Vec::new()));
         }
         // ADR-0058 §9.4: this used to run the map loop RIGHT HERE, which

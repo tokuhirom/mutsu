@@ -19,6 +19,7 @@ use std::sync::Arc;
 
 use super::super::regex_trail::{CapStore, Undo};
 use crate::runtime::regex_types::{OuterBackrefCaps, RegexCaptures};
+use crate::core_ext::RegexCapturesRegexBackrefScopeExt;
 
 enum Journal {
     /// `stack[level]` was mutated from trail mark `mark`.

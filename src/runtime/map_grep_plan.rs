@@ -58,11 +58,17 @@ fn prior_inline_binding(env: &Env, key: Symbol) -> PriorInlineBinding {
     }
 }
 
-impl MapGrepPlanSlot {
+/// `MapGrepPlanSlot` methods kept beside their callers: `MapGrepPlanSlot` lives in `mutsu-core`,
+/// and an inherent method has to live in its type's crate (ADR-22524 D2).
+pub(crate) trait MapGrepPlanSlotSourceExt: Sized {
+    fn for_source(immutable: bool) -> Self;
+}
+
+impl MapGrepPlanSlotSourceExt for MapGrepPlanSlot {
     /// An empty slot for a Seq whose source is `immutable` (an immutable
     /// `List` value); see [`MapGrepPlanSlot::immutable_source`].
     // Cost: O(1).
-    pub(crate) fn for_source(immutable: bool) -> Self {
+    fn for_source(immutable: bool) -> Self {
         Self {
             immutable_source: immutable,
             ..Self::default()
@@ -88,11 +94,29 @@ pub(crate) fn inline_loop_arity(data: &SubData) -> usize {
         .max(1)
 }
 
-impl MapGrepPlanSlot {
+/// `MapGrepPlanSlot` methods kept beside their callers: `MapGrepPlanSlot` lives in `mutsu-core`,
+/// and an inherent method has to live in its type's crate (ADR-22524 D2).
+pub(crate) trait MapGrepPlanSlotMapGrepPlanExt: Sized {
+    fn take_first_phaser(&mut self, has_element: bool) -> bool;
+    fn last_phaser_due(&self) -> bool;
+    fn take_last_phaser(&mut self, ended: bool) -> bool;
+    fn prefix_pullable(&mut self, compute: impl FnOnce() -> bool) -> bool;
+    fn callback_package(
+        &mut self,
+        compute: impl FnOnce() -> Option<Symbol>,
+    ) -> Option<Symbol>;
+    fn native_rw_candidate(
+        &mut self,
+        origin: usize,
+        compute: impl FnOnce() -> bool,
+    ) -> bool;
+}
+
+impl MapGrepPlanSlotMapGrepPlanExt for MapGrepPlanSlot {
     /// Whether the loop about to run must fire the callback's `FIRST`: once
     /// per Seq, when its first element is about to be read.
     // Cost: O(1).
-    pub(crate) fn take_first_phaser(&mut self, has_element: bool) -> bool {
+    fn take_first_phaser(&mut self, has_element: bool) -> bool {
         let fire = has_element && !self.first_fired;
         self.first_fired |= fire;
         fire
@@ -101,7 +125,7 @@ impl MapGrepPlanSlot {
     /// Whether `FIRST` ran and `LAST` has not: a pull that finds the source
     /// already read to its end runs the loop once more to fire it.
     // Cost: O(1).
-    pub(crate) fn last_phaser_due(&self) -> bool {
+    fn last_phaser_due(&self) -> bool {
         self.first_fired && !self.last_fired
     }
 
@@ -109,7 +133,7 @@ impl MapGrepPlanSlot {
     /// per Seq, when the iteration ended (`ended`: the source ran out or the
     /// callback said `last`) after `FIRST` ran.
     // Cost: O(1).
-    pub(crate) fn take_last_phaser(&mut self, ended: bool) -> bool {
+    fn take_last_phaser(&mut self, ended: bool) -> bool {
         let fire = ended && self.first_fired && !self.last_fired;
         self.last_fired |= fire;
         fire
@@ -118,14 +142,14 @@ impl MapGrepPlanSlot {
     /// The cached prefix-pullability verdict, or `compute`'s answer, cached.
     /// Only a Seq's own slot may use this: the verdict is not keyed.
     // Cost: O(1) on a hit; `compute` otherwise.
-    pub(crate) fn prefix_pullable(&mut self, compute: impl FnOnce() -> bool) -> bool {
+    fn prefix_pullable(&mut self, compute: impl FnOnce() -> bool) -> bool {
         *self.prefix_pullable.get_or_insert_with(compute)
     }
 
     /// The cached callback package, or `compute`'s answer, cached. Only a
     /// Seq's own slot may use this: the answer is not keyed.
     // Cost: O(1) on a hit; `compute` otherwise.
-    pub(crate) fn callback_package(
+    fn callback_package(
         &mut self,
         compute: impl FnOnce() -> Option<Symbol>,
     ) -> Option<Symbol> {
@@ -135,7 +159,7 @@ impl MapGrepPlanSlot {
     /// The cached native-rw-loop verdict for the callback at `origin`, or
     /// `compute`'s answer, cached.
     // Cost: O(1) on a hit; `compute` otherwise.
-    pub(crate) fn native_rw_candidate(
+    fn native_rw_candidate(
         &mut self,
         origin: usize,
         compute: impl FnOnce() -> bool,

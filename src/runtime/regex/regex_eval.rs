@@ -1,5 +1,6 @@
 use super::super::*;
 use crate::value::ValueMap;
+use crate::core_ext::RegexCapturesRegexBackrefScopeExt;
 
 /// What one inline regex `{ … }` / `<?{ … }>` evaluation produced.
 pub(super) struct InlineCodeOutcome {

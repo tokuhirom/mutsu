@@ -1,4 +1,5 @@
 use super::*;
+use crate::core_ext::RegexCapturesRegexSpanFinishExt;
 
 /// The text methods [`Interpreter::text_method_by_mro`] answers.
 const TEXT_METHODS_BY_MRO: [&str; 15] = [

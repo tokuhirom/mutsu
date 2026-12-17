@@ -144,7 +144,7 @@ cargo build --release --features alloc-stats
 MUTSU_ALLOC_STATS=1 ./target/release/mutsu benchmarks/bench-ctor.raku
 ```
 
-`alloc_scope!("label")` (`src/alloc_stats.rs`) opens an accounting region for the rest of its
+`alloc_scope!("label")` (`crates/mutsu-core/src/alloc_stats.rs`) opens an accounting region for the rest of its
 block; `alloc_scope_named!` / `alloc_scope_end!` close one early so a function can be split into
 phases. The stderr report gives per-scope allocations and bytes, inclusive and exclusive of
 nested scopes. Counts are exact and load-independent. **Wall clock from an `alloc-stats` build

@@ -1,5 +1,6 @@
 use super::super::*;
 use super::regex_helpers::strip_marks_pattern;
+use crate::core_ext::RegexCapturesRegexSpanFinishExt;
 
 impl Interpreter {
     /// Match regex anchored at a specific character position.

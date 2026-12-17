@@ -1671,23 +1671,14 @@ impl Interpreter {
         }
     }
 
-    /// Whether `val`, which already satisfies the nominal base of a `:D`/`:U`
-    /// parameter (`crate::opcode::TypeSmiley::param_kind_admits` kinds only),
-    /// satisfies its smiley. Every value such a base admits is a type object
-    /// (the base or a role mixed onto it) or a defined object, so the shape
-    /// decides.
+    /// [`crate::opcode::fast_param_check::light_param_smiley_admits`].
     // Cost: O(1).
+    #[inline]
     pub(crate) fn light_param_smiley_admits(
         val: &Value,
         smiley: crate::opcode::TypeSmiley,
     ) -> bool {
-        let val = val.descalarize();
-        let undefined = match val.view() {
-            ValueView::Package(_) => true,
-            ValueView::Mixin(inner, _) => matches!(inner.view(), ValueView::Package(_)),
-            _ => val.is_nil(),
-        };
-        undefined == (smiley == crate::opcode::TypeSmiley::Undefined)
+        crate::opcode::fast_param_check::light_param_smiley_admits(val, smiley)
     }
 
     /// Check if a type name is one of the basic types that fast_type_check
@@ -1702,107 +1693,15 @@ impl Interpreter {
         }
     }
 
-    /// [`Self::fast_type_check`] against a constraint already classified at
-    /// registration time ([`crate::opcode::FastParamCheck`]).
-    ///
-    /// Dispatches on the *value*'s shape once and answers from a `u8` tag,
-    /// where the by-name form matches the constraint string on every call and
-    /// re-inspects the value up to three times. The arms mirror that function
-    /// exactly -- keep them in step.
+    /// [`crate::opcode::fast_param_check::fast_type_check_tagged`].
+    // Cost: O(1), or an MRO walk for a mixin.
     #[inline]
     pub(crate) fn fast_type_check_tagged(
         val: &Value,
         kind: crate::opcode::FastParamType,
         name_sym: Symbol,
     ) -> bool {
-        use crate::opcode::FastParamType as T;
-        // An itemized value (`Scalar`) satisfies a nominal constraint exactly
-        // when what it holds does. A Bool stored into a real Hash element is
-        // itemized (`itemize_for_hash_element`), so `sub f(Bool $b)` called
-        // with `%h<k>` must see the Bool, not the item (#10638).
-        let val = val.descalarize();
-        // This form has no interpreter to consult, so a `UInt` shape it cannot
-        // answer inline is refused -- the safe direction for its one caller
-        // without one (the const-fill precompute keeps such a routine off the
-        // light paths). The bind sites go through `light_assisted_check`.
-        if kind.interp_assisted() {
-            return Self::assisted_inline_answer(val, kind) == Some(true);
-        }
-        match val.view() {
-            // Allomorphs and other mixins go through the full `isa_check`, as
-            // in the by-name form: an `IntStr` satisfies both `Int` and `Str`.
-            // A native kind's `name_sym` is its own lowercase spelling
-            // (`"int"`/`"str"`/`"num"`), which `isa_check` never matches --
-            // every MRO name it builds is the boxed spelling (`Value::isa_or_
-            // does_check`'s `my_type` is always `"Int"`/`"Str"`/`"Num"`, never
-            // lowercase). Check against the boxed counterpart instead: an
-            // allomorph "is" its native type in exactly the same cases it
-            // "is" the boxed one (raku: `sub f(str $x){}; f(<42>)` binds the
-            // `IntStr`'s string half, just like a boxed `Str $x` would).
-            // Regression: an `IntStr`/`NumStr`/... argument to a native
-            // `str`/`num`/`int` parameter was wrongly rejected before this,
-            // since the light path did not exist for these constraints until
-            // #8686 Phase 0 admitted them.
-            ValueView::Mixin(..) => match kind {
-                T::NativeInt | T::NativeIntSized => val.isa_check("Int"),
-                T::NativeStr => val.isa_check("Str"),
-                T::NativeNum => val.isa_check("Num"),
-                _ => name_sym.with_str(|n| val.isa_check(n)),
-            },
-            // A bare type object satisfies a smiley-less nominal constraint of
-            // its own name (`Int` for `Int $a`), and `Any`/`Mu`.
-            // Interning is injective, so the `Symbol` compare is exactly the
-            // by-name form's `sym.resolve() == type_name`. A native `int`/
-            // `str`/`num` constraint is deliberately NOT admitted by this
-            // arm even when it happens to equal `name_sym`: native types
-            // cannot hold a type object at all (`f(int)` dies "Cannot unbox
-            // a type object ... to int" -- see the coercion step at the
-            // light-call bind sites, which is where that rejection actually
-            // happens for a `NativeInt`/`NativeStr`/`NativeNum` kind; no
-            // legitimate caller value ever reaches this arm with one of
-            // those kinds since a Raku source program has no way to name a
-            // lowercase native type in term position as a bare word).
-            // The `Bool` type object is an `Int` type object too (Bool is-an Int).
-            ValueView::Package(sym) => {
-                kind == T::Wild
-                    || sym == name_sym
-                    || (kind == T::Int && sym.with_str(|n| n == "Bool"))
-            }
-            // `NativeInt` also accepts `Bool` and `BigInt` here -- the actual
-            // Bool-unbox / range-check / wrap coercion (which can fail for an
-            // out-of-range `BigInt`) runs at the bind site right after this
-            // check passes (#8686 Phase 0), not in this pure predicate.
-            ValueView::Int(_) | ValueView::BigInt(_) => {
-                matches!(kind, T::Int | T::NativeInt | T::NativeIntSized | T::Wild)
-            }
-            ValueView::Str(_) => matches!(kind, T::Str | T::NativeStr | T::Wild),
-            ValueView::Num(_) => matches!(kind, T::Num | T::NativeNum | T::Wild),
-            // `Bool` is-an `Int`: it satisfies an `Int` constraint too.
-            ValueView::Bool(_) => matches!(
-                kind,
-                T::Bool | T::Int | T::NativeInt | T::NativeIntSized | T::Wild
-            ),
-            ValueView::Rat(_, _) => matches!(kind, T::Rat | T::Wild),
-            // An enum value satisfies the base type its values carry (`our Str
-            // enum S «:A<a>»` — `S::A` is a `Str`) as well as its own enum type,
-            // which the catch-all `Wild`-only arm below cannot express. Mirrors
-            // the by-name `fast_type_check`.
-            ValueView::Enum {
-                enum_type, value, ..
-            } => match (kind, value) {
-                (T::Wild, _)
-                | (T::Str | T::NativeStr, crate::value::EnumValue::Str(_))
-                | (T::Int | T::NativeInt | T::NativeIntSized, crate::value::EnumValue::Int(_)) => {
-                    true
-                }
-                _ => enum_type == name_sym,
-            },
-            // Every other value shape satisfies only `Any`/`Mu` -- the
-            // by-name form's `_` arm compares `value_type_name(val)` against a
-            // name that, on this path, is always one of the five concrete
-            // types above, so it can only be false.
-            _ => kind == T::Wild,
-        }
+        crate::opcode::fast_param_check::fast_type_check_tagged(val, kind, name_sym)
     }
 
     /// Does `val` satisfy a parameter's `Any` constraint

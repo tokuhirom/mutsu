@@ -16,6 +16,7 @@
 
 use super::super::*;
 use super::regex_helpers::{atom_contains_backref, atom_contains_code, fold_quantified_captures};
+use crate::core_ext::RegexCapturesRegexBackrefScopeExt;
 
 /// Does an iteration of an unseparated quantifier over `atom`, which takes
 /// `stride` positional captures per iteration, need the folded view? Only a
