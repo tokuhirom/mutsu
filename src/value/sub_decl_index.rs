@@ -27,9 +27,15 @@ struct Built {
     by_name: FxHashMap<Symbol, Box<[u32]>>,
 }
 
-/// One chunk's lazily built name index.
+/// One chunk's lazily built name index, whether any of its plans has a
+/// static view (`CompiledSubDeclPlan::static_view_slots`), and the bare
+/// routine names its ops call (`CompiledCode::bare_callee_names`).
 #[derive(Debug, Default)]
-pub(crate) struct SubDeclNameIndex(OnceLock<Built>);
+pub(crate) struct SubDeclNameIndex {
+    by_name: OnceLock<Built>,
+    static_view: OnceLock<(usize, bool)>,
+    bare_callees: OnceLock<Box<[Symbol]>>,
+}
 
 impl Clone for SubDeclNameIndex {
     /// A cloned chunk starts cold: the index is an optimization, not state.
@@ -49,7 +55,7 @@ impl SubDeclNameIndex {
         names: impl FnOnce() -> Vec<Symbol>,
         name: Symbol,
     ) -> Option<&[u32]> {
-        let built = self.0.get_or_init(|| {
+        let built = self.by_name.get_or_init(|| {
             let mut by_name: FxHashMap<Symbol, Vec<u32>> = FxHashMap::default();
             for (idx, sym) in names().into_iter().enumerate() {
                 by_name.entry(sym).or_default().push(idx as u32);
@@ -66,5 +72,27 @@ impl SubDeclNameIndex {
             return None;
         }
         Some(built.by_name.get(&name).map_or(&[], |v| &v[..]))
+    }
+
+    /// Whether any of the chunk's `plan_count` plans has a static view, as
+    /// `any` answers it. Static views are set at compile time only, so the
+    /// answer is kept for as long as the plan count is the one it was
+    /// computed for; under the static-outer latch every by-name call asks,
+    /// and a chunk with no static view then skips the name lookup (#7565).
+    // Cost: O(1) after the first call; O(p), p = plans, on the first call or
+    // when plans were added since.
+    pub(crate) fn any_static_view(&self, plan_count: usize, any: impl FnOnce() -> bool) -> bool {
+        let &(plans, answer) = self.static_view.get_or_init(|| (plan_count, any()));
+        if plans == plan_count { answer } else { true }
+    }
+
+    /// The chunk's bare callee names, computed by `collect` on first use.
+    /// A chunk's ops and nested closure chunks do not change once it runs,
+    /// and every closure created from a chunk asks while routine
+    /// registrations are pending (a loaded `Test` leaves some), so the walk
+    /// over the ops is done once rather than per closure (#7565).
+    // Cost: O(1) after the first call.
+    pub(crate) fn bare_callees(&self, collect: impl FnOnce() -> Box<[Symbol]>) -> &[Symbol] {
+        self.bare_callees.get_or_init(collect)
     }
 }

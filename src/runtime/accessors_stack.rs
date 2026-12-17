@@ -581,6 +581,21 @@ impl Interpreter {
         if self.module.no_module_packages_epoch.get() == epoch {
             return None;
         }
+        // The memo answers before the two lock reads below: an entry is only
+        // made once the tables are non-empty, and its epoch says they have not
+        // changed since. With a module loaded (`use Test`) every routine call
+        // used to pay both reads before reaching it (#7565).
+        let ambient = if def_file.is_none() {
+            Some(self.current_unit)
+        } else {
+            None
+        };
+        let memos = self.module.lexical_package_memo.get();
+        if let Some(memo) = memos.iter().flatten().find(|memo| {
+            memo.epoch == epoch && memo.def_file == def_file && memo.ambient_unit == ambient
+        }) {
+            return memo.package;
+        }
         if self.module.world.unit_module_packages.read().is_empty()
             && self.module.world.module_source_packages.read().is_empty()
         {
@@ -596,17 +611,6 @@ impl Interpreter {
         // does, which bumps the epoch (#15048). The unit the walk starts from is
         // a function of `def_file` alone, except for a frame with no file, which
         // starts from the running unit.
-        let ambient = if def_file.is_none() {
-            Some(self.current_unit)
-        } else {
-            None
-        };
-        let memos = self.module.lexical_package_memo.get();
-        if let Some(memo) = memos.iter().flatten().find(|memo| {
-            memo.epoch == epoch && memo.def_file == def_file && memo.ambient_unit == ambient
-        }) {
-            return memo.package;
-        }
         let start = def_file
             .map(|file| self.unit_of_source_sym(Some(file)))
             .unwrap_or(self.current_unit);

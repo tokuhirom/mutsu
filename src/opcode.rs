@@ -9433,6 +9433,23 @@ impl CompiledCode {
             .chain(walk.into_iter().flatten())
     }
 
+    /// Whether any sub-declaration plan of this chunk has a static view
+    /// (`CompiledSubDeclPlan::static_view_slots`). `true` when unsure (plans
+    /// were added after the answer was cached), so callers fall back to the
+    /// name lookup.
+    // Cost: O(1) expected; O(p), p = plans, on the first call.
+    #[inline]
+    pub(crate) fn may_declare_static_view_routine(&self) -> bool {
+        !self.sub_decl_plans.is_empty()
+            && self
+                .sub_decl_name_index
+                .any_static_view(self.sub_decl_plans.len(), || {
+                    self.sub_decl_plans
+                        .iter()
+                        .any(|p| !p.static_view_slots.is_empty())
+                })
+    }
+
     /// Whether sub-declaration plan `plan_idx` is a frame-lexical routine
     /// (ADR-0113).
     pub(crate) fn is_frame_lexical_sub_plan(&self, plan_idx: u32) -> bool {
@@ -12922,13 +12939,19 @@ impl CompiledCode {
     /// In particular, a `use` inside `EVAL` installs exported routines in the
     /// EVAL scope, and a returned closure must retain only the imports its
     /// bytecode can actually call after that scope is restored.
-    pub(crate) fn bare_callee_names(&self) -> std::collections::HashSet<Symbol> {
-        let mut names = std::collections::HashSet::new();
-        self.collect_bare_callee_names(&mut names);
-        names
+    // Cost: O(1) after the first call on this chunk, which is O(o), o = ops
+    // of this chunk and its nested closure chunks.
+    pub(crate) fn bare_callee_names(&self) -> &[Symbol] {
+        self.sub_decl_name_index.bare_callees(|| {
+            let mut names = rustc_hash::FxHashSet::default();
+            self.collect_bare_callee_names(&mut names);
+            let mut names: Vec<Symbol> = names.into_iter().collect();
+            names.sort_unstable_by_key(|s| s.id());
+            names.into_boxed_slice()
+        })
     }
 
-    fn collect_bare_callee_names(&self, names: &mut std::collections::HashSet<Symbol>) {
+    fn collect_bare_callee_names(&self, names: &mut rustc_hash::FxHashSet<Symbol>) {
         for op in &self.ops {
             if let Some(idx) = Self::op_callee_name_const_idx(op)
                 && let Some(ValueView::Str(_)) = self.constants.get(idx as usize).map(Value::view)

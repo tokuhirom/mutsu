@@ -2143,17 +2143,32 @@ impl Interpreter {
                     && self.env().len() < data.env.len_upper_bound()
                 {
                     let captured = data.env.inner();
-                    // Sized up front: the `filter` hides the exact size hint the
-                    // two iterators have, so `collect` would otherwise walk
-                    // hashbrown's growth ladder for a handful of names.
-                    let mut keys = Vec::with_capacity(self.env().len() + cc.free_var_syms.len());
-                    keys.extend(
-                        self.env()
-                            .keys()
-                            .copied()
-                            .chain(cc.free_var_syms.iter().copied())
-                            .filter(|k| captured.contains_key(k)),
-                    );
+                    // Not sized up front: almost every call keeps no name at
+                    // all (a `use Test` file's closure calls do not), and an
+                    // empty `Vec` allocates nothing, where a pre-sized one paid
+                    // an allocation and a free per closure return (#7565).
+                    let mut keys = Vec::new();
+                    // The same set either way: the captured names this frame's
+                    // overlay or free variables name. Walk the smaller side,
+                    // since each step is a hash probe of the other; a closure
+                    // created in a routine captures a name or two against an
+                    // overlay holding its parameters and `$_`/`$/`/`$!`
+                    // (#7565).
+                    let env = self.env();
+                    if captured.len() < env.len() + cc.free_var_syms.len() {
+                        keys.extend(captured.keys().copied().filter(|k| {
+                            env.keys_contain_sym(*k)
+                                || (!cc.free_var_syms.is_empty()
+                                    && cc.capture_free_var_set().contains(k))
+                        }));
+                    } else {
+                        keys.extend(
+                            env.keys()
+                                .copied()
+                                .chain(cc.free_var_syms.iter().copied())
+                                .filter(|k| captured.contains_key(k)),
+                        );
+                    }
                     keys
                 } else {
                     data.env.written_name_candidates()

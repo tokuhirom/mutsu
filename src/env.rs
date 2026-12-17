@@ -3099,6 +3099,13 @@ impl Env {
         self.iter_tier().iter()
     }
 
+    /// Whether [`Self::keys`] yields `key`, without iterating.
+    // Cost: O(1) expected (one probe of the iterated tier).
+    #[inline]
+    pub(crate) fn keys_contain_sym(&self, key: Symbol) -> bool {
+        self.iter_tier().contains_key(&key)
+    }
+
     pub fn keys(&self) -> std::collections::hash_map::Keys<'_, Symbol, Value> {
         self.iter_tier().keys()
     }
