@@ -6488,7 +6488,7 @@ impl Interpreter {
                 if *declare_ancestors {
                     self.declare_package_ancestors(code.const_sym(*name_idx));
                 }
-                self.release_foreign_provenance(&name);
+                self.module.release_foreign_provenance(&name);
                 // A child module's `unit package Parent;` runs after `Parent`
                 // declared itself a class (`unit class Parent; use Parent::Child;`):
                 // the package statement re-opens the namespace, it does not
@@ -6556,9 +6556,10 @@ impl Interpreter {
                 // A module's routine names `Name::member` from wherever it is
                 // called, through its unit's record of the lexical heads; a
                 // package holding no type records no type key (#17720).
-                if storage != name && self.module_load_active() {
+                if storage != name && self.module.module_load_active() {
                     let unit = self.executing_unit_sym_for_module_load();
-                    self.record_unit_lexical_types(unit, std::iter::once(&storage));
+                    self.module
+                        .record_unit_lexical_types(unit, std::iter::once(&storage));
                 }
                 // Mark as block-declared so the name is cleaned up
                 // when the enclosing block scope exits.
@@ -6892,7 +6893,7 @@ impl Interpreter {
                 if name == "attributes"
                     && let ValueView::Str(s) = value.view()
                 {
-                    loan_env!(self, set_attributes_pragma(&s));
+                    loan_env!(self, module.set_attributes_pragma(&s));
                 }
                 *ip += 1;
             }

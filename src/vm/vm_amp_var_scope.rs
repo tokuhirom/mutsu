@@ -80,7 +80,7 @@ impl Interpreter {
         name: &str,
         name_sym: Symbol,
     ) -> Option<Value> {
-        if let Some(v) = self.unit_imported_callable(code, name_sym) {
+        if let Some(v) = self.module.unit_imported_callable(code, name_sym) {
             return Some(v);
         }
         if let Some(v) = crate::runtime::dispatch_key::with_amp_name(name, |amp| {

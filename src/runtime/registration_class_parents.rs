@@ -34,20 +34,6 @@ pub(super) struct ParentValidation {
 }
 
 impl Interpreter {
-    /// `X::Inheritance::UnknownParent`: `name` (the class being declared)
-    /// gave `parent_name` as an `is` parent that names no known class, role,
-    /// enum, or builtin type. Shared by the immediate check below and by the
-    /// deferred-custom-trait dispatch (`vm_typedecl_ops.rs`) for when an
-    /// unknown parent name was optimistically deferred to a user
-    /// `trait_mod:<is>` candidate that turns out not to match this call's
-    /// shape after all (mirrors the sibling variable-/attribute-trait
-    /// no-candidate fallback).
-    /// Whether `name` is declared as a `package` or module, which exists
-    /// but does not support inheritance.
-    // Cost: O(1).
-    pub(crate) fn is_declared_package_name(&self, name: &str) -> bool {
-        self.module.chain_declared_packages.contains(name)
-    }
 
     /// rakudo's error for inheriting from a package or module:
     /// `package A {}; class B is A {}`.
@@ -356,8 +342,8 @@ impl Interpreter {
                 // body's own `use P` brings in the class
                 // (`apply_deferred_body_parents` raises this same error if
                 // it does not).
-                if self.is_declared_package_name(base_parent)
-                    || self.is_declared_package_name(resolved_parent_name.as_str())
+                if self.module.is_declared_package_name(base_parent)
+                    || self.module.is_declared_package_name(resolved_parent_name.as_str())
                 {
                     return Err(Self::inheritance_unsupported_error(
                         resolved_parent_name.as_str(),
@@ -473,5 +459,22 @@ impl Interpreter {
             deferred_custom_traits,
             deferred_body_parents,
         })
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// `X::Inheritance::UnknownParent`: `name` (the class being declared)
+    /// gave `parent_name` as an `is` parent that names no known class, role,
+    /// enum, or builtin type. Shared by the immediate check below and by the
+    /// deferred-custom-trait dispatch (`vm_typedecl_ops.rs`) for when an
+    /// unknown parent name was optimistically deferred to a user
+    /// `trait_mod:<is>` candidate that turns out not to match this call's
+    /// shape after all (mirrors the sibling variable-/attribute-trait
+    /// no-candidate fallback).
+    /// Whether `name` is declared as a `package` or module, which exists
+    /// but does not support inheritance.
+    // Cost: O(1).
+    pub(crate) fn is_declared_package_name(&self, name: &str) -> bool {
+        self.chain_declared_packages.contains(name)
     }
 }

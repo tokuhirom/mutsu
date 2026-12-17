@@ -183,7 +183,7 @@ impl Interpreter {
                     if cx
                         .body_used_modules
                         .iter()
-                        .any(|m| !self.is_module_loaded(m))
+                        .any(|m| !self.module.is_module_loaded(m))
                     {
                         cx.role_def
                             .pending_param_type_checks

@@ -1131,7 +1131,7 @@ impl Interpreter {
                     // its importer passed in. Dispatch it from the unit that
                     // declared the captured candidates. There the name is that
                     // family, with its proto, ranking and defaults intact.
-                    if self.operator_has_import_scope(&name)
+                    if self.module.operator_has_import_scope(&name)
                         && let Some(unit) = candidates.first().and_then(|c| match c.view() {
                             ValueView::Sub(d) => {
                                 Some(self.io.unit_of_source(d.source_file.as_deref()))

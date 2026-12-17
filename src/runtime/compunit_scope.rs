@@ -151,14 +151,6 @@ impl Interpreter {
         }
     }
 
-    /// Whether any prelude routine is registered, i.e. whether
-    /// [`Self::prelude_visible_here`] can ever answer `false` — and so whether
-    /// a routine's visibility depends on the executing compunit.
-    // Cost: O(1).
-    #[inline]
-    pub(crate) fn has_prelude_functions(&self) -> bool {
-        !self.module.world.prelude_registered_functions.read().is_empty()
-    }
 
     /// Whether a routine registered under `key` is visible to the code that is
     /// running right now.
@@ -390,7 +382,7 @@ impl Interpreter {
             // must still see that package. Otherwise `use Zef` makes
             // `Zef::Identity.new` fail inside Zef::Identity's str2identity.
             let declared_here =
-                self.longest_declared_package_prefix(name)
+                self.module.longest_declared_package_prefix(name)
                     .is_some_and(|(_, declaring_unit)| {
                         self.unit_chain_contains_unit(executing, declaring_unit)
                             || self.unit_chain_contains_unit(self.current_unit, declaring_unit)
@@ -407,11 +399,11 @@ impl Interpreter {
         // qualified) — the top-level-segment grant above requires having
         // `use`d SOMETHING under that segment, which a self-reference does
         // not, so this exact-prefix self-check is not redundant with it.
-        let Some((prefix, declaring_unit)) = self.longest_declared_package_prefix(name) else {
+        let Some((prefix, declaring_unit)) = self.module.longest_declared_package_prefix(name) else {
             return true;
         };
-        self.package_visible_in_unit_chain(executing, prefix, declaring_unit)
-            || self.package_visible_in_unit_chain(self.current_unit, prefix, declaring_unit)
+        self.module.package_visible_in_unit_chain(executing, prefix, declaring_unit)
+            || self.module.package_visible_in_unit_chain(self.current_unit, prefix, declaring_unit)
     }
 
     /// Whether `top` is a top-level name the setting itself provides, so that
@@ -452,14 +444,14 @@ impl Interpreter {
     /// `start`, or any unit it was `EVAL`ed inside of, earned visibility to
     /// by `use`ing something under it directly (see
     /// `Interpreter::load_module_inner`'s registration). Same EVAL-parent
-    /// walk as [`Self::package_visible_in_unit_chain`], without that
+    /// walk as [`crate::runtime::module_state::ModuleState::package_visible_in_unit_chain`], without that
     /// function's declaring-unit self-check — this is purely a grant lookup.
     /// Whether a `use` live here granted the top-level package `top`, from
     /// the executing unit's chain, the current unit's, or a block-level merge.
     // Cost: O(d + m), d = EVAL-parent depth, m = modules that granted `top`.
     fn package_granted_from(&self, executing: Symbol, top: &str) -> bool {
-        self.package_granted_in_unit_chain(executing, top)
-            || self.package_granted_in_unit_chain(self.current_unit, top)
+        self.module.package_granted_in_unit_chain(executing, top)
+            || self.module.package_granted_in_unit_chain(self.current_unit, top)
             || self.package_merged_here(top)
     }
 
@@ -469,23 +461,6 @@ impl Interpreter {
         self.package_granted_from(self.executing_unit_sym_for_module_load(), top)
     }
 
-    fn package_granted_in_unit_chain(&self, start: Symbol, top: &str) -> bool {
-        let mut unit = Some(start);
-        for _ in 0..64 {
-            let Some(sym) = unit else { return false };
-            if self
-                .module
-                .world.module_visibility.read()
-                .compunit_visible_packages
-                .get(&sym)
-                .is_some_and(|granted| granted.contains(top))
-            {
-                return true;
-            }
-            unit = crate::runtime::eval_unit_parent(sym);
-        }
-        false
-    }
 
     /// Whether `self.current_package()`, or one of ITS ancestor packages, is
     /// a prefix of (or equal to) `name` — the same ancestor-walk shape
@@ -503,53 +478,7 @@ impl Interpreter {
         })
     }
 
-    /// The longest prefix of `name` (stopping at a `::` boundary each step)
-    /// that `package_declaring_units` has an entry for, plus that entry's
-    /// declaring unit. `None` when no ancestor of `name` was ever registered
-    /// by a module load.
-    fn longest_declared_package_prefix(&self, name: &str) -> Option<(&'static str, Symbol)> {
-        // `name` itself, then each enclosing package outwards.
-        crate::qualified::package_ancestors(Symbol::intern(name)).find_map(|candidate| {
-            let candidate = candidate.as_str();
-            self.module
-                .world.package_declaring_units.read()
-                .get(candidate)
-                .map(|&unit| (candidate, unit))
-        })
-    }
 
-    /// Whether `prefix` (a full package name `declaring_unit` owns) is
-    /// visible from `start`, or any unit `start` was `EVAL`ed inside of —
-    /// the same EVAL-parent walk as [`Self::unit_chain_contains`], but
-    /// consulting `compunit_visible_packages` (keyed by unit, holding a
-    /// *set of package names*) instead of a flat `HashSet<Symbol>`, plus the
-    /// unconditional self-visibility check `unit_chain_contains` has no
-    /// equivalent for: a compunit always sees a package it declares itself.
-    fn package_visible_in_unit_chain(
-        &self,
-        start: Symbol,
-        prefix: &str,
-        declaring_unit: Symbol,
-    ) -> bool {
-        let mut unit = Some(start);
-        for _ in 0..64 {
-            let Some(sym) = unit else { return false };
-            if sym == declaring_unit {
-                return true;
-            }
-            if self
-                .module
-                .world.module_visibility.read()
-                .compunit_visible_packages
-                .get(&sym)
-                .is_some_and(|granted| granted.contains(prefix))
-            {
-                return true;
-            }
-            unit = crate::runtime::eval_unit_parent(sym);
-        }
-        false
-    }
 
     /// Whether `start`, or any unit it was `EVAL`ed inside of, is in `units`.
     ///
@@ -617,5 +546,77 @@ impl Interpreter {
         grant.insert(module.to_string());
         grant.insert(top.to_string());
         self.merge_module_into_importer(importer_unit, module, &grant);
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// Whether any prelude routine is registered, i.e. whether
+    /// [`Interpreter::prelude_visible_here`] can ever answer `false` — and so whether
+    /// a routine's visibility depends on the executing compunit.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn has_prelude_functions(&self) -> bool {
+        !self.world.prelude_registered_functions.read().is_empty()
+    }
+
+    fn package_granted_in_unit_chain(&self, start: Symbol, top: &str) -> bool {
+        let mut unit = Some(start);
+        for _ in 0..64 {
+            let Some(sym) = unit else { return false };
+            if self.world.module_visibility.read()
+                .compunit_visible_packages
+                .get(&sym)
+                .is_some_and(|granted| granted.contains(top))
+            {
+                return true;
+            }
+            unit = crate::runtime::eval_unit_parent(sym);
+        }
+        false
+    }
+
+    /// The longest prefix of `name` (stopping at a `::` boundary each step)
+    /// that `package_declaring_units` has an entry for, plus that entry's
+    /// declaring unit. `None` when no ancestor of `name` was ever registered
+    /// by a module load.
+    fn longest_declared_package_prefix(&self, name: &str) -> Option<(&'static str, Symbol)> {
+        // `name` itself, then each enclosing package outwards.
+        crate::qualified::package_ancestors(Symbol::intern(name)).find_map(|candidate| {
+            let candidate = candidate.as_str();
+            self.world.package_declaring_units.read()
+                .get(candidate)
+                .map(|&unit| (candidate, unit))
+        })
+    }
+
+    /// Whether `prefix` (a full package name `declaring_unit` owns) is
+    /// visible from `start`, or any unit `start` was `EVAL`ed inside of —
+    /// the same EVAL-parent walk as [`Interpreter::unit_chain_contains`], but
+    /// consulting `compunit_visible_packages` (keyed by unit, holding a
+    /// *set of package names*) instead of a flat `HashSet<Symbol>`, plus the
+    /// unconditional self-visibility check `unit_chain_contains` has no
+    /// equivalent for: a compunit always sees a package it declares itself.
+    fn package_visible_in_unit_chain(
+        &self,
+        start: Symbol,
+        prefix: &str,
+        declaring_unit: Symbol,
+    ) -> bool {
+        let mut unit = Some(start);
+        for _ in 0..64 {
+            let Some(sym) = unit else { return false };
+            if sym == declaring_unit {
+                return true;
+            }
+            if self.world.module_visibility.read()
+                .compunit_visible_packages
+                .get(&sym)
+                .is_some_and(|granted| granted.contains(prefix))
+            {
+                return true;
+            }
+            unit = crate::runtime::eval_unit_parent(sym);
+        }
+        false
     }
 }

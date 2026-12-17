@@ -1759,7 +1759,7 @@ impl Interpreter {
             }
             if same && !has_user_custom_traits {
                 if imported_routine_alias {
-                    self.remove_imported_routine_alias(&package, name);
+                    self.module.remove_imported_routine_alias(&package, name);
                     self.env.remove(&format!("&{name}"));
                     self.env.remove(&format!("&{package}::{name}"));
                 }
@@ -2457,7 +2457,7 @@ impl Interpreter {
             }
         }
         if imported_routine_alias {
-            self.remove_imported_routine_alias(&package, name);
+            self.module.remove_imported_routine_alias(&package, name);
             // A custom `sub EXPORT` may have installed a callable value in
             // env in addition to the registry alias. Remove both spellings
             // so an explicit `&name` follows the local declaration too.

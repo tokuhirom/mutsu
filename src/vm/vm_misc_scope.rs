@@ -728,7 +728,7 @@ impl Interpreter {
         // LEAVE phasers a `use` in the body attached to this scope
         // (`runtime::attach_target`) run before the imports roll back, on
         // every exit path. A body that died keeps its own error.
-        let phasers = self.take_import_scope_leave_phasers();
+        let phasers = self.module.take_import_scope_leave_phasers();
         let leave = if phasers.is_empty() {
             Ok(())
         } else {
@@ -941,7 +941,7 @@ impl Interpreter {
                 .last()
                 .is_some_and(|scope| scope.block_end == Some(bounds[6]))
         {
-            let attached = self.take_import_scope_leave_phasers();
+            let attached = self.module.take_import_scope_leave_phasers();
             if !attached.is_empty() {
                 let res = self.run_attached_leave_phasers(attached);
                 if queue_res.is_ok() {

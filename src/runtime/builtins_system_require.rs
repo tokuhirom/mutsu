@@ -293,7 +293,7 @@ impl Interpreter {
             .cloned()
             .collect();
         for name in new_type_names {
-            self.mark_require_loaded_type_name(name);
+            self.module.mark_require_loaded_type_name(name);
         }
 
         if let Some(pkg) = package_hint

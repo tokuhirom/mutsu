@@ -11,7 +11,7 @@ impl Interpreter {
     /// running. Nested module loads push their own name, so the outer module
     /// does not accidentally claim a dependency's declarations.
     pub(crate) fn record_module_owned_type(&mut self, name: &str) {
-        self.release_foreign_provenance(name);
+        self.module.release_foreign_provenance(name);
         let Some(module) = self.module.module_load_stack.last().cloned() else {
             return;
         };
@@ -45,57 +45,11 @@ impl Interpreter {
             .insert(name.to_string());
     }
 
-    /// Remember which of a module's own type aliases may cross an import.
-    pub(crate) fn record_module_exported_type_alias(&mut self, module: &str, name: &str) {
-        let mut module_owned_types_w = self.module.world.module_owned_types.write_guard();
-        let owned = crate::runtime::cow_table_mut(&mut module_owned_types_w)
-            .entry(module.to_string())
-            .or_default();
-        if owned.declared.contains(name) {
-            owned.exported.insert(name.to_string());
-        }
-    }
 
-    pub(crate) fn module_load_in_progress(&self) -> bool {
-        !self.module.module_load_stack.is_empty()
-    }
 
-    /// Whether `use <module>` has already been executed in this process.
-    ///
-    /// Read by declaration-time pre-passes that validate names a module is
-    /// expected to supply: a module still unloaded cannot be asked what it
-    /// exports, so the pre-pass must defer rather than reject.
-    pub(crate) fn is_module_loaded(&self, module: &str) -> bool {
-        self.module.world.loaded_modules.read().contains(module)
-    }
 
-    /// True while some module compunit's mainline is currently running
-    /// (`load_module`'s `run_block` is on the Rust call stack, tracked by
-    /// `module_load_stack` for the whole nested chain, not just the outermost
-    /// `use`). A `use`d module's own top-level named subs register under
-    /// `GLOBAL` at `block_scope_depth() == 0` too, exactly like the host
-    /// program's mainline — this distinguishes the two so ADR-0024's mainline
-    /// lexical capture (`exec_register_sub_op`) does not treat a module's subs
-    /// as the host program's mainline subs.
-    pub(crate) fn module_load_active(&self) -> bool {
-        !self.module.module_load_stack.is_empty()
-    }
 
-    /// The open import scopes, outermost first: one per running block that
-    /// holds a `use`/`import`/`no` of its own.
-    pub(crate) fn import_scopes(&self) -> &[crate::runtime::ImportScopeSnapshot] {
-        &self.module.import_scope_stack
-    }
 
-    /// What the lexical import set `id` binds, by routine name.
-    // Cost: O(1).
-    pub(crate) fn module_lexical_import_set(
-        &self,
-        id: Symbol,
-    ) -> Option<std::sync::Arc<rustc_hash::FxHashMap<Symbol, crate::runtime::lexical_imports::LexicalImport>>>
-    {
-        self.module.lexical_imports.read().sets.get(&id).cloned()
-    }
 
     /// Save current function/class/proto keys for lexical import scoping.
     pub(crate) fn push_import_scope(&mut self) {
@@ -318,33 +272,8 @@ impl Interpreter {
         })
     }
 
-    pub(crate) fn remove_imported_routine_alias(&mut self, package: &str, name: &str) {
-        std::sync::Arc::make_mut(&mut self.module.imported_routine_aliases).remove(
-            &Symbol::intern(crate::qualified::qualified_text(package, name).as_str()),
-        );
-    }
 
-    pub(crate) fn record_imported_exported_proto(
-        &mut self,
-        package: &str,
-        name: &str,
-        tags: impl IntoIterator<Item = String>,
-    ) {
-        let key = crate::qualified::qualified(Symbol::intern(package), Symbol::intern(name));
-        std::sync::Arc::make_mut(&mut self.module.imported_exported_proto_tags)
-            .entry(key)
-            .or_default()
-            .extend(tags);
-    }
 
-    pub(crate) fn imported_exported_proto_tags(
-        &self,
-        package: &str,
-        name: &str,
-    ) -> Option<HashSet<String>> {
-        let key = crate::qualified::qualified(Symbol::intern(package), Symbol::intern(name));
-        self.module.imported_exported_proto_tags.get(&key).cloned()
-    }
 
     /// Run `body` (a role's deferred-body `use`/`need` statement) and persist
     /// any package-qualified function keys it installed into
@@ -408,39 +337,6 @@ impl Interpreter {
         result
     }
 
-    /// Whether `class_name`'s own package received a routine import from a
-    /// role's deferred `use`/`need` body statement — see
-    /// `run_role_deferred_use_stmt`. Consulted by method dispatch as an extra
-    /// reason to anchor `current_package` to a FLAT (non-namespaced)
-    /// receiver class, which owns no `::` for the existing checks to key off
-    /// (#8646 shape 1).
-    ///
-    /// `class_name` here is the *receiver's* class, which for a parameterised
-    /// role-pun carries its type argument in brackets (`FlatHolder[FlatComparable]`)
-    /// — the deferred body ran, and was recorded, against the role's own bare
-    /// name (`FlatHolder`; see `run_role_body_for_composition`'s `type_owner`).
-    /// Strip the bracket suffix before looking up, exactly like
-    /// `compute_bare_name_packages` does for the same reason.
-    // Cost: O(1) when no package received a deferred import (the common case).
-    pub(crate) fn package_has_deferred_use_imports(&self, class_name: &str) -> bool {
-        if self
-            .module
-            .world
-            .packages_with_deferred_use_imports
-            .read()
-            .is_empty()
-        {
-            return false;
-        }
-        let base = class_name.split('[').next().unwrap_or(class_name);
-        Symbol::lookup(base).is_some_and(|sym| {
-            self.module
-                .world
-                .packages_with_deferred_use_imports
-                .read()
-                .contains(&sym)
-        })
-    }
 
     /// Record a routine-registry write an import is about to make, with the
     /// value it replaces, on the innermost open import scope when it is the
@@ -499,7 +395,7 @@ impl Interpreter {
                     }
                 }
                 ImportWrite::FamilyGrant(name, unit, importer) => {
-                    self.revoke_scoped_family_import(name, unit, importer);
+                    self.module.revoke_scoped_family_import(name, unit, importer);
                 }
                 ImportWrite::TokenDefs(key, prior) => {
                     let mut registry = self.routines_mut();
@@ -1364,7 +1260,7 @@ impl Interpreter {
                 })
                 .filter_map(|k| self.env.get_sym(*k).map(|v| (*k, v.clone())))
                 .collect();
-            self.record_bound_exporthow_declares(module, &package_globals);
+            self.module.record_bound_exporthow_declares(module, &package_globals);
             if !package_globals.is_empty() {
                 crate::runtime::cow_table_mut(
                     &mut self.module.world.module_package_globals.write_guard(),
@@ -1411,5 +1307,118 @@ impl Interpreter {
             }
         }
         result
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// Remember which of a module's own type aliases may cross an import.
+    pub(crate) fn record_module_exported_type_alias(&mut self, module: &str, name: &str) {
+        let mut module_owned_types_w = self.world.module_owned_types.write_guard();
+        let owned = crate::runtime::cow_table_mut(&mut module_owned_types_w)
+            .entry(module.to_string())
+            .or_default();
+        if owned.declared.contains(name) {
+            owned.exported.insert(name.to_string());
+        }
+    }
+
+    pub(crate) fn module_load_in_progress(&self) -> bool {
+        !self.module_load_stack.is_empty()
+    }
+
+    /// Whether `use <module>` has already been executed in this process.
+    ///
+    /// Read by declaration-time pre-passes that validate names a module is
+    /// expected to supply: a module still unloaded cannot be asked what it
+    /// exports, so the pre-pass must defer rather than reject.
+    pub(crate) fn is_module_loaded(&self, module: &str) -> bool {
+        self.world.loaded_modules.read().contains(module)
+    }
+
+    /// True while some module compunit's mainline is currently running
+    /// (`load_module`'s `run_block` is on the Rust call stack, tracked by
+    /// `module_load_stack` for the whole nested chain, not just the outermost
+    /// `use`). A `use`d module's own top-level named subs register under
+    /// `GLOBAL` at `block_scope_depth() == 0` too, exactly like the host
+    /// program's mainline — this distinguishes the two so ADR-0024's mainline
+    /// lexical capture (`exec_register_sub_op`) does not treat a module's subs
+    /// as the host program's mainline subs.
+    pub(crate) fn module_load_active(&self) -> bool {
+        !self.module_load_stack.is_empty()
+    }
+
+    /// The open import scopes, outermost first: one per running block that
+    /// holds a `use`/`import`/`no` of its own.
+    pub(crate) fn import_scopes(&self) -> &[crate::runtime::ImportScopeSnapshot] {
+        &self.import_scope_stack
+    }
+
+    /// What the lexical import set `id` binds, by routine name.
+    // Cost: O(1).
+    pub(crate) fn module_lexical_import_set(
+        &self,
+        id: Symbol,
+    ) -> Option<std::sync::Arc<rustc_hash::FxHashMap<Symbol, crate::runtime::lexical_imports::LexicalImport>>>
+    {
+        self.lexical_imports.read().sets.get(&id).cloned()
+    }
+
+    pub(crate) fn remove_imported_routine_alias(&mut self, package: &str, name: &str) {
+        std::sync::Arc::make_mut(&mut self.imported_routine_aliases).remove(
+            &Symbol::intern(crate::qualified::qualified_text(package, name).as_str()),
+        );
+    }
+
+    pub(crate) fn record_imported_exported_proto(
+        &mut self,
+        package: &str,
+        name: &str,
+        tags: impl IntoIterator<Item = String>,
+    ) {
+        let key = crate::qualified::qualified(Symbol::intern(package), Symbol::intern(name));
+        std::sync::Arc::make_mut(&mut self.imported_exported_proto_tags)
+            .entry(key)
+            .or_default()
+            .extend(tags);
+    }
+
+    pub(crate) fn imported_exported_proto_tags(
+        &self,
+        package: &str,
+        name: &str,
+    ) -> Option<HashSet<String>> {
+        let key = crate::qualified::qualified(Symbol::intern(package), Symbol::intern(name));
+        self.imported_exported_proto_tags.get(&key).cloned()
+    }
+
+    /// Whether `class_name`'s own package received a routine import from a
+    /// role's deferred `use`/`need` body statement — see
+    /// `run_role_deferred_use_stmt`. Consulted by method dispatch as an extra
+    /// reason to anchor `current_package` to a FLAT (non-namespaced)
+    /// receiver class, which owns no `::` for the existing checks to key off
+    /// (#8646 shape 1).
+    ///
+    /// `class_name` here is the *receiver's* class, which for a parameterised
+    /// role-pun carries its type argument in brackets (`FlatHolder[FlatComparable]`)
+    /// — the deferred body ran, and was recorded, against the role's own bare
+    /// name (`FlatHolder`; see `run_role_body_for_composition`'s `type_owner`).
+    /// Strip the bracket suffix before looking up, exactly like
+    /// `compute_bare_name_packages` does for the same reason.
+    // Cost: O(1) when no package received a deferred import (the common case).
+    pub(crate) fn package_has_deferred_use_imports(&self, class_name: &str) -> bool {
+        if self.world
+            .packages_with_deferred_use_imports
+            .read()
+            .is_empty()
+        {
+            return false;
+        }
+        let base = class_name.split('[').next().unwrap_or(class_name);
+        Symbol::lookup(base).is_some_and(|sym| {
+            self.world
+                .packages_with_deferred_use_imports
+                .read()
+                .contains(&sym)
+        })
     }
 }

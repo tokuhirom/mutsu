@@ -283,13 +283,13 @@ impl Interpreter {
                 (_, Prerun::No) => {}
                 (Stmt::Import { module, tags }, _) => {
                     self.import_module(module, tags)
-                        .map_err(|err| self.in_place_use_error(module, err))?;
+                        .map_err(|err| self.module.in_place_use_error(module, err))?;
                 }
                 // A literal `use lib` was applied while planning.
                 (Stmt::Use { module, .. }, _) if module == "lib" => {}
                 (Stmt::Need { module }, _) => {
                     self.need_module(module)
-                        .map_err(|err| self.in_place_use_error(module, err))?;
+                        .map_err(|err| self.module.in_place_use_error(module, err))?;
                 }
                 (Stmt::Use { module, arg, tags, site, .. }, _) => {
                     preran.insert(module.clone());
@@ -326,7 +326,7 @@ impl Interpreter {
                         }
                     }
                     self.module.eval_hook_recording = false;
-                    loaded.map_err(|err| self.in_place_use_error(module, err))?;
+                    loaded.map_err(|err| self.module.in_place_use_error(module, err))?;
                 }
                 _ => {}
             }

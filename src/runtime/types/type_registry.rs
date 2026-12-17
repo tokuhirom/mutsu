@@ -360,7 +360,7 @@ impl Interpreter {
                 .term_binding(name)
                 .map(|v| v.deref_container())
                 .or_else(|| self.env.get(name).cloned())
-                .or_else(|| self.package_symbol_alias(name).map(|v| v.deref_container()));
+                .or_else(|| self.module.package_symbol_alias(name).map(|v| v.deref_container()));
             if let Some(ValueView::Package(target)) = alias.as_ref().map(Value::view) {
                 let resolved = target.resolve();
                 if resolved != name && self.has_type_direct(&resolved) {
@@ -473,7 +473,7 @@ impl Interpreter {
                     .cloned();
             }
         }
-        (self.has_type_direct(target) || self.is_published_outer_package(name, target))
+        (self.has_type_direct(target) || self.module.is_published_outer_package(name, target))
             .then(|| target.clone())
     }
 
@@ -1455,10 +1455,6 @@ impl Interpreter {
         false
     }
 
-    pub(crate) fn set_attributes_pragma(&mut self, smiley: &str) {
-        // smiley is ":D", ":U", ":_", or empty
-        self.module.attributes_pragma = smiley.to_string();
-    }
 
     /// Check if a constraint string refers to a known type (built-in or user-defined).
     /// Used for __type_only__ params to distinguish real type constraints (Str, Int)
@@ -1776,5 +1772,12 @@ impl Interpreter {
             }
         }
         current
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    pub(crate) fn set_attributes_pragma(&mut self, smiley: &str) {
+        // smiley is ":D", ":U", ":_", or empty
+        self.attributes_pragma = smiley.to_string();
     }
 }

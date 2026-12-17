@@ -176,7 +176,7 @@ impl Interpreter {
             return;
         };
         let pkg_sym = self.current_package_sym();
-        if self.operator_has_import_scope_sym(name_sym) {
+        if self.module.operator_has_import_scope_sym(name_sym) {
             return;
         }
         if !self.func_multi_dispatch_type_cacheable(pkg_sym, name_sym, name) {

@@ -444,7 +444,7 @@ impl Interpreter {
                 ));
             }
             self.routines_mut().proto_subs_insert(target_single.clone());
-            self.record_imported_exported_proto(target_pkg, name, symbol_tags.iter().cloned());
+            self.module.record_imported_exported_proto(target_pkg, name, symbol_tags.iter().cloned());
         }
 
         // A `token`/`rule`/`regex` marked `is export` lives in

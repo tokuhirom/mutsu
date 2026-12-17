@@ -78,7 +78,7 @@ impl Interpreter {
         drop(registry);
         // A compunit-scoped family the running code cannot see is not one of
         // this routine's candidates (#11081, `runtime/unit_multi_scope.rs`).
-        if self.operator_has_import_scope(name) {
+        if self.module.operator_has_import_scope(name) {
             let name_sym = Symbol::intern(name);
             candidates.retain(|(def, _)| self.operator_candidate_visible(name_sym, def));
         }

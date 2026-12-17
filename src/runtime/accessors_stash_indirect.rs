@@ -239,7 +239,7 @@ impl Interpreter {
         // and `roast/S11-modules/require.t`'s `GlobalOuter.load` case.
         let name_sym = Symbol::intern(name);
         let name_is_qualified = crate::qualified::is_qualified(name_sym);
-        if !self.is_require_loaded_type_name(name)
+        if !self.module.is_require_loaded_type_name(name)
             && ((name_is_qualified
                 && (crate::known_compound_types::is_known_compound_type(name)
                     // Every core metamodel class and role is reachable as

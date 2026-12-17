@@ -128,9 +128,12 @@ impl Interpreter {
         };
         let alias_keys = alias_tags
             .as_deref()
-            .map(|tags| self.export_alias_family_keys(package.as_str(), &name, tags))
+            .map(|tags| {
+                self.module
+                    .export_alias_family_keys(package.as_str(), &name, tags)
+            })
             .unwrap_or_default();
-        let unit_module = self.declared_unit_module_here().cloned();
+        let unit_module = self.module.declared_unit_module_here().cloned();
         let suppress_exports = self.module.suppress_exports;
         let code_arc = ctx.code.clone();
         let fns_arc = ctx.fns.clone();

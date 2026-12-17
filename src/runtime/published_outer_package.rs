@@ -78,25 +78,15 @@ impl Interpreter {
         let head = package_ancestors(package_parent(sym)?).last()?;
         let target =
             self.lookup_in_running_package(&self.types.package_type_aliases, head.as_str())?;
-        if !self.is_published_outer_package(head.as_str(), target) {
+        if !self
+            .module
+            .is_published_outer_package(head.as_str(), target)
+        {
             return None;
         }
         let rest = &qualified[head.as_str().len() + 2..];
         let resolved = qualified_text(target.as_str(), rest).as_str().to_string();
         self.has_type_direct(&resolved).then_some(resolved)
-    }
-
-    /// Whether `target` is a package published under the short name `short`
-    /// ([`Self::publish_same_named_outer_package`]).
-    // Cost: O(m + p), m = modules that published a package, p = their
-    // publications; O(1) when none did.
-    pub(crate) fn is_published_outer_package(&self, short: &str, target: &str) -> bool {
-        self.module
-            .world
-            .published_outer_packages
-            .read()
-            .values()
-            .any(|list| list.iter().any(|(s, t)| s == short && t == target))
     }
 
     /// Give `importer_package` the short package names the module `module`
@@ -118,5 +108,19 @@ impl Interpreter {
         for (short, outer) in list {
             entry.entry(short).or_insert(outer);
         }
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// Whether `target` is a package published under the short name `short`
+    /// ([`Interpreter::publish_same_named_outer_package`]).
+    // Cost: O(m + p), m = modules that published a package, p = their
+    // publications; O(1) when none did.
+    pub(crate) fn is_published_outer_package(&self, short: &str, target: &str) -> bool {
+        self.world
+            .published_outer_packages
+            .read()
+            .values()
+            .any(|list| list.iter().any(|(s, t)| s == short && t == target))
     }
 }

@@ -1534,7 +1534,7 @@ impl Interpreter {
             // Check MONKEY-TYPING pragma: we check if `use MONKEY-TYPING` or `use MONKEY`
             // was issued. Since the compiler simply ignores these `use` statements,
             // we track them at the interpreter level.
-            if !self.monkey_typing_enabled() {
+            if !self.module.monkey_typing_enabled() {
                 return Err(RuntimeError::typed_msg(
                     "X::Syntax::Augment::WithoutMonkeyTyping",
                     "augment not allowed without 'use MONKEY-TYPING'",
@@ -1798,7 +1798,7 @@ impl Interpreter {
             // 'Actions' is not a known role" (the pragma's own test suite does
             // exactly this five times).
             if self.env().contains_key("__mutsu_in_eval")
-                && !self.module_load_active()
+                && !self.module.module_load_active()
                 && !name_is_qualified
                 && *is_lexical
             {

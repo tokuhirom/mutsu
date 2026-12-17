@@ -32,7 +32,7 @@ impl Interpreter {
         packages
             .iter()
             .any(|pkg| self.routines().has_proto(pkg.as_str(), name))
-            && (!self.operator_has_import_scope(name) || self.scoped_proto_visible(&packages, name))
+            && (!self.module.operator_has_import_scope(name) || self.scoped_proto_visible(&packages, name))
     }
 
     /// Check if any multi candidates exist for this function name (any arity).
@@ -73,7 +73,7 @@ impl Interpreter {
             }
         };
         in_registry
-            && (!self.operator_has_import_scope(name)
+            && (!self.module.operator_has_import_scope(name)
                 || self.scoped_family_visible(name, base_keys, false))
     }
 
@@ -108,7 +108,7 @@ impl Interpreter {
                 .has_multi_candidates(base_keys, &packages, name)
         });
         in_registry
-            && (!self.operator_has_import_scope(name)
+            && (!self.module.operator_has_import_scope(name)
                 || self.any_visible_candidate_of(base_keys, &packages, name))
     }
 
@@ -452,7 +452,7 @@ impl Interpreter {
             method_def.compiled_code = Some(cc);
             method_def.compiled_fns = fns;
         } else {
-            let dist = self.resolve_package_distribution(owner_class);
+            let dist = self.module.resolve_package_distribution(owner_class);
             Self::compile_method_def_in_place_with_dist(&mut method_def, owner_class, dist);
             if let Some(cc) = method_def.compiled_code.clone() {
                 self.registry_mut().set_proto_compiled(

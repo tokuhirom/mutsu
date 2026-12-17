@@ -47,7 +47,7 @@ impl Interpreter {
         let saved_distribution = self.env.get_sym(distribution_key).cloned();
         let saved_routine_context = self.env.get_sym(routine_context_key).cloned();
         let distribution = self
-            .resolve_package_distribution(pkg.as_str())
+            .module.resolve_package_distribution(pkg.as_str())
             .unwrap_or(Value::NIL);
         self.env.insert_sym(package_key, Value::str(pkg.resolve()));
         self.env.insert_sym(distribution_key, distribution);
@@ -102,7 +102,7 @@ impl Interpreter {
             env.insert_sym(Self::regex_package_key(), Value::str(package.resolve()));
             env.insert_sym(
                 Self::regex_distribution_key(),
-                self.resolve_package_distribution(package.as_str())
+                self.module.resolve_package_distribution(package.as_str())
                     .unwrap_or(Value::NIL),
             );
         }

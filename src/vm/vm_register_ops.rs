@@ -244,7 +244,8 @@ impl Interpreter {
             );
             scope.insert(
                 Self::regex_distribution_key().resolve(),
-                self.resolve_package_distribution(package.as_str())
+                self.module
+                    .resolve_package_distribution(package.as_str())
                     .unwrap_or(Value::NIL),
             );
             scope.insert(

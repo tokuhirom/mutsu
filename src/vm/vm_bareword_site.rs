@@ -134,7 +134,7 @@ impl Interpreter {
             self.stack.push(member);
             return Ok(());
         }
-        let foreign_unit = self.code_is_loaded_module_code(code);
+        let foreign_unit = self.module.code_is_loaded_module_code(code);
         let mut route = BarewordRoute::Resolved;
         self.push_bare_word_value_routed(
             code.const_sym(name_idx),
@@ -334,7 +334,7 @@ impl Interpreter {
     // Cost: O(1), one hash probe.
     fn is_unit_lexical_type_of(&self, code: &CompiledCode, name: Symbol, storage: Symbol) -> bool {
         code.source_file
-            .is_some_and(|unit| self.unit_lexical_type(unit, name) == Some(storage))
+            .is_some_and(|unit| self.module.unit_lexical_type(unit, name) == Some(storage))
     }
 
     /// `Enums::Status` in a module routine where `Enums` is the module's own
@@ -356,7 +356,7 @@ impl Interpreter {
         if rest.is_empty() || self.type_name_binding(head.as_str()).is_some() {
             return None;
         }
-        let storage = self.unit_lexical_type(unit, head)?;
+        let storage = self.module.unit_lexical_type(unit, head)?;
         let real = rest.iter().fold(storage, |pkg, &segment| {
             crate::qualified::qualified(pkg, segment)
         });
@@ -372,7 +372,7 @@ impl Interpreter {
         {
             return false;
         }
-        if let Some(storage) = self.unit_lexical_type(unit, name) {
+        if let Some(storage) = self.module.unit_lexical_type(unit, name) {
             self.stack.pop();
             self.stack.push(Value::package(storage));
             return true;
@@ -393,7 +393,7 @@ impl Interpreter {
         if self.main_type_hidden_in_code(code, code.const_sym(name_idx)) {
             return self.push_hidden_type_name(Self::const_str(code, name_idx), compiled_fns);
         }
-        let foreign_unit = self.code_is_loaded_module_code(code);
+        let foreign_unit = self.module.code_is_loaded_module_code(code);
         self.push_bare_word_value_in(code.const_sym(name_idx), compiled_fns, true, foreign_unit)
     }
 

@@ -622,38 +622,14 @@ impl Interpreter {
         self.invalidate_fn_resolution_changing_keys(removed_keys);
     }
 
-    pub(crate) fn record_exported_sub_value(&mut self, package: String, name: String, val: Value) {
-        crate::runtime::cow_table_mut(&mut self.module.world.exported_sub_values.write_guard())
-            .entry(package)
-            .or_default()
-            .insert(name, val);
-    }
 
-    /// Capture an `is export` regex declarator's bodies so `import_module` can
-    /// re-install them under the importing package. Keyed by the module being
-    /// loaded (any kind: unit, package-block or bare file), matching how
-    /// `register_exported_sub` attributes an export to its owner. Outside a
-    /// module load there is nothing to import into, so nothing is recorded.
-    pub(crate) fn record_exported_token_defs(
-        &mut self,
-        name: &str,
-        defs: Vec<std::sync::Arc<FunctionDef>>,
-    ) {
-        let Some(owner) = self.module.module_load_stack.last().cloned() else {
-            return;
-        };
-        crate::runtime::cow_table_mut(&mut self.module.world.exported_token_defs.write_guard())
-            .entry(owner)
-            .or_default()
-            .insert(name.to_string(), defs);
-    }
 
     /// Mark `name` as an exported `$`-scalar of `package` and of every module
     /// key [`Self::register_exported_var`] mirrors the export under.
     // Cost: O(1).
     pub(crate) fn register_exported_scalar_name(&mut self, package: String, name: &str) {
         let mut keys = vec![package];
-        if let Some(unit_mod) = self.declared_unit_module_here().cloned() {
+        if let Some(unit_mod) = self.module.declared_unit_module_here().cloned() {
             keys.push(unit_mod);
         }
         if let Some(owner) = self.module.module_load_stack.last().cloned() {
@@ -689,12 +665,12 @@ impl Interpreter {
             && package != owner
             && !crate::qualified::is_global_name(package.as_str())
             && self
-                .declared_unit_module_here()
+                .module.declared_unit_module_here()
                 .is_none_or(|unit| *unit != package)
         {
             let mut owners = self.module.world.reexported_var_owners.write_guard();
             let owners = crate::runtime::cow_table_mut(&mut owners);
-            if let Some(unit) = self.declared_unit_module_here().cloned() {
+            if let Some(unit) = self.module.declared_unit_module_here().cloned() {
                 owners.insert((unit, name.clone()), package.clone());
             }
             owners.insert((owner, name.clone()), package.clone());
@@ -712,7 +688,7 @@ impl Interpreter {
         // package is still GLOBAL. Mirror variable exports under the declared
         // module name, just as exported subs are mirrored above, so a tagged
         // `our &alias is export(:tag)` is visible to a later `use Module :tag`.
-        if let Some(unit_mod) = self.declared_unit_module_here().cloned() {
+        if let Some(unit_mod) = self.module.declared_unit_module_here().cloned() {
             let mirror = crate::runtime::cow_table_mut(&mut exported_vars_w)
                 .entry(unit_mod)
                 .or_default()
@@ -726,7 +702,7 @@ impl Interpreter {
         // declared `unit module` name differs from that path. This mirrors
         // the variable's export metadata to the namespace import_module
         // actually receives.
-        if self.declared_unit_module_here().is_some()
+        if self.module.declared_unit_module_here().is_some()
             && let Some(module) = self.module.module_load_stack.last().cloned()
         {
             let mirror = crate::runtime::cow_table_mut(&mut exported_vars_w)
@@ -755,37 +731,6 @@ impl Interpreter {
         }
     }
 
-    /// A module's top-level enum key once its load has finished
-    /// (`ModuleToplevel::enum_keys`): the module's own table, its declared
-    /// unit package's, or the `GLOBAL` one.
-    // Cost: O(1): three hashed lookups.
-    fn module_toplevel_enum_key(&self, module: &str, name: &str) -> Option<Value> {
-        let table = self.module.module_toplevel.enum_keys.read();
-        let declared = self
-            .module
-            .world
-            .module_declared_unit_packages
-            .read()
-            .get(&crate::symbol::Symbol::intern(module))
-            .map(|pkg| pkg.as_str().to_string());
-        let block = self
-            .module
-            .world
-            .module_block_packages
-            .read()
-            .get(&crate::symbol::Symbol::intern(module))
-            .map(|pkg| pkg.as_str().to_string());
-        [
-            Some(module.to_string()),
-            declared,
-            block,
-            Some("GLOBAL".to_string()),
-        ]
-        .into_iter()
-        .flatten()
-        .find_map(|owner| table.get(owner.as_str()).and_then(|keys| keys.get(name)))
-        .cloned()
-    }
 
     /// Record the importer's short name for an exported enum type that a
     /// block-scoped binding (`my \Errno := ...`) otherwise carries alone, so a
@@ -847,7 +792,7 @@ impl Interpreter {
             let is_type_self_binding =
                 |v: &&Value| matches!(v.view(), ValueView::Package(p) if p == qualified);
             // A module's top-level enum key, once its load has finished.
-            if let Some(key) = self.module_toplevel_enum_key(module, spelled) {
+            if let Some(key) = self.module.module_toplevel_enum_key(module, spelled) {
                 return Some(key);
             }
             let package_lexical = self
@@ -942,7 +887,7 @@ impl Interpreter {
                     })
             })
             .or_else(|| self.enum_bare_value(name))
-            .or_else(|| self.module_toplevel_enum_key(module, name))
+            .or_else(|| self.module.module_toplevel_enum_key(module, name))
             // A qualified package exported as itself (`unit module A::B::C is
             // export`) is registered under its full name, not under `module::`.
             .or_else(|| {
@@ -1076,7 +1021,7 @@ impl Interpreter {
 
         // Every requested tag must be one the module declares, `:ALL` beside
         // it or not (`import_tags`).
-        if let Some(tag) = self.unknown_import_tag(module, tags) {
+        if let Some(tag) = self.module.unknown_import_tag(module, tags) {
             return Err(Self::no_such_import_tag(module, &tag));
         }
 
@@ -1502,5 +1447,61 @@ impl Interpreter {
             self.set_monkey_see_no_eval(false);
         }
         Ok(())
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    pub(crate) fn record_exported_sub_value(&mut self, package: String, name: String, val: Value) {
+        crate::runtime::cow_table_mut(&mut self.world.exported_sub_values.write_guard())
+            .entry(package)
+            .or_default()
+            .insert(name, val);
+    }
+
+    /// Capture an `is export` regex declarator's bodies so `import_module` can
+    /// re-install them under the importing package. Keyed by the module being
+    /// loaded (any kind: unit, package-block or bare file), matching how
+    /// `register_exported_sub` attributes an export to its owner. Outside a
+    /// module load there is nothing to import into, so nothing is recorded.
+    pub(crate) fn record_exported_token_defs(
+        &mut self,
+        name: &str,
+        defs: Vec<std::sync::Arc<FunctionDef>>,
+    ) {
+        let Some(owner) = self.module_load_stack.last().cloned() else {
+            return;
+        };
+        crate::runtime::cow_table_mut(&mut self.world.exported_token_defs.write_guard())
+            .entry(owner)
+            .or_default()
+            .insert(name.to_string(), defs);
+    }
+
+    /// A module's top-level enum key once its load has finished
+    /// (`ModuleToplevel::enum_keys`): the module's own table, its declared
+    /// unit package's, or the `GLOBAL` one.
+    // Cost: O(1): three hashed lookups.
+    fn module_toplevel_enum_key(&self, module: &str, name: &str) -> Option<Value> {
+        let table = self.module_toplevel.enum_keys.read();
+        let declared = self.world
+            .module_declared_unit_packages
+            .read()
+            .get(&crate::symbol::Symbol::intern(module))
+            .map(|pkg| pkg.as_str().to_string());
+        let block = self.world
+            .module_block_packages
+            .read()
+            .get(&crate::symbol::Symbol::intern(module))
+            .map(|pkg| pkg.as_str().to_string());
+        [
+            Some(module.to_string()),
+            declared,
+            block,
+            Some("GLOBAL".to_string()),
+        ]
+        .into_iter()
+        .flatten()
+        .find_map(|owner| table.get(owner.as_str()).and_then(|keys| keys.get(name)))
+        .cloned()
     }
 }

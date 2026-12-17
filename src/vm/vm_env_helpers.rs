@@ -64,6 +64,7 @@ impl Interpreter {
                 .get_env_with_main_alias(name)
                 .is_some_and(|value| matches!(value.view(), crate::value::ValueView::Package(_)))
             || self
+                .module
                 .package_symbol_alias(name)
                 .is_some_and(|value| matches!(value.view(), crate::value::ValueView::Package(_)))
     }
@@ -973,8 +974,10 @@ impl Interpreter {
     // Cost: O(1); the common case (no EVAL unit running) is one field test.
     pub(super) fn eval_unit_declaring_key(&self) -> Option<std::sync::Arc<str>> {
         let key = self.module.eval_unit_capture_key.as_ref()?;
-        (self.at_eval_unit_top_level() && !self.module_load_active() && !self.is_thread_clone())
-            .then(|| key.clone())
+        (self.at_eval_unit_top_level()
+            && !self.module.module_load_active()
+            && !self.is_thread_clone())
+        .then(|| key.clone())
     }
 
     /// The `unit_lexicals` bucket the running routine's own captured free

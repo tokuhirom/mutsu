@@ -198,7 +198,7 @@ impl Interpreter {
             trait_families: HashSet::new(),
             families_on_registry: !module_unit
                 && !in_block_region
-                && !self.module_load_active()
+                && !self.module.module_load_active()
                 && crate::runtime::compile_time_begin::is_program_parse()
                 && !crate::runtime::begin_fragment_imports::in_begin_fragment_run(),
         };
@@ -597,7 +597,7 @@ impl Interpreter {
                 // A built-in operator's user candidates add to the built-in:
                 // a call none of them accepts is the operator's own.
                 let dispatcher = if extends_builtin_operator(&name.resolve()) {
-                    self.note_lexical_operator_candidate_defs(&dispatcher, candidates);
+                    self.module.note_lexical_operator_candidate_defs(&dispatcher, candidates);
                     let dispatcher = Self::with_builtin_operator_fallback(dispatcher);
                     if capture.declared_protos.contains(&name) {
                         Self::with_proto_shadowing_core(dispatcher)
@@ -698,31 +698,6 @@ impl Interpreter {
         });
     }
 
-    /// Record the definition of each captured candidate of `dispatcher`,
-    /// built from `defs` in order (`lexical_operator_candidate_defs`).
-    // Cost: O(c), c = candidates.
-    pub(crate) fn note_lexical_operator_candidate_defs(
-        &mut self,
-        dispatcher: &Value,
-        defs: &[std::sync::Arc<crate::ast::FunctionDef>],
-    ) {
-        let ValueView::Sub(data) = dispatcher.view() else {
-            return;
-        };
-        let Some(candidates) = data
-            .env
-            .get_sym(crate::symbol::wk::multi_dispatch_candidates())
-            .and_then(|list| list.as_list_items().map(ToOwned::to_owned))
-        else {
-            return;
-        };
-        let table = crate::runtime::cow_table_mut(&mut self.module.lexical_operator_candidate_defs);
-        for (candidate, def) in candidates.iter().zip(defs) {
-            if let ValueView::Sub(cand) = candidate.view() {
-                table.insert(cand.id, std::sync::Arc::clone(def));
-            }
-        }
-    }
 
     /// Note a routine alias the running import installed (see
     /// [`Self::record_imported_routine_alias`]).
@@ -1274,5 +1249,33 @@ pub(crate) fn proto_body_only_dispatches(body: &[crate::ast::Stmt]) -> bool {
         [] => true,
         [Stmt::Expr(expr)] => matches!(expr, Expr::Whatever) || expr.is_onlystar_dispatch(),
         _ => false,
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// Record the definition of each captured candidate of `dispatcher`,
+    /// built from `defs` in order (`lexical_operator_candidate_defs`).
+    // Cost: O(c), c = candidates.
+    pub(crate) fn note_lexical_operator_candidate_defs(
+        &mut self,
+        dispatcher: &Value,
+        defs: &[std::sync::Arc<crate::ast::FunctionDef>],
+    ) {
+        let ValueView::Sub(data) = dispatcher.view() else {
+            return;
+        };
+        let Some(candidates) = data
+            .env
+            .get_sym(crate::symbol::wk::multi_dispatch_candidates())
+            .and_then(|list| list.as_list_items().map(ToOwned::to_owned))
+        else {
+            return;
+        };
+        let table = crate::runtime::cow_table_mut(&mut self.lexical_operator_candidate_defs);
+        for (candidate, def) in candidates.iter().zip(defs) {
+            if let ValueView::Sub(cand) = candidate.view() {
+                table.insert(cand.id, std::sync::Arc::clone(def));
+            }
+        }
     }
 }
