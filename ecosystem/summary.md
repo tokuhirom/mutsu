@@ -7,19 +7,18 @@ definitions: [docs/ecosystem-parity.md](../docs/ecosystem-parity.md).
 
 | metric | value |
 |---|---|
-| **dist parity** (published headline) | **99.6%** (1352/1358) |
-| file parity | 99.8% (5150/5159) |
+| **dist parity** (published headline) | **99.8%** (1362/1365) |
+| file parity | 99.8% (5354/5363) |
 | assertion parity | 100.0% |
-| accepted divergences (out of the KPI, ADR-0130) | 13 file(s) |
+| accepted divergences (out of the KPI, ADR-0130) | 14 file(s) |
 | out-of-scope distributions (`exclude.txt`, out of the KPI) | 17 |
 
 | status | distributions |
 |---|---|
 | `blocked_dep` | 3 |
-| `blocked_load` | 6 |
-| `green` | 1352 |
-| `no_baseline` | 333 |
-| `partial` | 6 |
+| `green` | 1362 |
+| `no_baseline` | 332 |
+| `partial` | 3 |
 | out of scope (`exclude.txt`, any status) | 17 |
 
 ## Regressed since the previous ledger
@@ -31,7 +30,7 @@ distributions whose new release is not green. Every failing
 distribution, regressed or not, also has an `eco-sweep` issue
 (scripts/ecosystem-sweep-issues.py).
 
-_None._
+- `Math::Sequences` 0.1.2: green → partial (1 file lost parity: `t/OEIS.rakutest`)
 
 ## Distributions
 
@@ -72,7 +71,7 @@ _None._
 | `ake` | 0.1.3 | green | 2/2 |
 | `Algorithm::BinaryIndexedTree` | 0.05 | green | 1/1 |
 | `Algorithm::Diff` | 0.0.5 | green | 3/3 |
-| `Algorithm::Dijkstra` | 1.0.0 | partial | 2/4 |
+| `Algorithm::Dijkstra` | 1.0.0 | green | 4/4 |
 | `Algorithm::Elo` | 0.1.1 | green | 1/1 |
 | `Algorithm::Evolutionary::Simple` | 0.0.8 | green | 5/5 |
 | `Algorithm::KDimensionalTree` | 0.1.2 | green | 2/2 |
@@ -162,7 +161,7 @@ _None._
 | `are` | 0.0.1 | green | 1/1 |
 | `Arithmetic::PaperAndPencil` | 0.0.2 | green | 5/5 |
 | `Array::Agnostic` | 0.0.18 | green | 1/1 |
-| `Array::Circular` | 0.0.7 | partial | 1/2 |
+| `Array::Circular` | 0.0.7 | green | 2/2 |
 | `Array::Rounded` | 0.0.3 | green | 1/1 |
 | `Array::Shaped::Console` | 0.0.3 | green | 2/2 |
 | `Array::Sorted::Map` | 0.0.4 | green | 1/1 |
@@ -214,7 +213,7 @@ _None._
 | `Bencode` | 0.2 | green | 1/1 |
 | `BigRoot` | 0.1.1 | green | 3/3 |
 | `Bin::Utils` | 0.0.2 | green | 3/3 |
-| `BinaryHeap` | 2.1.3 | partial | 3/6 |
+| `BinaryHeap` | 2.1.3 | green | 6/6 |
 | `bird` | 0.1.11 | green | 1/1 |
 | `Bitcoin` | 0.7.1 | green | 1/1 |
 | `Bitcoin::Core::Secp256k1` | 0.0.29 | no_baseline | — |
@@ -229,7 +228,7 @@ _None._
 | `Business::CreditCard` | 0.2 | green | 2/2 |
 | `BusyIndicator` | 0.6.2 | green | 1/1 |
 | `C::Parser` | 0.3.3 | green | 9/9 |
-| `Cache::Async` | 0.3.4 | green | 8/8 |
+| `Cache::Async` | 0.3.4 | green | 7/7 |
 | `caelum` | 0.1.1 | no_baseline | — |
 | `Calendar` | 0.0.4 | no_baseline | — |
 | `CBOR::Simple` | 0.1.4 | green | 7/7 |
@@ -277,7 +276,7 @@ _None._
 | `Compress::Zlib` | 2.0.0 | green | 4/4 |
 | `Compress::Zlib::Raw` | 2.0.0 | green | 2/2 |
 | `CompUnit::Util` | 0.7.0 | green | 8/8 |
-| `Concurrent::BoundedChannel` | 0.4.1 | no_baseline | — |
+| `Concurrent::BoundedChannel` | 0.4.1 | green | 1/1 |
 | `Concurrent::Iterator` | 1.1 | green | 3/3 |
 | `Concurrent::PChannel` | 0.0.4 | no_baseline | — |
 | `Concurrent::PriorityQueue` | 0.0.2 | green | 2/2 |
@@ -715,7 +714,7 @@ _None._
 | `HTTP::Roles` | 0.2.3 | green | 1/1 |
 | `HTTP::Server::Async` | 0.2 | green | 8/8 |
 | `HTTP::Server::Async::Plugins::Router::Simple` | 0.1.2 | green | 1/1 |
-| `HTTP::Server::Logger` | 0.1.4 | green | 1/1 |
+| `HTTP::Server::Logger` | 0.1.4 | green | 2/2 |
 | `HTTP::Server::Middleware::JSON` | 0.0.3 | green | 1/1 |
 | `HTTP::Server::Router` | 0.1.7 | no_baseline | — |
 | `HTTP::Server::Router::YAML` | 0.0.1 | no_baseline | — |
@@ -821,9 +820,9 @@ _None._
 | `JSON::Unmarshal` | 0.18 | green | 11/11 |
 | `JSON::Webhook` | 0.0.2 | no_baseline | — |
 | `JSONL` | 0.1.7 | green | 2/2 |
-| `Jupyter::Chatbook` | 0.3.9 | partial | 4/5 |
+| `Jupyter::Chatbook` | 0.3.9 | green | 4/4 |
 | `Jupyter::Converter` | 0.1.0 | green | 3/3 |
-| `Jupyter::Kernel` | 1.0.5 | partial | 4/5 |
+| `Jupyter::Kernel` | 1.0.5 | green | 4/4 |
 | `Karabiner::CompModGenerator` | 0.0.20 | green | 1/1 |
 | `Kavel::MCP` | 0.1.0 | no_baseline | — |
 | `kazmath` | 0.0.2 | no_baseline | — |
@@ -922,7 +921,7 @@ _None._
 | `Locale::Dates` | 0.0.7 | green | 2/2 |
 | `Locale::US` | 0.0.2 | green | 1/1 |
 | `LocalTime` | 0.0.3 | green | 7/7 |
-| `Log::Async` | 0.0.17 | green | 15/15 |
+| `Log::Async` | 0.0.17 | green | 14/14 |
 | `Log::Dispatch` | 0.0.8 | green | 4/4 |
 | `Log::Reader` | 1 | green | 2/2 |
 | `Log::Syslog::Native` | 0.1.2 | green | 3/3 |
@@ -1013,7 +1012,7 @@ _None._
 | `Math::Regressionizer` | 0.0.4 | green | 1/1 |
 | `Math::Root` | 0.0.4 | green | 3/3 |
 | `Math::SalvoCombatModeling` | 0.0.1 | green | 1/1 |
-| `Math::Sequences` | 0.1.2 | green | 9/9 |
+| `Math::Sequences` | 0.1.2 | partial | 8/9 |
 | `Math::SparseMatrix` | 0.0.17 | green | 20/20 |
 | `Math::SparseMatrix::Native` | 0.0.10 | no_baseline | — |
 | `Math::SpecialFunctions` | 0.1.1 | green | 4/4 |
@@ -1077,7 +1076,7 @@ _None._
 | `Monitor::Monit` | 0.0.6 | green | 4/4 |
 | `Moonphase` | 0.0.2 | green | 1/1 |
 | `Movoa::MCP` | 0.1.0 | no_baseline | — |
-| `MQ::Posix` | 0.0.5 | partial | 4/5 |
+| `MQ::Posix` | 0.0.5 | green | 5/5 |
 | `MQTT::Client` | 0.2 | green | 1/1 |
 | `MUGS` | 0.1.4 | no_baseline | — |
 | `MUGS::Core` | 0.1.4 | green | 3/3 |
@@ -1201,7 +1200,7 @@ _None._
 | `P5unlink` | 0.0.1 | green | 1/1 |
 | `Pakku` | chou.5 | green | 4/4 |
 | `Parameterizable` | 0.0.4 | green | 2/2 |
-| `ParaSeq` | 0.2.7 | green | 48/48 |
+| `ParaSeq` | 0.2.7 | green | 46/46 |
 | `Parse::Paths` | 0.1.3 | green | 1/1 |
 | `Pastebin::Gist` | 1.004002 | no_baseline | — |
 | `Pastebin::Shadowcat` | 2.001003 | no_baseline | — |
@@ -1265,7 +1264,7 @@ _None._
 | `POSIX::PWDENT` | 0.0.2 | green | 2/2 |
 | `PostCocoon::Url` | 1.1 | green | 1/1 |
 | `Pray` | 0.2 | green | 1/1 |
-| `Precache` | 0.8.0 | green | 2/2 |
+| `Precache` | 0.10.2 | green | 2/2 |
 | `Premon` | 0.6.0 | green | 4/4 |
 | `Prettier::Table` | 1.1.3 | green | 13/13 |
 | `PrettyDump` | 1.2.3 | green | 16/16 |
@@ -1327,7 +1326,7 @@ _None._
 | `RakudoContainerfileBuilder` | 1.0.0 | no_baseline | — |
 | `RakudoPrereq` | 1.001005 | green | 2/2 |
 | `Rakuest` | 0.8.2 | green | 5/5 |
-| `Rakuish` | 1.34.0 | blocked_load | — |
+| `Rakuish` | 1.35.0 | partial | 58/59 |
 | `RakuPM` | 1.12.2 | green | 27/27 |
 | `RakuPMVerifyTmp` | 0.1.1 | green | 1/1 |
 | `RakupodObject` | 0.0.7 | no_baseline | — |
@@ -1344,8 +1343,8 @@ _None._
 | `ReadWriteLock` | 0.3.3 | green | 2/2 |
 | `RealDentalCosts::API` | 0.1.0 | no_baseline | — |
 | `Recipe::Parser` | 0.0.1 | green | 19/19 |
-| `Red` | 0.2.17 | blocked_load | — |
-| `Red::Driver::DuckDB` | 0.0.6 | blocked_load | — |
+| `Red` | 0.2.17 | partial | 130/137 |
+| `Red::Driver::DuckDB` | 0.0.6 | green | 1/1 |
 | `Red::Driver::MySQL` | 0.0.5 | green | 9/9 |
 | `Red::Driver::Pg` | 0.0.3 | green | 4/4 |
 | `RedFactory` | 0.0.3 | green | 3/3 |
@@ -1450,8 +1449,8 @@ _None._
 | `SQL::Builder` | 0.2.0 | green | 11/11 |
 | `SQL::Builder::ExecuteWithDBIish` | 0.0.1 | no_baseline | — |
 | `SQL::NamedPlaceholder` | 0.1.2 | green | 7/7 |
-| `SSH::LibSSH` | 0.10.2 | blocked_load | — |
-| `SSH::LibSSH::Tunnel` | 0.0.11 | blocked_load | — |
+| `SSH::LibSSH` | 0.10.2 | green | 1/1 |
+| `SSH::LibSSH::Tunnel` | 0.0.11 | green | 2/2 |
 | `static` | 0.0.1 | green | 14/14 |
 | `Staticish` | 0.0.9 | green | 4/4 |
 | `Statistics` | 0.0.6 | no_baseline | — |
@@ -1501,7 +1500,7 @@ _None._
 | `Template::Mojo` | 0.2.2 | green | 5/5 |
 | `Template::Mustache` | 1.2.7 | green | 13/13 |
 | `Template::Nest::Fast` | 0.3.0 | green | 10/10 |
-| `Template::Nest::XS` | 0.1.10 | no_baseline | — |
+| `Template::Nest::XS` | 0.1.10 | green | 8/8 |
 | `Template::Protone` | 0.1.4 | green | 3/3 |
 | `Term::Choose` | 2.0.7 | green | 5/5 |
 | `Term::Choose::Util` | 1.4.8 | green | 3/3 |
@@ -1617,7 +1616,7 @@ _None._
 | `Tomtit::Profile::Python` | 0.0.2 | green | 1/1 |
 | `Tomty` | 0.0.22 | green | 1/1 |
 | `TooLoo` | 2.0.2 | no_baseline | — |
-| `TOP` | 0.0.7 | blocked_load | — |
+| `TOP` | 0.0.7 | no_baseline | — |
 | `Touch` | 0.7.0 | green | 3/3 |
 | `Trait::Env` | 1.2 | green | 12/12 |
 | `Trait::IO` | 1.001001 | green | 2/2 |
