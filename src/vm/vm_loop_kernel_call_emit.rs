@@ -19,7 +19,10 @@ use std::collections::BTreeMap;
 
 /// The layout slot each lane of `call`'s receiver holds.
 // Cost: O(1).
-fn recv_attrs<'a>(objs: &'a crate::opcode::kernel_slot::ObjPrograms, call: &ObjCall) -> Option<&'a [u32]> {
+fn recv_attrs<'a>(
+    objs: &'a crate::opcode::kernel_slot::ObjPrograms,
+    call: &ObjCall,
+) -> Option<&'a [u32]> {
     match call.recv {
         CallRecv::Slot(s) => Some(&objs.virt_of(s)?.attrs),
         CallRecv::Temp(t) => Some(&objs.calls.get(t as usize)?.temp.as_ref()?.attrs),
@@ -53,7 +56,12 @@ impl Walk<'_> {
         {
             // The slot holds this iteration's object, and nothing jumps in
             // between the read and the call.
-            if !self.live.contains(&s) || incoming.range(i + 1..=call.call_ip as usize).next().is_some() {
+            if !self.live.contains(&s)
+                || incoming
+                    .range(i + 1..=call.call_ip as usize)
+                    .next()
+                    .is_some()
+            {
                 return None;
             }
             stack.push(K::VirtRef(s));
@@ -72,7 +80,11 @@ impl Walk<'_> {
         let lanes = match (call.recv, stack.pop()?) {
             (CallRecv::Slot(s), K::VirtRef(r)) if s == r => self.t.virt_lanes.get(&s)?.clone(),
             (CallRecv::Temp(t), K::VTemp(r)) if t == r => {
-                if incoming.range(call.recv_ip as usize + 1..=i).next().is_some() {
+                if incoming
+                    .range(call.recv_ip as usize + 1..=i)
+                    .next()
+                    .is_some()
+                {
                     return None;
                 }
                 self.t.temp_lanes.get(&t)?.clone()
@@ -92,7 +104,11 @@ impl Walk<'_> {
                 CallOp::Arg(a) => st.push(*args.get(usize::from(a))?),
                 CallOp::Add | CallOp::Sub | CallOp::Mul => {
                     let (y, x) = (st.pop()?, st.pop()?);
-                    st.push(if (x, y) == (K::Int, K::Int) { K::Int } else { K::Num });
+                    st.push(if (x, y) == (K::Int, K::Int) {
+                        K::Int
+                    } else {
+                        K::Num
+                    });
                 }
                 // `num_pow_const`: an `Int` base only.
                 CallOp::Pow(_) => {
@@ -150,7 +166,9 @@ impl Em<'_, '_> {
         let lanes: Vec<(ClValue, K)> = match call.recv {
             CallRecv::Slot(s) => {
                 let vars = self.virt_vars.get(&s)?.clone();
-                vars.iter().map(|&(var, k)| (self.b.use_var(var), k)).collect()
+                vars.iter()
+                    .map(|&(var, k)| (self.b.use_var(var), k))
+                    .collect()
             }
             CallRecv::Temp(t) => self.temps.get(&t)?.clone(),
         };

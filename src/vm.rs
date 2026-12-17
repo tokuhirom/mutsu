@@ -477,6 +477,10 @@ mod vm_loop_exit_guard;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel;
 #[cfg(feature = "jit")]
+mod vm_loop_kernel_call;
+#[cfg(feature = "jit")]
+mod vm_loop_kernel_call_emit;
+#[cfg(feature = "jit")]
 mod vm_loop_kernel_compile;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_elems;
@@ -494,10 +498,6 @@ mod vm_loop_kernel_obj;
 mod vm_loop_kernel_obj_emit;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_rat;
-#[cfg(feature = "jit")]
-mod vm_loop_kernel_call;
-#[cfg(feature = "jit")]
-mod vm_loop_kernel_call_emit;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_strv;
 #[cfg(feature = "jit")]
