@@ -250,6 +250,16 @@ pub fn destructure_binds(
                     then_expr: Box::new(method_result),
                     else_expr: Box::new(default.clone()),
                 },
+                // An absent `:%h` / `:@a` binds an empty Hash / Array, as a missing named
+                // `%` / `@` parameter of a signature does; binding the lookup's
+                // `Any` to it died "Odd number of elements" (Sprockets, #22560).
+                None if sub.name.starts_with(['%', '@']) && sub.sub_signature.is_none() => {
+                    Expr::Ternary {
+                        cond: Box::new(passed()),
+                        then_expr: Box::new(method_result),
+                        else_expr: Box::new(Expr::ArrayLiteral(Vec::new())),
+                    }
+                }
                 None => method_result,
             };
             // If the named param has a sub_signature (e.g. :key($k)),
