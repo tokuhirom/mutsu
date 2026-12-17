@@ -44,6 +44,24 @@ impl NativeRefKind {
         }
     }
 
+    /// The kind the typed `CArray` role `role` of `NativeCall/Types.rakumod`
+    /// reads its elements as (`IntTypedCArray[int32]` is `Int`). `None` for
+    /// any other role, `TypedCArray` included.
+    // Cost: O(|role|).
+    pub(crate) fn of_typed_carray_role(role: &str) -> Option<Self> {
+        let rest = role.strip_prefix("NativeCall::Types::CArray::")?;
+        let (kind, rest) = if let Some(rest) = rest.strip_prefix("IntTypedCArray") {
+            (Self::Int, rest)
+        } else if let Some(rest) = rest.strip_prefix("UIntTypedCArray") {
+            (Self::UInt, rest)
+        } else {
+            (Self::Num, rest.strip_prefix("NumTypedCArray")?)
+        };
+        // A lexical (`my`) role's name carries its `\0<id>` disambiguator,
+        // a parameterization its `[...]`.
+        matches!(rest.as_bytes().first(), None | Some(b'\0' | b'[')).then_some(kind)
+    }
+
     /// MoarVM's name for this reference type, which `.VAR.^name` reports.
     // Cost: O(1).
     fn type_name(self) -> &'static str {
