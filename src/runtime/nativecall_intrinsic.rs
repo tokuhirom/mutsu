@@ -42,7 +42,10 @@ use super::*;
 /// The role upstream NativeCall's `is native` trait composes into a routine.
 const NATIVE_ROLE: &str = "NativeCall::Native";
 
-use crate::runtime::begin_replay::native_trait::{code_source_file, is_pinned_nativecall_source};
+use crate::runtime::begin_replay::native_trait::{
+    code_source_file, dispatcher_is_pinned_nativecall, fnv1a64, is_pinned_nativecall_source,
+};
+use crate::runtime::native_pos_ref::NativeRefKind;
 use crate::runtime::nativecall_info::{self, CallsiteKey};
 
 /// Whether ADR-22471's intrinsics are on (`MUTSU_NATIVECALL_INTRINSICS=0`
@@ -144,5 +147,150 @@ impl Interpreter {
         sub.param_defs
             .iter()
             .any(|pd| !pd.named && pd.traits.iter().any(|t| t == "rw"))
+    }
+}
+
+/// The pinned `NativeCall/Types.rakumod` (ADR-22471 D2): the source of the
+/// typed `CArray` roles whose `AT-POS` the read intrinsic stands in for.
+/// Like [`PINNED_NATIVECALL_HASH`], the pin is a review: a changed file turns
+/// the intrinsic off until the roles' `AT-POS` is re-read and the pin updated.
+pub(crate) const PINNED_NATIVECALL_TYPES_HASH: u64 = 0xf03f_2caa_dbb4_4062;
+
+/// Whether `path` is the pinned `NativeCall/Types.rakumod`. The last path
+/// asked and its answer are remembered: every typed role's `AT-POS` comes
+/// from the one file, so a read compares one string.
+// Cost: O(|path|) when it is the last path asked; else O(n), n = file size.
+fn is_pinned_nativecall_types_source(path: &str) -> bool {
+    thread_local! {
+        static LAST: std::cell::RefCell<Option<(Box<str>, bool)>> =
+            const { std::cell::RefCell::new(None) };
+    }
+    LAST.with(|last| {
+        let mut last = last.borrow_mut();
+        if let Some((seen, pinned)) = last.as_ref()
+            && **seen == *path
+        {
+            return *pinned;
+        }
+        let pinned = std::fs::read(path)
+            .is_ok_and(|bytes| fnv1a64(&bytes) == PINNED_NATIVECALL_TYPES_HASH);
+        *last = Some((path.into(), pinned));
+        pinned
+    })
+}
+
+/// [`dispatcher_is_pinned_nativecall`] for the subscript family, remembered
+/// for the last dispatcher asked. The family only changes by growing
+/// (`add_dispatchee`), so the dispatcher and its candidate count identify
+/// the answer.
+// Cost: O(c) to count the candidates, c = the family's; O(c) file checks on a
+// new dispatcher.
+fn subscript_family_is_pinned(dispatcher: &Value) -> bool {
+    thread_local! {
+        // The dispatcher is held, so its address names no other value.
+        static LAST: std::cell::RefCell<Option<(Value, usize, bool)>> =
+            const { std::cell::RefCell::new(None) };
+    }
+    let ValueView::Sub(data) = dispatcher.view() else {
+        return false;
+    };
+    let Some(count) = Interpreter::captured_dispatch_candidates(&data).map(|c| c.len()) else {
+        return false;
+    };
+    LAST.with(|last| {
+        let mut last = last.borrow_mut();
+        if let Some((seen, seen_count, pinned)) = last.as_ref()
+            && *seen_count == count
+            && let ValueView::Sub(seen_data) = seen.view()
+            && crate::gc::Gc::ptr_eq(&seen_data, &data)
+        {
+            return *pinned;
+        }
+        let pinned = dispatcher_is_pinned_nativecall(dispatcher);
+        *last = Some((dispatcher.clone(), count, pinned));
+        pinned
+    })
+}
+
+impl Interpreter {
+    /// ADR-22471 D2: `$c[$i]` for a typed `CArray` instance and an `Int`
+    /// index, when the subscript resolves NativeCall's imported
+    /// `postcircumfix:<[ ]>` family. Answers what that family's candidate
+    /// answers -- `array.AT-POS($pos)`, which for the typed roles of
+    /// `NativeCall/Types.rakumod` is `nqp::atposref_{i,u,n}(self, $pos)` --
+    /// without running either routine. `None` leaves the read to the family.
+    ///
+    /// The guards, all read at each call: the family's every candidate comes
+    /// from the pinned NativeCall; the instance's class declares `AT-POS`
+    /// itself, only through one typed role, from the pinned `Types.rakumod`
+    /// (a user subclass with its own `AT-POS` is another class); the index
+    /// is an `Int`.
+    // Cost: O(c + a), c = the family's candidates, a = the class's `AT-POS`
+    // candidates (a few probes each; the source pins are cached).
+    pub(crate) fn try_carray_read_intrinsic(
+        &mut self,
+        target: &Value,
+        index: &Value,
+    ) -> Option<Result<Value, RuntimeError>> {
+        if !nativecall_intrinsics_enabled() {
+            return None;
+        }
+        let ValueView::Int(pos) = index.view() else {
+            return None;
+        };
+        let ValueView::Instance { class_name, .. } = target.view() else {
+            return None;
+        };
+        let kind = self.typed_carray_read_kind(class_name)?;
+        let dispatcher = self.lexical_operator_dispatcher("postcircumfix:<[ ]>")?;
+        if !subscript_family_is_pinned(dispatcher) {
+            return None;
+        }
+        // `nqp::atposref_*(self, $pos)` on CArray storage (`nqp_ops_native`).
+        let len = Self::nqp_elems_len_of(target).unwrap_or(0);
+        Some(
+            crate::runtime::nqp_backing::resolve_index(pos, len)
+                .map(|i| crate::runtime::native_pos_ref::native_pos_ref(target.clone(), i as i64, kind)),
+        )
+    }
+
+    /// Which typed `CArray` role's `AT-POS` the class `class` answers with,
+    /// when every `AT-POS` candidate it declares comes from one of the
+    /// pinned `Types.rakumod` typed roles.
+    // Cost: O(a), a = the class's `AT-POS` candidates.
+    fn typed_carray_read_kind(&self, class: Symbol) -> Option<NativeRefKind> {
+        let overloads = self.registry().user_method_overloads_sym(class, crate::sym!("AT-POS"))?;
+        let mut kind = None;
+        for def in overloads.iter() {
+            let role = def.role_origin.as_deref()?;
+            let this = NativeRefKind::of_typed_carray_role(role)?;
+            if kind.is_some_and(|k| k != this) {
+                return None;
+            }
+            let file = def.source_file.as_deref()?;
+            if !is_pinned_nativecall_types_source(file) {
+                return None;
+            }
+            kind = Some(this);
+        }
+        kind
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PINNED_NATIVECALL_TYPES_HASH, fnv1a64};
+
+    /// The pin is a review, not a computation: when this fails, re-read the
+    /// typed roles' `AT-POS` against ADR-22471 D2 before updating it.
+    #[test]
+    fn the_types_pin_matches_the_shipped_file() {
+        let shipped = include_bytes!("../../modules/Rakudo-Core/lib/NativeCall/Types.rakumod");
+        assert_eq!(
+            fnv1a64(shipped),
+            PINNED_NATIVECALL_TYPES_HASH,
+            "NativeCall/Types.rakumod changed: review its typed CArray roles' AT-POS \
+             (ADR-22471 D2) and update PINNED_NATIVECALL_TYPES_HASH"
+        );
     }
 }

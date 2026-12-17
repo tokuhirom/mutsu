@@ -1422,6 +1422,12 @@ impl Interpreter {
             // type (#21074).
             && !(is_positional && self.plain_list_skips_user_subscript_filled(&target))
         {
+            // A typed `CArray` element read through NativeCall's imported
+            // family, answered by the VM (ADR-22471 D2).
+            if is_positional && let Some(elem) = self.try_carray_read_intrinsic(&target, &index) {
+                self.stack.push(elem?);
+                return Ok(());
+            }
             let op_name = crate::lexical_builtin_op::postcircumfix_of_subscript(is_positional);
             let args = vec![target.clone(), index.clone()];
             // The candidates a block-scoped `use` imported come first; none
