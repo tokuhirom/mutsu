@@ -236,3 +236,100 @@ use anyway, so it moves with the same invalidation.
 |---|---|---|
 | S1 | D1, the kill switch, the parity test | per-call Ir on the `EuclideanDistance` repro before/after; t/nativecall and the bundled NativeCall suites (OpenSSL, DBIish) green |
 | S2 | D2 with the `Types.rakumod` pin and its parity test | per-read Ir on a `$c[$i]` loop; Trie-creation-native callgrind before/after |
+| S3 | Amendment 1: D5 (typed `CArray` element store) and D6 (`CArray[T].new()`) | per-store and per-`new` Ir; Trie-creation-native and Find-clusters before/after |
+
+## Amendment 1 (2026-12-18): element stores and the no-argument `new`
+
+- **Status**: Accepted (2026-12-18, by tokuhirom, as proposed)
+- **Why**: S1 and S2 measured on the two NativeCall scripts of #21074: Trie-creation-native
+  −17%, Find-clusters −10% (same binary, `MUTSU_NATIVECALL_INTRINSICS=0` vs on). §3 expected more
+  from D2 on Trie-creation-native, but that script's 34.8% in the imported `[ ]` is element
+  *stores* (`$result[$i] = $token.Str` into a `CArray[Str]`), not reads. What one word costs
+  there now (callgrind, profiling build, an 8-token word):
+
+  | step of `native-trie-insert` | Ir |
+  |---|---|
+  | `CArray[Str].new` | ~61k |
+  | 9 element stores (`ASSIGN-POS` through the index-assign op) | ~19k each, ~170k in all |
+  | the `.kv` loop, `.Str`, `elems` | ~145k |
+  | `c-insert` (D1) and its `Real()` coercions | ~143k |
+  | **total** | **~519k** |
+
+  Find-clusters' `euclidean-distance` builds two `CArray[num64]` per call (`.new`, then three
+  stores each). A store of a typed `CArray` element runs the pinned role's `ASSIGN-POS`, a
+  one-line `nqp::bindpos_*` body, but pays ~13k of the generic index-assign layers around it
+  (`exec_index_assign_expr_named_op_inner`, the straight-line method lookup and frame). A
+  `CArray[T].new()` with no argument is `nqp::create(self)`, but pays ~50k of generic method
+  dispatch on a mixin type object (built-in shadow checks, the multi's candidate ranking, the
+  mixin method walk).
+
+### D5. The typed `CArray` element store intrinsic
+
+`$c[$i] = $v`, when the VM's index-assign op resolves `ASSIGN-POS` on the receiver, is answered
+directly when **all** of these hold:
+
+1. The index is an `Int` that fits a native `int`.
+2. The receiver is a concrete instance whose class declares `ASSIGN-POS` itself, every candidate
+   from one typed role of the pinned `NativeCall/Types.rakumod` (the D2 check, applied to
+   `ASSIGN-POS`).
+3. The value has the type the role's direct candidate takes: an `Int` (machine word) for
+   `IntTypedCArray`, a non-negative `Int` for `UIntTypedCArray` (a negative one keeps upstream's
+   path), a `Num` for `NumTypedCArray`, any value for
+   `TypedCArray` (whose every `ASSIGN-POS` is `nqp::bindpos(self, $pos, nqp::decont(value))`).
+   Any other value (a `Str` into an int array, which upstream coerces with `.Int`; a type
+   object, which no candidate takes) goes to the general path, so coercions and errors stay
+   upstream's.
+
+The intrinsic runs the same Rust function as the candidate's `nqp::bindpos_i`/`_u`/`_n`/`bindpos`
+op, with the same operands, and answers what the assignment answers today.
+
+Where the check runs: for a target held in a plain `$` lexical (`my $c = CArray[Str].new;
+$c[$i] = ...`, the shape both scripts use), at the start of the element-store op, before its
+generic layers (lazy reification, shared-array striping, the package-lexical seeding); for any
+other target, where the index-assign op has resolved `ASSIGN-POS` on the receiver, just before
+it would call the method. A bind (`:=`) never takes it.
+
+### D6. `CArray[T].new()` with no arguments
+
+A method call `.new` with no arguments on a type object that is a typed `CArray` parameterization
+(its class takes `AT-POS` from one pinned typed role, as D2 checks, and the first class in its MRO
+that declares `new` is the pinned `Types.rakumod` `CArray` class, every candidate from the pinned
+file) answers `nqp::create(self)`, which is what the `new(::?CLASS:)` candidate does.
+A call with arguments, a user subclass (another class, whose `new` may be its own), and an
+`.^add_method('new', ...)` take the general path. The check sits on the method-call op's
+type-object path, ahead of method resolution; it reads only the receiver's class and the
+registry's `new` row, so it does not touch the call-plan machinery of other method calls.
+
+### Guards, pins and parity
+
+D5 and D6 use D2's `Types.rakumod` pin, are evaluated at
+each call, are turned off by `MUTSU_NATIVECALL_INTRINSICS=0`, and keep the vendored files
+verbatim. Each slice adds a `t/nativecall/` test that compares results with raku and with the
+switch off: int/uint/num/Str stores, a store past the end (the array grows), a `Str` into an int
+array (`.Int` coercion), a type object stored into a `CArray[Str]` (a NULL), a subclass with its
+own `ASSIGN-POS` or `new`, `CArray[T].new(1, 2, 3)`, and `.new` on a subclass.
+
+An existing pin, `tests/carray_store_takes_straight_line_lane.rs` (#16215: a CArray store takes
+the straight-line role-method lane, not a full method frame), now runs with
+`MUTSU_NATIVECALL_INTRINSICS=0`. With D5 on, those stores never reach a method; the lane is still
+what every store D5 declines takes, so the pin keeps guarding it.
+
+### Expected gain, and what was measured
+
+Per store ~19k to ~6k, per `new()` ~61k to ~10k. Trie-creation-native's `native-trie-insert`
+for an 8-token word: ~519k to ~350k (about −30% of the script's hot loop); Find-clusters'
+`euclidean-distance`: two `new` and six stores, ~180k of its ~330k. About 150 lines of Rust.
+
+Measured on the implementation (branch `perf/22471-carray-store-new`, profiling build, callgrind
+per op; wall times on the same binary with all four intrinsics on vs `MUTSU_NATIVECALL_INTRINSICS=0`,
+two runs each):
+
+| | before | after |
+|---|---|---|
+| `CArray[Str]` / `CArray[num64]` element store | ~22k / ~20k Ir | ~8k / ~7k Ir |
+| `CArray[Str].new` | ~67k Ir | ~26k Ir |
+| `native-trie-insert`, 8-token word | ~519k Ir | ~264k Ir |
+| Trie-creation-native | 31.6 s | 16.0 s (−49%) |
+| Find-clusters (`srand(7)` prepended) | 54.0 s | 38.0 s (−30%) |
+
+S1 and S2 alone gave −17% and −10% on the same two scripts.
