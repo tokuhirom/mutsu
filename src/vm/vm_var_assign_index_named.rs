@@ -994,6 +994,17 @@ impl Interpreter {
                 // The assignment's value is what the protocol method returns,
                 // as in rakudo: `my ($node, $v) = $list[0] = 9` gets
                 // Functional::LinkedList's `ASSIGN-POS` pair.
+                // A typed `CArray` element store (ADR-22471 amendment 1, D5).
+                if is_positional
+                    && method == assign_method
+                    && bind_source.is_none()
+                    && let Some(result) =
+                        self.try_carray_store_intrinsic(&target, &idx_arg, &val_arg)
+                {
+                    let result = result?;
+                    self.stack.push(result);
+                    return Ok(());
+                }
                 let args = vec![idx_arg, val_arg];
                 let method_sym = if method == assign_method {
                     assign_method_sym

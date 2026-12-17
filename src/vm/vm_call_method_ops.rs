@@ -524,6 +524,20 @@ impl Interpreter {
         if self.try_nil_absorb_lane(name, arity, modifier_idx, quoted, arg_sources_idx)? {
             return Ok(());
         }
+        // `CArray[T].new()` (ADR-22471 amendment 1, D6).
+        if arity == 0
+            && modifier_idx.is_none()
+            && !quoted
+            && name.sym == crate::sym!("new")
+            && let Some(receiver) = self.stack.last()
+            && matches!(receiver.view(), ValueView::Mixin(..))
+            && let Some(result) = self.try_carray_new_intrinsic(&receiver.clone())
+        {
+            let value = result?;
+            self.stack.pop();
+            self.stack.push(value);
+            return Ok(());
+        }
         // `.Str` on a plain Str / Int (`vm_str_coercion_lane`).
         if let Some(result) =
             self.try_str_coercion_lane(name.sym, arity, modifier_idx, quoted, None)

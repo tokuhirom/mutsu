@@ -462,6 +462,18 @@ impl Interpreter {
                 *slot = slot.clone().hllize_for_binding();
             }
         }
+        // `$c[$i] = $v` on a typed `CArray` held in a plain `$` local
+        // (ADR-22471 amendment 1, D5), before the general store's layers.
+        if is_positional
+            && !concat_append
+            && !element_share
+            && let Some(result) = self.try_carray_store_lane(code, name_idx, target_slot)
+        {
+            let value = result?;
+            self.stack.truncate(self.stack.len() - 2);
+            self.stack.push(value);
+            return Ok(());
+        }
         // The value of an element bind is what was bound (#18260).
         let bound = self.nested_bind_expression_value(1);
         // A private aggregate attribute's slot is refreshed from the cell and
@@ -496,5 +508,39 @@ impl Interpreter {
         self.attr_elem_op_epilogue(code, name_idx, pre);
         self.answer_bind_expression_value(bound);
         Ok(())
+    }
+
+    /// [`Self::try_carray_store_intrinsic`] for a store whose target is a
+    /// plain `$name` local (named without its sigil): the stack is `[value, index]`. `None` (stack
+    /// untouched) for any other target, or a bind (its value is a marker pair).
+    // Cost: O(1) to decline; else the intrinsic's role check and op.
+    fn try_carray_store_lane(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        target_slot: Option<u32>,
+    ) -> Option<Result<Value, crate::value::RuntimeError>> {
+        let slot = target_slot? as usize;
+        let n = self.stack.len();
+        if n < 2 || slot >= self.locals.len() {
+            return None;
+        }
+        // A scalar variable's name is stored without its `$`.
+        if !Self::const_str(code, name_idx)
+            .as_bytes()
+            .first()
+            .is_some_and(|c| c.is_ascii_alphabetic() || *c == b'_')
+        {
+            return None;
+        }
+        let target = self.locals[slot].deref_container();
+        if !matches!(target.view(), ValueView::Instance { .. }) {
+            return None;
+        }
+        let (value, index) = (self.stack[n - 2].clone(), self.stack[n - 1].clone());
+        if value.is_any_pair_value() {
+            return None;
+        }
+        self.try_carray_store_intrinsic(&target, &index, &value)
     }
 }
