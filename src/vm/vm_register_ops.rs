@@ -1599,7 +1599,7 @@ impl Interpreter {
         if !self.routines().functions.has_pending() {
             return;
         }
-        for name in cc.bare_callee_names() {
+        for &name in cc.bare_callee_names() {
             self.materialize_pending_base(crate::runtime::function_table_pending::pending_base_of(
                 name,
             ));
