@@ -240,7 +240,7 @@ use anyway, so it moves with the same invalidation.
 
 ## Amendment 1 (2026-12-18): element stores and the no-argument `new`
 
-- **Status**: Proposed
+- **Status**: Accepted (2026-12-18, by tokuhirom, as proposed)
 - **Why**: S1 and S2 measured on the two NativeCall scripts of #21074: Trie-creation-native
   −17%, Find-clusters −10% (same binary, `MUTSU_NATIVECALL_INTRINSICS=0` vs on). §3 expected more
   from D2 on Trie-creation-native, but that script's 34.8% in the imported `[ ]` is element
