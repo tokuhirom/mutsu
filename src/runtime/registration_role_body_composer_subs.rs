@@ -233,7 +233,7 @@ impl Interpreter {
         marks.insert(name.clone());
     }
 });
-        self.package_lexicals_write(|table| {
+        self.lexicals.package_lexicals_write(|table| {
             let store = table.entry(scope.to_string()).or_default();
             for (name, value) in shared {
                 store.insert(name, value);

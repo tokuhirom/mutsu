@@ -213,7 +213,7 @@ impl Interpreter {
     // Cost: O(1) plus the table write (a copy of one shared shard).
     pub(crate) fn publish_our_routine(&self, key: Symbol, def: Arc<crate::ast::FunctionDef>) {
         if self
-            .our_table()
+            .lexicals.our_table()
             .routines
             .get(&key)
             .is_some_and(|stored| Arc::ptr_eq(stored, &def))
@@ -232,7 +232,7 @@ impl Interpreter {
         if let Some(def) = self.routines().our_scoped_functions.get(&key) {
             return Some(def.clone());
         }
-        let table = self.our_table();
+        let table = self.lexicals.our_table();
         if table.routines.is_empty() {
             return None;
         }
@@ -248,7 +248,7 @@ impl Interpreter {
         &self,
         candidates: Option<&[Symbol]>,
     ) -> Vec<(Symbol, Arc<crate::ast::FunctionDef>)> {
-        let table = self.our_table();
+        let table = self.lexicals.our_table();
         if table.routines.is_empty() {
             return Vec::new();
         }
@@ -276,12 +276,6 @@ impl Interpreter {
         }
     }
 
-    /// This thread's snapshot of the `our` variable store.
-    // Cost: O(1), see `WorldCell::read`.
-    #[inline]
-    pub(crate) fn our_table(&self) -> std::cell::Ref<'_, OurVarTable> {
-        self.lexicals.our_vars.read()
-    }
 
     /// Store `value` under `key` exactly as spelled and publish it to every
     /// thread. A re-store of the cell already stored there is not a write.
@@ -289,7 +283,7 @@ impl Interpreter {
     pub(crate) fn our_table_insert(&self, key: String, value: Value) {
         if let ValueView::ContainerRef(new_cell) = value.view()
             && let Some(ValueView::ContainerRef(old_cell)) =
-                self.our_table().get(&key).map(Value::view)
+                self.lexicals.our_table().get(&key).map(Value::view)
             && crate::gc::Gc::ptr_eq(&old_cell, &new_cell)
         {
             return;
@@ -299,7 +293,7 @@ impl Interpreter {
         // route (#18779).
         let core_bind = key
             .strip_prefix("&CORE::")
-            .is_some_and(|bare| !self.our_table().core_routine_bound(Symbol::intern(bare)));
+            .is_some_and(|bare| !self.lexicals.our_table().core_routine_bound(Symbol::intern(bare)));
         self.lexicals
             .our_vars
             .write(|table| table.insert(key, value));
@@ -316,7 +310,7 @@ impl Interpreter {
     // Cost: O(1) when already recorded so; otherwise one table write.
     pub(crate) fn our_table_mark_term(&self, key: Symbol, term: bool) {
         {
-            let table = self.our_table();
+            let table = self.lexicals.our_table();
             let (is, is_other) = if term {
                 (table.is_term_key(key), table.is_scalar_key(key))
             } else {
@@ -345,7 +339,7 @@ impl Interpreter {
             return;
         }
         let sym = Symbol::intern(name);
-        if self.our_table().is_term_key(sym) {
+        if self.lexicals.our_table().is_term_key(sym) {
             return;
         }
         self.our_table_mark_term(sym, false);
@@ -361,7 +355,7 @@ impl Interpreter {
     /// through the root reaches the table too.
     // Cost: O(|key|); one table write for a value not yet in a container.
     pub(crate) fn our_var_pinned_root(&mut self, key: &str) -> Option<&mut Value> {
-        let stored = self.our_table().get(key).cloned()?;
+        let stored = self.lexicals.our_table().get(key).cloned()?;
         let stored = if stored.is_container_ref() || is_shared_container(&stored) {
             stored
         } else {
@@ -386,7 +380,7 @@ impl Interpreter {
         replacement: impl FnOnce(&Value) -> Option<Value>,
     ) -> bool {
         let new_value = {
-            let table = self.our_table();
+            let table = self.lexicals.our_table();
             let Some(old) = table.get(key) else {
                 return false;
             };
@@ -408,4 +402,13 @@ impl Interpreter {
 // Cost: O(1).
 fn is_shared_container(value: &Value) -> bool {
     matches!(value.view(), ValueView::Array(..) | ValueView::Hash(..))
+}
+
+impl crate::runtime::lexical_state::LexicalState {
+    /// This thread's snapshot of the `our` variable store.
+    // Cost: O(1), see `WorldCell::read`.
+    #[inline]
+    pub(crate) fn our_table(&self) -> std::cell::Ref<'_, OurVarTable> {
+        self.our_vars.read()
+    }
 }

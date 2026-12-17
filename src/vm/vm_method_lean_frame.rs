@@ -320,7 +320,7 @@ impl Interpreter {
             // and `$!` for the callees this body runs.
             self.env_mut().set_callable_id(method_callable_id as i64);
         }
-        let saved_var_bindings = self.take_var_bindings();
+        let saved_var_bindings = self.lexicals.take_var_bindings();
         self.push_method_class_sym(owner_sym, Some(false));
         let body_package = match body_package {
             Some(package) => package,
@@ -478,7 +478,8 @@ impl Interpreter {
         // A method's `state` is keyed by its type; the body has none
         // (`lean_frame_eligible`), but a block nested in it may ask.
         let saved_state_scope = self.lexicals.state_scope_id.take();
-        self.scope_method_state_sym(method_sym, receiver_class, owner_sym);
+        self.lexicals
+            .scope_method_state_sym(method_sym, receiver_class, owner_sym);
         self.reconcile_captured_readonly_ex(
             method_def.captured_readonly.as_ref(),
             cc,
@@ -547,12 +548,12 @@ impl Interpreter {
                 self.clone_env()
             });
 
-        let method_var_bindings = self.take_var_bindings();
+        let method_var_bindings = self.lexicals.take_var_bindings();
         let mut restored_bindings = saved_var_bindings;
         for (k, v) in method_var_bindings {
             restored_bindings.insert(k, v);
         }
-        self.restore_var_bindings(restored_bindings);
+        self.lexicals.restore_var_bindings(restored_bindings);
 
         self.pop_routine();
         self.pop_method_class();

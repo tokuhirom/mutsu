@@ -521,7 +521,7 @@ impl Interpreter {
             // returned, so the closure scope is also the only surviving key in
             // that case. A closure frame is still a block frame, so use the
             // state scope itself to distinguish these two cases.
-            let scope = if self.state_scope_belongs_to_routine() {
+            let scope = if self.lexicals.state_scope_belongs_to_routine() {
                 crate::state_scope::StateScopeId::Invocation(self.enclosing_routine_invocation_id())
             } else {
                 self.lexicals
@@ -548,21 +548,6 @@ impl Interpreter {
             .find(|f| !f.is_block)
             .map(|f| f.invocation_id)
             .unwrap_or(0)
-    }
-
-    /// Whether the active state scope is the registration clone of the
-    /// enclosing named routine rather than the identity of a direct callback.
-    /// Carrier-evaluated blocks (notably string interpolation) inherit the
-    /// routine's scope without pushing a block frame; direct map callbacks set
-    /// the scope to their own fresh `SubData` identity instead.
-    fn state_scope_belongs_to_routine(&self) -> bool {
-        matches!(
-            self.lexicals.state_scope_id.get(),
-            Some(
-                crate::state_scope::StateScopeId::Routine(_)
-                    | crate::state_scope::StateScopeId::Type(_)
-            )
-        )
     }
 
     /// The value of a per-call anonymous state, which the state store owns
@@ -672,7 +657,7 @@ impl Interpreter {
 
     pub(super) fn anon_state_value(&self, name: &str) -> Option<Value> {
         let key = self.anon_state_key(name)?;
-        self.get_state_var(key).cloned()
+        self.lexicals.get_state_var(key).cloned()
     }
 
     pub(super) fn sync_anon_state_value(&mut self, name: &str, value: &Value) {
@@ -701,5 +686,22 @@ impl Interpreter {
         name.strip_prefix("term:<")
             .or_else(|| name.strip_prefix("&term:<"))
             .and_then(|s| s.strip_suffix('>'))
+    }
+}
+
+impl crate::runtime::lexical_state::LexicalState {
+    /// Whether the active state scope is the registration clone of the
+    /// enclosing named routine rather than the identity of a direct callback.
+    /// Carrier-evaluated blocks (notably string interpolation) inherit the
+    /// routine's scope without pushing a block frame; direct map callbacks set
+    /// the scope to their own fresh `SubData` identity instead.
+    fn state_scope_belongs_to_routine(&self) -> bool {
+        matches!(
+            self.state_scope_id.get(),
+            Some(
+                crate::state_scope::StateScopeId::Routine(_)
+                    | crate::state_scope::StateScopeId::Type(_)
+            )
+        )
     }
 }

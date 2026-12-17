@@ -239,7 +239,7 @@ impl Interpreter {
                 {
                     return Some(Err(e));
                 }
-                Ok(self.get_hll_sym(&hll, &name))
+                Ok(self.lexicals.get_hll_sym(&hll, &name))
             }
             // Cost: O(m), m = chars of $hll + $name (copied, then hashed).
             "bindhllsym" => {
@@ -249,7 +249,7 @@ impl Interpreter {
                     .unwrap_or_default();
                 let name = args.get(1).map(|v| v.to_string_value()).unwrap_or_default();
                 let value = args.get(2).cloned().unwrap_or(Value::NIL);
-                self.set_hll_sym(hll, name, value.clone());
+                self.lexicals.set_hll_sym(hll, name, value.clone());
                 Ok(value)
             }
             // nqp::getcurhllsym($name) / nqp::bindcurhllsym($name, $value): the
@@ -261,7 +261,7 @@ impl Interpreter {
                     .first()
                     .map(|v| v.to_string_value())
                     .unwrap_or_default();
-                Ok(self.get_hll_sym("Raku", &name))
+                Ok(self.lexicals.get_hll_sym("Raku", &name))
             }
             // Cost: O(m), m = chars of $name (copied, then hashed).
             "bindcurhllsym" => {
@@ -270,7 +270,7 @@ impl Interpreter {
                     .map(|v| v.to_string_value())
                     .unwrap_or_default();
                 let value = args.get(1).cloned().unwrap_or(Value::NIL);
-                self.set_hll_sym("Raku".to_string(), name, value.clone());
+                self.lexicals.set_hll_sym("Raku".to_string(), name, value.clone());
                 Ok(value)
             }
             // The types the HLL boxes a native int / num / str into.

@@ -410,7 +410,7 @@ impl Interpreter {
             && !crate::qualified::is_global_package(data.package)
         {
             let package = data.package.resolve();
-            if self.class_has_package_lexicals(&package) {
+            if self.lexicals.class_has_package_lexicals(&package) {
                 self.inject_class_body_statics_saving(&package, &mut shadowed_by_statics);
             }
         }

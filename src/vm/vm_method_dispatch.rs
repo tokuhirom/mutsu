@@ -9,40 +9,6 @@ use crate::vm::vm_method_frame_plan::LocalInit;
 pub(crate) const ATTR_ALIAS_META_PREFIX: &str = "__mutsu_attr_alias::";
 
 impl Interpreter {
-    /// Ordinary methods own state through their declaring/composing type;
-    /// inherited methods retain that owner. A metamethod instead belongs to
-    /// each receiver's HOW, including dynamically composed receiver types.
-    // Cost: O(1), except O(n) to intern a metamethod receiver name of n bytes.
-    pub(super) fn scope_method_state(
-        &self,
-        method_name: &str,
-        receiver_class_name: &str,
-        owner: Symbol,
-    ) {
-        let owner = if method_name.starts_with('^') {
-            Symbol::intern(receiver_class_name)
-        } else {
-            owner
-        };
-        self.lexicals
-            .state_scope_id
-            .set(Some(crate::state_scope::StateScopeId::Type(owner.id())));
-    }
-
-    /// [`Self::scope_method_state`] for a caller holding both names as
-    /// symbols: no re-intern of the receiver's class for a metamethod.
-    // Cost: O(1).
-    pub(super) fn scope_method_state_sym(&self, method: Symbol, receiver: Symbol, owner: Symbol) {
-        let owner = if method.as_str().starts_with('^') {
-            receiver
-        } else {
-            owner
-        };
-        self.lexicals
-            .state_scope_id
-            .set(Some(crate::state_scope::StateScopeId::Type(owner.id())));
-    }
-
     /// Call a compiled method body (MethodDef with compiled_code).
     /// Mirrors `Interpreter::run_resolved_method_celled` but executes bytecode.
     ///
@@ -270,7 +236,7 @@ impl Interpreter {
         // Clear var_bindings so attribute aliases from outer interpreter-level
         // method calls don't leak into compiled method locals (e.g. `x → !x`
         // from forward_resolved_delegation shadowing a local parameter `x`).
-        let saved_var_bindings = self.take_var_bindings();
+        let saved_var_bindings = self.lexicals.take_var_bindings();
 
         // The owner's role-ness is asked here once per call and handed to the
         // frame, so the body's attribute accesses never ask it again.
@@ -444,7 +410,7 @@ impl Interpreter {
                             base = coerced;
                         }
                         if !self.type_matches_value(expected, &base) {
-                            self.restore_var_bindings(saved_var_bindings);
+                            self.lexicals.restore_var_bindings(saved_var_bindings);
                             if cc.uses_dispatcher {
                                 self.pop_method_samewith_context();
                             }
@@ -735,7 +701,7 @@ impl Interpreter {
             Ok(bindings) => bindings,
             Err(e) => {
                 self.pop_routine();
-                self.restore_var_bindings(saved_var_bindings);
+                self.lexicals.restore_var_bindings(saved_var_bindings);
                 if cc.uses_dispatcher {
                     self.pop_method_samewith_context();
                 }
@@ -796,10 +762,11 @@ impl Interpreter {
         // loads and writeback. Inherited methods retain that owner; a separate
         // role composition owns separate state. Restore the caller after sync.
         let saved_state_scope = self.lexicals.state_scope_id.take();
-        self.scope_method_state(method_name, receiver_class_name, owner_sym);
+        self.lexicals
+            .scope_method_state(method_name, receiver_class_name, owner_sym);
         // Load persisted state variable values
         for (slot, key) in &cc.state_locals {
-            if let Some(val) = self.get_state_var(self.scoped_state_key(*key)) {
+            if let Some(val) = self.lexicals.get_state_var(self.scoped_state_key(*key)) {
                 self.locals[*slot] = val.clone();
             }
         }
@@ -1000,12 +967,12 @@ impl Interpreter {
         // every write and every `:=` bind reaches it when it runs (ADR-18356),
         // so the exit has nothing to reconcile.
         if can_skip_merge {
-            let method_var_bindings = self.take_var_bindings();
+            let method_var_bindings = self.lexicals.take_var_bindings();
             let mut restored_bindings = saved_var_bindings;
             for (k, v) in method_var_bindings {
                 restored_bindings.insert(k, v);
             }
-            self.restore_var_bindings(restored_bindings);
+            self.lexicals.restore_var_bindings(restored_bindings);
 
             self.pop_routine();
             if cc.uses_dispatcher {
@@ -1206,12 +1173,12 @@ impl Interpreter {
                     .extend(rw_writeback.iter().map(|(source, _)| source.clone()));
             }
 
-            let method_var_bindings = self.take_var_bindings();
+            let method_var_bindings = self.lexicals.take_var_bindings();
             let mut restored_bindings = saved_var_bindings;
             for (k, v) in method_var_bindings {
                 restored_bindings.insert(k, v);
             }
-            self.restore_var_bindings(restored_bindings);
+            self.lexicals.restore_var_bindings(restored_bindings);
 
             self.pop_routine();
             if cc.uses_dispatcher {
@@ -1812,7 +1779,7 @@ impl Interpreter {
         } else {
             no_role_binding_names()
         };
-        let saved_var_bindings = self.take_var_bindings();
+        let saved_var_bindings = self.lexicals.take_var_bindings();
         self.push_method_class_sym(owner_sym, Some(owner_is_role));
         // See the matching comment in `call_compiled_method`.
         if cc.uses_dispatcher {
@@ -1858,7 +1825,7 @@ impl Interpreter {
         // the binding error is returned.
         macro_rules! unwind_fast_bind {
             () => {{
-                self.restore_var_bindings(saved_var_bindings);
+                self.lexicals.restore_var_bindings(saved_var_bindings);
                 if cc.uses_dispatcher {
                     self.pop_method_samewith_context();
                 }
@@ -2516,12 +2483,13 @@ impl Interpreter {
         // See the sibling path: a method body's `state` is keyed by the method,
         // not by the caller's closure scope. Restored after the sync.
         let saved_state_scope = self.lexicals.state_scope_id.take();
-        self.scope_method_state(method_name, receiver_class_name, owner_sym);
+        self.lexicals
+            .scope_method_state(method_name, receiver_class_name, owner_sym);
         // Load persisted state variable values
         for (slot, key) in &cc.state_locals {
             // `state_scope_id` is `None` here (cleared just above), so this
             // resolves the raw, unscoped key.
-            if let Some(val) = self.get_state_var(self.scoped_state_key(*key)) {
+            if let Some(val) = self.lexicals.get_state_var(self.scoped_state_key(*key)) {
                 self.locals[*slot] = val.clone();
             }
         }
@@ -2690,12 +2658,12 @@ impl Interpreter {
                 self.sync_env_from_locals(cc);
                 self.clone_env()
             });
-        let method_var_bindings = self.take_var_bindings();
+        let method_var_bindings = self.lexicals.take_var_bindings();
         let mut restored_bindings = saved_var_bindings;
         for (k, v) in method_var_bindings {
             restored_bindings.insert(k, v);
         }
-        self.restore_var_bindings(restored_bindings);
+        self.lexicals.restore_var_bindings(restored_bindings);
 
         self.pop_routine();
         if cc.uses_dispatcher {
@@ -3079,6 +3047,40 @@ fn signature_reads_only_builtins(method_def: &crate::runtime::MethodDef) -> bool
 /// stores them (ADR-14843).
 fn is_fixed_frame_name(name: &str) -> bool {
     matches!(name, "self" | "?CLASS" | "?ROLE")
+}
+
+impl crate::runtime::lexical_state::LexicalState {
+    /// Ordinary methods own state through their declaring/composing type;
+    /// inherited methods retain that owner. A metamethod instead belongs to
+    /// each receiver's HOW, including dynamically composed receiver types.
+    // Cost: O(1), except O(n) to intern a metamethod receiver name of n bytes.
+    pub(super) fn scope_method_state(
+        &self,
+        method_name: &str,
+        receiver_class_name: &str,
+        owner: Symbol,
+    ) {
+        let owner = if method_name.starts_with('^') {
+            Symbol::intern(receiver_class_name)
+        } else {
+            owner
+        };
+        self.state_scope_id
+            .set(Some(crate::state_scope::StateScopeId::Type(owner.id())));
+    }
+
+    /// [`Self::scope_method_state`] for a caller holding both names as
+    /// symbols: no re-intern of the receiver's class for a metamethod.
+    // Cost: O(1).
+    pub(super) fn scope_method_state_sym(&self, method: Symbol, receiver: Symbol, owner: Symbol) {
+        let owner = if method.as_str().starts_with('^') {
+            receiver
+        } else {
+            owner
+        };
+        self.state_scope_id
+            .set(Some(crate::state_scope::StateScopeId::Type(owner.id())));
+    }
 }
 
 #[cfg(test)]

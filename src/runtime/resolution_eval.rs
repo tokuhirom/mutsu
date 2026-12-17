@@ -317,7 +317,7 @@ impl Interpreter {
         if let Some(saved) = saved_version {
             crate::parser::set_current_language_version(&saved);
         }
-        self.inherit_frame_lexical_for_body(body, &mut code, &mut fns);
+        self.lexicals.inherit_frame_lexical_for_body(body, &mut code, &mut fns);
         // ADR-0037 Slice 4: bake the resolved target callable id onto this
         // unit's own `CompiledCode` (not a `Compiler` field, and not an
         // `OpCode::Return` payload -- see the ADR's §5 Slice 4 note on the

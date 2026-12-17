@@ -25,7 +25,7 @@ impl Interpreter {
         } else {
             pod.into_container_ref()
         };
-        self.unit_lexicals_write(|t| { t.entry(unit.to_string()).or_default().insert("=pod".to_string(), cell); });
+        self.lexicals.unit_lexicals_write(|t| { t.entry(unit.to_string()).or_default().insert("=pod".to_string(), cell); });
     }
 
     /// A lexical pad over `entries`: a hash typed `BOOTContext`, which the

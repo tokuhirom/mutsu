@@ -316,7 +316,7 @@ impl Interpreter {
         marks.insert(bare.clone());
     }
 });
-            self.package_lexicals_write(|table| {
+            self.lexicals.package_lexicals_write(|table| {
                 let store = table.entry(class_name.to_string()).or_default();
                 for (bare, value) in recipe.body_lexicals {
                     store.insert(bare, value);

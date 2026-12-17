@@ -190,41 +190,6 @@ impl Interpreter {
         }
     }
 
-    /// Remove the escaping-our names (and env-param names) that are in the current sets but
-    /// not in `before_names` / `before_params`: the ones an `EVAL` unit's code added.
-    // Cost: O(n), n = names in the current sets.
-    pub(crate) fn drop_escaping_names_added_since(
-        &mut self,
-        before_names: &std::collections::HashSet<String>,
-        before_params: &std::collections::HashSet<String>,
-    ) {
-        let added: Vec<String> = self
-            .lexicals
-            .escaping_our_lexical_names
-            .iter()
-            .filter(|n| !before_names.contains(*n))
-            .cloned()
-            .collect();
-        if !added.is_empty() {
-            let table = crate::runtime::cow_table_mut(&mut self.lexicals.escaping_our_lexical_names);
-            for name in &added {
-                table.remove(name);
-            }
-        }
-        let added: Vec<String> = self
-            .lexicals
-            .escaping_our_env_param_names
-            .iter()
-            .filter(|n| !before_params.contains(*n))
-            .cloned()
-            .collect();
-        if !added.is_empty() {
-            let table = crate::runtime::cow_table_mut(&mut self.lexicals.escaping_our_env_param_names);
-            for name in &added {
-                table.remove(name);
-            }
-        }
-    }
 
     /// Resolve a free-variable read of a block lexical captured by an `our`-scoped
     /// named sub (`escaping_our_lexical_names`). Returns:
@@ -477,7 +442,7 @@ impl Interpreter {
         // The common case first: the key is stored as spelled and is not
         // redirected.
         {
-            let table = self.our_table();
+            let table = self.lexicals.our_table();
             if let Some(value) = table.get(key) {
                 return match self.unmerged_our_var_key(key) {
                     None => Some(value.clone()),
@@ -486,20 +451,20 @@ impl Interpreter {
             }
         }
         self.our_var_store_key(key, key_sym)
-            .and_then(|real| self.our_table().get(real.as_deref().unwrap_or(key)).cloned())
+            .and_then(|real| self.lexicals.our_table().get(real.as_deref().unwrap_or(key)).cloned())
     }
 
     /// Whether [`Self::get_our_var`] finds `key`.
     // Cost: as `get_our_var`.
     pub(crate) fn has_our_var(&self, key: &str) -> bool {
-        if self.our_table().contains_key(key) {
+        if self.lexicals.our_table().contains_key(key) {
             return match self.unmerged_our_var_key(key) {
                 None => true,
-                Some(redirected) => self.our_table().contains_key(redirected.as_str()),
+                Some(redirected) => self.lexicals.our_table().contains_key(redirected.as_str()),
             };
         }
         self.our_var_store_key(key, None)
-            .is_some_and(|real| self.our_table().contains_key(real.as_deref().unwrap_or(key)))
+            .is_some_and(|real| self.lexicals.our_table().contains_key(real.as_deref().unwrap_or(key)))
     }
 
     /// The store spelling [`Self::get_our_var`] reads `key` under: `Some(None)`
@@ -507,7 +472,7 @@ impl Interpreter {
     /// that cannot be stored.
     // Cost: see `get_our_var`.
     fn our_var_store_key(&self, key: &str, key_sym: Option<Symbol>) -> Option<Option<String>> {
-        if !self.our_table().contains_key(key) {
+        if !self.lexicals.our_table().contains_key(key) {
             // Every key the store holds put its unqualified part (`<sigil>` +
             // the segment after the last `::`) into the append-only
             // unqualified index, and both redirects below -- the
@@ -520,7 +485,7 @@ impl Interpreter {
             // check, App::Moneymoor).
             let key_sym = key_sym.unwrap_or_else(|| Symbol::intern(key));
             if !self
-                .our_table()
+                .lexicals.our_table()
                 .has_unqualified(crate::qualified::unqualified_part(key_sym))
             {
                 return None;
@@ -549,14 +514,14 @@ impl Interpreter {
     /// [`Self::get_our_var`]), when the store holds it.
     // Cost: see `get_our_var`.
     pub(crate) fn our_var_mut_key<'k>(&self, key: &'k str) -> Option<&'k str> {
-        let stored = self.our_table().contains_key(key);
+        let stored = self.lexicals.our_table().contains_key(key);
         if stored && self.unmerged_our_var_key(key).is_none() {
             return Some(key);
         }
         if !stored
             && crate::qualified::is_qualified_str(key)
             && let Some(real) = self.lexical_package_key(key)
-            && self.our_table().contains_key(real.as_str())
+            && self.lexicals.our_table().contains_key(real.as_str())
         {
             return Some(real.as_str());
         }
@@ -564,7 +529,7 @@ impl Interpreter {
             Some(redirected) => redirected.as_str(),
             None => key,
         };
-        self.our_table().contains_key(real).then_some(real)
+        self.lexicals.our_table().contains_key(real).then_some(real)
     }
 
     /// The in-place mutation root of the stored `our` variable `key` (see
@@ -577,13 +542,13 @@ impl Interpreter {
     }
 
     pub(crate) fn our_vars_is_empty(&self) -> bool {
-        self.our_table().is_empty()
+        self.lexicals.our_table().is_empty()
     }
 
     pub(crate) fn set_our_var(&mut self, key: String, value: Value) {
         let key = match self.unmerged_our_var_key(&key) {
             Some(redirected) => redirected.as_str().to_string(),
-            None if !self.our_table().contains_key(&key)
+            None if !self.lexicals.our_table().contains_key(&key)
                 && crate::qualified::is_qualified_str(&key) =>
             {
                 // `$X::v = ...` of a lexical package writes its declaration's
@@ -607,38 +572,10 @@ impl Interpreter {
         self.our_table_insert(key, value);
     }
 
-    /// A runtime-written process-level dynamic, keyed by its env spelling
-    /// (`*name`/`@*name`/`%*name`). See [`LexicalState::process_dynamics`](crate::runtime::lexical_state::LexicalState::process_dynamics).
-    pub(crate) fn get_process_dynamic(&self, key: &str) -> Option<Value> {
-        self.lexicals.process_dynamics.get(key)
-    }
 
-    /// Whether any process-level dynamic was ever written at run time.
-    // Cost: O(1), one relaxed load.
-    #[inline]
-    pub(crate) fn process_dynamics_published(&self) -> bool {
-        self.lexicals.process_dynamics.is_populated()
-    }
 
-    pub(crate) fn process_dynamics_contains(&self, key: &str) -> bool {
-        self.lexicals.process_dynamics.contains(key)
-    }
 
-    /// `nqp::gethllsym($hll, $name)` — see [`LexicalState::hll_syms`](crate::runtime::lexical_state::LexicalState::hll_syms). Absent
-    /// on real MoarVM means the native-null sentinel; mutsu has no separate
-    /// representation from `Nil`, matching `nqp::ifnull`'s own simplification.
-    pub(crate) fn get_hll_sym(&self, hll: &str, name: &str) -> Value {
-        self.lexicals
-            .hll_syms
-            .get(&(hll.to_string(), name.to_string()))
-            .cloned()
-            .unwrap_or(Value::NIL)
-    }
 
-    /// `nqp::bindhllsym($hll, $name, $value)`.
-    pub(crate) fn set_hll_sym(&mut self, hll: String, name: String, value: Value) {
-        self.lexicals.hll_syms.insert((hll, name), value);
-    }
 
     /// Seeds the HLL symbols mutsu itself relies on: Rakudo's core setting
     /// reads `nqp::gethllsym("default", "SysConfig")` from a `BEGIN` block in
@@ -650,7 +587,7 @@ impl Interpreter {
     /// construction (see the call sites in `runtime_init.rs` /
     /// `runtime_thread.rs`).
     pub(crate) fn bootstrap_hll_syms(&mut self) {
-        self.set_hll_sym(
+        self.lexicals.set_hll_sym(
             "default".to_string(),
             "SysConfig".to_string(),
             Value::make_instance(Symbol::intern("Perl6::SysConfig"), HashMap::new()),
@@ -659,7 +596,7 @@ impl Interpreter {
         // branch on it (`nqp::gethllsym('Raku', 'COMPILER-FRONTEND')`, e.g.
         // Red's `todo ... if ... eq 'rakuast'`). mutsu's frontend is RakuAST
         // (ADR-10723), the value Rakudo's default frontend reports.
-        self.set_hll_sym(
+        self.lexicals.set_hll_sym(
             "Raku".to_string(),
             "COMPILER-FRONTEND".to_string(),
             Value::str("rakuast".to_string()),
@@ -674,12 +611,9 @@ impl Interpreter {
     /// ([`crate::qualified::unqualified_part`]: sigil, if any, plus the
     /// segment after the last `::`), so this interns `name` to ask.
     pub(crate) fn our_var_unqualified_exists(&self, name: &str) -> bool {
-        self.our_table().has_unqualified(Symbol::intern(name))
+        self.lexicals.our_table().has_unqualified(Symbol::intern(name))
     }
 
-    pub(crate) fn get_state_var(&self, key: crate::state_scope::StateKey) -> Option<&Value> {
-        self.lexicals.state_vars.get(&key)
-    }
 
     /// Drop a `state` variable's stored value so the next `StateVarInit`
     /// re-runs its initializer. Used when a loop statement is re-entered:
@@ -820,17 +754,6 @@ impl Interpreter {
         }
     }
 
-    /// Whether the state store holds exactly `value`'s binding under `key`
-    /// (the steady state of a loop body's `state` cell), so a writeback has
-    /// nothing to do. Lets a caller skip cloning the value it would hand to
-    /// [`Self::sync_state_var`].
-    // Cost: O(1).
-    pub(crate) fn state_var_holds(&self, key: crate::state_scope::StateKey, value: &Value) -> bool {
-        self.lexicals
-            .state_vars
-            .get(&key)
-            .is_some_and(|stored| stored.same_binding(value))
-    }
 
     /// Record a key newly inserted into `state_vars` for the next spawn's
     /// migration pass. The list is bounded by the store it indexes: once it
@@ -2199,6 +2122,87 @@ impl crate::runtime::type_state::TypeState {
         &self,
     ) -> impl Iterator<Item = crate::symbol::Symbol> + '_ {
         self.method_class_stack.iter().rev().map(|f| f.name)
+    }
+}
+
+impl crate::runtime::lexical_state::LexicalState {
+    /// Remove the escaping-our names (and env-param names) that are in the current sets but
+    /// not in `before_names` / `before_params`: the ones an `EVAL` unit's code added.
+    // Cost: O(n), n = names in the current sets.
+    pub(crate) fn drop_escaping_names_added_since(
+        &mut self,
+        before_names: &std::collections::HashSet<String>,
+        before_params: &std::collections::HashSet<String>,
+    ) {
+        let added: Vec<String> = self.escaping_our_lexical_names
+            .iter()
+            .filter(|n| !before_names.contains(*n))
+            .cloned()
+            .collect();
+        if !added.is_empty() {
+            let table = crate::runtime::cow_table_mut(&mut self.escaping_our_lexical_names);
+            for name in &added {
+                table.remove(name);
+            }
+        }
+        let added: Vec<String> = self.escaping_our_env_param_names
+            .iter()
+            .filter(|n| !before_params.contains(*n))
+            .cloned()
+            .collect();
+        if !added.is_empty() {
+            let table = crate::runtime::cow_table_mut(&mut self.escaping_our_env_param_names);
+            for name in &added {
+                table.remove(name);
+            }
+        }
+    }
+
+    /// A runtime-written process-level dynamic, keyed by its env spelling
+    /// (`*name`/`@*name`/`%*name`). See [`LexicalState::process_dynamics`](crate::runtime::lexical_state::LexicalState::process_dynamics).
+    pub(crate) fn get_process_dynamic(&self, key: &str) -> Option<Value> {
+        self.process_dynamics.get(key)
+    }
+
+    /// Whether any process-level dynamic was ever written at run time.
+    // Cost: O(1), one relaxed load.
+    #[inline]
+    pub(crate) fn process_dynamics_published(&self) -> bool {
+        self.process_dynamics.is_populated()
+    }
+
+    pub(crate) fn process_dynamics_contains(&self, key: &str) -> bool {
+        self.process_dynamics.contains(key)
+    }
+
+    /// `nqp::gethllsym($hll, $name)` — see [`LexicalState::hll_syms`](crate::runtime::lexical_state::LexicalState::hll_syms). Absent
+    /// on real MoarVM means the native-null sentinel; mutsu has no separate
+    /// representation from `Nil`, matching `nqp::ifnull`'s own simplification.
+    pub(crate) fn get_hll_sym(&self, hll: &str, name: &str) -> Value {
+        self.hll_syms
+            .get(&(hll.to_string(), name.to_string()))
+            .cloned()
+            .unwrap_or(Value::NIL)
+    }
+
+    /// `nqp::bindhllsym($hll, $name, $value)`.
+    pub(crate) fn set_hll_sym(&mut self, hll: String, name: String, value: Value) {
+        self.hll_syms.insert((hll, name), value);
+    }
+
+    pub(crate) fn get_state_var(&self, key: crate::state_scope::StateKey) -> Option<&Value> {
+        self.state_vars.get(&key)
+    }
+
+    /// Whether the state store holds exactly `value`'s binding under `key`
+    /// (the steady state of a loop body's `state` cell), so a writeback has
+    /// nothing to do. Lets a caller skip cloning the value it would hand to
+    /// [`Interpreter::sync_state_var`].
+    // Cost: O(1).
+    pub(crate) fn state_var_holds(&self, key: crate::state_scope::StateKey, value: &Value) -> bool {
+        self.state_vars
+            .get(&key)
+            .is_some_and(|stored| stored.same_binding(value))
     }
 }
 

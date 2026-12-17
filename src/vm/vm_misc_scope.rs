@@ -364,7 +364,7 @@ impl Interpreter {
         // The first entry stores the initializer: a Seq that has not run yet
         // (`state @p = @t.grep(*.so)`) runs now, as for `my @p = ...`, or the
         // coercion below would copy out nothing.
-        let init_val = if self.get_state_var(scoped_key).is_none() {
+        let init_val = if self.lexicals.get_state_var(scoped_key).is_none() {
             self.reify_container_initializer_seq(name, init_val)?
         } else {
             init_val
@@ -380,6 +380,7 @@ impl Interpreter {
         // A lean anonymous `state $` in its steady state: re-installing the
         // cell the slot already holds only cloned and released it (#7573).
         if self
+            .lexicals
             .get_state_var(scoped_key)
             .is_some_and(|stored| self.lean_state_steady(code, slot_idx, stored))
         {
@@ -451,6 +452,7 @@ impl Interpreter {
             // holds (state mutated before the first thread spawned), else from
             // this declaration's initializer.
             let initial = self
+                .lexicals
                 .get_state_var(scoped_key)
                 .cloned()
                 .unwrap_or(coerced_initial);
@@ -469,7 +471,7 @@ impl Interpreter {
             // writeback and any non-cell reader observe the same Arc.
             self.set_state_var(scoped_key, cell.clone());
             cell
-        } else if let Some(stored) = self.get_state_var(scoped_key) {
+        } else if let Some(stored) = self.lexicals.get_state_var(scoped_key) {
             let stored = stored.clone();
             // Track B slice 3: upgrade a plain stored value to a cell (a value
             // written by a pre-cell `set_state_var` plain insert), so every

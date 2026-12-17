@@ -115,11 +115,11 @@ impl Interpreter {
         let saved_pending = std::mem::take(&mut self.coherence.pending_local_updates);
         let saved_in_code_block =
             std::mem::replace(&mut self.regex_state.in_regex_code_block, false);
-        let saved_readonly = self.take_readonly_state();
+        let saved_readonly = self.lexicals.take_readonly_state();
         let saved_sub_eval = std::mem::replace(&mut self.regex_state.in_regex_sub_eval, true);
         let result = f(self);
         self.regex_state.in_regex_sub_eval = saved_sub_eval;
-        self.restore_readonly_state(saved_readonly);
+        self.lexicals.restore_readonly_state(saved_readonly);
         self.regex_state.in_regex_code_block = saved_in_code_block;
         self.coherence.pending_local_updates = saved_pending;
         self.env = saved_env;
@@ -151,9 +151,9 @@ impl Interpreter {
         let saved_pending = std::mem::take(&mut self.coherence.pending_local_updates);
         let saved_in_code_block =
             std::mem::replace(&mut self.regex_state.in_regex_code_block, false);
-        let saved_readonly = self.take_readonly_state();
+        let saved_readonly = self.lexicals.take_readonly_state();
         let result = f(self);
-        self.restore_readonly_state(saved_readonly);
+        self.lexicals.restore_readonly_state(saved_readonly);
         self.regex_state.in_regex_code_block = saved_in_code_block;
         self.coherence.pending_local_updates = saved_pending;
         let closed = self.close_block_env_tier(save);

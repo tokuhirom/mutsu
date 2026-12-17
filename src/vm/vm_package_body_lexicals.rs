@@ -73,7 +73,7 @@ impl Interpreter {
                 .is_some_and(|store| store.contains_key(name))
                 && let Some(value) = self.env().get(name).cloned()
             {
-                self.package_lexicals_write(|table| {
+                self.lexicals.package_lexicals_write(|table| {
                     table
                         .entry(package.to_string())
                         .or_default()
@@ -199,7 +199,7 @@ impl Interpreter {
         }
         // `get_value_mut`: only the entry's value is reached, so the table's
         // name filter stays valid.
-        self.package_lexicals_write(|table| {
+        self.lexicals.package_lexicals_write(|table| {
             let slot = table.get_value_mut(cur, &key)?;
             if !slot.is_container_ref() {
                 *slot = slot.clone().into_container_ref();
@@ -241,13 +241,16 @@ impl Interpreter {
                     .clone_from(&value);
                 true
             }
-            None => self.package_lexicals_write(|table| match table.get_value_mut(cur, &key) {
-                Some(slot) => {
-                    *slot = value;
-                    true
-                }
-                None => false,
-            }),
+            None => {
+                self.lexicals
+                    .package_lexicals_write(|table| match table.get_value_mut(cur, &key) {
+                        Some(slot) => {
+                            *slot = value;
+                            true
+                        }
+                        None => false,
+                    })
+            }
         }
     }
 

@@ -188,12 +188,12 @@ pub(crate) struct LexicalState {
     /// file's lexical is read from this unit instead of the caller's
     /// (`Interpreter::running_compunit_lexical_unit`).
     pub(crate) candidate_scope_unit: Option<(Symbol, usize)>,
-    /// Bumped by [`Interpreter::unit_lexicals_write`] and
-    /// [`Interpreter::package_lexicals_write`], the funnels through which
+    /// Bumped by [`crate::runtime::lexical_state::LexicalState::unit_lexicals_write`] and
+    /// [`crate::runtime::lexical_state::LexicalState::package_lexicals_write`], the funnels through which
     /// `unit_lexicals` and `package_lexicals` are mutated. TRIR's per-routine
     /// free-variable cache (`trir_outer_cache`) is keyed on it together with
     /// the world generation of `package_lexicals`
-    /// ([`Interpreter::trir_outer_cache_gen`]), so a bucket or binding added
+    /// ([`crate::runtime::lexical_state::LexicalState::trir_outer_cache_gen`]), so a bucket or binding added
     /// anywhere, on any thread, invalidates every cached resolution.
     /// Writing *through* a cell already in the table does not bump it, and
     /// must not: the cell is what the cache holds, so such a write is

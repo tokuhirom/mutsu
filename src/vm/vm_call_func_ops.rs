@@ -356,7 +356,7 @@ impl Interpreter {
         // what a call of the name reaches when the program declares no
         // routine of its own by that name, as with rakudo's one shared CORE
         // stash (#18779).
-        if self.our_table().core_routine_bound(name_sym)
+        if self.lexicals.our_table().core_routine_bound(name_sym)
             && !code.routine_shadowed_calls.contains(&name_sym)
             && !self.fn_base_name_registered_sym(name, name_sym)
             && !self.has_proto_cached_sym(name, name_sym)

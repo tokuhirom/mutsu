@@ -85,7 +85,7 @@ impl Interpreter {
         marks.insert(bare.clone());
     }
 });
-        self.package_lexicals_write(|table| {
+        self.lexicals.package_lexicals_write(|table| {
             let store = table.entry(owner.to_string()).or_default();
             for (bare, v) in new_lexicals {
                 let v = if bound.contains(&bare) {

@@ -732,7 +732,7 @@ impl Interpreter {
         // waits for a declaration; a BEGIN's own loop variable already holds
         // its value and keeps its per-iteration container.
         if begin_capture && is_type_object {
-            self.note_begin_time_cell(&cell, name);
+            self.lexicals.note_begin_time_cell(&cell, name);
         }
         (cell, true)
     }

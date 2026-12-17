@@ -181,21 +181,21 @@ impl Interpreter {
         // Fallback: check persistent `our`-scoped variables (constants, `our` decls)
         // which may have been removed from the lexical env by block-scope restoration.
         if let Some(bare) = name.strip_prefix('$')
-            && let Some(value) = self.our_table().get(bare).cloned()
+            && let Some(value) = self.lexicals.our_table().get(bare).cloned()
             && !value.is_nil()
         {
             return value.clone();
         }
         if !name.starts_with(['$', '@', '%', '&'])
             && let Some(value) = self
-                .our_table()
+                .lexicals.our_table()
                 .get(&crate::runtime::term_names::term_key(name))
                 .cloned()
             && !value.is_nil()
         {
             return value.clone();
         }
-        if let Some(value) = self.our_table().get(name).cloned()
+        if let Some(value) = self.lexicals.our_table().get(name).cloned()
             && !value.is_nil()
         {
             return value.clone();

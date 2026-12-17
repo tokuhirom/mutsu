@@ -181,7 +181,7 @@ impl Interpreter {
             return Err(Self::reject_args_for_empty_sig(args));
         }
         let saved_env = self.env.clone();
-        let saved_readonly = self.enter_readonly_frame();
+        let saved_readonly = self.lexicals.enter_readonly_frame();
         // A `{*}`-only proto never binds its own signature: Rakudo hands the
         // arguments straight to the candidates (#13250).
         // Rakudo still rejects a call whose arguments are ALL literals at
@@ -218,7 +218,7 @@ impl Interpreter {
             Ok(bindings) => bindings,
             Err(e) => {
                 self.env = saved_env;
-                self.exit_readonly_frame(saved_readonly);
+                self.lexicals.exit_readonly_frame(saved_readonly);
                 // Convert binding type-check errors to X::TypeCheck::Argument for proto calls
                 let is_binding_param = e.exception.as_ref().is_some_and(|ex| {
                     if let ValueView::Instance { class_name, .. } = ex.as_ref().view() {
@@ -337,7 +337,7 @@ impl Interpreter {
         self.drop_shared_aggregate_rw_bindings(&mut rw_bindings, &restored_env);
         self.apply_rw_bindings_to_env(&rw_bindings, &mut restored_env);
         self.restore_env_preserving_existing(&restored_env, &def.params);
-        self.exit_readonly_frame(saved_readonly);
+        self.lexicals.exit_readonly_frame(saved_readonly);
         match result {
             Err(e) if e.return_value.is_some() => Ok(e.return_value.unwrap()),
             other => other,

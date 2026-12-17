@@ -179,26 +179,6 @@ impl Interpreter {
 
 
 
-    /// Register a class name as lexically scoped in the current block.
-    ///
-    /// Also enrolls the name in `block_declared_vars` (ADR-0047 D2/P2), the
-    /// same set an ordinary `my $x` declaration joins. That is what makes the
-    /// general block-exit restore in `vm_misc_scope.rs` treat a `my class Foo`
-    /// binding exactly like a `my` variable: on scope exit it reverts the bare
-    /// env name back to whatever the enclosing scope had bound it to (or drops
-    /// it if the enclosing scope had nothing), rather than letting the block's
-    /// own (possibly mangled) storage-name binding leak out and permanently
-    /// steal the name.
-    /// [`Self::register_lexical_class`] without the scope-exit suppression:
-    /// the declaring scope's exit takes the bare-name binding away, but the
-    /// spelling stays a visible type (a `my subset` shadowing a package
-    /// subset of the same name).
-    // Cost: O(1).
-    pub(crate) fn register_lexical_binding_only(&mut self, name: &str) {
-        if let Some(set) = self.lexicals.block_declared_vars.last_mut() {
-            set.insert(crate::symbol::Symbol::intern(name));
-        }
-    }
 
     pub(crate) fn register_lexical_class(&mut self, name: String) {
         if let Some(scope) = self.types.lexical_class_scopes.last_mut() {
@@ -979,6 +959,29 @@ impl crate::runtime::type_state::TypeState {
             for (name, _) in names {
                 crate::runtime::cow_table_mut(&mut self.poisoned_enum_aliases).remove(&name);
             }
+        }
+    }
+}
+
+impl crate::runtime::lexical_state::LexicalState {
+    /// Register a class name as lexically scoped in the current block.
+    ///
+    /// Also enrolls the name in `block_declared_vars` (ADR-0047 D2/P2), the
+    /// same set an ordinary `my $x` declaration joins. That is what makes the
+    /// general block-exit restore in `vm_misc_scope.rs` treat a `my class Foo`
+    /// binding exactly like a `my` variable: on scope exit it reverts the bare
+    /// env name back to whatever the enclosing scope had bound it to (or drops
+    /// it if the enclosing scope had nothing), rather than letting the block's
+    /// own (possibly mangled) storage-name binding leak out and permanently
+    /// steal the name.
+    /// [`Interpreter::register_lexical_class`] without the scope-exit suppression:
+    /// the declaring scope's exit takes the bare-name binding away, but the
+    /// spelling stays a visible type (a `my subset` shadowing a package
+    /// subset of the same name).
+    // Cost: O(1).
+    pub(crate) fn register_lexical_binding_only(&mut self, name: &str) {
+        if let Some(set) = self.block_declared_vars.last_mut() {
+            set.insert(crate::symbol::Symbol::intern(name));
         }
     }
 }
