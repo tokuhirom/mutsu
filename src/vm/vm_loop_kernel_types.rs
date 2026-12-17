@@ -355,6 +355,15 @@ pub(super) fn carried_slots(
             if num_method_call(code, op).is_some() {
                 continue;
             }
+            // `@a.elems` on a read array: its length from the element view.
+            if let Some(s) =
+                super::vm_loop_kernel_elems::elems_call(code, i).filter(|&s| array_slot(s))
+                && i + 1 < end
+            {
+                elem(s, 0, false, false)?;
+                k += 1;
+                continue;
+            }
             // `my $v = C.new(k => e, ...)`: a construction the typing pass
             // may scalar-replace (ADR-22416 D2); its class's `GetBareWord`
             // only feeds it.

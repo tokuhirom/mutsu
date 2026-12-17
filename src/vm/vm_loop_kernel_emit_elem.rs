@@ -187,6 +187,22 @@ impl Em<'_, '_> {
         }
     }
 
+    /// `@a.elems` for the read array in `slot`: the length of the element
+    /// view the entry resolved for it, one load. The entry checked that the
+    /// built-in row answers that length (`elems_site_is_builtin`), and the
+    /// region never resizes an array it reads. `None`: no view for `slot`.
+    pub(super) fn elems_len(&mut self, slot: u32) -> Option<ClValue> {
+        let k = self.elem_reads.iter().position(|e| e.0 == slot)?;
+        use super::vm_kernel_elem::ElemView;
+        let base = self.elem.views_offset + (k * std::mem::size_of::<ElemView>()) as i32;
+        Some(self.b.ins().load(
+            self.ptr,
+            MemFlagsData::trusted(),
+            self.ctxp,
+            base + std::mem::offset_of!(ElemView, len) as i32,
+        ))
+    }
+
     /// [`Self::elem_read`] through the view helper, for a slot with no view
     /// position (never the case for an array read the entry resolved).
     fn elem_read_call(&mut self, slot: u32, index: ClValue, kind: SlotKind) -> ClValue {
