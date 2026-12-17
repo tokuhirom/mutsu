@@ -77,6 +77,8 @@ pub(super) struct Walk<'c> {
     elem_stores: &'c [(u32, bool)],
     /// The inlined calls and constructions, settled at entry (ADR-22416).
     pub(super) objs: &'c ObjPrograms,
+    /// The stack height inside each open flattened `given` (ADR-22515 D3).
+    givens: Vec<usize>,
 }
 
 impl Walk<'_> {
@@ -475,6 +477,51 @@ impl Walk<'_> {
                     }
                     pending = Some(slot);
                 }
+                // A flattened `given` ladder (ADR-22515 D3) over an Int topic:
+                // the entry stores the topic in the ladder's own slot, each
+                // clause compares it with an Int literal, and the leave keeps
+                // the one value the taken clause left.
+                OpCode::GivenEnter {
+                    slot,
+                    tagged_source: false,
+                    ..
+                } => {
+                    if pending.is_some() || self.loop_vars.contains(slot) || stack.pop()? != K::Int
+                    {
+                        return None;
+                    }
+                    if !self.declared.contains(slot) {
+                        if self.t.slot_kind.contains_key(slot) {
+                            return None;
+                        }
+                        self.declared.push(*slot);
+                    }
+                    if self
+                        .t
+                        .slot_kind
+                        .insert(*slot, SlotKind::Int)
+                        .is_some_and(|old| old != SlotKind::Int)
+                    {
+                        return None;
+                    }
+                    self.live.push(*slot);
+                    self.givens.push(stack.len());
+                }
+                OpCode::WhenTest {
+                    slot,
+                    matcher_kind: crate::opcode::WhenMatcherKind::Literal,
+                } => {
+                    if stack.pop()? != K::Int || self.readable(*slot)? != SlotKind::Int {
+                        return None;
+                    }
+                    stack.push(K::Bool);
+                }
+                OpCode::GivenLeave => {
+                    let height = self.givens.pop()?;
+                    if stack.len() != height + 1 {
+                        return None;
+                    }
+                }
                 OpCode::SetLocalDecl {
                     slot,
                     explicit_init: true,
@@ -505,6 +552,7 @@ impl Walk<'_> {
         }
         if !open
             || stack.len() != leaves
+            || !self.givens.is_empty()
             || pending.is_some()
             || stack.iter().any(super::vm_loop_kernel_types::k_is_pending)
         {
@@ -561,6 +609,7 @@ pub(super) fn type_region(
         elem_reads,
         elem_stores,
         objs,
+        givens: Vec::new(),
     };
     if let Some(LoopVar::Slot(s)) = shape.loop_var() {
         // A `Str` list's variable holds no machine value (`K::StrItem`).

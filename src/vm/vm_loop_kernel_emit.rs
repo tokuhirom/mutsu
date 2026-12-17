@@ -621,7 +621,19 @@ impl Em<'_, '_> {
                     let (v, k) = stack.pop()?;
                     self.str_concat_assign(*s, v, k)?;
                 }
-                OpCode::SetLocal(s) | OpCode::SetLocalDecl { slot: s, .. } => {
+                // ADR-22515 D3: a flattened ladder's topic is a slot store,
+                // each clause an Int compare, and the leave keeps the value.
+                OpCode::WhenTest { slot, .. } => {
+                    let (c, _) = stack.pop()?;
+                    let (var, _) = *self.vars.get(slot)?;
+                    let t = self.b.use_var(var);
+                    let r = self.b.ins().icmp(IntCC::Equal, t, c);
+                    stack.push((r, K::Bool));
+                }
+                OpCode::GivenLeave => {}
+                OpCode::SetLocal(s)
+                | OpCode::SetLocalDecl { slot: s, .. }
+                | OpCode::GivenEnter { slot: s, .. } => {
                     let (v, _) = stack.pop()?;
                     let (var, _) = *self.vars.get(s)?;
                     self.b.def_var(var, v);
