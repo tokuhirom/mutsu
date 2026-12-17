@@ -295,7 +295,7 @@ impl Compiler {
         match op {
             // `-"3"` goes through the VM's string→numeric coercion (which can
             // raise X::Str::Numeric), so only numeric constants fold.
-            TokenKind::Minus if const_numeric(&value) => crate::builtins::arith_negate(value).ok(),
+            TokenKind::Minus if const_numeric(&value) => crate::compile_hooks::fold_negate(value),
             TokenKind::Bang => Some(Value::truth(!value.truthy())),
             _ => None,
         }
@@ -438,22 +438,22 @@ fn fold_values(op: &TokenKind, l: Value, r: Value) -> Option<Value> {
         // Int/Num/Rat/BigInt reduce to exactly these calls (the numeric-bridge
         // coercion in between is the identity for numeric values).
         TokenKind::Plus if const_numeric(&l) && const_numeric(&r) => {
-            crate::builtins::arith_add(l, r).ok()
+            crate::compile_hooks::fold_binary(crate::compile_hooks::FoldOp::Add, l, r)
         }
         TokenKind::Minus if const_numeric(&l) && const_numeric(&r) => {
-            Some(crate::builtins::arith_sub(l, r))
+            crate::compile_hooks::fold_binary(crate::compile_hooks::FoldOp::Sub, l, r)
         }
         TokenKind::Star if const_numeric(&l) && const_numeric(&r) => {
-            Some(crate::builtins::arith_mul(l, r))
+            crate::compile_hooks::fold_binary(crate::compile_hooks::FoldOp::Mul, l, r)
         }
         TokenKind::Slash if const_numeric(&l) && const_numeric(&r) => {
-            crate::builtins::arith_div(l, r).ok()
+            crate::compile_hooks::fold_binary(crate::compile_hooks::FoldOp::Div, l, r)
         }
         TokenKind::Percent if const_numeric(&l) && const_numeric(&r) => {
-            crate::builtins::arith_mod(l, r).ok()
+            crate::compile_hooks::fold_binary(crate::compile_hooks::FoldOp::Mod, l, r)
         }
         TokenKind::StarStar if const_numeric(&l) && const_numeric(&r) => {
-            Some(crate::builtins::arith_pow(l, r))
+            crate::compile_hooks::fold_binary(crate::compile_hooks::FoldOp::Pow, l, r)
         }
         // Concatenation: `~` stringifies via `.Stringy`/`.Str`, which for scalar
         // values is exactly what `concat_values` does (only Instances/Packages
@@ -461,9 +461,7 @@ fn fold_values(op: &TokenKind, l: Value, r: Value) -> Option<Value> {
         // A zero-denominator Rational operand dies at run time (GH #9621), so
         // `"a" ~ 1/0` must not fold to `aInf`.
         TokenKind::Tilde => {
-            crate::runtime::utils::check_str_coercion_zero_denominator(&l).ok()?;
-            crate::runtime::utils::check_str_coercion_zero_denominator(&r).ok()?;
-            crate::runtime::Interpreter::concat_values(l, r).ok()
+            crate::compile_hooks::fold_binary(crate::compile_hooks::FoldOp::Concat, l, r)
         }
         // Numeric comparison: restricted to the Int/Int and Num/Num pairs the VM
         // itself fast-paths, so the folded result is the same expression the VM

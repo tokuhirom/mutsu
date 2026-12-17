@@ -45,4 +45,27 @@ pub(crate) fn synthesized_closure_code(
 // Cost: O(1).
 pub(crate) fn install_value_layer_compiler() {
     crate::value::signature::install_synth_compile(synthesized_closure_code);
+    crate::compile_hooks::install(&COMPILE_HOOKS);
 }
+
+/// The runtime's answers to the compiler's constant folds
+/// ([`crate::compile_hooks`]).
+static COMPILE_HOOKS: crate::compile_hooks::CompileHooks = crate::compile_hooks::CompileHooks {
+    fold_binary: |op, l, r| {
+        use crate::compile_hooks::FoldOp;
+        match op {
+            FoldOp::Add => crate::builtins::arith_add(l, r).ok(),
+            FoldOp::Sub => Some(crate::builtins::arith_sub(l, r)),
+            FoldOp::Mul => Some(crate::builtins::arith_mul(l, r)),
+            FoldOp::Div => crate::builtins::arith_div(l, r).ok(),
+            FoldOp::Mod => crate::builtins::arith_mod(l, r).ok(),
+            FoldOp::Pow => Some(crate::builtins::arith_pow(l, r)),
+            FoldOp::Concat => {
+                crate::runtime::utils::check_str_coercion_zero_denominator(&l).ok()?;
+                crate::runtime::utils::check_str_coercion_zero_denominator(&r).ok()?;
+                crate::runtime::Interpreter::concat_values(l, r).ok()
+            }
+        }
+    },
+    fold_negate: |v| crate::builtins::arith_negate(v).ok(),
+};

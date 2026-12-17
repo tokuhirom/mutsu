@@ -52,6 +52,7 @@ pub(crate) use mutsu_syntax::meta_ns;
 pub(crate) use mutsu_syntax::module_display_files;
 pub mod native_exit_gate;
 pub(crate) use mutsu_core::block_operator_set_id;
+pub(crate) use mutsu_core::compile_hooks;
 pub(crate) use mutsu_core::compile_shared;
 pub(crate) use mutsu_core::lexical_import_marks;
 pub(crate) use mutsu_core::native_values;

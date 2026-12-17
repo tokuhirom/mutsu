@@ -306,7 +306,7 @@ impl Compiler {
     /// shared with the VM's read-side X::Dynamic::NotFound check, so it cannot drift
     /// between compile time and run time.
     pub(super) fn is_builtin_dynamic_var(name: &str) -> bool {
-        crate::runtime::utils::is_builtin_dynamic_var(name)
+        crate::compile_shared::is_builtin_dynamic_var(name)
     }
 
     /// Emit X::Dynamic::Package error for a dynamic variable with :: in name.

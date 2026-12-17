@@ -36,7 +36,7 @@ use crate::builtin_enum_values::BuiltinEnumValueExt;
 use super::*;
 use crate::runtime::native_methods::SupplyEvent;
 use crate::runtime::nqp_ops_async::QueueSink;
-use crate::value::{AttrMap, EnumValue};
+use crate::value::AttrMap;
 use std::time::Duration;
 use watch_state::{ChangeKind, WatchState};
 
@@ -81,13 +81,6 @@ fn missing_path_exception() -> Value {
 }
 
 impl Interpreter {
-    /// The `FileChangeEvent` enum's variants (`enum FileChangeEvent
-    /// (:FileChanged(1), :FileRenamed(2))`), from `builtin_enum_consts`.
-    // Cost: O(v), v = the enum's variants.
-    pub(in crate::runtime) fn file_change_event_enum_variants() -> Vec<(String, EnumValue)> {
-        crate::builtin_enum_consts::FILE_CHANGE_EVENT.variants_owned()
-    }
-
     /// The built-in `IO::Notification` (a placeholder for its `watch-path`
     /// type-object method) and `IO::Notification::Change` classes. The
     /// latter's `path` / `event` are ordinary public attributes, so their

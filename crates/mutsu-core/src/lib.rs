@@ -66,6 +66,8 @@ pub mod builtin_enum_values;
 #[doc(hidden)]
 pub mod closure_entry_params;
 #[doc(hidden)]
+pub mod compile_hooks;
+#[doc(hidden)]
 pub mod compile_shared;
 #[doc(hidden)]
 pub mod compiled_lazy;

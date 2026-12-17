@@ -107,35 +107,6 @@ impl Interpreter {
         PROMISE_STATUS.variant_value(PROMISE_STATUS.variant_index(status).unwrap_or(0))
     }
 
-    // The core enums' variants, from the one table every layer reads
-    // (`builtin_enum_consts`), as the `(name, value)` lists the registry's
-    // enum types and the type-constraint tables hold.
-
-    // Cost: O(v), v = the enum's variants.
-    pub(in crate::runtime) fn endian_enum_variants() -> Vec<(String, EnumValue)> {
-        crate::builtin_enum_consts::ENDIAN.variants_owned()
-    }
-    // Cost: O(v), v = the enum's variants.
-    pub(in crate::runtime) fn protocol_family_enum_variants() -> Vec<(String, EnumValue)> {
-        crate::builtin_enum_consts::PROTOCOL_FAMILY.variants_owned()
-    }
-    // Cost: O(v), v = the enum's variants.
-    pub(in crate::runtime) fn promise_status_enum_variants() -> Vec<(String, EnumValue)> {
-        crate::builtin_enum_consts::PROMISE_STATUS.variants_owned()
-    }
-    // Cost: O(v), v = the enum's variants.
-    pub(in crate::runtime) fn order_enum_variants() -> Vec<(String, EnumValue)> {
-        crate::builtin_enum_consts::ORDER.variants_owned()
-    }
-    // Cost: O(v), v = the enum's variants.
-    pub(in crate::runtime) fn seek_type_enum_variants() -> Vec<(String, EnumValue)> {
-        crate::builtin_enum_consts::SEEK_TYPE.variants_owned()
-    }
-    // Cost: O(v), v = the enum's variants.
-    pub(in crate::runtime) fn signal_enum_variants() -> Vec<(String, EnumValue)> {
-        crate::builtin_enum_consts::SIGNAL.variants_owned()
-    }
-
     /// Whether `name` is a variant of an enum the core declares (`Same`, `Kept`,
     /// `LittleEndian`, `SIGINT`), which every scope reads as a bare term.
     // Cost: O(V), V = the core enums' variants (about 55).

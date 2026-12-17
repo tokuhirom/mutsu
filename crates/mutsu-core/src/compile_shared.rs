@@ -669,3 +669,24 @@ pub fn collect_sub_signature_names(
         }
     }
 }
+
+/// Whether `name` spells a core enum value with its enum's name
+/// (`Bool::True`, `Order::Less`, `Endian::LittleEndian`): a definite return
+/// spec of that value, as its bare spelling is (#18010). The enums are `Bool`
+/// and [`crate::builtin_enum_consts::ENUMS`].
+// Cost: O(e + v), e = the core enums, v = the named enum's variants.
+pub fn is_qualified_builtin_enum_value(name: &str) -> bool {
+    let Some((enum_name, value)) =
+        crate::qualified::split_qualified(crate::symbol::Symbol::intern(name))
+    else {
+        return false;
+    };
+    let (enum_name, value) = (enum_name.resolve(), value.resolve());
+    if enum_name == "Bool" {
+        return value == "True" || value == "False";
+    }
+    crate::builtin_enum_consts::ENUMS
+        .iter()
+        .find(|e| e.name == enum_name)
+        .is_some_and(|e| e.variant_index(&value).is_some())
+}
