@@ -396,6 +396,13 @@ impl Interpreter {
             }
             let op_ip = ip;
             if let Err(e) = self.exec_one(code, &mut ip, compiled_fns, polls) {
+                // A callee's `succeed`/`proceed` a flattened ladder catches
+                // (ADR-22515 D4).
+                if let Some(target_ip) = self.ladder_catch(code, entry_given_depth, op_ip, &e) {
+                    ip = target_ip;
+                    poll_due = ip <= op_ip;
+                    continue;
+                }
                 if e.is_goto()
                     && let Some(label) = e.label.as_deref()
                     && let Some(target_ip) = self.find_label_target(code, label)
@@ -837,6 +844,13 @@ impl Interpreter {
             }
             let op_ip = ip;
             if let Err(e) = self.exec_one(code, &mut ip, compiled_fns, polls) {
+                // A callee's `succeed`/`proceed` a flattened ladder catches
+                // (ADR-22515 D4).
+                if let Some(target_ip) = self.ladder_catch(code, entry_given_depth, op_ip, &e) {
+                    ip = target_ip;
+                    poll_due = ip <= op_ip;
+                    continue;
+                }
                 if e.is_goto()
                     && let Some(label) = e.label.as_deref()
                     && let Some(target_ip) = self.find_label_target(code, label)
@@ -1311,6 +1325,8 @@ impl Interpreter {
         entry_poll: bool,
     ) -> Result<(), RuntimeError> {
         let mut ip = from;
+        // The scope records this run may open, which only it may resume into.
+        let given_base = self.topic_state.inline_given_scopes.len();
         // Same poll placement as the outer loop (`vm_poll::DispatchPolls`);
         // `entry_poll` is false for a loop's condition/step range and when
         // resuming mid-range after a native body, whose entry already polled.
@@ -1328,6 +1344,13 @@ impl Interpreter {
             }
             let op_ip = ip;
             if let Err(e) = self.exec_one(code, &mut ip, compiled_fns, polls) {
+                // A callee's `succeed`/`proceed` a flattened ladder catches
+                // (ADR-22515 D4).
+                if let Some(target_ip) = self.ladder_catch(code, given_base, op_ip, &e) {
+                    ip = target_ip;
+                    poll_due = ip <= op_ip;
+                    continue;
+                }
                 if e.is_goto()
                     && let Some(label) = e.label.as_deref()
                     && let Some(target_ip) = self.find_label_target(code, label)
@@ -1392,6 +1415,7 @@ impl Interpreter {
         let mut collected_errors: Vec<RuntimeError> = Vec::new();
         let mut ip = start;
         let polls = crate::vm::vm_poll::DispatchPolls::enter(code);
+        let given_base = self.topic_state.inline_given_scopes.len();
         while ip < end {
             match &code.ops[ip] {
                 OpCode::LeaveGuard { next } => {
@@ -1410,7 +1434,7 @@ impl Interpreter {
                 }
                 _ => {
                     // Non-guarded code before the first guard; run normally
-                    self.exec_one_backedge_polled(code, &mut ip, compiled_fns, polls)?;
+                    self.exec_one_ladder_polled(code, &mut ip, compiled_fns, polls, given_base)?;
                 }
             }
         }

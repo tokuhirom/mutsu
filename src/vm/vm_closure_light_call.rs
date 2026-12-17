@@ -478,7 +478,7 @@ impl Interpreter {
                     ip = cc.ops.len();
                     r
                 } else {
-                    self.exec_one_backedge_polled(cc, &mut ip, compiled_fns, polls)
+                    self.exec_one_ladder_polled(cc, &mut ip, compiled_fns, polls, entry_given_depth)
                 };
                 step?;
                 if self.is_halted() {

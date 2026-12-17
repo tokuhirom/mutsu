@@ -244,6 +244,7 @@ impl Compiler {
                         slot: topic_slot.unwrap(),
                         topic_readonly,
                         tagged_source,
+                        catch: None,
                     })
                 } else {
                     self.code.emit(OpCode::DoGivenExpr {

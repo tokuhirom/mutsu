@@ -837,6 +837,28 @@ impl CompiledMethodDecl {
     }
 }
 
+/// Where a flattened `given` ladder resumes after a `succeed` or `proceed`
+/// that reached the range running it from a callee (ADR-22515 D4). Read only
+/// when such a signal arrives.
+#[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
+#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
+pub struct LadderCatch {
+    /// The ladder's `GivenLeave`: a `succeed` resumes there with its value.
+    pub end: u32,
+    /// Each clause body's ip range and the ip of the next clause's test (or
+    /// `end` after the last one), where a `proceed` from inside it resumes.
+    pub clauses: Vec<LadderClause>,
+}
+
+/// One clause of a [`LadderCatch`].
+#[derive(Debug, Clone, Copy, bincode::Encode, bincode::Decode)]
+#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
+pub struct LadderClause {
+    pub body_start: u32,
+    pub body_end: u32,
+    pub next: u32,
+}
+
 /// Payload of `OpCode::CaptureNestedMethodEnv`. Boxed to keep
 /// `size_of::<OpCode>()` small.
 #[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
@@ -4352,6 +4374,9 @@ pub enum OpCode {
         slot: u32,
         topic_readonly: bool,
         tagged_source: bool,
+        /// A flattened ladder whose clauses or matchers may call user code:
+        /// where a callee's `succeed` / `proceed` resumes (ADR-22515 D4).
+        catch: Option<Box<LadderCatch>>,
     },
     /// Close `GivenEnter`, leaving the body's last value or `Nil` on the stack.
     GivenLeave,

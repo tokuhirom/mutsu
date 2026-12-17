@@ -127,7 +127,7 @@ pub(super) fn set_desc(dst: u8, src: u8, take: bool) -> i64 {
 /// attribute) or a machine `Int`: the join reads it without a reference
 /// count.
 #[derive(Clone, Copy)]
-enum Operand<'a> {
+pub(super) enum Operand<'a> {
     Int(i64),
     Val(&'a Value),
 }
@@ -150,7 +150,7 @@ impl crate::builtins::str_prim::PlainPiece for Operand<'_> {
 
 /// The operand `w` of kind `tag`, other than an attribute.
 // Cost: O(1).
-fn operand<'a>(
+pub(super) fn operand<'a>(
     lanes: &'a StrLanes,
     code: &'a CompiledCode,
     objs: &'a crate::opcode::kernel_slot::ObjPrograms,

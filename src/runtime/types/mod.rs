@@ -6,6 +6,7 @@ pub(crate) mod arity_message;
 mod args_matching;
 mod readonly_reflection;
 mod args_matching_simple;
+pub(crate) mod where_int_predicate;
 pub(crate) use args_matching_simple::unwrap_varref_value_for_dispatch;
 mod binding_helpers;
 mod constraint_type_arg;

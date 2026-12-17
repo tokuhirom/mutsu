@@ -161,7 +161,7 @@ impl Interpreter {
         Ok(Value::int(0))
     }
 
-    fn nqp_nativecall(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
+    pub(crate) fn nqp_nativecall(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         let rettype = operand(args, 0);
         let target = self.box_target_operand("nativecall", operand(args, 1))?;
         let Some(mut spec) = CallsiteKey::of(&target).and_then(nativecall_info::load_callsite)

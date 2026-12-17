@@ -155,7 +155,18 @@ impl Interpreter {
         // This runs before the fast-path decision below: the fast binder reads
         // the attributes off `self`'s cell and must see the re-read fields too.
         self.seed_cstruct_fields_for_method(receiver_class_name, Some(&base));
-        let gate = self.method_fast_gate(method_def, cc, owner_class, &base, attributes, &args);
+        let gate = if skip_constraint_recheck {
+            self.method_fast_gate_with::<true>(
+                method_def,
+                cc,
+                owner_class,
+                &base,
+                attributes,
+                &args,
+            )
+        } else {
+            self.method_fast_gate(method_def, cc, owner_class, &base, attributes, &args)
+        };
         let MethodFastGate {
             can_skip_merge,
             has_attr_aliases,
@@ -813,6 +824,7 @@ impl Interpreter {
         let mut fail_bypass = false;
         let polls = crate::vm::vm_poll::DispatchPolls::enter(cc);
         let frame_caller_code = self.current_code;
+        let given_base = self.topic_state.inline_given_scopes.len();
         while ip < cc.ops.len() {
             // JIT entry (ADR-0004 J2): same hook as vm_call_light.rs — at body
             // start, run the whole body natively when the chunk is hot and
@@ -825,7 +837,7 @@ impl Interpreter {
                 ip = cc.ops.len();
                 r
             } else {
-                self.exec_one_backedge_polled(cc, &mut ip, compiled_fns, polls)
+                self.exec_one_ladder_polled(cc, &mut ip, compiled_fns, polls, given_base)
             };
             match step {
                 Ok(()) => {}
