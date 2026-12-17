@@ -4342,7 +4342,8 @@ impl Interpreter {
                         && &value != lit
                     {
                         return Err(crate::runtime::utils::typecheck_binding_parameter_literal(
-                            lit, &value,
+                            &lit.to_value(),
+                            &value,
                         ));
                     }
                     // Wrap native integer values for sub parameter binding (overflow wrapping)

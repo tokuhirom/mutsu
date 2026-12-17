@@ -933,7 +933,7 @@ mod tests {
 
         let bare = Value::make_instance(Symbol::intern("Buf"), AttrMap::new());
         assert_eq!(buf_elems(&attrs_of(&bare)), None);
-        assert_eq!(buf_elems_or_empty(&attrs_of(&bare)), Vec::new());
+        assert_eq!(buf_elems_or_empty(&attrs_of(&bare)), Vec::<Value>::new());
         assert!(!has_buf_elems(&attrs_of(&bare)));
     }
 

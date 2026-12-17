@@ -1,11 +1,8 @@
 use super::*;
+pub(crate) use crate::anon_names::is_internal_anon_type_name;
 use crate::value::types::is_stash_class_name;
 use num_bigint::BigInt as NumBigInt;
 use num_traits::{Signed, Zero};
-
-pub(crate) fn is_internal_anon_type_name(name: &str) -> bool {
-    name.starts_with("__ANON_") && name.ends_with("__")
-}
 
 // Cost: O(1) (a prefix/suffix test and a short digit parse).
 /// Whether `name` is an internal `__ANON_*__` marker of a type that Raku shows

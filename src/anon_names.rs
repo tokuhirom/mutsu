@@ -234,3 +234,9 @@ pub(crate) fn is_begin_value_slot(name: &str) -> bool {
     name.strip_prefix(BEGIN_VALUE_SLOT_PREFIX)
         .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
+
+/// Whether `name` is an internal `__ANON_*__` marker the parser minted.
+// Cost: O(1).
+pub(crate) fn is_internal_anon_type_name(name: &str) -> bool {
+    name.starts_with("__ANON_") && name.ends_with("__")
+}

@@ -93,7 +93,7 @@ impl Interpreter {
             });
             if let Some(value) = value {
                 let pd = &mut resolved.to_mut()[i];
-                pd.make_literal(value);
+                pd.make_literal(crate::ast::Literal::from(value));
                 continue;
             }
             {
