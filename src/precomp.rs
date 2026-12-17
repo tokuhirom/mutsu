@@ -227,7 +227,8 @@ pub(crate) fn interpreter_version() -> String {
     // 116: `OpCode::MopMacro` (ADR-22082).
     // 117: `Literal` holds common kinds natively, not as a `Value` (ADR-21905 D2).
     // 120: regex literals in the AST are `RegexLit`s, not `Value`s (ADR-21905 slice 6b).
-    const CACHE_FORMAT_VERSION: u32 = 120;
+    // 121: a parse-time lowered RakuAST statement holds a `Literal` (ADR-21905 slice 7).
+    const CACHE_FORMAT_VERSION: u32 = 121;
     // The exe mtime cannot change while this process runs, so stat it once —
     // every cache validation used to re-stat the (large) binary per module.
     static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();

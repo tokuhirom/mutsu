@@ -7,6 +7,7 @@
 //! Every range is read off the source text and checked against it: exact or
 //! absent.
 
+use crate::value::ValueView;
 use super::origin::set_span;
 use super::{RakuAstFieldValue, RakuAstNode};
 use crate::rakuast::{Item, ItemView};
@@ -15,11 +16,11 @@ use crate::rakuast::{Item, ItemView};
 // Cost: O(1).
 fn origin_end(node: &RakuAstNode) -> Option<i64> {
     let origin = node.origin.0.as_ref()?.to_value();
-    let crate::value::ValueView::Instance { attributes, .. } = origin.view() else {
+    let ValueView::Instance { attributes, .. } = origin.view() else {
         return None;
     };
     match attributes.as_map().get("to")?.view() {
-        crate::value::ValueView::Int(to) => Some(to),
+        ValueView::Int(to) => Some(to),
         _ => None,
     }
 }

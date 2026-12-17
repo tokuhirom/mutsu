@@ -8,6 +8,7 @@
 
 #[path = "lower_conditional.rs"]
 mod conditional;
+use crate::value::{Value, ValueView};
 use crate::scope::NameScope;
 use conditional::*;
 
@@ -6321,10 +6322,10 @@ pub(super) fn rakuast_node_of(v: &Item) -> Option<&RakuAstNode> {
 
 /// [`rakuast_node_of`] for a host value.
 // Cost: O(d), d = depth of nested mixins.
-fn value_node_of(v: &crate::value::Value) -> Option<&RakuAstNode> {
+fn value_node_of(v: &Value) -> Option<&RakuAstNode> {
     match v.view() {
-        crate::value::ValueView::RakuAst(node) => Some(node),
-        crate::value::ValueView::Mixin(inner, _) => value_node_of(inner),
+        ValueView::RakuAst(node) => Some(node),
+        ValueView::Mixin(inner, _) => value_node_of(inner),
         _ => None,
     }
 }

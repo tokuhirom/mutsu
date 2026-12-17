@@ -8,6 +8,7 @@
 //! `delimited` is what is left when the block is not a directive, an
 //! abbreviated block or an extended (`for`) one.
 
+use crate::value::{Value, ValueView};
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::rakuast::{Item, ItemView};
 
@@ -16,7 +17,7 @@ use crate::rakuast::{Item, ItemView};
 // Cost: O(k log k), k = keys.
 pub(super) fn config_pairs(config: &Item) -> Option<Vec<Item>> {
     let config = config.to_value();
-    let crate::value::ValueView::Hash(hash) = config.view() else {
+    let ValueView::Hash(hash) = config.view() else {
         return None;
     };
     let mut pairs: Vec<(String, Item)> = hash
@@ -65,7 +66,7 @@ pub(super) fn accessor(node: &RakuAstNode, method: &str) -> Option<Item> {
             }
             let mut data = crate::value::HashData::new(map);
             data.declared_type = Some("Map".into());
-            Some(Item::from(crate::value::Value::hash_bare_values(data)))
+            Some(Item::from(Value::hash_bare_values(data)))
         }
         _ => None,
     }

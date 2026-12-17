@@ -10,6 +10,7 @@
 //! so a node the parser made rather than read — `$x += 1`'s copy of `$x + 1`
 //! — fails the check and stays without an origin: exact or absent.
 
+use crate::value::ValueView;
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::SrcSpan;
 use crate::rakuast::{Item, ItemView};
@@ -153,12 +154,12 @@ pub(super) fn derive(names: &NameScope, node: &mut RakuAstNode) {
 // Cost: O(1).
 pub(super) fn byte_range(node: &RakuAstNode) -> Option<(usize, usize)> {
     let origin = node.origin.0.as_ref()?.to_value();
-    let crate::value::ValueView::Instance { attributes, .. } = origin.view() else {
+    let ValueView::Instance { attributes, .. } = origin.view() else {
         return None;
     };
     let map = attributes.as_map();
     let at = |name: &str| match map.get(name)?.view() {
-        crate::value::ValueView::Int(char) => super::unit_source::byte_of(char).map(|b| b as usize),
+        ValueView::Int(char) => super::unit_source::byte_of(char).map(|b| b as usize),
         _ => None,
     };
     Some((at("from")?, at("to")?))

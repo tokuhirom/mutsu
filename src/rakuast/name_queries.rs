@@ -6,6 +6,7 @@
 //! queries `has-colonpair` / `first-colonpair` / `without-colonpair`. Measured
 //! on rakudo 2026.11, where every predicate answers a Bool (#18976).
 
+use crate::value::ValueView;
 use super::{RakuAstClass, RakuAstNode, node_accessor};
 use crate::ast::parse_failure::ParseFailure;
 use crate::rakuast::{Item, ItemView};
@@ -146,16 +147,16 @@ pub(crate) fn indirect_canonical(node: &RakuAstNode) -> Option<String> {
 // Cost: O(t), t = end offset of the origin.
 fn origin_text(node: &RakuAstNode) -> Option<String> {
     let origin = node.origin.0.as_ref()?.to_value();
-    let crate::value::ValueView::Instance { attributes, .. } = origin.view() else {
+    let ValueView::Instance { attributes, .. } = origin.view() else {
         return None;
     };
     let map = attributes.as_map();
-    let (crate::value::ValueView::Int(from), crate::value::ValueView::Int(to)) =
+    let (ValueView::Int(from), ValueView::Int(to)) =
         (map.get("from")?.view(), map.get("to")?.view())
     else {
         return None;
     };
-    let crate::value::ValueView::Instance { attributes, .. } = map.get("source")?.view() else {
+    let ValueView::Instance { attributes, .. } = map.get("source")?.view() else {
         return None;
     };
     let orig = attributes

@@ -30,6 +30,7 @@
 //!
 //! Everything else (dynamic variables, unknown names) stays unresolved.
 
+use crate::value::Value;
 use std::collections::{HashMap, HashSet};
 
 mod dispatcher;
@@ -1230,9 +1231,9 @@ pub(super) fn external(class: &str, lexical_name: &str) -> Option<Item> {
         "lexical-name".to_string(),
         Item::str(lexical_name.to_string()),
     );
-    let attrs: std::collections::HashMap<String, crate::value::Value> =
+    let attrs: std::collections::HashMap<String, Value> =
         attrs.into_iter().map(|(k, v)| (k, v.to_value())).collect();
-    Some(Item::from(crate::value::Value::make_instance(
+    Some(Item::from(Value::make_instance(
         crate::symbol::Symbol::intern(class),
         attrs,
     )))

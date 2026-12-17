@@ -8,6 +8,7 @@
 //! lowering every path shares: the executing parse (a kept node), `EVAL` of a
 //! string and `EVAL` of the quote's `.AST`.
 
+use crate::value::Value;
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
@@ -88,10 +89,10 @@ fn lower_glued_atom(string: Expr, allomorphic: bool) -> Expr {
                 if let Expr::Literal(lit) = &part
                     && let Some(text) = lit.as_str()
                 {
-                    Expr::Literal(crate::ast::Literal::hosted(crate::value::Value::scalar(
-                        crate::value::Value::pair(
+                    Expr::Literal(crate::ast::Literal::hosted(Value::scalar(
+                        Value::pair(
                             QW_LITERAL.to_string(),
-                            crate::value::Value::str(text.to_string()),
+                            Value::str(text.to_string()),
                         ),
                     )))
                 } else {

@@ -10,6 +10,7 @@
 //! `body` from the declaration in the unit's tree, the node with the same
 //! class and origin.
 
+use crate::value::ValueView;
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::rakuast::{Item, ItemView};
 
@@ -25,12 +26,12 @@ pub(super) fn is_stub(node: &RakuAstNode) -> bool {
 // Cost: O(1).
 fn span(node: &RakuAstNode) -> Option<(i64, i64)> {
     let origin = node.origin.0.as_ref()?.to_value();
-    let crate::value::ValueView::Instance { attributes, .. } = origin.view() else {
+    let ValueView::Instance { attributes, .. } = origin.view() else {
         return None;
     };
     let map = attributes.as_map();
     let offset = |name: &str| match map.get(name)?.view() {
-        crate::value::ValueView::Int(n) => Some(n),
+        ValueView::Int(n) => Some(n),
         _ => None,
     };
     Some((offset("from")?, offset("to")?))

@@ -4,6 +4,7 @@
 //! the list's statements, and an index outside `0 .. count` dies with
 //! `Cannot insert a statement at $i in a list of $n statements`.
 
+use crate::value::ValueView;
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::rakuast::{Item, ItemView};
@@ -34,7 +35,7 @@ pub(crate) fn insert_statement(
         ItemView::RakuAst(_) => true,
         ItemView::Host(_) => matches!(
             statement.to_value().view(),
-            crate::value::ValueView::Mixin(inner, _) if matches!(inner.view(), crate::value::ValueView::RakuAst(_))
+            ValueView::Mixin(inner, _) if matches!(inner.view(), ValueView::RakuAst(_))
         ),
         _ => false,
     };

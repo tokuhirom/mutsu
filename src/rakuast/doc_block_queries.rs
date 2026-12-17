@@ -11,9 +11,9 @@
 //!   `RakuAST::Doc::LegacyRow` paragraph, `False` for any other `table`
 //!   block, and the junction `any(False, False)` for a block of any other type.
 
+use crate::value::{JunctionKind, Value};
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::rakuast::{Item, ItemView};
-use crate::value::JunctionKind;
 
 fn type_of(node: &RakuAstNode) -> String {
     node.fields
@@ -41,11 +41,11 @@ pub(crate) fn allowed_markup(node: &RakuAstNode) -> Item {
 // Cost: O(f + p), f = fields of the node, p = paragraphs.
 pub(crate) fn visual_table(node: &RakuAstNode) -> Item {
     if node.class != RakuAstClass::DocBlock || type_of(node) != "table" {
-        return Item::from(crate::value::Value::junction(
+        return Item::from(Value::junction(
             JunctionKind::Any,
             vec![
-                crate::value::Value::truth(false),
-                crate::value::Value::truth(false),
+                Value::truth(false),
+                Value::truth(false),
             ],
         ));
     }

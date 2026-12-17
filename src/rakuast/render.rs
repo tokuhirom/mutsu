@@ -8,6 +8,7 @@
 //! forces the multi-line form (e.g. `Postfix.new(operator => "++")` is
 //! multi-line despite its single leaf, because the field is named).
 
+use crate::value::{Value, ValueView};
 use super::{Constructor, RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::rakuast::{Item, ItemView};
 
@@ -487,27 +488,27 @@ fn render_node_value(value: &Item, indent: usize) -> Option<String> {
     }
 }
 
-fn render_host_node(value: &crate::value::Value, indent: usize) -> Option<String> {
+fn render_host_node(value: &Value, indent: usize) -> Option<String> {
     let mut current = value;
     loop {
         match current.view() {
-            crate::value::ValueView::RakuAst(node) => return Some(render_node(node, indent)),
-            crate::value::ValueView::Instance {
+            ValueView::RakuAst(node) => return Some(render_node(node, indent)),
+            ValueView::Instance {
                 class_name,
                 attributes,
                 ..
             } => {
                 let base = attributes.rakuast_base()?;
-                let crate::value::ValueView::RakuAst(node) = base.view() else {
+                let ValueView::RakuAst(node) = base.view() else {
                     return None;
                 };
                 let name = class_name.resolve();
                 let display = crate::value::user_facing_type_name(&name);
                 return Some(super::subclass::gist_at(display.as_ref(), node, indent));
             }
-            crate::value::ValueView::Mixin(inner, _) => current = inner,
+            ValueView::Mixin(inner, _) => current = inner,
             // A `config` entry of a `Doc::Block`.
-            crate::value::ValueView::Pair(key, value) => {
+            ValueView::Pair(key, value) => {
                 let rendered = render_node_value(&Item::from_value(value), indent)?;
                 return Some(format!(":{key}({rendered})"));
             }
