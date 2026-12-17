@@ -529,7 +529,7 @@ jobs:
         run: |
           P="-p mutsu -p mutsu-syntax -p mutsu-core -p mutsu-cli -p mutsu-lsp"
           IN_PROCESS="attribute_source_file_alloc_budget closure_call_intern_budget
-            dynamic_method_intern_budget gc_parallel_interpreters
+            dynamic_method_intern_budget embed_api gc_parallel_interpreters
             grammar_parse_alloc_budget long_lived_parse named_call_intern_budget
             regex_match_intern_budget routine_package_switch_budget
             source_file_sym_fallback_alloc_budget static_operator_intern_budget"
