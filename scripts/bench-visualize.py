@@ -576,7 +576,7 @@ def build_model(rows, det_rows=(), tracking=None):
     }
 
 
-TEMPLATE = r"""<title>Benchmark trend &mdash; mutsu</title>
+TEMPLATE = r"""<title>__TITLE__ &mdash; mutsu</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 __CHROME_HEAD__
 <style>
@@ -696,7 +696,7 @@ tbody tr:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
 __CHROME_NAV__
 <div class="bench-head">
   <div class="title">
-    <h1>Benchmark trend</h1>
+    <h1>__TITLE__</h1>
     <span class="sub" id="meta"></span>
     <time class="sub" id="updated"></time>
     <span class="sub" id="refs"></span>
@@ -1284,7 +1284,7 @@ function paintUpdated(lang) {
   if (text) updated.title = new Date(DATA.updated).toLocaleString();
 }
 paintUpdated('en');
-document.getElementById('foot').innerHTML =
+document.getElementById('foot').innerHTML = __INTRO__ +
   `A card's <b>headline</b> is the benchmark's in-process, warm <b>section</b> time ` +
   `(<span class="mono">bench-section-seconds:</span>, rakudo's own in-process time as the ` +
   `ratio's denominator), which excludes interpreter startup; the <b>whole script</b> ` +
@@ -1328,13 +1328,13 @@ document.getElementById('foot').innerHTML =
       `toolchain bump. It counts calls, not bytes, so the same number of larger blocks ` +
       `looks identical. `
     : '') +
-  `Source: <span class="mono">bench-data: wall/</span>` +
+  `Source: <span class="mono">bench-data: __SERIES__/</span>` +
   (DATA.hasDet ? ` and <span class="mono">det/</span>` : '') +
   ` on <span class="mono">bench-data</span>. <b>vs rakudo / vs rakupp</b> on a card and in ` +
   `the table are the median of mutsu ÷ the reference over the last ${RECENT} commits; red ` +
   `means mutsu is slower (lighter red: a quarter or more of those commits were at or under ` +
   `parity), and a losing card links its tracking issues from ` +
-  `<span class="mono">benchmarks/bench-tracking.toml</span>. ` +
+  `<span class="mono">__TRACKING__</span>. ` +
   `A dashed vertical line on a ratio chart is a new rakudo or rakupp release on the bench ` +
   `runner: every ratio steps there without mutsu changing, so no ratio median reads across ` +
   `the latest one (<b>n=</b> next to a ratio says how few commits it has read since).`;
@@ -1488,6 +1488,21 @@ def main():
         "benchmarks/bench-tracking.toml next to this script)",
     )
     ap.add_argument(
+        "--title",
+        default="Benchmark trend",
+        help="the page's heading and <title> (default: Benchmark trend)",
+    )
+    ap.add_argument(
+        "--series",
+        default="wall",
+        help="the bench-data series the input was read from, named in the footer (default: wall)",
+    )
+    ap.add_argument(
+        "--intro",
+        default="",
+        help="HTML put before the footer's explanation, e.g. what a non-default series measures",
+    )
+    ap.add_argument(
         "--report",
         action="store_true",
         help="print the losing rows, worst first, as a Markdown table on stderr "
@@ -1521,7 +1536,17 @@ def main():
     payload = json.dumps(model, separators=(",", ":"))
     # Guard against a stray </script> in the data breaking the inline block.
     payload = payload.replace("</", "<\\/")
-    doc = TEMPLATE.replace("__DATA__", payload)
+    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    tracking_rel = os.path.relpath(os.path.abspath(args.tracking), repo_root)
+    # The page's own text first, then the data: a benchmark name in the
+    # payload can never be mistaken for a placeholder.
+    doc = (
+        TEMPLATE.replace("__TITLE__", html.escape(args.title))
+        .replace("__SERIES__", html.escape(args.series))
+        .replace("__TRACKING__", html.escape(tracking_rel))
+        .replace("__INTRO__", json.dumps(args.intro + (" " if args.intro else "")).replace("</", "<\\/"))
+        .replace("__DATA__", payload)
+    )
     doc = (
         doc.replace("__CHROME_HEAD__", CHROME_HEAD if args.site_chrome else "")
         .replace("__CHROME_NAV__", CHROME_NAV if args.site_chrome else "")

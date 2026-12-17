@@ -1,7 +1,6 @@
 use crate::ast::{Expr, ParamDef};
 use crate::parser::parse_result::{PError, PResult};
 use crate::symbol::Symbol;
-use crate::value::Value;
 
 /// Fold a parenthesised pointy parameter list into what `-> (...)` actually
 /// declares.
@@ -314,8 +313,8 @@ pub(crate) fn literal_constrains_param(rest: &str) -> bool {
         && chars.next().is_some_and(|c| c.is_alphabetic() || c == '_')
 }
 
-pub(crate) fn parse_literal_param_value(input: &str) -> Option<(&str, Value)> {
-    fn finish<'a>(lit_rest: &'a str, expr: &Expr) -> Option<(&'a str, Value)> {
+pub(crate) fn parse_literal_param_value(input: &str) -> Option<(&str, crate::ast::Literal)> {
+    fn finish<'a>(lit_rest: &'a str, expr: &Expr) -> Option<(&'a str, crate::ast::Literal)> {
         let v = crate::parser::stmt::sub::literal_value_from_expr(expr)?;
         let (after_lit, _) = crate::parser::helpers::ws(lit_rest).ok()?;
         let at_param_end = after_lit.starts_with([')', ',', ';', ']', '{'])
