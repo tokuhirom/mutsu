@@ -80,6 +80,19 @@ pub(crate) enum InlineOp {
     Pow(u32),
     Sqrt,
     Negate,
+    /// The layout slot `attr` of the carried object in local `slot`, whose
+    /// layout must be `layout`, holding a plain `Str` (ADR-22513 D3): read
+    /// into a `Str` lane. Any other value bails.
+    ReadStr {
+        slot: u32,
+        layout: u32,
+        attr: u32,
+    },
+    /// The program's `Str` constant at this index (`ObjInline::strs`).
+    Str(u32),
+    /// `~` of the two values on top, each a `Str` or an `Int`, into a `Str`
+    /// lane (ADR-22513 D3).
+    Concat,
 }
 
 /// A method call or accessor read on carried objects that a loop kernel
@@ -92,6 +105,8 @@ pub(crate) struct ObjInline {
     pub(crate) call_ip: u32,
     pub(crate) ops: Box<[InlineOp]>,
     pub(crate) result: SlotKind,
+    /// The `Str` constants `InlineOp::Str` names: the method kernel's own.
+    pub(crate) strs: Box<[crate::value::Value]>,
 }
 
 /// A body-local `my $v = C.new(k => e, ...)` a loop kernel scalar-replaces

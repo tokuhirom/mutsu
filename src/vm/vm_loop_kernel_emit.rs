@@ -37,7 +37,9 @@ pub(super) fn clty(k: K) -> types::Type {
         | K::Sunk
         | K::Ctor(_)
         | K::Virt(_)
-        | K::StrVal(_) => types::I64,
+        | K::StrVal(_)
+        | K::InlineStr(_)
+        | K::StrAttr(_) => types::I64,
     }
 }
 
