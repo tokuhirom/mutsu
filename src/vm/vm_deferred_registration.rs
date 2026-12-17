@@ -15,11 +15,20 @@ impl Interpreter {
         let Some(ctx) = self.module.registration_deferral.as_ref() else {
             return false;
         };
-        if self.module.registration_materializing != 0
-            || !std::ptr::eq(Arc::as_ptr(&ctx.code), code)
-        {
+        if self.module.registration_materializing != 0 {
             return false;
         }
+        // The mainline itself, or a `sub` chunk of one of its top-level class
+        // bodies (ADR-21203 amendment A2.2).
+        let (code_arc, fns_arc, in_class_body) = if std::ptr::eq(Arc::as_ptr(&ctx.code), code) {
+            (ctx.code.clone(), ctx.fns.clone(), false)
+        } else if let Some((chunk_code, chunk_fns)) = &ctx.class_sub_chunk
+            && std::ptr::eq(Arc::as_ptr(chunk_code), code)
+        {
+            (chunk_code.clone(), chunk_fns.clone(), true)
+        } else {
+            return false;
+        };
         let Some(plan) = code.sub_decl_plans.get(idx as usize) else {
             return false;
         };
@@ -40,6 +49,9 @@ impl Interpreter {
             || plan.scope == crate::ast::SubScope::Our
             || (!plan.custom_traits.is_empty() && !native_trait)
             || plan.pass.declarator != crate::ast::RoutineDeclarator::Sub
+            // A class body's hoisted and in-sequence copies are separate
+            // chunks: a `multi` family's candidates would pend apart.
+            || (in_class_body && plan.multi)
             || plan.pass.nested_scope
             || plan.pass.lexical_hoist
             || !plan.signature_alternates.is_empty()
@@ -96,13 +108,12 @@ impl Interpreter {
             // Only a declaration at the unit's own top level defers: a replay
             // re-creates that context (no routine or block frame, outside any
             // `EVAL`), not a nested one.
-            || !self.at_unit_top_level_for_deferral()
+            || (!in_class_body && !self.at_unit_top_level_for_deferral())
             || (plan.multi && self.is_our_scoped_proto(&name))
             // A declarator doc attaches while the unit's docs are in hand.
             || (!ctx.documented.is_empty() && ctx.documented.contains(&format!("&{name}")))
             || plan.compiled_routine_keys.len() != 1
-            || ctx
-                .fns
+            || fns_arc
                 .get_lazy(&plan.compiled_routine_keys[0])
                 .is_none_or(|f| f.has_nested_exports())
         {
@@ -132,8 +143,6 @@ impl Interpreter {
             .unwrap_or_default();
         let unit_module = self.declared_unit_module_here().cloned();
         let suppress_exports = self.module.suppress_exports;
-        let code_arc = ctx.code.clone();
-        let fns_arc = ctx.fns.clone();
         let unit = self.current_unit;
         let loading_module = self.module.module_load_stack.last().cloned();
         let source_file = self.env().get("?FILE").cloned();
