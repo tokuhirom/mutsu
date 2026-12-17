@@ -261,17 +261,16 @@ impl Interpreter {
         // The imports of the family run after it registered (ADR-21203
         // §2.4); both leave the table first, so the registration code sees
         // nothing pending under the base.
-        let (entries, aliases) = {
-            let mut routines = self.types.routines_mut();
-            let table = crate::runtime::cow_table_mut(&mut routines.functions);
+        let ((entries, aliases), window) = self.take_for_materialization(|table| {
             (table.take_pending_base(base), table.take_aliases_base(base))
-        };
+        });
         for entry in entries {
             self.replay_pending_registration(entry);
         }
         for alias in aliases {
             self.replay_import_alias(alias);
         }
+        self.end_materialization(window);
     }
 
     /// Register every routine deferred directly under `package`.
@@ -281,9 +280,7 @@ impl Interpreter {
         if !self.routines().functions.has_pending() {
             return;
         }
-        let (entries, aliases) = {
-            let mut routines = self.types.routines_mut();
-            let table = crate::runtime::cow_table_mut(&mut routines.functions);
+        let ((entries, aliases), window) = self.take_for_materialization(|table| {
             let entries = table.take_pending_under(package);
             let mut aliases = table.take_aliases_under(package);
             // A taken family's imports leave with it: run inside its replay,
@@ -292,13 +289,14 @@ impl Interpreter {
                 aliases.extend(table.take_aliases_base(pending_base_of(entry.key)));
             }
             (entries, aliases)
-        };
+        });
         for entry in entries {
             self.replay_pending_registration(entry);
         }
         for alias in aliases {
             self.replay_import_alias(alias);
         }
+        self.end_materialization(window);
     }
 
     /// Register what is deferred under every package an indirect name
@@ -330,16 +328,57 @@ impl Interpreter {
         if !self.routines().functions.has_pending() {
             return;
         }
-        let (entries, aliases) = {
-            let mut routines = self.types.routines_mut();
-            let table = crate::runtime::cow_table_mut(&mut routines.functions);
-            (table.take_all_pending(), table.take_all_aliases())
-        };
+        let ((entries, aliases), window) = self
+            .take_for_materialization(|table| (table.take_all_pending(), table.take_all_aliases()));
         for entry in entries {
             self.replay_pending_registration(entry);
         }
         for alias in aliases {
             self.replay_import_alias(alias);
+        }
+        self.end_materialization(window);
+    }
+
+    /// Take deferred registrations out of the functions table with `take`,
+    /// opening a materialization window when this is the outermost one and
+    /// another thread may read this context's tables.
+    ///
+    /// Between the take and the end of the replays the tables hold neither
+    /// the taken entries nor their registrations. A closure created here and
+    /// run on a worker installs this context's current tables
+    /// (`routine_context`), so a worker calling a deferred routine of the
+    /// same unit then found nothing (`Unknown function: _diag`, #22503). The
+    /// window records the tables from before the take
+    /// ([`RoutineTables::materializing_from`](crate::runtime::routine_tables::RoutineTables::materializing_from)),
+    /// which such a reader takes instead.
+    ///
+    /// Only opened once a thread has been spawned: until then no other
+    /// thread can read these tables, and the window costs a copy of the
+    /// routine tables.
+    // Cost: O(1) plus `take`; with a window, one copy of the routine tables.
+    fn take_for_materialization<R>(
+        &mut self,
+        take: impl FnOnce(&mut crate::runtime::function_table::FunctionTable) -> R,
+    ) -> (R, MaterializationWindow) {
+        let mut routines = self.types.routines_mut();
+        let window =
+            if crate::runtime::any_thread_spawned() && routines.materializing_from.is_none() {
+                let before = routines.current_arc();
+                routines.deref_mut_tables().materializing_from = Some(before);
+                MaterializationWindow(true)
+            } else {
+                MaterializationWindow(false)
+            };
+        let taken = take(crate::runtime::cow_table_mut(&mut routines.functions));
+        (taken, window)
+    }
+
+    /// Close the window [`Self::take_for_materialization`] opened, if it
+    /// opened one.
+    // Cost: O(1).
+    fn end_materialization(&mut self, window: MaterializationWindow) {
+        if window.0 {
+            self.types.routines_mut().materializing_from = None;
         }
     }
 
@@ -458,3 +497,8 @@ impl Interpreter {
         keys
     }
 }
+
+/// Whether [`Interpreter::take_for_materialization`] opened a window that
+/// [`Interpreter::end_materialization`] has to close.
+#[must_use]
+struct MaterializationWindow(bool);
