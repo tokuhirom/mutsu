@@ -429,9 +429,8 @@ impl Compiler {
             },
             _ => return None,
         };
-        (!name.starts_with(['@', '%', '&', '*', '!', '.', '?', '^', '='])
-            && !name.contains("::"))
-        .then(|| name.clone())
+        (!name.starts_with(['@', '%', '&', '*', '!', '.', '?', '^', '=']) && !name.contains("::"))
+            .then(|| name.clone())
     }
 
     pub(super) fn is_closure_literal_arg(arg: &Expr) -> bool {
