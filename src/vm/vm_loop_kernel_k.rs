@@ -8,6 +8,9 @@ use crate::opcode::kernel_slot::SlotKind;
 pub(super) enum K {
     Int,
     Num,
+    /// A small `Rat` (ADR-22521): an `i128` of numerator (low) and
+    /// denominator (high).
+    Rat,
     Bool,
     /// An array or hash local about to be subscripted (`@a` before `[$i]`):
     /// only an `Index` consumes it.
@@ -61,6 +64,7 @@ impl K {
         match kind {
             SlotKind::Int => K::Int,
             SlotKind::Num => K::Num,
+            SlotKind::Rat => K::Rat,
             // Never read as a value: the typing pass declines every read of an
             // append-only `Str` slot (`Walk::readable`).
             SlotKind::StrLen => K::Sunk,
@@ -78,6 +82,7 @@ impl K {
         match self {
             K::Int => Some(SlotKind::Int),
             K::Num => Some(SlotKind::Num),
+            K::Rat => Some(SlotKind::Rat),
             K::Bool
             | K::Arr(_)
             | K::Row(_)
@@ -95,9 +100,15 @@ impl K {
         }
     }
 
-    /// Whether this is an `Int` or a `Num`.
+    /// Whether this is an `Int` or a `Num`. A `Rat` is not: it has its own
+    /// closed list of uses (ADR-22521 D2).
     pub(super) fn numeric(self) -> bool {
-        self.slot_kind().is_some()
+        matches!(self, K::Int | K::Num)
+    }
+
+    /// Whether this is an `Int` or a `Rat`, an operand of `Rat` arithmetic.
+    pub(super) fn rational(self) -> bool {
+        matches!(self, K::Int | K::Rat)
     }
 }
 

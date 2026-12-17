@@ -23,6 +23,7 @@ pub(super) fn clty(k: K) -> types::Type {
     match k {
         K::Num => types::F64,
         K::Int => types::I64,
+        K::Rat => types::I128,
         K::Bool => types::I8,
         // A placeholder word: only an `Index` consumes it, by its slot.
         K::Arr(_) => types::I64,
@@ -74,6 +75,8 @@ pub(super) struct Em<'f, 'c> {
     pub(super) objs: crate::opcode::kernel_slot::ObjPrograms,
     /// The lanes of each scalar-replaced slot, in argument order.
     pub(super) virt_vars: BTreeMap<u32, Vec<(Variable, K)>>,
+    /// `kernel_rat_op`'s signature (ADR-22521 D3).
+    pub(super) rat_sig: SigRef,
     /// The `Str` lanes of the region (ADR-22513).
     pub(super) strv: super::vm_loop_kernel_strv::StrvTyped,
 }
@@ -288,10 +291,17 @@ impl Em<'_, '_> {
             let op = &self.code.ops[i];
             if let Some((_, _, method)) = num_method_call(self.code, op) {
                 let (v, k) = stack.pop()?;
+                if method.rat_part() {
+                    let p = self.rat_part(v, method == NumMethod::Denominator);
+                    stack.push((p, K::Int));
+                    i += 1;
+                    continue;
+                }
                 let v = self.as_f64(v, k);
                 let v = match method {
                     NumMethod::Num => v,
                     NumMethod::Sqrt => self.b.ins().sqrt(v),
+                    NumMethod::Numerator | NumMethod::Denominator => return None,
                 };
                 stack.push((v, K::Num));
                 i += 1;
@@ -463,6 +473,12 @@ impl Em<'_, '_> {
                     let v = super::vm_loop_kernel_emit_str::interpolation(&mut stack, *n)?;
                     stack.push(v);
                 }
+                OpCode::LoadConst(c)
+                    if let Some((n, d)) = super::vm_loop_kernel_types::rat_const(self.code, *c) =>
+                {
+                    let v = self.rat_const(n, d);
+                    stack.push((v, K::Rat));
+                }
                 OpCode::LoadConst(c) => {
                     let (k, iv, fv) = num_const(self.code, *c)?;
                     let v = if k == K::Int {
@@ -475,7 +491,10 @@ impl Em<'_, '_> {
                 OpCode::Add | OpCode::Sub | OpCode::Mul => {
                     let (y, ky) = stack.pop()?;
                     let (x, kx) = stack.pop()?;
-                    if kx == K::Int && ky == K::Int {
+                    if kx == K::Rat || ky == K::Rat {
+                        let r = self.rat_arith(op, x, kx, y, ky);
+                        stack.push((r, K::Rat));
+                    } else if kx == K::Int && ky == K::Int {
                         let (r, of) = match op {
                             OpCode::Add => self.b.ins().sadd_overflow(x, y),
                             OpCode::Sub => self.b.ins().ssub_overflow(x, y),
@@ -552,8 +571,18 @@ impl Em<'_, '_> {
                 | OpCode::NumEq
                 | OpCode::NumNe => {
                     let (y, k) = stack.pop()?;
-                    let (x, _) = stack.pop()?;
-                    let r = if k == K::Int {
+                    let (x, kx) = stack.pop()?;
+                    let r = if k == K::Rat || kx == K::Rat {
+                        let cc = match op {
+                            OpCode::NumLt => IntCC::SignedLessThan,
+                            OpCode::NumLe => IntCC::SignedLessThanOrEqual,
+                            OpCode::NumGt => IntCC::SignedGreaterThan,
+                            OpCode::NumGe => IntCC::SignedGreaterThanOrEqual,
+                            OpCode::NumEq => IntCC::Equal,
+                            _ => IntCC::NotEqual,
+                        };
+                        self.rat_compare(cc, x, kx, y, k)
+                    } else if k == K::Int {
                         let cc = match op {
                             OpCode::NumLt => IntCC::SignedLessThan,
                             OpCode::NumLe => IntCC::SignedLessThanOrEqual,
