@@ -1345,7 +1345,7 @@ impl Interpreter {
                             env,
                             def.compiled_fn().cloned(),
                         ),
-                        &def.routine_cell(),
+                        def.routine_cell(),
                     )
                 } else {
                     Value::make_sub(

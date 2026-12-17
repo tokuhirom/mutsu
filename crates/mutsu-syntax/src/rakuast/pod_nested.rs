@@ -228,6 +228,5 @@ fn insert_in_list(
         });
     }
     list.fields = fields;
-    list.origin.0 =
-        crate::rakuast::unit_source::span_origin_value(SrcSpan::new(low, high));
+    list.origin.0 = crate::rakuast::unit_source::span_origin_value(SrcSpan::new(low, high));
 }

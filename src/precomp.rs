@@ -32,7 +32,7 @@
 //! deliberate non-entry: inline `module Foo { ... is export }` registrations
 //! (`INLINE_MODULE_EXPORTS`) were measured to behave identically cold and warm,
 //! because the importer's own parse-time export scan registers them. That scan
-//! now has a disk cache of its own ([`crate::scan_cache`]), so it carries the
+//! now has a disk cache of its own (`mutsu_syntax::scan_cache`), so it carries the
 //! registrations in its entry and replays them on a hit — the guarantee holds,
 //! but it is no longer free.
 //!

@@ -110,7 +110,7 @@ impl Interpreter {
                 && def.routine_cell().has_wrappers()
             {
                 let mut fresh = (**def).clone();
-                fresh.set_routine_cell(self.dispatch.fresh_clone_cell(&def.routine_cell()));
+                fresh.set_routine_cell(self.dispatch.fresh_clone_cell(def.routine_cell()));
                 let mut target = target.clone();
                 target.def = Some(std::sync::Arc::new(fresh));
                 crate::runtime::cow_table_mut(&mut self.lexicals.frame_lexical_routines)

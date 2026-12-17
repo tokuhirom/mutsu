@@ -245,9 +245,9 @@ impl Interpreter {
         };
         let composed = Value::mixin_with_state(fresh.clone(), (**mixins).clone());
         if let Some(def) = self.routines().functions.get(&fq)
-            && Self::routine_cell_of(&fresh).is_none_or(|cell| !cell.same(&def.routine_cell()))
+            && Self::routine_cell_of(&fresh).is_none_or(|cell| !cell.same(def.routine_cell()))
         {
-            Self::store_composition(&def.routine_cell(), composed.clone(), None);
+            Self::store_composition(def.routine_cell(), composed.clone(), None);
         }
         let composed = Self::note_routine_composition(composed, None);
         self.env.insert(code_var_key, composed);

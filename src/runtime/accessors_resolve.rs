@@ -241,7 +241,7 @@ impl Interpreter {
                 def.routine_cell().note_return_type(ty);
             }
         }
-        self.note_value_constraints_on(&def.routine_cell(), &def.param_defs, false);
+        self.note_value_constraints_on(def.routine_cell(), &def.param_defs, false);
         if let Some(callable_type) = def.declarator.callable_type() {
             captured_env.insert(
                 "__mutsu_callable_type".to_string(),
@@ -533,7 +533,7 @@ impl Interpreter {
                 // The candidate is its declaration's routine: its `.wrap`
                 // chain (one `&name.candidates[i].wrap` made) lives on the
                 // declaration's cell (ADR-20889 W1, #21058).
-                self.with_captured_fixtures(Self::with_routine_cell(sub, &cand.routine_cell()))
+                self.with_captured_fixtures(Self::with_routine_cell(sub, cand.routine_cell()))
             })
             .collect();
         let mut dispatcher_env = base_env;
