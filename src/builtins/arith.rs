@@ -62,9 +62,11 @@ pub(crate) fn sqrt_numeric(value: &Value) -> Option<Value> {
 }
 
 // Helpers used by external callers (vm/, runtime/).
+#[cfg(feature = "jit")]
+pub(crate) use rat::kernel_rat_parts;
 pub(crate) use rat::{
     RatOp, big_int_add, big_int_mul, big_int_sub, bigint_ratio_to_f64, exact_round_scaled,
-    kernel_rat_parts, plain_rat_pair, plain_rat_small, real_to_rat,
+    plain_rat_pair, plain_rat_small, real_to_rat,
 };
 pub(crate) use temporal::{
     instance_instant_value, is_temporal_operand, make_duration_value, posix_to_tai, tai_from_posix,
