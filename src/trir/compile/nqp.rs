@@ -293,7 +293,7 @@ impl TrirCompiler<'_> {
         if let Some(kind) = self.try_typed_encoder_op(op, args) {
             return kind;
         }
-        let Some(id) = crate::runtime::nqp_op_ids::nqp_op_id(op) else {
+        let Some(id) = crate::nqp_op_ids::nqp_op_id(op) else {
             let o = op.to_string();
             self.note_decline(|| format!("unknown nqp op {o}"));
             return None;
@@ -304,8 +304,7 @@ impl TrirCompiler<'_> {
         for (i, a) in args.iter().enumerate() {
             if ((op == "push_s" && i == 1) || (op == "bindpos_s" && i == 2))
                 && let Expr::Literal(value) = a
-                && let Some(native) =
-                    crate::runtime::nqp_ops_text::nqp_string_literal(&(value.to_value()))
+                && let Some(native) = crate::compile_shared::nqp_string_literal(&(value.to_value()))
             {
                 let idx = self.add_const(native);
                 self.ops.push(TrOp::ConstObj(idx));
@@ -385,7 +384,7 @@ impl TrirCompiler<'_> {
                     // Only a native int is the typed shape; anything else
                     // keeps the dispatch table's own coercion.
                     self.coerce(val, TrKind::Obj)?;
-                    let id = crate::runtime::nqp_op_ids::nqp_op_id("push_i")?;
+                    let id = crate::nqp_op_ids::nqp_op_id("push_i")?;
                     self.ops.push(TrOp::NqpOpGen { id, arity: 2 });
                 }
                 Some(TrKind::Obj)
@@ -521,7 +520,7 @@ fn nqp_form(op: &str) -> Option<NqpForm> {
     const OIO: &[TrKind] = &[TrKind::Obj, TrKind::Int, TrKind::Obj];
     const O2: &[TrKind] = &[TrKind::Obj, TrKind::Obj];
     const IOII: &[TrKind] = &[TrKind::Int, TrKind::Obj, TrKind::Int, TrKind::Int];
-    if let Some(p) = crate::runtime::nqp_pure::by_name(op) {
+    if let Some(p) = crate::nqp_pure::by_name(op) {
         return pure_form(p);
     }
     Some(match op {
@@ -547,13 +546,13 @@ fn nqp_form(op: &str) -> Option<NqpForm> {
 }
 
 /// The typed lowering of a pure op, keyed on the interpreter's own
-/// [`crate::runtime::nqp_pure::NqpPure`] rather than a second copy of its
+/// [`crate::nqp_pure::NqpPure`] rather than a second copy of its
 /// names. Every `TrOp` here runs the body in `runtime::nqp_native` (or, for
 /// a comparison, the plain comparison `nqp_pure::eval` does), so the two
 /// tiers answer alike. A pure op TRIR has no typed form for declines to the
 /// boxed `NqpOpGen` path, which calls `nqp_pure::eval` itself.
-fn pure_form(p: crate::runtime::nqp_pure::NqpPure) -> Option<NqpForm> {
-    use crate::runtime::nqp_pure::NqpPure as P;
+fn pure_form(p: crate::nqp_pure::NqpPure) -> Option<NqpForm> {
+    use crate::nqp_pure::NqpPure as P;
     use TrKind::{Int, Num};
     const I2: &[TrKind] = &[TrKind::Int, TrKind::Int];
     const I1: &[TrKind] = &[TrKind::Int];

@@ -60,7 +60,7 @@ pub(super) fn sigilless_local_key(name: &str) -> String {
 /// `Array[Int]`, a lowercase native (`uint32`) the boxed bank cannot
 /// narrow — declines.
 fn nominal_check(tc: &str) -> Option<TrParamCheck> {
-    let (base, smiley) = crate::runtime::types::strip_type_smiley(tc);
+    let (base, smiley) = crate::value::missing_param::strip_type_smiley(tc);
     let defined = match smiley {
         None | Some(":_") => None,
         Some(":D") => Some(true),

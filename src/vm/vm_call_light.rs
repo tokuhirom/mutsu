@@ -1647,7 +1647,7 @@ impl Interpreter {
     /// base by tag.
     // Cost: O(1).
     pub(crate) fn is_fast_return_type_name(name: &str) -> bool {
-        Self::is_fast_type_name(crate::opcode::TypeSmiley::split(name).0)
+        crate::opcode::fast_param_check::is_fast_return_type_name(name)
     }
 
     /// The definiteness half of a smiley return type (`--> Int:D`) on the
@@ -1692,11 +1692,7 @@ impl Interpreter {
     /// `:D`/`:U` smiley (see `crate::opcode::FastParamCheck::of_param`).
     // Cost: O(1).
     pub(super) fn is_fast_type_name(name: &str) -> bool {
-        match crate::opcode::TypeSmiley::split(name) {
-            (base, None) => crate::opcode::FastParamType::of(base).is_some(),
-            (base, Some(_)) => crate::opcode::FastParamType::of(base)
-                .is_some_and(crate::opcode::TypeSmiley::param_kind_admits),
-        }
+        crate::opcode::fast_param_check::is_fast_type_name(name)
     }
 
     /// [`crate::opcode::fast_param_check::fast_type_check_tagged`].

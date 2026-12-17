@@ -190,7 +190,7 @@ impl<'a> TrirCompiler<'a> {
             None | Some("Nil") => None,
             Some("True") => Some(Value::TRUE),
             Some("False") => Some(Value::FALSE),
-            Some(rt) if crate::runtime::Interpreter::is_fast_return_type_name(rt) => {
+            Some(rt) if crate::opcode::fast_param_check::is_fast_return_type_name(rt) => {
                 let (fast, smiley) = crate::opcode::CompiledFunction::return_fast_plan(Some(rt));
                 return_check = Some(super::TrReturnCheck {
                     spec: rt.to_string(),

@@ -4,7 +4,7 @@
 
 use super::TrirCompiler;
 use crate::ast::Expr;
-use crate::runtime::nqp_attr::{NqpAttrConv, NqpAttrName};
+use crate::opcode_sites::{NqpAttrConv, NqpAttrName};
 use crate::trir::class_operand::ClassOperandSite;
 use crate::trir::{TrKind, TrOp};
 

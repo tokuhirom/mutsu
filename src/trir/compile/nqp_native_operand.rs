@@ -56,7 +56,7 @@ impl TrirCompiler<'_> {
     /// One `nqp::<op>($x)` call on the boxed value on top of the stack.
     // Cost: O(1).
     fn push_nqp_coerce(&mut self, op: &str) -> Option<()> {
-        let id = crate::runtime::nqp_op_ids::nqp_op_id(op)?;
+        let id = crate::nqp_op_ids::nqp_op_id(op)?;
         self.ops.push(TrOp::NqpOpGen { id, arity: 1 });
         Some(())
     }

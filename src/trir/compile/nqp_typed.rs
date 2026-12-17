@@ -72,7 +72,7 @@ impl TrirCompiler<'_> {
                 // call site, a native int is stringified.
                 if let Expr::Literal(value) = &args[1]
                     && let Some(native) =
-                        crate::runtime::nqp_ops_text::nqp_string_literal(&(value.to_value()))
+                        crate::compile_shared::nqp_string_literal(&(value.to_value()))
                 {
                     let idx = self.add_const(native);
                     self.ops.push(TrOp::ConstObj(idx));
@@ -103,7 +103,7 @@ impl TrirCompiler<'_> {
 
     /// The generic two-operand op `op`, its operands already compiled.
     fn generic_two(&mut self, op: &str) -> Option<TrKind> {
-        let id = crate::runtime::nqp_op_ids::nqp_op_id(op)?;
+        let id = crate::nqp_op_ids::nqp_op_id(op)?;
         self.ops.push(TrOp::NqpOpGen { id, arity: 2 });
         Some(TrKind::Obj)
     }

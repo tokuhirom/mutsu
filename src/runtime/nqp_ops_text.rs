@@ -280,7 +280,6 @@ fn nqp_native_str_operand(val: &Value) -> Result<Value, RuntimeError> {
     )))
 }
 
-pub(crate) use crate::compile_shared::nqp_string_literal;
 
 /// `nqp::strtocodes($str, $normalization, $target)`: decompose or compose
 /// `src` per the `NORMALIZE_*` mode, put the codepoints in `target`, and

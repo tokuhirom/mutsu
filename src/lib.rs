@@ -58,6 +58,7 @@ pub(crate) use mutsu_core::lexical_import_marks;
 pub(crate) use mutsu_core::native_values;
 pub(crate) use mutsu_core::nqp_istype_site;
 pub(crate) use mutsu_core::nqp_op_ids;
+pub(crate) use mutsu_core::nqp_pure;
 use mutsu_core::opcode;
 use mutsu_core::opcode_native_int_step;
 pub(crate) use mutsu_core::opcode_sites;
