@@ -8,8 +8,8 @@
 //! next parse of that position answers. The slang host's shims give each match its
 //! own copy.
 
-use crate::rakuast::{RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::rakuast::{Item, ItemView};
+use crate::rakuast::{RakuAstField, RakuAstFieldValue, RakuAstNode};
 
 /// `value` with every RakuAST node below it copied; any other value is shared.
 // Cost: O(n), n = nodes of the tree.

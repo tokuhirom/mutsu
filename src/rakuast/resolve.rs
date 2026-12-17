@@ -30,8 +30,6 @@
 //!
 //! Everything else (dynamic variables, unknown names) stays unresolved.
 
-use crate::value::ItemValueExt;
-use crate::value::Value;
 use std::collections::{HashMap, HashSet};
 
 mod dispatcher;
@@ -1227,17 +1225,13 @@ fn external_setting(name: &str) -> Option<Item> {
 /// read lazily from the interpreter.
 // Cost: O(1).
 pub(super) fn external(class: &str, lexical_name: &str) -> Option<Item> {
-    let mut attrs = std::collections::HashMap::new();
-    attrs.insert(
-        "lexical-name".to_string(),
-        Item::str(lexical_name.to_string()),
-    );
-    let attrs: std::collections::HashMap<String, Value> =
-        attrs.into_iter().map(|(k, v)| (k, v.to_value())).collect();
-    Some(Item::from(Value::make_instance(
+    Item::make_instance(
         crate::symbol::Symbol::intern(class),
-        attrs,
-    )))
+        vec![(
+            "lexical-name".to_string(),
+            Item::str(lexical_name.to_string()),
+        )],
+    )
 }
 
 /// Which candidate of its name's dispatcher a `multi sub` node declares.

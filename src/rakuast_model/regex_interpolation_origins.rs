@@ -2,10 +2,10 @@
 //! #15780): `/$<cat>=@(%what.keys) 4/`. A method of the regex body walk
 //! (`regex_origins::Walk`), kept apart from it.
 
+use crate::ast::SrcSpan;
 use crate::rakuast::RakuAstClass;
 use crate::rakuast::RakuAstNode;
 use crate::rakuast::regex_origins::Walk;
-use crate::ast::SrcSpan;
 use crate::scope::NameScope;
 
 impl Walk<'_> {

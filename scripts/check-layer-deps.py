@@ -100,7 +100,7 @@ SYNTAX = [
     "regex_tree", "regex_code_nested", "regex_named_lookup", "regex_qq_atoms",
     "regex_source_scan", "qualified", "meta_ns", "scope", "source_comments",
     "source_excerpt", "unit_source_text", "decl_doc", "trace", "ucd",
-    "grapheme_break", "grapheme_break_data", "grapheme_index", "codepoint", "str_scan",
+    "grapheme_break", "grapheme_break_data", "raku_text", "grapheme_index", "codepoint", "str_scan",
     "static_str_set", "term_names", "anon_names", "adverb_name", "type_smiley",
     "type_captures", "known_types", "known_compound_types", "native_types",
     "c_types", "core_type_names", "core_infix_names", "builtin_functions",

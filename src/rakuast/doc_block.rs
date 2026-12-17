@@ -8,8 +8,8 @@
 //! `delimited` is what is left when the block is not a directive, an
 //! abbreviated block or an extended (`for`) one.
 
-use crate::rakuast::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::rakuast::{Item, ItemView};
+use crate::rakuast::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 
 /// The `config` pairs a constructor's `config` argument (a `Map`/`Hash`)
 /// stands for, in key order.

@@ -1,11 +1,11 @@
 //! Lambda/block-closure creation and sub/proto/token registration ops.
-use crate::value::{FunctionDefHostExt, ParamDefHostExt};
 use super::*;
 use crate::compiled_lazy::RoutineBodySlot;
 use crate::meta_ns::MetaNs;
 use crate::symbol::Symbol;
 use crate::value::HostValueExt;
 use crate::value::StmtConstantExt;
+use crate::value::{FunctionDefHostExt, ParamDefHostExt};
 
 impl Interpreter {
     /// A parameter may carry a trait the signature machinery does not know

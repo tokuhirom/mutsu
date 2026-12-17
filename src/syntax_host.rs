@@ -23,7 +23,9 @@ static PARSE_HOOKS: crate::parse_hooks::ParseHooks = crate::parse_hooks::ParseHo
     },
     make_signature: |params: &[ParamDef], return_type| {
         let sig_info = crate::value::signature::param_defs_to_sig_info(params, return_type);
-        HostValue::new(crate::value::signature::make_signature_value(sig_info, None))
+        HostValue::new(crate::value::signature::make_signature_value(
+            sig_info, None,
+        ))
     },
     make_text_signature: |text| {
         let mut attrs = std::collections::HashMap::new();
@@ -43,6 +45,11 @@ static PARSE_HOOKS: crate::parse_hooks::ParseHooks = crate::parse_hooks::ParseHo
     },
     compile_error_value: |error| HostValue::new(Value::from_compile_error(error)),
     cache_version: crate::precomp::interpreter_version,
+    missing_param_value: |param| {
+        HostValue::new(crate::runtime::Interpreter::missing_optional_param_value(
+            param,
+        ))
+    },
     signature_params,
 };
 
@@ -119,4 +126,22 @@ fn signature_params(source: SignatureSource<'_>) -> Option<Vec<SignatureParam>> 
             })
             .collect(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::ast::{Expr, Stmt};
+    use crate::value::{HostValueExt, ValueView};
+
+    /// A `:(...)` signature literal parses to a host `Signature` object built
+    /// through the parse hooks this module installs.
+    #[test]
+    fn signature_literal_parses_to_a_host_signature() {
+        crate::value::install_host_value_codec();
+        let (stmts, _) = crate::parser::parse_program(":(:$a is raw);").unwrap();
+        assert!(matches!(
+            stmts.as_slice(),
+            [Stmt::Expr(Expr::Host(host))] if matches!(host.value().view(), ValueView::Instance { class_name, .. } if class_name == crate::sym!("Signature"))
+        ));
+    }
 }

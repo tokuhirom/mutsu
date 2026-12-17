@@ -3,8 +3,8 @@
 //! holds (`1` is `Int`, `1e0` `Num`, `1.5` `Rat`, `v1.2` `Version`), and a
 //! `QuotedString` or a `QuoteWordsAtom` is a `Str`.
 
-use crate::rakuast::{RakuAstNode, node_accessor};
 use crate::rakuast::Item;
+use crate::rakuast::{RakuAstNode, node_accessor};
 
 /// `Literal.return-type`: the type object of the node's value.
 // Cost: O(1).

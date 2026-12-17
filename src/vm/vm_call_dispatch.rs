@@ -1,7 +1,7 @@
-use crate::value::{FunctionDefHostExt};
 use super::*;
 use crate::compiled_lazy::RoutineBodySlot;
 use crate::symbol::Symbol;
+use crate::value::FunctionDefHostExt;
 
 /// Process-global L2 behind the per-interpreter `otf_compile_cache`, keyed by
 /// the same `(body fingerprint ^ package)` key. See the L2 comment in

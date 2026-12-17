@@ -1,9 +1,9 @@
 //! `OpCode::LexImportCall`: a bareword call lexically inside a block that
 //! `use`s a module calls the routine the import bound (ADR-8751 stage 1).
 
-use crate::value::{FunctionDefHostExt};
 use super::vm_call_func_ops::CodeVarBinding;
 use super::*;
+use crate::value::FunctionDefHostExt;
 
 impl Interpreter {
     /// Run the `CallFunc` / `CallOnCodeVar` / bare `GetBareWord` at `ip + 1`

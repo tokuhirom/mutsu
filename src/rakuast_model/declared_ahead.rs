@@ -187,7 +187,9 @@ pub(crate) fn prelude_text(node: &RakuAstNode) -> Option<String> {
         return None;
     };
     let attrs = attributes.as_map();
-    let orig = attrs.get(crate::rakuast::unit_source::ORIG_ATTR)?.to_string_value();
+    let orig = attrs
+        .get(crate::rakuast::unit_source::ORIG_ATTR)?
+        .to_string_value();
     let layout = attrs.get(LAYOUT_ATTR)?.clone();
     drop(attrs);
     let rows = layout.as_list_items()?;

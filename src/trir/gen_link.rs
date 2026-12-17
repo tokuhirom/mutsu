@@ -30,7 +30,7 @@
 //! a `$` parameter would share, a type the chunk cannot bind) takes the
 //! generic path instead, exactly as the first call did.
 
-use crate::value::{FunctionDefHostExt};
+use crate::value::FunctionDefHostExt;
 use std::sync::Arc;
 
 use super::exec::TrOutcome;

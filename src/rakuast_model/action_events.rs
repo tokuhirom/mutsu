@@ -6,9 +6,9 @@
 //! (a `use`, a `BEGIN`, a `constant`) and from the parser's comment log, each
 //! with the character range it covers, in the order the grammar finishes them.
 
+use crate::rakuast::{Item, ItemView};
 use crate::rakuast::{RakuAstClass as C, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::rakuast_model::origin_range;
-use crate::rakuast::{Item, ItemView};
 
 /// One production to report.
 pub(crate) struct Event {

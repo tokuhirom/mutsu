@@ -50,7 +50,9 @@ fn view_value(names: &NameScope, v: &Value) -> Result<RakuAstNode, ParseFailure>
         ValueView::Str(_) => Ok(quoted_string(Item::from_value(v))),
         // A type the parser resolved to its type object (`Any`) is the same
         // `Type::Simple` an unresolved bareword type (`Int`) renders as.
-        ValueView::Package(name) => crate::rakuast::type_call::package_literal(names, &name.resolve()),
+        ValueView::Package(name) => {
+            crate::rakuast::type_call::package_literal(names, &name.resolve())
+        }
         // The parser folds the term `Empty` to the empty Slip it denotes;
         // raku keeps the name.
         ValueView::Slip(items) if items.is_empty() => Ok(RakuAstNode {
@@ -213,27 +215,34 @@ fn allomorph_word(v: &Value) -> Option<&str> {
 pub(crate) fn literal_carried(lit: &crate::ast::Literal) -> bool {
     let v = lit.to_value();
     {
-            match v.view() {
-                // The regex a `token`/`rule`/`regex` declaration holds: carried when it has
-                // no code, whose copy would keep the spelled parse's annotations.
-                ValueView::Regex(_) => {
-                    v.regex_source_tree()
+        match v.view() {
+            // The regex a `token`/`rule`/`regex` declaration holds: carried when it has
+            // no code, whose copy would keep the spelled parse's annotations.
+            ValueView::Regex(_) => {
+                v.regex_source_tree()
                         .is_some_and(|tree| tree.declaration_kind.is_some())
                         // A regex a parse-time `BEGIN` left is the object itself
                         // (#20558).
                         || crate::rakuast_model::begin_left::is_left_regex(&(v))
-                }
-                ValueView::RegexWithAdverbs(_) if crate::rakuast_model::begin_left::is_left_regex(&(v)) => true,
-                // The live stand-in a declaration adopts (ADR-19903) is the object
-                // itself, not a parsed routine to read back; so is a routine a
-                // parse-time `BEGIN` left (ADR-20166).
-                ValueView::Sub(_) => crate::rakuast_model::minted::is_minted(&(v)) || crate::rakuast_model::begin_left::is_left(&(v)),
-                ValueView::RegexWithAdverbs(_) | ValueView::WeakSub(_) | ValueView::Instance { .. } => {
-                    false
-                }
-                _ => true,
             }
+            ValueView::RegexWithAdverbs(_)
+                if crate::rakuast_model::begin_left::is_left_regex(&(v)) =>
+            {
+                true
+            }
+            // The live stand-in a declaration adopts (ADR-19903) is the object
+            // itself, not a parsed routine to read back; so is a routine a
+            // parse-time `BEGIN` left (ADR-20166).
+            ValueView::Sub(_) => {
+                crate::rakuast_model::minted::is_minted(&(v))
+                    || crate::rakuast_model::begin_left::is_left(&(v))
+            }
+            ValueView::RegexWithAdverbs(_) | ValueView::WeakSub(_) | ValueView::Instance { .. } => {
+                false
+            }
+            _ => true,
         }
+    }
 }
 
 /// A normalized-quote literal as its `QuotedString`.

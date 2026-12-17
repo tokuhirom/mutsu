@@ -927,7 +927,10 @@ fn text_signature_expr(text: &str) -> Expr {
 /// `sub (params) {}.signature`: the signature built when the expression
 /// runs, in the scope it is written in.
 // Cost: O(p), p = the parameters.
-fn signature_of_routine(param_defs: Vec<crate::ast::ParamDef>, return_type: Option<String>) -> Expr {
+fn signature_of_routine(
+    param_defs: Vec<crate::ast::ParamDef>,
+    return_type: Option<String>,
+) -> Expr {
     let params = param_defs.iter().map(|p| p.name.clone()).collect();
     let routine = Expr::AnonSubParams {
         params,

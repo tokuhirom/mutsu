@@ -444,7 +444,7 @@ pub(crate) fn destructure_binds(
                     None => {
                         let mut marked = sub.clone();
                         marked.mark_block_param();
-                        crate::ast::host_factory::missing_param_value(&marked)
+                        crate::parse_hooks::missing_param_value(&marked)
                             .map_or(Expr::Literal(crate::ast::Literal::NIL), Expr::Host)
                     }
                 };

@@ -37,9 +37,12 @@ pub(crate) fn encode_retained_unit(unit: &RetainedUnit) -> Option<Vec<u8>> {
 /// in the bytes decodes through the codec the runtime installed at start-up.
 // Cost: O(n), n = size of the encoding.
 pub(crate) fn decode_retained_unit(bytes: &[u8]) -> Option<RetainedUnit> {
-    bincode::serde::decode_from_slice(bytes, bincode::config::standard().with_limit::<{ 256 * 1024 * 1024 }>())
-        .ok()
-        .map(|(unit, _)| unit)
+    bincode::serde::decode_from_slice(
+        bytes,
+        bincode::config::standard().with_limit::<{ 256 * 1024 * 1024 }>(),
+    )
+    .ok()
+    .map(|(unit, _)| unit)
 }
 
 /// The retained parser tree of the unit compiling `source`, encoded for the

@@ -5,8 +5,8 @@
 //! `is required`, a default), slurpies, a capture, a sigilless parameter and a
 //! parameter after `;;`.
 
-use crate::rakuast::{RakuAstFieldValue, RakuAstNode};
 use crate::rakuast::{Item, ItemView};
+use crate::rakuast::{RakuAstFieldValue, RakuAstNode};
 
 // Cost: O(f), f = fields of the parameter.
 fn field<'a>(node: &'a RakuAstNode, name: &str) -> Option<&'a RakuAstFieldValue> {

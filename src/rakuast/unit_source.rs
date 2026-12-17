@@ -11,9 +11,9 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use super::Item;
 use crate::ast::SrcSpan;
 use crate::symbol::Symbol;
-use super::Item;
 
 /// The attributes of an `Origin::Source` instance.
 pub(crate) const ORIG_ATTR: &str = "orig";

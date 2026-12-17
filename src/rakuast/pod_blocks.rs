@@ -467,8 +467,9 @@ fn table_block(
         }
         (j.checked_sub(1)?, next)
     };
-    let table =
-        crate::rakuast::pod_table::read(&lines.text[i + 1..end + usize::from(form != Form::Delimited)])?;
+    let table = crate::rakuast::pod_table::read(
+        &lines.text[i + 1..end + usize::from(form != Form::Delimited)],
+    )?;
     // The legacy heuristic applies only without an explicit `:header-row`.
     if table.header_row && !config.iter().any(|(key, _)| key == "header-row") {
         config.push(("header-row".to_string(), expression(lines, "0", None)?));
@@ -844,7 +845,9 @@ impl Block {
                     Part::Text(text) => Item::str(text.clone()),
                     Part::Para(atoms) => Item::rakuast(Box::new(paragraph_node(atoms))),
                     Part::Block(block) => Item::rakuast(Box::new(block.node())),
-                    Part::Row(row) => Item::rakuast(Box::new(crate::rakuast::pod_table::row_node(row))),
+                    Part::Row(row) => {
+                        Item::rakuast(Box::new(crate::rakuast::pod_table::row_node(row)))
+                    }
                 })
                 .collect();
             fields.push(RakuAstField {

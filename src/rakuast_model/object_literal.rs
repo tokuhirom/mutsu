@@ -5,9 +5,9 @@
 //! `proto` with a non-`{*}` body). Rakudo keeps such a value in a plain
 //! `RakuAST::Literal`; evaluating the node answers it.
 
+use crate::ast::parse_failure::ParseFailure;
 use crate::rakuast::view::{leaf_field, unsupported};
 use crate::rakuast::{RakuAstClass, RakuAstNode};
-use crate::ast::parse_failure::ParseFailure;
 use crate::value::ItemValueExt;
 use crate::value::{Value, ValueView};
 

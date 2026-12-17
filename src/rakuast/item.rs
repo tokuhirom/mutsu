@@ -322,6 +322,16 @@ pub(crate) struct ItemHost {
     /// nothing changes.
     pub(crate) normalize_host:
         fn(&HostValue, usize) -> Result<Option<Item>, crate::ast::parse_failure::ParseFailure>,
+    /// The RakuAST gist of a host node value (a node, a user subclass
+    /// instance of one, a mixin over one, or a `config` pair holding one) at
+    /// `indent`; `None` for any other host value.
+    pub(crate) render_host: fn(&HostValue, usize) -> Option<String>,
+}
+
+/// [`ItemHost::render_host`]; `None` with no host.
+// Cost: the host's rendering.
+pub(crate) fn render_host(host: &HostValue, indent: usize) -> Option<String> {
+    item_host().and_then(|h| (h.render_host)(host, indent))
 }
 
 /// [`ItemHost::normalize_host`]; unchanged with no host.

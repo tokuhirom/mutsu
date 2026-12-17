@@ -7,10 +7,10 @@
 //! value itself comes from running the node through the ordinary `EVAL`
 //! path (`Interpreter::eval_rakuast_node`).
 
-use crate::rakuast::lower::rakuast_node_of;
-use crate::rakuast::{RakuAstClass as C, RakuAstFieldValue, RakuAstNode};
 use crate::rakuast::Item;
 use crate::rakuast::ItemView;
+use crate::rakuast::lower::rakuast_node_of;
+use crate::rakuast::{RakuAstClass as C, RakuAstFieldValue, RakuAstNode};
 
 /// The deepest nesting [`is_constant`] follows before it answers no.
 const MAX_DEPTH: usize = 512;

@@ -10,9 +10,9 @@ use crate::value::{RuntimeError, Value, ValueView};
 // Cost: O(1).
 fn literal_return_type(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
     let answer = native_node(target).and_then(|base| match base.view() {
-        ValueView::RakuAst(node) => {
-            Some(crate::rakuast_model::literal_queries::literal_return_type(node))
-        }
+        ValueView::RakuAst(node) => Some(
+            crate::rakuast_model::literal_queries::literal_return_type(node),
+        ),
         _ => None,
     });
     Ok((answer.unwrap_or(crate::rakuast::Item::from(Value::NIL))).to_value())
@@ -21,9 +21,9 @@ fn literal_return_type(target: &Value, _args: &[Value]) -> Result<Value, Runtime
 // Cost: O(1).
 fn literal_compile_time_value(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
     let answer = native_node(target).and_then(|base| match base.view() {
-        ValueView::RakuAst(node) => Some(
-            crate::rakuast_model::literal_queries::literal_compile_time_value(node),
-        ),
+        ValueView::RakuAst(node) => {
+            Some(crate::rakuast_model::literal_queries::literal_compile_time_value(node))
+        }
         _ => None,
     });
     Ok((answer.unwrap_or(crate::rakuast::Item::from(Value::NIL))).to_value())

@@ -23,8 +23,8 @@ impl std::fmt::Debug for NodeOrigin {
 
 #[cfg(test)]
 mod tests {
-    use crate::rakuast::NodeOrigin;
     use crate::rakuast::Item;
+    use crate::rakuast::NodeOrigin;
 
     #[test]
     fn debug_does_not_render_the_linked_values() {

@@ -9,8 +9,8 @@
 //! parse.
 
 use super::*;
-use crate::slang_link::SlangHost;
 use crate::rakuast::Item;
+use crate::slang_link::SlangHost;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -435,9 +435,8 @@ fn serve_back_call(
     // whose override resets `$*IN_REGEX_ASSERTION` (see `infix_stopper`).
     let stopper = dynamics.in_regex_assertion && !matches!(rule, "statementlist" | "statement");
     let _stopper = crate::parser::infix_stopper::enter(text, stopper);
-    crate::rakuast::slang_bridge::parse_production(rule, text).map(|found| {
-        found.map(|(len, node)| (input[..start + len].chars().count(), node))
-    })
+    crate::rakuast::slang_bridge::parse_production(rule, text)
+        .map(|found| found.map(|(len, node)| (input[..start + len].chars().count(), node)))
 }
 
 /// The statement list at `input` as the slang's `statementlist` wrapper parses it
@@ -480,9 +479,7 @@ pub(in crate::parser) fn statementlist_wrapper(
     );
     match answer {
         Ok(None) => None,
-        Ok(Some((end, node))) => match crate::rakuast::slang_bridge::lower_statements(
-            &node,
-        ) {
+        Ok(Some((end, node))) => match crate::rakuast::slang_bridge::lower_statements(&node) {
             Ok(stmts) => Some(Ok((&input[byte_offset(input, end)..], stmts))),
             Err(e) => fail(e.message.to_string()),
         },

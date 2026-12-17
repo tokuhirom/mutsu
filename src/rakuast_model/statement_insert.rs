@@ -4,9 +4,9 @@
 //! the list's statements, and an index outside `0 .. count` dies with
 //! `Cannot insert a statement at $i in a list of $n statements`.
 
-use crate::rakuast::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::rakuast::{Item, ItemView};
+use crate::rakuast::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::value::ItemValueExt;
 use crate::value::ValueView;
 
@@ -74,7 +74,9 @@ fn statement_slots(node: &RakuAstNode) -> Vec<usize> {
     node.fields
         .iter()
         .enumerate()
-        .filter(|(_, f)| !crate::rakuast::origin::is_origin(f) && !crate::rakuast::is_unvisited_field(node, f))
+        .filter(|(_, f)| {
+            !crate::rakuast::origin::is_origin(f) && !crate::rakuast::is_unvisited_field(node, f)
+        })
         .map(|(i, _)| i)
         .collect()
 }

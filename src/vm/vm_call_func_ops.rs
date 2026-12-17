@@ -1,4 +1,3 @@
-use crate::value::{FunctionDefHostExt};
 use super::vm_call_helpers::CallArgKinds;
 use super::*;
 use crate::compiled_lazy::RoutineBodySlot;
@@ -8,6 +7,7 @@ use crate::runtime::call_site::CallSite;
 use crate::runtime::dispatch_key;
 use crate::runtime::native_increment_dispatch::IncrementOp;
 use crate::symbol::Symbol;
+use crate::value::FunctionDefHostExt;
 
 /// Where [`Interpreter::exec_call_on_code_var_op`] finds the code object a
 /// `&name(...)` call invokes.

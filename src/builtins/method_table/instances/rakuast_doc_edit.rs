@@ -126,7 +126,9 @@ fn splat_letterless(_target: &Value, _args: &[Value]) -> Result<Value, RuntimeEr
 // Cost: O(f), f = fields of the node.
 fn allowed_markup(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
     let answer = native_node(target).and_then(|base| match base.view() {
-        ValueView::RakuAst(node) => Some(crate::rakuast_model::doc_block_queries::allowed_markup(node)),
+        ValueView::RakuAst(node) => Some(crate::rakuast_model::doc_block_queries::allowed_markup(
+            node,
+        )),
         _ => None,
     });
     Ok((answer.unwrap_or(crate::rakuast::Item::from(Value::NIL))).to_value())
@@ -135,7 +137,9 @@ fn allowed_markup(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError
 // Cost: O(f + p), f = fields of the node, p = paragraphs.
 fn visual_table(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
     let answer = native_node(target).and_then(|base| match base.view() {
-        ValueView::RakuAst(node) => Some(crate::rakuast_model::doc_block_queries::visual_table(node)),
+        ValueView::RakuAst(node) => {
+            Some(crate::rakuast_model::doc_block_queries::visual_table(node))
+        }
         _ => None,
     });
     Ok((answer.unwrap_or(crate::rakuast::Item::from(Value::NIL))).to_value())

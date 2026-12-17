@@ -295,10 +295,12 @@ fn substr(line: &str, start: usize, len: i64) -> &str {
 /// not take.
 // Cost: O(n), n = length of the cell.
 fn cell(text: &str) -> Option<Cell> {
-    Some(match crate::rakuast::pod_blocks::cell_paragraph(text).ok()? {
-        Some(paragraph) => Cell::Markup(text.to_string(), paragraph),
-        None => Cell::Text(text.to_string()),
-    })
+    Some(
+        match crate::rakuast::pod_blocks::cell_paragraph(text).ok()? {
+            Some(paragraph) => Cell::Markup(text.to_string(), paragraph),
+            None => Cell::Text(text.to_string()),
+        },
+    )
 }
 
 /// Merge the rows between dividers and decide the legacy header row.
@@ -428,8 +430,8 @@ fn merge_row(first: &mut Row, row: Row) {
 /// The `Doc::LegacyRow` of a table row.
 // Cost: O(size of the row).
 pub(crate) fn row_node(row: &Row) -> crate::rakuast::RakuAstNode {
-    use crate::rakuast::{RakuAstClass, RakuAstField, RakuAstFieldValue};
     use crate::rakuast::Item;
+    use crate::rakuast::{RakuAstClass, RakuAstField, RakuAstFieldValue};
     let field = |name: &'static str, value: RakuAstFieldValue| RakuAstField {
         name: Some(name),
         value,

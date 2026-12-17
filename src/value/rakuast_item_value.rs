@@ -141,7 +141,46 @@ static ITEM_HOST: crate::rakuast::item::ItemHost = crate::rakuast::item::ItemHos
         Ok(normalize_child_value(host.value(), depth)?.map(|v| Item::from_value(&v)))
     },
     debug_name: |item| crate::value::type_name::unbox_debug_name(&item.to_value()).into_owned(),
+    render_host: |host, indent| render_host_node(host.value(), indent),
 };
+
+/// [`crate::rakuast::item::ItemHost::render_host`].
+// Cost: O(n), n = nodes of the rendered tree.
+fn render_host_node(value: &Value, indent: usize) -> Option<String> {
+    let mut current = value;
+    loop {
+        match current.view() {
+            ValueView::RakuAst(node) => {
+                return Some(crate::rakuast::render::render_node(node, indent));
+            }
+            ValueView::Instance {
+                class_name,
+                attributes,
+                ..
+            } => {
+                let base = attributes.rakuast_base()?;
+                let ValueView::RakuAst(node) = base.view() else {
+                    return None;
+                };
+                let name = class_name.resolve();
+                let display = crate::value::user_facing_type_name(&name);
+                return Some(crate::rakuast::subclass::gist_at(
+                    display.as_ref(),
+                    node,
+                    indent,
+                ));
+            }
+            ValueView::Mixin(inner, _) => current = inner,
+            // A `config` entry of a `Doc::Block`.
+            ValueView::Pair(key, value) => {
+                let rendered =
+                    crate::rakuast::render::render_node_value(&Item::from_value(value), indent)?;
+                return Some(format!(":{key}({rendered})"));
+            }
+            _ => return None,
+        }
+    }
+}
 
 /// Install the runtime's answers about the objects a RakuAST tree holds.
 // Cost: O(1).
@@ -206,7 +245,10 @@ pub(crate) fn is_node_value(value: &Value) -> bool {
     }
 }
 
-fn normalize_child_value(value: &Value, depth: usize) -> Result<Option<Value>, crate::ast::parse_failure::ParseFailure> {
+fn normalize_child_value(
+    value: &Value,
+    depth: usize,
+) -> Result<Option<Value>, crate::ast::parse_failure::ParseFailure> {
     crate::grow_and_reenter!(normalize_child_value(value, depth));
     if crate::rakuast::nesting::exceeded(depth, 512) {
         return Err(crate::ast::parse_failure::ParseFailure::new(
@@ -222,9 +264,11 @@ fn normalize_child_value(value: &Value, depth: usize) -> Result<Option<Value>, c
                 normalize_child_value(&base, depth + 1)?.unwrap_or(base),
             ))
         }
-        ValueView::RakuAst(node) => {
-            Ok(crate::rakuast::subclass::normalize_for_lower(node, depth + 1)?.map(|node| Value::rakuast(Box::new(node))))
-        }
+        ValueView::RakuAst(node) => Ok(crate::rakuast::subclass::normalize_for_lower(
+            node,
+            depth + 1,
+        )?
+        .map(|node| Value::rakuast(Box::new(node)))),
         ValueView::Mixin(inner, mixins) => Ok(normalize_child_value(inner, depth + 1)?
             .map(|inner| Value::mixin_with_state(inner, (**mixins).clone()))),
         _ => Ok(None),

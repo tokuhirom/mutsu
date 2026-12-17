@@ -8,7 +8,6 @@
 //! on structure alone, so two separately-built copies of one declaration agree.
 
 use super::*;
-use crate::value::Value;
 
 fn say(text: &str) -> Stmt {
     Stmt::Say(vec![Expr::Literal(crate::ast::Literal::str(
@@ -171,7 +170,7 @@ fn sub_registration_fingerprint_separates_the_declaration_flags() {
 }
 
 /// A literal's identity is its *declaration* shape, not its Raku value: `1`
-/// and `1.0` are equal under `PartialEq for Value` but are different source
+/// and `1.0` are equal as Raku values (`1 == 1.0`) but are different source
 /// texts, so two routines returning them are different declarations.
 #[test]
 fn literals_hash_by_declaration_identity_not_value_equality() {
@@ -182,7 +181,6 @@ fn literals_hash_by_declaration_identity_not_value_equality() {
         1.0,
     ))])];
 
-    assert_eq!(Value::int(1), Value::num(1.0));
     assert_ne!(
         function_body_fingerprint(&params, &defs, &int),
         function_body_fingerprint(&params, &defs, &num)

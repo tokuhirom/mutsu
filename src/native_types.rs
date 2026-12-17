@@ -155,7 +155,6 @@ pub(crate) fn is_native_type_name(name: &str) -> bool {
     is_native_array_element_type(name) || name == "array"
 }
 
-
 /// Map a native type to the generic family name Rakudo uses in messages such as
 /// `Cannot bind to a native <family> array` (e.g. `int8`/`int64` -> `int`,
 /// `uint16` -> `uint`, `num32` -> `num`).
@@ -185,7 +184,6 @@ pub(crate) fn native_family(name: &str) -> Option<&'static str> {
         _ => None,
     }
 }
-
 
 /// Returns (min, max) bounds for a native integer type as BigInt values.
 /// `byte` is an alias for `uint8`.
@@ -269,7 +267,6 @@ pub(crate) fn wrap_native_int_i128(type_name: &str, value: i128) -> Option<i128>
     })
 }
 
-
 /// Wrap a BigInt value to fit within the native type's range.
 /// This performs modular wrapping (like C integer overflow).
 pub(crate) fn wrap_native_int(type_name: &str, value: &NumBigInt) -> NumBigInt {
@@ -319,7 +316,6 @@ pub(crate) fn is_in_native_range(type_name: &str, value: &NumBigInt) -> bool {
         true
     }
 }
-
 
 #[cfg(test)]
 mod tests {

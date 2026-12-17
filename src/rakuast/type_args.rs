@@ -163,9 +163,7 @@ pub(super) fn parameterized_type_node_at(
         }
     } else {
         for source in sources {
-            let node = if let Some(value) =
-                crate::parser::numeric_literal_value(source)
-            {
+            let node = if let Some(value) = crate::parser::numeric_literal_value(source) {
                 super::view::view_literal(names, &value)?
             } else if let Some(value) = super::type_build::string_literal_value(source) {
                 super::view::quoted_string(Item::str(value))

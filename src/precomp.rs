@@ -70,15 +70,14 @@ pub(crate) mod plan_file;
 pub(crate) use crate::cache_files::private_files;
 
 use crate::ast::Stmt;
-pub(crate) use crate::cache_files::{
-    cache_dir, content_hash, enabled_by_default, path_hash, prune_cache_once,
-    set_process_enabled, source_content_hash, source_mtime_nanos, warn_cache_unavailable,
-};
 #[cfg(test)]
 pub(crate) use crate::cache_files::set_test_cache_dir;
+pub(crate) use crate::cache_files::{
+    cache_dir, content_hash, enabled_by_default, path_hash, prune_cache_once, set_process_enabled,
+    source_content_hash, source_mtime_nanos, warn_cache_unavailable,
+};
 use std::fs;
 use std::path::Path;
-
 
 /// Magic bytes for the cache format. Bump the trailing byte whenever the
 /// on-disk encoding changes so stale caches are cleanly rejected by the magic
@@ -248,9 +247,6 @@ pub(crate) fn interpreter_version() -> String {
         })
         .clone()
 }
-
-
-
 
 /// The thread-local parser state a module's parse leaves behind, which a cache
 /// hit would otherwise skip. See the module docs for why this exists and what
@@ -431,7 +427,6 @@ pub(crate) fn decode_stmts(bytes: &[u8]) -> Option<Vec<Stmt>> {
         .map(|(stmts, _)| stmts)
 }
 
-
 /// Save a parsed compilation unit — the AST *and* the parse effects to replay —
 /// to the cache for the given source file.
 ///
@@ -483,9 +478,6 @@ pub(crate) fn save_cached_unit(source_path: &Path, stmts: &[Stmt], effects: &Par
         warn_cache_unavailable(&err);
     }
 }
-
-
-
 
 #[cfg(test)]
 mod tests {

@@ -2,8 +2,8 @@
 //! rakudo 2026.11 answers (#18978): `is-native`, `is-coercive`,
 //! `Definedness.name` and `Capture.definite`.
 
-use crate::rakuast::{RakuAstClass, RakuAstNode, node_accessor};
 use crate::rakuast::{Item, ItemView};
+use crate::rakuast::{RakuAstClass, RakuAstNode, node_accessor};
 
 /// The identifier a `Type::Simple` / `Type::Setting` names, if it is one.
 // Cost: O(f), f = fields of the node.
@@ -35,9 +35,9 @@ pub(crate) fn call(node: &RakuAstNode, method: &str) -> Option<Item> {
             let name = type_identifier(base)?;
             let definite = node_accessor(node, "definite").is_some_and(|v| v.truthy());
             let smiley = if definite { "D" } else { "U" };
-            Some(Item::rakuast(Box::new(crate::rakuast::view::name_from_identifier(
-                &format!("{name}:{smiley}"),
-            ))))
+            Some(Item::rakuast(Box::new(
+                crate::rakuast::view::name_from_identifier(&format!("{name}:{smiley}")),
+            )))
         }
         // `::T:D` is definite, `::T:U` is not, and a capture without a smiley
         // answers the `Bool` type object.

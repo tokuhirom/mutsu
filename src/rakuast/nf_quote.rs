@@ -18,11 +18,11 @@
 //! normalizes it again, which leaves a normalized text unchanged, and so
 //! restores the same value.
 
-use crate::rakuast::lower::{list_field, positional_leaf};
-use crate::rakuast::{RakuAstClass, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
 use crate::rakuast::ItemView;
+use crate::rakuast::lower::{list_field, positional_leaf};
+use crate::rakuast::{RakuAstClass, RakuAstNode};
 
 /// The processor naming the normalization `form` (`NFC` → `nfc`).
 // Cost: O(1).
@@ -35,7 +35,6 @@ pub(crate) fn processor(form: &str) -> Option<&'static str> {
         _ => return None,
     })
 }
-
 
 /// A `QuotedString` whose only processor is a normalization form, over one
 /// literal segment, as the `Uni` literal; `None` for any other string.
@@ -69,6 +68,7 @@ pub(crate) fn lower(node: &RakuAstNode) -> Option<Result<Expr, ParseFailure>> {
         let ItemView::Str(text) = text.view() else {
             return Err(crate::rakuast::lower::unsupported(node));
         };
-        crate::parser::normalized_quote(adverb, text).ok_or_else(|| crate::rakuast::lower::unsupported(node))
+        crate::parser::normalized_quote(adverb, text)
+            .ok_or_else(|| crate::rakuast::lower::unsupported(node))
     })())
 }

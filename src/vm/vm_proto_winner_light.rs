@@ -15,9 +15,9 @@
 //! the samewith context, and the light bind. Only the binding changes; the
 //! candidate choice is the proto's.
 
-use crate::value::{FunctionDefHostExt};
 use super::*;
 use crate::compiled_lazy::RoutineBodySlot;
+use crate::value::FunctionDefHostExt;
 
 impl Interpreter {
     /// Run `def`, the resolved winner of a trivial proto, through the positional

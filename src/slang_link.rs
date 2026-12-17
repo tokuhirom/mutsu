@@ -184,12 +184,7 @@ impl SlangHost {
     /// `source` is the text the node was parsed from (the `Match`'s `.Str`),
     /// empty when the caller has none.
     // Cost: the slang's own action.
-    pub(crate) fn run_action(
-        &self,
-        rule: &str,
-        node: Item,
-        source: &str,
-    ) -> Result<Item, String> {
+    pub(crate) fn run_action(&self, rule: &str, node: Item, source: &str) -> Result<Item, String> {
         self.run_action_at(rule, node, source, 0, None)
     }
 

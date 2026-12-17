@@ -13,8 +13,8 @@
 //! keeps under another shape than mutsu's fields (`ApplyInfix`'s `$!args`,
 //! `Var::Lexical`'s `$!desigilname`) is left to the generic attribute path.
 
-use crate::rakuast::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode, fields};
 use crate::rakuast::Item;
+use crate::rakuast::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode, fields};
 
 /// The model field name an attribute name spells: `$!left` is `left`.
 // Cost: O(1).

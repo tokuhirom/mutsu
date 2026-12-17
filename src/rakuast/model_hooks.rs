@@ -16,10 +16,11 @@ pub(crate) struct ModelHooks {
     pub(crate) unit_var_rewrite: fn(&RakuAstNode) -> Option<(RakuAstNode, Option<RakuAstNode>)>,
     /// The node of a literal value the frontend cannot spell by itself (a
     /// rational, a regex, a signature, an object).
-    pub(crate) view_value_literal: fn(
-        &crate::scope::NameScope,
-        &crate::ast::Literal,
-    ) -> Result<RakuAstNode, crate::ast::parse_failure::ParseFailure>,
+    pub(crate) view_value_literal:
+        fn(
+            &crate::scope::NameScope,
+            &crate::ast::Literal,
+        ) -> Result<RakuAstNode, crate::ast::parse_failure::ParseFailure>,
     /// Whether finalization carries the literal `lit` as the parser built it
     /// (`carried::expr_carried`): a value the conversion reads back is not.
     pub(crate) literal_carried: fn(&crate::ast::Literal) -> bool,
@@ -29,9 +30,11 @@ pub(crate) struct ModelHooks {
     /// Note a value a parse-time `BEGIN` left in a variable (ADR-20166).
     pub(crate) note_begin_left: fn(&crate::ast::Literal),
     /// The pattern tree a host regex value keeps, if it is one.
-    pub(crate) host_regex_tree: fn(&HostValue) -> Option<std::sync::Arc<crate::regex_tree::RegexTree>>,
+    pub(crate) host_regex_tree:
+        fn(&HostValue) -> Option<std::sync::Arc<crate::regex_tree::RegexTree>>,
     /// The host regex value with its tree replaced by `tree`.
-    pub(crate) with_host_regex_tree: fn(&HostValue, crate::regex_tree::RegexTree) -> crate::ast::Literal,
+    pub(crate) with_host_regex_tree:
+        fn(&HostValue, crate::regex_tree::RegexTree) -> crate::ast::Literal,
 }
 
 /// The internal trait lowering puts on a declaration whose node holds a

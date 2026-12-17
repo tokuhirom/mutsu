@@ -3,7 +3,6 @@
 use super::lowered_program as program;
 use super::*;
 use crate::ast::Expr;
-use crate::value::LiteralValueExt;
 
 #[test]
 fn parse_for_loop_with_optional_pointy_param() {
@@ -236,7 +235,7 @@ fn parse_my_regex_decl() {
             if *name == crate::sym!("rx")
                 && matches!(
                     body.as_slice(),
-                    [Stmt::Expr(Expr::Literal(lit))] if matches!(lit.to_value().view(), crate::value::ValueView::Regex(pattern) if pattern.as_str().trim() == "abc")
+                    [Stmt::Expr(Expr::Literal(lit))] if lit.as_regex().is_some_and(|regex| regex.pattern().trim() == "abc")
                 )
     ));
 }

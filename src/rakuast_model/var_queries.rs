@@ -1,8 +1,8 @@
 //! `RakuAST::Var::Lexical.desigilname`: the variable's name without its sigil,
 //! as a `Name` (rakudo 2026.09 stores the name with the sigil and derives this).
 
-use crate::rakuast::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::rakuast::{Item, ItemView};
+use crate::rakuast::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 
 /// `desigilname`: `$foo` -> `Name.from-identifier("foo")`, `@a` -> `a`,
 /// `$Foo::bar` -> `Foo::bar` (not split); a bare sigil answers the empty

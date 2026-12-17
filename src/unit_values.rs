@@ -35,7 +35,12 @@ pub(crate) fn take_check_code() -> Vec<(Value, Value)> {
         && let ValueView::Array(data, _) = list.value().view()
     {
         let cu = cu.to_value();
-        out.extend(data.as_slice().iter().rev().map(|closure| (closure.clone(), cu.clone())));
+        out.extend(
+            data.as_slice()
+                .iter()
+                .rev()
+                .map(|closure| (closure.clone(), cu.clone())),
+        );
     }
     out
 }

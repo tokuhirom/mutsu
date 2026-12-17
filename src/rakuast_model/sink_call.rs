@@ -12,8 +12,8 @@
 //!
 //! The `Int` answers are rakudo's own types and are kept.
 
-use crate::rakuast::{RakuAstClass, RakuAstFieldValue, RakuAstNode, hierarchy};
 use crate::rakuast::{Item, ItemView};
+use crate::rakuast::{RakuAstClass, RakuAstFieldValue, RakuAstNode, hierarchy};
 
 /// Classes (or roles) whose `needs-sink-call` is `False`.
 const FALSE_FOR: &[&str] = &[

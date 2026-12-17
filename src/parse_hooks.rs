@@ -37,6 +37,9 @@ pub(crate) struct ParseHooks {
     /// The parameters of a signature literal as a signature bind
     /// (`:($a, :$b) := ...`) declares them.
     pub(crate) signature_params: fn(SignatureSource<'_>) -> Option<Vec<SignatureParam>>,
+    /// What an unsupplied optional parameter binds (its type object, or an
+    /// empty `@`/`%` container).
+    pub(crate) missing_param_value: fn(&ParamDef) -> HostValue,
 }
 
 /// A signature literal: its parameters, or the `Signature` object the
@@ -99,12 +102,17 @@ pub(crate) fn enter_parse_region() -> Option<Box<dyn std::any::Any>> {
 /// [`ParseHooks::queue_parse_sorry`]; `false` with no runtime.
 // Cost: the runtime's queueing.
 pub(crate) fn queue_parse_sorry(error: &CompileError, source: &str, at: usize) -> bool {
-    HOOKS.get().is_some_and(|h| (h.queue_parse_sorry)(error, source, at))
+    HOOKS
+        .get()
+        .is_some_and(|h| (h.queue_parse_sorry)(error, source, at))
 }
 
 /// [`ParseHooks::make_signature`]; `None` with no runtime.
 // Cost: the runtime's signature build, O(p) in the parameters.
-pub(crate) fn make_signature(params: &[ParamDef], return_type: Option<String>) -> Option<HostValue> {
+pub(crate) fn make_signature(
+    params: &[ParamDef],
+    return_type: Option<String>,
+) -> Option<HostValue> {
     HOOKS.get().map(|h| (h.make_signature)(params, return_type))
 }
 
@@ -136,4 +144,10 @@ pub(crate) fn cache_version() -> Option<String> {
 // Cost: O(p), p = the parameters.
 pub(crate) fn signature_params(source: SignatureSource<'_>) -> Option<Vec<SignatureParam>> {
     (HOOKS.get()?.signature_params)(source)
+}
+
+/// [`ParseHooks::missing_param_value`]; `None` with no runtime.
+// Cost: O(1) besides the runtime's work.
+pub(crate) fn missing_param_value(param: &ParamDef) -> Option<HostValue> {
+    HOOKS.get().map(|h| (h.missing_param_value)(param))
 }

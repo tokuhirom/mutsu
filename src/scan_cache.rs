@@ -159,8 +159,11 @@ pub(crate) fn load<T: serde::de::DeserializeOwned>(
     if rest.len() < meta_len {
         return None;
     }
-    let (meta, _): (ScanMetadata, usize) =
-        bincode::serde::decode_from_slice(&rest[..meta_len], bincode::config::standard().with_limit::<{ 256 * 1024 * 1024 }>()).ok()?;
+    let (meta, _): (ScanMetadata, usize) = bincode::serde::decode_from_slice(
+        &rest[..meta_len],
+        bincode::config::standard().with_limit::<{ 256 * 1024 * 1024 }>(),
+    )
+    .ok()?;
 
     if meta.source_path != canonical.to_string_lossy() {
         return None;
@@ -180,8 +183,11 @@ pub(crate) fn load<T: serde::de::DeserializeOwned>(
         return None;
     }
 
-    let (payload, _): (T, usize) =
-        bincode::serde::decode_from_slice(&rest[meta_len..], bincode::config::standard().with_limit::<{ 256 * 1024 * 1024 }>()).ok()?;
+    let (payload, _): (T, usize) = bincode::serde::decode_from_slice(
+        &rest[meta_len..],
+        bincode::config::standard().with_limit::<{ 256 * 1024 * 1024 }>(),
+    )
+    .ok()?;
     Some(LoadedScan {
         payload,
         deps: meta.deps,

@@ -2,9 +2,9 @@
 //! runtime uses (the `EVAL` of a user-built tree, the declarations ahead of
 //! it, the queries the method tables answer). It stays in `mutsu` when the
 //! frontend moves to the syntax crate.
+pub(crate) mod construct;
 pub(crate) mod declared_ahead;
 pub(crate) mod declared_ahead_vars;
-pub(crate) mod construct;
 
 use crate::value::HostValueExt;
 
@@ -26,27 +26,27 @@ static HOOKS: crate::rakuast::model_hooks::ModelHooks = crate::rakuast::model_ho
 pub(crate) fn install() {
     crate::rakuast::model_hooks::install(&HOOKS);
 }
-pub(crate) mod doc_block_queries;
-pub(crate) mod operator_props;
-pub(crate) mod statement_insert;
 pub(crate) mod action_events;
 pub(crate) mod apply_queries;
 pub(crate) mod attr_bind;
+pub(crate) mod begin_left;
+pub(crate) mod doc_block_queries;
 pub(crate) mod eval_docs;
 pub(crate) mod fresh_copy;
 pub(crate) mod literal_queries;
+pub(crate) mod literal_view;
 pub(crate) mod literalize;
+pub(crate) mod minted;
 pub(crate) mod node_origin_debug;
+pub(crate) mod object_literal;
+pub(crate) mod operator_props;
 pub(crate) mod operator_purity;
 pub(crate) mod origin_range;
 pub(crate) mod package_children;
 pub(crate) mod parameter_queries;
+pub(crate) mod pragma_statics;
 pub(crate) mod regex_interpolation_origins;
 pub(crate) mod sink_call;
+pub(crate) mod statement_insert;
 pub(crate) mod type_queries;
 pub(crate) mod var_queries;
-pub(crate) mod pragma_statics;
-pub(crate) mod object_literal;
-pub(crate) mod begin_left;
-pub(crate) mod minted;
-pub(crate) mod literal_view;

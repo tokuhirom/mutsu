@@ -8,8 +8,8 @@
 //! package node, as `.raku` shows them, so the body handed to the visitor is
 //! a copy that carries them in front of its own fields.
 
-use crate::rakuast::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::rakuast::{Item, ItemView};
+use crate::rakuast::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 
 /// `node` as `visit-children` walks it, when it is a package declaration:
 /// its traits (and a role's name and parameterization) moved into a copy of

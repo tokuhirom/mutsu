@@ -7311,7 +7311,9 @@ impl Interpreter {
                 // CHECK phasers, as rakudo's optimizer reports it (#18874).
                 self.report_deferred_refutations()?;
                 if let Some(cu) = &rewritten
-                    && crate::unit_source_text::request_module_restart(&<crate::rakuast::Item as crate::value::ItemValueExt>::from_value(cu))
+                    && crate::unit_source_text::request_module_restart(
+                        &<crate::rakuast::Item as crate::value::ItemValueExt>::from_value(cu),
+                    )
                 {
                     // A module's load restarts from the tree (`run_modules`),
                     // in the module's own env and package: its mainline ends.

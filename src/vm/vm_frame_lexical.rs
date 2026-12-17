@@ -10,10 +10,10 @@
 //! - a call site lists it in its chunk's `lexical_routines`, and the call
 //!   handlers hand it here before any name-keyed resolution runs.
 
-use crate::value::{FunctionDefHostExt};
 use super::*;
 use crate::compiled_lazy::RoutineBodySlot;
 use crate::opcode::FrameLexicalRef;
+use crate::value::FunctionDefHostExt;
 
 /// What a frame-lexical call dispatches to: the routine's compiled body as
 /// registration would have adapted it, and the package it runs in.

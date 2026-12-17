@@ -175,11 +175,11 @@ fn host_scalar_cell(cell: &ScalarCell<'_>) -> HostValue {
 static FACTORY: HostFactory = HostFactory {
     scalar_cell: host_scalar_cell,
     comp_lang: super::slang_lang_value::comp_lang_object,
-    missing_param_value: |param| {
-        HostValue::new(crate::runtime::Interpreter::missing_optional_param_value(param))
-    },
     itemized_pair: |key, value| {
-        HostValue::new(Value::scalar(Value::pair(key.to_string(), value.into_value())))
+        HostValue::new(Value::scalar(Value::pair(
+            key.to_string(),
+            value.into_value(),
+        )))
     },
 };
 

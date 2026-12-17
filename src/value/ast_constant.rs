@@ -48,7 +48,6 @@ pub(crate) trait ExprConstantExt: Sized {
 }
 
 impl ExprConstantExt for Expr {
-
     /// The constant value of a source literal ([`Expr::Literal`]) or of a value
     /// the host put into the tree ([`Expr::Host`]), for readers that treat both
     /// as "a constant" (a parameter default rendered or bound as a value).

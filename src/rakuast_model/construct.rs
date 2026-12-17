@@ -2,8 +2,8 @@
 //! become items, then the frontend's [`crate::rakuast::construct_values`]
 //! builds the node.
 
-use crate::rakuast::Item;
 use crate::ast::parse_failure::ParseFailure;
+use crate::rakuast::Item;
 use crate::scope::NameScope;
 use crate::value::{ItemValueExt, Value, ValueView};
 
@@ -40,4 +40,3 @@ pub(crate) fn construct(
     }
     crate::rakuast::construct_values(names, class_name, method, &Item::from_values(args))
 }
-

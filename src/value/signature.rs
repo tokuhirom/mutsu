@@ -1,4 +1,3 @@
-use crate::value::{ParamDefHostExt};
 use super::Value;
 use super::ValueView;
 use super::sig_elem_flags;
@@ -8,6 +7,7 @@ use crate::symbol::Symbol;
 use crate::value::AttrMap;
 use crate::value::ExprConstantExt;
 use crate::value::LiteralValueExt;
+use crate::value::ParamDefHostExt;
 use crate::value::ValueMap;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};

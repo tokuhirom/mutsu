@@ -8,13 +8,13 @@
 //! same table from them, with the parser's keys: candidate and role-variant
 //! indices count every declaration, documented or not, in source order.
 
+use crate::decl_doc::{DocComment, DocDeclKind};
+use crate::rakuast::Item;
+use crate::rakuast::ItemView;
 use crate::rakuast::{
     RakuAstClass as C, RakuAstField, RakuAstFieldValue, RakuAstNode, declarator_docs,
     is_unvisited_field, resolve,
 };
-use crate::decl_doc::{DocComment, DocDeclKind};
-use crate::rakuast::Item;
-use crate::rakuast::ItemView;
 use std::collections::HashMap;
 
 #[derive(Default)]

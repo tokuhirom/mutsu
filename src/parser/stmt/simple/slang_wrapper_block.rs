@@ -8,8 +8,8 @@
 //! them.
 
 use crate::ast::ParamDef;
-use crate::rakuast::slang_block_scope::{RoutineKind, routine_scope_node};
 use crate::rakuast::Item;
+use crate::rakuast::slang_block_scope::{RoutineKind, routine_scope_node};
 use std::cell::RefCell;
 
 thread_local! {

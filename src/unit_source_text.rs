@@ -25,8 +25,7 @@ pub(crate) use parse_time_cu::{
     UnitParseGuard, fill_pending_cu, parse_time_cu, refresh_cu_resolution,
 };
 pub(crate) use parsed::{
-    capturing_unit_syntax,
-    encoded_parsed_unit, publish_encoded_unit, publish_parsed_unit,
+    capturing_unit_syntax, encoded_parsed_unit, publish_encoded_unit, publish_parsed_unit,
 };
 
 pub(crate) struct Unit {
@@ -312,11 +311,7 @@ pub(crate) fn check_phasers_list(new_list: fn() -> HostValue) -> Option<HostValu
         let unit = index
             .and_then(|i| units.get_mut(i))
             .filter(|unit| !unit.compiled)?;
-        Some(
-            unit.check_phasers
-                .get_or_insert_with(new_list)
-                .clone(),
-        )
+        Some(unit.check_phasers.get_or_insert_with(new_list).clone())
     })
 }
 

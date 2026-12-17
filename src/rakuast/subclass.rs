@@ -9,7 +9,7 @@ pub fn gist(class_name: &str, node: &RakuAstNode) -> String {
     gist_at(class_name, node, 0)
 }
 
-pub(super) fn gist_at(class_name: &str, node: &RakuAstNode, indent: usize) -> String {
+pub(crate) fn gist_at(class_name: &str, node: &RakuAstNode, indent: usize) -> String {
     let rendered = render::render_node(node, indent);
     let parent = node.class.printed_name();
     match rendered.strip_prefix(parent) {
@@ -86,4 +86,3 @@ fn normalize_child_item(item: &Item, depth: usize) -> Result<Option<Item>, Parse
         _ => Ok(None),
     }
 }
-

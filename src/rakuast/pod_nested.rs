@@ -6,10 +6,10 @@
 //! innermost block around it, and that list's range widened to the union of
 //! its items, as rakudo 2026.09 does.
 
-use crate::rakuast::infix_origins::byte_range;
-use crate::rakuast::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::SrcSpan;
+use crate::rakuast::infix_origins::byte_range;
 use crate::rakuast::{Item, ItemView};
+use crate::rakuast::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 
 /// Put the Pod blocks that lie inside a block of a statement into that
 /// block's statement list.
@@ -228,5 +228,6 @@ fn insert_in_list(
         });
     }
     list.fields = fields;
-    list.origin.0 = crate::rakuast::unit_source::span_origin_value(SrcSpan::new(low, high)).map(Item::from);
+    list.origin.0 =
+        crate::rakuast::unit_source::span_origin_value(SrcSpan::new(low, high)).map(Item::from);
 }

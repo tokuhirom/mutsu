@@ -64,7 +64,11 @@ pub(crate) fn origin_pod_source(node: &RakuAstNode) -> Option<String> {
         return None;
     }
     let source = super::origin::origin_of(node)?.attr("source")?;
-    Some(source.attr(super::unit_source::ORIG_ATTR)?.to_string_value())
+    Some(
+        source
+            .attr(super::unit_source::ORIG_ATTR)?
+            .to_string_value(),
+    )
 }
 
 /// The byte offset in `text` (the unit's source) where `node` begins, from the

@@ -1,8 +1,8 @@
 //! Fields Rakudo's `visit-children` visits in another order than `.raku`
 //! lists them (the constructor's order, which a node keeps its fields in).
 
-use crate::rakuast::{RakuAstClass, RakuAstField, RakuAstNode};
 use crate::rakuast::Item;
+use crate::rakuast::{RakuAstClass, RakuAstField, RakuAstNode};
 
 /// Move the fields of `node` that Rakudo visits out of their listed order:
 /// a declaration visits its initializer before its `shape` (`my @a[3] =
@@ -55,8 +55,8 @@ pub(crate) fn reorder(node: &RakuAstNode, fields: &mut Vec<&RakuAstField>) {
 /// trait's, which Rakudo answers as `.type` and visits first.
 // Cost: O(t), t = traits of `node`.
 pub(crate) fn of_trait_type(node: &RakuAstNode) -> Option<Item> {
-    use crate::rakuast::RakuAstFieldValue;
     use crate::rakuast::ItemView;
+    use crate::rakuast::RakuAstFieldValue;
     if node.class != RakuAstClass::VarDeclarationSimple
         || node.fields.iter().any(|f| f.name == Some("type"))
     {
@@ -110,7 +110,9 @@ pub(crate) fn where_declaration(node: &RakuAstNode) -> Option<Vec<Item>> {
             continue;
         }
         match &f.value {
-            RakuAstFieldValue::Node(v) if crate::rakuast::subclass::is_node_item(v) => out.push(v.clone()),
+            RakuAstFieldValue::Node(v) if crate::rakuast::subclass::is_node_item(v) => {
+                out.push(v.clone())
+            }
             RakuAstFieldValue::List(items) => out.extend(
                 items
                     .iter()

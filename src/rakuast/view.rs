@@ -26,8 +26,6 @@ use crate::ast::{parse_failure::ParseFailure, parsed::ParsedStmt, spelled::Spell
 use crate::op_names::token_kind_to_op_name;
 use crate::regex_tree::RegexTree;
 use crate::scope::NameScope;
-use crate::value::ExprConstantExt;
-use crate::value::RuntimeError;
 
 pub(crate) fn unsupported(what: &str) -> ParseFailure {
     ParseFailure::new(format!(
@@ -2461,7 +2459,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
                 })
             }
             Spelling::LabelTerm(name) => {
-                let Some(value) = spelled.expr.constant_value() else {
+                let Some(value) = written_literal(&spelled.expr) else {
                     return Err(unsupported("label spelling without a label value"));
                 };
                 Ok(RakuAstNode {
@@ -2469,7 +2467,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
                     class: RakuAstClass::TermName,
                     fields: vec![
                         node_field(None, name_from_identifier(name)),
-                        leaf_field(Some("label-value"), Item::from(value.clone())),
+                        leaf_field(Some("label-value"), Item::Lit(value)),
                     ],
                 })
             }
@@ -3884,7 +3882,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
                     && let Some(exception) =
                         crate::parser::placeholder_signature_exception(body, param_defs)
                 {
-                    return Err(RuntimeError::from_compile_error(exception).into());
+                    return Err(ParseFailure::typed(exception));
                 }
                 // `sub ($x) { }` / `method ($x) { }` — an anonymous *routine*,
                 // not a block. raku renders it as a nameless `RakuAST::Sub`

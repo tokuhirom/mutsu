@@ -63,13 +63,11 @@ impl FunctionDefHostExt for FunctionDef {
         self.dispatchee_host.get::<Value>()
     }
 
-
     // Cost: O(1).
     #[inline]
     fn captured_readonly(&self) -> Option<&CapturedReadonly> {
         self.captured_readonly_host.get::<CapturedReadonly>()
     }
-
 }
 
 /// The parameter state on a [`ParamDef`].

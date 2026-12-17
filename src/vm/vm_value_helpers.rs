@@ -596,7 +596,9 @@ impl Interpreter {
             return value;
         }
         match value.view() {
-            ValueView::Int(n) => crate::native_values::wrap_native_int_value(base, n).unwrap_or(value),
+            ValueView::Int(n) => {
+                crate::native_values::wrap_native_int_value(base, n).unwrap_or(value)
+            }
             ValueView::BigInt(n) => {
                 let wrapped = native_types::wrap_native_int(base, &n);
                 wrapped

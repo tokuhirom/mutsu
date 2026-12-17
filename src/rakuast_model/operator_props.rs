@@ -18,9 +18,9 @@
 //! The answer is an `OperatorProperties` instance, a class declared by a small
 //! prelude (`run_prelude_operator_properties.rs`).
 
-use crate::rakuast::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::op_prec::{self, PrecEntries};
 use crate::rakuast::{Item, ItemView};
+use crate::rakuast::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::value::ItemValueExt;
 use crate::value::Value;
 

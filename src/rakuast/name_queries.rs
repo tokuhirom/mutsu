@@ -6,9 +6,9 @@
 //! queries `has-colonpair` / `first-colonpair` / `without-colonpair`. Measured
 //! on rakudo 2026.11, where every predicate answers a Bool (#18976).
 
-use crate::rakuast::{RakuAstClass, RakuAstNode, node_accessor};
 use crate::ast::parse_failure::ParseFailure;
 use crate::rakuast::{Item, ItemView};
+use crate::rakuast::{RakuAstClass, RakuAstNode, node_accessor};
 
 /// The pseudo-package names rakudo's `Name::Part::Simple.is-pseudo-package`
 /// accepts (`GLOBAL`, `PROCESS` and `PARENT` are not among them).

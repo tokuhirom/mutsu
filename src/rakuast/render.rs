@@ -10,11 +10,8 @@
 
 use super::{Constructor, RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::rakuast::{Item, ItemView};
-use crate::value::HostValueExt;
-use crate::value::ItemValueExt;
-use crate::value::{Value, ValueView};
 
-pub(super) fn render_node(node: &RakuAstNode, indent: usize) -> String {
+pub(crate) fn render_node(node: &RakuAstNode, indent: usize) -> String {
     let docs = super::declarator_docs::suffix(node, indent);
     format!("{}{docs}", render_node_body(node, indent))
 }
@@ -477,7 +474,7 @@ fn render_paren_list(items: &[Item], indent: usize) -> String {
     s
 }
 
-fn render_node_value(value: &Item, indent: usize) -> Option<String> {
+pub(crate) fn render_node_value(value: &Item, indent: usize) -> Option<String> {
     match value {
         Item::Node(node) => Some(render_node(node, indent)),
         // A `config` entry of a `Doc::Block`.
@@ -485,37 +482,8 @@ fn render_node_value(value: &Item, indent: usize) -> Option<String> {
             let rendered = render_node_value(&pair.1, indent)?;
             Some(format!(":{}({rendered})", pair.0.to_string_value()))
         }
-        Item::Lit(lit) => render_host_node(lit.host()?.value(), indent),
+        Item::Lit(lit) => super::item::render_host(lit.host()?, indent),
         Item::List(_) => None,
-    }
-}
-
-fn render_host_node(value: &Value, indent: usize) -> Option<String> {
-    let mut current = value;
-    loop {
-        match current.view() {
-            ValueView::RakuAst(node) => return Some(render_node(node, indent)),
-            ValueView::Instance {
-                class_name,
-                attributes,
-                ..
-            } => {
-                let base = attributes.rakuast_base()?;
-                let ValueView::RakuAst(node) = base.view() else {
-                    return None;
-                };
-                let name = class_name.resolve();
-                let display = crate::value::user_facing_type_name(&name);
-                return Some(super::subclass::gist_at(display.as_ref(), node, indent));
-            }
-            ValueView::Mixin(inner, _) => current = inner,
-            // A `config` entry of a `Doc::Block`.
-            ValueView::Pair(key, value) => {
-                let rendered = render_node_value(&Item::from_value(value), indent)?;
-                return Some(format!(":{key}({rendered})"));
-            }
-            _ => return None,
-        }
     }
 }
 
@@ -532,7 +500,7 @@ fn render_leaf(v: &Item) -> String {
         // which is its `.gist`, not its `.Str` (`6.d`).
         ItemView::Version { .. } => format!("v{}", v.to_string_value()),
         // A Num leaf renders as its literal (`NumLiteral.new(1e0)`, `Inf`).
-        ItemView::Num(f) => crate::value::raku_repr::format_num_raku(f),
+        ItemView::Num(f) => crate::raku_text::format_num_raku(f),
         // A complex leaf renders as the angle-bracket literal that is its
         // `.raku` (`ComplexLiteral.new(<1+2i>)`).
         ItemView::Complex(..) => format!("<{}>", v.to_string_value()),
@@ -551,9 +519,7 @@ fn render_leaf(v: &Item) -> String {
         }
         // A rational leaf renders as its `.raku`, exactly (`RatLiteral.new(1.0)`,
         // every decimal digit), not as its `.Str` (`1`, rounded).
-        ItemView::Rat(..) | ItemView::BigRat(..) => {
-            crate::value::raku_repr::raku_value(&v.to_value())
-        }
+        ItemView::Rat(..) | ItemView::BigRat(..) => v.raku(),
         _ => v.to_string_value(),
     }
 }
@@ -562,7 +528,7 @@ fn render_leaf(v: &Item) -> String {
 /// as its string's `.raku`, so this is `Str.raku`'s own escaping.
 // Cost: O(n), n = chars of `s`.
 pub(super) fn render_str_literal(s: &str) -> String {
-    crate::value::raku_repr::escape_raku_str(s)
+    crate::raku_text::escape_raku_str(s)
 }
 
 /// A `Parameter` with its fields in the order rakudo 2026.09's

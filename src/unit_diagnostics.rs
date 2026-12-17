@@ -8,8 +8,8 @@
 //! are printed as "Potential difficulties" and compilation goes on. The
 //! caller may overwrite the position afterwards, which is what `static` does.
 
-use crate::value::HostValueExt;
 use crate::unit_source_text::{UNITS, active_index};
+use crate::value::HostValueExt;
 use crate::value::{Value, ValueView};
 
 /// How much of the first line rakudo echoes after the `<HERE>` marker.
@@ -109,7 +109,8 @@ pub(crate) fn add_parse_sorry(exception: &Value, source: &str, at: usize) -> boo
             attributes.store_through_container("is-compile-time", Value::TRUE);
             attributes.store_through_container(PARSE_SORRY, Value::TRUE);
         }
-        unit.sorries.push(crate::ast::HostValue::new(exception.clone()));
+        unit.sorries
+            .push(crate::ast::HostValue::new(exception.clone()));
         true
     })
 }
@@ -163,7 +164,10 @@ pub(crate) fn take_deferred_refutations() -> Vec<Refutation> {
 /// The runtime exceptions a unit's diagnostic queue holds.
 // Cost: O(d), d = queued diagnostics.
 fn values(queue: Vec<crate::ast::HostValue>) -> Vec<Value> {
-    queue.into_iter().map(crate::ast::HostValue::into_value).collect()
+    queue
+        .into_iter()
+        .map(crate::ast::HostValue::into_value)
+        .collect()
 }
 
 /// The innermost unit's queued `(sorries, worries)`; both queues are emptied.

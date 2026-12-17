@@ -5,8 +5,8 @@
 //! prefix or postfix, the arguments of a list infix, as a List) and
 //! `return-type` (the `Mu` type object: none is declared).
 
-use crate::rakuast::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::rakuast::Item;
+use crate::rakuast::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 
 // Cost: O(f), f = fields of the node.
 fn field<'a>(node: &'a RakuAstNode, name: &str) -> Option<&'a RakuAstFieldValue> {

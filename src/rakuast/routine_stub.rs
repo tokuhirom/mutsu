@@ -10,8 +10,8 @@
 //! `body` from the declaration in the unit's tree, the node with the same
 //! class and origin.
 
-use crate::rakuast::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::rakuast::{Item, ItemView};
+use crate::rakuast::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 
 /// Whether `node` is a resolution's body-less copy of a routine declaration.
 // Cost: O(f), f = fields of the node.

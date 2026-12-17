@@ -11,7 +11,6 @@ use crate::value::ItemValueExt;
 use crate::value::{Value, ValueView};
 use std::cell::RefCell;
 
-
 thread_local! {
     /// The cells of the stand-ins minted on this thread.
     static MINTED: RefCell<Vec<crate::value::RoutineCell>> = const { RefCell::new(Vec::new()) };
