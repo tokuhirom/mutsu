@@ -9,10 +9,10 @@ impl Interpreter {
     /// chunk has one (a `for` loop keeps its element there while the env's
     /// `_` may still hold the caller's topic), else the env's `$_`, read
     /// through a `given $x` cell (#19585).
-    // Cost: O(l), l = the chunk's local names (the `_` slot lookup).
+    // Cost: O(1) amortized (the `_` slot lookup is one hash probe).
     pub(super) fn when_topic(&self, code: &CompiledCode) -> Value {
         let topic = self
-            .find_local_slot(code, "_")
+            .find_topic_local_slot(code)
             .map(|slot| self.locals[slot].clone())
             .or_else(|| self.env().get_sym(crate::symbol::wk::topic()).cloned())
             .unwrap_or(Value::NIL);
@@ -26,7 +26,7 @@ impl Interpreter {
     /// Whether the topic matches a `when` clause's (non-Bool) condition
     /// `cond_val`: a Whatever, a callable called with the topic, or a
     /// smartmatch. A Bool condition never gets here (`exec_when_op`).
-    // Cost: O(l) for the topic (`when_topic`), plus the smartmatch or the
+    // Cost: O(1) for the topic (`when_topic`), plus the smartmatch or the
     // callable's call.
     pub(super) fn when_condition_matches(
         &mut self,
@@ -35,6 +35,16 @@ impl Interpreter {
         matcher_kind: WhenMatcherKind,
     ) -> Result<bool, RuntimeError> {
         let topic_snapshot = self.when_topic(code);
+
+        // `when 2` on an `Int` topic: `Int.ACCEPTS` of a plain `Int` is `==`,
+        // and the numeric-topic check below has nothing to say about an
+        // `Int`. Answer it without the general smartmatch.
+        if matcher_kind == WhenMatcherKind::Literal
+            && let (ValueView::Int(want), ValueView::Int(have)) =
+                (cond_val.view(), topic_snapshot.view())
+        {
+            return Ok(want == have);
+        }
 
         // `when 2` numifies the topic as `~~ 2` does (#16750); `when Inf` is
         // not a finite literal number.

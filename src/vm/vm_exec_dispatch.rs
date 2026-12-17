@@ -2996,7 +2996,7 @@ impl Interpreter {
                     self.topic_state.topic_source_save_stack.pop()
                 {
                     self.env_mut().insert("_".to_string(), saved_topic.clone());
-                    if let Some(slot) = self.find_local_slot(code, "_") {
+                    if let Some(slot) = self.find_topic_local_slot(code) {
                         self.locals[slot] = saved_topic;
                     }
                     self.topic_state.topic_source_var = saved_source;
