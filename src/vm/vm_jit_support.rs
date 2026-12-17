@@ -30,6 +30,10 @@ pub(super) fn noarg_shim(op: &OpCode) -> Option<usize> {
         OpCode::Concat => helpers::concat,
         OpCode::StrEq => helpers::str_eq,
         OpCode::StrNe => helpers::str_ne,
+        OpCode::StrLt => helpers::str_lt,
+        OpCode::StrGt => helpers::str_gt,
+        OpCode::StrLe => helpers::str_le,
+        OpCode::StrGe => helpers::str_ge,
         OpCode::BitAnd => helpers::bit_and,
         OpCode::BitOr => helpers::bit_or,
         OpCode::BitXor => helpers::bit_xor,
@@ -128,6 +132,7 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             // slot and pushes a Bool, straight-line like the `GetLocal;
             // LoadConst; StrEq` it replaces.
             | OpCode::StrEqLocalConst { .. }
+            | OpCode::StrCmpLocals { .. }
             // Increment / decrement
             | OpCode::PostIncrement(..)
             | OpCode::PostDecrement(..)

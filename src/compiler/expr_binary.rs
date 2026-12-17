@@ -881,7 +881,9 @@ impl Compiler {
                     return;
                 }
             }
-            if self.try_emit_str_eq_local_const(&opcode, left, right) {
+            if self.try_emit_str_eq_local_const(&opcode, left, right)
+                || self.try_emit_str_cmp_locals(&opcode, left, right)
+            {
                 return;
             }
             let native_unsigned = self.native_int_binary_mode(left, right, &opcode);

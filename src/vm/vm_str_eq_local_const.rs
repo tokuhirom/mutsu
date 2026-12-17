@@ -80,4 +80,75 @@ impl Interpreter {
         }
         Some(crate::builtins::str_prim::str_eq(local, literal))
     }
+
+    // Cost: O(p), p = common prefix of the two strings.
+    pub(super) fn exec_str_cmp_locals_op(
+        &mut self,
+        code: &CompiledCode,
+        left: u32,
+        right: u32,
+        kind: u8,
+    ) -> Result<(), RuntimeError> {
+        if self.str_cmp_locals_narrow_push(code, left, right, kind) {
+            return Ok(());
+        }
+        let cmp = StrCmp::from_u8(kind).ok_or_else(|| {
+            RuntimeError::new(format!("StrCmpLocals: bad comparison kind {kind}"))
+        })?;
+        self.exec_get_local_op(code, left)?;
+        self.exec_get_local_op(code, right)?;
+        self.exec_str_cmp_op(cmp)
+    }
+
+    /// `StrCmpLocals`' narrow arm: both slots hold plain `Str`s that
+    /// `GetLocal` would push as they are, and no user candidate of the
+    /// operator is in scope. Pushes the answer and returns true, or leaves the
+    /// stack untouched and returns false.
+    // Cost: O(p), p = common prefix; O(1) when it declines.
+    #[inline]
+    pub(super) fn str_cmp_locals_narrow_push(
+        &mut self,
+        code: &CompiledCode,
+        left: u32,
+        right: u32,
+        kind: u8,
+    ) -> bool {
+        match self.str_cmp_locals_narrow(code, left as usize, right as usize, kind) {
+            Some(holds) => {
+                self.stack.push(Value::truth(holds));
+                true
+            }
+            None => false,
+        }
+    }
+
+    // Cost: O(p), p = common prefix; O(1) when it declines.
+    #[inline]
+    fn str_cmp_locals_narrow(
+        &self,
+        code: &CompiledCode,
+        left: usize,
+        right: usize,
+        kind: u8,
+    ) -> Option<bool> {
+        let cmp = StrCmp::from_u8(kind)?;
+        if !crate::opcode_native_int_step::narrow_ops_enabled()
+            || self.rw_return_context
+            || !crate::vm::vm_jit::local_read_unspoiled()
+            || !code.local_read_plain(left)
+            || !code.local_read_plain(right)
+        {
+            return None;
+        }
+        let a = self.locals.get(left)?.as_str()?;
+        let b = self.locals.get(right)?.as_str()?;
+        if self.user_infix_override(cmp.infix_name()) {
+            return None;
+        }
+        Some(match cmp {
+            StrCmp::Eq => crate::builtins::str_prim::str_eq(a, b),
+            StrCmp::Ne => !crate::builtins::str_prim::str_eq(a, b),
+            _ => cmp.holds(crate::builtins::str_prim::str_order(a, b)),
+        })
+    }
 }
