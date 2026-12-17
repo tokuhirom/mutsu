@@ -46,13 +46,13 @@ fn compunit_file(node: &RakuAstNode) -> Option<String> {
         (Some("statement-list"), RakuAstFieldValue::Node(v)) => Some(v.clone()),
         _ => None,
     })?;
-    let ValueView::RakuAst(list) = list.view() else {
+    let crate::rakuast::ItemView::RakuAst(list) = list.view() else {
         return None;
     };
     origin_file(list).or_else(|| {
         list.fields.iter().find_map(|f| match &f.value {
             RakuAstFieldValue::List(items) => items.iter().find_map(|item| match item.view() {
-                ValueView::RakuAst(stmt) => origin_file(stmt),
+                crate::rakuast::ItemView::RakuAst(stmt) => origin_file(stmt),
                 _ => None,
             }),
             _ => None,
@@ -63,7 +63,7 @@ fn compunit_file(node: &RakuAstNode) -> Option<String> {
 /// The `original-file` of the source a node's origin points into.
 // Cost: O(1).
 fn origin_file(node: &RakuAstNode) -> Option<String> {
-    let origin = crate::rakuast::origin_value_of(node)?;
+    let origin = crate::value::ItemValueExt::to_value(&crate::rakuast::origin_item_of(node)?);
     let ValueView::Instance { attributes, .. } = origin.view() else {
         return None;
     };

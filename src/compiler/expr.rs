@@ -1,5 +1,8 @@
 use super::*;
 use crate::compiled_operator::ReductionSpec;
+use crate::value::HostValueExt;
+use crate::value::LiteralValueExt;
+use crate::value::RegexLitValueExt;
 
 impl Compiler {
     /// Lower a call to the assignment/bind operator used as a function

@@ -24,8 +24,8 @@ impl Interpreter {
     /// it).
     // Cost: O(a), a = the call's arguments (the packed list is rebuilt once).
     pub(super) fn box_named_sub_lvalue_target(&mut self, code: &CompiledCode, args: &mut [Value]) {
-        let Some(crate::lvalue_call::ValueLvalueCall::AssignNamedSub(call)) =
-            crate::lvalue_call::classify_values(crate::lvalue_call::ASSIGN_NAMED_SUB, args)
+        let Some(crate::lvalue_call_values::ValueLvalueCall::AssignNamedSub(call)) =
+            crate::lvalue_call_values::classify_values(crate::lvalue_call::ASSIGN_NAMED_SUB, args)
         else {
             return;
         };

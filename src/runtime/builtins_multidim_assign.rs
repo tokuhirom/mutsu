@@ -78,8 +78,8 @@ impl Interpreter {
         &mut self,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let Some(crate::lvalue_call::ValueLvalueCall::IndexAssignMethod(call)) =
-            crate::lvalue_call::classify_values(crate::lvalue_call::INDEX_ASSIGN_METHOD, args)
+        let Some(crate::lvalue_call_values::ValueLvalueCall::IndexAssignMethod(call)) =
+            crate::lvalue_call_values::classify_values(crate::lvalue_call::INDEX_ASSIGN_METHOD, args)
         else {
             return Err(RuntimeError::new(
                 "__mutsu_index_assign_method_lvalue expects target, method, optional method args, index, value, var_name",
@@ -995,8 +995,8 @@ impl Interpreter {
         &mut self,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let Some(crate::lvalue_call::ValueLvalueCall::IndexDeleteMethod(call)) =
-            crate::lvalue_call::classify_values(crate::lvalue_call::INDEX_DELETE_METHOD, args)
+        let Some(crate::lvalue_call_values::ValueLvalueCall::IndexDeleteMethod(call)) =
+            crate::lvalue_call_values::classify_values(crate::lvalue_call::INDEX_DELETE_METHOD, args)
         else {
             return Err(RuntimeError::new(
                 "__mutsu_index_delete_method_lvalue expects target, method, index, var_name",
@@ -1135,8 +1135,8 @@ impl Interpreter {
         &mut self,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let Some(crate::lvalue_call::ValueLvalueCall::AssignMethod(call)) =
-            crate::lvalue_call::classify_values(crate::lvalue_call::ASSIGN_METHOD, args)
+        let Some(crate::lvalue_call_values::ValueLvalueCall::AssignMethod(call)) =
+            crate::lvalue_call_values::classify_values(crate::lvalue_call::ASSIGN_METHOD, args)
         else {
             return Err(RuntimeError::new(
                 "__mutsu_assign_method_lvalue expects target, method name, method args, and value",

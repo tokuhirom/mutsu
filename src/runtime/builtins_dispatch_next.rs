@@ -1,3 +1,5 @@
+use crate::value::{FunctionDefHostExt};
+use crate::value::ItemValueExt;
 use crate::compiled_lazy::RoutineBodySlot;
 use super::*;
 use crate::symbol::Symbol;
@@ -932,7 +934,7 @@ impl Interpreter {
                 return Some(self.construct_proxy_subclass(&class_name, args));
             }
             if name.starts_with("RakuAST::") && name != class_name {
-                match crate::rakuast::construct(&crate::scope::NameScope::default(), &name, "new", args) {
+                match crate::rakuast_model::construct::construct(&crate::scope::NameScope::default(), &name, "new", args) {
                     Ok(Some(node)) => {
                         return Some(self.dispatch_bless(invocant, args.to_vec()).and_then(
                             |instance| {
@@ -941,13 +943,13 @@ impl Interpreter {
                                         "RakuAST subclass construction did not yield an instance",
                                     ));
                                 };
-                                attributes.set_rakuast_base(node);
+                                attributes.set_rakuast_base(node.to_value());
                                 Ok(instance)
                             },
                         ));
                     }
                     Ok(None) => {}
-                    Err(error) => return Some(Err(error)),
+                    Err(error) => return Some(Err(error.into())),
                 }
             }
             if let Some(res) = self.try_native_builtin_construct(*cn, args) {
@@ -1915,7 +1917,7 @@ impl Interpreter {
             // same candidate forever (stack overflow in
             // `t/multi-where-otf-dispatch.t`). It also must not push a samewith
             // context, matching the interpreter entry this replaces.
-            let result = if let Some(code) = &next_def.dispatchee {
+            let result = if let Some(code) = next_def.dispatchee() {
                 // An `add_dispatchee` code value runs as itself (#10929).
                 self.vm_call_on_value(code.clone(), call_args.clone(), None)
             } else {
@@ -2247,7 +2249,7 @@ impl Interpreter {
         self.dispatch.multi_dispatch_stack[stack_len - 1] =
             (_name, remaining, orig_args, rw_params, dispatch_token);
         // Return as a callable Sub value
-        if let Some(code) = &next_def.dispatchee {
+        if let Some(code) = next_def.dispatchee() {
             return Ok(code.clone());
         }
         Ok(Value::make_sub_for_routine(

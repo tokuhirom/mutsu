@@ -51,6 +51,18 @@ impl Interpreter {
                 *ip += 1;
                 return Ok(());
             }
+            // A plain Array or Hash (no composed role, so no `sink` of its
+            // own) sinks to nothing: it is no Proxy, Failure, Proc, Seq or
+            // LazyList, and has no class `sink` method. The common case is a
+            // sunk `@a.push(...)`, which hands back the array itself.
+            if match val.view() {
+                ValueView::Array(node, _) => !node.composition.is_composed(),
+                ValueView::Hash(node) => !node.composition.is_composed(),
+                _ => false,
+            } {
+                *ip += 1;
+                return Ok(());
+            }
             // A Proxy in sink context is FETCHed, as Rakudo decontainerizes
             // it (`$obj.rw-accessor;` runs the FETCH, which may die).
             // Not for `SinkPopCall`: `f() = 1` on an `is rw` routine

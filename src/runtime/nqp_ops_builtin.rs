@@ -740,7 +740,7 @@ impl Interpreter {
             && let ValueView::RakuAst(node) = obj.view()
             && node.class == crate::rakuast::RakuAstClass::CompUnit
         {
-            return crate::unit_source_text::check_phasers_list();
+            return crate::unit_values::check_phasers_list();
         }
         if bare == "resolver"
             && let ValueView::RakuAst(node) = obj.view()

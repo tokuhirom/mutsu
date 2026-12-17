@@ -1,0 +1,235 @@
+//! The facts about a `VarDecl` that are neither its traits nor its type: how
+//! the parser desugared it, and what the program wrote that the canonical tree
+//! drops (ADR-10723 section 6.125). They used to be `__`-prefixed entries of
+//! `custom_traits`, which every consumer had to filter back out.
+
+use super::Expr;
+
+/// See the module documentation. `Default` is the plain declaration.
+#[derive(Debug, Clone, Default, Hash, serde::Serialize, serde::Deserialize)]
+pub struct VarMarks {
+    /// The initializer reads the binding the declaration introduces
+    /// (`my $x = do { $x }`, `my $*X = $*X + 1`, #9770), found by the scope
+    /// pass after parsing or lowering: the read must see a fresh `Any`, not
+    /// the outer binding the declaration shadows.
+    pub init_sees_self: bool,
+    /// An initialized shaped array, `my @a[3] = ...`: its initializer is
+    /// `Array.new(shape => ..., data => ...)`, and the value-copy of a plain
+    /// `my @u = @shaped` must not strip the shape.
+    pub shaped: bool,
+    /// A key-typed hash (`my %h{Str}`) whose `Any` value type the parser
+    /// supplied; `my Any %h{Str}` writes it, and RakuAST tells them apart.
+    pub implicit_value_type: bool,
+    /// The hash's `Mix` / `MixHash` type came from an `is Mix` trait, not from
+    /// a type written before the name: the RakuAST view renders the trait only.
+    /// Not part of [`Self::is_plain`]: it changes no execution path.
+    pub type_from_trait: bool,
+    /// The type came from an `of` trait written after the name with nothing
+    /// before it (`my @a of Int`): the RakuAST view renders a `Trait::Of`, not
+    /// the declaration's `type`. Not part of [`Self::is_plain`]: it changes no
+    /// execution path.
+    pub type_from_of: bool,
+    /// In a `.AST` parse, the colonpairs of the declared name as written
+    /// (`:foo<g h>` of `my $today:foo<g h>`); the name itself is canonical.
+    pub name_colonpairs: Option<Box<str>>,
+    /// The argument of `is dynamic(ARG)`, kept for the RakuAST view; the trait
+    /// itself is the declaration's `is_dynamic` flag.
+    pub dynamic_argument: Option<Box<Expr>>,
+    /// The parameter declaration of a pointy `given` / `with` block
+    /// (`given $x -> $v is copy { ... }`) that takes a fresh, writable copy of the topic
+    /// with no write-back to the source.
+    pub pointy_copy: bool,
+    /// The same declaration for a native-typed parameter, which cannot use `:=`; the
+    /// compiler recognizes it as the pointy parameter so `is rw` writes back.
+    pub pointy_native_param: bool,
+    /// A control block's parameter declaration checks its value as a binding.
+    pub pointy_param: bool,
+    /// The declaration of a readonly `if`/`with`/`orwith`/`else` pointy
+    /// parameter: a plain `$` with no `is rw`, `is raw` or `is copy`
+    /// (`if EXPR -> $t { ... }`). It binds no container, so a call argument
+    /// naming it is a value that an `is rw` parameter refuses (ADR-19693 D2, #20922).
+    pub pointy_readonly: bool,
+    /// One element of a destructured declaration (`my int ($p, $q) = ...`). Rakudo reads
+    /// such a native element as the native type, unlike a single `my int $x`. Not part of
+    /// [`VarMarks::is_plain`].
+    pub signature_element: bool,
+    /// The declaration reads the new topic exactly once; after it the block's `$_` is the
+    /// enclosing topic again, so the compiler emits the matching `ExitPointyTopic`.
+    pub restore_pointy_given_topic: bool,
+    /// Built from `my \name = ...` / `my \name := ...`: the declaration is the sigilless term,
+    /// which binds its initializer whichever spelling was written.
+    pub sigilless_decl: bool,
+    /// An expression-position `my Foo $x .= new` whose initializer is the dotty `.=` marker.
+    pub method_assign_decl: bool,
+    /// A declaration a lifted BEGIN gave a static cell (ADR-0134 slice 2): it is already its
+    /// static half and its initializer reads the static value.
+    pub begin_static: bool,
+    /// The static half of a `:D` scalar, which holds its nominal type object until the
+    /// run-time assignment.
+    pub begin_static_definite: bool,
+    /// The declaration-only half of a binding declaration (`my &f := ...`) that the BEGIN
+    /// prologue split off (`begin_prologue::static_bind_decl`): the whole binding declaration
+    /// stays in the run-time remainder and binds the name there. Until it does, the name is
+    /// declared but not bound, so a closure compiled in the remainder before it must not
+    /// capture the name (#16351).
+    pub static_bind_half: bool,
+    /// The static half split off a declaration with an initializer
+    /// (`runtime::phasers::split_var_decl`: `my $o;` of `my $o = 42`), whose
+    /// assignment runs at the declaration's position. It only creates the
+    /// container, so it runs no user code (#20001). Not part of
+    /// [`VarMarks::is_plain`]: the half compiles as the plain declaration it is.
+    pub static_half: bool,
+    /// A `:=` declaration that aliases the container its initializer names
+    /// (`my @a := @b`, `my $x := $y`, a pointy parameter): the compiler binds
+    /// instead of storing a copy, so the bound container keeps its type (a
+    /// List stays a List). Not part of [`VarMarks::is_plain`]: the declaration
+    /// sat in a bind group before the mark existed and every "plain `my`"
+    /// test still saw it as plain.
+    pub bound: bool,
+    /// The declared name is a sigilless term, which the compiler tracks as such
+    /// (see [`TermMark`]).
+    pub term: TermMark,
+    /// The `my $.x` declaration (a `Stmt::HasDecl`) this lexical was expanded
+    /// from, inside a routine or block of a package body: the declaration
+    /// generates an accessor method returning this variable
+    /// (`rakuast::lexical_accessor`). The RakuAST view renders the original
+    /// declaration instead of the expansion. Not part of
+    /// [`VarMarks::is_plain`]: the lexical compiles as the plain declaration
+    /// it is.
+    pub accessor_of: Option<Box<super::Stmt>>,
+    /// The declaration's user variable traits were lifted off it
+    /// (`var_trait_lift::strip_user_traits`): a role one of them mixed into
+    /// an `@`/`%` sees the initializer's store as the container's
+    /// initialization, `STORE(..., :INITIALIZE)`, as in Rakudo (#21609). Not
+    /// part of [`VarMarks::is_plain`]: the declaration compiles as the plain
+    /// one it is.
+    pub user_traits_lifted: bool,
+}
+
+/// How a declaration introduces a sigilless term (`my \x = 5`, `my \x := $y`,
+/// a pointy `-> \x`): the name reads from its local slot, not through `env`
+/// as a `$`-scalar or a bare package lookup.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
+pub enum TermMark {
+    /// An ordinary declaration.
+    #[default]
+    No,
+    /// A term whose readonly state something else settles; the declaration only
+    /// stores it under its term key.
+    Slot,
+    /// A term that is readonly once declared: the value itself is bound, and a
+    /// later write is refused.
+    Readonly,
+    /// A term bound to whatever its initializer denotes (`my \x := $y`):
+    /// whether it is writable depends on that value, which only the run time
+    /// knows (`OpCode::MarkSigillessBind`).
+    Bound,
+}
+
+impl VarMarks {
+    /// The type the source wrote before the name: `type_constraint`, unless it
+    /// is the one an `is Mix` trait implied.
+    // Cost: O(1).
+    pub fn written_type<'a>(&self, type_constraint: &'a Option<String>) -> Option<&'a str> {
+        type_constraint.as_deref().filter(|_| !self.type_from_trait)
+    }
+
+    /// True for a declaration the parser built without any of these marks,
+    /// which every "plain `my` declaration" test needs (a guard spelled
+    /// `custom_traits.is_empty()` once excluded the marked ones by accident).
+    // Cost: O(1).
+    pub fn is_plain(&self) -> bool {
+        !self.init_sees_self
+            && !self.shaped
+            && !self.implicit_value_type
+            && self.name_colonpairs.is_none()
+            && self.dynamic_argument.is_none()
+            && !self.pointy_copy
+            && !self.pointy_native_param
+            && !self.pointy_param
+            && !self.pointy_readonly
+            && !self.restore_pointy_given_topic
+            && !self.sigilless_decl
+            && !self.method_assign_decl
+            && !self.begin_static
+            && !self.begin_static_definite
+            && !self.static_bind_half
+            && self.term == TermMark::No
+    }
+}
+
+/// `decl` with its [`VarMarks::bound`] mark set; anything but a `VarDecl` is
+/// returned as is.
+// Cost: O(1).
+pub fn with_bound_mark(mut decl: super::Stmt) -> super::Stmt {
+    if let super::Stmt::VarDecl { marks, .. } = &mut decl {
+        marks.bound = true;
+    }
+    decl
+}
+
+/// `decl` with its [`VarMarks::term`] mark set; anything but a `VarDecl` is
+/// returned as is.
+// Cost: O(1).
+pub fn with_term_mark(mut decl: super::Stmt, term: TermMark) -> super::Stmt {
+    if let super::Stmt::VarDecl { marks, .. } = &mut decl {
+        marks.term = term;
+    }
+    decl
+}
+
+/// `binding`, a pointy `given`/`with` parameter's binding, with its
+/// declaration marked [`VarMarks::restore_pointy_given_topic`]: the compiler
+/// restores the enclosing `$_` right after it (`given 5 -> $x { $_ }` sees
+/// the outer topic). A binding that is not a statement sequence is wrapped in
+/// one, so the mark is always on a member of a sequence that
+/// [`restores_pointy_given_topic`] reads.
+// Cost: O(n), n = statements of the binding.
+pub fn with_restore_pointy_given_topic(mut binding: super::Stmt) -> super::Stmt {
+    if binding.sequence_mut().is_none() {
+        binding = super::Stmt::SyntheticBlock(vec![binding]);
+    }
+    if let Some(super::Stmt::VarDecl { marks, .. }) = binding
+        .sequence_mut()
+        .into_iter()
+        .flatten()
+        .rev()
+        .find(|stmt| matches!(stmt, super::Stmt::VarDecl { .. }))
+    {
+        marks.restore_pointy_given_topic = true;
+    }
+    binding
+}
+
+/// Whether `stmt` is a binding built by [`with_restore_pointy_given_topic`].
+// Cost: O(n), n = statements of the sequence.
+pub fn restores_pointy_given_topic(stmt: &super::Stmt) -> bool {
+    match stmt {
+        super::sequence!(stmts) => stmts.iter().any(|stmt| {
+            matches!(stmt, super::Stmt::VarDecl { marks, .. } if marks.restore_pointy_given_topic)
+        }),
+        _ => false,
+    }
+}
+
+/// The bind group of `stmts` ([`super::Stmt::BindGroup`]), which holds a
+/// declaration marked [`VarMarks::bound`] (built with [`with_bound_mark`]) and
+/// the statements that go with it. The one producer of the variant.
+// Cost: O(1).
+pub fn bind_group(stmts: Vec<super::Stmt>) -> super::Stmt {
+    debug_assert!(
+        stmts
+            .iter()
+            .any(|s| matches!(s, super::Stmt::VarDecl { marks, .. } if marks.bound)),
+        "a bind group holds a bound declaration"
+    );
+    super::Stmt::BindGroup(stmts)
+}
+
+/// The bind group holding just `decl`, marked bound.
+// Cost: O(1).
+pub fn bound_decl_group(decl: super::Stmt) -> super::Stmt {
+    bind_group(vec![with_bound_mark(decl)])
+}

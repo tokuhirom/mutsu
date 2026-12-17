@@ -413,7 +413,7 @@ pub(crate) fn bind_elem(
         (ValueView::Array(data, _), Some(n)) => data
             .value_type
             .as_deref()
-            .and_then(|t| crate::runtime::native_types::wrap_native_int_value(t, n))
+            .and_then(|t| crate::native_values::wrap_native_int_value(t, n))
             .unwrap_or(val),
         _ => val,
     };

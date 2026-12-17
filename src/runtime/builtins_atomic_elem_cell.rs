@@ -133,7 +133,7 @@ impl Interpreter {
                         Some(d) => d.clone(),
                         None => {
                             let ty = h.value_type.as_deref().unwrap_or("Any");
-                            crate::native_types::native_zero_value(ty).unwrap_or_else(|| {
+                            crate::native_values::native_zero_value(ty).unwrap_or_else(|| {
                                 Value::package(crate::symbol::Symbol::intern(ty))
                             })
                         }

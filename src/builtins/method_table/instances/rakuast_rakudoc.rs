@@ -65,13 +65,13 @@ fn collect(node: &Value, depth: usize, out: &mut Vec<Value>) {
 fn declarator(whose: &Value, leading: Option<String>, trailing: Option<String>) -> Value {
     let mut fields = vec![RakuAstField {
         name: Some("WHEREFORE"),
-        value: RakuAstFieldValue::Node(whose.clone()),
+        value: RakuAstFieldValue::Node(crate::rakuast::Item::from(whose.clone())),
     }];
     for (name, text) in [("leading", leading), ("trailing", trailing)] {
         if let Some(text) = text {
             fields.push(RakuAstField {
                 name: Some(name),
-                value: RakuAstFieldValue::List(vec![Value::str(text)]),
+                value: RakuAstFieldValue::List(vec![crate::rakuast::Item::from(Value::str(text))]),
             });
         }
     }

@@ -1,3 +1,4 @@
+use crate::value::ExprConstantExt;
 use super::*;
 use crate::ast::FunctionDef;
 use crate::value::ValueMap;

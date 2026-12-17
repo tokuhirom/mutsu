@@ -1625,3 +1625,26 @@ unsafe fn view_kind<'a>(kind: Kind, bits: u64) -> ValueView<'a> {
         }
     }
 }
+
+impl crate::value::Value {
+    /// A value holding the shared RakuAST `node`: every holder of the value
+    /// and of `node` sees the same node.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn rakuast_shared(node: Arc<crate::rakuast::RakuAstNode>) -> Self {
+        crate::value::Value(NanBox(super::pack_arc(Kind::RakuAst, node)))
+    }
+
+    /// The shared node of a RakuAST value.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn rakuast_arc(&self) -> Option<Arc<crate::rakuast::RakuAstNode>> {
+        let bits = self.0.0.get();
+        if !matches!(classify(bits), Classified::Kind(Kind::RakuAst)) {
+            return None;
+        }
+        // SAFETY: a RakuAST-kind word owns an `Arc<RakuAstNode>` payload,
+        // live while `self` is borrowed; `clone_arc` takes a new reference.
+        Some(unsafe { clone_arc::<crate::rakuast::RakuAstNode>(bits) })
+    }
+}

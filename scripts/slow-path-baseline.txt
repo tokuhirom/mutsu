@@ -2,21 +2,20 @@
 # Format: <kind> <path> <count>, kind = todo | vm | vmw. Counts may only go down; a
 # fall needs no edit here. Re-cut with scripts/check-slow-path.py --update.
 
-todo src/compiler/expr_ops.rs                      1
-todo src/parser/stmt/assign/assign_stmt.rs         1
-todo src/rakuast/supply_lower.rs                   1
-todo src/runtime/builtins_lvalue.rs                1
-todo src/runtime/class_methods_loader.rs           1
-todo src/runtime/methods_classhow_arms_1.rs        1
-todo src/runtime/methods_dispatch_match.rs         1
-todo src/runtime/methods_instance_ops.rs           2
-todo src/runtime/methods_list_view_default.rs      1
-todo src/runtime/methods_string_subst_repl.rs      1
-todo src/runtime/native_methods/concurrency.rs     1
-todo src/runtime/react_whenever.rs                 1
-todo src/runtime/types/param_exprs.rs              3
-todo src/runtime/wrapper_role_gist.rs              1
-todo src/vm/vm_call_method_compiled_interpret.rs   1
-todo src/vm/vm_call_method_compiled_mut_tail.rs    1
-vm   src/vm/vm_call_method_compiled_interpret.rs   1
-vmw  src/vm/vm_call_method_compiled_interpret.rs   1
+todo crates/mutsu-syntax/src/parser/stmt/assign/assign_stmt.rs   1
+todo crates/mutsu-syntax/src/rakuast/supply_lower.rs             1
+todo src/compiler/expr_ops.rs                                    1
+todo src/runtime/builtins_lvalue.rs                              1
+todo src/runtime/methods_classhow_arms_1.rs                      1
+todo src/runtime/methods_dispatch_match.rs                       1
+todo src/runtime/methods_instance_ops.rs                         2
+todo src/runtime/methods_list_view_default.rs                    1
+todo src/runtime/methods_string_subst_repl.rs                    1
+todo src/runtime/native_methods/concurrency.rs                   1
+todo src/runtime/react_whenever.rs                               1
+todo src/runtime/types/param_exprs.rs                            3
+todo src/runtime/wrapper_role_gist.rs                            1
+todo src/vm/vm_call_method_compiled_interpret.rs                 1
+todo src/vm/vm_call_method_compiled_mut_tail.rs                  1
+vm   src/vm/vm_call_method_compiled_interpret.rs                 1
+vmw  src/vm/vm_call_method_compiled_interpret.rs                 1

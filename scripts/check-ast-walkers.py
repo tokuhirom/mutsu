@@ -39,7 +39,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src"
 BASELINE = ROOT / "scripts" / "ast-walkers-baseline.txt"
-VISITOR_DIR = SRC / "ast_visit"
+# The parser crate (ADR-21905) is checked with the interpreter.
+SRCS = [SRC, ROOT / "crates" / "mutsu-syntax" / "src"]
+VISITOR_DIR = SRCS[1] / "ast_visit"
 
 _spec = importlib.util.spec_from_file_location(
     "panic_surface", ROOT / "scripts" / "check-panic-surface.py"
@@ -118,7 +120,7 @@ def count_masked(src: str) -> int:
 def current_counts() -> dict[str, int]:
     skip = _ps.test_only_module_files()
     counts: dict[str, int] = {}
-    for path in sorted(SRC.rglob("*.rs")):
+    for path in sorted(p for root in SRCS for p in root.rglob("*.rs")):
         if path.resolve() in skip or VISITOR_DIR in path.parents:
             continue
         n = count_masked(path.read_text(encoding="utf-8"))

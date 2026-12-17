@@ -645,9 +645,23 @@ mod error_typed;
 mod host_value_ext;
 pub(crate) use host_value_ext::install_codec as install_host_value_codec;
 pub(crate) use host_value_ext::{install_host_factory, make_scalar_cell};
+mod ast_host_state;
+pub(crate) use ast_host_state::{
+    FunctionDefHostExt, ParamDefHostExt, captured_readonly_slot, dispatchee_slot, routine_cell_slot,
+};
 mod ast_constant;
 mod literal_value;
+mod slang_lang_value;
+pub(crate) use slang_lang_value::decode_slang_activations;
 mod regex_lit_value;
+/// The runtime side of the syntax types (ADR-21905 slice 8): extension traits,
+/// since the syntax crate cannot carry inherent methods that name `Value`.
+pub(crate) use ast_constant::{ExprConstantExt, StmtConstantExt};
+pub(crate) use host_value_ext::HostValueExt;
+pub(crate) use literal_value::LiteralValueExt;
+pub(crate) use rakuast_item_value::ItemValueExt;
+pub(crate) use regex_lit_value::RegexLitValueExt;
+pub(crate) use slang_lang_value::SlangUseArgExt;
 mod type_rename_display;
 pub(crate) use error_typed::is_nominal_type_object_of;
 pub(crate) mod exception_message;
@@ -709,6 +723,8 @@ pub(crate) mod raku_repr;
 mod rakuast_arg_list;
 mod rakuast_colonpair;
 mod rakuast_edit;
+pub(crate) mod rakuast_item_value;
+pub(crate) use rakuast_item_value::node_accessor_value;
 mod rakuast_replace_body;
 pub(crate) mod shaped_array;
 pub(crate) mod shaped_hash;
@@ -796,6 +812,7 @@ pub(crate) use value_methods_c::ParseResultExtras;
 mod value_setbagmix;
 mod value_str_append;
 mod value_str_append_nfc;
+pub(crate) use str_body::InlineStr;
 pub(crate) use str_body::STRAND_MIN_BYTES;
 pub use str_body::StrBody;
 #[cfg(feature = "jit")]
@@ -3962,12 +3979,7 @@ impl std::fmt::Debug for RegexName {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub(crate) enum VersionPart {
-    Num(i64),
-    Str(String),
-    Whatever,
-}
+pub(crate) use crate::token_kind::VersionPart;
 
 /// Specification for a lazy infinite sequence (e.g. `1...*`, `2, 4 ... *`).
 /// Stored in `LazyList` to allow on-demand element generation beyond the

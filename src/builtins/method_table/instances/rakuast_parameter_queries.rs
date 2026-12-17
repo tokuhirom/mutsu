@@ -1,9 +1,10 @@
 //! `RakuAST::Parameter`'s `named`, `is-positional`, `is-optional` and
-//! `multi-invocant`, answered by [`crate::rakuast::parameter_queries`]; this
+//! `multi-invocant`, answered by [`crate::rakuast_model::parameter_queries`]; this
 //! file only registers the rows.
 
 use super::super::{Handler, MethodRow, RowFlags};
 use super::rakuast_visit::native_node;
+use crate::value::ItemValueExt;
 use crate::value::{RuntimeError, Value, ValueView};
 
 /// A row and its handler for one query.
@@ -14,11 +15,11 @@ macro_rules! parameter_queries {
             fn $handler(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
                 let answer = native_node(target).and_then(|base| match base.view() {
                     ValueView::RakuAst(node) => {
-                        Some(crate::rakuast::parameter_queries::$query(node))
+                        Some(crate::rakuast_model::parameter_queries::$query(node))
                     }
                     _ => None,
                 });
-                Ok(answer.unwrap_or(Value::NIL))
+                Ok((answer.unwrap_or(crate::rakuast::Item::from(Value::NIL))).to_value())
             }
         )*
 

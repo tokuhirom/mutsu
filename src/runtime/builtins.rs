@@ -1,3 +1,4 @@
+use crate::value::ItemValueExt;
 use super::*;
 use crate::symbol::Symbol;
 
@@ -1043,7 +1044,7 @@ impl Interpreter {
             "__mutsu_slang_merge_lexical" => {
                 let name = args.first().map(Value::to_string_value).unwrap_or_default();
                 let value = args.get(1).cloned().unwrap_or(Value::NIL);
-                if !crate::rakuast::slang_statement_action::note_merge(name.clone(), value) {
+                if !crate::rakuast::slang_statement_action::note_merge(name.clone(), crate::rakuast::Item::from(value)) {
                     return Err(RuntimeError::new(format!(
                         "merge-generated-lexical-declaration of '{name}' outside a parse"
                     )));
@@ -1065,11 +1066,11 @@ impl Interpreter {
             "__mutsu_slang_named_language" => self.regex_state.builtin_slang_named_language(&args),
             "__mutsu_grammar_match" => self.builtin_grammar_match(&args),
             // Cost: O(log n), n = built-in operator count.
-            "__mutsu_operator_properties" => Ok(crate::rakuast::operator_props::lookup(
+            "__mutsu_operator_properties" => Ok((crate::rakuast_model::operator_props::lookup(
                 &args.first().map(|v| v.to_string_value()).unwrap_or_default(),
                 &args.get(1).map(|v| v.to_string_value()).unwrap_or_default(),
             )
-            .unwrap_or(Value::NIL)),
+            .unwrap_or(crate::rakuast::Item::from(Value::NIL))).to_value()),
             // Cost: O(1) plus the MAIN call.
             "__mutsu_dispatch_main" => {
                 if !self.is_halted() {

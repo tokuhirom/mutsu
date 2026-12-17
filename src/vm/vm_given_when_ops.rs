@@ -169,7 +169,7 @@ impl Interpreter {
         // restore it on exit) so `with $x { $_ }` inside such a sub reads the
         // topic, not the stale outer `$_`. `code.locals` positions never move
         // within a frame, so the slot index stays valid across the body.
-        let topic_local_slot = self.find_local_slot(code, "_");
+        let topic_local_slot = self.find_topic_local_slot(code);
         let saved_local_topic = topic_local_slot.map(|s| self.locals[s].clone());
         // A `for` body is compiled through an implicit `given $_` and carries
         // `TagContainerRef("_")`.  When the loop item is an element cell,
@@ -469,7 +469,7 @@ impl Interpreter {
         // slot synchronized with the expression-form topic just as `Given`
         // does, otherwise a following `S/// with EXPR` reads the stale lexical
         // value instead of EXPR.
-        let topic_local_slot = self.find_local_slot(code, "_");
+        let topic_local_slot = self.find_topic_local_slot(code);
         let saved_local_topic = topic_local_slot.map(|s| self.locals[s].clone());
         let saved_when = self.topic_state.when_matched();
         // An element-source topic (`do given @a[i]` — what `.=Int with @a[i]`

@@ -107,7 +107,7 @@ fn read(target: &Value, name: &str, args: &[Value]) -> Option<Result<Value, Runt
     let ValueView::RakuAst(node) = native.view() else {
         return None;
     };
-    crate::rakuast::node_accessor(node, name).map(Ok)
+    crate::value::node_accessor_value(node, name).map(Ok)
 }
 
 // Cost: O(d + f) plus evaluating the node, d = payload wrappers, f = fields of an `Import`.
@@ -168,6 +168,7 @@ fn meta_object(
 mod tests {
     use super::*;
     use crate::rakuast::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+    use crate::value::ItemValueExt;
 
     fn literal(value: i64) -> Value {
         Value::rakuast(Box::new(RakuAstNode {
@@ -175,7 +176,7 @@ mod tests {
             origin: Default::default(),
             fields: vec![RakuAstField {
                 name: None,
-                value: RakuAstFieldValue::Node(Value::int(value)),
+                value: RakuAstFieldValue::Node(crate::rakuast::Item::int(value)),
             }],
         }))
     }
@@ -186,7 +187,7 @@ mod tests {
             origin: Default::default(),
             fields: vec![RakuAstField {
                 name: None,
-                value: RakuAstFieldValue::Node(Value::str_from(name)),
+                value: RakuAstFieldValue::Node(crate::rakuast::Item::str_from(name)),
             }],
         }))
     }
@@ -226,7 +227,7 @@ mod tests {
             origin: Default::default(),
             fields: vec![RakuAstField {
                 name: Some("body"),
-                value: RakuAstFieldValue::Node(literal(31)),
+                value: RakuAstFieldValue::Node(crate::rakuast::Item::from_value(literal(31))),
             }],
         }));
         assert!(matches!(pure_answer(&block, Symbol::intern("body")),

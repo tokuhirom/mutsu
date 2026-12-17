@@ -31,6 +31,9 @@
 //! dynamic scope, so a subrule saw `Nil` and a `.parse(:args(...))` whose start
 //! rule declared `$*` parameters failed outright.
 
+use crate::value::HostValueExt;
+use crate::value::StmtConstantExt;
+use crate::value::ExprConstantExt;
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 

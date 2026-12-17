@@ -1,10 +1,11 @@
 //! `properties`, `reducer-name` and `default-operator-properties` of the
-//! RakuAST operator nodes, run by [`crate::rakuast::operator_props`]; this
+//! RakuAST operator nodes, run by [`crate::rakuast_model::operator_props`]; this
 //! file only registers the rows.
 
 use super::super::{Handler, MethodRow, RowFlags};
 use super::rakuast_visit::native_node;
-use crate::rakuast::operator_props;
+use crate::rakuast_model::operator_props;
+use crate::value::ItemValueExt;
 use crate::value::{RuntimeError, Value, ValueView};
 
 // Cost: O(d log n), d = nesting of metaoperators, n = built-in operator count.
@@ -13,7 +14,7 @@ fn properties(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
         ValueView::RakuAst(node) => operator_props::properties(node),
         _ => None,
     });
-    Ok(answer.unwrap_or(Value::NIL))
+    Ok((answer.unwrap_or(crate::rakuast::Item::from(Value::NIL))).to_value())
 }
 
 // Cost: O(d log n), d = nesting of metaoperators, n = built-in operator count.
@@ -22,7 +23,7 @@ fn reducer_name(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> 
         ValueView::RakuAst(node) => operator_props::reducer_name(node),
         _ => None,
     });
-    Ok(answer.unwrap_or(Value::NIL))
+    Ok((answer.unwrap_or(crate::rakuast::Item::from(Value::NIL))).to_value())
 }
 
 macro_rules! row {

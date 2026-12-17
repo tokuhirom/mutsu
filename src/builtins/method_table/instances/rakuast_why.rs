@@ -4,6 +4,7 @@
 
 use super::super::{Handler, MethodRow, Named, RowFlags};
 use super::rakuast_visit::native_node;
+use crate::value::ItemValueExt;
 use crate::value::{RuntimeError, Value, ValueView};
 
 // Cost: O(f), f = fields of the node.
@@ -12,12 +13,16 @@ fn why(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
         ValueView::RakuAst(node) => Some(crate::rakuast::why_doc::why(node)),
         _ => None,
     });
-    Ok(answer.unwrap_or(Value::NIL))
+    Ok((answer.unwrap_or(crate::rakuast::Item::from(Value::NIL))).to_value())
 }
 
 // Cost: O(f), f = fields of the node.
 fn set_why(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
-    target.rakuast_edit(|node| crate::rakuast::why_doc::set_why(node, &args[0]))
+    target.rakuast_edit(|node| {
+        crate::rakuast::why_doc::set_why(node, &crate::rakuast::Item::from_value(&args[0]))
+            .map(|i| i.to_value())
+            .map_err(crate::value::RuntimeError::from)
+    })
 }
 
 // Cost: O(f + l), f = fields of the node, l = lines of the texts.
@@ -30,8 +35,14 @@ fn declarator_docs(
         .rakuast_edit(|node| {
             crate::rakuast::why_doc::declarator_docs(
                 node,
-                named.get("leading"),
-                named.get("trailing"),
+                named
+                    .get("leading")
+                    .map(crate::rakuast::Item::from_value)
+                    .as_ref(),
+                named
+                    .get("trailing")
+                    .map(crate::rakuast::Item::from_value)
+                    .as_ref(),
             );
             Ok(Value::NIL)
         })
@@ -40,7 +51,7 @@ fn declarator_docs(
 
 // Cost: O(f + l), f = fields of the node, l = lines of the texts.
 fn cut_why(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
-    target.rakuast_edit(|node| Ok(crate::rakuast::why_doc::cut_why(node)))
+    target.rakuast_edit(|node| Ok((crate::rakuast::why_doc::cut_why(node)).to_value()))
 }
 
 // Cost: O(l), l = lines held.
@@ -49,14 +60,21 @@ fn paragraphs(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
         ValueView::RakuAst(node) => Some(crate::rakuast::why_doc::paragraphs(node)),
         _ => None,
     });
-    Ok(answer.unwrap_or(Value::NIL))
+    Ok((answer.unwrap_or(crate::rakuast::Item::from(Value::NIL))).to_value())
 }
 
 macro_rules! line_row {
     ($f:ident, $field:literal, $edit:ident) => {
         // Cost: O(l), l = lines held.
         fn $f(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
-            target.rakuast_edit(|node| Ok(crate::rakuast::why_doc::$edit(node, $field, &args[0])))
+            target.rakuast_edit(|node| {
+                Ok(crate::rakuast::why_doc::$edit(
+                    node,
+                    $field,
+                    &crate::rakuast::Item::from_value(&args[0]),
+                )
+                .to_value())
+            })
         }
     };
 }

@@ -176,6 +176,7 @@ impl Interpreter {
 
     pub fn new() -> Self {
         crate::runtime::install_value_layer_compiler();
+        crate::value::install_host_factory();
         crate::runtime::worker_pool::host::install();
         // Every thread that runs an interpreter is a GC mutator: register it
         // before this constructor's first `Gc` write and before the safepoint

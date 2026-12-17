@@ -508,7 +508,7 @@ self_test() {
   check_gc true  'this classifier'       scripts/ci-docs-only.sh
   check_gc true  'call-state-guard file' src/vm/vm_call_state_guard.rs
   check_gc true  'empty diff'            ''
-  check_gc false 'unrelated src'         src/vm/vm.rs src/parser/mod.rs
+  check_gc false 'unrelated src'         src/vm/vm.rs crates/mutsu-syntax/src/parser/mod.rs
   check_gc false 'docs only'             PLAN.md docs/adr/0013-x.md
   check_gc false 'value in another tree' modules/URI/lib/value.rakumod
 
@@ -540,7 +540,7 @@ self_test() {
   check_wasm true  'this classifier'        scripts/ci-docs-only.sh
   check_wasm true  'site among others'      src/vm/vm.rs site/assets/app.js
   check_wasm true  'empty diff'             ''
-  check_wasm false 'unrelated src'          src/vm/vm.rs src/parser/mod.rs
+  check_wasm false 'unrelated src'          src/vm/vm.rs crates/mutsu-syntax/src/parser/mod.rs
   check_wasm false 'a test'                 t/regex/foo.t
   check_wasm false 'docs only'              PLAN.md docs/ci-pipeline.md
   check_wasm false 'other bench data'       benchmarks/bench-fib.raku

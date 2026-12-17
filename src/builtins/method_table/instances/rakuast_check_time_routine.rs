@@ -16,6 +16,7 @@
 use crate::rakuast::{RakuAstClass, RakuAstNode};
 use crate::runtime::Interpreter;
 use crate::symbol::Symbol;
+use crate::value::ItemValueExt;
 use crate::value::{RuntimeError, Value, ValueView};
 
 /// The routine a named `Sub` node declares, built from the node for a
@@ -34,7 +35,7 @@ pub(super) fn check_time_routine(
     if node.class != RakuAstClass::Sub || multiness(node).as_deref() == Some("proto") {
         return None;
     }
-    let origin = crate::rakuast::node_accessor(node, "origin");
+    let origin = crate::value::node_accessor_value(node, "origin");
     let origin_attr = |key: &str| match origin.as_ref()?.view() {
         ValueView::Instance { attributes, .. } => attributes.as_map().get(key).cloned(),
         _ => None,
@@ -52,7 +53,9 @@ pub(super) fn check_time_routine(
         anonymous
             .fields
             .retain(|field| !matches!(field.name, Some("name" | "multiness")));
-        let statement = crate::rakuast::as_statement(&Value::rakuast(Box::new(anonymous)));
+        let statement = crate::rakuast::as_statement(&crate::rakuast::Item::from_value(
+            Value::rakuast(Box::new(anonymous)),
+        ));
         // An outer lexical of a slang production's scope is bound per call to
         // that scope's latest frame (ADR-19959 §7.2).
         let prologue = {
@@ -66,7 +69,7 @@ pub(super) fn check_time_routine(
             Interpreter::outer_var_prologue(&outer)
         };
         interp
-            .eval_rakuast_closure_with_prologue(&statement, &prologue)
+            .eval_rakuast_closure_with_prologue(&statement.to_value(), &prologue)
             .ok()?
     } else {
         // A resolution's declaration is held without its body (the resolver
@@ -101,22 +104,25 @@ fn unit_package() -> Option<String> {
         ValueView::RakuAst(node) => Some(node.clone()),
         _ => None,
     };
-    crate::unit_source_text::with_active_cu(|cu| {
+    crate::unit_values::with_active_cu(|cu| {
         let cu = node_of(cu)?;
-        let list = node_of(&crate::rakuast::node_accessor(&cu, "statement-list")?)?;
-        let statements = crate::rakuast::node_accessor(&list, "statements")?;
+        let list = node_of(&crate::value::node_accessor_value(&cu, "statement-list")?)?;
+        let statements = crate::value::node_accessor_value(&list, "statements")?;
         let ValueView::Array(items, _) = statements.view() else {
             return None;
         };
         items.iter().find_map(|statement| {
             let statement = node_of(statement)?;
-            let declarator = node_of(&crate::rakuast::node_accessor(&statement, "expression")?)?;
-            let scope = crate::rakuast::node_accessor(&declarator, "scope")?;
+            let declarator = node_of(&crate::value::node_accessor_value(
+                &statement,
+                "expression",
+            )?)?;
+            let scope = crate::value::node_accessor_value(&declarator, "scope")?;
             if scope.to_string_value() != "unit" {
                 return None;
             }
-            let name = node_of(&crate::rakuast::node_accessor(&declarator, "name")?)?;
-            Some(crate::rakuast::node_accessor(&name, "canonicalize")?.to_string_value())
+            let name = node_of(&crate::value::node_accessor_value(&declarator, "name")?)?;
+            Some(crate::value::node_accessor_value(&name, "canonicalize")?.to_string_value())
         })
     })
 }
@@ -136,7 +142,7 @@ pub(super) fn check_time_dispatcher(
     let candidates = crate::rakuast::dispatcher_stub_candidates(node)?;
     let mut built = Vec::with_capacity(candidates.len());
     for candidate in &candidates {
-        let ValueView::RakuAst(candidate) = candidate.view() else {
+        let crate::rakuast::ItemView::RakuAst(candidate) = candidate.view() else {
             return None;
         };
         match check_time_routine(interp, candidate, name)? {
@@ -172,7 +178,7 @@ pub(super) fn check_time_family(
     let name = name.strip_prefix('&').unwrap_or(&name).to_string();
     let mut built = Vec::with_capacity(candidates.len());
     for candidate in &candidates {
-        let ValueView::RakuAst(candidate) = candidate.view() else {
+        let crate::rakuast::ItemView::RakuAst(candidate) = candidate.view() else {
             return None;
         };
         match check_time_routine(interp, candidate, &name)? {
@@ -183,7 +189,7 @@ pub(super) fn check_time_family(
     let family = if outer.is_nil() {
         None
     } else {
-        match super::rakuast_lookup_values::resolution_value(interp, &outer)? {
+        match super::rakuast_lookup_values::resolution_value(interp, &outer.to_value())? {
             Ok(family) => Some(family),
             Err(err) => return Some(Err(err)),
         }
@@ -258,7 +264,7 @@ pub(super) fn declares_multi(node: &RakuAstNode) -> bool {
 /// The line of the unit a declaration node starts on, from its origin.
 // Cost: O(1).
 fn declaration_line(node: &RakuAstNode) -> Option<u32> {
-    let origin = crate::rakuast::node_accessor(node, "origin")?;
+    let origin = crate::value::node_accessor_value(node, "origin")?;
     let ValueView::Instance { attributes, .. } = origin.view() else {
         return None;
     };

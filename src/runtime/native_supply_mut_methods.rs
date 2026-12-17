@@ -1,5 +1,6 @@
 //! Split out of native_supply_methods.rs. See that file for the shared
 //! helpers and the `QuitOutcome` enum.
+use crate::value::HostValueExt;
 use super::native_methods::*;
 use super::supply_tap_stream::{TapStep, TapStream};
 use super::*;

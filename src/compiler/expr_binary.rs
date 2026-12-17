@@ -1,5 +1,7 @@
 use super::*;
 use crate::ast::{LvaluePeel, LvalueRoot};
+use crate::value::LiteralValueExt;
+use crate::value::RegexLitValueExt;
 
 impl Compiler {
     /// Emit the op a `key => value` builds its result with: `MakeNamedArg`

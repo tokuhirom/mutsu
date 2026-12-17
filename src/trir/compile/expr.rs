@@ -9,6 +9,7 @@ use super::{Binding, TrirCompiler};
 use crate::ast::{Expr, Stmt};
 use crate::token_kind::TokenKind;
 use crate::trir::{TrKind, TrOp};
+use crate::value::LiteralValueExt;
 use crate::value::{Value, ValueView};
 
 impl TrirCompiler<'_> {

@@ -1,6 +1,7 @@
 //! `Str.AST` on the interpreter: the parse needs this interpreter's module
 //! search paths and the names its running scope declares.
 
+use crate::value::ItemValueExt;
 use super::*;
 
 impl Interpreter {
@@ -65,25 +66,30 @@ impl Interpreter {
         // The end of the compile runs the unit's CHECK phasers and queued
         // check code, which may rewrite the tree `.AST` returns (ADR-18342
         // D6).
-        let result = result.and_then(|tree| self.run_str_ast_check_phase(tree));
-        let result = if compunit {
-            result.map(|tree| crate::rakuast::str_dot_ast_compunit(tree, source))
-        } else {
-            result
-        };
-        // Rakudo's `.AST` resolves the tree's lookups before handing it out:
-        // a `<name>` assertion's `my regex` among them.
-        let result = result.map(crate::rakuast::annotate_str_ast);
+        let result = result.and_then(|tree| self.run_str_ast_check_phase(tree.to_value()));
+        let result = result.map(|tree| {
+            let tree = crate::rakuast::Item::from(tree);
+            let tree = if compunit {
+                crate::rakuast::str_dot_ast_compunit(tree, source)
+            } else {
+                tree
+            };
+            // Rakudo's `.AST` resolves the tree's lookups before handing it
+            // out: a `<name>` assertion's `my regex` among them.
+            crate::rakuast::annotate_str_ast(tree).to_value()
+        });
         if let Ok(tree) = &result {
-            crate::rakuast::declared_ahead::record_unit_layout(tree);
+            crate::rakuast_model::declared_ahead::record_unit_layout(tree);
         }
         result
     }
 
     /// What `Str.AST` checks on the parsed unit beyond the frontend's own
     /// checks: a term used before its declaration (ADR-15760 Amendment 1, 1c).
-    fn str_ast_unit_check(stmts: &[crate::ast::Stmt]) -> Result<(), RuntimeError> {
-        crate::runtime::undeclared_routines::check_terms_in_source_order(stmts)
+    fn str_ast_unit_check(
+        stmts: &[crate::ast::Stmt],
+    ) -> Result<(), crate::ast::parse_failure::ParseFailure> {
+        crate::runtime::undeclared_routines::check_terms_in_source_order(stmts).map_err(Into::into)
     }
 
     /// `Str.AST($slang)`: parse `source` under the localized surface syntax of
@@ -122,9 +128,9 @@ impl Interpreter {
         });
         drop(parsing);
         crate::parser::clear_parser_lib_paths();
-        let result = result.and_then(|tree| self.run_str_ast_check_phase(tree));
+        let result = result.and_then(|tree| self.run_str_ast_check_phase(tree.to_value()));
         if let Ok(tree) = &result {
-            crate::rakuast::declared_ahead::record_unit_layout(tree);
+            crate::rakuast_model::declared_ahead::record_unit_layout(tree);
         }
         result
     }

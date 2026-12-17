@@ -1,3 +1,4 @@
+use crate::value::ItemValueExt;
 use super::*;
 use crate::value::ValueView;
 
@@ -442,17 +443,17 @@ impl Interpreter {
                 Self::inject_closure_prologue(&mut stmts, prologue);
             }
             // The tree is the unit `$*CU` names while it compiles.
-            let _unit = crate::unit_source_text::UnitSourceTextGuard::enter_tree(first_arg.clone());
+            let _unit = crate::unit_source_text::UnitSourceTextGuard::enter_tree(crate::rakuast::Item::from_value(first_arg));
             // The tree's Pod belongs to EVAL; the caller's is restored afterwards.
-            let docs = crate::rakuast::eval_docs::collect(node);
+            let docs = crate::rakuast_model::eval_docs::collect(node);
             let finish = crate::rakuast::unit_finish::read(node);
-            let finish = matches!(finish.view(), ValueView::Str(_)).then_some(finish);
+            let finish = matches!(finish.view(), crate::rakuast::ItemView::Str(_)).then_some(finish);
             // A parsed tree's Pod may need its source (table, comment, margin):
             // the writer cannot produce those shapes.
             let Some(pod) = crate::rakuast::origin_pod_source(node)
                 .or_else(|| crate::rakuast::pod_source(node))
             else {
-                let result = self.eval_lowered_unit_with_docs(stmts, docs, finish);
+                let result = self.eval_lowered_unit_with_docs(stmts, docs, finish.map(|i| i.to_value()));
                 if result.is_ok() {
                     self.record_evaluated_package_types(node);
                 }
@@ -461,7 +462,7 @@ impl Interpreter {
             let previous_pod = self.env.get("=pod").cloned();
             self.env.remove("=pod");
             let result = match self.collect_pod_sources(&pod) {
-                Ok(()) => self.eval_lowered_unit_with_docs(stmts, docs, finish),
+                Ok(()) => self.eval_lowered_unit_with_docs(stmts, docs, finish.map(|i| i.to_value())),
                 Err(e) => Err(e),
             };
             if result.is_ok() {

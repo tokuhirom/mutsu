@@ -1,11 +1,11 @@
 //! `is-pure` and `short-circuit` of the operator nodes, answered by
-//! [`crate::rakuast::operator_purity`]; this file only registers the rows on
+//! [`crate::rakuast_model::operator_purity`]; this file only registers the rows on
 //! the owners rakudo declares them on.
 
 use super::super::{Handler, MethodRow, RowFlags};
 use super::rakuast_visit::native_node;
 use crate::rakuast::RakuAstNode;
-use crate::rakuast::operator_purity;
+use crate::rakuast_model::operator_purity;
 use crate::value::{RuntimeError, Value, ValueView};
 
 fn answer(target: &Value, query: fn(&RakuAstNode) -> Option<bool>) -> Value {

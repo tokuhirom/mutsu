@@ -58,6 +58,8 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
         OpCode::LoadNil
             | OpCode::GivenEnter { .. }
             | OpCode::GivenLeave
+            // ADR-22515 D3: a ladder clause's test pushes a Bool and advances.
+            | OpCode::WhenTest { .. }
             | OpCode::LoadTrue
             | OpCode::LoadFalse
             | OpCode::Dup

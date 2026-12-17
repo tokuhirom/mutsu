@@ -2,6 +2,7 @@
 //! `build`, `get_value` and `set_value` (ADR-11276 §9.121). The rows are in
 //! `builtins/method_table/ctors_mop/attribute.rs`; each calls one method here.
 
+use crate::value::ItemValueExt;
 use super::*;
 use crate::value::InstanceAttrs;
 
@@ -165,7 +166,7 @@ impl Interpreter {
         // A RakuAST node keeps its attributes as the node's fields (Red reads a
         // capture's `$!colonpairs` this way).
         if let ValueView::RakuAst(node) = obj.view() {
-            return Ok(crate::rakuast::attribute_value(node, &attr_name));
+            return Ok((crate::rakuast::attribute_value(node, &attr_name)).to_value());
         }
         if let ValueView::Instance {
             attributes: obj_attrs,

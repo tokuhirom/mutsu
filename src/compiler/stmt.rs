@@ -2,6 +2,8 @@ use super::block_imported_vars::ImportedVarSource;
 use super::*;
 use crate::ast::var_marks::TermMark;
 use crate::symbol::Symbol;
+use crate::value::LiteralValueExt;
+use crate::value::RegexLitValueExt;
 use crate::value::ValueView;
 
 mod default;
@@ -3869,12 +3871,22 @@ impl Compiler {
                 // gets a slot of its own, and the op binds nothing by name.
                 // The element, pointy and `is copy` topics, and the tail
                 // `given` of an `is rw` routine, keep their by-name machinery.
+                // ADR-22515: a `when`/`default` ladder is slot-closed clause by
+                // clause, and flattens into jumps.
+                let ladder = !has_element_source
+                    && !has_pointy_topic_binding
+                    && pointy_param_idx.is_none()
+                    && !rw_branch
+                    && !*is_statement_modifier
+                    && Self::given_ladder_shape(body, topic_readonly);
                 let topic_slot = if has_element_source
                     || has_pointy_topic_binding
                     || pointy_param_idx.is_some()
                     || rw_branch
                 {
                     None
+                } else if ladder {
+                    Some(self.alloc_fresh_local(crate::symbol::wk::given_topic().as_str()))
                 } else {
                     self.alloc_topic_slot(body, topic_readonly)
                 };
@@ -3884,6 +3896,7 @@ impl Compiler {
                     && !Self::has_block_leave_worthy_phasers(body)
                     && !Self::has_catch_or_control(body)
                     && !super::body_scans::declares_dynamic_local(body);
+                let ladder = ladder && inline_given;
                 let given_idx = if inline_given {
                     self.code.emit(OpCode::GivenEnter {
                         slot: topic_slot.unwrap(),
@@ -3966,7 +3979,10 @@ impl Compiler {
                     // as a real block (a pointy or `is copy` topic keeps its own
                     // binding shape, so it is left alone).
                     let scoped_body;
-                    let body: &Vec<Stmt> = if !*is_statement_modifier
+                    let body: &Vec<Stmt> = if ladder {
+                        self.begin_block_lexical_routines(body);
+                        body
+                    } else if !*is_statement_modifier
                         && !has_pointy_topic_binding
                         && super::body_scans::declares_dynamic_local(body)
                     {
@@ -3985,7 +4001,10 @@ impl Compiler {
                         }
                         body
                     };
-                    for (i, s) in body.iter().enumerate() {
+                    if ladder && let Some(slot) = topic_slot {
+                        self.compile_given_ladder(body, slot);
+                    }
+                    for (i, s) in body.iter().enumerate().filter(|_| !ladder) {
                         let is_last = i == body.len() - 1;
                         self.rw_tail_branch = rw_branch
                             && (is_last || matches!(s, Stmt::When { .. } | Stmt::Default(_)));

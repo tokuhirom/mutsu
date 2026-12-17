@@ -1,3 +1,4 @@
+use crate::value::HostValueExt;
 use super::*;
 use crate::symbol::Symbol;
 use num_traits::{Signed, ToPrimitive, Zero};

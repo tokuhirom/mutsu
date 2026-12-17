@@ -15,9 +15,11 @@ use super::super::{Handler, MethodRow, Named, RowFlags};
 pub(super) use super::rakuast_external_value::external_value;
 use super::rakuast_fileline::{fileline, original_file};
 use super::rakuast_origin_text::origin_str;
+use crate::rakuast::Item;
 use crate::rakuast::{RakuAstFieldValue, RakuAstNode};
 use crate::runtime::Interpreter;
 use crate::symbol::Symbol;
+use crate::value::ItemValueExt;
 use crate::value::{RuntimeError, Value, ValueView};
 
 macro_rules! origin_row {
@@ -133,7 +135,7 @@ pub(super) static ROWS: &[MethodRow] = &[
     // `static::CLI` calls (maintainer-approved, #15513); queues the closure
     // for the unit's CHECK phase.
     node_row!("RakuAST::CompUnit", "add-check-code", |t, a| {
-        crate::unit_source_text::add_check_code(t.clone(), a[0].clone());
+        crate::unit_values::add_check_code(t.clone(), a[0].clone());
         Some(Ok(Value::NIL))
     }),
     node_row!(
@@ -216,7 +218,7 @@ fn sunk(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     let ValueView::RakuAst(node) = native.view() else {
         return None;
     };
-    crate::rakuast::node_accessor(node, "sunk").map(Ok)
+    crate::value::node_accessor_value(node, "sunk").map(Ok)
 }
 
 // Cost: O(d), d = wrapper depth.
@@ -228,7 +230,7 @@ fn block_statement(target: &Value, args: &[Value]) -> Option<Result<Value, Runti
     let ValueView::RakuAst(node) = native.view() else {
         return None;
     };
-    crate::rakuast::node_accessor(node, "is-block-statement").map(Ok)
+    crate::value::node_accessor_value(node, "is-block-statement").map(Ok)
 }
 
 /// `Origin.from` / `Origin.to`: the character range the node occupies.
@@ -255,7 +257,7 @@ fn method_value(
     };
     let (owner, name) = crate::rakuast::declared_method(node)?;
     // A private method is in its class's private method table.
-    if crate::rakuast::node_accessor(node, "private").is_some_and(|v| v.truthy()) {
+    if crate::value::node_accessor_value(node, "private").is_some_and(|v| v.truthy()) {
         if let Some(method) = interp.role_private_method_object(&owner, &name) {
             return Some(Ok(method));
         }
@@ -335,7 +337,7 @@ pub(super) fn sub_value(
         // A subset's type: declared now when it is an anonymous one.
         K::TypeSubset => {
             if let Some((statement, name)) = crate::rakuast::anonymous_subset_declaration(node) {
-                if let Err(err) = interp.eval_rakuast_node(&statement) {
+                if let Err(err) = interp.eval_rakuast_node(&statement.to_value()) {
                     return Some(Err(err));
                 }
                 return Some(Ok(Value::package(Symbol::intern(&name))));
@@ -349,8 +351,9 @@ pub(super) fn sub_value(
             // A named subset is declared when the unit runs; the analysis needs
             // its type (and `.^refinee`) at CHECK time, as rakudo has it.
             if !interp.registry().subsets.contains_key(&name) {
-                let statement = crate::rakuast::as_statement(target);
-                if let Err(err) = interp.eval_rakuast_node(&statement) {
+                let statement =
+                    crate::rakuast::as_statement(&crate::rakuast::Item::from_value(target));
+                if let Err(err) = interp.eval_rakuast_node(&statement.to_value()) {
                     return Some(Err(err));
                 }
             }
@@ -369,19 +372,30 @@ pub(super) fn sub_value(
                 // An outer lexical of the production's scope is bound per call
                 // to that scope's latest frame (ADR-19959 §7.2).
                 let outer = Interpreter::parse_position_outer_vars(node, &in_env);
-                let statement = crate::rakuast::as_closure_statement(target, &|name: &str| {
-                    in_env(name) || outer.iter().any(|(outer, ..)| outer == name)
-                });
+                let statement = crate::rakuast::as_closure_statement(
+                    &crate::rakuast::Item::from_value(target),
+                    &|name: &str| in_env(name) || outer.iter().any(|(outer, ..)| outer == name),
+                );
                 (statement, Interpreter::outer_var_prologue(&outer))
             };
-            return Some(interp.eval_rakuast_closure_with_prologue(&statement, &prologue));
+            return Some(
+                interp.eval_rakuast_closure_with_prologue(&statement.to_value(), &prologue),
+            );
         }
         // A quoted regex is the `Regex` it denotes (`/.../` evaluates to it).
         // The `my regex` its `<name>` assertions resolved to is declared
         // ahead of it, as the lexical rule the assertion calls.
         K::QuotedRegex | K::QuotedRegexRx => {
-            let tree = crate::rakuast::regex_with_declarations(target);
-            return Some(interp.eval_rakuast_node(tree.as_ref().unwrap_or(target)));
+            let tree =
+                crate::rakuast::regex_with_declarations(&crate::rakuast::Item::from_value(target));
+            return Some(
+                interp.eval_rakuast_node(
+                    &(tree
+                        .as_ref()
+                        .unwrap_or(&crate::rakuast::Item::from_value(target)))
+                    .to_value(),
+                ),
+            );
         }
         // `::T` is the generic type `T`: the same object a signature's
         // `--> T` returns, until a call binds it.
@@ -400,11 +414,11 @@ pub(super) fn sub_value(
         }
         // A constant's value is its initializer's, evaluated now.
         K::VarDeclarationConstant => {
-            let init = crate::rakuast::node_accessor(node, "initializer")?;
+            let init = crate::value::node_accessor_value(node, "initializer")?;
             let ValueView::RakuAst(init) = init.view() else {
                 return None;
             };
-            let expression = crate::rakuast::node_accessor(init, "expression")?;
+            let expression = crate::value::node_accessor_value(init, "expression")?;
             return Some(interp.eval_rakuast_node(&expression));
         }
         _ => {}
@@ -510,7 +524,7 @@ fn meta_object_of(
     }
     // A package's meta-object is its type, declared ahead of `EVAL` when the
     // unit has not run yet (ADR-17472).
-    if crate::rakuast::declared_ahead::is_package_class(node.class) {
+    if crate::rakuast_model::declared_ahead::is_package_class(node.class) {
         return Some(interp.package_node_meta_object(node));
     }
     // A block's meta-object is its closure, as its `compile-time-value`.
@@ -527,9 +541,11 @@ fn meta_object_of(
         return Some(Ok(own));
     }
     Some(
-        crate::rakuast::parameter_param_def(&crate::scope::NameScope::default(), node).map(|def| {
-            crate::value::signature::make_parameter_value_from_param_def(&def, Some(&*interp))
-        }),
+        crate::rakuast::parameter_param_def(&crate::scope::NameScope::default(), node)
+            .map(|def| {
+                crate::value::signature::make_parameter_value_from_param_def(&def, Some(&*interp))
+            })
+            .map_err(Into::into),
     )
 }
 
@@ -768,6 +784,12 @@ fn prepost_of_pos(target: &Value, args: &[Value]) -> Option<Result<Value, Runtim
 /// name, a number) and the hidden `origin` are not nodes.
 // Cost: O(f + c), f = fields of `node`, c = child nodes listed in them.
 pub(crate) fn children(node: &RakuAstNode) -> Vec<Value> {
+    Item::to_values(&child_items(node))
+}
+
+/// [`children`] as syntax-side items.
+// Cost: O(f + c), see [`children`].
+pub(crate) fn child_items(node: &RakuAstNode) -> Vec<Item> {
     let mut out = children_without_docs(node);
     out.splice(0..0, crate::rakuast::visit_order::of_trait_type(node));
     crate::rakuast::doc_children::insert(node, &mut out);
@@ -776,7 +798,7 @@ pub(crate) fn children(node: &RakuAstNode) -> Vec<Value> {
 }
 
 // Cost: O(f + c), f = fields of `node`, c = child nodes listed in them.
-fn children_without_docs(node: &RakuAstNode) -> Vec<Value> {
+fn children_without_docs(node: &RakuAstNode) -> Vec<Item> {
     if let Some(ordered) = crate::rakuast::visit_order::where_declaration(node) {
         return ordered;
     }
@@ -801,7 +823,7 @@ fn children_without_docs(node: &RakuAstNode) -> Vec<Value> {
         return children_without_docs(&filled);
     }
     // A package's traits are visited from its body.
-    if let Some(package) = crate::rakuast::package_children::reshaped(node) {
+    if let Some(package) = crate::rakuast_model::package_children::reshaped(node) {
         return field_children(&package);
     }
     if let Some(shaped) = rakudo_shaped_children(node) {
@@ -813,7 +835,7 @@ fn children_without_docs(node: &RakuAstNode) -> Vec<Value> {
 /// [`children`] for the nodes whose children are exactly their node-valued
 /// fields.
 // Cost: O(f + c), f = fields of `node`, c = child nodes listed in them.
-fn field_children(node: &RakuAstNode) -> Vec<Value> {
+fn field_children(node: &RakuAstNode) -> Vec<Item> {
     let mut out = Vec::new();
     // Rakudo's loops visit their condition before the body, whatever order the
     // constructor takes them in (`repeat { } while COND` has `body` first).
@@ -836,22 +858,22 @@ fn field_children(node: &RakuAstNode) -> Vec<Value> {
     crate::rakuast::visit_order::reorder(node, &mut fields);
     for field in fields {
         match &field.value {
-            RakuAstFieldValue::Node(v) if crate::rakuast::is_node_value(v) => {
+            RakuAstFieldValue::Node(v) if crate::rakuast::is_node_item(v) => {
                 out.push(v.clone());
             }
             // Rakudo's conditionals visit each `elsif` / `orwith` clause's
             // condition and block directly, never the clause node itself.
             RakuAstFieldValue::List(items) if field.name == Some("elsifs") => {
                 for item in items {
-                    if let ValueView::RakuAst(clause) = item.view() {
-                        out.extend(children(clause));
+                    if let crate::rakuast::ItemView::RakuAst(clause) = item.view() {
+                        out.extend(child_items(clause));
                     }
                 }
             }
             RakuAstFieldValue::List(items) => out.extend(
                 items
                     .iter()
-                    .filter(|v| crate::rakuast::is_node_value(v))
+                    .filter(|v| crate::rakuast::is_node_item(v))
                     .cloned(),
             ),
             _ => {}
@@ -870,12 +892,12 @@ fn field_children(node: &RakuAstNode) -> Vec<Value> {
 ///   down in a `declaration` field of the target it visits);
 /// - `VarDeclaration::Simple` visits no `desigilname`.
 // Cost: O(f), f = fields of `node`.
-fn rakudo_shaped_children(node: &RakuAstNode) -> Option<Vec<Value>> {
+fn rakudo_shaped_children(node: &RakuAstNode) -> Option<Vec<Item>> {
     use crate::rakuast::{RakuAstClass, RakuAstField};
     let node_value = |name: &str| {
         node.fields.iter().find_map(|f| match &f.value {
             RakuAstFieldValue::Node(v)
-                if f.name == Some(name) && crate::rakuast::is_node_value(v) =>
+                if f.name == Some(name) && crate::rakuast::is_node_item(v) =>
             {
                 Some(v.clone())
             }
@@ -885,7 +907,7 @@ fn rakudo_shaped_children(node: &RakuAstNode) -> Option<Vec<Value>> {
     // The declaration a parameter's target visits is written where the
     // target is, so it has the target's range.
     let rakuast = |class, fields: Vec<RakuAstField>, origin: &crate::rakuast::NodeOrigin| {
-        Value::rakuast(Box::new(RakuAstNode {
+        Item::rakuast(Box::new(RakuAstNode {
             class,
             fields,
             origin: origin.clone(),
@@ -905,7 +927,7 @@ fn rakudo_shaped_children(node: &RakuAstNode) -> Option<Vec<Value>> {
                 })
                 .collect();
             // Rakudo's `ArgList` of an infix application spans it.
-            let arg_list = Value::rakuast(Box::new(RakuAstNode {
+            let arg_list = Item::rakuast(Box::new(RakuAstNode {
                 class: RakuAstClass::ArgList,
                 fields: args,
                 origin: node.origin.clone(),
@@ -920,14 +942,14 @@ fn rakudo_shaped_children(node: &RakuAstNode) -> Option<Vec<Value>> {
                         _ => None,
                     })
                     .flatten()
-                    .filter(crate::rakuast::is_node_value),
+                    .filter(crate::rakuast::is_node_item),
             );
             Some(out)
         }
         // Rakudo's `Name` visits the expression of each `::(EXPR)` part
         // (`<::("w")>`, `::("w")`) and nothing else of its parts.
         RakuAstClass::Name => {
-            let exprs: Vec<Value> = node
+            let exprs: Vec<Item> = node
                 .fields
                 .iter()
                 .filter_map(|f| match &f.value {
@@ -936,11 +958,11 @@ fn rakudo_shaped_children(node: &RakuAstNode) -> Option<Vec<Value>> {
                 })
                 .flatten()
                 .filter_map(|part| match part.view() {
-                    ValueView::RakuAst(part)
+                    crate::rakuast::ItemView::RakuAst(part)
                         if part.class == crate::rakuast::RakuAstClass::NamePartExpression =>
                     {
                         part.fields.iter().find_map(|f| match &f.value {
-                            RakuAstFieldValue::Node(v) if crate::rakuast::is_node_value(v) => {
+                            RakuAstFieldValue::Node(v) if crate::rakuast::is_node_item(v) => {
                                 Some(v.clone())
                             }
                             _ => None,
@@ -954,13 +976,13 @@ fn rakudo_shaped_children(node: &RakuAstNode) -> Option<Vec<Value>> {
             let mut exprs = exprs;
             for f in node.fields.iter().filter(|f| f.name == Some("colonpairs")) {
                 match &f.value {
-                    RakuAstFieldValue::Node(v) if crate::rakuast::is_node_value(v) => {
+                    RakuAstFieldValue::Node(v) if crate::rakuast::is_node_item(v) => {
                         exprs.push(v.clone())
                     }
                     RakuAstFieldValue::List(items) => exprs.extend(
                         items
                             .iter()
-                            .filter(|v| crate::rakuast::is_node_value(v))
+                            .filter(|v| crate::rakuast::is_node_item(v))
                             .cloned(),
                     ),
                     _ => {}
@@ -986,7 +1008,7 @@ fn rakudo_shaped_children(node: &RakuAstNode) -> Option<Vec<Value>> {
                 RakuAstClass::VarAttribute,
                 vec![RakuAstField {
                     name: None,
-                    value: RakuAstFieldValue::Node(Value::str(name)),
+                    value: RakuAstFieldValue::Node(Item::str(name)),
                 }],
                 &node.origin,
             )])
@@ -1049,7 +1071,7 @@ fn rakudo_shaped_children(node: &RakuAstNode) -> Option<Vec<Value>> {
             // implicit `Any` setting type) belongs to the declaration of the
             // target too.
             let explicit_type = node_value("type").filter(|t| {
-                matches!(t.view(), ValueView::RakuAst(n)
+                matches!(t.view(), crate::rakuast::ItemView::RakuAst(n)
                 if matches!(
                     n.class,
                     RakuAstClass::TypeSimple
@@ -1060,7 +1082,7 @@ fn rakudo_shaped_children(node: &RakuAstNode) -> Option<Vec<Value>> {
                 ))
             })?;
             let target = node_value("target")?;
-            let ValueView::RakuAst(target_node) = target.view() else {
+            let crate::rakuast::ItemView::RakuAst(target_node) = target.view() else {
                 return None;
             };
             if target_node.class != RakuAstClass::ParameterTargetVar {
@@ -1086,7 +1108,7 @@ fn rakudo_shaped_children(node: &RakuAstNode) -> Option<Vec<Value>> {
             for field in &mut param.fields {
                 if field.name == Some("target") {
                     field.value =
-                        RakuAstFieldValue::Node(Value::rakuast(Box::new(new_target.clone())));
+                        RakuAstFieldValue::Node(Item::rakuast(Box::new(new_target.clone())));
                 }
             }
             Some(field_children(&param))
@@ -1100,7 +1122,7 @@ fn rakudo_shaped_children(node: &RakuAstNode) -> Option<Vec<Value>> {
 fn attributive_target(target: &RakuAstNode) -> Option<String> {
     target.fields.iter().find_map(|f| match &f.value {
         RakuAstFieldValue::Node(name) if f.name == Some("name") => match name.view() {
-            ValueView::Str(s) if s.get(1..2) == Some("!") => Some(s.to_string()),
+            crate::rakuast::ItemView::Str(s) if s.get(1..2) == Some("!") => Some(s.to_string()),
             _ => None,
         },
         _ => None,
@@ -1114,7 +1136,7 @@ fn target_declaration(target: &RakuAstNode) -> crate::rakuast::RakuAstClass {
     let anonymous = target.fields.iter().any(|f| {
         f.name == Some("name")
             && matches!(&f.value, RakuAstFieldValue::Node(name)
-                if matches!(name.view(), ValueView::Str(s) if matches!(s.as_str(), "$" | "@" | "%" | "&")))
+                if matches!(name.view(), crate::rakuast::ItemView::Str(s) if matches!(s, "$" | "@" | "%" | "&")))
     });
     if anonymous {
         crate::rakuast::RakuAstClass::VarDeclarationAnonymous
@@ -1212,8 +1234,8 @@ fn routine_stand_in(
         // Nameless, so it is no declaration of anything, but it answers the
         // name it stands in for (`$method.meta-object.name`, #19949). The name
         // lives in its cell, which the declaration adopts with that name.
-        if let Some(cell) = crate::rakuast::minted::routine_cell_of(routine) {
-            if let Some(name) = crate::rakuast::minted::declared_name(node) {
+        if let Some(cell) = crate::rakuast_model::minted::routine_cell_of(routine) {
+            if let Some(name) = crate::rakuast_model::minted::declared_name(node) {
                 cell.rename(crate::symbol::Symbol::intern(&name));
             }
             // A `proto` declarator's stand-in is the dispatcher it becomes.

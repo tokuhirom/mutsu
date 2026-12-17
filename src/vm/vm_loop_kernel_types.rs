@@ -104,6 +104,7 @@ pub(super) fn carried_code(k: SlotKind) -> u8 {
         SlotKind::StrLen => u8::MAX - 2,
         // Clear of the element codes and the list markers too.
         SlotKind::Obj => u8::MAX - 3,
+        SlotKind::Str => u8::MAX - 4,
         _ => k as u8,
     }
 }
@@ -123,6 +124,15 @@ pub(super) fn str_const(code: &CompiledCode, idx: u32) -> bool {
 }
 
 /// A numeric constant operand.
+/// The parts of a plain `Rat` constant a kernel may hold (ADR-22521 D1): a
+/// positive denominator, and `Rat` kernels not switched off.
+pub(super) fn rat_const(code: &CompiledCode, idx: u32) -> Option<(i64, i64)> {
+    match code.constants.get(idx as usize)?.view() {
+        ValueView::Rat(n, d) if d > 0 && super::vm_loop_kernel_rat::rat_enabled() => Some((n, d)),
+        _ => None,
+    }
+}
+
 pub(super) fn num_const(code: &CompiledCode, idx: u32) -> Option<(K, i64, f64)> {
     match code.constants.get(idx as usize)?.view() {
         ValueView::Int(n) => Some((K::Int, n, 0.0)),
@@ -230,6 +240,10 @@ pub(super) enum NumMethod {
     /// `.sqrt`: the receiver as a machine `num`, then its square root, as
     /// `Int.sqrt`/`Num.sqrt` compute it (`sqrt_real`).
     Sqrt,
+    /// `.numerator` of a `Rat` (ADR-22521 D2).
+    Numerator,
+    /// `.denominator` of a `Rat`.
+    Denominator,
 }
 
 impl NumMethod {
@@ -237,9 +251,14 @@ impl NumMethod {
     // Cost: O(1).
     pub(super) fn apply(self, x: f64) -> f64 {
         match self {
-            NumMethod::Num => x,
+            NumMethod::Num | NumMethod::Numerator | NumMethod::Denominator => x,
             NumMethod::Sqrt => x.sqrt(),
         }
+    }
+
+    /// Whether this reads a `Rat`'s part (an `Int`) rather than a `num`.
+    pub(super) fn rat_part(self) -> bool {
+        matches!(self, NumMethod::Numerator | NumMethod::Denominator)
     }
 }
 
@@ -269,6 +288,8 @@ pub(super) fn num_method_call(
     let method = match code.constants.get(name_idx as usize).map(|v| v.view()) {
         Some(ValueView::Str(s)) if &**s == "Num" => NumMethod::Num,
         Some(ValueView::Str(s)) if &**s == "sqrt" => NumMethod::Sqrt,
+        Some(ValueView::Str(s)) if &**s == "numerator" => NumMethod::Numerator,
+        Some(ValueView::Str(s)) if &**s == "denominator" => NumMethod::Denominator,
         _ => return None,
     };
     Some((name_idx, target, method))
@@ -321,6 +342,7 @@ pub(super) fn carried_slots(
     let array_slot = |s: u32| super::vm_kernel_elem::kernel_elem_slot_ok(code, s);
     let hash_slot = |s: u32| super::vm_kernel_hash::kernel_hash_slot_ok(code, s);
     let mut declared = Vec::new();
+    let mut ladder_slots: Vec<u32> = Vec::new();
     // Nested loops' parameters: readonly per-iteration bindings the kernel
     // owns, neither carried nor `my` declarations.
     let mut loop_vars = Vec::new();
@@ -352,7 +374,9 @@ pub(super) fn carried_slots(
                 k = call.call_ip as usize + 1 - start;
                 continue;
             }
-            if num_method_call(code, op).is_some() {
+            if num_method_call(code, op).is_some()
+                || super::vm_kernel_strv_cmp::chars_call(code, op).is_some()
+            {
                 continue;
             }
             // `@a.elems` on a read array: its length from the element view.
@@ -441,6 +465,13 @@ pub(super) fn carried_slots(
                     written.push(*s);
                 }
                 OpCode::GetLocal(s) => used.push(*s),
+                // `eq` / `ne` of `Str` value slots (ADR-22513 D2).
+                OpCode::StrEqLocalConst { slot, .. } => used.push(*slot),
+                OpCode::StrCmpLocals {
+                    left,
+                    right,
+                    kind: 0 | 1,
+                } => used.extend([*left, *right]),
                 OpCode::SetLocal(s) => {
                     used.push(*s);
                     written.push(*s);
@@ -455,6 +486,20 @@ pub(super) fn carried_slots(
                     written.push(*slot);
                 }
                 OpCode::SetVarDynamic { .. } => declared.push(plain_decl(op)?),
+                // A flattened `given` ladder over an Int topic (ADR-22515 D3):
+                // its topic slot is the ladder's own compiler slot, stored at
+                // its entry and never typed, so it is neither carried nor a
+                // user declaration.
+                OpCode::GivenEnter {
+                    slot,
+                    tagged_source: false,
+                    ..
+                } => ladder_slots.push(*slot),
+                OpCode::WhenTest {
+                    slot,
+                    matcher_kind: crate::opcode::WhenMatcherKind::Literal,
+                } => used.push(*slot),
+                OpCode::GivenLeave => {}
                 OpCode::SetLocalDecl { .. }
                 | OpCode::LoadConst(_)
                 | OpCode::Add
@@ -477,6 +522,10 @@ pub(super) fn carried_slots(
                 | OpCode::Index { .. }
                 | OpCode::StringConcat(2)
                 | OpCode::StringConcat(3)
+                // `~` over `Str` value lanes, constants and `Int`s (ADR-22513).
+                | OpCode::Concat
+                | OpCode::StrEq
+                | OpCode::StrNe
                 | OpCode::SinkPop(..)
                 | OpCode::SinkPopAssign
                 | OpCode::NumLt
@@ -513,7 +562,12 @@ pub(super) fn carried_slots(
     };
     let mut out: Vec<u32> = used
         .into_iter()
-        .filter(|s| !declared.contains(s) && !loop_vars.contains(s) && Some(*s) != var)
+        .filter(|s| {
+            !declared.contains(s)
+                && !ladder_slots.contains(s)
+                && !loop_vars.contains(s)
+                && Some(*s) != var
+        })
         .collect();
     out.sort_unstable();
     out.dedup();

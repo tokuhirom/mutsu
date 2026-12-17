@@ -391,22 +391,22 @@ impl Interpreter {
 
 /// The embedding API keeps these on `Interpreter`; the state is the subsystems'.
 impl Interpreter {
-    /// See [`ControlState::set_uncaught_reporter`](crate::runtime::control_state::ControlState::set_uncaught_reporter).
+    /// See `ControlState::set_uncaught_reporter`.
     pub fn set_uncaught_reporter(&mut self, reporter: super::UncaughtReporter) {
         self.control.set_uncaught_reporter(reporter);
     }
 
-    /// See [`ControlState::uncaught_reported`](crate::runtime::control_state::ControlState::uncaught_reported).
+    /// See `ControlState::uncaught_reported`.
     pub fn uncaught_reported(&self) -> bool {
         self.control.uncaught_reported()
     }
 
-    /// See [`ModuleState::set_precomp_enabled`](crate::runtime::module_state::ModuleState::set_precomp_enabled).
+    /// See `ModuleState::set_precomp_enabled`.
     pub fn set_precomp_enabled(&mut self, val: bool) {
         self.module.set_precomp_enabled(val);
     }
 
-    /// See [`ModuleState::set_cli_use_count`](crate::runtime::module_state::ModuleState::set_cli_use_count).
+    /// See `ModuleState::set_cli_use_count`.
     pub fn set_cli_use_count(&mut self, count: usize) {
         self.module.set_cli_use_count(count);
     }

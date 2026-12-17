@@ -187,7 +187,7 @@ impl OuterBackrefCaps {
 /// grammar action method (and its descendants') must still fire. The prefix is a
 /// control character that can never appear in a real capture name, so marker
 /// entries never collide with user captures and are trivially filtered.
-pub(crate) const SILENT_ACTION_MARKER_PREFIX: &str = "\u{1}silent\u{1}";
+pub(crate) use crate::regex_named_lookup::SILENT_ACTION_MARKER_PREFIX;
 
 /// An immutable **stored capture node** — what an `Arc<…>` sub-capture is
 /// (ADR-0016 P2). Distinct from [`RegexCaptures`], the engine's *mutable

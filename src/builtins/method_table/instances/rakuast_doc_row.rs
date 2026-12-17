@@ -29,8 +29,9 @@ fn row_str_with(
         interp
             .call_sub_value(callable.clone(), vec![Value::str(divider.to_string())])
             .map(|v| v.to_string_value())
+            .map_err(Into::into)
     });
-    Some(text.map(Value::str))
+    Some(text.map(Value::str).map_err(Into::into))
 }
 
 pub(super) static ROWS: &[MethodRow] = &[MethodRow {

@@ -87,6 +87,27 @@ impl InlineStr {
         })
     }
 
+    /// An inline string written in place by `fill`, which returns how many
+    /// bytes of the buffer it wrote (`None` declines). `None` as well when
+    /// those bytes are not all ASCII, which keeps [`Self::as_str`]'s UTF-8
+    /// invariant without a separate validation pass.
+    ///
+    /// Cost: O(m) plus `fill`, m = bytes written (at most [`INLINE_MAX`]).
+    #[inline]
+    pub(crate) fn build_ascii(
+        fill: impl FnOnce(&mut [u8; INLINE_MAX]) -> Option<usize>,
+    ) -> Option<Self> {
+        let mut buf = [0u8; INLINE_MAX];
+        let len = fill(&mut buf)?;
+        if len > INLINE_MAX || !buf[..len].is_ascii() {
+            return None;
+        }
+        Some(InlineStr {
+            len: len as u8,
+            buf,
+        })
+    }
+
     /// The string.
     ///
     /// Cost: O(1).

@@ -31,6 +31,7 @@
 //! (and a routine's bound body) to the one object whose name `.name` reports
 //! and `set_name` / `nqp::setcodename` rewrite (#11462).
 
+use crate::value::{FunctionDefHostExt};
 use super::*;
 use crate::gc::Gc;
 use crate::value::SubData;
@@ -268,7 +269,7 @@ impl Interpreter {
     /// object is built afresh for each call.
     // Cost: O(1) once kept; one code object construction otherwise.
     pub(crate) fn wrapped_routine_call_target(&self, def: &FunctionDef) -> Value {
-        let cell = &def.routine_cell;
+        let cell = &def.routine_cell();
         if let Some(kept) = cell.do_call_target() {
             return kept;
         }

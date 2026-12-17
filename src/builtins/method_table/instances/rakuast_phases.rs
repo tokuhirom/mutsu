@@ -11,6 +11,7 @@
 
 use super::super::{Handler, MethodRow, Named, RowFlags};
 use crate::runtime::Interpreter;
+use crate::value::ItemValueExt;
 use crate::value::{RuntimeError, Value};
 
 // Cost: O(1).
@@ -36,7 +37,12 @@ fn impl_phase(
             || interp.slang_minted_type(name)
             || interp.main_unit_imports_type(name)
     };
-    crate::rakuast::resolve_node_in(target, &scopes, &imported, &imported_type);
+    crate::rakuast::resolve_node_in(
+        &crate::rakuast::Item::from_value(target),
+        &crate::rakuast::Item::from_values(&scopes),
+        &imported,
+        &imported_type,
+    );
     Some(Ok(Value::NIL))
 }
 

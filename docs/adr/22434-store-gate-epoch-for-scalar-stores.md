@@ -1,6 +1,6 @@
 # ADR-22434: A store-gate epoch lets a JIT scalar store skip its per-store guard list
 
-- **Status**: Accepted (2026-12-17, tokuhirom)
+- **Status**: Rejected (2026-12-17, tokuhirom): not implemented. A prototype that dropped every guard this ADR folds saved ~130 of ~2,550 instructions per iteration of the target loop (~5%, ~4% after the memo's own cost), too little for the risk of a writer that misses its epoch bump (§3.1). The earlier -23% prototype removed the store work itself, not only these guards.
 - **Deciders**: tokuhirom, Claude
 - **Issue**: [#22434](https://github.com/tokuhirom/mutsu/issues/22434), for
   [#14633](https://github.com/tokuhirom/mutsu/issues/14633) (#8880, #8888)

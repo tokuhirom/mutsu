@@ -32,6 +32,7 @@
 //! again where it belongs. A phaser attached during the preload is therefore
 //! dropped, or the block would get it twice.
 
+use crate::value::ItemValueExt;
 use super::*;
 use crate::value::ValueView;
 
@@ -317,13 +318,13 @@ impl Interpreter {
                 let imported = |routine: &str| self.unit_routine_imported(routine);
                 let imported_type =
                     |name: &str| self.has_class(name) || self.slang_minted_type(name);
-                Some(Ok(crate::rakuast::resolve_lexical(
-                    &scopes,
+                Some(Ok((crate::rakuast::resolve_lexical(
+                    &crate::rakuast::Item::from_values(&scopes),
                     &name,
                     &imported,
                     &imported_type,
                 )
-                .unwrap_or(Value::NIL)))
+                .unwrap_or(crate::rakuast::Item::from(Value::NIL))).to_value()))
             }
             (RESOLVER_CLASS, _) => self.dispatch_begin_scope_method(method, args),
             _ => None,

@@ -39,6 +39,10 @@ pub(crate) enum SlotKind {
     Int,
     /// A `Num` held as an `f64`.
     Num,
+    /// A plain `Rat` whose parts fit an `i64`, held as an `i128`: the
+    /// numerator in the low half, the denominator (positive, in lowest
+    /// terms) in the high half (ADR-22521 D1). Two buffer words.
+    Rat,
     /// A plain `Str` the region only appends to (`$s ~= "lit"`), held by its
     /// local slot as ever; the kernel's word is the buffer's byte length,
     /// which a bail restores by truncating to it (ADR-19681). Never an
@@ -50,6 +54,11 @@ pub(crate) enum SlotKind {
     /// of an attribute goes through a helper on the slot itself. Never an
     /// element or declaration kind.
     Obj,
+    /// A plain `Str` the region reads or assigns with `=` (ADR-22513 D1, a
+    /// *`Str` value slot*). The kernel's word is unused: the value lives in
+    /// the run's `Str` lanes, and the exit stores the final one through the
+    /// ordinary store. Never an element or declaration kind.
+    Str,
 }
 
 /// One op of an inlined method call or accessor read (ADR-22416 D4), over
@@ -75,6 +84,19 @@ pub(crate) enum InlineOp {
     Pow(u32),
     Sqrt,
     Negate,
+    /// The layout slot `attr` of the carried object in local `slot`, whose
+    /// layout must be `layout`, holding a plain `Str` (ADR-22513 D3): read
+    /// into a `Str` lane. Any other value bails.
+    ReadStr {
+        slot: u32,
+        layout: u32,
+        attr: u32,
+    },
+    /// The program's `Str` constant at this index (`ObjInline::strs`).
+    Str(u32),
+    /// `~` of the two values on top, each a `Str` or an `Int`, into a `Str`
+    /// lane (ADR-22513 D3).
+    Concat,
 }
 
 /// A method call or accessor read on carried objects that a loop kernel
@@ -87,6 +109,8 @@ pub(crate) struct ObjInline {
     pub(crate) call_ip: u32,
     pub(crate) ops: Box<[InlineOp]>,
     pub(crate) result: SlotKind,
+    /// The `Str` constants `InlineOp::Str` names: the method kernel's own.
+    pub(crate) strs: Box<[crate::value::Value]>,
 }
 
 /// A body-local `my $v = C.new(k => e, ...)` a loop kernel scalar-replaces
@@ -178,6 +202,15 @@ pub(crate) struct LoopKernelInfo {
     /// lane kinds)`, materialized from their lanes when the kernel finishes
     /// the loop; their words follow `decls`' in the buffer.
     pub(crate) virt_decls: Box<[VirtDecl]>,
+    /// The region has a `~` over `Str` value lanes (ADR-22513): the entry
+    /// checks that no user `infix:<~>` or `^find_method` could answer it.
+    pub(crate) str_concat: bool,
+    /// The region has an `eq` / `ne` of `Str` values (ADR-22513 D2): the
+    /// entry checks that no user candidate or `^find_method` could answer it.
+    pub(crate) str_cmp: bool,
+    /// The `.chars` calls on `Str` lanes (the call's ip), checked at entry to
+    /// reach the built-in method.
+    pub(crate) str_chars_sites: Box<[u32]>,
 }
 
 /// An array local a loop kernel's body reads (`@a[$i]`) or stores into
@@ -217,6 +250,11 @@ pub(crate) struct LoopSite {
     /// region (an inlined call when its receiver holds an object), and the
     /// `CallMethodMut` of each `my $v = C.new(...)` (ADR-22416).
     pub(crate) obj_sites: std::sync::Arc<[u32]>,
+    /// The locals the region appends to or appends from (`SlotKind::StrLen`
+    /// when they hold a `Str`), and the locals it assigns with `=`
+    /// (ADR-22513).
+    pub(crate) str_appended: std::sync::Arc<[u32]>,
+    pub(crate) str_assigned: std::sync::Arc<[u32]>,
     /// Compiled (or declined) variants, keyed by the carried slots' kinds.
     pub(crate) variants: Vec<LoopVariant>,
 }

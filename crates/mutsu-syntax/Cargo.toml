@@ -1,0 +1,40 @@
+[package]
+name = "mutsu-syntax"
+description = "The Raku parser of mutsu: source text to RakuAST (ADR-21905). Its Rust API is not stable."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+default = []
+# The native stack guard grows the parser's stack with `stacker`, and the
+# on-disk scan cache writes its files privately (unix). The `mutsu` library's
+# `native` feature turns this on.
+native = ["stacker", "dep:libc"]
+stacker = ["dep:stacker"]
+
+[dependencies]
+num-bigint = { version = "0.5", features = ["serde"] }
+num-traits = "0.2"
+num-integer = "0.1"
+unicode-normalization = "0.1"
+stacker = { version = "0.1", optional = true }
+memchr = "2.8"
+rustc-hash = "2.1.1"
+foldhash = "0.2"
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+bincode = { version = "2", default-features = false, features = ["std", "serde", "derive"] }
+
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# The scan cache's private file writes and the native stack guard (`native`).
+libc = { version = "0.2", optional = true }
+
+[dev-dependencies]
+# The Unicode name and emoji table generators (`ucd::*_gen`) verify the
+# committed tables against these; the scanners are pinned against `regex`.
+unicode_names2 = "4"
+regex = "1.12.3"
+emojis = "0.9"

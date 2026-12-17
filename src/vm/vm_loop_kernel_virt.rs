@@ -296,7 +296,13 @@ impl Walk<'_> {
                     }
                 }
             }
-            stack.push(K::of(inline.result));
+            // A `Str` result is a lane (ADR-22513 D3).
+            if inline.result == SlotKind::Str {
+                let lane = self.strv_inline(i, inline, stack)?;
+                stack.push(K::StrVal(lane));
+            } else {
+                stack.push(K::of(inline.result));
+            }
             return Some(Some(call_ip + 1));
         }
         if let Some(v) = objs.virts.iter().position(|v| v.bare_ip as usize == i) {

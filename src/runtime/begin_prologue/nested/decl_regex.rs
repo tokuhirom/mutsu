@@ -14,6 +14,8 @@
 //! plain code block, and the scan finds as many in each block as the tree
 //! holds. Any other declaration keeps its `BEGIN`s where they are.
 
+use crate::value::HostValueExt;
+use crate::value::StmtConstantExt;
 use super::Walker;
 use crate::ast::regex_lit::RegexLit;
 use crate::ast::{Expr, PhaserKind, Stmt};

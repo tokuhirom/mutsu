@@ -1098,7 +1098,7 @@ impl Interpreter {
                 does_target: Default::default(),
                 target: Default::default(),
                 spans: Default::default(),
-                trait_meta: Default::default(),
+                trait_host: Default::default(),
                 type_capture: None,
                 type_capture_smiley: None,
                 name: String::new(),

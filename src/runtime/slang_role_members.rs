@@ -3,6 +3,7 @@
 //! token/rule overrides, vocabulary maps and candidate production handlers
 //! each role declares. Nothing here runs a member's body.
 
+use crate::value::StmtConstantExt;
 use super::*;
 use crate::runtime::slang_activation::{SlangRoleKind, SlangRuleOverride};
 use crate::value::ValueView;

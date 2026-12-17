@@ -420,6 +420,15 @@ impl TypeState {
     /// the declared-name tables, and starts the in-flight declaration and
     /// construction state fresh.
     pub(crate) fn fork_for_thread(&self) -> Self {
+        // Mid-materialization, the coherent tables from before it (#22503).
+        // They are not the content the parent's generation names, so the
+        // child starts at a fresh one.
+        let (routines, mid_materialization) = {
+            let guard = crate::runtime::routine_tables::RoutinesReadGuard::new(&self.routines);
+            let published = guard.published_arc();
+            let mid = !Arc::ptr_eq(&published, &guard.clone_arc());
+            (published, mid)
+        };
         Self {
             core_scalar_name_subset: self.core_scalar_name_subset,
             trait_capture: Default::default(),
@@ -440,16 +449,18 @@ impl TypeState {
                 self.registry_world_seen
                     .load(std::sync::atomic::Ordering::Relaxed),
             ),
-            routines: Arc::new(RwLock::new(Arc::clone(
-                &crate::runtime::routine_tables::RoutinesReadGuard::new(&self.routines).clone_arc(),
-            ))),
+            routines: Arc::new(RwLock::new(routines)),
             // The snapshot is the parent's registry content, so the child
             // starts at the parent's generation: the memos the parent filled
             // in shared chunks are current for it (`registry_gen`).
-            registry_write_gen: std::sync::atomic::AtomicU64::new(
-                self.registry_write_gen
-                    .load(std::sync::atomic::Ordering::Relaxed),
-            ),
+            registry_write_gen: if mid_materialization {
+                Interpreter::fresh_registry_write_gen()
+            } else {
+                std::sync::atomic::AtomicU64::new(
+                    self.registry_write_gen
+                        .load(std::sync::atomic::Ordering::Relaxed),
+                )
+            },
             registry_decl_gen: std::sync::atomic::AtomicU64::new(
                 self.registry_decl_gen
                     .load(std::sync::atomic::Ordering::Relaxed),

@@ -12,6 +12,7 @@
 //! sit in `env` under the same keys, where the interpolation pre-pass splices
 //! them in as literals while the rule's pattern is parsed.
 
+use crate::value::StmtConstantExt;
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 

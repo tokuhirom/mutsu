@@ -1,3 +1,4 @@
+use crate::value::ItemValueExt;
 use super::*;
 use crate::meta_ns::MetaNs;
 use crate::symbol::Symbol;
@@ -1931,9 +1932,9 @@ impl Interpreter {
                     .iter()
                     .map(Symbol::resolve)
                     .find(|name| name.starts_with("RakuAST::"))
-                    && let Some(node) = crate::rakuast::construct(&crate::scope::NameScope::default(), &native_parent, "new", &args)?
+                    && let Some(node) = crate::rakuast_model::construct::construct(&crate::scope::NameScope::default(), &native_parent, "new", &args)?
                 {
-                    inv_cell.set_rakuast_base(node);
+                    inv_cell.set_rakuast_base(node.to_value());
                 }
                 for attr in class_attrs_info.clone() {
                     let binding = self.attribute_binds_in_mro(class_key, &attr).then(|| attr.clone());
@@ -2533,9 +2534,9 @@ impl Interpreter {
                 // RakuAST construction (Phase 4): `RakuAST::IntLiteral.new(42)`.
                 let resolved = name.resolve();
                 if resolved.starts_with("RakuAST::")
-                    && let Some(node) = crate::rakuast::construct(&crate::scope::NameScope::default(), &resolved, "new", &args)?
+                    && let Some(node) = crate::rakuast_model::construct::construct(&crate::scope::NameScope::default(), &resolved, "new", &args)?
                 {
-                    return Ok(node);
+                    return Ok(node.to_value());
                 }
                 // Built-in type objects: .new creates a default defined instance
                 match resolved.as_str() {

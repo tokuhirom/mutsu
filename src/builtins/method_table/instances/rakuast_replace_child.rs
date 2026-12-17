@@ -8,8 +8,8 @@ use crate::rakuast::{RakuAstFieldValue, RakuAstNode};
 use crate::value::{RuntimeError, Value, ValueView};
 
 // Cost: O(1).
-fn same_node(a: &Value, b: &Value) -> bool {
-    matches!((a.view(), b.view()), (ValueView::RakuAst(x), ValueView::RakuAst(y)) if std::ptr::eq(x, y))
+fn same_node(a: &crate::rakuast::Item, b: &Value) -> bool {
+    matches!((a.view(), b.view()), (crate::rakuast::ItemView::RakuAst(x), ValueView::RakuAst(y)) if std::ptr::eq(x, y))
 }
 
 // Cost: O(f + l), f = fields of the node, l = the items of its list fields.
@@ -22,12 +22,12 @@ fn replace_child(node: &mut RakuAstNode, old: &Value, new: &Value) -> Result<Val
     for field in &mut node.fields {
         match &mut field.value {
             RakuAstFieldValue::Node(value) if same_node(value, old) => {
-                *value = new.clone();
+                *value = crate::rakuast::Item::from(new.clone());
                 return Ok(new.clone());
             }
             RakuAstFieldValue::List(items) => {
                 if let Some(slot) = items.iter_mut().find(|item| same_node(item, old)) {
-                    *slot = new.clone();
+                    *slot = crate::rakuast::Item::from(new.clone());
                     return Ok(new.clone());
                 }
             }

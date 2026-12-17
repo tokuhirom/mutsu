@@ -1,31 +1,32 @@
 //! `return-type`, `compile-time-value` and `has-compile-time-value` of `RakuAST::Literal` (the type of its value),
 //! `RakuAST::QuotedString` and `RakuAST::QuoteWordsAtom` (`Str`), answered by
-//! [`crate::rakuast::literal_queries`]; this file only registers the rows.
+//! [`crate::rakuast_model::literal_queries`]; this file only registers the rows.
 
 use super::super::{Handler, MethodRow, RowFlags};
 use super::rakuast_visit::native_node;
+use crate::value::ItemValueExt;
 use crate::value::{RuntimeError, Value, ValueView};
 
 // Cost: O(1).
 fn literal_return_type(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
     let answer = native_node(target).and_then(|base| match base.view() {
-        ValueView::RakuAst(node) => {
-            Some(crate::rakuast::literal_queries::literal_return_type(node))
-        }
+        ValueView::RakuAst(node) => Some(
+            crate::rakuast_model::literal_queries::literal_return_type(node),
+        ),
         _ => None,
     });
-    Ok(answer.unwrap_or(Value::NIL))
+    Ok((answer.unwrap_or(crate::rakuast::Item::from(Value::NIL))).to_value())
 }
 
 // Cost: O(1).
 fn literal_compile_time_value(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
     let answer = native_node(target).and_then(|base| match base.view() {
-        ValueView::RakuAst(node) => Some(
-            crate::rakuast::literal_queries::literal_compile_time_value(node),
-        ),
+        ValueView::RakuAst(node) => {
+            Some(crate::rakuast_model::literal_queries::literal_compile_time_value(node))
+        }
         _ => None,
     });
-    Ok(answer.unwrap_or(Value::NIL))
+    Ok((answer.unwrap_or(crate::rakuast::Item::from(Value::NIL))).to_value())
 }
 
 // Cost: as `rakuast_quoted_literal::literal_value`.
@@ -51,21 +52,21 @@ fn has_compile_time_value(target: &Value, _args: &[Value]) -> Result<Value, Runt
         ),
         _ => None,
     });
-    Ok(answer.unwrap_or(Value::NIL))
+    Ok((answer.unwrap_or(crate::rakuast::Item::from(Value::NIL))).to_value())
 }
 
 // Cost: O(d), d = depth of the class's MRO plus the meta-operator nesting.
 fn needs_sink_call(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
     let answer = native_node(target).and_then(|base| match base.view() {
-        ValueView::RakuAst(node) => Some(crate::rakuast::sink_call::needs_sink_call(node)),
+        ValueView::RakuAst(node) => Some(crate::rakuast_model::sink_call::needs_sink_call(node)),
         _ => None,
     });
-    Ok(answer.unwrap_or(Value::NIL))
+    Ok((answer.unwrap_or(crate::rakuast::Item::from(Value::NIL))).to_value())
 }
 
 // Cost: O(1).
 fn string_return_type(_target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
-    Ok(crate::rakuast::literal_queries::string_return_type())
+    Ok(crate::rakuast_model::literal_queries::string_return_type().to_value())
 }
 
 pub(super) static ROWS: &[MethodRow] = &[

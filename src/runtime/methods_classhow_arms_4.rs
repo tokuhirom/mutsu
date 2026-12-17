@@ -1,6 +1,7 @@
 //! `Metamodel::*HOW` methods, part 4 (ADR-11276 slice 3G): one Interpreter method per
 //! metamethod. The rows that reach them are `method_table/ctors_mop/class_how.rs`.
 
+use crate::value::HostValueExt;
 use super::methods_classhow_dispatch::{unwrap_method_instance_callable};
 use super::*;
 

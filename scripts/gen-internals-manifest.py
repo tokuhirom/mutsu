@@ -20,7 +20,7 @@ authoritative by construction:
       NaN-boxed `Value` word can carry, and whether its payload is inline, an
       `Arc<T>`, a cycle-collected `Gc<T>` or a `WeakGc<T>` -- read from the
       match that actually bumps and releases it, not from a comment;
-    - src/builtin_types/catalog.rs, `CATALOG`: the built-in types'
+    - crates/mutsu-syntax/src/builtin_types/catalog.rs, `CATALOG`: the built-in types'
       MROs and roles, captured from Rakudo's own `.^mro`.
 
 Neither output is committed (both are git-ignored, like content/stats.json).
@@ -51,10 +51,10 @@ DISPATCH_RS = "src/vm/vm_exec_dispatch.rs"
 # is there (`exec_one_front`).
 DISPATCH_FRONT_RS = "src/vm/vm_exec_front.rs"
 NANBOX_RS = "src/value/nanbox/mod.rs"
-CATALOG_RS = "src/builtin_types/catalog.rs"
+CATALOG_RS = "crates/mutsu-syntax/src/builtin_types/catalog.rs"
 CATALOG_ROW_FILES = (
-    "src/builtin_types/catalog_rows_a.rs",
-    "src/builtin_types/catalog_rows_b.rs",
+    "crates/mutsu-syntax/src/builtin_types/catalog_rows_a.rs",
+    "crates/mutsu-syntax/src/builtin_types/catalog_rows_b.rs",
 )
 CONTENT_DIR = os.path.join(REPO_ROOT, "site", "content")
 ISSUES_URL = "https://github.com/tokuhirom/mutsu/issues"

@@ -242,7 +242,7 @@ fn repeated_parse_of_an_unchanged_document_is_stable() {
 
     // Interning: the document declares one anonymous class, whose registry name
     // (`__ANON_CLASS_N__`) is minted fresh per parse and interned — and interned
-    // strings are leaked for the process lifetime by design (`src/symbol.rs`).
+    // strings are leaked for the process lifetime by design (`crates/mutsu-syntax/src/symbol.rs`).
     // One name per anonymous declaration per parse is therefore the *expected*
     // cost, and this bound catches a new source of per-parse interning rather
     // than that known one. See `docs/adr/0065-...` S0 findings.

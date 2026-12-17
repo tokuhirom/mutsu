@@ -111,7 +111,7 @@ pub(super) fn apply_resolved_handles(
 /// Create the slurpy `*@_` parameter used by delegation forwarding methods.
 /// This ensures the method matches any number of positional/named arguments.
 fn delegation_slurpy_param() -> ParamDef {
-    ParamDef { spans: Default::default(), trait_meta: Default::default(),
+    ParamDef { spans: Default::default(), trait_host: Default::default(),
         implicit_invocant: Default::default(),
         does_target: Default::default(),
         target: Default::default(),
@@ -182,7 +182,7 @@ pub(super) fn make_delegation_method(attr_var_name: &str, target_method: &str) -
 
 /// Create the double-slurpy `**@_` parameter for named arg forwarding.
 fn delegation_double_slurpy_param() -> ParamDef {
-    ParamDef { spans: Default::default(), trait_meta: Default::default(),
+    ParamDef { spans: Default::default(), trait_host: Default::default(),
         implicit_invocant: Default::default(),
         does_target: Default::default(),
         target: Default::default(),
@@ -1063,10 +1063,22 @@ impl Interpreter {
                 }
             }
         }
-        if let ValueView::Package(pkg) = self.resolve_indirect_type_name(lookup).view() {
+        // A compiler-qualified spelling (`M::Backend` for `does Backend` in
+        // `unit module M`) can name the bare namespace a nested declaration
+        // vivified (`class Backend::Q` makes `M::Backend`); that is no type,
+        // so it must not shadow the imported role the bare name means. Only a
+        // real type, or the name as given, answers here (Rakuish, #22496).
+        let qualified_namespace_only = |pkg: &str| {
+            crate::qualified::is_qualified_str(lookup) && pkg == lookup && !registry_has_lookup(self, pkg)
+        };
+        if let ValueView::Package(pkg) = self.resolve_indirect_type_name(lookup).view()
+            && !qualified_namespace_only(&pkg.resolve())
+        {
             return format!("{}{}", pkg.resolve(), suffix);
         }
-        if let Some(ValueView::Package(pkg)) = self.env.get(lookup).map(Value::view) {
+        if let Some(ValueView::Package(pkg)) = self.env.get(lookup).map(Value::view)
+            && !qualified_namespace_only(&pkg.resolve())
+        {
             return format!("{}{}", pkg.resolve(), suffix);
         }
         // A bare binding this frame hides (a block-scoped `use`'s import of

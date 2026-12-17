@@ -1,0 +1,78 @@
+//! A declaration or variable assignment with a loose tail: `my $x = 1 and 2`,
+//! `my ($a, $b) andthen 2`, `my $x = 1, 2, 3`, or `$x += 1 andthen 2`.
+//!
+//! The parser parses the declaration first and re-attaches what follows it at
+//! its own, looser precedence, as a scopeless
+//! `SyntheticBlock([declaration, Expr(tail)])` whose tail re-reads the declared
+//! variable as its leftmost operand. RakuAST has no such split: the whole
+//! statement is one expression with the declaration itself as the leftmost
+//! operand (`ApplyInfix(and, VarDeclaration, 2)`).
+//!
+//! The parser keeps the head and the tail (`ParsedStmt::DeclTail`); [`expand`]
+//! builds the compiler's shape from them.
+
+use super::{Expr, Stmt};
+
+/// `SyntheticBlock([head, Expr(tail)])`.
+// Cost: O(1).
+pub fn expand(head: Stmt, tail: Expr) -> Stmt {
+    Stmt::SyntheticBlock(vec![head, Stmt::Expr(tail)])
+}
+
+/// Whether `head` is a declaration or assignment RakuAST can take as the
+/// leftmost operand of a loose tail: a variable declaration or assignment, a
+/// compound assignment of a variable, or a grouped declaration.
+// Cost: O(1).
+pub fn is_head(head: &Stmt) -> bool {
+    // `my Int $c .= new(), 5` is a different split (`view_call_assign_list`).
+    if matches!(head, Stmt::VarDecl { expr: Expr::CompoundAssign { op, .. }, .. }
+        if op == super::method_assign_decl::DECL_INITIALIZER_OP)
+    {
+        return false;
+    }
+    matches!(head, Stmt::VarDecl { .. } | Stmt::Assign { .. })
+        || head_name(head).is_some()
+        || signature_declaration(head).is_some()
+}
+
+/// The name an [`is_head`] head declares or assigns.
+// Cost: O(1).
+pub fn head_name(head: &Stmt) -> Option<&str> {
+    match head {
+        Stmt::VarDecl { name, .. } | Stmt::Assign { name, .. } => Some(name),
+        // `my $x := 1 orelse 2`: the binding declaration as written.
+        Stmt::Ast(node) if let super::parsed::ParsedStmt::BindDecl(decl) = node.as_ref() => {
+            match decl.as_ref() {
+                Stmt::VarDecl { name, .. } => Some(name),
+                _ => None,
+            }
+        }
+        Stmt::Expr(Expr::CompoundAssign { target, .. }) => variable_name(target),
+        // The same compound assignment as a `.AST` parse keeps it.
+        Stmt::Expr(Expr::Ast(node)) => match node.as_ref() {
+            super::parsed::ParsedExpr::CompoundAssign(a) => variable_name(&a.target),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The bare grouped declaration a head holds as written.
+// Cost: O(1).
+pub fn signature_declaration(head: &Stmt) -> Option<&super::SignatureDecl> {
+    match head {
+        Stmt::Ast(node) => match node.as_ref() {
+            super::parsed::ParsedStmt::SignatureDecl(decl) if decl.init.is_none() => Some(decl),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+// Cost: O(1).
+fn variable_name(target: &Expr) -> Option<&str> {
+    match target {
+        Expr::Var(name) => Some(name),
+        _ => None,
+    }
+}

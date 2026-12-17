@@ -13,6 +13,7 @@
 //! first, without the node the walk started from. Outside those walks, and in
 //! `find-nodes`, there is none and `parent` answers `Nil`.
 
+use crate::value::ItemValueExt;
 use std::collections::VecDeque;
 
 use super::super::{Handler, MethodRow, Named, RowFlags};
@@ -134,11 +135,11 @@ fn literalize(
     let cannot = Value::package(Symbol::intern("RakuAST::Node::CannotLiteralize"));
     // A block literalizes as the `Map` its statements' literal values build
     // (`{ 1, 2 }` is `Map.new(("1" => 2))`; an odd count dies as `Map.new` does).
-    if let Some(exprs) = crate::rakuast::literalize::block_expressions(node) {
+    if let Some(exprs) = crate::rakuast_model::literalize::block_expressions(node) {
         let mut flat = Vec::new();
         for expr in exprs {
             let expr = Value::rakuast(Box::new(expr.clone()));
-            if !matches!(expr.view(), ValueView::RakuAst(n) if crate::rakuast::literalize::is_constant(n))
+            if !matches!(expr.view(), ValueView::RakuAst(n) if crate::rakuast_model::literalize::is_constant(n))
             {
                 return Some(Ok(cannot));
             }
@@ -166,7 +167,7 @@ fn literalize(
             flat,
         ));
     }
-    if !crate::rakuast::literalize::is_constant(node) {
+    if !crate::rakuast_model::literalize::is_constant(node) {
         return Some(Ok(cannot));
     }
     Some(Ok(literal_of(interp, &base).unwrap_or(cannot)))
@@ -193,15 +194,17 @@ fn flatten_literal(value: Value, out: &mut Vec<Value>) {
 /// cannot be evaluated.
 // Cost: O(n) in the size of the node plus the evaluation of its leaves.
 fn literal_of(interp: &mut Interpreter, base: &Value) -> Option<Value> {
-    use crate::rakuast::literalize::{self as lit, ListShape};
+    use crate::rakuast_model::literalize::{self as lit, ListShape};
     if let ValueView::RakuAst(node) = base.view() {
         match lit::list_shape(node) {
             ListShape::Items(items) => {
-                let values: Option<Vec<Value>> =
-                    items.iter().map(|item| literal_of(interp, item)).collect();
+                let values: Option<Vec<Value>> = items
+                    .iter()
+                    .map(|item| literal_of(interp, &item.to_value()))
+                    .collect();
                 return Some(Value::array(values?));
             }
-            ListShape::Single(inner) => return literal_of(interp, &inner),
+            ListShape::Single(inner) => return literal_of(interp, &inner.to_value()),
             ListShape::Other => {}
         }
         // A hash composer of fat arrows literalizes entry by entry, so a value
@@ -209,7 +212,7 @@ fn literal_of(interp: &mut Interpreter, base: &Value) -> Option<Value> {
         if let Some(entries) = lit::hash_composer_entries(node) {
             let mut map = crate::value::ValueMap::default();
             for (key, value_node) in entries {
-                map.insert(key, literal_of(interp, &value_node)?);
+                map.insert(key, literal_of(interp, &value_node.to_value())?);
             }
             return crate::builtins::map_hash_coerce::to_map(Value::hash(map)).ok();
         }

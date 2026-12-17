@@ -124,7 +124,15 @@ impl Interpreter {
     ) -> Option<SavedRoutineTables> {
         let any = creator.upgrade()?;
         let cell = any.downcast_ref::<RoutineCell>()?;
-        let theirs = Arc::clone(&*cell.read().unwrap_or_else(|e| e.into_inner()));
+        // Mid-materialization (between taking deferred registrations out
+        // and replaying them), the creator's coherent earlier tables (#22503).
+        let theirs = {
+            let current = cell.read().unwrap_or_else(|e| e.into_inner());
+            match &current.materializing_from {
+                Some(before) => Arc::clone(before),
+                None => Arc::clone(&*current),
+            }
+        };
         let mut ours = self
             .types
             .routines

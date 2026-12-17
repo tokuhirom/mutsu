@@ -1,3 +1,4 @@
+use crate::value::ExprConstantExt;
 use super::super::*;
 use super::regex_helpers::{NamedRegexLookupSpec, PENDING_REGEX_GOAL_FAILURE};
 use crate::symbol::Symbol;

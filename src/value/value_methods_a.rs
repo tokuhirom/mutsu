@@ -456,7 +456,9 @@ impl Value {
             }
             let field = crate::rakuast::RakuAstField {
                 name: None,
-                value: crate::rakuast::RakuAstFieldValue::Node(child.clone()),
+                value: crate::rakuast::RakuAstFieldValue::Node(crate::rakuast::Item::from(
+                    child.clone(),
+                )),
             };
             if front {
                 node.fields.insert(0, field);
@@ -477,7 +479,7 @@ impl Value {
     // Cost: O(1).
     pub(crate) fn rakuast_memo_meta_object(&self) -> Option<Value> {
         match self.view() {
-            ValueView::RakuAst(node) => node.origin.4.clone(),
+            ValueView::RakuAst(node) => node.origin.4.clone().map(|i| i.to_value()),
             _ => None,
         }
     }
@@ -486,8 +488,9 @@ impl Value {
     /// the node (rakudo keeps a node's meta-object on the node).
     // Cost: O(1).
     pub(crate) fn set_rakuast_memo_meta_object(&self, meta_object: Value) {
-        self.0
-            .with_rakuast_inplace(|node| node.origin.4 = Some(meta_object));
+        self.0.with_rakuast_inplace(|node| {
+            node.origin.4 = Some(crate::rakuast::Item::from(meta_object))
+        });
     }
 
     /// The in-place field setters of the RakuAST model:
@@ -540,7 +543,8 @@ impl Value {
                     "{owner}.{method} expects a RakuAST node"
                 )));
             }
-            let new_value = crate::rakuast::RakuAstFieldValue::Node(value.clone());
+            let new_value =
+                crate::rakuast::RakuAstFieldValue::Node(crate::rakuast::Item::from(value.clone()));
             match node.fields.iter_mut().find(|f| f.name == Some(field)) {
                 Some(slot) => slot.value = new_value,
                 None => node.fields.insert(

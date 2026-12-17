@@ -1,0 +1,88 @@
+//! The supported entry points (ADR-21905 Amendment 1), as a tool that links
+//! only this crate uses them: no interpreter is installed in this process.
+
+use mutsu_syntax::{ParseOptions, RakuAstNode, parse, walk};
+
+const STACK: usize = 64 * 1024 * 1024;
+
+/// Run `f` the way the crate documentation asks a caller to: on a thread
+/// with a large stack and its guard armed.
+fn on_parser_thread<R: Send + 'static>(f: impl FnOnce() -> R + Send + 'static) -> R {
+    std::thread::Builder::new()
+        .stack_size(STACK)
+        .spawn(move || {
+            mutsu_syntax::arm_stack_guard(STACK);
+            f()
+        })
+        .and_then(|t| {
+            t.join()
+                .map_err(|_| std::io::Error::other("parser thread panicked"))
+        })
+        .expect("the parser thread finishes")
+}
+
+fn classes(node: &RakuAstNode) -> Vec<(String, usize)> {
+    let mut out = Vec::new();
+    walk(node, &mut |n, depth| {
+        out.push((n.class.printed_name().to_string(), depth))
+    });
+    out
+}
+
+#[test]
+fn parse_returns_the_rakuast_statement_list() {
+    let found = on_parser_thread(|| {
+        let parsed = parse("if 1 { say 2 }", &ParseOptions::default());
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        classes(parsed.tree().expect("a tree"))
+    });
+    assert_eq!(found[0], ("RakuAST::StatementList".to_string(), 0));
+    assert!(
+        found.contains(&("RakuAST::Statement::If".to_string(), 1)),
+        "{found:?}"
+    );
+    assert!(
+        found
+            .iter()
+            .any(|(c, _)| c.starts_with("RakuAST::Call::Name")),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn nothing_runs_while_parsing() {
+    let parsed = on_parser_thread(|| {
+        let parsed = parse("BEGIN { die 'ran' }; say 1;", &ParseOptions::default());
+        (parsed.diagnostics.is_empty(), parsed.tree().is_some())
+    });
+    assert_eq!(parsed, (true, true));
+}
+
+#[test]
+fn json_carries_constructor_form_and_positions() {
+    let json =
+        on_parser_thread(|| parse("my $x = 1;\nsay $x;", &ParseOptions::default()).to_json());
+    assert_eq!(json["errors"], serde_json::json!([]));
+    let tree = &json["tree"];
+    assert_eq!(tree["class"], "RakuAST::StatementList");
+    assert_eq!(tree["ctor"], "new");
+    let second = &tree["fields"][1]["value"];
+    assert_eq!(second["class"], "RakuAST::Statement::Expression");
+    assert_eq!(second["line"], 2);
+    assert_eq!(second["from"], 11);
+}
+
+#[test]
+fn a_parse_error_keeps_the_rest_of_the_tree() {
+    let (diagnostics, statements) = on_parser_thread(|| {
+        let parsed = parse("say 1;\nsay 2 3;\nsay 4;\n", &ParseOptions::default());
+        let statements = parsed.tree().map_or(0, |t| t.fields.len());
+        (parsed.diagnostics, statements)
+    });
+    assert!(!diagnostics.is_empty());
+    assert_eq!(diagnostics[0].line, Some(2), "{diagnostics:?}");
+    assert!(
+        statements >= 2,
+        "the readable statements stay: {statements}"
+    );
+}

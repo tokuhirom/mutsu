@@ -5,22 +5,36 @@
 
 use crate::ast::HostValue;
 use crate::ast::literal::{Literal, Repr};
+use crate::value::HostValueExt;
+use crate::value::RegexLitValueExt;
 use crate::value::{Value, ValueMap, ValueView, make_rat};
 use std::sync::Arc;
 
-impl Literal {
+/// The runtime side of [`Literal`] (ADR-21905 slice 8: the syntax crate
+/// cannot carry these inherent methods).
+pub(crate) trait LiteralValueExt: Sized {
+    /// A runtime value as a host literal, whatever its kind: what the host
+    /// hands the parser across the parse-time seam keeps being the object it
+    /// is (an `Expr::Host` where the tree places it).
+    fn hosted(value: Value) -> Self;
+    fn to_value(&self) -> Value;
+    /// Consumes the literal, returning its runtime value.
+    fn into_value(self) -> Value;
+}
+
+impl LiteralValueExt for Literal {
     /// A runtime value as a host literal, whatever its kind: what the host
     /// hands the parser across the parse-time seam keeps being the object it
     /// is (an `Expr::Host` where the tree places it).
     #[inline]
-    pub(crate) fn hosted(value: Value) -> Self {
+    fn hosted(value: Value) -> Self {
         Literal::from_host(HostValue::new(value))
     }
 
     /// The runtime value this literal stands for, owned: what a host-side
     /// consumer (an import list, a slang host, the compiler) is handed.
     // Cost: O(1) for scalar kinds; O(text) for a version or an allomorph.
-    pub(crate) fn to_value(&self) -> Value {
+    fn to_value(&self) -> Value {
         match &self.0 {
             Repr::Nil => Value::NIL,
             Repr::Whatever => Value::WHATEVER,
@@ -49,42 +63,28 @@ impl Literal {
         }
     }
 
-    /// The literal's truthiness (`so`).
-    #[inline]
-    pub(crate) fn truthy(&self) -> bool {
-        match &self.0 {
-            Repr::Nil => false,
-            Repr::Bool(b) => *b,
-            Repr::Int(n) => *n != 0,
-            Repr::Host(value) => value.value().truthy(),
-            _ => self.to_value().truthy(),
-        }
-    }
-
-    /// The literal's type name (`Int`, `Str`, `Rat`, ...).
-    #[inline]
-    pub(crate) fn type_name(&self) -> String {
-        crate::value::what_type_name(&self.to_value())
-    }
-
-    /// The literal's string form (`Str` coercion).
-    #[inline]
-    pub(crate) fn to_string_value(&self) -> String {
-        match &self.0 {
-            Repr::Str(s) => s.to_string(),
-            Repr::Int(n) => n.to_string(),
-            _ => self.to_value().to_string_value(),
-        }
-    }
-
     /// Consumes the literal, returning its runtime value.
     #[inline]
-    pub(crate) fn into_value(self) -> Value {
+    fn into_value(self) -> Value {
         match self.0 {
             Repr::Host(value) => value.into_value(),
             _ => self.to_value(),
         }
     }
+}
+
+/// The runtime's answers about a literal (`Str`, `so`, `.^name`).
+static LITERAL_HOST: crate::ast::literal::LiteralHost = crate::ast::literal::LiteralHost {
+    to_string: |lit| lit.to_value().to_string_value(),
+    truthy: |lit| lit.to_value().truthy(),
+    type_name: |lit| crate::value::what_type_name(&lit.to_value()),
+    to_num: |lit| lit.to_value().to_f64(),
+};
+
+/// Install the runtime's answers about literals.
+// Cost: O(1).
+pub(crate) fn install_literal_host() {
+    crate::ast::literal::install_literal_host(&LITERAL_HOST);
 }
 
 impl From<Value> for Literal {

@@ -15,7 +15,7 @@ use super::Interpreter;
 
 /// Build a required positional `ParamDef` with the given (sigilless) name.
 pub(super) fn positional_param(name: &str) -> ParamDef {
-    ParamDef { spans: Default::default(), trait_meta: Default::default(),
+    ParamDef { spans: Default::default(), trait_host: Default::default(),
         implicit_invocant: Default::default(),
         does_target: Default::default(),
         target: Default::default(),

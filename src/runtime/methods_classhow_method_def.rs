@@ -1,6 +1,7 @@
 //! Building the `MethodDef` that `^add_method` / `^add_private_method` /
 //! `^add_multi_method` install from the code value they are handed.
 
+use crate::value::HostValueExt;
 use super::*;
 use crate::value::SubData;
 

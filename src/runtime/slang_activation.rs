@@ -113,7 +113,7 @@ pub(crate) fn grammar_handle_activations(value: &Value) -> Vec<crate::parser::Sl
         return Vec::new();
     }
     match attributes.as_map().get(LANG_ACTIVATIONS_ATTR).map(Value::view) {
-        Some(ValueView::Array(items, ..)) => crate::parser::decode_slang_activations(&items),
+        Some(ValueView::Array(items, ..)) => crate::value::decode_slang_activations(&items),
         _ => Vec::new(),
     }
 }

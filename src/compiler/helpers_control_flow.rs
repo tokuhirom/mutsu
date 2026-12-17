@@ -1,5 +1,6 @@
 use super::*;
 use crate::ast::CallArg;
+use crate::value::LiteralValueExt;
 use std::sync::Arc;
 
 impl Compiler {

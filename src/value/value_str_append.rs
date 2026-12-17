@@ -47,6 +47,14 @@ impl Value {
                 append_nfc(buf, plan);
                 Ok(Value::Str(arc))
             }
+            // A short `~` result is inline: it has no buffer to grow, so
+            // it becomes a flat one here, as the strand join would copy it.
+            Some(body @ super::StrBody::Inline(_)) => {
+                let mut buf = body.take_flat();
+                append_nfc(&mut buf, plan);
+                *body = super::StrBody::Flat(buf);
+                Ok(Value::Str(arc))
+            }
             _ => Err(Value::Str(arc)),
         }
     }
@@ -113,6 +121,12 @@ impl Value {
     pub(crate) fn take_unique_flat_str(&mut self, len: usize) -> Option<String> {
         match self.0.str_body_mut() {
             Some(super::StrBody::Flat(buf)) if buf.len() == len => Some(std::mem::take(buf)),
+            // A short concatenation result is inline: its text moves out
+            // as a buffer, leaving the empty flat body `restore_taken_str`
+            // expects.
+            Some(body @ super::StrBody::Inline(_)) if body.byte_len() == len => {
+                Some(body.take_flat())
+            }
             _ => None,
         }
     }

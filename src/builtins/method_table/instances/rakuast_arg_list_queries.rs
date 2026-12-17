@@ -3,6 +3,7 @@
 
 use super::super::{Handler, MethodRow, RowFlags};
 use super::rakuast_visit::native_node;
+use crate::value::ItemValueExt;
 use crate::value::{RuntimeError, Value, ValueView};
 
 // Cost: O(a), a = arguments of the list.
@@ -35,10 +36,13 @@ fn invocant(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
     Ok(with_node(target, crate::rakuast::arg_invocant::invocant))
 }
 
-fn with_node(target: &Value, f: impl FnOnce(&crate::rakuast::RakuAstNode) -> Value) -> Value {
+fn with_node(
+    target: &Value,
+    f: impl FnOnce(&crate::rakuast::RakuAstNode) -> crate::rakuast::Item,
+) -> Value {
     native_node(target)
         .and_then(|base| match base.view() {
-            ValueView::RakuAst(node) => Some(f(node)),
+            ValueView::RakuAst(node) => Some(f(node).to_value()),
             _ => None,
         })
         .unwrap_or(Value::NIL)
