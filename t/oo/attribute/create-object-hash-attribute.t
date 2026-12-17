@@ -19,7 +19,8 @@ nok $g.has('20'), 'a Str key does not find the Int key';
 ok $g.keys[0] ~~ Int, 'the key keeps its type';
 
 class T { has Int %.h }
-throws-like { T.CREATE.h<a> = 'x' }, X::TypeCheck::Assignment,
+my $t = T.CREATE;
+throws-like { $t.h<a> = 'x' }, X::TypeCheck::Assignment,
     'a typed hash attribute keeps its value type';
 
 class P { has %.h }
