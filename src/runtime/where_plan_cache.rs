@@ -44,13 +44,16 @@ pub(crate) struct WhereTrace {
 /// to. Two paths agree on every check up to where their outcomes differ.
 #[derive(Default)]
 pub(crate) struct WherePlan {
-    paths: Vec<(Vec<WhereStep>, Option<(Symbol, Arc<MethodDef>)>)>,
+    paths: Vec<(Vec<WhereStep>, Winner)>,
 }
+
+/// A resolved method: its owner class and definition, or none.
+type Winner = Option<(Symbol, Arc<MethodDef>)>;
 
 /// What the replay found next for the outcomes decided so far.
 enum Next {
     Check(Arc<MethodDef>),
-    Done(Option<(Symbol, Arc<MethodDef>)>),
+    Done(Winner),
     Unknown,
 }
 
@@ -99,7 +102,7 @@ impl Interpreter {
         mkey: PlanKey,
         args: &[Value],
         target: &Value,
-    ) -> Result<Option<(Symbol, Arc<MethodDef>)>, RuntimeError> {
+    ) -> Result<Winner, RuntimeError> {
         let plan = self.caches.where_plan_cache.get(&mkey).cloned();
         let mut decided: Vec<bool> = Vec::new();
         if let Some(plan) = &plan {
