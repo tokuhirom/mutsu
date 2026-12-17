@@ -1,6 +1,6 @@
 # ADR-22471: A call to an `is native` routine and a typed `CArray` element read run as VM intrinsics of the pinned NativeCall
 
-- **Status**: Proposed
+- **Status**: Accepted (2026-12-17, by tokuhirom, as proposed)
 - **Deciders**: tokuhirom, Claude
 - **Issue**: [#22471](https://github.com/tokuhirom/mutsu/issues/22471)
 - **Related**:
