@@ -111,6 +111,25 @@ has no op left to catch it, so the scope record catches it instead:
 This is the one new behaviour of the range loop: it can resume after a caught `Err`, at a
 target fixed by the compiler. Today only try/CATCH region ops do that.
 
+### D5. What declines, and the switch
+
+The compiler keeps the compound `Given` for any `given` that has one of these, so their meaning
+cannot change:
+
+- a `when`/`default` that is not at the body's top level, for example inside a nested block, an
+  `if`, a loop or a closure;
+- `proceed`, or `succeed` written in the body itself;
+- a `CATCH`/`CONTROL` phaser, or another phaser that needs a block leave, anywhere in the body.
+  This is ADR-19875's `has_catch_or_control` and phaser exclusions. A `CONTROL` outside the
+  `given` never saw a `when`'s succeed even before, because the innermost `given` catches it first;
+- a pointy, `is copy`, element-source or `is rw`-tail topic, or a statement-modifier `given`;
+- a body that is not slot-closed (ADR-19613);
+- an enclosing `for` whose own `when` handling reads the flag. The flag is saved and restored as
+  before (D2), so this case flattens.
+
+`MUTSU_GIVEN_FLATTEN=off` makes the compiler emit `Given` for every ladder. The differential
+test in §3 runs both settings.
+
 ## 3. Consequences
 
 - `mainwhen` should land near the `if`/`elsif` form. The target is within 2x of rakupp; the
