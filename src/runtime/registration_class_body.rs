@@ -160,6 +160,9 @@ impl Interpreter {
         per_entry: bool,
         traits_ran_in_shell: bool,
     ) -> Result<ClassDef, RuntimeError> {
+        // Read before the body changes the package and scope.
+        let defer_class_subs =
+            !per_entry && !is_hoisted_shell.is_shell() && self.class_body_subs_may_defer();
         let saved_package = self.current_package();
         let saved_env = self.env.clone();
         // The body's lexical effects are kept on purpose (a class-scoped `my`
@@ -256,7 +259,9 @@ impl Interpreter {
                 ..
             } = op
             {
-                self.run_compiled_block_raw(&chunk.code, &chunk.fns)?;
+                self.run_class_sub_chunk(defer_class_subs, chunk, |this| {
+                    this.run_compiled_block_raw(&chunk.code, &chunk.fns)
+                })?;
             }
         }
         // LEAVE phasers declared at class-body scope (e.g. via
@@ -373,6 +378,23 @@ impl Interpreter {
                         if plan.is_export {
                             self.export_token_decl(&plan.name.resolve(), &plan.export_tags, plan.is_my);
                         }
+                    }
+                    crate::opcode::ClassBodyOp::ClassSub {
+                        chunk: Some(chunk),
+                        raw,
+                        is_swallowable,
+                        is_compile_time_phaser,
+                        ..
+                    } if defer_class_subs => {
+                        self.run_class_sub_chunk(true, chunk, |this| {
+                            this.class_body_other_stmt(
+                                &mut cx,
+                                raw,
+                                Some(chunk),
+                                *is_swallowable,
+                                *is_compile_time_phaser,
+                            )
+                        })?;
                     }
                     crate::opcode::ClassBodyOp::ClassSub {
                         chunk,
@@ -536,6 +558,39 @@ impl Interpreter {
     /// kind D6-3b/c never compiles a chunk for (`token`/`rule`, the
     /// ADR-0009 carve-out) or a registration path with no compiled plan at
     /// all (role-pun/mixin synthesis, `augment class`).
+    /// Whether the class body about to run belongs to the cache-served
+    /// mainline whose registrations defer, at that unit's top level: its
+    /// `sub`s may then defer too (ADR-21203 amendment A2.2).
+    // Cost: O(1).
+    fn class_body_subs_may_defer(&self) -> bool {
+        self.module.registration_deferral.as_ref().is_some_and(|ctx| {
+            ctx.class_sub_chunk.is_none()
+                && self.current_code == Arc::as_ptr(&ctx.code) as usize
+                && self.at_unit_top_level_for_deferral()
+        })
+    }
+
+    /// Run `f`, which runs the class-body `sub` chunk `chunk`, with that chunk
+    /// marked as one whose registration may defer when `defer` holds.
+    // Cost: O(1) plus `f`.
+    fn run_class_sub_chunk<T>(
+        &mut self,
+        defer: bool,
+        chunk: &crate::opcode::CompiledDeclExpr,
+        f: impl FnOnce(&mut Self) -> Result<T, RuntimeError>,
+    ) -> Result<T, RuntimeError> {
+        let marked = defer
+            && self.module.registration_deferral.as_mut().is_some_and(|ctx| {
+                ctx.class_sub_chunk = Some((chunk.code.clone(), chunk.fns.clone()));
+                true
+            });
+        let result = f(self);
+        if marked && let Some(ctx) = self.module.registration_deferral.as_mut() {
+            ctx.class_sub_chunk = None;
+        }
+        result
+    }
+
     pub(super) fn run_class_body_chunk_or_raw(
         &mut self,
         chunk: Option<&crate::opcode::CompiledDeclExpr>,

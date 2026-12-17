@@ -7688,6 +7688,7 @@ impl Interpreter {
                 cascade,
             } => {
                 let name = Self::const_str(code, *name_idx);
+                self.materialize_pending_code_name(name);
                 let val = loan_env!(self, get_callers_var(name, *depth as usize, *cascade))?;
                 // An rvalue read: the frame's cell must not travel onto the
                 // stack, or `our $*d = CALLERS::<$*d>` stores a cell into itself.

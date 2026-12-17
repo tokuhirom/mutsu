@@ -1263,6 +1263,7 @@ impl Interpreter {
                 code: code.clone(),
                 fns: fns.clone(),
                 documented: std::mem::take(&mut self.module.next_mainline_doc_names),
+                class_sub_chunk: None,
             },
         );
         let ran = self.run_module_mainline_code(&code, &fns, plan);
