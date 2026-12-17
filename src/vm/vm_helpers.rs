@@ -21,18 +21,6 @@ impl Interpreter {
         std::mem::replace(&mut self.current_unit, unit)
     }
 
-    /// The compilation-unit key for a routine/closure's recorded source file.
-    /// `None` (AOT-compiled) and `Some(program_path)` (compiled on the fly from
-    /// the running script) are the same unit: the main script.
-    #[inline]
-    pub(crate) fn unit_of_source(&self, source_file: Option<&str>) -> Symbol {
-        match (source_file, self.io.program_path.as_deref()) {
-            (None, _) => crate::runtime::main_unit(),
-            (Some(file), Some(prog)) if file == prog => crate::runtime::main_unit(),
-            (Some(file), _) => Symbol::intern(file),
-        }
-    }
-
     /// Snapshot the lexical pragma state (`use fatal`, `use strict`,
     /// `use newline`, `use MONKEY-TYPING`) before entering a function body.
     /// Must be paired with `restore_pragma_state` on every exit path to prevent
@@ -544,5 +532,19 @@ impl Interpreter {
         let mut err = RuntimeError::controlflow_return(true);
         self.attach_backtrace_to_error(&mut err);
         err
+    }
+}
+
+impl crate::runtime::io_state::IoState {
+    /// The compilation-unit key for a routine/closure's recorded source file.
+    /// `None` (AOT-compiled) and `Some(program_path)` (compiled on the fly from
+    /// the running script) are the same unit: the main script.
+    #[inline]
+    pub(crate) fn unit_of_source(&self, source_file: Option<&str>) -> Symbol {
+        match (source_file, self.program_path.as_deref()) {
+            (None, _) => crate::runtime::main_unit(),
+            (Some(file), Some(prog)) if file == prog => crate::runtime::main_unit(),
+            (Some(file), _) => Symbol::intern(file),
+        }
     }
 }

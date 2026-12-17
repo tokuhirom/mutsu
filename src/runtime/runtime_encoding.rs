@@ -99,41 +99,6 @@ impl Interpreter {
         })
     }
 
-    /// Register a user-defined encoding. Returns Ok(()) on success,
-    /// or the conflicting name on failure.
-    pub(crate) fn register_encoding(&mut self, entry: EncodingEntry) -> Result<(), String> {
-        // Check for conflicts
-        let name_fc = entry.name.to_lowercase();
-        for existing in self.io.encoding_registry.iter() {
-            if existing.name.to_lowercase() == name_fc {
-                return Err(entry.name);
-            }
-            if existing
-                .alternative_names
-                .iter()
-                .any(|alt| alt.to_lowercase() == name_fc)
-            {
-                return Err(entry.name);
-            }
-        }
-        for alt in &entry.alternative_names {
-            let alt_fc = alt.to_lowercase();
-            for existing in self.io.encoding_registry.iter() {
-                if existing.name.to_lowercase() == alt_fc {
-                    return Err(alt.clone());
-                }
-                if existing
-                    .alternative_names
-                    .iter()
-                    .any(|a| a.to_lowercase() == alt_fc)
-                {
-                    return Err(alt.clone());
-                }
-            }
-        }
-        crate::runtime::cow_table_mut(&mut self.io.encoding_registry).push(entry);
-        Ok(())
-    }
 
     pub(crate) fn suppress_name(&mut self, name: &str) {
         crate::runtime::cow_table_mut(&mut self.types.suppressed_names).insert(name.to_string());
@@ -959,5 +924,43 @@ impl Interpreter {
             return;
         }
         self.chain_repo_before_default_head(&path);
+    }
+}
+
+impl crate::runtime::io_state::IoState {
+    /// Register a user-defined encoding. Returns Ok(()) on success,
+    /// or the conflicting name on failure.
+    pub(crate) fn register_encoding(&mut self, entry: EncodingEntry) -> Result<(), String> {
+        // Check for conflicts
+        let name_fc = entry.name.to_lowercase();
+        for existing in self.encoding_registry.iter() {
+            if existing.name.to_lowercase() == name_fc {
+                return Err(entry.name);
+            }
+            if existing
+                .alternative_names
+                .iter()
+                .any(|alt| alt.to_lowercase() == name_fc)
+            {
+                return Err(entry.name);
+            }
+        }
+        for alt in &entry.alternative_names {
+            let alt_fc = alt.to_lowercase();
+            for existing in self.encoding_registry.iter() {
+                if existing.name.to_lowercase() == alt_fc {
+                    return Err(alt.clone());
+                }
+                if existing
+                    .alternative_names
+                    .iter()
+                    .any(|a| a.to_lowercase() == alt_fc)
+                {
+                    return Err(alt.clone());
+                }
+            }
+        }
+        crate::runtime::cow_table_mut(&mut self.encoding_registry).push(entry);
+        Ok(())
     }
 }

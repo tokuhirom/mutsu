@@ -75,7 +75,8 @@ impl Interpreter {
             return None;
         }
         self.refresh_method_caches_for_generation();
-        self.accessor_lane_lookup(method_sym, self.stack.last()?)
+        self.caches
+            .accessor_lane_lookup(method_sym, self.stack.last()?)
     }
 
     /// [`Self::accessor_lane_entry`] for the receiver `target`, wherever the
@@ -91,21 +92,7 @@ impl Interpreter {
             return None;
         }
         self.refresh_method_caches_for_generation();
-        self.accessor_lane_lookup(method_sym, target)
-    }
-
-    // Cost: O(1): one probe of the lane.
-    fn accessor_lane_lookup(
-        &self,
-        method_sym: crate::symbol::Symbol,
-        target: &Value,
-    ) -> Option<(u32, u32)> {
-        let ValueView::Instance { attributes, .. } = target.view() else {
-            return None;
-        };
-        let layout_id = attributes.as_map().layout()?.id();
-        let entry = *self.caches.accessor_lane.get(&(layout_id, method_sym))?;
-        Some((layout_id, entry))
+        self.caches.accessor_lane_lookup(method_sym, target)
     }
 
     /// The attribute value the lane entry `entry` of layout `layout_id`
@@ -223,5 +210,21 @@ impl Interpreter {
         self.caches
             .accessor_lane
             .insert((layout_id, method_sym), entry);
+    }
+}
+
+impl crate::runtime::resolution_caches::ResolutionCaches {
+    // Cost: O(1): one probe of the lane.
+    fn accessor_lane_lookup(
+        &self,
+        method_sym: crate::symbol::Symbol,
+        target: &Value,
+    ) -> Option<(u32, u32)> {
+        let ValueView::Instance { attributes, .. } = target.view() else {
+            return None;
+        };
+        let layout_id = attributes.as_map().layout()?.id();
+        let entry = *self.accessor_lane.get(&(layout_id, method_sym))?;
+        Some((layout_id, entry))
     }
 }

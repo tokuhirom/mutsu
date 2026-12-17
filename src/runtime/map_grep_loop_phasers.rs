@@ -93,7 +93,7 @@ impl Interpreter {
             let compiled = compiled_loop_phaser(&data.body, index, body);
             let (code, fns) = &*compiled;
             self.run_reuse(code, fns)?;
-            self.record_eager_block_free_var_writeback(code, &[]);
+            self.coherence.record_eager_block_free_var_writeback(code, &[]);
         }
         Ok(())
     }
@@ -148,7 +148,7 @@ impl Interpreter {
     pub(crate) fn take_running_clone_first_flag(&self) -> bool {
         let scope = self.lexicals.state_scope_id.get();
         let key = format!("FIRST#{scope:?}");
-        let store = self.once_store();
+        let store = self.control.once_store();
         match store.claim(&key) {
             crate::runtime::once_store::OnceClaim::Cached(_) => false,
             crate::runtime::once_store::OnceClaim::Claimed => {

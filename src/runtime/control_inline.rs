@@ -161,7 +161,7 @@ impl Interpreter {
         }
         // Every handler declined (or, inside a handler run, none is registered
         // outside it): the default handler prints and resumes.
-        if !self.warning_suppressed() {
+        if !self.io.warning_suppressed() {
             self.write_warn_to_stderr(message);
         }
         Ok(Value::NIL)
@@ -263,8 +263,8 @@ impl Interpreter {
         if let Some(t) = topic.clone() {
             self.env_mut().insert("_".to_string(), t);
         }
-        let saved_when = self.when_matched();
-        self.set_when_matched(false);
+        let saved_when = self.topic_state.when_matched();
+        self.topic_state.set_when_matched(false);
 
         // The handler's bytecode belongs to the CONTROL-installing frame and
         // addresses *that* frame's local slots, but `self.locals` is the raise
@@ -280,7 +280,7 @@ impl Interpreter {
         // The handler runs on the raise site's operand stack; isolate its
         // effects so the suspended computation's stack is left untouched.
         let saved_stack = self.stack.len();
-        let carrier = self.suspend_carrier_for_handler(handler_env.is_some());
+        let carrier = self.coherence.suspend_carrier_for_handler(handler_env.is_some());
         let result = if on_installing {
             self.run_handler_range(code, control_begin, end, fns, topic)
         } else {
@@ -297,15 +297,15 @@ impl Interpreter {
                 self.run_handler_range(code, control_begin, end, fns, topic)
             })
         };
-        self.resume_carrier_after_handler(carrier);
+        self.coherence.resume_carrier_after_handler(carrier);
         self.stack.truncate(saved_stack);
-        let matched = self.when_matched();
+        let matched = self.topic_state.when_matched();
         self.leave_installing_frame(code, frame, on_installing, scope_view);
         if let Some(st) = handler_env {
             self.leave_installing_env(code, installing.depth, st, scope_view);
         }
 
-        self.set_when_matched(saved_when);
+        self.topic_state.set_when_matched(saved_when);
         if let Some(v) = saved_topic {
             self.env_mut().insert("_".to_string(), v);
         } else {
@@ -317,7 +317,7 @@ impl Interpreter {
             // The handler re-threw the warn (`warn`/`.rethrow` of CX::Warn):
             // act like the default handler — print and resume.
             Err(ce) if ce.is_warn() => {
-                if !self.warning_suppressed() {
+                if !self.io.warning_suppressed() {
                     self.write_warn_to_stderr(&ce.message);
                 }
                 ControlInlineOutcome::Resumed

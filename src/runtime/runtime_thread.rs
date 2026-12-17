@@ -260,7 +260,7 @@ impl Interpreter {
                 })
                 .flatten();
             if let Some(result) = in_place {
-                self.mark_shared_var_dirty(key);
+                self.threads.mark_shared_var_dirty(key);
                 if !is_thread_clone {
                     self.env.insert(key.to_string(), result.clone());
                 }
@@ -287,7 +287,7 @@ impl Interpreter {
                     self.threads
                         .shared_vars
                         .set(key, Value::array_with_kind(arc_items, normalized_kind));
-                    self.mark_shared_var_dirty(key);
+                    self.threads.mark_shared_var_dirty(key);
                     if !is_thread_clone {
                         self.env.insert(key.to_string(), result.clone());
                     }
@@ -424,11 +424,11 @@ impl Interpreter {
         if is_thread_clone {
             let dirty_marker = MetaNs::SharedDirty.owned_key_for_str(key);
             if !self.env.contains_key(&dirty_marker) {
-                self.mark_shared_var_dirty(key);
+                self.threads.mark_shared_var_dirty(key);
                 self.env.insert(dirty_marker, Value::TRUE);
             }
         } else {
-            self.mark_shared_var_dirty(key);
+            self.threads.mark_shared_var_dirty(key);
             self.env.insert(key.to_string(), result.clone());
         }
         Some(result)

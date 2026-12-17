@@ -765,36 +765,16 @@ impl Interpreter {
         &self.io.io_handles
     }
 
-    /// Read access to the shared [`OutputSink`]. Same guard discipline as
-    /// [`Self::io_handles`]: never hold the returned guard across a call that
-    /// re-enters another output operation.
-    #[inline]
-    pub(crate) fn output_sink(&self) -> output_sink::OutputSinkReadGuard<'_> {
-        output_sink::OutputSinkReadGuard::new(&self.io.output_sink, "output_sink")
-    }
 
-    /// Write access to the shared [`OutputSink`]. Same guard discipline as
-    /// [`Self::output_sink`].
-    #[inline]
-    pub(crate) fn output_sink_mut(&self) -> output_sink::OutputSinkWriteGuard<'_> {
-        output_sink::OutputSinkWriteGuard::new(&self.io.output_sink, "output_sink")
-    }
 
     /// What the last output routine got back from a user handle's `print`
     /// (see `OutputSink::last_handle_result`), taken so a later routine's value
     /// cannot be mistaken for it.
     // Cost: O(1).
     pub(crate) fn take_output_handle_result(&self) -> Option<Value> {
-        self.output_sink_mut().last_handle_result.take()
+        self.io.output_sink_mut().last_handle_result.take()
     }
 
-    /// Allocate a fresh handle id, store `state` under it, and return the id.
-    /// Build `state` fully (including anything that needs `&self`, e.g.
-    /// `default_line_separators()`) *before* calling this.
-    // Cost: O(1) amortised.
-    pub(super) fn insert_handle_state(&mut self, state: IoHandleState) -> usize {
-        self.io.io_handles.insert(state)
-    }
 
     /// Normalize a scoped `state`-variable storage key into a form stable across
     /// mutsu's two compilations of the same routine (the registered body `&f` and
@@ -823,5 +803,30 @@ impl Interpreter {
             }
         }
         out
+    }
+}
+
+impl crate::runtime::io_state::IoState {
+    /// Read access to the shared [`OutputSink`]. Same guard discipline as
+    /// [`Interpreter::io_handles`]: never hold the returned guard across a call that
+    /// re-enters another output operation.
+    #[inline]
+    pub(crate) fn output_sink(&self) -> output_sink::OutputSinkReadGuard<'_> {
+        output_sink::OutputSinkReadGuard::new(&self.output_sink, "output_sink")
+    }
+
+    /// Write access to the shared [`OutputSink`]. Same guard discipline as
+    /// [`Self::output_sink`].
+    #[inline]
+    pub(crate) fn output_sink_mut(&self) -> output_sink::OutputSinkWriteGuard<'_> {
+        output_sink::OutputSinkWriteGuard::new(&self.output_sink, "output_sink")
+    }
+
+    /// Allocate a fresh handle id, store `state` under it, and return the id.
+    /// Build `state` fully (including anything that needs `&self`, e.g.
+    /// `default_line_separators()`) *before* calling this.
+    // Cost: O(1) amortised.
+    pub(super) fn insert_handle_state(&mut self, state: IoHandleState) -> usize {
+        self.io_handles.insert(state)
     }
 }

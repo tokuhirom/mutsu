@@ -736,7 +736,7 @@ impl Interpreter {
         {
             let value = self.coerce_container_cell_store(&arc, value)?;
             Self::cell_store_preserving_container_identity(&store_name, &arc, &value);
-            self.note_caller_env_write(&store_name);
+            self.coherence.note_caller_env_write(&store_name);
             let result = if sigil == "$" {
                 Self::itemize_value(value)
             } else {
@@ -761,7 +761,7 @@ impl Interpreter {
         // writeback. Log the name so `writeback_carrier_writes` reconciles it (and
         // set env_dirty) — without this the write is lost once the blanket
         // reconcile is removed (mirrors the regex `:let` path).
-        self.note_caller_env_write(&store_name);
+        self.coherence.note_caller_env_write(&store_name);
         // ...and when the target is NOT one of this frame's own locals, the owning
         // slot lives further up the stack. The compiler never saw this name (it is
         // resolved at run time), so the frame-exit writeback's compile-time filters
@@ -813,7 +813,7 @@ impl Interpreter {
         {
             let value = self.coerce_container_cell_store(&arc, value)?;
             Self::cell_store_preserving_container_identity(&store_name, &arc, &value);
-            self.note_caller_env_write(&store_name);
+            self.coherence.note_caller_env_write(&store_name);
             self.stack.push(value);
             return Ok(());
         }
@@ -823,7 +823,7 @@ impl Interpreter {
         // writes the target lexical by name, so log it for the carrier writeback,
         // and (when the owning slot is not in this frame) for the cross-frame
         // caller writeback.
-        self.note_caller_env_write(&store_name);
+        self.coherence.note_caller_env_write(&store_name);
         if self.find_local_slot(code, &store_name).is_none() {
             self.record_runtime_name_write(&store_name);
         }

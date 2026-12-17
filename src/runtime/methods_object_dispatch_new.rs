@@ -310,7 +310,7 @@ impl Interpreter {
         let owner = Symbol::intern(role_name);
         self.registry_mut().clear_user_methods_for_owner(owner);
         self.registry_mut().sync_accessor_entries(owner);
-        self.clear_private_zeroarg_method_cache();
+        self.caches.clear_private_zeroarg_method_cache();
         self.caches.native_ctor_plan_cache.clear();
         self.caches.native_ctor_plan_builtin.clear();
     }

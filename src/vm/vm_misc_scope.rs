@@ -462,7 +462,9 @@ impl Interpreter {
             // Normalize away the `/<n>` candidate suffix and the trailing
             // `@<ip>` position so both paths share one cell.
             let shared_key = Self::shared_state_cell_key(scoped_key);
-            let cell = self.get_or_init_shared_state_cell(&shared_key, initial);
+            let cell = self
+                .threads
+                .get_or_init_shared_state_cell(&shared_key, initial);
             // Keep the local store pointing at the cell too, so the exit-time
             // writeback and any non-cell reader observe the same Arc.
             self.set_state_var(scoped_key, cell.clone());
@@ -822,7 +824,7 @@ impl Interpreter {
         } else {
             Some(self.locals.clone())
         };
-        let once_scope = self.next_once_scope_id();
+        let once_scope = self.control.next_once_scope_id();
         // Track variables declared within this block scope.
         self.lexicals
             .block_declared_vars
@@ -868,13 +870,13 @@ impl Interpreter {
         }
 
         let enter_result = self.run_range(code, enter_start, body_start, compiled_fns);
-        self.push_once_scope(once_scope);
+        self.control.push_once_scope(once_scope);
         self.push_block_scope_depth();
         self.push_lexical_class_scope();
         self.push_enum_scope();
         let stack_base = self.stack.len();
         let topic_before = self.topic_state.last_topic_value.clone();
-        let end_phaser_mark_before = self.end_phaser_capture_mark();
+        let end_phaser_mark_before = self.control.end_phaser_capture_mark();
         // If ENTER died, skip the body but still run LEAVE phasers
         let mut body_result = if let Err(e) = enter_result {
             Err(e)
@@ -1010,11 +1012,12 @@ impl Interpreter {
         // Update captured envs of END phasers registered during this block
         // so they see the final values of block-scoped variables (which will
         // be removed from env when the block scope is restored below).
-        if self.end_phaser_capture_mark() > end_phaser_mark_before {
+        if self.control.end_phaser_capture_mark() > end_phaser_mark_before {
             // The full visible view: under a block tier `self.env()` iterates
             // only the block's own writes.
             let current = self.env().flattened();
-            self.update_end_phaser_envs(end_phaser_mark_before, &current, &block_declared);
+            self.control
+                .update_end_phaser_envs(end_phaser_mark_before, &current, &block_declared);
         }
         let closed = self.close_block_env_tier(block_tier);
         // A `my class` is lexical: its bare binding dies with the block, so it is
@@ -1330,7 +1333,7 @@ impl Interpreter {
         self.pop_enum_scope();
         self.pop_lexical_class_scope();
         self.pop_block_scope_depth();
-        self.pop_once_scope();
+        self.control.pop_once_scope();
         self.enter_result_stack.truncate(enter_result_base);
         // Drop this block's callframe (and any leaked nested bare-block frames)
         // on every exit path. Runs regardless of body success/failure because the

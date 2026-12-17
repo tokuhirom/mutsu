@@ -920,7 +920,7 @@ impl Interpreter {
         candidates.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
         // A `multi` the module declares while it imported the family's `proto`
         // extends that family: its `&name` holds the imported candidates too.
-        let unit = self.unit_of_source(candidates[0].1.source_file.as_deref());
+        let unit = self.io.unit_of_source(candidates[0].1.source_file.as_deref());
         let imported = self.imported_family_candidates(unit, name);
         if is_exact && imported.is_empty() {
             return self.sub_value_from_function_def((*candidates[0].1).clone());

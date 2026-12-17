@@ -353,15 +353,6 @@ impl Interpreter {
         }))
     }
 
-    /// The compiled `Sub` of setting routine `name`, when an earlier
-    /// [`Self::setting_sub`] compiled it. Resolution that cannot compile
-    /// (`resolve_code_var` holds `&self`) hands out a by-name handle
-    /// otherwise, whose call compiles it.
-    // Cost: O(1).
-    pub(crate) fn compiled_setting_sub(&self, name: &str) -> Option<Value> {
-        self.caches.setting_subs.get(name).cloned()
-    }
-
     /// Compile setting routine `name` ahead of resolving `&name`, so the
     /// resolution hands out the `Sub` itself. Called where a `&name` is
     /// read with the interpreter mutable (`GetCodeVar`).
@@ -412,5 +403,16 @@ impl Interpreter {
         }
         self.warm_setting_sub(name)?;
         Ok(Some(self.resolve_code_var(name)))
+    }
+}
+
+impl crate::runtime::resolution_caches::ResolutionCaches {
+    /// The compiled `Sub` of setting routine `name`, when an earlier
+    /// [`Interpreter::setting_sub`] compiled it. Resolution that cannot compile
+    /// (`resolve_code_var` holds `&self`) hands out a by-name handle
+    /// otherwise, whose call compiles it.
+    // Cost: O(1).
+    pub(crate) fn compiled_setting_sub(&self, name: &str) -> Option<Value> {
+        self.setting_subs.get(name).cloned()
     }
 }

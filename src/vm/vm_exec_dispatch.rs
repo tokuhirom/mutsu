@@ -4528,7 +4528,7 @@ impl Interpreter {
             }
             // Cost: O(1).
             OpCode::WarnSuppressPop => {
-                self.pop_warn_suppression();
+                self.io.pop_warn_suppression();
                 *ip += 1;
             }
             // Cost: O(l), l = locals synced into env for the block to capture,
@@ -4736,10 +4736,10 @@ impl Interpreter {
                 // carrier (`EVAL`), log the write and drain it into this
                 // frame's slots so a later slot read sees it.
                 let lex_write = Self::nqp_op_binds_lexical(*id);
-                let carrier_saved = lex_write.then(|| self.begin_carrier());
+                let carrier_saved = lex_write.then(|| self.coherence.begin_carrier());
                 let ran = self.exec_nqp_op(*id, *arity as usize);
                 if let Some(saved) = carrier_saved {
-                    let written = self.end_carrier(saved);
+                    let written = self.coherence.end_carrier(saved);
                     if ran.is_ok() {
                         self.writeback_carrier_writes(code, &written);
                     }
@@ -6899,7 +6899,7 @@ impl Interpreter {
             // Cost: O(t), t = length of the message (one write to the stderr sink).
             OpCode::Trace(text_idx) => {
                 let text = Self::const_str(code, *text_idx);
-                self.output_sink_mut().emit_stderr(text);
+                self.io.output_sink_mut().emit_stderr(text);
                 *ip += 1;
             }
             // Cost: O(r), r = length of the record (a hash lookup; one write the first time).

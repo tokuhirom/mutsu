@@ -96,10 +96,10 @@ impl Interpreter {
         // code makes, which every by-name writer logs into the carrier set
         // (`note_caller_env_write`): no snapshot of the whole env is needed to
         // find them afterwards.
-        let carrier = self.begin_carrier();
+        let carrier = self.coherence.begin_carrier();
         let result =
             self.invoke_grammar_actions_for(match_obj, actions, rule_name, Some(action_target));
-        let written = self.end_carrier(carrier);
+        let written = self.coherence.end_carrier(carrier);
         self.regex_state.in_regex_code_block = saved_in_block;
         let unchanged = match (&saved_made, self.env.get_sym(wk::made())) {
             (Some(saved), Some(now)) => saved.same_binding(now),

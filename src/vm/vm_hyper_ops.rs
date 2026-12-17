@@ -80,7 +80,7 @@ impl Interpreter {
                     .insert("_".to_string(), translated_value.clone());
                 self.update_local_if_exists(code, "_", &translated_value);
             }
-            self.note_caller_env_write("_");
+            self.coherence.note_caller_env_write("_");
             // The shared topic-source writer also updates an attribute's
             // actual cell, not only its env mirror (#19597).
             if !self.in_own_smartmatch_rhs() {
@@ -712,7 +712,7 @@ impl Interpreter {
             let r = ra.get(&key).unwrap_or(missing[1]).clone();
             self.push_warn_suppression();
             let v = self.hyper_op_pair(op, &l, &r, dwim_left, dwim_right);
-            self.pop_warn_suppression();
+            self.io.pop_warn_suppression();
             let v = v?;
             if let Some(ok) = la
                 .original_keys

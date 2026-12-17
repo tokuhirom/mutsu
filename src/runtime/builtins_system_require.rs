@@ -111,7 +111,7 @@ impl Interpreter {
         let unit_text = crate::unit_source_text::UnitSourceTextGuard::enter(&preprocessed);
         crate::unit_source_text::mark_module_unit();
         let unit_parse = crate::unit_source_text::UnitParseGuard::enter_module(&preprocessed);
-        let own_unit = self.unit_of_source(Some(&path.to_string_lossy()));
+        let own_unit = self.io.unit_of_source(Some(&path.to_string_lossy()));
         self.module
             .module_loading_unit_stack
             .push((own_unit, self.routine_stack_len()));

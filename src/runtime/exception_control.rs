@@ -327,7 +327,7 @@ impl Interpreter {
     /// region is quiet) and let the raise expression continue.
     // Cost: O(m), m = chars of the message.
     fn default_warn_handler(&mut self, message: &str) {
-        if !self.warning_suppressed() {
+        if !self.io.warning_suppressed() {
             self.write_warn_to_stderr(message);
         }
     }

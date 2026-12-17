@@ -570,7 +570,7 @@ impl Interpreter {
         // The module's own `use`s load as its parser reaches them (ADR-17558),
         // with the module as their importing compunit, as when they load in
         // its prologue: what they publish (#7797) is the module's to see.
-        let own_unit = self.unit_of_source(Some(&source_path.to_string_lossy()));
+        let own_unit = self.io.unit_of_source(Some(&source_path.to_string_lossy()));
         self.module
             .module_loading_unit_stack
             .push((own_unit, self.routine_stack_len()));
@@ -1328,7 +1328,7 @@ impl Interpreter {
             // duration of its mainline regardless of whether it declares a
             // `unit module`/`unit class` -- see `module_loading_unit_stack`.
             let module_unit_for_loading_stack =
-                self.unit_of_source(Some(&source_path.to_string_lossy()));
+                self.io.unit_of_source(Some(&source_path.to_string_lossy()));
             self.module
                 .module_loading_unit_stack
                 .push((module_unit_for_loading_stack, self.routine_stack_len()));
@@ -2241,7 +2241,7 @@ impl Interpreter {
         // whole prefix and made every sibling's OWN qualified self-reference
         // to its OWN name look foreign — caught by `battery-testsuite.sh`,
         // not by `make test`/`make roast`.
-        let module_unit = self.unit_of_source(Some(&source_path.to_string_lossy()));
+        let module_unit = self.io.unit_of_source(Some(&source_path.to_string_lossy()));
         let mut granted_packages: HashSet<&str> = HashSet::new();
         // A source file without a `unit` declarator can still publish a
         // qualified type into an unrelated package, as HTTP::Tiny::Test does

@@ -1125,7 +1125,7 @@ impl Interpreter {
         let old = self.call_method_with_values(target.clone(), &method, method_args.clone())?;
         let old = old.deref_container();
         let is_temp = args.get(3).is_none_or(|flag| flag.truthy());
-        self.let_saves_push_method_attr(target, method, method_args, old, is_temp);
+        self.control.let_saves_push_method_attr(target, method, method_args, old, is_temp);
         Ok(Value::NIL)
     }
 

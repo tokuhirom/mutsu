@@ -421,7 +421,7 @@ impl Interpreter {
             Some(result) => result,
             None => {
                 let family_name = (!family.is_empty()).then_some(family);
-                let candidate = self.bind_family_dispatcher(&candidate, family_name, &dispatcher);
+                let candidate = self.caches.bind_family_dispatcher(&candidate, family_name, &dispatcher);
                 self.call_sub_value(candidate, args)
             }
         };

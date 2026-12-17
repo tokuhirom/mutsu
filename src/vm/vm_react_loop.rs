@@ -41,19 +41,19 @@ impl Interpreter {
         quit_cb: Value,
         reason: Value,
     ) -> Result<(), RuntimeError> {
-        let saved_when = self.when_matched();
-        loan_env!(self, set_when_matched(false));
+        let saved_when = self.topic_state.when_matched();
+        loan_env!(self, topic_state.set_when_matched(false));
         match self.call_react_callback(&quit_cb, vec![reason]) {
             Ok(_) => {
-                loan_env!(self, set_when_matched(saved_when));
+                loan_env!(self, topic_state.set_when_matched(saved_when));
                 Ok(())
             }
             Err(err) if err.is_succeed() => {
-                loan_env!(self, set_when_matched(saved_when));
+                loan_env!(self, topic_state.set_when_matched(saved_when));
                 Ok(())
             }
             Err(err) => {
-                loan_env!(self, set_when_matched(saved_when));
+                loan_env!(self, topic_state.set_when_matched(saved_when));
                 Err(err)
             }
         }

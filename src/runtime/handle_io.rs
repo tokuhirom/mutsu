@@ -12,13 +12,6 @@ impl Interpreter {
         }
     }
 
-    pub(super) fn default_line_separators(&self) -> Vec<Vec<u8>> {
-        match self.io.newline_mode {
-            NewlineMode::Lf => vec![b"\r\n".to_vec(), b"\n".to_vec()],
-            NewlineMode::Cr => vec![b"\r".to_vec()],
-            NewlineMode::Crlf => vec![b"\r\n".to_vec()],
-        }
-    }
 
     pub(super) fn normalize_line_separators(mut separators: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
         separators.retain(|sep| !sep.is_empty());
@@ -149,7 +142,7 @@ impl Interpreter {
                 Ok(())
             }
             IoHandleTarget::Stderr => {
-                self.output_sink_mut().emit_stderr(&payload);
+                self.io.output_sink_mut().emit_stderr(&payload);
                 Ok(())
             }
             IoHandleTarget::File => self.with_handle_mut(handle_value, |state| {
@@ -201,7 +194,7 @@ impl Interpreter {
                 // encoding.t needs the child to emit the real bytes). Mirror the
                 // Stderr branch: bytes straight through when stdout is immediate;
                 // only the TAP-capture buffer path decodes lossily.
-                if self.output_sink().immediate_stdout {
+                if self.io.output_sink().immediate_stdout {
                     use std::io::Write;
                     let _ = std::io::stdout().write_all(bytes);
                     let _ = std::io::stdout().flush();
@@ -212,13 +205,13 @@ impl Interpreter {
                 Ok(())
             }
             IoHandleTarget::Stderr => {
-                if self.output_sink().immediate_stdout {
+                if self.io.output_sink().immediate_stdout {
                     use std::io::Write;
                     let _ = std::io::stderr().write_all(bytes);
                     let _ = std::io::stderr().flush();
                 } else {
                     let content = String::from_utf8_lossy(bytes).to_string();
-                    self.output_sink_mut().stderr_output.push_str(&content);
+                    self.io.output_sink_mut().stderr_output.push_str(&content);
                 }
                 Ok(())
             }
@@ -268,6 +261,16 @@ impl Interpreter {
     pub(crate) fn close_if_seq_private_handle(&mut self, handle_value: &Value) {
         if self.is_seq_private_handle(handle_value) {
             let _ = self.close_handle_value(handle_value);
+        }
+    }
+}
+
+impl crate::runtime::io_state::IoState {
+    pub(super) fn default_line_separators(&self) -> Vec<Vec<u8>> {
+        match self.newline_mode {
+            NewlineMode::Lf => vec![b"\r\n".to_vec(), b"\n".to_vec()],
+            NewlineMode::Cr => vec![b"\r".to_vec()],
+            NewlineMode::Crlf => vec![b"\r\n".to_vec()],
         }
     }
 }

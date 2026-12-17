@@ -49,7 +49,8 @@ impl Interpreter {
             } else {
                 Self::element_value_for_save(&container, &key)
             };
-            self.let_saves_push_elem(container.clone(), key, old, is_temp);
+            self.control
+                .let_saves_push_elem(container.clone(), key, old, is_temp);
         }
         if !vivified {
             self.stack.push(Value::FALSE);

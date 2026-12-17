@@ -1556,7 +1556,7 @@ impl Interpreter {
             // skip re-applying an already-claimed one instead of running
             // `augment_class` again.
             let cache_key = format!("AugmentClass#{site_id}");
-            let store = std::sync::Arc::clone(self.once_store());
+            let store = std::sync::Arc::clone(self.control.once_store());
             match store.claim(&cache_key) {
                 crate::runtime::once_store::OnceClaim::Cached(_) => return Ok(()),
                 crate::runtime::once_store::OnceClaim::Claimed => {}

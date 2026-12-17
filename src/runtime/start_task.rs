@@ -442,8 +442,8 @@ impl StartTask {
     /// The body returned `result`.
     // Cost: O(1).
     fn keep(thread_interp: Interpreter, promise: &crate::value::SharedPromise, result: Value) {
-        let output = std::mem::take(&mut thread_interp.output_sink_mut().output);
-        let stderr = std::mem::take(&mut thread_interp.output_sink_mut().stderr_output);
+        let output = std::mem::take(&mut thread_interp.io.output_sink_mut().output);
+        let stderr = std::mem::take(&mut thread_interp.io.output_sink_mut().stderr_output);
         // Release the worker's own references (frames, registers, lexicals)
         // before the awaiter can see the result: dropped after `keep`, they
         // could be the last references to it, and its DESTROYs would then be
@@ -459,8 +459,8 @@ impl StartTask {
         promise: &crate::value::SharedPromise,
         e: RuntimeError,
     ) {
-        let output = std::mem::take(&mut thread_interp.output_sink_mut().output);
-        let stderr = std::mem::take(&mut thread_interp.output_sink_mut().stderr_output);
+        let output = std::mem::take(&mut thread_interp.io.output_sink_mut().output);
+        let stderr = std::mem::take(&mut thread_interp.io.output_sink_mut().stderr_output);
         let error_val = if let Some(ex) = e.exception {
             *ex
         } else {

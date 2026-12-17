@@ -532,11 +532,11 @@ impl Interpreter {
                         if vm.topic_state.topic_source_var.as_deref()
                             != wants_source.then(|| topic_source_key.as_str())
                         {
-                            vm.set_topic_source_var(
+                            vm.topic_state.set_topic_source_var(
                                 wants_source.then(|| topic_source_key.as_str().to_string()),
                             );
                         }
-                        let saved_when_matched = vm.when_matched();
+                        let saved_when_matched = vm.topic_state.when_matched();
                         // Same per-iteration readonly scope the two map loops
                         // open: this loop also binds the block's params by a
                         // direct `env.insert` and runs the body through
@@ -620,7 +620,7 @@ impl Interpreter {
                             // signal instead of returning normally — its value
                             // is the predicate result, same as the `Ok` arm.
                             Err(e) if e.is_succeed() => {
-                                vm.set_when_matched(saved_when_matched);
+                                vm.topic_state.set_when_matched(saved_when_matched);
                                 let pred = e.return_value.unwrap_or(Value::NIL);
                                 let updated_item = if topic_unobservable {
                                     first.clone()
@@ -675,7 +675,7 @@ impl Interpreter {
 
             self.leave_inline_loop_env(saved);
             if loop_result.is_ok() {
-                self.record_eager_block_free_var_writeback(code, &data.params);
+                self.coherence.record_eager_block_free_var_writeback(code, &data.params);
             }
             loop_result?;
             // A chunked grep has no one-to-one element/slot mapping.

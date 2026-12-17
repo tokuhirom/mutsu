@@ -166,7 +166,7 @@ impl Interpreter {
                 if plain
                     && args.is_empty()
                     && real_array
-                    && self.atomic_array_entry_exists(name) =>
+                    && self.threads.atomic_array_entry_exists(name) =>
             {
                 crate::vm::vm_stats::record_dispatch_entry_intercept(
                     "callmethodmut",
@@ -175,7 +175,7 @@ impl Interpreter {
                 let (result, _) = self.shared_array_mutate(name, |data, _| pop_or_shift(data));
                 Some(Ok(result))
             }
-            "splice" if plain && real_array && self.atomic_array_entry_exists(name) => {
+            "splice" if plain && real_array && self.threads.atomic_array_entry_exists(name) => {
                 crate::vm::vm_stats::record_dispatch_entry_intercept(
                     "callmethodmut",
                     "shared-array-splice",

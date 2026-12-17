@@ -10,22 +10,16 @@
 //! * [`Interpreter::is_test_function_name`] — a static name list, so the
 //!   analysis frontend (ADR-0065) and the undeclared-routine diagnostic can
 //!   recognise a `Test` / `Test::Util` routine in a unit they never run;
-//! * [`Interpreter::test_module_loaded`] / [`Interpreter::test_mode_active`] —
+//! * [`Interpreter::test_module_loaded`] / [`crate::runtime::io_state::IoState::test_mode_active`] —
 //!   the TAP-state gates the runtime consults for output buffering, thread
 //!   cloning and bare-word dispatch.
 
 use super::*;
 
 impl Interpreter {
-    /// Returns true when the Test module has been loaded (plan or test
-    /// state exists), indicating that test function names should be resolved
-    /// as function calls rather than bare words.
-    pub(crate) fn test_mode_active(&self) -> bool {
-        self.io.tap.active()
-    }
 
     /// True when a `Test` (or `Test::*`) module is loaded. Unlike
-    /// [`Self::test_mode_active`] it is already true for the very first test
+    /// [`crate::runtime::io_state::IoState::test_mode_active`] it is already true for the very first test
     /// call (`plan`), before any `TestState` exists.
     pub(crate) fn test_module_loaded(&self) -> bool {
         self.module.world.loaded_modules.read().contains("Test")
@@ -80,5 +74,14 @@ impl Interpreter {
                 | "subtest"
                 | "warns-like"
         )
+    }
+}
+
+impl crate::runtime::io_state::IoState {
+    /// Returns true when the Test module has been loaded (plan or test
+    /// state exists), indicating that test function names should be resolved
+    /// as function calls rather than bare words.
+    pub(crate) fn test_mode_active(&self) -> bool {
+        self.tap.active()
     }
 }

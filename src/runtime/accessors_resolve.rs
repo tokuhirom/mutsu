@@ -1192,7 +1192,7 @@ impl Interpreter {
                 || Self::is_core_code_ref_function(lookup_name))
         {
             Value::routine_parts(Symbol::intern("GLOBAL"), Symbol::intern(lookup_name), false)
-        } else if core_visible && let Some(sub) = self.compiled_setting_sub(lookup_name) {
+        } else if core_visible && let Some(sub) = self.caches.compiled_setting_sub(lookup_name) {
             // A setting routine whose body is a method call (`&DEFINITE`,
             // `&WHAT`), once compiled: its `Sub` (ADR-20164).
             sub

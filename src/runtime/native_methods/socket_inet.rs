@@ -78,7 +78,7 @@ impl Interpreter {
             target: super::super::IoHandleTarget::Socket,
             mode: super::super::IoHandleMode::ReadWrite,
             path: None,
-            line_separators: self.default_line_separators(),
+            line_separators: self.io.default_line_separators(),
             line_chomp: true,
             encoding: "utf-8".to_string(),
             file: None,
@@ -98,7 +98,7 @@ impl Interpreter {
             close_on_exhaust: false,
             seq_reader: None,
         };
-        let new_id = self.insert_handle_state(state);
+        let new_id = self.io.insert_handle_state(state);
         let mut attrs = HashMap::new();
         attrs.insert("handle".to_string(), Value::int(new_id as i64));
         Ok(Value::make_instance(

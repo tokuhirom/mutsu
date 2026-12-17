@@ -283,6 +283,14 @@ impl Interpreter {
         });
     }
 
+
+
+
+
+
+}
+
+impl crate::runtime::control_state::ControlState {
     /// A mark of "how many END-phaser env captures have happened so far",
     /// taken on scope entry and handed back to [`Self::update_end_phaser_envs`] on
     /// scope exit to name the captures this scope is responsible for freezing.
@@ -292,12 +300,12 @@ impl Interpreter {
     /// pre-installation the vector no longer grows when a scope registers a
     /// phaser, it only re-captures.
     pub(crate) fn end_phaser_capture_mark(&self) -> u64 {
-        self.control.end_phaser_capture_seq
+        self.end_phaser_capture_seq
     }
 
     /// True when at least one END phaser is registered.
     pub(crate) fn has_end_phasers(&self) -> bool {
-        !self.control.end_phasers.is_empty()
+        !self.end_phasers.is_empty()
     }
 
     /// Freeze the END phasers that captured at or after `since_mark` against a
@@ -316,9 +324,7 @@ impl Interpreter {
         current_env: &Env,
         dying: &crate::runtime::NameSet,
     ) {
-        for phaser in self
-            .control
-            .end_phasers
+        for phaser in self.end_phasers
             .iter_mut()
             .filter(|p| p.capture_seq.is_some_and(|seq| seq >= since_mark))
         {
@@ -348,7 +354,7 @@ impl Interpreter {
     /// module with a wide export list has widened the capture — then costs two
     /// integer-keyed lookups per captured name instead of a whole-env flatten.
     pub(crate) fn end_phasers_watch_any(&self, keys: &[Symbol]) -> bool {
-        self.control.end_phasers.iter().any(|phaser| {
+        self.end_phasers.iter().any(|phaser| {
             keys.iter()
                 .any(|k| !phaser.dead_keys.contains(k) && phaser.env.contains_key_sym(*k))
         })
@@ -390,7 +396,7 @@ impl Interpreter {
     /// exactly the case where the phaser's own entry is that same container and
     /// so already sees the mutation.
     pub(crate) fn update_end_phaser_envs_for_keys(&mut self, keys: &[Symbol], current_env: &Env) {
-        for phaser in self.control.end_phasers.iter_mut() {
+        for phaser in self.end_phasers.iter_mut() {
             for k in keys {
                 if phaser.dead_keys.contains(k) {
                     continue;
@@ -409,6 +415,6 @@ impl Interpreter {
     /// Register an END phaser site_id. Returns true if this is the first
     /// registration (phaser should be pushed), false if already registered.
     pub(crate) fn register_end_phaser_site(&mut self, site_id: u64) -> bool {
-        self.control.end_phaser_sites.insert(site_id)
+        self.end_phaser_sites.insert(site_id)
     }
 }

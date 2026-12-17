@@ -27,12 +27,12 @@ impl Interpreter {
                 Some(ValueView::Array(cands, _)) => {
                     for cand in cands.iter() {
                         if let ValueView::Sub(cd) = cand.view() {
-                            units.insert(self.unit_of_source(cd.source_file.as_deref()));
+                            units.insert(self.io.unit_of_source(cd.source_file.as_deref()));
                         }
                     }
                 }
                 _ => {
-                    units.insert(self.unit_of_source(data.source_file.as_deref()));
+                    units.insert(self.io.unit_of_source(data.source_file.as_deref()));
                 }
             }
         }
@@ -104,7 +104,7 @@ impl Interpreter {
             return;
         }
         let main = crate::runtime::main_unit();
-        if self.unit_of_source(source_file) != main
+        if self.io.unit_of_source(source_file) != main
             || self
                 .module
                 .operator_import_units

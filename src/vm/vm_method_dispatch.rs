@@ -225,7 +225,7 @@ impl Interpreter {
         // See `call_compiled_function_named_inner`: an END registered inside
         // this method closes over a frame that dies on return, so the return
         // path freezes its capture against this frame's final env.
-        let end_phaser_mark_before = self.end_phaser_capture_mark();
+        let end_phaser_mark_before = self.control.end_phaser_capture_mark();
         let saved_stack_depth = self.call_frames.last().unwrap().saved_stack_depth;
         // A method gets a fresh, writable `$_` (Any) — it does NOT inherit the
         // caller's topic, so a caller `given`/`with`/`for` that marked `_`
@@ -828,7 +828,7 @@ impl Interpreter {
         // matching `when` sets the global `when_matched` flag, which must not
         // leak to an enclosing `given`/`with` body (see vm_call_light.rs for the
         // full rationale). Reset for the body; restore the caller's value below.
-        let saved_when_matched = self.when_matched();
+        let saved_when_matched = self.topic_state.when_matched();
         // `use fatal` -- explicit, or implied by a caller's `try` -- is lexical
         // to where this method was declared, not the caller's state (#11391).
         let saved_lexical_fatal_mode =
@@ -947,7 +947,7 @@ impl Interpreter {
         }
         // Restore the caller's `when_matched` — a bare `when` inside this method
         // body must not leak its match state to an enclosing given/with.
-        self.set_when_matched(saved_when_matched);
+        self.topic_state.set_when_matched(saved_when_matched);
         self.module.lexical_fatal_mode = saved_lexical_fatal_mode;
 
         let ret_val = if result.is_ok() {
@@ -1080,8 +1080,8 @@ impl Interpreter {
             // Snapshot the callee env for any END phaser registered during this
             // method, before `take_env` hands it to the merge. Gated on the
             // phaser count so an ordinary method call never pays the clone.
-            let end_phaser_env =
-                (self.end_phaser_capture_mark() > end_phaser_mark_before).then(|| self.clone_env());
+            let end_phaser_env = (self.control.end_phaser_capture_mark() > end_phaser_mark_before)
+                .then(|| self.clone_env());
             // Take sole ownership of caller + callee envs (pop the frame for the
             // saved caller env, take the live callee env) so merge_method_env can
             // mutate the caller env in place without a deep copy.
@@ -1160,7 +1160,8 @@ impl Interpreter {
                         || s.strip_prefix("__mutsu_sigilless_readonly::")
                             .is_some_and(|name| method_def.param_defs.iter().any(|pd| pd.storage_name() == name))
                 };
-                self.carried_runtime_name_writes(&current_env, &is_method_local)
+                self.coherence
+                    .carried_runtime_name_writes(&current_env, &is_method_local)
             };
             self.persist_nested_capture_writes(owner_sym, method_def, &current_env);
             drop(current_env);
@@ -1228,7 +1229,8 @@ impl Interpreter {
                     .filter(|k| !merged_env.contains_key_sym(**k))
                     .copied()
                     .collect();
-                self.update_end_phaser_envs(end_phaser_mark_before, &current, &dying);
+                self.control
+                    .update_end_phaser_envs(end_phaser_mark_before, &current, &dying);
             }
             *self.env_mut() = merged_env;
         }
@@ -1736,7 +1738,7 @@ impl Interpreter {
         self.push_light_call_frame();
         // See `call_compiled_function_named_inner`: an END registered inside this
         // method closes over a frame that dies on return.
-        let end_phaser_mark_before = self.end_phaser_capture_mark();
+        let end_phaser_mark_before = self.control.end_phaser_capture_mark();
         let saved_stack_depth = self.call_frames.last().unwrap().saved_stack_depth;
         // A method gets a fresh, writable `$_` (Any) — clear any readonly mark
         // leaked from the caller's topic (see the slow path above). Journaled by
@@ -2585,7 +2587,7 @@ impl Interpreter {
         // A method body is its own topicalizer for a bare `when`/`default`; its
         // `when_matched` must not leak to an enclosing given/with (see the slow
         // path above / vm_call_light.rs for the full rationale).
-        let saved_when_matched = self.when_matched();
+        let saved_when_matched = self.topic_state.when_matched();
         // `use fatal` is lexical to the method's declaration (#11391) -- see
         // the slow path above.
         let saved_lexical_fatal_mode =
@@ -2629,7 +2631,7 @@ impl Interpreter {
             self.env_mut().unmark_outer_is_unit();
         }
         // Restore the caller's `when_matched` — see the slow path above.
-        self.set_when_matched(saved_when_matched);
+        self.topic_state.set_when_matched(saved_when_matched);
         self.module.lexical_fatal_mode = saved_lexical_fatal_mode;
 
         let ret_val = if result.is_ok() {
@@ -2683,10 +2685,11 @@ impl Interpreter {
         // env first — otherwise the phaser would keep the value the slot held
         // when it was registered. Gated on the phaser count, so an ordinary
         // method call pays one integer compare.
-        let end_phaser_env = (self.end_phaser_capture_mark() > end_phaser_mark_before).then(|| {
-            self.sync_env_from_locals(cc);
-            self.clone_env()
-        });
+        let end_phaser_env = (self.control.end_phaser_capture_mark() > end_phaser_mark_before)
+            .then(|| {
+                self.sync_env_from_locals(cc);
+                self.clone_env()
+            });
         let method_var_bindings = self.take_var_bindings();
         let mut restored_bindings = saved_var_bindings;
         for (k, v) in method_var_bindings {
@@ -2764,7 +2767,8 @@ impl Interpreter {
                                 || s.strip_prefix("__mutsu_sigilless_readonly::")
                                     .is_some_and(|name| method_def.param_defs.iter().any(|pd| pd.storage_name() == name))
                     };
-                    self.carried_runtime_name_writes(&current_env, &is_method_local)
+                    self.coherence
+                        .carried_runtime_name_writes(&current_env, &is_method_local)
                 };
                 self.persist_nested_capture_writes(owner_sym, method_def, &current_env);
                 drop(current_env);
@@ -2787,7 +2791,8 @@ impl Interpreter {
                 .filter(|k| !caller.contains_key_sym(**k))
                 .copied()
                 .collect();
-            self.update_end_phaser_envs(end_phaser_mark_before, &current, &dying);
+            self.control
+                .update_end_phaser_envs(end_phaser_mark_before, &current, &dying);
         }
 
         let final_result = self.method_body_result(

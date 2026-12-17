@@ -298,7 +298,7 @@ impl Interpreter {
             && let ValueView::Sub(data) = thunk.view()
             && let Some(code) = data.compiled_code.clone()
         {
-            self.record_eager_block_free_var_writeback(&code, &data.params);
+            self.coherence.record_eager_block_free_var_writeback(&code, &data.params);
         }
         Ok(Value::array(out))
     }
@@ -379,7 +379,7 @@ impl Interpreter {
             if let ValueView::Sub(data) = thunk.view()
                 && let Some(code) = data.compiled_code.clone()
             {
-                self.record_eager_block_free_var_writeback(&code, &data.params);
+                self.coherence.record_eager_block_free_var_writeback(&code, &data.params);
             }
         }
         Ok(Value::array(out))
@@ -449,7 +449,7 @@ impl Interpreter {
             && let ValueView::Sub(data) = thunk.view()
             && let Some(code) = data.compiled_code.clone()
         {
-            self.record_eager_block_free_var_writeback(&code, &data.params);
+            self.coherence.record_eager_block_free_var_writeback(&code, &data.params);
         }
         Ok(Value::array(out))
     }

@@ -218,17 +218,10 @@ impl Interpreter {
         match self.method_call_plan_lookup(key) {
             Some(plan) => plan,
             None => {
-                self.want_method_call_plan(key);
+                self.caches.want_method_call_plan(key);
                 None
             }
         }
-    }
-
-    /// Ask the dispatch tail now starting for `key` to record its outcome
-    /// (see [`Self::install_method_call_plan`]).
-    // Cost: O(a), a = argument type keys (the key is cloned).
-    pub(super) fn want_method_call_plan(&mut self, key: &crate::runtime::PlainMethodLaneKey) {
-        self.caches.method_call_plan_candidate = Some(key.clone());
     }
 
     /// Record the plan (or that there is none) for the dispatch tail that just
@@ -465,5 +458,14 @@ impl Interpreter {
             slot_atomic_names,
             facts,
         }))
+    }
+}
+
+impl crate::runtime::resolution_caches::ResolutionCaches {
+    /// Ask the dispatch tail now starting for `key` to record its outcome
+    /// (see [`Interpreter::install_method_call_plan`]).
+    // Cost: O(a), a = argument type keys (the key is cloned).
+    pub(super) fn want_method_call_plan(&mut self, key: &crate::runtime::PlainMethodLaneKey) {
+        self.method_call_plan_candidate = Some(key.clone());
     }
 }

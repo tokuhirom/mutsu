@@ -66,9 +66,9 @@ impl Interpreter {
         loan_env!(self, set_pending_callsite_line(callsite_line));
         crate::vm::vm_stats::record_function_carrier(name);
         let reg_gen_before = self.registry_write_generation();
-        let carrier_saved = self.begin_carrier();
+        let carrier_saved = self.coherence.begin_carrier();
         let result = self.vm_call_function(name, Vec::new());
-        let written = self.end_carrier(carrier_saved);
+        let written = self.coherence.end_carrier(carrier_saved);
         self.writeback_carrier_writes(code, &written);
         if self.registry_write_generation() != reg_gen_before {
             self.invalidate_fn_resolution();

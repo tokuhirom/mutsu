@@ -923,25 +923,6 @@ impl Interpreter {
         }
     }
 
-    /// Track C: get-or-create a shared `ContainerRef` cell for a `state` variable
-    /// in `shared_vars` (the cross-thread store), keyed by `key`. Used while a
-    /// thread is running so that concurrent calls to the same routine — e.g.
-    /// `await (^3).map: { start f() }` where `f` has `state $n` — share one live
-    /// cell instead of each thread initializing its own snapshot. The get-or-init
-    /// is atomic under the `shared_vars` write lock, so the first caller seeds the
-    /// cell (from `initial`) and the rest observe it. Returns the cell value.
-    pub(crate) fn get_or_init_shared_state_cell(&self, key: &str, initial: Value) -> Value {
-        self.threads.shared_vars.get_or_init_cell(key, || {
-            // Track B slice 3: aggregates are celled at StateVarInit in every mode,
-            // so the pre-thread seed may already BE a cell — adopt it rather than
-            // double-wrapping (a cell inside a cell would break every deref path).
-            if initial.is_container_ref() {
-                initial
-            } else {
-                initial.into_container_ref()
-            }
-        })
-    }
 
     /// Drop all per-closure-instance captured-variable state for a closure id.
     /// Used by the react drive loop so a `whenever`/`LAST`/`QUIT` callback re-reads
@@ -1117,32 +1098,11 @@ impl Interpreter {
         }
     }
 
-    /// The shared cross-thread `once` result store (see [`Self::once_scope_key`]).
-    pub(crate) fn once_store(&self) -> &std::sync::Arc<crate::runtime::once_store::OnceStore> {
-        &self.control.once_values
-    }
 
-    pub(crate) fn push_once_scope(&mut self, scope: u64) {
-        self.control.once_scope_stack.push(scope);
-    }
 
-    pub(crate) fn pop_once_scope(&mut self) {
-        self.control.once_scope_stack.pop();
-    }
 
-    pub(crate) fn next_once_scope_id(&mut self) -> u64 {
-        let scope = self.control.next_once_scope_id;
-        self.control.next_once_scope_id += 1;
-        scope
-    }
 
-    pub(crate) fn when_matched(&self) -> bool {
-        self.topic_state.when_matched.get()
-    }
 
-    pub(crate) fn set_when_matched(&self, v: bool) {
-        self.topic_state.when_matched.set(v);
-    }
 
     pub(crate) fn is_role(&self, name: &str) -> bool {
         self.registry().roles.contains_key(name)
@@ -1369,23 +1329,6 @@ impl Interpreter {
         multi
     }
 
-    /// Structural fingerprint of a method body, memoized by its body-`Arc`
-    /// pointer (see `method_body_fp_cache`). Use this instead of calling
-    /// `function_body_fingerprint` directly on the method-redispatch hot path
-    /// (`nextsame`/`samewith`/multi-method deferral): the raw call
-    /// Debug-traverses the entire body AST every time, which a perf profile of a
-    /// samewith-tight loop showed dominating the redispatch cost.
-    pub(crate) fn method_def_fingerprint(&mut self, def: &MethodDef) -> u64 {
-        let key = Arc::as_ptr(&def.body) as usize;
-        if let Some((_, fp)) = self.caches.method_body_fp_cache.get(&key) {
-            return *fp;
-        }
-        let fp = crate::ast::function_body_fingerprint(&def.params, &def.param_defs, &def.body);
-        self.caches
-            .method_body_fp_cache
-            .insert(key, (def.body.clone(), fp));
-        fp
-    }
 
     /// Whether a multi *sub* `name` (in `pkg`) has a dispatch that is purely
     /// type+arity based — the function analogue of `multi_dispatch_type_cacheable`.
@@ -1680,7 +1623,7 @@ impl Interpreter {
             // matched only when the chain reaches it (#20076).
             if !def.is_multi
                 || matched_winner.is_some_and(|(matched_owner, fp)| {
-                    owner == matched_owner && self.method_def_fingerprint(def) == fp
+                    owner == matched_owner && self.caches.method_def_fingerprint(def) == fp
                 })
                 || self.deferral_match_runs_predicate(def)
                 || self.method_args_match_for_invocant(
@@ -1723,7 +1666,7 @@ impl Interpreter {
         {
             return Ok(Vec::new());
         }
-        let chosen_fp = self.method_def_fingerprint(chosen_def);
+        let chosen_fp = self.caches.method_def_fingerprint(chosen_def);
         self.deferral_tail_entries_after(receiver_class, method_name, args, chosen_fp, invocant)
     }
 
@@ -1744,7 +1687,7 @@ impl Interpreter {
         let mut remaining = Vec::new();
         let mut skipped = false;
         for (owner, def) in all_candidates {
-            let fp = self.method_def_fingerprint(&def);
+            let fp = self.caches.method_def_fingerprint(&def);
             if !skipped && fp == chosen_fp {
                 skipped = true;
                 continue;
@@ -1792,7 +1735,7 @@ impl Interpreter {
         // wraps every method of a `monitor`: Curlie's `new`).
         let winner = super::method_dispatch_lazy::MethodDispatchWinner {
             owner: owner_class,
-            fingerprint: self.method_def_fingerprint(method_def),
+            fingerprint: self.caches.method_def_fingerprint(method_def),
             rw_params: method_def.rw_scalar_positionals(),
         };
         let unwrapped = self.build_method_dispatch_frame(
@@ -2180,6 +2123,78 @@ impl Interpreter {
             .class_role_param_bindings
             .get(class_name)
             .cloned()
+    }
+}
+
+impl crate::runtime::control_state::ControlState {
+    /// The shared cross-thread `once` result store (see [`Interpreter::once_scope_key`]).
+    pub(crate) fn once_store(&self) -> &std::sync::Arc<crate::runtime::once_store::OnceStore> {
+        &self.once_values
+    }
+
+    pub(crate) fn push_once_scope(&mut self, scope: u64) {
+        self.once_scope_stack.push(scope);
+    }
+
+    pub(crate) fn pop_once_scope(&mut self) {
+        self.once_scope_stack.pop();
+    }
+
+    pub(crate) fn next_once_scope_id(&mut self) -> u64 {
+        let scope = self.next_once_scope_id;
+        self.next_once_scope_id += 1;
+        scope
+    }
+}
+
+impl crate::runtime::thread_sharing::ThreadSharing {
+    /// Track C: get-or-create a shared `ContainerRef` cell for a `state` variable
+    /// in `shared_vars` (the cross-thread store), keyed by `key`. Used while a
+    /// thread is running so that concurrent calls to the same routine — e.g.
+    /// `await (^3).map: { start f() }` where `f` has `state $n` — share one live
+    /// cell instead of each thread initializing its own snapshot. The get-or-init
+    /// is atomic under the `shared_vars` write lock, so the first caller seeds the
+    /// cell (from `initial`) and the rest observe it. Returns the cell value.
+    pub(crate) fn get_or_init_shared_state_cell(&self, key: &str, initial: Value) -> Value {
+        self.shared_vars.get_or_init_cell(key, || {
+            // Track B slice 3: aggregates are celled at StateVarInit in every mode,
+            // so the pre-thread seed may already BE a cell — adopt it rather than
+            // double-wrapping (a cell inside a cell would break every deref path).
+            if initial.is_container_ref() {
+                initial
+            } else {
+                initial.into_container_ref()
+            }
+        })
+    }
+}
+
+impl crate::runtime::topic_state::TopicState {
+    pub(crate) fn when_matched(&self) -> bool {
+        self.when_matched.get()
+    }
+
+    pub(crate) fn set_when_matched(&self, v: bool) {
+        self.when_matched.set(v);
+    }
+}
+
+impl crate::runtime::resolution_caches::ResolutionCaches {
+    /// Structural fingerprint of a method body, memoized by its body-`Arc`
+    /// pointer (see `method_body_fp_cache`). Use this instead of calling
+    /// `function_body_fingerprint` directly on the method-redispatch hot path
+    /// (`nextsame`/`samewith`/multi-method deferral): the raw call
+    /// Debug-traverses the entire body AST every time, which a perf profile of a
+    /// samewith-tight loop showed dominating the redispatch cost.
+    pub(crate) fn method_def_fingerprint(&mut self, def: &MethodDef) -> u64 {
+        let key = Arc::as_ptr(&def.body) as usize;
+        if let Some((_, fp)) = self.method_body_fp_cache.get(&key) {
+            return *fp;
+        }
+        let fp = crate::ast::function_body_fingerprint(&def.params, &def.param_defs, &def.body);
+        self.method_body_fp_cache
+            .insert(key, (def.body.clone(), fp));
+        fp
     }
 }
 

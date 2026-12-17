@@ -1538,7 +1538,7 @@ impl Interpreter {
                 if let ValueView::Sub(data) = tap_cb.view()
                     && let Some(code) = data.compiled_code.clone()
                 {
-                    self.record_eager_block_free_var_writeback(&code, &data.params);
+                    self.coherence.record_eager_block_free_var_writeback(&code, &data.params);
                 }
 
                 // Rakudo tears a block down before it reports a `done` the
@@ -1570,7 +1570,7 @@ impl Interpreter {
                         if let ValueView::Sub(data) = tap_cb.view()
                             && let Some(code) = data.compiled_code.clone()
                         {
-                            self.record_eager_block_free_var_writeback(&code, &data.params);
+                            self.coherence.record_eager_block_free_var_writeback(&code, &data.params);
                         }
                     } else if shared_on_demand && let Some(sid) = supplier_id_from_attrs(&attrs) {
                         // `.share` starting the block with no consumer yet:

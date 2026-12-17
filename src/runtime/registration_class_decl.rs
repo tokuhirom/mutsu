@@ -191,7 +191,7 @@ impl Interpreter {
         parents: &[String],
         modifiers: ClassDeclModifiers<'_>,
     ) -> Result<Vec<String>, RuntimeError> {
-        self.clear_private_zeroarg_method_cache();
+        self.caches.clear_private_zeroarg_method_cache();
         self.clear_class_site_stamp(name);
         self.publish_same_named_outer_package(name);
         // Mark this as a user-declared class so its collected attribute list is
