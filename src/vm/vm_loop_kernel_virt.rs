@@ -116,6 +116,7 @@ impl Interpreter {
             memos.push(memo);
         }
         let inlines = self.loop_obj_inlines(code, sites, carried, &virts)?;
+        let calls = self.loop_obj_calls(code, sites, &virts, spec_epoch)?;
         let guard = ObjGuard {
             method_generation: self.registry().method_generation,
             write_generation: self.registry_write_generation(),
@@ -124,6 +125,7 @@ impl Interpreter {
         let objs = ObjPrograms {
             inlines: inlines.into(),
             virts: virts.into(),
+            calls: calls.into(),
         };
         Some((objs, guard, memos))
     }
@@ -182,6 +184,7 @@ impl Interpreter {
             slot,
             layout,
             attrs,
+            class: class_sym,
         };
         Some((virt, memo))
     }

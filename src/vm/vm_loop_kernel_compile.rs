@@ -403,6 +403,7 @@ fn build(
         elem,
         objs: typed.objs.clone(),
         virt_vars,
+        temps: Default::default(),
         rat_sig,
         strv: typed.strv.clone(),
     };
