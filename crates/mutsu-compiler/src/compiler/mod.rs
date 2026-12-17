@@ -26,6 +26,7 @@ use crate::value::ValueMap;
 /// env dual-store) breakage to zero. `MUTSU_NO_SHADOW_SLOTS` is a temporary
 /// opt-out escape hatch (reverts to the old shared-slot + env-restore behavior).
 /// See docs/archive/lexical-scope-slot-campaign.md and docs/archive/analysis-2026-09.md §1.4.
+#[inline]
 pub fn shadow_slots_active() -> bool {
     use std::sync::OnceLock;
     static ACTIVE: OnceLock<bool> = OnceLock::new();

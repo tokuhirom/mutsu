@@ -294,6 +294,7 @@ pub fn is_lexical_postcircumfix(delims: &str) -> bool {
 
 /// The `postcircumfix` routine a subscript op applies.
 // Cost: O(1).
+#[inline]
 pub fn postcircumfix_of_subscript(is_positional: bool) -> &'static str {
     if is_positional {
         "postcircumfix:<[ ]>"
