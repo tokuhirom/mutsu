@@ -22,6 +22,19 @@ impl HostObject for Value {
         self
     }
 
+    // Cost: O(1), or the value's own truthiness check.
+    fn truthy(&self) -> bool {
+        Value::truthy(self)
+    }
+
+    // Cost: the value equality's.
+    fn host_eq(&self, other: &dyn HostObject) -> bool {
+        other
+            .as_any()
+            .downcast_ref::<Value>()
+            .is_some_and(|other| self == other)
+    }
+
     // Cost: O(1).
     fn lit_view(&self) -> LitView<'_> {
         lit_view_of(self)

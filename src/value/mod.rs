@@ -711,6 +711,7 @@ pub(crate) mod raku_repr;
 mod rakuast_arg_list;
 mod rakuast_colonpair;
 mod rakuast_edit;
+mod rakuast_item_value;
 mod rakuast_replace_body;
 pub(crate) mod shaped_array;
 pub(crate) mod shaped_hash;

@@ -331,7 +331,9 @@ mod whatever_origins;
 mod word_list;
 mod word_quote;
 
+pub mod item;
 pub use formatter::formatter_ast;
+pub use item::{Item, ItemView};
 pub use lower::lower;
 pub(crate) use name_parts::is_name_part;
 pub use subclass::gist as subclass_gist;
@@ -393,10 +395,10 @@ pub struct RakuAstField {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum RakuAstFieldValue {
-    /// A child node (`Value::RakuAst`) or a leaf literal (`Int`/`Rat`/`Str`).
-    Node(Value),
+    /// A child node or a leaf literal (`Int`/`Rat`/`Str`).
+    Node(Item),
     /// A parenthesised, trailing-comma list of child nodes (e.g. `segments`).
-    List(Vec<Value>),
+    List(Vec<Item>),
     /// A boolean colonpair adverb rendered as `:name` (e.g. `Assignment.new(:item)`).
     Adverb(&'static str),
 }
