@@ -9157,6 +9157,9 @@ pub(crate) struct LocalSlotIndex {
     our_slots: rustc_hash::FxHashMap<String, Vec<usize>>,
     /// Slots by their `:=` alias env key ([`CompiledCode::alias_sym`]).
     by_alias: rustc_hash::FxHashMap<Symbol, Vec<u32>>,
+    /// By constant index: the one local slot the string constant names, or
+    /// `u32::MAX` when it names none or several ([`CompiledCode::sole_local_slot_of_const`]).
+    sole_slot_by_const: Box<[u32]>,
     /// Whether any slot is a [`CompiledCode::readonly_term_slot`]: `false`
     /// answers [`CompiledCode::names_readonly_term`] without a name probe.
     any_readonly_term: bool,
@@ -10734,6 +10737,14 @@ impl CompiledCode {
                     index.by_alias.entry(alias).or_default().push(slot);
                 }
             }
+            index.sole_slot_by_const = self
+                .const_syms
+                .iter()
+                .map(|sym| match sym.and_then(|sym| index.by_sym.get(&sym)) {
+                    Some(slots) if slots.len() == 1 => slots[0],
+                    _ => u32::MAX,
+                })
+                .collect();
             for (_, key) in &self.state_locals {
                 let key = key.resolve();
                 let Some((head, _ip)) = key.rsplit_once('@') else {
@@ -10782,6 +10793,30 @@ impl CompiledCode {
     /// Every local slot named `sym`, in slot order (a name can own several
     /// slots: shadow slots for block-scoped redeclarations).
     // Cost: O(1) amortized (one hash probe; the O(L) index is built on first use).
+    /// The one local slot the string constant `name_idx` names, or `None`
+    /// when it names none or several: [`Self::local_slots_of`] of
+    /// [`Self::const_sym`], answered by an index load instead of a hash
+    /// probe. Every whole-variable assignment's readonly check asks once a
+    /// readonly binding cell exists anywhere, which a loaded `Test` makes
+    /// true for the rest of the run (#7565).
+    // Cost: O(1) (one indexed load; the index is built on first use).
+    #[inline]
+    pub(crate) fn sole_local_slot_of_const(&self, name_idx: u32) -> Option<u32> {
+        match self
+            .local_slot_index()
+            .sole_slot_by_const
+            .get(name_idx as usize)
+        {
+            Some(&u32::MAX) => None,
+            Some(&slot) => Some(slot),
+            // A constant appended after the index was built.
+            None => match self.local_slots_of(self.const_sym(name_idx)) {
+                [slot] => Some(*slot),
+                _ => None,
+            },
+        }
+    }
+
     pub(crate) fn local_slots_of(&self, sym: Symbol) -> &[u32] {
         self.local_slot_index()
             .by_sym
