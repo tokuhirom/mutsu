@@ -129,11 +129,17 @@ fn add_param_tokens(pd: &crate::ast::ParamDef, out: &mut FxHashSet<Symbol>) -> b
     true
 }
 
-impl CompiledCode {
+/// `CompiledCode` methods kept beside their callers: `CompiledCode` lives in `mutsu-core`,
+/// and an inherent method has to live in its type's crate (ADR-22524 D2).
+pub(crate) trait CompiledCodeVmRoleBindingObserversExt: Sized {
+    fn body_name_tokens(&self) -> Option<&FxHashSet<Symbol>>;
+}
+
+impl CompiledCodeVmRoleBindingObserversExt for CompiledCode {
     /// The name tokens of this chunk's constants (see the module docs), or
     /// `None` when it can reach a name the scan cannot see.
     // Cost: O(1) after the first call.
-    pub(crate) fn body_name_tokens(&self) -> Option<&FxHashSet<Symbol>> {
+    fn body_name_tokens(&self) -> Option<&FxHashSet<Symbol>> {
         self.body_name_tokens
             .get_or_init(|| compute_body_name_tokens(self))
             .as_deref()

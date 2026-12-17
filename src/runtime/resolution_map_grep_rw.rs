@@ -3,6 +3,7 @@ use crate::runtime::map_grep_plan::{InlineLoopKind, MapGrepPlanSlot};
 use crate::runtime::resolution_grep_loop::LoopSource;
 use crate::runtime::resolution_map_grep::bind_loop_topic;
 use crate::value::{PullOut, ValueView};
+use crate::core_ext::MapGrepPlanSlotMapGrepPlanExt;
 
 impl Interpreter {
     /// Maps `src` into `out` (see `eval_map_over_items_into`),

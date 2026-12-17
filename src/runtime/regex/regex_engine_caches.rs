@@ -67,11 +67,17 @@ pub(crate) struct PkgPrefilter {
     pub(crate) prefilter: Arc<Prefilter>,
 }
 
-impl RegexPattern {
+/// `RegexPattern` methods kept beside their callers: `RegexPattern` lives in `mutsu-core`,
+/// and an inherent method has to live in its type's crate (ADR-22524 D2).
+pub(crate) trait RegexPatternRegexEngineCachesExt: Sized {
+    fn engine(&self) -> &PatternEngineCaches;
+}
+
+impl RegexPatternRegexEngineCachesExt for RegexPattern {
     /// This pattern's engine caches, created on first use.
     // Cost: O(1).
     #[inline]
-    pub(crate) fn engine(&self) -> &PatternEngineCaches {
+    fn engine(&self) -> &PatternEngineCaches {
         match self.derived.engine.get_or_default::<PatternEngineCaches>() {
             Some(caches) => caches,
             // Unreachable: this is the slot's only owner, so it never holds

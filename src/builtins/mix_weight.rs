@@ -37,7 +37,7 @@ fn combine(
 /// `a + b` -- the weight combination behind `(+)`/`⊎` and duplicate-key
 /// accumulation while a Mix is being built.
 pub(crate) fn add(a: MixWeight, b: MixWeight) -> MixWeight {
-    a.add(b)
+    a.plus(b)
 }
 
 /// `a - b` -- the weight combination behind `(-)`/`∖` and `(^)`/`⊖`.

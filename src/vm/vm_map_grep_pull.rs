@@ -17,6 +17,7 @@
 //! need.
 
 use super::*;
+use crate::core_ext::MapGrepPlanSlotMapGrepPlanExt;
 use crate::runtime::map_grep_plan::MapGrepPlanSlot;
 use crate::runtime::resolution_grep_loop::{LoopFeed, LoopSource};
 use crate::value::{MapGrepItems, MapGrepMode, PullOut, SeqSource};

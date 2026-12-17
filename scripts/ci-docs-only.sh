@@ -244,22 +244,22 @@ classify() {
 }
 
 # The Miri gate's trigger: does this change touch the GC / container-value code
-# whose aliased-write soundness ADR-0013 pins? `src/gc/**` is the collector and
-# the `Gc` primitive; `src/value/**` is every container representation that
+# whose aliased-write soundness ADR-0013 pins? `crates/mutsu-core/src/gc/**` is the collector and
+# the `Gc` primitive; `crates/mutsu-core/src/value/**` is every container representation that
 # takes an aliased in-place write. The workflow and this classifier count too --
 # a change to either must re-run the thing it controls.
 #
 # `src/vm/vm_call_state_guard.rs` is also explicitly listed: it is the ONE file
-# outside `src/gc/**`/`src/value/**` that hand-rolls raw-pointer aliasing
+# outside `crates/mutsu-core/src/gc/**`/`crates/mutsu-core/src/value/**` that hand-rolls raw-pointer aliasing
 # (RAII guards reaching `Interpreter` state across a live call boundary) and
 # was the site of a real Stacked-Borrows UB bug that slipped through review
 # TWICE because this gate did not cover it -- it was only caught when an
-# unrelated `src/value/**` PR happened to trip the gate against the already-
+# unrelated `crates/mutsu-core/src/value/**` PR happened to trip the gate against the already-
 # merged bug. Gate it explicitly so a regression here is never silently
 # unverified again.
 is_gc_value_path() {
   case "$1" in
-    src/gc/*|src/value/*) return 0 ;;
+    crates/mutsu-core/src/gc/*|crates/mutsu-core/src/value/*) return 0 ;;
     src/vm/vm_call_state_guard.rs) return 0 ;;
     .github/workflows/ci.yml|scripts/ci-docs-only.sh) return 0 ;;
     *) return 1 ;;
@@ -295,7 +295,7 @@ classify_gc_value() {
 is_wasm_e2e_path() {
   case "$1" in
     site/*) return 0 ;;
-    src/lib.rs|src/thread_compat.rs|src/wasm_*) return 0 ;;
+    src/lib.rs|crates/mutsu-core/src/lib.rs|crates/mutsu-core/src/thread_compat.rs|crates/mutsu-core/src/wasm_*) return 0 ;;
     src/repl_session.rs|crates/mutsu-wasm/*) return 0 ;;
     Cargo.toml|Cargo.lock) return 0 ;;
     scripts/build-npm-package.sh|scripts/prepare-npm-package.mjs) return 0 ;;
@@ -501,9 +501,9 @@ self_test() {
     fi
   }
 
-  check_gc true  'gc primitive'          src/gc/gc_ptr.rs
-  check_gc true  'container value'       src/value/aliased_mut.rs
-  check_gc true  'gc among others'       src/vm/vm.rs src/gc/collect.rs
+  check_gc true  'gc primitive'          crates/mutsu-core/src/gc/gc_ptr.rs
+  check_gc true  'container value'       crates/mutsu-core/src/value/aliased_mut.rs
+  check_gc true  'gc among others'       src/vm/vm.rs crates/mutsu-core/src/gc/collect.rs
   check_gc true  'the workflow itself'   .github/workflows/ci.yml
   check_gc true  'this classifier'       scripts/ci-docs-only.sh
   check_gc true  'call-state-guard file' src/vm/vm_call_state_guard.rs
@@ -527,7 +527,7 @@ self_test() {
   check_wasm true  'a site page'            site/index.html
   check_wasm true  'the e2e test'           site/e2e.test.mjs
   check_wasm true  'the wasm bridge'        src/lib.rs
-  check_wasm true  'the wasm scheduler'     src/wasm_sched.rs
+  check_wasm true  'the wasm scheduler'     crates/mutsu-core/src/wasm_sched.rs
   check_wasm true  'the wasm crate'         crates/mutsu-wasm/src/lib.rs
   check_wasm true  'the session it wraps'   src/repl_session.rs
   check_wasm true  'dependencies'           Cargo.lock

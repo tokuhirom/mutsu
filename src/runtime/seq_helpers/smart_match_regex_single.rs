@@ -5,6 +5,7 @@ use super::super::*;
 use crate::symbol::Symbol;
 use crate::value::ValueMap;
 use crate::value::ValueView;
+use crate::core_ext::RegexCapturesRegexSpanFinishExt;
 
 impl Interpreter {
     /// Match `right` (a plain `Regex`, or a `RegexWithAdverbs` without

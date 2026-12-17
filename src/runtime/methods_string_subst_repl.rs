@@ -1,4 +1,5 @@
 use super::*;
+use crate::core_ext::RegexCapturesRegexSpanFinishExt;
 
 /// The match context a substitution's replacement blocks have replaced:
 /// the first value of `$/` and of each capture name, held from the first

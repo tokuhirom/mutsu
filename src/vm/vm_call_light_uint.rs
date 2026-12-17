@@ -12,60 +12,6 @@
 use super::*;
 
 impl Interpreter {
-    /// The `UInt` answer for a value whose shape alone decides it, or `None`.
-    // Cost: O(1).
-    #[inline]
-    pub(super) fn uint_inline_answer(val: &Value) -> Option<bool> {
-        match val.view() {
-            ValueView::Int(i) => Some(i >= 0),
-            ValueView::BigInt(b) => Some(b.sign() != num_bigint::Sign::Minus),
-            // `False` is 0 and `True` is 1: both are non-negative `Int`s.
-            ValueView::Bool(_) => Some(true),
-            _ => None,
-        }
-    }
-
-    /// The `Numeric` (or, with `real`, `Real`) answer for a value whose shape
-    /// alone decides it, or `None`: a built-in number is one, a string or a
-    /// list is not, and a type object, an allomorph, an enum value or an
-    /// object is left to the type matcher.
-    // Cost: O(1).
-    #[inline]
-    pub(super) fn numeric_inline_answer(val: &Value, real: bool) -> Option<bool> {
-        match val.view() {
-            ValueView::Int(_)
-            | ValueView::BigInt(_)
-            | ValueView::Num(_)
-            | ValueView::Bool(_)
-            | ValueView::Rat(..)
-            | ValueView::FatRat(..)
-            | ValueView::BigRat(..) => Some(true),
-            ValueView::Complex(..) => Some(!real),
-            ValueView::Str(_) | ValueView::Array(..) | ValueView::Hash(_) | ValueView::Nil => {
-                Some(false)
-            }
-            _ => None,
-        }
-    }
-
-    /// The inline answer of an interpreter-assisted kind
-    /// ([`crate::opcode::FastParamType::interp_assisted`]), or `None` when
-    /// only the type matcher can decide `val`.
-    // Cost: O(1).
-    #[inline]
-    pub(super) fn assisted_inline_answer(
-        val: &Value,
-        kind: crate::opcode::FastParamType,
-    ) -> Option<bool> {
-        use crate::opcode::FastParamType as T;
-        match kind {
-            T::UInt => Self::uint_inline_answer(val),
-            T::Numeric => Self::numeric_inline_answer(val, false),
-            T::Real => Self::numeric_inline_answer(val, true),
-            _ => None,
-        }
-    }
-
     /// Does `val` satisfy an interpreter-assisted constraint (`UInt`,
     /// `Numeric`, `Real`)? The shape decides when it can; the type matcher
     /// otherwise, so the answer is always the general binder's.
@@ -78,7 +24,7 @@ impl Interpreter {
         name_sym: Symbol,
     ) -> bool {
         let val = val.descalarize();
-        match Self::assisted_inline_answer(val, kind) {
+        match crate::opcode::fast_param_check::assisted_inline_answer(val, kind) {
             Some(answer) => answer,
             None => self.type_matches_value(name_sym.as_str(), val),
         }

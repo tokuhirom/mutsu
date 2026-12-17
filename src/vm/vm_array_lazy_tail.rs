@@ -9,6 +9,7 @@
 //! same array.
 
 use super::*;
+use crate::core_ext::LazyListLazyPipeCtorsExt;
 use crate::value::LazyList;
 
 impl Interpreter {

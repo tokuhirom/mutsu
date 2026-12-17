@@ -3,6 +3,7 @@ use super::super::*;
 use super::regex_helpers::{NamedRegexLookupSpec, PENDING_REGEX_GOAL_FAILURE};
 use crate::symbol::Symbol;
 use crate::value::ValueView;
+use crate::core_ext::RegexCapturesRegexBackrefScopeExt;
 
 impl Interpreter {
     /// A qualified subrule names the grammar's public binding, while its

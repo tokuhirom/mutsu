@@ -8,6 +8,7 @@ use super::*;
 use crate::runtime::map_grep_plan::{InlineLoopKind, MapGrepPlanSlot};
 use crate::runtime::resolution_map_grep::{bind_loop_topic, unobservable_topic};
 use crate::value::{PullOut, ValueView};
+use crate::core_ext::MapGrepPlanSlotMapGrepPlanExt;
 
 /// What a grep over a list of items produced: the matched values, the source
 /// items after any `$_` write-backs, and — when the grep consumed one element

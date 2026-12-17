@@ -11,6 +11,7 @@ use super::super::*;
 use super::regex_helpers::{
     LTM_DECLARATIVE_MODE, NamedRegexLookupSpec, is_word_char,
 };
+use crate::core_ext::RegexCapturesRegexBackrefScopeExt;
 
 /// What a `$name` interpolation ([`RegexAtom::VarInterp`]) matches at a
 /// position: a literal's end (`None`: no match), or a pattern to run there.

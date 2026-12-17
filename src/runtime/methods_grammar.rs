@@ -1,6 +1,7 @@
 use super::*;
 use crate::symbol::Symbol;
 use crate::value::ValueView;
+use crate::core_ext::RegexCapturesRegexSpanFinishExt;
 
 /// One live grammar-rule dynamic-variable frame. The marker is kept alive
 /// until the caller has copied the final values into the rule's capture data.

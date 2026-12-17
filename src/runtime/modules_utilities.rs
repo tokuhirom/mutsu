@@ -1,4 +1,5 @@
 mod lazy_pipe_ctors;
+pub(crate) use lazy_pipe_ctors::LazyListLazyPipeCtorsExt;
 mod mixin_wrapped_methods;
 mod core_io_candidates;
 mod operator_scope;

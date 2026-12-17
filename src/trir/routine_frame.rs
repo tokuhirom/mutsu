@@ -12,21 +12,9 @@
 use super::TrChunk;
 use super::exec::TrOutcome;
 use super::frame::TrFrame;
-use crate::opcode::{CompiledFns, CompiledFunction};
+use crate::opcode::CompiledFns;
 use crate::runtime::Interpreter;
 use crate::value::RuntimeError;
-
-impl TrChunk {
-    /// Record the file `cf`'s body was declared in, once it is known. A
-    /// nested routine is compiled before its enclosing file is stamped
-    /// (`CompiledFunction::stamp_source_file`), so this is set from wherever
-    /// the stamped function is in hand; an unset file reads as the caller's.
-    pub(crate) fn note_def_file(&self, cf: &CompiledFunction) {
-        if let Some(file) = cf.source_file_sym() {
-            let _ = self.def_file.set(file);
-        }
-    }
-}
 
 impl Interpreter {
     /// Run `chunk` as a routine body: under its own `routine_stack` frame,

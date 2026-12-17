@@ -13,6 +13,7 @@
 
 use super::*;
 use crate::runtime::nqp_op_ids::NqpOpTable;
+use crate::core_ext::NqpAttrConvNqpAttrExt;
 
 impl Interpreter {
     /// The single entry point for every `nqp::` op, with `op` being the name

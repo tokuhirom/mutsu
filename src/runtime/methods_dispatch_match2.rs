@@ -1,5 +1,6 @@
 use super::*;
 use crate::symbol::Symbol;
+use crate::core_ext::MapGrepPlanSlotSourceExt;
 
 impl Interpreter {
     /// Dispatch collection and iteration methods by name.
@@ -493,7 +494,7 @@ impl Interpreter {
         } else {
             crate::value::MapGrepItems::Snapshot(std::sync::Arc::new(items))
         };
-        if items.len() == 0 {
+        if items.is_empty() {
             return Ok(Value::seq(Vec::new()));
         }
         // A `return` callback keeps the older `LazyList` deferral for now

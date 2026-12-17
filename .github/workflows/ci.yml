@@ -302,7 +302,7 @@ jobs:
         run: make check-magic-keys
 
       - name: Raw Array element writes did not grow
-        # A per-file ratchet (ADR-19506): outside src/value/, a raw write into
+        # A per-file ratchet (ADR-19506): outside crates/mutsu-core/src/value/, a raw write into
         # an Array node's element vector (`items_raw_mut`, `live_mut`) skips the
         # ADR-0049 Nil decay. Stores go through the ArrayData store primitive.
         run: make check-array-writes
@@ -391,7 +391,7 @@ jobs:
 
       - name: Value API wall holds
         # A ratchet (docs/nanbox-3b0-api-wall.md): no direct `Value::<Variant>`
-        # outside src/value/. At 0; this keeps it there.
+        # outside crates/mutsu-core/src/value/. At 0; this keeps it there.
         run: make check-value-wall
 
       - name: Every `make checks` guard runs in CI
@@ -478,20 +478,20 @@ jobs:
         # exactly this reason). Nine warnings had accumulated in test code
         # under that blind spot by 2026-09-06.
         #
-        # `-p mutsu -p mutsu-syntax -p mutsu-cli -p mutsu-lsp` in ONE invocation, not a root
+        # `-p mutsu -p mutsu-syntax -p mutsu-core -p mutsu-cli -p mutsu-lsp` in ONE invocation, not a root
         # run plus a separate `-p mutsu-lsp` one: features unify per
         # invocation, and the root's dev-dependency `regex` turns on
         # `regex-syntax` features that `-p mutsu-lsp` alone does not. A
         # different `regex-syntax` is a different build of the whole
         # interpreter, so the separate server step used to check and then
         # compile mutsu a second time -- about 5 of this job's 13 minutes on
-        # every PR. The first three packages are exactly the root's
+        # every PR. The first four packages are exactly the root's
         # `default-members`, so what is linted is unchanged. The server lives
         # in this repository so a parser change that breaks it fails here
         # (ADR-0065 D7); `--all-targets` lints its tests too, whose positional
         # assertions are the only thing standing between a wrong range and a
         # consumer that will never report one (D5).
-        run: cargo clippy --all-targets -p mutsu -p mutsu-syntax -p mutsu-cli -p mutsu-lsp -- -D warnings
+        run: cargo clippy --all-targets -p mutsu -p mutsu-syntax -p mutsu-core -p mutsu-cli -p mutsu-lsp -- -D warnings
 
       - name: Unit tests
         # `--test-threads=1`: the collector's `COLLECTING` flag is
@@ -503,7 +503,7 @@ jobs:
         # ~1s. See docs/flaky-test-policy.md §3.
         #
         # `MUTSU_GC=on`: the crate's own test build defaults the collector OFF
-        # (`gc_enabled` in src/gc/gc_ptr.rs) only because PARALLEL test threads
+        # (`gc_enabled` in crates/mutsu-core/src/gc/gc_ptr.rs) only because PARALLEL test threads
         # cross-talk through that shared state. Serialized as above, that
         # reason is gone, so the unit tests run under the configuration that
         # ships. This used to happen only in the gc-stress job, which left the
@@ -527,7 +527,7 @@ jobs:
         # All four invocations name the same packages, so features unify the
         # same way and nothing is compiled twice.
         run: |
-          P="-p mutsu -p mutsu-syntax -p mutsu-cli -p mutsu-lsp"
+          P="-p mutsu -p mutsu-syntax -p mutsu-core -p mutsu-cli -p mutsu-lsp"
           IN_PROCESS="attribute_source_file_alloc_budget closure_call_intern_budget
             dynamic_method_intern_budget gc_parallel_interpreters
             grammar_parse_alloc_budget long_lived_parse named_call_intern_budget
@@ -1094,7 +1094,7 @@ jobs:
         # empty). Every other pass turns `native` on, so a platform call left
         # behind a feature gate went unseen: the library did not compile at all
         # with no features until #21131.
-        run: cargo clippy -p mutsu --lib -- -D warnings
+        run: cargo clippy -p mutsu -p mutsu-core --lib -- -D warnings
 
       - name: Clippy (alloc-stats measurement build)
         # The opt-in `alloc-stats` feature installs a counting
@@ -1136,8 +1136,8 @@ jobs:
   # nobody reads.
   #
   # It is expensive (~20-25 min, most of it compiling the crate to MIR), so it
-  # is gated on the `gc-value` classification: only a change under `src/gc/**`
-  # or `src/value/**` (plus this workflow and the classifier itself) can affect
+  # is gated on the `gc-value` classification: only a change under `crates/mutsu-core/src/gc/**`
+  # or `crates/mutsu-core/src/value/**` (plus this workflow and the classifier itself) can affect
   # the property, which is ~8% of merges measured over the last 300. Like the
   # docs-only skip above this must be a job-level `if:`, never a workflow-level
   # `paths` filter — a check run that is never created stays pending forever and
@@ -1214,7 +1214,7 @@ jobs:
       # Miri interprets every step, so a test that hammers a race (threads ×
       # tens of thousands of iterations) can run for hours where it takes
       # milliseconds natively. `concurrent_buffer_and_drain_never_wraps_the_approx_count`
-      # in `src/gc/gc_ptr.rs` is the worked example: 200k allocations across four
+      # in `crates/mutsu-core/src/gc/gc_ptr.rs` is the worked example: 200k allocations across four
       # threads against a spinning drainer, ignored under Miri with a comment
       # saying why. Two conditions make that legitimate — say both in the
       # comment you leave:
@@ -1231,12 +1231,11 @@ jobs:
           # The GC's stats and verify hooks read the clock and the environment.
           MIRIFLAGS: -Zmiri-disable-isolation
         run: |
-          cargo miri test -p mutsu --no-default-features --features native \
-            --lib gc:: -- --test-threads=1 --skip gc::soundness_smoke
-          cargo miri test -p mutsu --no-default-features --features native \
-            --lib value::native_cache_shapes -- --test-threads=1
-          cargo miri test -p mutsu --no-default-features --features native \
-            --lib value::seq_body_shapes -- --test-threads=1
+          # `Gc` and the containers live in `mutsu-core` (ADR-22524), whose
+          # tests need no interpreter and no features.
+          cargo miri test -p mutsu-core --lib gc:: -- --test-threads=1
+          cargo miri test -p mutsu-core --lib value::native_cache_shapes -- --test-threads=1
+          cargo miri test -p mutsu-core --lib value::seq_body_shapes -- --test-threads=1
 
       # Step 2 — the VM-level half (`gc::soundness_smoke`): a real `Interpreter`
       # running a Raku program, so Miri watches the actual `gc_contents_mut` call
@@ -1257,7 +1256,7 @@ jobs:
           MIRIFLAGS: -Zmiri-disable-isolation -Zmiri-ignore-leaks
         run: |
           cargo miri test -p mutsu --no-default-features --features native \
-            --lib gc::soundness_smoke -- --test-threads=1
+            --lib core_test_gc_soundness_smoke -- --test-threads=1
 
   # ADR-8069 / ADR-18637's lock-free cell reads under Miri, as a job of its
   # own so it runs beside `miri` instead of adding ~11 min to it (that job is
@@ -1305,12 +1304,11 @@ jobs:
         env:
           MIRIFLAGS: -Zmiri-disable-isolation -Zmiri-ignore-leaks -Zmiri-tree-borrows
         run: |
-          cargo miri test -p mutsu --no-default-features --features native \
-            --lib value::cell_publish -- --test-threads=1
+          cargo miri test -p mutsu-core --lib value::cell_publish -- --test-threads=1
           # ADR-18752's shared-side stores ride on the snapshot run: a second
           # filter costs ~12 s, a separate invocation ~34 s of Miri startup.
-          cargo miri test -p mutsu --no-default-features --features native \
-            --lib -- --test-threads=1 value::cell_snapshot value::array_shared_store
+          cargo miri test -p mutsu-core --lib -- --test-threads=1 \
+            value::cell_snapshot value::array_shared_store
 
   wasm-e2e:
     # POST-MERGE BY DEFAULT (ADR-11581): runs on `main` (hourly) and in the

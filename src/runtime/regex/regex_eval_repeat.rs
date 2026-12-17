@@ -1,5 +1,6 @@
 use super::super::*;
 use crate::symbol::Symbol;
+use crate::core_ext::RegexCapturesRegexBackrefScopeExt;
 
 impl Interpreter {
     /// The environment a `** {code}` count runs in. Like a `{ ... }` block, the

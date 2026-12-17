@@ -9,6 +9,7 @@ use super::regex_casefold::{casefold_pattern_cached, casefold_text};
 use super::regex_helpers::{map_pos, strip_marks_pattern};
 use super::regex_ltm_fate::{ltm_fate_frame_close_into, ltm_fate_frame_open};
 use super::regex_prefilter::regex_scan_positions;
+use crate::core_ext::RegexCapturesRegexSpanFinishExt;
 
 impl Interpreter {
     /// `:m`: match on the mark-stripped subject.

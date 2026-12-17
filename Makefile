@@ -59,7 +59,7 @@ PROVE_JOBS ?= 4
 # (`named_call_intern_budget`, found by the first `scripts/dev gate` run).
 test: checks
 	@mkdir -p tmp
-	(cargo build --release && RUST_MIN_STACK=8388608 MUTSU_GC=on cargo test -p mutsu -p mutsu-syntax -p mutsu-cli -p mutsu-lsp -- --test-threads=1 && MUTSU_BIN='$(CARGO_TARGET_DIR)/release/mutsu' MUTSU_T_TIMEOUT=60 prove -r -e 'scripts/run-t-test.sh' t/) 2>&1 | tee tmp/make-test.log
+	(cargo build --release && RUST_MIN_STACK=8388608 MUTSU_GC=on cargo test -p mutsu -p mutsu-syntax -p mutsu-core -p mutsu-cli -p mutsu-lsp -- --test-threads=1 && MUTSU_BIN='$(CARGO_TARGET_DIR)/release/mutsu' MUTSU_T_TIMEOUT=60 prove -r -e 'scripts/run-t-test.sh' t/) 2>&1 | tee tmp/make-test.log
 
 # The static guards: no build, seconds in total. `make test` depends on them,
 # and `scripts/dev gate` runs them as its first stage (`checks`), ahead of
@@ -86,7 +86,7 @@ lint:
 	else \
 	  echo "lint: wasm32-unknown-unknown target not installed; skipping the wasm32 clippy pass (CI lint-configs runs it)"; \
 	fi
-	cargo clippy -p mutsu --lib -- -D warnings
+	cargo clippy -p mutsu -p mutsu-core --lib -- -D warnings
 	cargo clippy --features alloc-stats --all-targets -- -D warnings
 	RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --document-private-items
 

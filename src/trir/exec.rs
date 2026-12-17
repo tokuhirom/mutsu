@@ -13,6 +13,7 @@
 
 use super::frame::TrFrame;
 use super::{TrChunk, TrOp};
+use crate::core_ext::NqpAttrConvNqpAttrExt;
 use crate::opcode::CompiledFns;
 use crate::runtime::Interpreter;
 use crate::runtime::nqp_native as nat;

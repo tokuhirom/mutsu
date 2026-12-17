@@ -4,9 +4,16 @@
 use super::TrLink;
 use crate::symbol::Symbol;
 
-impl TrLink {
+/// `TrLink` methods kept beside their callers: `TrLink` lives in `mutsu-core`,
+/// and an inherent method has to live in its type's crate (ADR-22524 D2).
+pub(crate) trait TrLinkLinkExt: Sized {
+    fn to(key: Symbol, cf: &crate::opcode::CompiledFunction) -> Option<Self>;
+    fn current_in(&self, fns: &crate::opcode::CompiledFns) -> bool;
+}
+
+impl TrLinkLinkExt for TrLink {
     /// Link to `cf`, registered under `key`, when it has a chunk.
-    pub(crate) fn to(key: Symbol, cf: &crate::opcode::CompiledFunction) -> Option<Self> {
+    fn to(key: Symbol, cf: &crate::opcode::CompiledFunction) -> Option<Self> {
         if let Some(chunk) = &cf.trir {
             chunk.note_def_file(cf);
         }
@@ -24,7 +31,7 @@ impl TrLink {
     /// all (a module routine's nested-sub table) has nothing to say, and the
     /// link stands.
     #[inline]
-    pub(crate) fn current_in(&self, fns: &crate::opcode::CompiledFns) -> bool {
+    fn current_in(&self, fns: &crate::opcode::CompiledFns) -> bool {
         fns.get(&self.key)
             .is_none_or(|cf| cf.fingerprint == self.fingerprint)
     }
