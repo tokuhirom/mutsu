@@ -961,6 +961,7 @@ impl RuntimeError {
         }
     }
 
+    #[inline]
     pub fn return_signal(value: Value) -> Self {
         Self {
             message: std::borrow::Cow::Borrowed("CX::Return"),

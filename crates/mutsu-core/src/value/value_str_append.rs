@@ -20,6 +20,7 @@ impl Value {
     /// this is not a `Str`.
     ///
     /// Cost: O(1).
+    #[inline]
     pub fn into_str_arc(self) -> Result<Arc<super::StrBody>, Value> {
         if self.is_str_value() {
             match self.into_repr() {
