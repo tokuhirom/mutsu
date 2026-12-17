@@ -66,18 +66,19 @@ needs no materialization and no layout.
 
 ### D1. An inlined constructing method
 
-A borrowed call shape on a carried or virtual receiver (ADR-22416 D4) is also inlined when the
-site IC's method kernel for the receiver's class ends in `KOp::New(c, n)` and, at kernel compile
-time, all of these hold:
+A method call whose receiver is a virtual object (D3) is also inlined when the site IC's method
+kernel for the receiver's class ends in `KOp::New(c, n)` and, at kernel compile time, all of
+these hold:
 
 - the ops before the `New` are on the numeric lane's list (`numeric_ops`), with the same
-  accessor and parameter rules as D4 of ADR-22416. They compute the `n` named arguments;
+  accessor rules as D4 of ADR-22416, plus `Param(i)` of a positional argument that types as
+  `Int` or `Num` (D3). They compute the `n` named arguments;
 - the construction is current: the method body's `GetBareWord` memo answers `c`
   (`push_bare_word_memo_hit`), and the body's construction site has a `CtorKvSiteMemo` entry for
   `c`, these keys, the registry write generation and the spec gate epoch, with `direct` set and
   `lazy_ok` (as the method kernel itself requires, `vm_method_kernel_ctor`);
 - no class declares a `DESTROY` (as ADR-22416 D2);
-- every argument types as `Int` or `Num`.
+- every argument of the construction types as `Int` or `Num`.
 
 The inlined program computes the arguments. Its result is a **virtual temporary**: one lane per
 attribute the direct construction stores, in the memo's `direct` order, holding the argument's
@@ -90,7 +91,7 @@ consume it, and that op must be the next one that takes a value from the stack:
 
 | use | lowering |
 |---|---|
-| receiver of an inlined call (ADR-22416 D4, or D1 here) on a stack receiver (D3) | its lanes, as `self` |
+| receiver of an inlined call (ADR-22416 D4, or D1 here) on a virtual receiver (D3) | its lanes, as `self` |
 | receiver of a generated accessor (`.x`) | the lane |
 
 Any other consumer escapes the value and declines the whole region: a store (including
@@ -99,13 +100,25 @@ carries it to a join. A temporary therefore never lives across an iteration boun
 bail point after its last use, or the loop's exit. That is why it needs neither a layout nor a
 materialization path.
 
-### D3. Calls on a stack receiver
+### D3. Calls on a virtual receiver, with arguments from the stack
 
-`CallMethod` / `CallMethodMut` with no target slot whose receiver types as `K::VTemp(c)` is
-resolved like a borrowed shape. Resolution uses the call site's IC entry for `c`, and the same
-admission rules apply (D4 of ADR-22416, or D1 here). The program's reads of `self`'s attributes
-(`Attr`, a `SelfMethod` resolved to a generated accessor) read the temporary's lanes. Its
-arguments are the values below the receiver on the stack, typed as in D4 of ADR-22416.
+ADR-22416 D4 inlines only the borrowed call shape: every operand a `GetLocal` of an object slot.
+`$p.shift(1)` has an `Int` argument and `.len2` has a stack receiver, so neither is that shape.
+This ADR admits a plain `CallMethod` / `CallMethodMut` (no modifier, no named arguments, no
+slip) when its receiver types as a virtual object:
+
+- a `GetLocal` of an E2 virtual slot (ADR-22416 D2), read only as such a receiver. The typing
+  pass gives the read a kind (`K::VirtRef`) that only the call consumes, so any other use still
+  declines as before; or
+- a virtual temporary (D1, D2).
+
+Its positional arguments are the values above the receiver on the stack, each typed as `Int` or
+`Num` by the region. The call is resolved like a borrowed shape: by the call site's IC entry for
+the receiver's class, with the same admission rules (D4 of ADR-22416, or D1 here). The
+program's reads of `self`'s attributes (`Attr`, a `SelfMethod` resolved to a generated
+accessor) read the receiver's lanes. A `Param(i)` reads the `i`th argument's value. The kinds
+come from the lanes' and arguments' types, not from a sample object, so a temporary needs no
+instance to resolve against.
 
 A chain (`$p.shift(1).shift(2).len2`) composes: each constructing call consumes one temporary
 and produces the next.
@@ -167,7 +180,7 @@ existing ones, and the differential fixture covers each consumer in D2.
 
 | stage | content | target |
 |---|---|---|
-| O1 | D1-D5: constructing methods inlined, virtual temporaries, calls on a stack receiver; the D6 fixture | `objects` loop enters a kernel; ≤ 300 Ir per iteration |
+| O1 | D1-D5: constructing methods inlined, virtual temporaries, calls on a virtual receiver with stack arguments; the D6 fixture | `objects` loop enters a kernel; ≤ 300 Ir per iteration |
 
 Close: `objects-steady+jit` ≤ 2x rakupp on the rakupp-suite bench CI median.
 
