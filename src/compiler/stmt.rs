@@ -3999,8 +3999,8 @@ impl Compiler {
                         }
                         body
                     };
-                    if ladder {
-                        self.compile_given_ladder(body, topic_slot.unwrap());
+                    if ladder && let Some(slot) = topic_slot {
+                        self.compile_given_ladder(body, slot);
                     }
                     for (i, s) in body.iter().enumerate().filter(|_| !ladder) {
                         let is_last = i == body.len() - 1;
