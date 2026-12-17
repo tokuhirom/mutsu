@@ -7,13 +7,17 @@
 use super::RakuAstNode;
 use crate::ast::HostValue;
 
+/// The binding of a declared-ahead unit variable and its initializer's
+/// assignment (see [`ModelHooks::unit_var_rewrite`]).
+pub type UnitVarRewrite = (RakuAstNode, Option<RakuAstNode>);
+
 /// The object model's answers.
 pub struct ModelHooks {
     /// The type a package node's `meta-object` already declared (ADR-17472).
     pub declared_type: fn(&RakuAstNode) -> Option<HostValue>,
     /// A unit variable a package declared ahead closes over: the binding of
     /// the shared container and the assignment of the initializer (#17522).
-    pub unit_var_rewrite: fn(&RakuAstNode) -> Option<(RakuAstNode, Option<RakuAstNode>)>,
+    pub unit_var_rewrite: fn(&RakuAstNode) -> Option<UnitVarRewrite>,
     /// The node of a literal value the frontend cannot spell by itself (a
     /// rational, a regex, a signature, an object).
     pub view_value_literal: fn(

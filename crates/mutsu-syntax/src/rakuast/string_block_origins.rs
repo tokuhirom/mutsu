@@ -64,7 +64,7 @@ fn mark_statement_keys(list: &mut RakuAstNode) {
         };
         let mut statement = RakuAstNode::clone(statement);
         statement.origin.0 =
-            super::unit_source::span_origin(SrcSpan::new(from, to), true).map(Item::from);
+            super::unit_source::span_origin(SrcSpan::new(from, to), true);
         *held = Item::rakuast(Box::new(statement));
     }
 }

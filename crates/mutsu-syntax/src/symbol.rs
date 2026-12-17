@@ -613,6 +613,12 @@ pub struct SymbolMemo {
     chunks: [OnceLock<Box<[AtomicU16; FLAG_CHUNK_LEN]>>; FLAG_CHUNKS],
 }
 
+impl Default for SymbolMemo {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl SymbolMemo {
     const COMPUTED: u16 = 1 << 15;
 
@@ -662,6 +668,12 @@ impl SymbolMemo {
 /// is pure, so a racing writer stores the same id.
 pub struct SymbolSymMemo {
     chunks: [OnceLock<Box<[AtomicU32; FLAG_CHUNK_LEN]>>; FLAG_CHUNKS],
+}
+
+impl Default for SymbolSymMemo {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl SymbolSymMemo {

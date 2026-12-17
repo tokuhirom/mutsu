@@ -264,6 +264,13 @@ impl Item {
     }
 }
 
+/// A hash's entries, key and value, in order.
+pub type HashEntries = Vec<(String, Item)>;
+
+/// What [`ItemHost::normalize_host`] answers: the normalized item, `None`
+/// when nothing changes.
+pub type NormalizedHost = Result<Option<Item>, crate::ast::parse_failure::ParseFailure>;
+
 /// What the host answers about its objects in a tree, and the string form
 /// of the literal kinds whose spelling the runtime owns (a float's, a
 /// rational's). The host installs it before it builds or reads a tree.
@@ -298,7 +305,7 @@ pub struct ItemHost {
     /// A new `Map` (an immutable hash) holding `entries`.
     pub make_map: fn(Vec<(String, Item)>) -> Item,
     /// A host hash's entries, `None` for a non-hash.
-    pub hash_entries: fn(&HostValue) -> Option<Vec<(String, Item)>>,
+    pub hash_entries: fn(&HostValue) -> Option<HashEntries>,
     /// The item's `.raku`.
     pub raku: fn(&Item) -> String,
     /// The item's name as a debug message shows it (`unbox_debug_name`).
@@ -320,8 +327,7 @@ pub struct ItemHost {
     /// A host node value normalized for lowering (`subclass::normalize_for_lower`):
     /// a user subclass instance becomes its native base node; `None` when
     /// nothing changes.
-    pub normalize_host:
-        fn(&HostValue, usize) -> Result<Option<Item>, crate::ast::parse_failure::ParseFailure>,
+    pub normalize_host: fn(&HostValue, usize) -> NormalizedHost,
     /// The RakuAST gist of a host node value (a node, a user subclass
     /// instance of one, a mixin over one, or a `config` pair holding one) at
     /// `indent`; `None` for any other host value.

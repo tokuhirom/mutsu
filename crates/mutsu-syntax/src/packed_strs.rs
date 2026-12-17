@@ -28,6 +28,12 @@ impl PackedStrs {
 
     /// The number of entries.
     // Cost: O(1).
+    /// Whether the table has no entries.
+    // Cost: O(1).
+    pub const fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
     pub const fn len(&self) -> usize {
         self.ends.len()
     }

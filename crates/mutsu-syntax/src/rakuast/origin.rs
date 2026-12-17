@@ -316,7 +316,7 @@ pub fn set_span(node: &mut RakuAstNode, span: crate::ast::SrcSpan) {
                 | super::RakuAstClass::Method
                 | super::RakuAstClass::Submethod
         );
-        node.origin.0 = super::unit_source::span_origin(span, key).map(Item::from);
+        node.origin.0 = super::unit_source::span_origin(span, key);
     }
 }
 

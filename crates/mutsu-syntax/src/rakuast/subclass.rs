@@ -24,7 +24,7 @@ pub fn gist_at(class_name: &str, node: &RakuAstNode, indent: usize) -> String {
 pub fn is_node_item(item: &Item) -> bool {
     match item {
         Item::Node(_) => true,
-        Item::Lit(lit) => lit.host().is_some_and(|host| item_is_node(host)),
+        Item::Lit(lit) => lit.host().is_some_and(item_is_node),
         _ => false,
     }
 }
