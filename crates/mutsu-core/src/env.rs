@@ -1452,6 +1452,13 @@ impl Env {
         self.tombstones.as_ref().is_some_and(|t| t.contains(&key))
     }
 
+    /// The keys this scoped overlay deleted (its tombstones): with
+    /// [`Self::overlay_iter`], everything this tier changed.
+    // Cost: O(1) to build; O(t) to walk, t = tombstones.
+    pub fn tombstoned_keys(&self) -> impl Iterator<Item = Symbol> + '_ {
+        self.tombstones.iter().flat_map(|t| t.iter().copied())
+    }
+
     /// True if this env has a parent tier (i.e. it is a scoped child).
     #[inline(always)]
     pub fn is_scoped(&self) -> bool {
@@ -3351,7 +3358,12 @@ impl Env {
             .collect()
     }
 
+    /// The names visible from this env (overlay, parent chain, base tier,
+    /// capture fallback, minus tombstones) that `keep` accepts. `keep` reads
+    /// each name in place: only the accepted ones are copied out.
+    // Cost: O(n), n = entries in every tier walked (the base tier included).
     pub fn visible_keys_where(&self, keep: impl Fn(&str) -> bool + Copy) -> HashSet<String> {
+        let kept = |k: &Symbol| k.with_str(keep).then(|| k.resolve());
         let mut out: HashSet<String> = match &self.parent {
             Some(parent) => parent.visible_keys_where(keep),
             None => {
@@ -3359,34 +3371,23 @@ impl Env {
                     Some(base) => Some(base),
                     None => global_base(),
                 };
-                tier.map(|b| {
-                    b.keys()
-                        .map(|k| k.resolve())
-                        .filter(|k| keep(k))
-                        .collect::<HashSet<String>>()
-                })
-                .unwrap_or_default()
+                tier.map(|b| b.keys().filter_map(kept).collect::<HashSet<String>>())
+                    .unwrap_or_default()
             }
         };
         if let Some(fb) = &self.fallback {
-            for k in fb.keys() {
-                let name = k.resolve();
-                if keep(&name) {
-                    out.insert(name);
+            out.extend(fb.keys().filter_map(kept));
+        }
+        if let Some(tomb) = &self.tombstones
+            && !out.is_empty()
+        {
+            for k in tomb.iter() {
+                if let Some(name) = kept(k) {
+                    out.remove(&name);
                 }
             }
         }
-        if let Some(tomb) = &self.tombstones {
-            for k in tomb.iter() {
-                out.remove(&k.resolve());
-            }
-        }
-        for k in self.inner.keys() {
-            let name = k.resolve();
-            if keep(&name) {
-                out.insert(name);
-            }
-        }
+        out.extend(self.inner.keys().filter_map(kept));
         out
     }
 

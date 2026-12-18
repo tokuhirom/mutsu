@@ -1,0 +1,336 @@
+//! The type-registry half of an `EVAL` unit's rollback (ADR-22586 D1): the
+//! snapshot taken before the unit runs, and the restore after it, which
+//! skips every table the unit did not write.
+
+use super::*;
+use crate::symbol::Symbol;
+
+/// The type-registry tables an `EVAL` unit may declare into, as they were
+/// before it ran. Every table is copy-on-write, so taking this is O(1) per
+/// table, except `method_rows`.
+pub(super) struct EvalTypeSnapshot {
+    roles: crate::runtime::registry::RoleTable,
+    user_declared_roles: crate::runtime::registry_cow_table::CowTable<rustc_hash::FxHashSet<String>>,
+    role_candidates: crate::runtime::registry::Sharded<String, crate::runtime::registry_cow_table::CowTable<Vec<RoleCandidateDef>>>,
+    role_type_params: crate::runtime::registry::Sharded<String, Vec<String>>,
+    role_parents: crate::runtime::registry::Sharded<String, Vec<String>>,
+    role_hides: crate::runtime::registry::Sharded<String, Vec<String>>,
+    classes: crate::runtime::registry_class_table::ClassTable,
+    method_rows: HashMap<String, Vec<(Symbol, Vec<MethodDef>)>>,
+    hidden_classes: crate::runtime::registry_cow_table::CowTable<rustc_hash::FxHashSet<String>>,
+    hidden_defer_parents: crate::runtime::registry::Sharded<String, rustc_hash::FxHashSet<String>>,
+    class_composed_roles: crate::runtime::registry_composed_role_table::ComposedRoleTable,
+    class_direct_composed_roles: crate::runtime::registry_composed_role_table::ComposedRoleTable,
+    class_role_param_bindings: crate::runtime::registry::Sharded<String, rustc_hash::FxHashMap<String, Value>>,
+}
+
+impl Interpreter {
+    /// Take the [`EvalTypeSnapshot`] for the unit about to run. The unit's
+    /// own user-declared roles start empty, so the restore can tell them from
+    /// the caller's.
+    // Cost: O(t) for the tables (reference-count bumps), plus O(m) for the
+    // method rows, m = user classes with method rows.
+    pub(super) fn snapshot_eval_types(&mut self) -> EvalTypeSnapshot {
+        let roles_snapshot = self.types.registry().roles.clone();
+        let user_declared_roles_snapshot =
+            std::mem::take(&mut self.types.registry_mut().user_declared_roles);
+        let role_candidates_snapshot = self.types.registry().role_candidates.clone();
+        let role_type_params_snapshot = self.types.registry().role_type_params.clone();
+        let role_parents_snapshot = self.types.registry().role_parents.clone();
+        let role_hides_snapshot = self.types.registry().role_hides.clone();
+        let classes_snapshot = self.types.registry().classes.clone();
+        // ADR-0019 F4c-9b: `classes_snapshot` no longer carries method rows
+        // (there is no `ClassDef::methods` field left), so snapshot the
+        // canonical table's rows for every class here too -- before the
+        // EVAL runs and can mutate/clear them -- for the resurrected-class
+        // repair below to restore from.
+        // Only the classes that have rows: a class left out restores to no
+        // rows, which is what it had.
+        let method_rows_snapshot: HashMap<String, Vec<(crate::symbol::Symbol, Vec<MethodDef>)>> =
+            self.types.registry()
+                .user_method_rows_by_owner_name(|name| classes_snapshot.contains_key(name));
+        let hidden_classes_snapshot = self.types.registry().hidden_classes.clone();
+        let hidden_defer_parents_snapshot = self.types.registry().hidden_defer_parents.clone();
+        let class_composed_roles_snapshot = self.types.registry().class_composed_roles.clone();
+        let class_direct_composed_roles_snapshot =
+            self.types.registry().class_direct_composed_roles.clone();
+        let class_role_param_bindings_snapshot = self.types.registry().class_role_param_bindings.clone();
+        EvalTypeSnapshot {
+            roles: roles_snapshot,
+            user_declared_roles: user_declared_roles_snapshot,
+            role_candidates: role_candidates_snapshot,
+            role_type_params: role_type_params_snapshot,
+            role_parents: role_parents_snapshot,
+            role_hides: role_hides_snapshot,
+            classes: classes_snapshot,
+            hidden_classes: hidden_classes_snapshot,
+            hidden_defer_parents: hidden_defer_parents_snapshot,
+            class_composed_roles: class_composed_roles_snapshot,
+            class_direct_composed_roles: class_direct_composed_roles_snapshot,
+            class_role_param_bindings: class_role_param_bindings_snapshot,
+            method_rows: method_rows_snapshot,
+        }
+    }
+
+    /// Put the type registry and the environment's type entries back after
+    /// an `EVAL` unit ran, keeping what the caller may still see: a role
+    /// the unit returned, and declarations another thread made meanwhile.
+    /// `failed_classes` are the classes whose declaration died in the unit
+    /// (a trait or `BEGIN` that throws): they are discarded with the unit, as
+    /// rakudo does, so a later `EVAL` can declare the name again. A class the
+    /// caller already had (an `augment` that died) is not new, so it keeps
+    /// its snapshot.
+    // Cost: O(t + r) when the unit wrote no type table (t = tables, r = the
+    // caller's user-declared roles); otherwise O(T + E), T = registry types,
+    // E = environment entries.
+    pub(super) fn restore_eval_types(
+        &mut self,
+        snap: EvalTypeSnapshot,
+        result: &Result<Value, RuntimeError>,
+        failed_classes: &HashSet<String>,
+        current_env: &crate::env::Env,
+        env_snapshot: &crate::env::Env,
+    ) {
+        let eval_role_names: std::collections::HashSet<String> = current_env
+            .keys()
+            .filter_map(|key| key.strip_prefix_str("__mutsu_eval_role::"))
+            .collect();
+        if eval_role_names.is_empty()
+            && failed_classes.is_empty()
+            && !crate::runtime::eval_caller_world::fast_paths_off()
+            && self.eval_type_tables_unchanged(&snap)
+        {
+            self.restore_unwritten_eval_types(snap, current_env, env_snapshot);
+            return;
+        }
+        // An EVAL may return a role type object (`my $r = EVAL 'unit role R;'`).
+        // That object remains usable by its caller, so preserve exactly that
+        // role's registry entries while isolating every other EVAL-local role.
+        let returned_role_names: std::collections::HashSet<String> = result
+            .as_ref()
+            .ok()
+            .and_then(|value| match value.view() {
+                crate::value::ValueView::Package(name)
+                    if eval_role_names.contains(&name.resolve()) =>
+                {
+                    Some(name.resolve())
+                }
+                _ => None,
+            })
+            .into_iter()
+            .collect();
+        let current_roles = self.types.registry().roles.clone();
+        let keep_role =
+            |name: &str| !eval_role_names.contains(name) || returned_role_names.contains(name);
+        let is_eval_role_artifact = |name: &str| {
+            eval_role_names.iter().any(|role| {
+                !returned_role_names.contains(role)
+                    && (name == role
+                        || name
+                            .strip_prefix(role)
+                            .is_some_and(|suffix| suffix.starts_with('[')))
+            })
+        };
+        // A class whose declaration died while the unit compiled it (a trait or
+        // `BEGIN` that throws) is discarded with the unit, as rakudo does, so
+        // a later `EVAL` can declare the name again. A class the caller already
+        // had (an `augment` that died) is not new, so it keeps its snapshot.
+        let mut current_classes = self.types.registry().classes.clone();
+        current_classes.retain_names(|name| !is_eval_role_artifact(name) && !failed_classes.contains(name));
+        let current_type_keys: rustc_hash::FxHashSet<String> = current_roles
+            .keys()
+            .filter(|name| keep_role(name))
+            .chain(current_classes.keys())
+            .cloned()
+            .collect();
+        let snapshot_type_keys: rustc_hash::FxHashSet<String> = snap.roles
+            .keys()
+            .chain(snap.classes.keys())
+            .cloned()
+            .collect();
+        // ADR-0019 F4c-8(b): the classes whose canonical method table
+        // actually needs a registry re-derive after the `classes = snapshot;
+        // classes.extend(current)` merge below -- computed now, before that
+        // merge consumes `snap.classes`. `extend` makes `current` win
+        // for every key `current` has, so the merge's only real effect is
+        // *resurrecting* keys the EVAL removed (`withdraw_role_pun`, ...);
+        // every other class's
+        // `method_entries` rows are already correct, kept in sync live by
+        // whatever ran during the EVAL itself.
+        let resurrected_classes: Vec<String> = snap.classes
+            .keys()
+            .filter(|name| !current_classes.contains_key(name))
+            .cloned()
+            .collect();
+        // The merge is `snapshot` overlaid with what the EVAL left (minus its
+        // own lexical artifacts), done in place under ONE write guard: the
+        // registry is shared by every thread (ADR-17216), and a declaration
+        // another thread made while this EVAL ran must survive it. Reading
+        // the tables and writing a merged copy back in separate steps lost
+        // such a declaration.
+        {
+            let mut guard = self.types.registry_mut();
+            let reg = &mut *guard;
+            /// Put back every entry of `snapshot` whose key the table lost.
+            fn refill<K, V>(
+                table: &mut crate::runtime::registry::Sharded<K, V>,
+                snapshot: &crate::runtime::registry::Sharded<K, V>,
+            ) where
+                K: std::hash::Hash + Eq + Clone,
+                V: Clone,
+            {
+                for (key, value) in snapshot.iter() {
+                    if !table.contains_key(key) {
+                        table.insert(key.clone(), value.clone());
+                    }
+                }
+            }
+            reg.roles.retain(|name, _| keep_role(name));
+            refill(&mut reg.roles, &snap.roles);
+            reg.role_candidates.retain(|name, _| keep_role(name));
+            refill(&mut reg.role_candidates, &snap.role_candidates);
+            reg.role_type_params.retain(|name, _| keep_role(name));
+            refill(&mut reg.role_type_params, &snap.role_type_params);
+            reg.role_parents.retain(|name, _| keep_role(name));
+            refill(&mut reg.role_parents, &snap.role_parents);
+            reg.role_hides.retain(|name, _| keep_role(name));
+            refill(&mut reg.role_hides, &snap.role_hides);
+            reg.classes
+                .retain_names(|name| !is_eval_role_artifact(name) && !failed_classes.contains(name));
+            reg.classes.refill_from(&snap.classes);
+            reg.hidden_classes
+                .retain(|name| !failed_classes.contains(name));
+            reg.hidden_classes
+                .extend(snap.hidden_classes.iter().cloned());
+            refill(
+                &mut reg.hidden_defer_parents,
+                &snap.hidden_defer_parents,
+            );
+            let drops_composition = |name: &str, roles: &Vec<String>| {
+                is_eval_role_artifact(name)
+                    || failed_classes.contains(name)
+                    || roles.iter().any(|role| eval_role_names.contains(role))
+            };
+            reg.class_composed_roles
+                .retain(|name, roles| !drops_composition(name, roles));
+            reg.class_composed_roles.refill_from(&snap.class_composed_roles);
+            reg.class_direct_composed_roles
+                .retain(|name, roles| !drops_composition(name, roles));
+            reg.class_direct_composed_roles.refill_from(&snap.class_direct_composed_roles);
+            reg.class_role_param_bindings
+                .retain(|name, _| !is_eval_role_artifact(name) && !failed_classes.contains(name));
+            refill(
+                &mut reg.class_role_param_bindings,
+                &snap.class_role_param_bindings,
+            );
+            // The roles this EVAL declared are not user-declared outside it;
+            // another thread's are.
+            reg.user_declared_roles
+                .retain(|name| !eval_role_names.contains(name));
+            reg.user_declared_roles
+                .extend(snap.user_declared_roles.iter().cloned());
+        }
+        // ADR-0019 F4c-8(b): this used to loop over every class in the
+        // registry (O(all classes) x O(total table rows), to repair at most
+        // a handful of owners); scoping to `resurrected_classes` (computed
+        // above, before the merge) is O(resurrected) instead. Every other
+        // class's `method_entries` rows are already correct and untouched
+        // by the snapshot/extend dance.
+        // The method rows a discarded class registered before it died.
+        for class_name in failed_classes {
+            let owner = crate::symbol::Symbol::intern(class_name);
+            self.types.registry_mut().restore_user_method_rows(owner, Vec::new());
+        }
+        for class_name in resurrected_classes {
+            let owner = crate::symbol::Symbol::intern(&class_name);
+            let rows = snap.method_rows
+                .get(&class_name)
+                .cloned()
+                .unwrap_or_default();
+            self.types.registry_mut().restore_user_method_rows(owner, rows);
+            self.types.registry_mut().sync_accessor_entries(owner);
+        }
+        for key in current_type_keys.union(&snapshot_type_keys) {
+            if let Some(value) = current_env.get(key).cloned() {
+                self.env.insert(key.clone(), value);
+            } else if let Some(value) = env_snapshot.get(key).cloned() {
+                self.env.insert(key.clone(), value);
+            } else {
+                self.env.remove(key);
+            }
+        }
+    }
+
+    /// Whether the unit wrote none of the type tables `snap` holds: each is
+    /// still the very copy-on-write table the snapshot shares (a write
+    /// through `DerefMut` replaces it), and the unit declared no role.
+    // Cost: O(1).
+    fn eval_type_tables_unchanged(&self, snap: &EvalTypeSnapshot) -> bool {
+        let reg = self.types.registry();
+        reg.user_declared_roles.is_empty()
+            && reg.roles.shares_with(&snap.roles)
+            && reg.role_candidates.shares_with(&snap.role_candidates)
+            && reg.role_type_params.shares_with(&snap.role_type_params)
+            && reg.role_parents.shares_with(&snap.role_parents)
+            && reg.role_hides.shares_with(&snap.role_hides)
+            && reg.classes.shares_with(&snap.classes)
+            && reg.hidden_classes.shares_with(&snap.hidden_classes)
+            && reg.hidden_defer_parents.shares_with(&snap.hidden_defer_parents)
+            && reg.class_composed_roles.shares_with(&snap.class_composed_roles)
+            && reg.class_direct_composed_roles.shares_with(&snap.class_direct_composed_roles)
+            && reg.class_role_param_bindings.shares_with(&snap.class_role_param_bindings)
+    }
+
+    /// [`Self::restore_eval_types`] for a unit that wrote no type table: the
+    /// registry is already the caller's, so only the caller's user-declared
+    /// roles go back, and the environment entries of type names the unit
+    /// deleted. The full restore re-sets every type name's entry; for a name
+    /// the unit did not delete that writes back the value it already reads.
+    // Cost: O(r + w), r = the caller's user-declared roles, w = environment
+    // entries the unit's own tier wrote or deleted. A deletion of a name some
+    // lower tier (parent chain, base, capture fallback) still holds leaves a
+    // tombstone, so the overlay and the tombstones see every deletion.
+    fn restore_unwritten_eval_types(
+        &mut self,
+        snap: EvalTypeSnapshot,
+        current_env: &crate::env::Env,
+        env_snapshot: &crate::env::Env,
+    ) {
+        if !snap.user_declared_roles.is_empty() {
+            self.types.registry_mut().user_declared_roles = snap.user_declared_roles;
+        }
+        let deleted: Vec<Symbol> = if current_env.ptr_eq(env_snapshot)
+            && current_env.tombstoned_keys().next().is_none()
+        {
+            Vec::new()
+        } else {
+            let reg = self.types.registry();
+            let is_type = |key: &Symbol| {
+                key.with_str(|name| reg.classes.contains_key(name) || reg.roles.contains_key(name))
+            };
+            env_snapshot
+                .overlay_iter()
+                .map(|(key, _)| *key)
+                .chain(current_env.tombstoned_keys())
+                .filter(|key| current_env.get_sym(*key).is_none() && is_type(key))
+                .collect()
+        };
+        for key in deleted {
+            if let Some(value) = env_snapshot.get_sym(key).cloned() {
+                self.env.insert_sym(key, value);
+            }
+        }
+        #[cfg(debug_assertions)]
+        {
+            let reg = self.types.registry();
+            for name in reg.classes.keys().chain(reg.roles.keys()) {
+                let key = Symbol::intern(name);
+                debug_assert_eq!(
+                    self.env.get_sym(key).is_some(),
+                    current_env.get_sym(key).is_some() || env_snapshot.get_sym(key).is_some(),
+                    "ADR-22586 D1: EVAL rollback fast path lost the entry of type {name}"
+                );
+            }
+        }
+    }
+}
