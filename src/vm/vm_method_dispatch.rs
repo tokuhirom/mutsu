@@ -210,6 +210,9 @@ impl Interpreter {
         // where `method m { $_ = ... }`). Clear it here, journaled by the
         // frame's readonly scope so it is restored on return; an explicit
         // (readonly) `$_` parameter re-marks it during param binding.
+        // The caller's verdict is kept for the binder: a read-only `for`
+        // topic handed to an `is rw` parameter is refused (#22641).
+        let caller_topic_readonly = self.lexicals.is_readonly("_");
         self.lexicals.unmark_readonly_topic();
 
         // ADR-0035 slice 2: a body that reads `CALLER::`/`callframe()` needs a
@@ -708,7 +711,7 @@ impl Interpreter {
                 &bind_params,
                 &args,
                 bind_param_def_syms,
-                skip_constraint_recheck
+                (skip_constraint_recheck, caller_topic_readonly)
             )
         ) {
             Ok(bindings) => bindings,

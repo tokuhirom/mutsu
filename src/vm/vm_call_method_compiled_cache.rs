@@ -263,8 +263,8 @@ impl Interpreter {
             // `VarRef` / `ContainerRef`: cloning every argument just to look at
             // it made a named-argument `Pair` take a refcount round trip that
             // lands in the GC candidate buffer on drop.
-            let unwrapped: Option<Value> = match raw.view() {
-                ValueView::VarRef { name, value, .. } => {
+            let unwrapped: Option<Value> = match raw.is_varref().then(|| raw.view()) {
+                Some(ValueView::VarRef { name, value, .. }) => {
                     // The symbol is at hand and the env's own `Str` is borrowed,
                     // so a typed variable argument costs no re-intern of its
                     // name and no copy of its constraint per call.
@@ -320,8 +320,8 @@ impl Interpreter {
             // a different type (`array` is not a `List`), so it keys by its own
             // declared type: `(List:D $a)` and `(array:D $a)` must not share a
             // cached winner (PDF::Grammar::Test's `json-eqv`).
-            let native_array_key = match a.view() {
-                ValueView::Array(data, _) => data
+            let native_array_key = match a.is_array_view_value().then(|| a.view()) {
+                Some(ValueView::Array(data, _)) => data
                     .declared_type
                     .as_deref()
                     .filter(|d| *d == "array" || d.starts_with("array["))
@@ -332,8 +332,9 @@ impl Interpreter {
             // `Pair @kv` parameter by its element type, which its `Array`
             // key does not carry: `(Pair @kv)` and `(Array[Pair] @m)` must
             // not share a cached winner (Text::LTSV's `stringify`).
-            if let ValueView::Array(data, _) = a.view()
-                && native_array_key.is_none()
+            if native_array_key.is_none()
+                && a.is_array_view_value()
+                && let ValueView::Array(data, _) = a.view()
                 && let Some(of) = data.value_type.as_deref()
             {
                 keys.push(key_syms::typed_array());
@@ -342,7 +343,7 @@ impl Interpreter {
             // The plain-method lane keys a positional Proxy as such: its
             // FETCH answer may change between calls, and nothing the lane
             // skips reads it (see `NamedArgs::LaneKey`).
-            if named == NamedArgs::LaneKey && matches!(a.view(), ValueView::Proxy { .. }) {
+            if named == NamedArgs::LaneKey && a.is_proxy_value() {
                 keys.push(key_syms::proxy_arg());
                 continue;
             }

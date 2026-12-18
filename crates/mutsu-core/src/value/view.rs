@@ -947,6 +947,44 @@ impl Value {
         self.0.is_inert_instance_store_payload()
     }
 
+    /// Whether `view()` would be `ValueView::Array` — a tag probe (ADR-22594).
+    #[inline]
+    pub fn is_array_view_value(&self) -> bool {
+        self.0.is_array_view()
+    }
+
+    /// Whether `view()` would be `ValueView::Instance` (a plain instance or a
+    /// lazy `Match`, left unforced) — a tag probe (ADR-22594).
+    #[inline]
+    pub fn is_instance_view_value(&self) -> bool {
+        self.0.is_instance_view()
+    }
+
+    /// Whether `view()` would be `ValueView::Rat`, `FatRat` or `BigRat` — a
+    /// tag probe (ADR-22594).
+    #[inline]
+    pub fn is_rational_value(&self) -> bool {
+        self.0.is_rational_view()
+    }
+
+    /// Whether this is a `WeakSub` — a tag probe (ADR-22594).
+    #[inline]
+    pub fn is_weak_sub_value(&self) -> bool {
+        self.0.is_weak_sub()
+    }
+
+    /// Whether this is a `Scalar` item — a tag probe (ADR-22594).
+    #[inline]
+    pub fn is_scalar_item_value(&self) -> bool {
+        self.0.is_scalar_item()
+    }
+
+    /// Whether `view()` would be `ValueView::Hash` — a tag probe (ADR-22594).
+    #[inline]
+    pub fn is_hash_view_value(&self) -> bool {
+        self.0.is_hash_view()
+    }
+
     /// Whether this is an `Array`/`List` node or a plain, non-itemized `Hash`
     /// node (see `NanBox::is_array_or_hash_node`).
     // Cost: O(1).

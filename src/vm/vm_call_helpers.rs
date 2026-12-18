@@ -166,6 +166,7 @@ impl Interpreter {
                 names: std::sync::Arc::new(names),
                 slots,
                 has_slip: decode_arg_slip_positions_at(code, idx).is_some(),
+                names_without_slotted: std::sync::OnceLock::new(),
             })
         })?;
         // A sigilless parameter the executing frame's record keeps as readonly
@@ -185,18 +186,27 @@ impl Interpreter {
             self.dispatch.call_arg_source_slots.insert(name, slot);
         }
         if let Some(readonly_sources) = readonly_sources {
-            let names = decode
-                .names
-                .iter()
-                .map(|name| {
-                    name.clone().filter(|n| {
-                        !readonly_sources
-                            .iter()
-                            .any(|sym| sym.with_str(|s| s == n.as_str()))
+            let filtered = |syms: &mut dyn Iterator<Item = crate::symbol::Symbol>| {
+                let syms: Vec<crate::symbol::Symbol> = syms.collect();
+                let names: Vec<Option<String>> = decode
+                    .names
+                    .iter()
+                    .map(|name| {
+                        name.clone()
+                            .filter(|n| !syms.iter().any(|sym| sym.with_str(|s| s == n.as_str())))
                     })
-                })
-                .collect();
-            return Some((std::sync::Arc::new(names), decode.has_slip));
+                    .collect();
+                std::sync::Arc::new(names)
+            };
+            // Every slotted source readonly: the list is a function of the
+            // site alone, kept on its decode (#18267).
+            if readonly_sources.len() == decode.slots.len() {
+                let names = decode
+                    .names_without_slotted
+                    .get_or_init(|| filtered(&mut decode.slots.iter().map(|&(name, _)| name)));
+                return Some((std::sync::Arc::clone(names), decode.has_slip));
+            }
+            return Some((filtered(&mut readonly_sources.into_iter()), decode.has_slip));
         }
         Some((decode.names.clone(), decode.has_slip))
     }

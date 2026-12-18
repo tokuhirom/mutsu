@@ -5,7 +5,7 @@ use Test;
 # next call with the same types goes straight to the winner (#22600). The
 # cache must keep every dispatch answer the uncached path gives.
 
-plan 15;
+plan 18;
 
 multi sub b(Int $k, Numeric $x) { "int:" ~ ($k + $x) }
 multi sub b(Str $k, Numeric $x) { "str:" ~ $k ~ $x }
@@ -107,4 +107,36 @@ multi sub g(UInt:D $k) { "g$k" }
     is @got.join(","), "g0,g1,g2", 'a UInt:D proto gate is checked per call through the cache';
     my $neg = -1;
     dies-ok { g($neg) }, 'a value the UInt:D proto refuses still dies after caching';
+}
+
+proto sub nd($k, $x, :$m = 1) {*}
+multi sub nd(Int $k, $x, :$m = 1) { "i" ~ ($k + $x * $m) }
+multi sub nd(Str $k, $x, :$m is copy = 2) { $m++; "s" ~ $k ~ $m }
+{
+    my @got;
+    for ^3 -> $k { @got.push: nd($k, 1) }
+    @got.push: nd("a", 1);
+    @got.push: nd(1, 1, :m(5));
+    @got.push: nd("a", 1, :m(7));
+    @got.push: nd(2, 1);
+    is @got.join(","), "i1,i2,i3,sa3,i6,sa8,i3",
+        'a winner with a named default is reused and still binds defaults and named arguments';
+}
+
+multi sub nm(Int $k, Str:D :$type = 'T', :$method is copy = Whatever) {
+    $method = 'auto' if $method ~~ Whatever;
+    "$k/$type/$method"
+}
+multi sub nm(Str $k) { "str" }
+{
+    my @got;
+    for ^3 -> $k { @got.push: nm($k) }
+    @got.push: nm(5, :type<U>);
+    @got.push: nm(6, :method<trig>);
+    @got.push: nm("x");
+    @got.push: nm(7);
+    is @got.join(","), "0/T/auto,1/T/auto,2/T/auto,5/U/auto,6/T/trig,str,7/T/auto",
+        'named defaults (typed, is copy, Whatever) are filled for calls passing none';
+    my $two = 2;
+    dies-ok { nm(1, $two) }, 'a surplus positional still dies';
 }

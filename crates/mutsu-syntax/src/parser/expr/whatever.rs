@@ -354,7 +354,7 @@ pub fn contains_whatever(expr: &Expr) -> bool {
         // an already-built WhateverCode: `*.WHAT` is `(Whatever)` and
         // `(* + 1).WHAT` is `(WhateverCode)` (see [`is_non_currying_method`]).
         Expr::MethodCall { target, name, .. }
-            if is_non_currying_method(name.resolve().as_str())
+            if name.with_str(is_non_currying_method)
                 && (is_whatever_operand(target) || is_wrapped_whatevercode(target)) =>
         {
             false
@@ -506,11 +506,9 @@ pub fn operator_call_operands(expr: &Expr) -> Option<&[Expr]> {
         expr => expr,
     };
     match expr {
-        Expr::Call { name, args, .. } => {
-            let name = name.resolve();
-            (name.starts_with("prefix:<") || name.starts_with("postfix:<"))
-                .then_some(args.as_slice())
-        }
+        Expr::Call { name, args, .. } => name
+            .with_str(|name| name.starts_with("prefix:<") || name.starts_with("postfix:<"))
+            .then_some(args.as_slice()),
         _ => None,
     }
 }
