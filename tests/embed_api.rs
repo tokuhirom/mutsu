@@ -176,3 +176,103 @@ fn bundled_distributions_only_with_bundle_dir() {
         "aGk=\nmutsu:core/Rakudo-Core/lib/Test.rakumod (Test)\n"
     );
 }
+
+#[test]
+fn eval_returns_the_last_value_and_keeps_state() {
+    let mut raku = Raku::builder().build();
+    assert_eq!(raku.eval("my $x = 41").unwrap(), RakuValue::Int(41));
+    assert_eq!(raku.eval("$x + 1").unwrap(), RakuValue::Int(42));
+    assert_eq!(
+        raku.eval("[1, 'a']").unwrap(),
+        RakuValue::List(vec![RakuValue::Int(1), RakuValue::Str("a".into())])
+    );
+    // A declaration has no value, and does not repeat the previous one.
+    assert_eq!(
+        raku.eval("sub triple($n) { $n * 3 }").unwrap(),
+        RakuValue::Nil
+    );
+    assert_eq!(
+        raku.call("triple", &[RakuValue::Int(2)]).unwrap(),
+        RakuValue::Int(6)
+    );
+    // A run sees what an eval declared.
+    assert_eq!(raku.run("say $x").unwrap().stdout, "41\n");
+    let err = raku.eval("die 'boom'").unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::Runtime);
+    assert!(err.message().contains("boom"), "{}", err.message());
+}
+
+#[test]
+fn output_callback_gets_stdout_and_stderr() {
+    use std::sync::{Arc, Mutex};
+    let seen: Arc<Mutex<Vec<(String, bool)>>> = Arc::default();
+    let sink = Arc::clone(&seen);
+    let mut raku = Raku::builder()
+        .output(move |text, is_err| sink.lock().unwrap().push((text.to_string(), is_err)))
+        .build();
+    let out = raku.run("say 1; note 'warn'; print 'x'").unwrap();
+    assert_eq!(out.stdout, "");
+    assert_eq!(out.stderr, "");
+    let seen = seen.lock().unwrap().clone();
+    let stdout: String = seen
+        .iter()
+        .filter(|(_, e)| !e)
+        .map(|(t, _)| t.as_str())
+        .collect();
+    let stderr: String = seen
+        .iter()
+        .filter(|(_, e)| *e)
+        .map(|(t, _)| t.as_str())
+        .collect();
+    assert_eq!(stdout, "1\nx");
+    assert_eq!(stderr, "warn\n");
+}
+
+#[test]
+fn output_callback_gets_thread_output() {
+    use std::sync::{Arc, Mutex};
+    let seen: Arc<Mutex<String>> = Arc::default();
+    let sink = Arc::clone(&seen);
+    let mut raku = Raku::builder()
+        .output(move |text, _| sink.lock().unwrap().push_str(text))
+        .build();
+    raku.run("await start { say 'from a thread' }; say 'main'")
+        .unwrap();
+    assert_eq!(*seen.lock().unwrap(), "from a thread\nmain\n");
+}
+
+#[test]
+fn set_input_feeds_stdin() {
+    let mut raku = Raku::builder().build();
+    raku.set_input("one\ntwo\n");
+    let out = raku.run("say get; say lines.join(',')").unwrap();
+    assert_eq!(out.stdout, "one\ntwo\n");
+    raku.set_input("abc");
+    assert_eq!(
+        raku.eval("$*IN.slurp").unwrap(),
+        RakuValue::Str("abc".into())
+    );
+    assert_eq!(raku.eval("$*IN.eof").unwrap(), RakuValue::Bool(true));
+}
+
+#[test]
+fn raku_and_program_name() {
+    let mut raku = Raku::builder().build();
+    assert_eq!(
+        raku.raku(&RakuValue::Str("a\"b".into())).unwrap(),
+        "\"a\\\"b\""
+    );
+    assert_eq!(
+        raku.raku(&RakuValue::Rat {
+            numerator: 1,
+            denominator: 3
+        })
+        .unwrap(),
+        "<1/3>"
+    );
+    raku.set_program_name("host.raku");
+    assert_eq!(
+        raku.eval("$*PROGRAM-NAME").unwrap(),
+        RakuValue::Str("host.raku".into())
+    );
+}

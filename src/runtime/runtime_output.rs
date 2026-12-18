@@ -28,6 +28,37 @@ impl Interpreter {
 
 
 
+    /// Forget the value the last run left for the REPL to display (its last
+    /// statement's value, else the last topic set).
+    // Cost: O(1).
+    pub(crate) fn clear_last_value(&mut self) {
+        self.eval.last_value.take();
+        self.topic_state.last_topic_value.take();
+    }
+
+    /// Take the value of the last run's last statement, as the REPL shows it.
+    // Cost: O(1).
+    pub(crate) fn take_last_value(&mut self) -> Option<crate::value::Value> {
+        self.eval.last_value.take()
+    }
+
+    /// Make `$*IN` read `bytes` and then end (`None`: the process's stdin).
+    // Cost: O(1).
+    pub(crate) fn set_stdin_input(&mut self, bytes: Option<Vec<u8>>) {
+        self.io.io_handles.set_stdin_input(bytes);
+    }
+
+    /// Send every stdout and stderr write of this interpreter to `callback`
+    /// (`true` marks stderr) instead of buffering it (the embedding API's
+    /// output sink).
+    // Cost: O(1).
+    pub(crate) fn set_output_callback(
+        &mut self,
+        callback: Option<super::output_sink::OutputCallback>,
+    ) {
+        self.io.output_sink_mut().callback = callback;
+    }
+
 
 
 
@@ -125,6 +156,10 @@ impl Interpreter {
     pub(crate) fn emit_stderr(&mut self, text: &str) {
         let exposed = crate::grapheme_break::unescape_literal_marker(text);
         let text: &str = &exposed;
+        let taken = self.io.output_sink_mut().hand_to_callback(text, true);
+        if taken {
+            return;
+        }
         if self.eval.nested_mode {
             self.io.output_sink_mut().stderr_output.push_str(text);
         } else {
@@ -231,6 +266,10 @@ impl Interpreter {
         // `stderr_output` so the caller can inspect captured stderr.
         // Otherwise emit directly to the real stderr; if we also pushed
         // into `stderr_output`, the final flush would duplicate it.
+        let taken = self.io.output_sink_mut().hand_to_callback(&msg, true);
+        if taken {
+            return;
+        }
         if self.eval.nested_mode {
             self.io.output_sink_mut().stderr_output.push_str(&msg);
         } else {
@@ -493,7 +532,10 @@ impl crate::runtime::io_state::IoState {
         if let Some(shared) = shared_err {
             let drained = std::mem::take(&mut *shared.lock().unwrap());
             if !drained.is_empty() {
-                self.output_sink_mut().stderr_output.push_str(&drained);
+                let mut sink = self.output_sink_mut();
+                if !sink.hand_to_callback(&drained, true) {
+                    sink.stderr_output.push_str(&drained);
+                }
             }
         }
     }
