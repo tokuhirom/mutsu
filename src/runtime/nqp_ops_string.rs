@@ -92,7 +92,7 @@ pub(super) fn codes_to_string(op: &str, codes: &Value) -> Result<String, Runtime
     }) {
         return out;
     }
-    let Some(elems) = Interpreter::nqp_elems_of(codes) else {
+    let Some(elems) = crate::runtime::nqp_ops_list::nqp_elems_of(codes) else {
         return Err(RuntimeError::new(format!(
             "nqp::{op}: expected an array of codepoints"
         )));
@@ -214,7 +214,7 @@ impl Interpreter {
             // Cost: O(f + o), f = bytes of $format, o = chars of the output.
             "sprintf" => {
                 let fmt = sarg(args, 0);
-                let items = Self::nqp_elems_of(&arg(args, 1)).unwrap_or_default();
+                let items = crate::runtime::nqp_ops_list::nqp_elems_of(&arg(args, 1)).unwrap_or_default();
                 crate::runtime::sprintf::validate_sprintf_directives(&fmt, items.len())
                     .and_then(|()| {
                         crate::runtime::sprintf::validate_sprintf_arg_types(&fmt, &items)

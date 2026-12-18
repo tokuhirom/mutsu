@@ -4,27 +4,7 @@
 use super::*;
 
 impl Interpreter {
-    /// The elements of a hyper or race sequence, and whether it is a hyper
-    /// one; `None` for anything else.
-    // Cost: O(1).
-    fn hyper_seq_body(target: &Value) -> Option<(std::sync::Arc<crate::value::SeqBody>, bool)> {
-        match target.view() {
-            ValueView::HyperSeq(items) => Some((items.clone(), true)),
-            ValueView::RaceSeq(items) => Some((items.clone(), false)),
-            _ => None,
-        }
-    }
 
-    /// The sequence as a plain `List`, which every method a hyper or race
-    /// sequence does not declare reads.
-    // Cost: O(n), n = elements of the sequence.
-    pub(crate) fn hyper_seq_as_list(target: &Value) -> Option<Value> {
-        let (items, _) = Self::hyper_seq_body(target)?;
-        Some(Value::array_with_kind(
-            crate::value::Value::array_arc(items.to_vec()),
-            crate::value::ArrayKind::List,
-        ))
-    }
 
     /// `.hyper` / `.race` on a hyper or race sequence: the same elements as
     /// the other flavour (or this one).
@@ -34,7 +14,7 @@ impl Interpreter {
         target: &Value,
         hyper: bool,
     ) -> Result<Value, RuntimeError> {
-        let (items, _) = Self::hyper_seq_body(target)
+        let (items, _) = hyper_seq_body(target)
             .ok_or_else(|| RuntimeError::new("hyper/race on a non-hyper sequence"))?;
         Ok(if hyper {
             Value::hyper_seq_body(items)
@@ -48,7 +28,7 @@ impl Interpreter {
     /// defaults when unspecified (the `hyperize` dist reads it).
     // Cost: O(1).
     pub(crate) fn hyper_seq_configuration(&mut self, target: &Value) -> Result<Value, RuntimeError> {
-        let (items, _) = Self::hyper_seq_body(target)
+        let (items, _) = hyper_seq_body(target)
             .ok_or_else(|| RuntimeError::new("configuration on a non-hyper sequence"))?;
         let (batch, degree) = items.hyper_config().unwrap_or((None, None));
         Ok(Self::make_hyper_configuration(batch, degree))
@@ -61,13 +41,13 @@ impl Interpreter {
     /// to exactly one winner.
     // Cost: O(n), n = elements of the sequence.
     pub(crate) fn hyper_seq_iterator(&mut self, target: &Value) -> Result<Value, RuntimeError> {
-        let (items, is_hyper) = Self::hyper_seq_body(target)
+        let (items, is_hyper) = hyper_seq_body(target)
             .ok_or_else(|| RuntimeError::new("iterator on a non-hyper sequence"))?;
         if items.claim_hyper_iterator_once().is_err() {
             let type_name = if is_hyper { "HyperSeq" } else { "RaceSeq" };
             return Err(crate::value::seq_consumed_error_for(type_name));
         }
-        let list = Self::hyper_seq_as_list(target).unwrap_or(Value::NIL);
+        let list = hyper_seq_as_list(target).unwrap_or(Value::NIL);
         Ok(crate::builtins::iterator_construct::build_iterator_instance(&list))
     }
 
@@ -83,7 +63,7 @@ impl Interpreter {
         method: &str,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
-        let (items, is_hyper) = Self::hyper_seq_body(target)
+        let (items, is_hyper) = hyper_seq_body(target)
             .ok_or_else(|| RuntimeError::new("map/grep on a non-hyper sequence"))?;
         if items.len() < 1000 {
             let block = args.first().cloned().unwrap_or(Value::NIL);
@@ -101,7 +81,7 @@ impl Interpreter {
                 Value::race_seq(result)
             });
         }
-        let list = Self::hyper_seq_as_list(target).unwrap_or(Value::NIL);
+        let list = hyper_seq_as_list(target).unwrap_or(Value::NIL);
         let result = if method == "map" {
             self.dispatch_map_method(list, args)?
         } else {
@@ -182,4 +162,26 @@ impl Interpreter {
             Value::race_seq_body(body)
         })
     }
+}
+
+/// The elements of a hyper or race sequence, and whether it is a hyper
+/// one; `None` for anything else.
+// Cost: O(1).
+fn hyper_seq_body(target: &Value) -> Option<(std::sync::Arc<crate::value::SeqBody>, bool)> {
+    match target.view() {
+        ValueView::HyperSeq(items) => Some((items.clone(), true)),
+        ValueView::RaceSeq(items) => Some((items.clone(), false)),
+        _ => None,
+    }
+}
+
+/// The sequence as a plain `List`, which every method a hyper or race
+/// sequence does not declare reads.
+// Cost: O(n), n = elements of the sequence.
+pub(crate) fn hyper_seq_as_list(target: &Value) -> Option<Value> {
+    let (items, _) = hyper_seq_body(target)?;
+    Some(Value::array_with_kind(
+        crate::value::Value::array_arc(items.to_vec()),
+        crate::value::ArrayKind::List,
+    ))
 }

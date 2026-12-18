@@ -35,7 +35,7 @@ impl Interpreter {
         tc_idx: u32,
         constraint: &str,
     ) -> bool {
-        if self.types.core_pin_depth > 0 || !Self::plain_user_type_spelling(constraint) {
+        if self.types.core_pin_depth > 0 || !plain_user_type_spelling(constraint) {
             return false;
         }
         let head = constraint.split(':').next().unwrap_or(constraint);
@@ -62,35 +62,6 @@ impl Interpreter {
             }
         }
         !self.decl_type_name_rebound_in_env(code.const_sym(tc_idx))
-    }
-
-    /// A type name and nothing else: optionally package-qualified (`A::B`),
-    /// with no smiley, coercion, parameterization, hash-key part, capture
-    /// sigil, `CORE::` pin or lexical storage mangling.
-    // Cost: O(|name|).
-    fn plain_user_type_spelling(constraint: &str) -> bool {
-        let bytes = constraint.as_bytes();
-        if bytes.is_empty() || constraint.starts_with("CORE::") {
-            return false;
-        }
-        let mut i = 0;
-        while i < bytes.len() {
-            match bytes[i] {
-                b':' => {
-                    // Only a `::` separator with a name on both sides.
-                    if i == 0 || bytes.get(i + 1) != Some(&b':') || i + 2 >= bytes.len() {
-                        return false;
-                    }
-                    if bytes[i + 2] == b':' {
-                        return false;
-                    }
-                    i += 2;
-                }
-                b'(' | b')' | b'[' | b']' | b'{' | b'}' | b' ' | b'<' | b'\0' => return false,
-                _ => i += 1,
-            }
-        }
-        true
     }
 
     /// The memoized half of [`Self::type_decl_constraint_is_plain_user_type`]:
@@ -161,7 +132,7 @@ impl Interpreter {
         plain_user
             || plain_builtin
                 && scoped
-                && Self::native_nil_seed_value(constraint.as_str()).is_none()
+                && native_nil_seed_value(constraint.as_str()).is_none()
                 && !self.decl_type_name_rebound_in_env(constraint)
     }
 
@@ -205,8 +176,8 @@ impl Interpreter {
         if !code.declares_slot(slot) || code.local_constraint(slot) != Some(tc_idx) {
             return None;
         }
-        let seed = Self::native_nil_seed_value(constraint)?;
-        let name = Self::const_str(code, name_idx);
+        let seed = native_nil_seed_value(constraint)?;
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         if name.starts_with(['@', '%', '&'])
             // A plain builtin is one no subset, enum or role of the same name
             // shadows, so the native zero is the seed `decl_nil_seed` gives.
@@ -257,7 +228,7 @@ impl Interpreter {
     /// must stay Nil), so the stored value itself must carry the type object.
     pub(crate) fn typed_scalar_nil_seed_value(&mut self, name: &str, constraint: &str) -> Value {
         if !self.types.constraint_is_user_subset(constraint)
-            && let Some(native) = Self::native_nil_seed_value(constraint)
+            && let Some(native) = native_nil_seed_value(constraint)
         {
             return native;
         }
@@ -267,33 +238,14 @@ impl Interpreter {
         self.typed_scalar_nil_seed_value_with_base(constraint, base.as_deref())
     }
 
-    /// [`Self::native_nil_seed_value`] unless a user subset spelled like the
+    /// [`crate::vm::vm_var_type_user_site::native_nil_seed_value`] unless a user subset spelled like the
     /// native type shadows it (#12359).
     // Cost: O(1).
     pub(super) fn unshadowed_native_nil_seed(&self, constraint: &str) -> Option<Value> {
         if self.types.constraint_is_user_subset(constraint) {
             None
         } else {
-            Self::native_nil_seed_value(constraint)
-        }
-    }
-
-    /// The zero/empty default of a native scalar constraint (`int` -> 0,
-    /// `num` -> 0e0, `str` -> ""), which needs neither the registered base
-    /// name nor a registry probe — so a caller that has to FETCH that base
-    /// (an env read plus a `String` copy) asks this first and skips it
-    /// (#12151).
-    // Cost: O(1).
-    pub(crate) fn native_nil_seed_value(constraint: &str) -> Option<Value> {
-        // `int` itself, by far the commonest spelling, skips the set's hash.
-        if constraint == "int" || crate::runtime::native_types::is_native_int_type(constraint) {
-            Some(Value::int(0))
-        } else if matches!(constraint, "num" | "num32" | "num64") {
-            Some(Value::num(0.0))
-        } else if constraint == "str" {
-            Some(Value::str(String::new()))
-        } else {
-            None
+            native_nil_seed_value(constraint)
         }
     }
 
@@ -309,7 +261,7 @@ impl Interpreter {
     ) -> Value {
         // A user subset spelled like a native type shadows it (#12359).
         if !self.types.constraint_is_user_subset(constraint)
-            && let Some(native) = Self::native_nil_seed_value(constraint)
+            && let Some(native) = native_nil_seed_value(constraint)
         {
             native
         } else {
@@ -340,5 +292,53 @@ impl Interpreter {
                 }
             }
         }
+    }
+}
+
+/// A type name and nothing else: optionally package-qualified (`A::B`),
+/// with no smiley, coercion, parameterization, hash-key part, capture
+/// sigil, `CORE::` pin or lexical storage mangling.
+// Cost: O(|name|).
+fn plain_user_type_spelling(constraint: &str) -> bool {
+    let bytes = constraint.as_bytes();
+    if bytes.is_empty() || constraint.starts_with("CORE::") {
+        return false;
+    }
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b':' => {
+                // Only a `::` separator with a name on both sides.
+                if i == 0 || bytes.get(i + 1) != Some(&b':') || i + 2 >= bytes.len() {
+                    return false;
+                }
+                if bytes[i + 2] == b':' {
+                    return false;
+                }
+                i += 2;
+            }
+            b'(' | b')' | b'[' | b']' | b'{' | b'}' | b' ' | b'<' | b'\0' => return false,
+            _ => i += 1,
+        }
+    }
+    true
+}
+
+/// The zero/empty default of a native scalar constraint (`int` -> 0,
+/// `num` -> 0e0, `str` -> ""), which needs neither the registered base
+/// name nor a registry probe — so a caller that has to FETCH that base
+/// (an env read plus a `String` copy) asks this first and skips it
+/// (#12151).
+// Cost: O(1).
+pub(crate) fn native_nil_seed_value(constraint: &str) -> Option<Value> {
+    // `int` itself, by far the commonest spelling, skips the set's hash.
+    if constraint == "int" || crate::runtime::native_types::is_native_int_type(constraint) {
+        Some(Value::int(0))
+    } else if matches!(constraint, "num" | "num32" | "num64") {
+        Some(Value::num(0.0))
+    } else if constraint == "str" {
+        Some(Value::str(String::new()))
+    } else {
+        None
     }
 }

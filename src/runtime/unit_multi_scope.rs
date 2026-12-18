@@ -99,7 +99,7 @@ impl Interpreter {
                     .iter_materialized()
                     .filter(|(key, def)| {
                         key.as_str().starts_with("GLOBAL::")
-                            && !Self::is_export_routine_key(key.as_str())
+                            && !crate::runtime::export_hook_routines::is_export_routine_key(key.as_str())
                             && !before_body.get(key).is_some_and(|old| Arc::ptr_eq(old, def))
                     })
                     .map(|(key, def)| (*key, def.clone()))
@@ -128,7 +128,7 @@ impl Interpreter {
             }
             for (key, def) in registry.proto_functions.iter() {
                 let ks = key.as_str();
-                if Self::toplevel_global_routine_name(ks).is_some()
+                if crate::runtime::unit_private_routines::toplevel_global_routine_name(ks).is_some()
                     && self.io.unit_of_source(def.source_file.as_deref()) == decl_unit
                     && scoped(function_key_base_sym(*key))
                 {
@@ -286,7 +286,7 @@ impl Interpreter {
                         .is_some_and(|rest| rest.starts_with('/'))
                         && crate::qualified::is_global_package(def.package)
                 } else {
-                    Self::toplevel_global_routine_name(ks).is_some()
+                    crate::runtime::unit_private_routines::toplevel_global_routine_name(ks).is_some()
                 };
                 if package_less {
                     names.insert(base_sym);

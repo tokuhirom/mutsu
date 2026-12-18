@@ -1354,7 +1354,7 @@ impl Registry {
                     !m.is_multi
                         && !m.is_private
                         && !(m.role_origin.is_some()
-                            && super::Interpreter::is_stub_routine_body(&m.body))
+                            && crate::runtime::registration::is_stub_routine_body(&m.body))
                 })
             })
     }

@@ -60,99 +60,6 @@ impl MethodContainerBind {
 }
 
 impl Interpreter {
-    /// Whether the container parameter `pd` has a shape this path binds:
-    /// positional, mandatory, no `where`, no sub-signature, a sigilless one
-    /// with no trait or a `$`-sigiled one whose only trait is `raw`, and no
-    /// native or coercion constraint.
-    // Cost: O(t + len(tc)), t = traits, tc = the constraint's spelling.
-    pub(crate) fn method_container_param_ok(pd: &crate::ast::ParamDef) -> bool {
-        let shape = if pd.sigilless {
-            Self::light_sigilless_param_ok(pd)
-        } else {
-            pd.traits.len() == 1
-                && pd.traits[0] == "raw"
-                && !pd.name.is_empty()
-                && !pd
-                    .name
-                    .starts_with(['@', '%', '&', '!', '.', '*', '?', '^', ':'])
-                && !pd.named
-                && !pd.slurpy
-                && !pd.double_slurpy
-                && !pd.onearg
-                && !pd.is_invocant
-                && !pd.optional_marker
-                && pd.default.is_none()
-                && pd.where_constraint.is_none()
-                && pd.sub_signature.is_none()
-                && pd.outer_sub_signature.is_none()
-                && pd.code_signature.is_none()
-                && pd.literal_value.is_none()
-                && pd.type_capture.is_none()
-        };
-        shape
-            && !pd.is_does_target()
-            && pd.type_constraint.as_deref().is_none_or(|tc| {
-                !tc.contains('(')
-                    && !crate::runtime::native_types::is_native_int_type(tc)
-                    && !matches!(tc, "str" | "num" | "num32" | "num64")
-            })
-    }
-
-    /// Whether the named container parameter `pd` has a shape this path
-    /// binds: a `$`-sigiled `:$x is raw` (no other trait, no alias, no
-    /// `where`, no sub-signature), with the constraint rule of
-    /// [`Self::method_container_param_ok`].
-    // Cost: O(t + len(tc)), t = traits, tc = the constraint's spelling.
-    pub(crate) fn method_named_container_param_ok(pd: &crate::ast::ParamDef) -> bool {
-        pd.named
-            && !pd.sigilless
-            && pd.traits.len() == 1
-            && pd.traits[0] == "raw"
-            && !pd.named_alias
-            && !pd.slurpy
-            && !pd.double_slurpy
-            && !pd.is_invocant
-            && !pd.is_does_target()
-            && pd.name != "_"
-            && pd
-                .name
-                .as_bytes()
-                .first()
-                .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
-            && pd.where_constraint.is_none()
-            && pd.sub_signature.is_none()
-            && pd.outer_sub_signature.is_none()
-            && pd.code_signature.is_none()
-            && pd.literal_value.is_none()
-            && pd.type_capture.is_none()
-            && pd.type_constraint.as_deref().is_none_or(|tc| {
-                !tc.contains('(')
-                    && !crate::runtime::native_types::is_native_int_type(tc)
-                    && !matches!(tc, "str" | "num" | "num32" | "num64")
-            })
-    }
-
-    /// The argument the named parameter `pd` binds: the index and value of
-    /// the rightmost Pair whose key is the parameter's (the one the fast
-    /// binder takes), or `None` when the call supplies none.
-    // Cost: O(a), a = arguments.
-    pub(crate) fn named_container_arg(
-        pd: &crate::ast::ParamDef,
-        args: &[Value],
-    ) -> Option<(usize, Value)> {
-        let key = Self::named_param_fast_match_key(pd)?;
-        args.iter().enumerate().rev().find_map(|(i, a)| {
-            let a = a.unwrap_varref();
-            if !a.is_string_pair_value() {
-                return None;
-            }
-            match a.view() {
-                ValueView::Pair(k, v) if k.as_str() == key => Some((i, v.clone())),
-                _ => None,
-            }
-        })
-    }
-
     /// Classify argument `arg_idx` (`arg`) of the container parameter `pd`
     /// the way the general binder would bind it, or `None` for every shape
     /// whose binding needs that binder: an attribute, dynamic, topic or
@@ -230,7 +137,7 @@ impl Interpreter {
             // `method_container_value_bind`) and otherwise binds the value
             // read-only -- the binds this classifies, for `is raw` as for a
             // sigilless parameter.
-            Some(None) | None => Self::method_container_value_bind(arg)?,
+            Some(None) | None => method_container_value_bind(arg)?,
         };
         Some(bind)
     }
@@ -255,7 +162,7 @@ impl Interpreter {
             && !attr.starts_with(['!', '.', '^', '*', '?'])
             && matches!(arg.view(), ValueView::ContainerRef(_))
         {
-            return Self::method_container_cell_ok(arg).then_some(MethodContainerBind::Relay);
+            return method_container_cell_ok(arg).then_some(MethodContainerBind::Relay);
         }
         // The topic, attributes, dynamics, pseudo-packages and qualified
         // names each have their own rule in the general binder.
@@ -280,7 +187,7 @@ impl Interpreter {
             && let Some(sym) = sym
             && self
                 .env()
-                .get_sym(Self::sigilless_alias_key_for_sym(sym))
+                .get_sym(crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(sym))
                 .is_some()
         {
             return None;
@@ -303,7 +210,7 @@ impl Interpreter {
         if held.is_proxy_value() {
             Some(MethodContainerBind::Proxy)
         } else if held.is_container_ref() {
-            Self::method_container_cell_ok(held).then_some(MethodContainerBind::RelayHeld(slot))
+            method_container_cell_ok(held).then_some(MethodContainerBind::RelayHeld(slot))
         } else if matches!(held.view(), ValueView::Array(..))
             && crate::runtime::types::is_multidim_slice_cells(held)
         {
@@ -311,37 +218,6 @@ impl Interpreter {
         } else {
             Some(MethodContainerBind::Promote(slot))
         }
-    }
-
-    /// The bind of an argument that names no variable.
-    // Cost: O(1).
-    fn method_container_value_bind(arg: &Value) -> Option<MethodContainerBind> {
-        match arg.view() {
-            ValueView::ContainerRef(_) => {
-                Self::method_container_cell_ok(arg).then_some(MethodContainerBind::Relay)
-            }
-            // A variable the running closure captured arrives wrapped with its
-            // name; a shared cell inside is that variable's container.
-            ValueView::VarRef { .. } => Self::captured_cell_relay(arg),
-            ValueView::HashEntryRef { .. } => None,
-            ValueView::Proxy { .. } => Some(MethodContainerBind::Proxy),
-            ValueView::Array(..) if crate::runtime::types::is_multidim_slice_cells(arg) => None,
-            _ => Some(MethodContainerBind::Readonly),
-        }
-    }
-
-    /// The bind of an argument naming a variable that is no slot of the
-    /// running frame -- one a closure captured from the routine around it
-    /// (AttrX::Mooish's FETCH closure relaying the enclosing method's
-    /// `$instance`): when the argument arrived as that variable's shared cell
-    /// (bare, or in a `VarRef` carrying its name), the general binder finds the
-    /// same cell by name and aliases it, so relaying the cell binds exactly
-    /// what it binds (#18267). Anything else keeps the general binder.
-    // Cost: O(1), as `method_container_cell_ok`.
-    fn captured_cell_relay(arg: &Value) -> Option<MethodContainerBind> {
-        let cell = arg.as_varref().map_or(arg, |(_, inner, _)| inner);
-        (matches!(cell.view(), ValueView::ContainerRef(_)) && Self::method_container_cell_ok(cell))
-            .then_some(MethodContainerBind::Relay)
     }
 
     /// The bind of an argument the call site wrote as the variable `sym`,
@@ -354,13 +230,11 @@ impl Interpreter {
     /// -- keeps the general binder.
     // Cost: O(d) env probe, d = scope depth.
     fn captured_source_bind(&self, sym: Symbol, arg: &Value) -> Option<MethodContainerBind> {
-        if let Some(bind) = Self::captured_cell_relay(arg) {
+        if let Some(bind) = captured_cell_relay(arg) {
             return Some(bind);
         }
         let cell = self.env().get_sym(sym)?;
-        if !matches!(cell.view(), ValueView::ContainerRef(_))
-            || !Self::method_container_cell_ok(cell)
-        {
+        if !matches!(cell.view(), ValueView::ContainerRef(_)) || !method_container_cell_ok(cell) {
             return None;
         }
         // The argument must be what the cell holds now: a value computed from
@@ -369,15 +243,6 @@ impl Interpreter {
         let passed = crate::runtime::types::unwrap_varref_value(arg.clone());
         crate::vm::vm_method_dispatch::cheaply_unchanged(&held, &passed)
             .then_some(MethodContainerBind::RelayCaptured)
-    }
-
-    /// A cell that is not a read-only binding (`my $x := 5` holds one, and
-    /// only the general binder reports writes through it correctly).
-    // Cost: O(1) until a read-only binding cell exists; then O(c), c = cells
-    // on the binding chain (bounded).
-    fn method_container_cell_ok(cell: &Value) -> bool {
-        !crate::value::readonly_binding_cells_possible()
-            || !matches!(Self::binding_chain_readonly_kind(cell), Some(Some(_)))
     }
 
     /// Whether `value` passes `pd`'s constraint the way the fast binder checks
@@ -433,10 +298,10 @@ impl Interpreter {
                 // omitted one binds its default, which the default prologue
                 // evaluates (`vm_method_default_prologue`): there is no
                 // caller container to alias.
-                if !Self::method_named_container_param_ok(pd) {
+                if !method_named_container_param_ok(pd) {
                     return false;
                 }
-                match Self::named_container_arg(pd, args) {
+                match named_container_arg(pd, args) {
                     Some((arg_idx, value)) => {
                         match self.method_container_arg_bind(pd, arg_idx, &value, args.len()) {
                             Some(bind) if bind.writable() && cc.uses_dispatcher => return false,
@@ -449,7 +314,7 @@ impl Interpreter {
                 }
                 continue;
             }
-            if !Self::method_container_param_ok(pd) {
+            if !method_container_param_ok(pd) {
                 return false;
             }
             let Some((idx, arg)) = arg else {
@@ -519,7 +384,7 @@ impl Interpreter {
         pd: &crate::ast::ParamDef,
         args: &mut [Value],
     ) {
-        let Some((idx, value)) = Self::named_container_arg(pd, args) else {
+        let Some((idx, value)) = named_container_arg(pd, args) else {
             return;
         };
         let arg_count = args.len();
@@ -603,4 +468,140 @@ impl Interpreter {
             Some(MethodContainerBind::Relay | MethodContainerBind::Proxy) | None => arg,
         }
     }
+}
+
+/// Whether the container parameter `pd` has a shape this path binds:
+/// positional, mandatory, no `where`, no sub-signature, a sigilless one
+/// with no trait or a `$`-sigiled one whose only trait is `raw`, and no
+/// native or coercion constraint.
+// Cost: O(t + len(tc)), t = traits, tc = the constraint's spelling.
+pub(crate) fn method_container_param_ok(pd: &crate::ast::ParamDef) -> bool {
+    let shape = if pd.sigilless {
+        crate::vm::vm_call_light_sigilless::light_sigilless_param_ok(pd)
+    } else {
+        pd.traits.len() == 1
+            && pd.traits[0] == "raw"
+            && !pd.name.is_empty()
+            && !pd
+                .name
+                .starts_with(['@', '%', '&', '!', '.', '*', '?', '^', ':'])
+            && !pd.named
+            && !pd.slurpy
+            && !pd.double_slurpy
+            && !pd.onearg
+            && !pd.is_invocant
+            && !pd.optional_marker
+            && pd.default.is_none()
+            && pd.where_constraint.is_none()
+            && pd.sub_signature.is_none()
+            && pd.outer_sub_signature.is_none()
+            && pd.code_signature.is_none()
+            && pd.literal_value.is_none()
+            && pd.type_capture.is_none()
+    };
+    shape
+        && !pd.is_does_target()
+        && pd.type_constraint.as_deref().is_none_or(|tc| {
+            !tc.contains('(')
+                && !crate::runtime::native_types::is_native_int_type(tc)
+                && !matches!(tc, "str" | "num" | "num32" | "num64")
+        })
+}
+
+/// Whether the named container parameter `pd` has a shape this path
+/// binds: a `$`-sigiled `:$x is raw` (no other trait, no alias, no
+/// `where`, no sub-signature), with the constraint rule of
+/// [`method_container_param_ok`].
+// Cost: O(t + len(tc)), t = traits, tc = the constraint's spelling.
+pub(crate) fn method_named_container_param_ok(pd: &crate::ast::ParamDef) -> bool {
+    pd.named
+        && !pd.sigilless
+        && pd.traits.len() == 1
+        && pd.traits[0] == "raw"
+        && !pd.named_alias
+        && !pd.slurpy
+        && !pd.double_slurpy
+        && !pd.is_invocant
+        && !pd.is_does_target()
+        && pd.name != "_"
+        && pd
+            .name
+            .as_bytes()
+            .first()
+            .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
+        && pd.where_constraint.is_none()
+        && pd.sub_signature.is_none()
+        && pd.outer_sub_signature.is_none()
+        && pd.code_signature.is_none()
+        && pd.literal_value.is_none()
+        && pd.type_capture.is_none()
+        && pd.type_constraint.as_deref().is_none_or(|tc| {
+            !tc.contains('(')
+                && !crate::runtime::native_types::is_native_int_type(tc)
+                && !matches!(tc, "str" | "num" | "num32" | "num64")
+        })
+}
+
+/// The argument the named parameter `pd` binds: the index and value of
+/// the rightmost Pair whose key is the parameter's (the one the fast
+/// binder takes), or `None` when the call supplies none.
+// Cost: O(a), a = arguments.
+pub(crate) fn named_container_arg(
+    pd: &crate::ast::ParamDef,
+    args: &[Value],
+) -> Option<(usize, Value)> {
+    let key = crate::runtime::Interpreter::named_param_fast_match_key(pd)?;
+    args.iter().enumerate().rev().find_map(|(i, a)| {
+        let a = a.unwrap_varref();
+        if !a.is_string_pair_value() {
+            return None;
+        }
+        match a.view() {
+            ValueView::Pair(k, v) if k.as_str() == key => Some((i, v.clone())),
+            _ => None,
+        }
+    })
+}
+
+/// The bind of an argument that names no variable.
+// Cost: O(1).
+fn method_container_value_bind(arg: &Value) -> Option<MethodContainerBind> {
+    match arg.view() {
+        ValueView::ContainerRef(_) => {
+            method_container_cell_ok(arg).then_some(MethodContainerBind::Relay)
+        }
+        // A variable the running closure captured arrives wrapped with its
+        // name; a shared cell inside is that variable's container.
+        ValueView::VarRef { .. } => captured_cell_relay(arg),
+        ValueView::HashEntryRef { .. } => None,
+        ValueView::Proxy { .. } => Some(MethodContainerBind::Proxy),
+        ValueView::Array(..) if crate::runtime::types::is_multidim_slice_cells(arg) => None,
+        _ => Some(MethodContainerBind::Readonly),
+    }
+}
+
+/// The bind of an argument naming a variable that is no slot of the
+/// running frame -- one a closure captured from the routine around it
+/// (AttrX::Mooish's FETCH closure relaying the enclosing method's
+/// `$instance`): when the argument arrived as that variable's shared cell
+/// (bare, or in a `VarRef` carrying its name), the general binder finds the
+/// same cell by name and aliases it, so relaying the cell binds exactly
+/// what it binds (#18267). Anything else keeps the general binder.
+// Cost: O(1), as `method_container_cell_ok`.
+fn captured_cell_relay(arg: &Value) -> Option<MethodContainerBind> {
+    let cell = arg.as_varref().map_or(arg, |(_, inner, _)| inner);
+    (matches!(cell.view(), ValueView::ContainerRef(_)) && method_container_cell_ok(cell))
+        .then_some(MethodContainerBind::Relay)
+}
+
+/// A cell that is not a read-only binding (`my $x := 5` holds one, and
+/// only the general binder reports writes through it correctly).
+// Cost: O(1) until a read-only binding cell exists; then O(c), c = cells
+// on the binding chain (bounded).
+fn method_container_cell_ok(cell: &Value) -> bool {
+    !crate::value::readonly_binding_cells_possible()
+        || !matches!(
+            crate::runtime::Interpreter::binding_chain_readonly_kind(cell),
+            Some(Some(_))
+        )
 }

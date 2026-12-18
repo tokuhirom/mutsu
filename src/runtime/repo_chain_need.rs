@@ -191,7 +191,7 @@ impl Interpreter {
         if !is_compunit {
             return Ok(());
         }
-        if let Some(unit) = Self::stash_unit_of_compunit(answer) {
+        if let Some(unit) = stash_unit_of_compunit(answer) {
             self.merge_stash_unit(module, &unit);
             return Ok(());
         }
@@ -206,7 +206,7 @@ impl Interpreter {
         }
         // A unit `CompUnit::Loader` ran (a repository that reads its sources
         // itself, from an archive say): it has declared what it declares.
-        if Self::compunit_over_loaded_source(answer) {
+        if compunit_over_loaded_source(answer) {
             crate::runtime::cow_table_mut(&mut self.module.world.loaded_modules.write_guard())
                 .insert(module.to_string());
             return Ok(());
@@ -223,39 +223,7 @@ impl Interpreter {
     }
 
 
-    /// Whether `compunit`'s handle is one `CompUnit::Loader` built over a
-    /// unit it ran here.
-    // Cost: O(1).
-    fn compunit_over_loaded_source(compunit: &Value) -> bool {
-        let ValueView::Instance { attributes, .. } = compunit.view() else {
-            return false;
-        };
-        let Some(handle) = attributes.as_map().get("handle").map(Value::deref_container) else {
-            return false;
-        };
-        matches!(handle.view(), ValueView::Instance { attributes, .. }
-            if attributes.as_map().contains_key(
-                super::class_methods_loader::LOADED_SOURCE_HANDLE_ATTR,
-            ))
-    }
 
-    /// The stash of a `CompUnit` whose handle a repository built over it
-    /// (`CompUnit::Handle.from-unit`).
-    // Cost: O(1).
-    fn stash_unit_of_compunit(compunit: &Value) -> Option<Value> {
-        let ValueView::Instance { attributes, .. } = compunit.view() else {
-            return None;
-        };
-        let handle = attributes.as_map().get("handle")?.deref_container();
-        let ValueView::Instance { attributes, .. } = handle.view() else {
-            return None;
-        };
-        let unit = attributes.as_map().get("unit")?.deref_container();
-        match unit.view() {
-            ValueView::Instance { class_name, .. } if class_name.resolve() == "Stash" => Some(unit),
-            _ => None,
-        }
-    }
 
     /// Take a unit a repository built over a stash as `module`'s: its
     /// `GLOBALish` contributions -- the whole stash, `$handle.globalish-package`
@@ -273,7 +241,7 @@ impl Interpreter {
         let export = symbols
             .iter()
             .find(|(key, _)| key == "EXPORT")
-            .and_then(|(_, export)| Self::package_named(export));
+            .and_then(|(_, export)| package_named(export));
         match export {
             Some(export) => self.module.stash_unit_exports.insert(module.to_string(), export),
             None => self.module.stash_unit_exports.remove(module),
@@ -282,14 +250,6 @@ impl Interpreter {
             .insert(module.to_string());
     }
 
-    /// The package a stash entry binds, if it binds one.
-    // Cost: O(1).
-    fn package_named(value: &Value) -> Option<Symbol> {
-        match value.deref_container().view() {
-            ValueView::Package(name) => Some(name),
-            _ => None,
-        }
-    }
 
     /// The symbols the export package of the unit a user repository built
     /// over a stash for `module` holds under `tag` (#21291); `None` when
@@ -304,7 +264,7 @@ impl Interpreter {
         let tag_package = Self::stash_entries(&self.package_stash_value_ref(export.as_str()))
             .into_iter()
             .find(|(key, _)| key == tag)
-            .and_then(|(_, package)| Self::package_named(&package))?;
+            .and_then(|(_, package)| package_named(&package))?;
         Some(Self::stash_entries(&self.package_stash_value_ref(tag_package.as_str())))
     }
 
@@ -415,6 +375,49 @@ impl Interpreter {
         result
     }
 
+}
+
+/// Whether `compunit`'s handle is one `CompUnit::Loader` built over a
+/// unit it ran here.
+// Cost: O(1).
+fn compunit_over_loaded_source(compunit: &Value) -> bool {
+    let ValueView::Instance { attributes, .. } = compunit.view() else {
+        return false;
+    };
+    let Some(handle) = attributes.as_map().get("handle").map(Value::deref_container) else {
+        return false;
+    };
+    matches!(handle.view(), ValueView::Instance { attributes, .. }
+        if attributes.as_map().contains_key(
+            super::class_methods_loader::LOADED_SOURCE_HANDLE_ATTR,
+        ))
+}
+
+/// The stash of a `CompUnit` whose handle a repository built over it
+/// (`CompUnit::Handle.from-unit`).
+// Cost: O(1).
+fn stash_unit_of_compunit(compunit: &Value) -> Option<Value> {
+    let ValueView::Instance { attributes, .. } = compunit.view() else {
+        return None;
+    };
+    let handle = attributes.as_map().get("handle")?.deref_container();
+    let ValueView::Instance { attributes, .. } = handle.view() else {
+        return None;
+    };
+    let unit = attributes.as_map().get("unit")?.deref_container();
+    match unit.view() {
+        ValueView::Instance { class_name, .. } if class_name.resolve() == "Stash" => Some(unit),
+        _ => None,
+    }
+}
+
+/// The package a stash entry binds, if it binds one.
+// Cost: O(1).
+fn package_named(value: &Value) -> Option<Symbol> {
+    match value.deref_container().view() {
+        ValueView::Package(name) => Some(name),
+        _ => None,
+    }
 }
 
 impl crate::runtime::module_state::ModuleState {

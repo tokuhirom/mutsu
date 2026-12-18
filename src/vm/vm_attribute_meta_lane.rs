@@ -71,7 +71,7 @@ impl Interpreter {
         }
         // Arguments the generic path would rewrite before binding: a `|`
         // spread, a container, a `Proxy`, a lazy or deferred list.
-        if Self::decode_arg_slip_positions(code, arg_sources_idx).is_some()
+        if crate::vm::vm_call_helpers::decode_arg_slip_positions(code, arg_sources_idx).is_some()
             || self.stack[target_idx + 1..].iter().any(|a| {
                 a.is_proxy_value()
                     || a.is_container_ref()
@@ -88,7 +88,8 @@ impl Interpreter {
         {
             return None;
         }
-        let args = Self::hllize_call_args(self.stack[target_idx + 1..].to_vec());
+        let args =
+            crate::vm::vm_call_helpers::hllize_call_args(self.stack[target_idx + 1..].to_vec());
         let target = self.stack[target_idx].clone();
         let answer = crate::builtins::method_table::invoke_owner(
             self,

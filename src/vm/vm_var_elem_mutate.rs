@@ -57,7 +57,7 @@ impl Interpreter {
         self.stack.push(key.clone());
         self.exec_index_op_with_positional(is_positional)?;
         let mut elem = self.stack.pop().unwrap_or(Value::NIL);
-        let name = Self::const_str(code, name_idx).to_string();
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
         let constraint = loan_env!(self, var_type_constraint(&name));
         // Raku's Any:U autovivification applies to any undefined (type
         // object) invocant whose type does not provide its own `push` —

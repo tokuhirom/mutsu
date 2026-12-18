@@ -73,8 +73,8 @@ impl Interpreter {
         attrs: &crate::value::AttrMap,
         delay_seconds: f64,
     ) -> Result<(), RuntimeError> {
-        let do_cbs = Self::supply_do_callbacks(attrs);
-        let throttle_limit = Self::supply_throttle_limit(attrs);
+        let do_cbs = crate::runtime::native_supply_mut_methods::supply_do_callbacks(attrs);
+        let throttle_limit = crate::runtime::native_supply_mut_methods::supply_throttle_limit(attrs);
         let mut idx = 0;
         loop {
             for value in supplier_take_preserved_backlog(sid) {

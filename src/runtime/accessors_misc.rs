@@ -105,7 +105,7 @@ impl Interpreter {
         // made the module's own `self.type eq "table"` fall back to the core
         // `eq` on every later call (#17513).
         let user_infix_ops =
-            Self::keep_foreign_unit_infix_ops(user_infix_ops, &self.dispatch.user_declared_infix_ops, self.current_unit);
+            crate::runtime::operator_scope::keep_foreign_unit_infix_ops(user_infix_ops, &self.dispatch.user_declared_infix_ops, self.current_unit);
         self.dispatch.user_declared_infix_ops = user_infix_ops;
         self.module.imported_routine_aliases = imported_routine_aliases;
         self.module.imported_exported_proto_tags = imported_exported_proto_tags;

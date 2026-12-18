@@ -52,28 +52,8 @@ enum DispatchFrameKind {
 }
 
 impl Interpreter {
-    /// Return the built-in implementation of an infix operator for the final
-    /// leg of a `callsame` chain.  Core operators are not represented as
-    /// `FunctionDef`s in the multi-dispatch list, but Raku still exposes that
-    /// native candidate after a user-defined operator candidate.  Calling the
-    /// ordinary infix dispatcher here would select the user candidate again,
-    /// so use the pure native reduction implementation directly.
-    fn native_infix_next_candidate(
-        name: &str,
-        args: &[Value],
-    ) -> Option<Result<Value, RuntimeError>> {
-        let op = name.strip_prefix("infix:<")?.strip_suffix('>')?;
-        if args.len() != 2 {
-            return None;
-        }
-        match Self::apply_reduction_op(op, &args[0], &args[1]) {
-            Ok(value) => Some(Ok(value)),
-            Err(error) if error.message.starts_with("Unsupported reduction operator:") => None,
-            Err(error) => Some(Err(error)),
-        }
-    }
 
-    /// The prefix counterpart of [`Self::native_infix_next_candidate`]: the
+    /// The prefix counterpart of [`crate::runtime::builtins_dispatch_next::native_infix_next_candidate`]: the
     /// core `prefix:<op>` is the implicit final candidate after a user one.
     fn native_prefix_next_candidate(
         &mut self,
@@ -104,21 +84,6 @@ impl Interpreter {
     }
 
 
-    pub(super) fn no_dispatcher_error(func_name: &str) -> RuntimeError {
-        let mut attrs = HashMap::new();
-        attrs.insert(
-            "message".to_string(),
-            Value::str(format!(
-                "{func_name} is not in the dynamic scope of a dispatcher"
-            )),
-        );
-        let msg = format!("{func_name} is not in the dynamic scope of a dispatcher");
-        let ex = Value::make_instance(Symbol::intern("X::NoDispatcher"), attrs);
-        RuntimeError {
-            exception: Some(Box::new(ex)),
-            ..RuntimeError::new(msg)
-        }
-    }
 
     /// Trim the candidate list so that the current call is the final candidate.
     /// After lastcall, callsame/nextsame from the same dispatch context return Nil.
@@ -275,7 +240,7 @@ impl Interpreter {
             // `add_attribute`, `attributes`, ...) is the final base candidate
             // when the user MRO is exhausted — same routing as the direct
             // native fallback for methods a user HOW does not override.
-            _ if Self::is_classhow_method(method_name) => {
+            _ if crate::runtime::methods_native_bypass::is_classhow_method(method_name) => {
                 Some(self.dispatch_classhow_method(method_name, args))
             }
             _ => None,
@@ -537,7 +502,7 @@ impl Interpreter {
         if is_array
             && method_name == "BIND-POS"
             && let Some(outcome) = attributes.with_attr_mut("__mutsu_array_storage", |storage| {
-                Self::array_pos_late(
+                crate::runtime::methods_array_pos_rows::array_pos_late(
                     storage,
                     crate::runtime::methods_array_pos_rows::ArrayPosMethod::Bind,
                     args,
@@ -725,51 +690,8 @@ impl Interpreter {
         self.try_native_method(inner, Symbol::intern(method_name), args)
     }
 
-    /// Whether `class` is one of the native handle classes, whose methods are
-    /// rows rather than `MethodDef`s: `IO::Handle`, `IO::CatHandle` and
-    /// `IO::ArgFiles`.
-    // Cost: O(1), a fixed-length string compare.
-    pub(crate) fn is_native_io_handle_class(class: &str) -> bool {
-        matches!(class, "IO::Handle" | "IO::CatHandle" | "IO::ArgFiles")
-    }
 
-    /// `value` itself when it is a plain native handle instance (the inner
-    /// value of a mixin wrapper), else `None`.
-    // Cost: O(1).
-    fn plain_io_handle_instance(value: &Value) -> Option<Value> {
-        match value.view() {
-            ValueView::Instance { class_name, .. }
-                if Self::is_native_io_handle_class(class_name.as_str()) =>
-            {
-                Some(value.clone())
-            }
-            _ => None,
-        }
-    }
 
-    /// A plain view (same cell) of an instance whose class is an `IO::*` handle
-    /// class with roles mixed in (`IO::Handle+{R}`, `IO::CatHandle+{R}`): the
-    /// view has the base class, without the mixin. `None` for anything else.
-    // Cost: O(1).
-    pub(crate) fn plain_io_handle_view(value: &Value) -> Option<Value> {
-        let ValueView::Instance {
-            class_name,
-            attributes,
-            ..
-        } = value.view()
-        else {
-            return None;
-        };
-        let name = class_name.as_str();
-        let (base, _) = name.split_once("+{")?;
-        base.starts_with("IO::").then(|| {
-            Value::instance_sharing_cell(
-                &attributes,
-                Symbol::intern(base),
-                attributes.instance_id(),
-            )
-        })
-    }
 
     /// The default `gist`/`raku`/`Str` of an instance, the last candidate of a
     /// user override's deferral chain (`DeferralEntry::Native`).
@@ -858,44 +780,13 @@ impl Interpreter {
                 // already the ones the native constructor computed.
                 let receiver = *cn;
                 return Some(
-                    res.map(|v| Self::rebless_native_ctor_result(v, receiver, &class_name)),
+                    res.map(|v| rebless_native_ctor_result(v, receiver, &class_name)),
                 );
             }
         }
         None
     }
 
-    /// Re-tag an `Instance` produced by a builtin ancestor's native constructor
-    /// with the subclass the caller actually asked for. Native *scalar* results
-    /// (`Version`, `Int`, `Num`, ...) carry no class tag and pass through.
-    fn rebless_native_ctor_result(
-        result: Value,
-        builtin_class: Symbol,
-        target_class_name: &str,
-    ) -> Value {
-        let ValueView::Instance {
-            class_name,
-            attributes,
-            id,
-        } = result.view()
-        else {
-            return result;
-        };
-        if class_name != builtin_class {
-            return result;
-        }
-        let target = Symbol::intern(target_class_name);
-        Value::instance_parts(
-            target,
-            crate::gc::Gc::new(crate::value::InstanceAttrs::new(
-                target,
-                attributes.to_map(),
-                id,
-                true,
-            )),
-            id,
-        )
-    }
 
     /// When a user-overridden grammar `parse`/`subparse`/`parsefile` calls
     /// `nextsame`/`nextwith` (or `callsame`/`callwith`) and the user MRO is
@@ -1300,7 +1191,7 @@ impl Interpreter {
                     };
                     let result = if let Some(res) = bridge {
                         res?
-                    } else if let Some(plain) = Self::plain_io_handle_view(&invocant) {
+                    } else if let Some(plain) = plain_io_handle_view(&invocant) {
                         // A role mixed into an open handle (`$*ARGFILES does R`,
                         // reblessed to `IO::Handle+{R}`): the base behind the
                         // role's `callsame` is the native `IO::Handle` method on
@@ -1311,7 +1202,7 @@ impl Interpreter {
                         // (`Storage` handled it above): the default rendering.
                         self.any_base_native_entry(&invocant, &name, &args)?
                     } else if let ValueView::Mixin(inner, _) = invocant.view()
-                        && let Some(plain) = Self::plain_io_handle_instance(inner)
+                        && let Some(plain) = plain_io_handle_instance(inner)
                     {
                         // A parameterized role mixed into an open handle or a
                         // cat (`$*ARGFILES does R[:reset]`) stays a mixin
@@ -1482,7 +1373,7 @@ impl Interpreter {
             // keep their synthesized empty body uncompiled.
             if method_def.compiled_code.is_none() && method_def.delegation.is_none() {
                 let dist = self.module.resolve_package_distribution(&owner_class);
-                Self::compile_method_def_in_place_with_dist(std::sync::Arc::make_mut(&mut method_def), &owner_class, dist);
+                crate::runtime::accessors_resolve::compile_method_def_in_place_with_dist(std::sync::Arc::make_mut(&mut method_def), &owner_class, dist);
             }
             // ADR-0019 E9b-2: a candidate freshly reached right after a
             // Wrapper group (the former by-name "original" re-entry, or a
@@ -1775,7 +1666,7 @@ impl Interpreter {
                 // Core infix operators are implicit final candidates: they do
                 // not occur in `candidates`, but `callsame` from a user
                 // `infix:<op>` must still reach them.
-                let native_op = Self::native_infix_next_candidate(&_name, &call_args)
+                let native_op = native_infix_next_candidate(&_name, &call_args)
                     .or_else(|| self.native_prefix_next_candidate(&_name, &call_args));
                 if let Some(result) = native_op {
                     let result = result?;
@@ -1955,7 +1846,7 @@ impl Interpreter {
             return Ok(Value::NIL);
         }
         // Not in any dispatch context
-        Err(Self::no_dispatcher_error(func_name))
+        Err(no_dispatcher_error(func_name))
     }
 
     /// The method candidate `def` of `owner` as a routine taking the invocant
@@ -2099,7 +1990,7 @@ impl Interpreter {
                 frame.remaining.remove(0);
                 let receiver_class = frame.receiver_class.clone();
                 let mro = self.types.class_mro(&receiver_class);
-                if let Some(owner) = Self::builtin_method_level(&mro, &name).map(|i| mro[i]) {
+                if let Some(owner) = crate::runtime::resolution_method_rank::builtin_method_level(&mro, &name).map(|i| mro[i]) {
                     return Ok(self.make_native_method_object(&name, owner.as_str()));
                 }
             }
@@ -2161,6 +2052,121 @@ impl Interpreter {
             next_def.compiled_fn().cloned(),
         ))
     }
+}
+
+/// Return the built-in implementation of an infix operator for the final
+/// leg of a `callsame` chain.  Core operators are not represented as
+/// `FunctionDef`s in the multi-dispatch list, but Raku still exposes that
+/// native candidate after a user-defined operator candidate.  Calling the
+/// ordinary infix dispatcher here would select the user candidate again,
+/// so use the pure native reduction implementation directly.
+fn native_infix_next_candidate(
+    name: &str,
+    args: &[Value],
+) -> Option<Result<Value, RuntimeError>> {
+    let op = name.strip_prefix("infix:<")?.strip_suffix('>')?;
+    if args.len() != 2 {
+        return None;
+    }
+    match crate::runtime::Interpreter::apply_reduction_op(op, &args[0], &args[1]) {
+        Ok(value) => Some(Ok(value)),
+        Err(error) if error.message.starts_with("Unsupported reduction operator:") => None,
+        Err(error) => Some(Err(error)),
+    }
+}
+
+pub(super) fn no_dispatcher_error(func_name: &str) -> RuntimeError {
+    let mut attrs = HashMap::new();
+    attrs.insert(
+        "message".to_string(),
+        Value::str(format!(
+            "{func_name} is not in the dynamic scope of a dispatcher"
+        )),
+    );
+    let msg = format!("{func_name} is not in the dynamic scope of a dispatcher");
+    let ex = Value::make_instance(Symbol::intern("X::NoDispatcher"), attrs);
+    RuntimeError {
+        exception: Some(Box::new(ex)),
+        ..RuntimeError::new(msg)
+    }
+}
+
+/// Whether `class` is one of the native handle classes, whose methods are
+/// rows rather than `MethodDef`s: `IO::Handle`, `IO::CatHandle` and
+/// `IO::ArgFiles`.
+// Cost: O(1), a fixed-length string compare.
+pub(crate) fn is_native_io_handle_class(class: &str) -> bool {
+    matches!(class, "IO::Handle" | "IO::CatHandle" | "IO::ArgFiles")
+}
+
+/// `value` itself when it is a plain native handle instance (the inner
+/// value of a mixin wrapper), else `None`.
+// Cost: O(1).
+fn plain_io_handle_instance(value: &Value) -> Option<Value> {
+    match value.view() {
+        ValueView::Instance { class_name, .. }
+            if is_native_io_handle_class(class_name.as_str()) =>
+        {
+            Some(value.clone())
+        }
+        _ => None,
+    }
+}
+
+/// A plain view (same cell) of an instance whose class is an `IO::*` handle
+/// class with roles mixed in (`IO::Handle+{R}`, `IO::CatHandle+{R}`): the
+/// view has the base class, without the mixin. `None` for anything else.
+// Cost: O(1).
+pub(crate) fn plain_io_handle_view(value: &Value) -> Option<Value> {
+    let ValueView::Instance {
+        class_name,
+        attributes,
+        ..
+    } = value.view()
+    else {
+        return None;
+    };
+    let name = class_name.as_str();
+    let (base, _) = name.split_once("+{")?;
+    base.starts_with("IO::").then(|| {
+        Value::instance_sharing_cell(
+            &attributes,
+            Symbol::intern(base),
+            attributes.instance_id(),
+        )
+    })
+}
+
+/// Re-tag an `Instance` produced by a builtin ancestor's native constructor
+/// with the subclass the caller actually asked for. Native *scalar* results
+/// (`Version`, `Int`, `Num`, ...) carry no class tag and pass through.
+fn rebless_native_ctor_result(
+    result: Value,
+    builtin_class: Symbol,
+    target_class_name: &str,
+) -> Value {
+    let ValueView::Instance {
+        class_name,
+        attributes,
+        id,
+    } = result.view()
+    else {
+        return result;
+    };
+    if class_name != builtin_class {
+        return result;
+    }
+    let target = Symbol::intern(target_class_name);
+    Value::instance_parts(
+        target,
+        crate::gc::Gc::new(crate::value::InstanceAttrs::new(
+            target,
+            attributes.to_map(),
+            id,
+            true,
+        )),
+        id,
+    )
 }
 
 impl crate::runtime::dispatch_state::DispatchState {

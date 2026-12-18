@@ -470,58 +470,7 @@ impl Interpreter {
         Ok(())
     }
 
-    /// Mirror an `is rw`/`is raw` writeback's final value into `source_name`'s
-    /// `$*`-twigil dynamic-var alias, when one exists.
-    ///
-    /// `apply_rw_bindings_to_env` (and the analogous inline `rw_writeback`
-    /// merge in `vm_method_dispatch.rs`'s compiled-method-call path) writes
-    /// the returned value straight into the caller's env under `source_name`
-    /// (or through an existing shared cell there), bypassing the canonical
-    /// by-name writer (`Interpreter::set_env_with_main_alias`) that every
-    /// OTHER writer of a dynamic var goes through to keep its sigilled
-    /// (`$*OUT`) and sigilless (`*OUT`) env keys in sync. Without this, a
-    /// raw/rw parameter aliasing a dynamic var (`Foo(my $*OUT)` with `method
-    /// CALL-ME(Foo:U: $one is raw)`) updates only one spelling, leaving
-    /// `write_to_named_handle`'s sigilled-key read of `$*OUT` stale (issue
-    /// #8645).
-    ///
-    /// Only mirrors when the alias key already exists in `target_env` — a
-    /// name that merely happens to start with `*`/`$*` but was never seeded
-    /// as a dynamic var's twin (e.g. a sigilless positional alias) must not
-    /// get a fresh, disconnected alias entry planted here.
-    /// Write an `is rw`/`is raw` writeback's final `value` back to
-    /// `source_name` in `target_env`: through the shared cell the name is
-    /// bound to, if any (a closure's captured outer `$x`, whose upvalue reads
-    /// and writes that cell), else as a new binding. Replacing the cell with
-    /// a bare value split the name from the closure's captured cell, so a
-    /// later `$x = ...` in the closure went unseen (Stomp's `$buffer .=
-    /// substr(...)` after `Grammar.subparse($buffer)` with a `|c` method).
-    // Cost: O(1).
-    pub(crate) fn insert_rw_writeback(
-        target_env: &mut crate::env::Env,
-        source_name: &str,
-        value: &Value,
-    ) {
-        if let Some(ValueView::ContainerRef(arc)) = target_env.get(source_name).map(Value::view)
-            && !value.is_container_ref()
-        {
-            arc.store(value.clone());
-        } else {
-            target_env.insert(source_name.to_string(), value.clone());
-        }
-    }
 
-    pub(crate) fn mirror_twigil_alias_writeback(
-        target_env: &mut crate::env::Env,
-        source_name: &str,
-        value: &Value,
-    ) {
-        if let Some(alias) = crate::runtime::utils::twigil_dynamic_alias(source_name)
-            && target_env.contains_key(&alias)
-        {
-            target_env.insert(alias, value.clone());
-        }
-    }
 
     /// The final value of element `elem_idx` of the `*@v is raw` slurpy or
     /// `|c` capture bound as `slurpy_key` in the running env: what a slurpy
@@ -600,7 +549,7 @@ impl Interpreter {
                     } else {
                         target_env.insert(source_name.clone(), elem.clone());
                     }
-                    Self::mirror_twigil_alias_writeback(target_env, source_name, &elem);
+                    mirror_twigil_alias_writeback(target_env, source_name, &elem);
                 }
                 continue;
             }
@@ -640,7 +589,7 @@ impl Interpreter {
                         } else {
                             target_env.insert(source_name.clone(), elem.clone());
                         }
-                        Self::mirror_twigil_alias_writeback(target_env, source_name, &elem);
+                        mirror_twigil_alias_writeback(target_env, source_name, &elem);
                     }
                 }
                 continue;
@@ -708,11 +657,11 @@ impl Interpreter {
                         }
                         let inner = incoming.load();
                         arc.store(inner.clone());
-                        Self::mirror_twigil_alias_writeback(target_env, source_name, &inner);
+                        mirror_twigil_alias_writeback(target_env, source_name, &inner);
                         continue;
                     }
                     arc.store(updated.clone());
-                    Self::mirror_twigil_alias_writeback(target_env, source_name, &updated);
+                    mirror_twigil_alias_writeback(target_env, source_name, &updated);
                     continue;
                 }
                 // A scalar parameter's itemized holder is a distinct word over
@@ -724,7 +673,7 @@ impl Interpreter {
                 {
                     let inner = incoming.load();
                     target_env.insert(source_name.clone(), inner.clone());
-                    Self::mirror_twigil_alias_writeback(target_env, source_name, &inner);
+                    mirror_twigil_alias_writeback(target_env, source_name, &inner);
                     continue;
                 }
                 // A SIGILLESS param aliasing an `@`/`%` variable stores through
@@ -740,7 +689,7 @@ impl Interpreter {
                     updated
                 };
                 target_env.insert(source_name.clone(), updated.clone());
-                Self::mirror_twigil_alias_writeback(target_env, source_name, &updated);
+                mirror_twigil_alias_writeback(target_env, source_name, &updated);
             }
         }
     }
@@ -773,11 +722,11 @@ impl Interpreter {
             value
         };
         let value = if name.starts_with("@!") || name.starts_with("@.") {
-            Self::attributive_array_param_value(value)
+            attributive_array_param_value(value)
         } else if name.starts_with("%!") || name.starts_with("%.") {
-            Self::attributive_hash_param_value(value)
+            attributive_hash_param_value(value)
         } else if name.starts_with('@') {
-            Self::normalize_positional_param_value(value)
+            normalize_positional_param_value(value)
         } else {
             value
         };
@@ -956,66 +905,8 @@ impl Interpreter {
         }
     }
 
-    /// The value an attributive `@` parameter (`submethod BUILD(:@!elems)`)
-    /// writes to its attribute. It writes straight through, so a List handed to
-    /// it has to be re-homed into an Array first -- stored raw, `@!elems` ends
-    /// up holding the List itself and iterating the attribute yields that List
-    /// instead of its elements (YAMLish's `Sequence.new(:$elems)`). The
-    /// elements are fresh, writable containers whatever the argument was
-    /// (`@!attr = |$list`), so a body may assign to them (#12741). `= Empty` /
-    /// `= ()` initialises an `@` attribute, which is always an Array: a Slip or
-    /// List left in the slot would make a later `self.attr = |@x` store a Slip.
-    ///
-    /// The binding is the attribute's assignment (`@!attr = @arg`), so an
-    /// Array argument is copied too: the attribute gets its own container,
-    /// and a later `@!attr.push` or `@!attr = ...` leaves the caller's array
-    /// alone, as default construction does (#19399).
-    // Cost: O(n), n = the argument's element count (a List, a Slip or an Array
-    // another holder shares is copied).
-    pub(crate) fn attributive_array_param_value(value: Value) -> Value {
-        let value = Self::normalize_positional_param_value(value);
-        match value.view() {
-            ValueView::Slip(items) => Value::real_array(items.to_vec()),
-            ValueView::Array(items, ArrayKind::List) => Value::real_array(items.to_vec()),
-            ValueView::Array(_, ArrayKind::Array) => value.copy_for_list_assignment(),
-            _ => value,
-        }
-    }
 
-    /// The value an attributive `%` parameter (`submethod TWEAK(:%!h)`)
-    /// writes to its attribute: like [`Self::attributive_array_param_value`],
-    /// the attribute's own copy of a Hash another holder shares (#19399).
-    // Cost: O(n), n = entries of a shared Hash argument; O(1) otherwise.
-    pub(crate) fn attributive_hash_param_value(value: Value) -> Value {
-        match value.view() {
-            ValueView::Hash(_) => value.detach_shared_container(),
-            _ => value,
-        }
-    }
 
-    /// The array an `@`-sigiled parameter binds to for a given argument.
-    ///
-    /// An **itemized** Positional (`$(1,2)` / `$[1,2]` — what a list-assignment
-    /// destructure such as `my ($cls, $elems) = @(...)` leaves in `$elems`)
-    /// de-itemizes: binding it to `@a` makes its elements the array's elements,
-    /// not a single element holding the list. Every other value is passed through
-    /// untouched, so an ordinary Array keeps sharing the caller's container and a
-    /// non-Positional is left for the binder's type check to reject.
-    pub(crate) fn normalize_positional_param_value(value: Value) -> Value {
-        match value.view() {
-            // De-itemize in place: `$[…]` becomes an `Array` and `$(…)` a `List`,
-            // so `.raku` still renders the shape the argument had.
-            ValueView::Array(items, kind @ (ArrayKind::ItemList | ArrayKind::ItemArray)) => {
-                let deitemized = if kind == ArrayKind::ItemArray {
-                    ArrayKind::Array
-                } else {
-                    ArrayKind::List
-                };
-                Value::array_with_kind(items.clone(), deitemized)
-            }
-            _ => value,
-        }
-    }
 
     /// The type object a `::T` capture binds for `value`, like `value.WHAT`.
     ///
@@ -1030,58 +921,175 @@ impl Interpreter {
         {
             return what;
         }
-        Self::captured_type_object(value)
+        captured_type_object(value)
     }
 
-    pub(crate) fn captured_type_object(value: &Value) -> Value {
-        match value.view() {
-            ValueView::Package(name) => Value::package(name),
-            ValueView::ParametricRole { .. } => value.clone(),
-            ValueView::Instance { class_name, .. } => Value::package(class_name),
-            ValueView::Nil => Value::package(crate::symbol::wk::any()),
-            _ => Value::package(Symbol::intern(super::value_type_name(value))),
+
+
+}
+
+/// Mirror an `is rw`/`is raw` writeback's final value into `source_name`'s
+/// `$*`-twigil dynamic-var alias, when one exists.
+///
+/// `apply_rw_bindings_to_env` (and the analogous inline `rw_writeback`
+/// merge in `vm_method_dispatch.rs`'s compiled-method-call path) writes
+/// the returned value straight into the caller's env under `source_name`
+/// (or through an existing shared cell there), bypassing the canonical
+/// by-name writer (`Interpreter::set_env_with_main_alias`) that every
+/// OTHER writer of a dynamic var goes through to keep its sigilled
+/// (`$*OUT`) and sigilless (`*OUT`) env keys in sync. Without this, a
+/// raw/rw parameter aliasing a dynamic var (`Foo(my $*OUT)` with `method
+/// CALL-ME(Foo:U: $one is raw)`) updates only one spelling, leaving
+/// `write_to_named_handle`'s sigilled-key read of `$*OUT` stale (issue
+/// #8645).
+///
+/// Only mirrors when the alias key already exists in `target_env` — a
+/// name that merely happens to start with `*`/`$*` but was never seeded
+/// as a dynamic var's twin (e.g. a sigilless positional alias) must not
+/// get a fresh, disconnected alias entry planted here.
+/// Write an `is rw`/`is raw` writeback's final `value` back to
+/// `source_name` in `target_env`: through the shared cell the name is
+/// bound to, if any (a closure's captured outer `$x`, whose upvalue reads
+/// and writes that cell), else as a new binding. Replacing the cell with
+/// a bare value split the name from the closure's captured cell, so a
+/// later `$x = ...` in the closure went unseen (Stomp's `$buffer .=
+/// substr(...)` after `Grammar.subparse($buffer)` with a `|c` method).
+// Cost: O(1).
+pub(crate) fn insert_rw_writeback(
+    target_env: &mut crate::env::Env,
+    source_name: &str,
+    value: &Value,
+) {
+    if let Some(ValueView::ContainerRef(arc)) = target_env.get(source_name).map(Value::view)
+        && !value.is_container_ref()
+    {
+        arc.store(value.clone());
+    } else {
+        target_env.insert(source_name.to_string(), value.clone());
+    }
+}
+
+pub(crate) fn mirror_twigil_alias_writeback(
+    target_env: &mut crate::env::Env,
+    source_name: &str,
+    value: &Value,
+) {
+    if let Some(alias) = crate::runtime::utils::twigil_dynamic_alias(source_name)
+        && target_env.contains_key(&alias)
+    {
+        target_env.insert(alias, value.clone());
+    }
+}
+
+/// The value an attributive `@` parameter (`submethod BUILD(:@!elems)`)
+/// writes to its attribute. It writes straight through, so a List handed to
+/// it has to be re-homed into an Array first -- stored raw, `@!elems` ends
+/// up holding the List itself and iterating the attribute yields that List
+/// instead of its elements (YAMLish's `Sequence.new(:$elems)`). The
+/// elements are fresh, writable containers whatever the argument was
+/// (`@!attr = |$list`), so a body may assign to them (#12741). `= Empty` /
+/// `= ()` initialises an `@` attribute, which is always an Array: a Slip or
+/// List left in the slot would make a later `self.attr = |@x` store a Slip.
+///
+/// The binding is the attribute's assignment (`@!attr = @arg`), so an
+/// Array argument is copied too: the attribute gets its own container,
+/// and a later `@!attr.push` or `@!attr = ...` leaves the caller's array
+/// alone, as default construction does (#19399).
+// Cost: O(n), n = the argument's element count (a List, a Slip or an Array
+// another holder shares is copied).
+pub(crate) fn attributive_array_param_value(value: Value) -> Value {
+    let value = normalize_positional_param_value(value);
+    match value.view() {
+        ValueView::Slip(items) => Value::real_array(items.to_vec()),
+        ValueView::Array(items, ArrayKind::List) => Value::real_array(items.to_vec()),
+        ValueView::Array(_, ArrayKind::Array) => value.copy_for_list_assignment(),
+        _ => value,
+    }
+}
+
+/// The value an attributive `%` parameter (`submethod TWEAK(:%!h)`)
+/// writes to its attribute: like [`attributive_array_param_value`],
+/// the attribute's own copy of a Hash another holder shares (#19399).
+// Cost: O(n), n = entries of a shared Hash argument; O(1) otherwise.
+pub(crate) fn attributive_hash_param_value(value: Value) -> Value {
+    match value.view() {
+        ValueView::Hash(_) => value.detach_shared_container(),
+        _ => value,
+    }
+}
+
+/// The array an `@`-sigiled parameter binds to for a given argument.
+///
+/// An **itemized** Positional (`$(1,2)` / `$[1,2]` — what a list-assignment
+/// destructure such as `my ($cls, $elems) = @(...)` leaves in `$elems`)
+/// de-itemizes: binding it to `@a` makes its elements the array's elements,
+/// not a single element holding the list. Every other value is passed through
+/// untouched, so an ordinary Array keeps sharing the caller's container and a
+/// non-Positional is left for the binder's type check to reject.
+pub(crate) fn normalize_positional_param_value(value: Value) -> Value {
+    match value.view() {
+        // De-itemize in place: `$[…]` becomes an `Array` and `$(…)` a `List`,
+        // so `.raku` still renders the shape the argument had.
+        ValueView::Array(items, kind @ (ArrayKind::ItemList | ArrayKind::ItemArray)) => {
+            let deitemized = if kind == ArrayKind::ItemArray {
+                ArrayKind::Array
+            } else {
+                ArrayKind::List
+            };
+            Value::array_with_kind(items.clone(), deitemized)
         }
+        _ => value,
     }
+}
 
-    /// Env key recording that `bind_type_capture` bound a capture named `name`.
-    ///
-    /// Deliberately NOT `__type_capture__<name>`: that is also the synthetic
-    /// *parameter name* a bare `::T` / `::T:` capture carries, so the binder's
-    /// own "bind the parameter under its name" step overwrote the marker with
-    /// the argument value. `has_type_capture_binding` then said no, and every
-    /// later `T` resolution — a `--> T` return constraint above all — fell back
-    /// to the literal name `T` (#7984).
-    pub(in crate::runtime) fn type_capture_marker_key(name: &str) -> String {
-        MetaNs::TypeCaptureBound.owned_key_for_str(name)
+pub(crate) fn captured_type_object(value: &Value) -> Value {
+    match value.view() {
+        ValueView::Package(name) => Value::package(name),
+        ValueView::ParametricRole { .. } => value.clone(),
+        ValueView::Instance { class_name, .. } => Value::package(class_name),
+        ValueView::Nil => Value::package(crate::symbol::wk::any()),
+        _ => Value::package(Symbol::intern(super::value_type_name(value))),
     }
+}
 
-    /// The `bind_type_capture` marker a composed role's type-parameter binding
-    /// (`role R[::T]` composed as `does R[Foo]`, stored as `T => Foo`) must
-    /// carry alongside it, or `None` when `value` is not a type object or
-    /// `name` is not a bare type name.
-    ///
-    /// Role composition records its bindings directly instead of running the
-    /// binder, so without this the marker reached a role method's env only by
-    /// leaking out of the env the class was declared in. A bare `T $x` still
-    /// resolved (through the env value), but `T:U $x` / `T:D $x` resolve only
-    /// through the marker, and failed whenever the declaring module was loaded
-    /// transitively rather than `use`d by the caller (MUGS::UI::CLI's
-    /// `Constraint:U $class`).
-    pub(in crate::runtime) fn role_type_capture_marker(
-        name: &str,
-        value: &Value,
-    ) -> Option<(String, Value)> {
-        if !matches!(
-            value.view(),
-            ValueView::Package(_) | ValueView::ParametricRole { .. }
-        ) || name.starts_with(['$', '@', '%', '&'])
-        {
-            return None;
-        }
-        TYPE_CAPTURE_SEEN.store(true, std::sync::atomic::Ordering::Relaxed);
-        note_type_capture_name(name);
-        Some((Self::type_capture_marker_key(name), Value::TRUE))
+/// Env key recording that `bind_type_capture` bound a capture named `name`.
+///
+/// Deliberately NOT `__type_capture__<name>`: that is also the synthetic
+/// *parameter name* a bare `::T` / `::T:` capture carries, so the binder's
+/// own "bind the parameter under its name" step overwrote the marker with
+/// the argument value. `has_type_capture_binding` then said no, and every
+/// later `T` resolution — a `--> T` return constraint above all — fell back
+/// to the literal name `T` (#7984).
+pub(in crate::runtime) fn type_capture_marker_key(name: &str) -> String {
+    MetaNs::TypeCaptureBound.owned_key_for_str(name)
+}
+
+/// The `bind_type_capture` marker a composed role's type-parameter binding
+/// (`role R[::T]` composed as `does R[Foo]`, stored as `T => Foo`) must
+/// carry alongside it, or `None` when `value` is not a type object or
+/// `name` is not a bare type name.
+///
+/// Role composition records its bindings directly instead of running the
+/// binder, so without this the marker reached a role method's env only by
+/// leaking out of the env the class was declared in. A bare `T $x` still
+/// resolved (through the env value), but `T:U $x` / `T:D $x` resolve only
+/// through the marker, and failed whenever the declaring module was loaded
+/// transitively rather than `use`d by the caller (MUGS::UI::CLI's
+/// `Constraint:U $class`).
+pub(in crate::runtime) fn role_type_capture_marker(
+    name: &str,
+    value: &Value,
+) -> Option<(String, Value)> {
+    if !matches!(
+        value.view(),
+        ValueView::Package(_) | ValueView::ParametricRole { .. }
+    ) || name.starts_with(['$', '@', '%', '&'])
+    {
+        return None;
     }
+    TYPE_CAPTURE_SEEN.store(true, std::sync::atomic::Ordering::Relaxed);
+    note_type_capture_name(name);
+    Some((type_capture_marker_key(name), Value::TRUE))
 }
 
 /// Whether any `::T` type capture has ever been bound (`bind_type_capture`),
@@ -1143,16 +1151,9 @@ impl Interpreter {
         }
         note_type_capture_name(name);
         self.env
-            .insert(Self::type_capture_marker_key(name), Value::TRUE);
+            .insert(type_capture_marker_key(name), Value::TRUE);
     }
 
-    /// Cheap, name-independent version of the same process-global check
-    /// `has_type_capture_binding` gates on, for a caller (like
-    /// `type_matches_value`) that wants to skip a whole resolution attempt
-    /// up front rather than ask about one specific name.
-    pub(crate) fn any_type_capture_seen() -> bool {
-        TYPE_CAPTURE_SEEN.load(std::sync::atomic::Ordering::Relaxed)
-    }
 
     pub(crate) fn has_type_capture_binding(&self, name: &str) -> bool {
         // No `::T` capture has ever been bound anywhere in the process, so no
@@ -1162,7 +1163,7 @@ impl Interpreter {
         // base). Monotonic and process-global for the same reason
         // `ENV_TYPE_CONSTRAINT_SEEN` is: a worker interpreter binds captures
         // into the same env family the parent later reads.
-        if !Self::any_type_capture_seen() || !type_capture_name_possible(name) {
+        if !any_type_capture_seen() || !type_capture_name_possible(name) {
             return false;
         }
         matches!(
@@ -1173,19 +1174,7 @@ impl Interpreter {
         )
     }
 
-    /// [`crate::value::missing_param::optional_type_object_name`].
-    // Cost: O(n), n = length of the constraint.
-    #[inline]
-    pub(in crate::runtime) fn optional_type_object_name(constraint: &str) -> String {
-        crate::value::missing_param::optional_type_object_name(constraint)
-    }
 
-    /// [`crate::value::missing_param::missing_optional_param_value`].
-    // Cost: O(n), n = length of the parameter's constraint.
-    #[inline]
-    pub(crate) fn missing_optional_param_value(pd: &ParamDef) -> Value {
-        crate::value::missing_param::missing_optional_param_value(pd)
-    }
 
     pub(crate) fn nominal_type_object_name_for_constraint(&self, constraint: &str) -> String {
         let (base, _) = strip_type_smiley(constraint);
@@ -1202,7 +1191,7 @@ impl Interpreter {
             // carry the spelling a `CA2[uint16].new` value does.
             self.resolved_type_capture_name(base)
         } else {
-            Self::optional_type_object_name(base)
+            optional_type_object_name(base)
         };
         if let Some(captured_name) = crate::qualified::type_capture_name(&base_name)
             && let Some(ValueView::Package(bound)) = self.env.get(captured_name).map(Value::view)
@@ -1491,23 +1480,46 @@ impl Interpreter {
         Ok(Some(materialized))
     }
 
-    pub(in crate::runtime) fn parse_generic_constraint(constraint: &str) -> Option<(&str, &str)> {
-        // `ends_with` is O(1) and rejects every unparameterized name, so it
-        // runs before the `[` scan rather than after it (#7696).
-        if !constraint.ends_with(']') {
-            return None;
-        }
-        let open = constraint.as_bytes().iter().position(|&b| b == b'[')?;
-        if open == 0 {
-            return None;
-        }
-        let base = &constraint[..open];
-        let inner = &constraint[open + 1..constraint.len() - 1];
-        if base.is_empty() || inner.is_empty() {
-            return None;
-        }
-        Some((base, inner))
+}
+
+/// Cheap, name-independent version of the same process-global check
+/// `has_type_capture_binding` gates on, for a caller (like
+/// `type_matches_value`) that wants to skip a whole resolution attempt
+/// up front rather than ask about one specific name.
+pub(crate) fn any_type_capture_seen() -> bool {
+    TYPE_CAPTURE_SEEN.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// [`crate::value::missing_param::optional_type_object_name`].
+// Cost: O(n), n = length of the constraint.
+#[inline]
+pub(in crate::runtime) fn optional_type_object_name(constraint: &str) -> String {
+    crate::value::missing_param::optional_type_object_name(constraint)
+}
+
+/// [`crate::value::missing_param::missing_optional_param_value`].
+// Cost: O(n), n = length of the parameter's constraint.
+#[inline]
+pub(crate) fn missing_optional_param_value(pd: &ParamDef) -> Value {
+    crate::value::missing_param::missing_optional_param_value(pd)
+}
+
+pub(in crate::runtime) fn parse_generic_constraint(constraint: &str) -> Option<(&str, &str)> {
+    // `ends_with` is O(1) and rejects every unparameterized name, so it
+    // runs before the `[` scan rather than after it (#7696).
+    if !constraint.ends_with(']') {
+        return None;
     }
+    let open = constraint.as_bytes().iter().position(|&b| b == b'[')?;
+    if open == 0 {
+        return None;
+    }
+    let base = &constraint[..open];
+    let inner = &constraint[open + 1..constraint.len() - 1];
+    if base.is_empty() || inner.is_empty() {
+        return None;
+    }
+    Some((base, inner))
 }
 
 /// A subset predicate that can run inline: a bare block, or a one-parameter
@@ -1541,7 +1553,7 @@ pub(crate) fn subset_inline_predicate_shape(
 
 /// Whether a role parameter's bound value is also its `&name` code variable:
 /// a code object, or the `Callable` type object an unsupplied `&cb?` binds
-/// ([`Interpreter::missing_optional_param_value`]), so the role body reads
+/// ([`crate::runtime::types::missing_optional_param_value`]), so the role body reads
 /// `&cb` as a parameterisation of itself passes it on (Red's
 /// `Red::Attr::Relationship[&rel1, &rel2, ...]` after `does R[&ref]`).
 // Cost: O(1).

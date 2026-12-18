@@ -48,7 +48,7 @@ pub(crate) fn reported_vm_name() -> String {
 /// (TinyCC::Resources::Win64: `$*VM.config<prefix>.IO.child('bin/libtcc.dll')`).
 // Cost: O(p), p = executable path length.
 pub(crate) fn install_prefix() -> String {
-    let exe = crate::runtime::Interpreter::resolved_current_executable_path();
+    let exe = crate::runtime::io::resolved_current_executable_path();
     exe.parent()
         .and_then(std::path::Path::parent)
         .unwrap_or_else(|| std::path::Path::new("/"))

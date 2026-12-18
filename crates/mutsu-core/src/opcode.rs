@@ -16600,6 +16600,13 @@ pub enum FastParamCheck {
         name_sym: Symbol,
         smiley: Option<TypeSmiley>,
     },
+    /// A positional `$` parameter typed with a plain name that is no core
+    /// type (`sub f(Trie $t)`), the spelling pre-interned. Its meaning is the
+    /// scope's, so no shape test answers it: the positional-light gate
+    /// admits the call only when the routine's parameter type cache
+    /// (ADR-22584) resolves it and the instance memo accepts this call's
+    /// argument; the light binders then have nothing left to check.
+    Nominal { name_sym: Symbol },
 }
 
 /// The definiteness smiley a light-checkable return type carries
@@ -16720,6 +16727,52 @@ impl FastParamCheck {
             && !pd.block_param
             && !pd.slurpy
             && !pd.name.starts_with(['@', '%', '&'])
+    }
+
+    /// [`Self::Nominal`] for `pd`, or `None` unless it is a plain positional
+    /// `$` parameter (no twigil, trait, default, `where`, capture, sub-signature or
+    /// smiley) typed with a name that is not a core type.
+    // Cost: O(|name|).
+    pub fn nominal_of_param(pd: &ParamDef) -> Option<Self> {
+        let tc = pd.type_constraint.as_deref()?;
+        // A `$` parameter's name is stored without its sigil (`$x` is `x`);
+        // `@`/`%`/`&` and twigils keep a leading punctuation byte.
+        let plain_param = pd
+            .name
+            .as_bytes()
+            .first()
+            .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
+            && pd.name != "_"
+            && pd.name != "self"
+            && !pd.named
+            && !pd.slurpy
+            && !pd.double_slurpy
+            && !pd.onearg
+            && !pd.sigilless
+            && !pd.is_invocant
+            && !pd.optional_marker
+            && !pd.is_type_only()
+            && pd.default.is_none()
+            && pd.type_capture.is_none()
+            && pd.where_constraint.is_none()
+            && pd.no_traits()
+            && pd.literal_value.is_none()
+            && pd.sub_signature.is_none()
+            && pd.outer_sub_signature.is_none()
+            && pd.code_signature.is_none()
+            && pd.shape_constraints.is_none();
+        let plain_name = !tc.starts_with("CORE::")
+            && tc.split("::").all(|seg| {
+                seg.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+                    && seg
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+            })
+            && !crate::known_types::is_known_type_constraint(tc)
+            && !crate::native_types::is_native_int_type(tc);
+        (plain_param && plain_name).then(|| Self::Nominal {
+            name_sym: Symbol::intern(tc),
+        })
     }
 
     /// The plan for a `type_constraint` field, or `None` when the constraint is
@@ -17539,7 +17592,7 @@ impl CompiledFunction {
         self.param_fast_types = self
             .param_defs
             .iter()
-            .map(FastParamCheck::of_param)
+            .map(|pd| FastParamCheck::of_param(pd).or_else(|| FastParamCheck::nominal_of_param(pd)))
             .collect::<Option<Vec<_>>>()
             .unwrap_or_default();
         let (return_fast_type, return_smiley) = Self::return_fast_plan(self.return_type.as_deref());

@@ -133,7 +133,7 @@ impl Interpreter {
             if let Some(tn) = &left_type_object {
                 return Err(self.but_on_type_object_error(tn));
             }
-            return Err(Self::mixin_not_composable_error(&left, &right));
+            return Err(mixin_not_composable_error(&left, &right));
         }
         let result = Self::apply_but_mixin(left, right)?;
         self.stack.push(result);
@@ -196,7 +196,7 @@ impl Interpreter {
             self.stack.push(composed);
             return Ok(());
         }
-        let mixin_type = Self::mixin_type_for_value(&right);
+        let mixin_type = mixin_type_for_value(&right);
         // Check for duplicate type conflict
         if let ValueView::Mixin(_, existing) = left.view()
             && existing.contains_key(&mixin_type)
@@ -207,37 +207,9 @@ impl Interpreter {
                 crate::runtime::utils::value_type_name(&left)
             )));
         }
-        let result = Self::apply_single_mixin(left, mixin_type, right);
+        let result = apply_single_mixin(left, mixin_type, right);
         self.stack.push(result);
         Ok(())
-    }
-
-    /// Determine the mixin type name for a value (used by `but` operator).
-    fn mixin_type_for_value(val: &Value) -> String {
-        match val.view() {
-            ValueView::Bool(_) => "Bool".to_string(),
-            ValueView::Int(_) | ValueView::BigInt(_) => "Int".to_string(),
-            ValueView::Num(_) => "Num".to_string(),
-            ValueView::Str(_) => "Str".to_string(),
-            ValueView::Rat(..) | ValueView::FatRat(..) | ValueView::BigRat(..) => "Rat".to_string(),
-            ValueView::Complex(..) => "Complex".to_string(),
-            ValueView::Package(name) => Self::mixin_method_name(name.resolve()),
-            ValueView::Enum { enum_type, .. } => Self::mixin_method_name(enum_type.resolve()),
-            ValueView::Instance { class_name, .. } => Self::mixin_method_name(class_name.resolve()),
-            _ => "Any".to_string(),
-        }
-    }
-
-    /// The method a value mixin answers to: its type's name as the program
-    /// wrote it. A lexical type (`my class Bars`) is stored as `Bars\0<id>`,
-    /// and `$o does Bars.new` adds a `.Bars` method, not one under that key.
-    // Cost: O(|name|).
-    fn mixin_method_name(name: String) -> String {
-        if name.contains('\u{0}') {
-            crate::value::user_facing_type_name(&name).into_owned()
-        } else {
-            name
-        }
     }
 
     /// Apply a `but`-style mixin: wrap the left value with the right value
@@ -246,71 +218,17 @@ impl Interpreter {
         // Handle Array RHS: `True but [1, 2]` generates a single "Array" mixin
         if let ValueView::Array(_, kind) = right.view() {
             if kind.is_real_array() {
-                return Ok(Self::apply_single_mixin(left, "Array".to_string(), right));
+                return Ok(apply_single_mixin(left, "Array".to_string(), right));
             }
             // List values from method calls like .list -> "List" mixin
-            return Ok(Self::apply_single_mixin(left, "List".to_string(), right));
+            return Ok(apply_single_mixin(left, "List".to_string(), right));
         }
         if matches!(right.view(), ValueView::Seq(_)) {
-            return Ok(Self::apply_single_mixin(left, "List".to_string(), right));
+            return Ok(apply_single_mixin(left, "List".to_string(), right));
         }
 
-        let mixin_type = Self::mixin_type_for_value(&right);
-        Ok(Self::apply_single_mixin(left, mixin_type, right))
-    }
-
-    /// Apply a single mixin with the given type name.
-    ///
-    /// raku models `$obj but <some value>` as composing a fresh *anonymous
-    /// role* that supplies one method named after the value's type, so
-    /// `(1 but "hi").^name` is `Int+{<anon|1>}` — it is emphatically NOT the
-    /// `IntStr` allomorph, and `1 but "hi" ~~ Str` is `False` (whereas
-    /// `<42> ~~ Str` is `True`). mutsu keeps the flat `{type_name => value}`
-    /// override map as the *mechanism* (that is what makes `.Str` answer
-    /// "hi"), but records the composition alongside it so identity and display
-    /// follow raku:
-    ///
-    /// A single `__mutsu_value_mixin__` key holds the minted anonymous-role
-    /// name. It does double duty: it names the composition for display
-    /// (`role_mixin_suffix_excluding` renders it as `<anon|N>`), and its mere
-    /// presence distinguishes this map from a *genuine* allomorph (`<42>`,
-    /// `val("42")`), which is built directly by `Value::mixin` and must keep
-    /// reporting `IntStr` and doing `Str`. Deliberately NOT spelled as a
-    /// `__mutsu_role__` marker: those drive real role-method lookup, role-body
-    /// composition, and several `.clone`/dispatch gates, none of which apply to
-    /// a role that has no declaration behind it.
-    fn apply_single_mixin(left: Value, mixin_type: String, right: Value) -> Value {
-        let mut mixins = match left.view() {
-            ValueView::Mixin(_, existing_mixins) => (**existing_mixins).clone(),
-            _ => ValueMap::default().into(),
-        };
-        mixins.insert(mixin_type, right);
-        let anon = crate::parser::next_anon_role_name();
-        // The flag half: its PRESENCE is what says "value mixin, not
-        // allomorph", which `allomorph_type_name` and the two type-match
-        // gates read. It still carries the latest name, so two separately-built
-        // `1 but "x"` values stay non-identical.
-        mixins.insert(
-            crate::value::types::VALUE_MIXIN_MARKER.to_string(),
-            Value::str(anon.clone()),
-        );
-        // The per-application half: one key per composed anonymous role, with
-        // the same order/group stamps a named role carries, so two of them
-        // coexist (`(1 but "x") but "y"` is `Int+{<anon|1>}+{<anon|2>}`) and
-        // interleave with the named ones (`(1 but "x") but A` is
-        // `Int+{<anon|1>}+{A}`). Each `but` is its own application, so the
-        // group id is the sequence stamp itself.
-        let seq = crate::value::next_instance_id() as i64;
-        mixins.insert(
-            format!("{}{anon}", crate::value::types::ANON_ROLE_MARKER_PREFIX),
-            Value::TRUE,
-        );
-        mixins.insert(MetaNs::RoleSeq.owned_key_for_str(&anon), Value::int(seq));
-        mixins.insert(MetaNs::RoleGroup.owned_key_for_str(&anon), Value::int(seq));
-        match left.view() {
-            ValueView::Mixin(inner, _) => Value::mixin_with_state(inner.as_ref().clone(), mixins),
-            _ => Value::mixin_with_state(left, mixins),
-        }
+        let mixin_type = mixin_type_for_value(&right);
+        Ok(apply_single_mixin(left, mixin_type, right))
     }
 
     pub(super) fn exec_isa_op(&mut self) {
@@ -333,99 +251,7 @@ impl Interpreter {
                 "Perl6::Metamodel::ParametricRoleGroupHOW",
             );
         }
-        Self::does_type_object_error("but", type_name)
-    }
-
-    /// `does`/`but` used with a type object as the invocant is illegal —
-    /// there is no instance to mix into (`Bool does role {...}`,
-    /// `(my $x) does Int`).
-    fn does_type_object_error(op: &str, type_name: &str) -> RuntimeError {
-        let msg = format!(
-            "Cannot use '{}' operator on a type object {}.",
-            op, type_name
-        );
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("message".to_string(), Value::str(msg.clone()));
-        attrs.insert("typename".to_string(), Value::str(type_name.to_string()));
-        let mut err = RuntimeError::new(msg);
-        err.exception = Some(Box::new(Value::make_instance(
-            Symbol::intern("X::Does::TypeObject"),
-            attrs,
-        )));
-        err
-    }
-
-    /// Mixing a non-composable type (a class or type object, not a role or a
-    /// concrete value) into an object is illegal (`5 does Int`, `obj does NC`).
-    /// `target` is the object being mixed into, `rolish` the offending type.
-    fn mixin_not_composable_error(target: &Value, rolish: &Value) -> RuntimeError {
-        // Raku names the offending type by its bare name (`B`), not the type
-        // object's gist (`(B)`), so use the type name for a Package/type object.
-        let mixin_type = match rolish.view() {
-            ValueView::Package(name) => name.resolve(),
-            _ => rolish.to_string_value(),
-        };
-        let into_type = crate::runtime::utils::value_type_name(target);
-        let msg = format!(
-            "Cannot mix in non-composable type {} into object of type {}",
-            mixin_type, into_type
-        );
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("message".to_string(), Value::str(msg.clone()));
-        attrs.insert("target".to_string(), target.clone());
-        attrs.insert("rolish".to_string(), rolish.clone());
-        let mut err = RuntimeError::new(msg);
-        err.exception = Some(Box::new(Value::make_instance(
-            Symbol::intern("X::Mixin::NotComposable"),
-            attrs,
-        )));
-        err
-    }
-
-    /// Interpreter-native `does` check. Inlines the pure `does_check` path and
-    /// only falls back to the interpreter for actual role composition.
-    /// If `value` is a per-attribute container descriptor produced by
-    /// `Attribute.container` (tagged with `__mutsu_attr_container_owner`), return
-    /// its `(owner, attr_name)` so a `does` applied to it can be recorded.
-    fn attr_container_target(value: &Value) -> Option<(String, String)> {
-        let ValueView::Instance { attributes, .. } = value.view() else {
-            return None;
-        };
-        let map = attributes.as_map();
-        let owner = map.get("__mutsu_attr_container_owner")?.to_string_value();
-        let attr = map.get("__mutsu_attr_container_name")?.to_string_value();
-        if owner.is_empty() || attr.is_empty() {
-            return None;
-        }
-        Some((owner, attr))
-    }
-
-    /// Return the declaring class and attribute name for an Attribute meta
-    /// object. Runtime attribute traits (for example JSON::Marshal's
-    /// `marshalled-by`) apply `does` directly to this object; preserve the
-    /// resulting mixin so later `.^attributes` calls see its trait metadata.
-    pub(super) fn attribute_trait_target(value: &Value) -> Option<(String, String)> {
-        if let ValueView::Mixin(inner, _) = value.view() {
-            return Self::attribute_trait_target(inner);
-        }
-        let ValueView::Instance {
-            class_name,
-            attributes,
-            ..
-        } = value.view()
-        else {
-            return None;
-        };
-        if !crate::value::attribute_class::is_attribute_class(class_name) {
-            return None;
-        }
-        let map = attributes.as_map();
-        let owner = crate::value::attribute_class::attr_owner_key(map.get("__mutsu_attr_owner")?);
-        let attr = map.get("__mutsu_attr_name")?.to_string_value();
-        if owner.is_empty() || attr.is_empty() {
-            return None;
-        }
-        Some((owner, attr))
+        does_type_object_error("but", type_name)
     }
 
     // `pub(super)` (rather than private) so `vm_trait_mod_does_ops`'s
@@ -450,7 +276,7 @@ impl Interpreter {
             let all_roles = items.iter().all(|item| self.is_role_application(item));
             if all_roles && !items.is_empty() {
                 if let Some(tn) = &left_type_object {
-                    return Err(Self::does_type_object_error("does", tn));
+                    return Err(does_type_object_error("does", tn));
                 }
                 return loan_env!(self, eval_does_values_list_mutating(left, items.as_ref()));
             }
@@ -459,7 +285,7 @@ impl Interpreter {
         // If so, delegate to the interpreter which manages role state.
         if self.is_role_application(&right) {
             if let Some(tn) = &left_type_object {
-                return Err(Self::does_type_object_error("does", tn));
+                return Err(does_type_object_error("does", tn));
             }
             return loan_env!(self, eval_does_values_mutating(left, right));
         }
@@ -491,9 +317,9 @@ impl Interpreter {
         // type itself is not composable (`5 does Int`, `obj does SomeClass`).
         if matches!(right.view(), ValueView::Package(_)) {
             if let Some(tn) = &left_type_object {
-                return Err(Self::does_type_object_error("does", tn));
+                return Err(does_type_object_error("does", tn));
             }
-            return Err(Self::mixin_not_composable_error(&left, &right));
+            return Err(mixin_not_composable_error(&left, &right));
         }
         // Pure check: does the value conform to the named role/type?
         let role_name = right.to_string_value();
@@ -533,8 +359,8 @@ impl Interpreter {
         // `$a.container.VAR does Role(...)` inside a custom `trait_mod:<is>`:
         // record the role mixin against the owning attribute so construction
         // applies it to each instance's attribute value.
-        let attr_container = Self::attr_container_target(&left);
-        let attr_trait = Self::attribute_trait_target(&left);
+        let attr_container = attr_container_target(&left);
+        let attr_trait = attribute_trait_target(&left);
         let result = self.vm_does_values(left, right)?;
         if let Some((owner, attr_name)) = attr_container {
             self.types
@@ -575,6 +401,180 @@ impl Interpreter {
         self.stack.push(result);
         Ok(())
     }
+}
+
+/// Determine the mixin type name for a value (used by `but` operator).
+fn mixin_type_for_value(val: &Value) -> String {
+    match val.view() {
+        ValueView::Bool(_) => "Bool".to_string(),
+        ValueView::Int(_) | ValueView::BigInt(_) => "Int".to_string(),
+        ValueView::Num(_) => "Num".to_string(),
+        ValueView::Str(_) => "Str".to_string(),
+        ValueView::Rat(..) | ValueView::FatRat(..) | ValueView::BigRat(..) => "Rat".to_string(),
+        ValueView::Complex(..) => "Complex".to_string(),
+        ValueView::Package(name) => mixin_method_name(name.resolve()),
+        ValueView::Enum { enum_type, .. } => mixin_method_name(enum_type.resolve()),
+        ValueView::Instance { class_name, .. } => mixin_method_name(class_name.resolve()),
+        _ => "Any".to_string(),
+    }
+}
+
+/// The method a value mixin answers to: its type's name as the program
+/// wrote it. A lexical type (`my class Bars`) is stored as `Bars\0<id>`,
+/// and `$o does Bars.new` adds a `.Bars` method, not one under that key.
+// Cost: O(|name|).
+fn mixin_method_name(name: String) -> String {
+    if name.contains('\u{0}') {
+        crate::value::user_facing_type_name(&name).into_owned()
+    } else {
+        name
+    }
+}
+
+/// Apply a single mixin with the given type name.
+///
+/// raku models `$obj but <some value>` as composing a fresh *anonymous
+/// role* that supplies one method named after the value's type, so
+/// `(1 but "hi").^name` is `Int+{<anon|1>}` — it is emphatically NOT the
+/// `IntStr` allomorph, and `1 but "hi" ~~ Str` is `False` (whereas
+/// `<42> ~~ Str` is `True`). mutsu keeps the flat `{type_name => value}`
+/// override map as the *mechanism* (that is what makes `.Str` answer
+/// "hi"), but records the composition alongside it so identity and display
+/// follow raku:
+///
+/// A single `__mutsu_value_mixin__` key holds the minted anonymous-role
+/// name. It does double duty: it names the composition for display
+/// (`role_mixin_suffix_excluding` renders it as `<anon|N>`), and its mere
+/// presence distinguishes this map from a *genuine* allomorph (`<42>`,
+/// `val("42")`), which is built directly by `Value::mixin` and must keep
+/// reporting `IntStr` and doing `Str`. Deliberately NOT spelled as a
+/// `__mutsu_role__` marker: those drive real role-method lookup, role-body
+/// composition, and several `.clone`/dispatch gates, none of which apply to
+/// a role that has no declaration behind it.
+fn apply_single_mixin(left: Value, mixin_type: String, right: Value) -> Value {
+    let mut mixins = match left.view() {
+        ValueView::Mixin(_, existing_mixins) => (**existing_mixins).clone(),
+        _ => ValueMap::default().into(),
+    };
+    mixins.insert(mixin_type, right);
+    let anon = crate::parser::next_anon_role_name();
+    // The flag half: its PRESENCE is what says "value mixin, not
+    // allomorph", which `allomorph_type_name` and the two type-match
+    // gates read. It still carries the latest name, so two separately-built
+    // `1 but "x"` values stay non-identical.
+    mixins.insert(
+        crate::value::types::VALUE_MIXIN_MARKER.to_string(),
+        Value::str(anon.clone()),
+    );
+    // The per-application half: one key per composed anonymous role, with
+    // the same order/group stamps a named role carries, so two of them
+    // coexist (`(1 but "x") but "y"` is `Int+{<anon|1>}+{<anon|2>}`) and
+    // interleave with the named ones (`(1 but "x") but A` is
+    // `Int+{<anon|1>}+{A}`). Each `but` is its own application, so the
+    // group id is the sequence stamp itself.
+    let seq = crate::value::next_instance_id() as i64;
+    mixins.insert(
+        format!("{}{anon}", crate::value::types::ANON_ROLE_MARKER_PREFIX),
+        Value::TRUE,
+    );
+    mixins.insert(MetaNs::RoleSeq.owned_key_for_str(&anon), Value::int(seq));
+    mixins.insert(MetaNs::RoleGroup.owned_key_for_str(&anon), Value::int(seq));
+    match left.view() {
+        ValueView::Mixin(inner, _) => Value::mixin_with_state(inner.as_ref().clone(), mixins),
+        _ => Value::mixin_with_state(left, mixins),
+    }
+}
+
+/// `does`/`but` used with a type object as the invocant is illegal —
+/// there is no instance to mix into (`Bool does role {...}`,
+/// `(my $x) does Int`).
+fn does_type_object_error(op: &str, type_name: &str) -> RuntimeError {
+    let msg = format!(
+        "Cannot use '{}' operator on a type object {}.",
+        op, type_name
+    );
+    let mut attrs = std::collections::HashMap::new();
+    attrs.insert("message".to_string(), Value::str(msg.clone()));
+    attrs.insert("typename".to_string(), Value::str(type_name.to_string()));
+    let mut err = RuntimeError::new(msg);
+    err.exception = Some(Box::new(Value::make_instance(
+        Symbol::intern("X::Does::TypeObject"),
+        attrs,
+    )));
+    err
+}
+
+/// Mixing a non-composable type (a class or type object, not a role or a
+/// concrete value) into an object is illegal (`5 does Int`, `obj does NC`).
+/// `target` is the object being mixed into, `rolish` the offending type.
+fn mixin_not_composable_error(target: &Value, rolish: &Value) -> RuntimeError {
+    // Raku names the offending type by its bare name (`B`), not the type
+    // object's gist (`(B)`), so use the type name for a Package/type object.
+    let mixin_type = match rolish.view() {
+        ValueView::Package(name) => name.resolve(),
+        _ => rolish.to_string_value(),
+    };
+    let into_type = crate::runtime::utils::value_type_name(target);
+    let msg = format!(
+        "Cannot mix in non-composable type {} into object of type {}",
+        mixin_type, into_type
+    );
+    let mut attrs = std::collections::HashMap::new();
+    attrs.insert("message".to_string(), Value::str(msg.clone()));
+    attrs.insert("target".to_string(), target.clone());
+    attrs.insert("rolish".to_string(), rolish.clone());
+    let mut err = RuntimeError::new(msg);
+    err.exception = Some(Box::new(Value::make_instance(
+        Symbol::intern("X::Mixin::NotComposable"),
+        attrs,
+    )));
+    err
+}
+
+/// Interpreter-native `does` check. Inlines the pure `does_check` path and
+/// only falls back to the interpreter for actual role composition.
+/// If `value` is a per-attribute container descriptor produced by
+/// `Attribute.container` (tagged with `__mutsu_attr_container_owner`), return
+/// its `(owner, attr_name)` so a `does` applied to it can be recorded.
+fn attr_container_target(value: &Value) -> Option<(String, String)> {
+    let ValueView::Instance { attributes, .. } = value.view() else {
+        return None;
+    };
+    let map = attributes.as_map();
+    let owner = map.get("__mutsu_attr_container_owner")?.to_string_value();
+    let attr = map.get("__mutsu_attr_container_name")?.to_string_value();
+    if owner.is_empty() || attr.is_empty() {
+        return None;
+    }
+    Some((owner, attr))
+}
+
+/// Return the declaring class and attribute name for an Attribute meta
+/// object. Runtime attribute traits (for example JSON::Marshal's
+/// `marshalled-by`) apply `does` directly to this object; preserve the
+/// resulting mixin so later `.^attributes` calls see its trait metadata.
+pub(super) fn attribute_trait_target(value: &Value) -> Option<(String, String)> {
+    if let ValueView::Mixin(inner, _) = value.view() {
+        return attribute_trait_target(inner);
+    }
+    let ValueView::Instance {
+        class_name,
+        attributes,
+        ..
+    } = value.view()
+    else {
+        return None;
+    };
+    if !crate::value::attribute_class::is_attribute_class(class_name) {
+        return None;
+    }
+    let map = attributes.as_map();
+    let owner = crate::value::attribute_class::attr_owner_key(map.get("__mutsu_attr_owner")?);
+    let attr = map.get("__mutsu_attr_name")?.to_string_value();
+    if owner.is_empty() || attr.is_empty() {
+        return None;
+    }
+    Some((owner, attr))
 }
 
 impl crate::runtime::type_state::TypeState {

@@ -214,7 +214,8 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         // `%*ENV<K>:delete` in a sub edits the frame overlay's copy of the
         // base-tier hash; publish it like an element store (#16559).
-        let process_env = self.process_hash_store_begin(Self::const_str(code, name_idx));
+        let process_env =
+            self.process_hash_store_begin(crate::vm::vm_value_helpers::const_str(code, name_idx));
         let result = self.exec_delete_index_named_op_unpublished(code, name_idx, slot, kind);
         if process_env && result.is_ok() {
             self.publish_process_hash_store();
@@ -233,7 +234,7 @@ impl Interpreter {
         if kind != SubscriptKind::Unknown
             && let Some(index) = self.stack.last().cloned()
         {
-            let var_name = Self::const_str(code, name_idx);
+            let var_name = crate::vm::vm_value_helpers::const_str(code, name_idx);
             let target = slot
                 .and_then(|s| self.locals.get(s as usize).cloned())
                 .or_else(|| self.env().get_sym(code.const_sym(name_idx)).cloned());
@@ -258,7 +259,7 @@ impl Interpreter {
         // into env for the duration of the op, then write the mutated result
         // back through the cell (so every alias observes the delete) and restore
         // the cell in env and the local slot.
-        let var_name = Self::const_str(code, name_idx).to_string();
+        let var_name = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
         // ADR-0068: the delete restructures an aliased container in place. An
         // attribute hash is shared by the instance and this frame's env, so
         // two threads deleting from (or inserting into) it race on the backing
@@ -303,9 +304,9 @@ impl Interpreter {
         slot: Option<u32>,
         place: StorePlace,
     ) -> Result<(), RuntimeError> {
-        let var_name = Self::const_str(code, name_idx).to_string();
+        let var_name = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
         let idx = self.stack.pop().unwrap_or(Value::NIL);
-        Self::throw_if_failure(&idx)?;
+        crate::vm::vm_var_ops::throw_if_failure(&idx)?;
         // Method-produced key lists are lazy `Seq`s (`%h.keys`, `grep`, and
         // `map` all use this representation).  In a hash subscript they are
         // ordinary multi-key slices, just like a parenthesized list; leaving
@@ -323,7 +324,7 @@ impl Interpreter {
         // one only has the variable name. A `%h`-shaped target is exactly the
         // case that must not numify.
         if let Some(target) = self.place_env_get(place, &var_name).cloned() {
-            let parts = Self::shaped_hash_parts(&idx);
+            let parts = crate::runtime::methods_shaped_hash::shaped_hash_parts(&idx);
             if let Some(list) = self.shaped_hash_prefix_op(
                 &target,
                 &parts,
@@ -365,8 +366,8 @@ impl Interpreter {
             .place_env_get(place, &var_name)
             .map(|v| matches!(v.deref_container().view(), ValueView::Array(..)))
             .unwrap_or(false);
-        if target_is_array && Self::is_type_object_index(&idx) {
-            return Err(Self::type_object_index_error());
+        if target_is_array && crate::vm::vm_var_ops::is_type_object_index(&idx) {
+            return Err(crate::vm::vm_var_ops::type_object_index_error());
         }
         // An `is Hash`/`is Map` subclass instance (`$h<k>:delete`): delegate
         // DELETE-KEY to the backing `__mutsu_hash_storage` directly, ahead of
@@ -715,7 +716,7 @@ impl Interpreter {
             }
             Self::delete_from_container(container, idx, &hole_type)?
         } else {
-            Self::delete_from_missing_container(idx)
+            delete_from_missing_container(idx)
         };
         self.finish_array_slot_delete(place, &var_name, &idx_for_unmark);
         // If the deleted value is a hole (Nil or type object like Package("Any")),
@@ -841,7 +842,7 @@ impl Interpreter {
         kind: SubscriptKind,
     ) -> Result<(), RuntimeError> {
         let idx = self.stack.pop().unwrap_or(Value::NIL);
-        Self::throw_if_failure(&idx)?;
+        crate::vm::vm_var_ops::throw_if_failure(&idx)?;
         let mut target = self.stack.pop().unwrap_or(Value::NIL);
         // A user `postcircumfix` candidate takes `:delete` itself (#14538).
         if kind != SubscriptKind::Unknown
@@ -856,8 +857,10 @@ impl Interpreter {
             self.stack.push(answer);
             return Ok(());
         }
-        if matches!(target.view(), ValueView::Array(..)) && Self::is_type_object_index(&idx) {
-            return Err(Self::type_object_index_error());
+        if matches!(target.view(), ValueView::Array(..))
+            && crate::vm::vm_var_ops::is_type_object_index(&idx)
+        {
+            return Err(crate::vm::vm_var_ops::type_object_index_error());
         }
         // An object reached through an expression (`$m.num1<k>:delete`,
         // `make()<k>:delete`) that declares the subscript protocol itself.
@@ -879,88 +882,6 @@ impl Interpreter {
         let result = Self::delete_from_container(&mut target, idx, "Any")?;
         self.stack.push(result);
         Ok(())
-    }
-
-    /// Delete element(s) from an array container.
-    /// When idx is a single value, delete that one element.
-    /// When idx is an Array, delete each element (slice delete).
-    /// When idx is a Range, expand to indices and delete each.
-    /// Delete element(s) from an array container.
-    /// When idx is a single value, delete that one element.
-    /// When idx is an Array, delete each element (slice delete).
-    /// When idx is a Range, expand to indices and delete each.
-    fn delete_from_array(
-        container: &mut Value,
-        idx: Value,
-        hole_type: &str,
-    ) -> Result<Value, RuntimeError> {
-        match idx.view() {
-            ValueView::Whatever => {
-                // `@a[*]:delete` — delete all elements, returning the
-                // previous contents of the array.
-                let len = match container.view() {
-                    ValueView::Array(items, ..) => items.len(),
-                    _ => 0,
-                };
-                let indices: Vec<Value> = (0..len as i64).map(Value::int).collect();
-                let mut results = Vec::with_capacity(indices.len());
-                for i in indices {
-                    let r =
-                        Self::delete_array_multidim(container, std::slice::from_ref(&i), hole_type)
-                            .unwrap_or_else(|_| {
-                                Value::package(crate::symbol::Symbol::intern(hole_type))
-                            });
-                    results.push(r);
-                }
-                Ok(Value::array(results))
-            }
-            ValueView::Array(indices, ..) => {
-                let indices_vec: Vec<Value> = indices.to_vec();
-                let mut results = Vec::with_capacity(indices_vec.len());
-                for i in indices_vec {
-                    let r =
-                        Self::delete_array_multidim(container, std::slice::from_ref(&i), hole_type)
-                            .unwrap_or_else(|_| {
-                                Value::package(crate::symbol::Symbol::intern(hole_type))
-                            });
-                    results.push(r);
-                }
-                Ok(Value::array(results))
-            }
-            ValueView::Range(..)
-            | ValueView::RangeExcl(..)
-            | ValueView::RangeExclStart(..)
-            | ValueView::RangeExclBoth(..)
-            | ValueView::GenericRange { .. } => {
-                let expanded = crate::runtime::utils::value_to_list(&idx);
-                let mut results = Vec::with_capacity(expanded.len());
-                for i in expanded {
-                    let r =
-                        Self::delete_array_multidim(container, std::slice::from_ref(&i), hole_type)
-                            .unwrap_or_else(|_| {
-                                Value::package(crate::symbol::Symbol::intern(hole_type))
-                            });
-                    results.push(r);
-                }
-                Ok(Value::array(results))
-            }
-            _ => {
-                let r =
-                    Self::delete_array_multidim(container, std::slice::from_ref(&idx), hole_type)?;
-                Ok(r)
-            }
-        }
-    }
-
-    fn delete_from_missing_container(idx: Value) -> Value {
-        // Deleting from a container that was never vivified: every addressed
-        // slot is absent, so each deletes to the Any hole (matching raku's
-        // `my %j; (%j<x>:delete).raku` → `Any`), not Nil.
-        let missing = Value::package(crate::symbol::wk::any());
-        match idx.view() {
-            ValueView::Array(keys, ..) => Value::array(vec![missing; keys.len()]),
-            _ => missing,
-        }
     }
 
     pub(crate) fn delete_from_container(
@@ -1021,7 +942,7 @@ impl Interpreter {
             });
         }
         if matches!(container.view(), ValueView::Array(..)) {
-            return Self::delete_from_array(container, idx, hole_type);
+            return delete_from_array(container, idx, hole_type);
         }
         // QuantHash stores are `.WHICH`-keyed; drop the recorded element
         // object together with the entry.
@@ -1099,8 +1020,96 @@ impl Interpreter {
             _ => Value::NIL,
         })
     }
+}
 
-    pub(super) fn mix_weight_as_value(weight: crate::value::MixWeight) -> Value {
-        crate::value::mix_weight_to_value(weight)
+/// Delete element(s) from an array container.
+/// When idx is a single value, delete that one element.
+/// When idx is an Array, delete each element (slice delete).
+/// When idx is a Range, expand to indices and delete each.
+/// Delete element(s) from an array container.
+/// When idx is a single value, delete that one element.
+/// When idx is an Array, delete each element (slice delete).
+/// When idx is a Range, expand to indices and delete each.
+fn delete_from_array(
+    container: &mut Value,
+    idx: Value,
+    hole_type: &str,
+) -> Result<Value, RuntimeError> {
+    match idx.view() {
+        ValueView::Whatever => {
+            // `@a[*]:delete` — delete all elements, returning the
+            // previous contents of the array.
+            let len = match container.view() {
+                ValueView::Array(items, ..) => items.len(),
+                _ => 0,
+            };
+            let indices: Vec<Value> = (0..len as i64).map(Value::int).collect();
+            let mut results = Vec::with_capacity(indices.len());
+            for i in indices {
+                let r = crate::vm::vm_var_multidim_helpers::delete_array_multidim(
+                    container,
+                    std::slice::from_ref(&i),
+                    hole_type,
+                )
+                .unwrap_or_else(|_| Value::package(crate::symbol::Symbol::intern(hole_type)));
+                results.push(r);
+            }
+            Ok(Value::array(results))
+        }
+        ValueView::Array(indices, ..) => {
+            let indices_vec: Vec<Value> = indices.to_vec();
+            let mut results = Vec::with_capacity(indices_vec.len());
+            for i in indices_vec {
+                let r = crate::vm::vm_var_multidim_helpers::delete_array_multidim(
+                    container,
+                    std::slice::from_ref(&i),
+                    hole_type,
+                )
+                .unwrap_or_else(|_| Value::package(crate::symbol::Symbol::intern(hole_type)));
+                results.push(r);
+            }
+            Ok(Value::array(results))
+        }
+        ValueView::Range(..)
+        | ValueView::RangeExcl(..)
+        | ValueView::RangeExclStart(..)
+        | ValueView::RangeExclBoth(..)
+        | ValueView::GenericRange { .. } => {
+            let expanded = crate::runtime::utils::value_to_list(&idx);
+            let mut results = Vec::with_capacity(expanded.len());
+            for i in expanded {
+                let r = crate::vm::vm_var_multidim_helpers::delete_array_multidim(
+                    container,
+                    std::slice::from_ref(&i),
+                    hole_type,
+                )
+                .unwrap_or_else(|_| Value::package(crate::symbol::Symbol::intern(hole_type)));
+                results.push(r);
+            }
+            Ok(Value::array(results))
+        }
+        _ => {
+            let r = crate::vm::vm_var_multidim_helpers::delete_array_multidim(
+                container,
+                std::slice::from_ref(&idx),
+                hole_type,
+            )?;
+            Ok(r)
+        }
     }
+}
+
+fn delete_from_missing_container(idx: Value) -> Value {
+    // Deleting from a container that was never vivified: every addressed
+    // slot is absent, so each deletes to the Any hole (matching raku's
+    // `my %j; (%j<x>:delete).raku` → `Any`), not Nil.
+    let missing = Value::package(crate::symbol::wk::any());
+    match idx.view() {
+        ValueView::Array(keys, ..) => Value::array(vec![missing; keys.len()]),
+        _ => missing,
+    }
+}
+
+pub(super) fn mix_weight_as_value(weight: crate::value::MixWeight) -> Value {
+    crate::value::mix_weight_to_value(weight)
 }

@@ -111,29 +111,28 @@ module MUTSU_AWAIT {
 }
 "#;
 
-impl Interpreter {
-    /// Prepend [`AWAITABLE_HANDLE_ROLE_PRELUDE`] to a unit that mentions
-    /// `Awaitable::Handle`, unless it declares its own. Injected for modules
-    /// too: the unit that composes the role is usually a module the program
-    /// only loads.
-    // Cost: O(n), n = source bytes (one substring search when absent).
-    pub(super) fn inject_awaitable_handle_prelude(source: &CodeText<'_>, stmts: &mut Vec<Stmt>) {
-        if !(source.contains("Awaitable::Handle") || source.contains("get-await-handle"))
-            || source.contains("role Awaitable::Handle") {
-            return;
-        }
-        use std::sync::OnceLock;
-        static HANDLE_STMTS: OnceLock<Vec<Stmt>> = OnceLock::new();
-        let prelude = HANDLE_STMTS.get_or_init(|| {
-            crate::runtime::prelude_source::parse_prelude_source(AWAITABLE_HANDLE_ROLE_PRELUDE)
-                .map(|(s, _)| s)
-                .unwrap_or_default()
-        });
-        if prelude.is_empty() {
-            return;
-        }
-        let mut combined = prelude.clone();
-        combined.append(stmts);
-        *stmts = combined;
+
+/// Prepend [`AWAITABLE_HANDLE_ROLE_PRELUDE`] to a unit that mentions
+/// `Awaitable::Handle`, unless it declares its own. Injected for modules
+/// too: the unit that composes the role is usually a module the program
+/// only loads.
+// Cost: O(n), n = source bytes (one substring search when absent).
+pub(super) fn inject_awaitable_handle_prelude(source: &CodeText<'_>, stmts: &mut Vec<Stmt>) {
+    if !(source.contains("Awaitable::Handle") || source.contains("get-await-handle"))
+        || source.contains("role Awaitable::Handle") {
+        return;
     }
+    use std::sync::OnceLock;
+    static HANDLE_STMTS: OnceLock<Vec<Stmt>> = OnceLock::new();
+    let prelude = HANDLE_STMTS.get_or_init(|| {
+        crate::runtime::prelude_source::parse_prelude_source(AWAITABLE_HANDLE_ROLE_PRELUDE)
+            .map(|(s, _)| s)
+            .unwrap_or_default()
+    });
+    if prelude.is_empty() {
+        return;
+    }
+    let mut combined = prelude.clone();
+    combined.append(stmts);
+    *stmts = combined;
 }

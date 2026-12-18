@@ -166,7 +166,7 @@ impl Interpreter {
     /// finds. No match leaves `Nil`, which is immutable (`X::Assignment::RO`).
     // Cost: O(n) to find the element, n = elements, plus the matcher's calls.
     pub(crate) fn lvalue_first(&mut self, call: &LvalueCall<'_>) -> Answer {
-        if Self::is_lazy_tailed_array(call.target) {
+        if is_lazy_tailed_array(call.target) {
             return Some(self.lvalue_first_lazy(call));
         }
         let ValueView::Array(items, kind) = call.target.view() else {
@@ -179,7 +179,7 @@ impl Interpreter {
             else {
                 return Err(RuntimeError::assignment_ro_value(Value::NIL));
             };
-            Self::check_list_slot_writable(kind, &items[idx])?;
+            check_list_slot_writable(kind, &items[idx])?;
             self.write_array_slot_lvalue(call.target_var, call.target, kind, idx, call.value.clone());
             Ok(call.value.clone())
         })())
@@ -189,7 +189,7 @@ impl Interpreter {
     // Cost: O(1) in place, O(n) when the array is rebuilt, n = elements.
     pub(crate) fn lvalue_head(&mut self, call: &LvalueCall<'_>) -> Answer {
         // A lazy Array's head is its first element once reified (#21183).
-        if Self::is_lazy_tailed_array(call.target)
+        if is_lazy_tailed_array(call.target)
             && let Err(err) = self.reify_array_to(call.target, 1)
         {
             return Some(Err(err));
@@ -201,7 +201,7 @@ impl Interpreter {
     // Cost: as [`Self::lvalue_head`].
     pub(crate) fn lvalue_tail(&mut self, call: &LvalueCall<'_>) -> Answer {
         // A lazy Array has no end to write (rakudo: `Cannot tail a lazy list`).
-        if Self::is_lazy_tailed_array(call.target) {
+        if is_lazy_tailed_array(call.target) {
             return Some(Err(RuntimeError::cannot_lazy_action("tail")));
         }
         self.lvalue_end_slot(call, |len| len - 1)
@@ -216,21 +216,13 @@ impl Interpreter {
             return None;
         }
         let idx = index(items.len());
-        if let Err(err) = Self::check_list_slot_writable(kind, &items[idx]) {
+        if let Err(err) = check_list_slot_writable(kind, &items[idx]) {
             return Some(Err(err));
         }
         self.write_array_slot_lvalue(call.target_var, call.target, kind, idx, call.value.clone());
         Some(Ok(call.value.clone()))
     }
 
-    /// Whether `target` is an `Array` with a not-yet-reified lazy tail
-    /// (`my @l = 1..*`).
-    // Cost: O(1).
-    fn is_lazy_tailed_array(target: &Value) -> bool {
-        target
-            .with_array_inplace(|data, _| data.is_lazy() && !data.lazy_tail_done())
-            .unwrap_or(false)
-    }
 
     /// [`Self::lvalue_first`] on a lazy Array: reify one element at a time
     /// until the matcher accepts one, then write it in the live array, as
@@ -252,7 +244,7 @@ impl Interpreter {
                 .find_first_match_over_items(func.clone(), std::slice::from_ref(&item), false)?
                 .is_some()
             {
-                Self::check_list_slot_writable(kind, &item)?;
+                check_list_slot_writable(kind, &item)?;
                 self.write_array_slot_lvalue(
                     call.target_var,
                     call.target,
@@ -266,20 +258,6 @@ impl Interpreter {
         }
     }
 
-    /// An element of an immutable `List` is writable only when it is a
-    /// container (`(1, my $x)`); a bare value refuses the store, as rakudo's
-    /// `Cannot modify an immutable Int (1)`. An `Array` element always is one.
-    // Cost: O(1), plus the refused value's gist.
-    fn check_list_slot_writable(
-        kind: crate::value::ArrayKind,
-        slot: &Value,
-    ) -> Result<(), RuntimeError> {
-        if Self::array_kind_is_mutable(kind) || matches!(slot.view(), ValueView::ContainerRef(_)) {
-            Ok(())
-        } else {
-            Err(RuntimeError::assignment_ro_value(slot.clone()))
-        }
-    }
 
     /// `$s.substr-rw(...) = $v`.
     // Cost: as `assign_substr_rw`.
@@ -301,6 +279,30 @@ impl Interpreter {
             call.args.to_vec(),
             call.value.clone(),
         ))
+    }
+}
+
+/// Whether `target` is an `Array` with a not-yet-reified lazy tail
+/// (`my @l = 1..*`).
+// Cost: O(1).
+fn is_lazy_tailed_array(target: &Value) -> bool {
+    target
+        .with_array_inplace(|data, _| data.is_lazy() && !data.lazy_tail_done())
+        .unwrap_or(false)
+}
+
+/// An element of an immutable `List` is writable only when it is a
+/// container (`(1, my $x)`); a bare value refuses the store, as rakudo's
+/// `Cannot modify an immutable Int (1)`. An `Array` element always is one.
+// Cost: O(1), plus the refused value's gist.
+fn check_list_slot_writable(
+    kind: crate::value::ArrayKind,
+    slot: &Value,
+) -> Result<(), RuntimeError> {
+    if crate::runtime::methods_mut_method_lvalue::array_kind_is_mutable(kind) || matches!(slot.view(), ValueView::ContainerRef(_)) {
+        Ok(())
+    } else {
+        Err(RuntimeError::assignment_ro_value(slot.clone()))
     }
 }
 

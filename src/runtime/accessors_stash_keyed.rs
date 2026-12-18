@@ -63,11 +63,11 @@ impl Interpreter {
         } else {
             key_s
         };
-        if let Some(stash_key) = Self::sigil_leading_stash_member(effective_key, package_name) {
+        if let Some(stash_key) = crate::runtime::accessors_stash::sigil_leading_stash_member(effective_key, package_name) {
             return Some(EnvStashMember::Value(stash_key));
         }
-        let rest = Self::stash_member_tail(effective_key, package_name)?;
-        if Self::is_anon_declaration_key(rest) {
+        let rest = crate::runtime::accessors_stash::stash_member_tail(effective_key, package_name)?;
+        if is_anon_declaration_key(rest) {
             return None;
         }
         // A member whose tail is itself qualified (`foo::bar` seen from
@@ -77,12 +77,12 @@ impl Interpreter {
         // `.WHO` carries the members (`my $foo::bar = 1` gives
         // `OUR::.keys` == `(foo)` and `OUR::<foo>.WHO.keys` == `($bar)`,
         // not a flat `foo::bar` key).
-        if let Some(head) = Self::stash_tail_sub_package(rest) {
+        if let Some(head) = crate::runtime::accessors_stash::stash_tail_sub_package(rest) {
             // `__mutsu_constant_var::C` and similar internal markers
             // are qualified-looking but are not a real sub-package --
             // only GLOBAL's unconditional `stash_member_tail` match
             // makes them reach this branch at all.
-            if head.is_empty() || Self::env_tail_has_sigil(head) || head.starts_with("__mutsu_") {
+            if head.is_empty() || crate::runtime::accessors_stash::env_tail_has_sigil(head) || head.starts_with("__mutsu_") {
                 return None;
             }
             // A pseudo-package spelling kept in the env (`OUR::a`, the literal
@@ -94,8 +94,8 @@ impl Interpreter {
             }
             // `class M::c2` inside `module M`: a name qualified with the
             // enclosing package's own name declares a plain member of it.
-            if let Some(member) = Self::self_qualified_member(rest, package_name) {
-                return Some(EnvStashMember::Value(Self::stash_symbol_key_from_env_tail(member)));
+            if let Some(member) = self_qualified_member(rest, package_name) {
+                return Some(EnvStashMember::Value(crate::runtime::accessors_stash::stash_symbol_key_from_env_tail(member)));
             }
             return Some(EnvStashMember::SubPackage(head.to_string()));
         }
@@ -110,7 +110,7 @@ impl Interpreter {
         // scalars are already covered by the dedicated `our_vars` loop,
         // so this flat mirror would only be a harmless-but-wrong
         // duplicate at best.
-        if is_global && !Self::is_global_root_symbol(rest) {
+        if is_global && !crate::runtime::accessors_stash::is_global_root_symbol(rest) {
             return None;
         }
         // A sigil-less `our constant` is mirrored in the env under the same
@@ -126,27 +126,11 @@ impl Interpreter {
         if self.lexicals.is_our_scalar_key(key_s) {
             return Some(EnvStashMember::Value(format!("${rest}")));
         }
-        Some(EnvStashMember::Value(Self::stash_symbol_key_from_env_tail(
+        Some(EnvStashMember::Value(crate::runtime::accessors_stash::stash_symbol_key_from_env_tail(
             rest,
         )))
     }
 
-    /// Whether a stash member tail `key` (the key past the listed package)
-    /// is the registry name of an anonymous declaration: an unnamed one's `__ANON_<KIND>_<n>__` marker
-    /// (`class { }`, `role { }`), or a named `anon class Foo { }`'s
-    /// NUL-mangled site name. Rakudo installs an anonymous package nowhere,
-    /// so no stash lists it (#21636).
-    // Cost: O(|key|); a key holding `__ANON_` also walks its memoized
-    // package ancestors, O(s), s = segments.
-    pub(super) fn is_anon_declaration_key(key: &str) -> bool {
-        key.contains('\u{0}')
-            || (key.contains("__ANON_")
-                && crate::qualified::package_ancestors(Symbol::intern(key)).any(|name| {
-                    crate::value::is_internal_anon_type_name(
-                        crate::qualified::last_segment(name).as_str(),
-                    )
-                }))
-    }
 
 
     /// What a named (non-GLOBAL) package's `our`-store key `key` contributes
@@ -166,24 +150,24 @@ impl Interpreter {
         // A sigil-less `our constant` is a term: its stash name is the bare
         // spelling, not the `$`-scalar its store key looks like (#11877).
         if Symbol::lookup(key).is_some_and(|sym| self.lexicals.our_table().is_term_key(sym)) {
-            let rest = Self::stash_member_tail(key, package_name)?;
+            let rest = crate::runtime::accessors_stash::stash_member_tail(key, package_name)?;
             // A term of a nested package (`outer::Inner::x`) makes that package
             // a member of this one (`Inner`), not the qualified name.
-            if let Some(head) = Self::stash_tail_sub_package(rest) {
-                return (!head.is_empty() && !Self::env_tail_has_sigil(head))
+            if let Some(head) = crate::runtime::accessors_stash::stash_tail_sub_package(rest) {
+                return (!head.is_empty() && !crate::runtime::accessors_stash::env_tail_has_sigil(head))
                     .then(|| EnvStashMember::SubPackage(head.to_string()));
             }
             return (!rest.is_empty()).then(|| EnvStashMember::Value(rest.to_string()));
         }
-        if let Some(stash_key) = Self::sigil_leading_stash_member(key, package_name) {
+        if let Some(stash_key) = crate::runtime::accessors_stash::sigil_leading_stash_member(key, package_name) {
             return Some(EnvStashMember::Value(stash_key));
         }
-        let rest = Self::stash_member_tail(key, package_name)?;
-        if Self::is_anon_declaration_key(rest) {
+        let rest = crate::runtime::accessors_stash::stash_member_tail(key, package_name)?;
+        if is_anon_declaration_key(rest) {
             return None;
         }
-        if let Some(member) = Self::self_qualified_member(rest, package_name) {
-            return Some(EnvStashMember::Value(Self::stash_symbol_key_from_env_tail(
+        if let Some(member) = self_qualified_member(rest, package_name) {
+            return Some(EnvStashMember::Value(crate::runtime::accessors_stash::stash_symbol_key_from_env_tail(
                 member,
             )));
         }
@@ -193,7 +177,7 @@ impl Interpreter {
         if self.lexicals.is_our_scalar_key(key) {
             return Some(EnvStashMember::Value(format!("${rest}")));
         }
-        Some(EnvStashMember::Value(Self::stash_symbol_key_from_env_tail(
+        Some(EnvStashMember::Value(crate::runtime::accessors_stash::stash_symbol_key_from_env_tail(
             rest,
         )))
     }
@@ -227,22 +211,6 @@ impl Interpreter {
     }
 
 
-    /// `c2` of `rest` = `M::c2` when `M` is the last component of the package
-    /// `package_name` being listed (`M`, `Outer::M`): rakudo resolves such a
-    /// qualified declaration against the enclosing package.
-    // Cost: O(|rest| + |package|).
-    pub(super) fn self_qualified_member(rest: &str, package_name: &str) -> Option<&'static str> {
-        let rest_sym = Symbol::intern(rest);
-        if !crate::qualified::is_qualified(rest_sym) {
-            return None;
-        }
-        let segments = crate::qualified::segments(rest_sym);
-        let [head, tail] = segments else {
-            return None;
-        };
-        let own = crate::qualified::last_segment(Symbol::intern(package_name));
-        (head.as_str() == own.as_str() && !tail.as_str().is_empty()).then(|| tail.as_str())
-    }
 
     /// The bare routine name (the stash key minus its `&`) that the routine
     /// registry key `key_s` contributes to `package_name`, or `None` when it
@@ -276,7 +244,7 @@ impl Interpreter {
         {
             return None;
         }
-        let rest = Self::stash_member_tail(effective_key, package_name)?;
+        let rest = crate::runtime::accessors_stash::stash_member_tail(effective_key, package_name)?;
         let base = if split_signature {
             rest.split('/').next().unwrap_or(rest)
         } else {
@@ -322,17 +290,6 @@ impl Interpreter {
         Some(base)
     }
 
-    /// Whether `package_name`'s stash is assembled by a rule other than the
-    /// per-key membership above (a pseudo-package, a built-in, an `EXPORT`
-    /// view, or the root), so a single key cannot be answered by probing.
-    fn stash_needs_whole_build(package: &str, package_name: &str) -> bool {
-        package_name.is_empty()
-            || matches!(package_name, "GLOBAL" | "PROCESS" | "Bool" | "MY")
-            || package_name == "EXPORT::all"
-            || package_name.ends_with("::EXPORT::all")
-            || Self::package_export_tag_parts(package).is_some()
-            || Self::package_export_module(package_name).is_some()
-    }
 
     /// The single stash entry `package::<key>` — exactly what
     /// `package_stash_value(package)` would hold under `key` — without
@@ -356,7 +313,7 @@ impl Interpreter {
         if matches!(package_name.as_str(), "CORE" | "SETTING") {
             return Some(self.core_stash_member(&package_name, key));
         }
-        if Self::stash_needs_whole_build(package, &package_name) {
+        if stash_needs_whole_build(package, &package_name) {
             // The root stash answers a sigiled `$x` / `@x` / `%x` key per key
             // too (#9171); every other whole-build package, and `GLOBAL`'s
             // routines and types, still build the stash.
@@ -498,7 +455,7 @@ impl Interpreter {
         let spellings: [&str; 4] = [bare, global_bare.as_str(), key, global_key.as_str()];
         let found = self.global_stash_variable_in(&spellings, key);
         #[cfg(debug_assertions)]
-        if Self::global_stash_check_enabled() {
+        if global_stash_check_enabled() {
             // The per-key answer must agree with the whole build (presence).
             // Off by default (it builds the whole stash on every read); run
             // the suite with `MUTSU_CHECK_GLOBAL_STASH=1` to verify it.
@@ -523,13 +480,6 @@ impl Interpreter {
         Some(found)
     }
 
-    /// Whether debug builds check the per-key `GLOBAL` stash read against the
-    /// whole stash (`MUTSU_CHECK_GLOBAL_STASH`).
-    #[cfg(debug_assertions)]
-    fn global_stash_check_enabled() -> bool {
-        static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        *ENABLED.get_or_init(|| std::env::var_os("MUTSU_CHECK_GLOBAL_STASH").is_some())
-    }
 
     /// [`Self::global_stash_variable`]'s lookup over the candidate spellings.
     // Cost: O(1) (see above).
@@ -613,6 +563,60 @@ impl Interpreter {
         }
         Some((Self::make_stash_instance(package, symbols), found))
     }
+}
+
+/// Whether a stash member tail `key` (the key past the listed package)
+/// is the registry name of an anonymous declaration: an unnamed one's `__ANON_<KIND>_<n>__` marker
+/// (`class { }`, `role { }`), or a named `anon class Foo { }`'s
+/// NUL-mangled site name. Rakudo installs an anonymous package nowhere,
+/// so no stash lists it (#21636).
+// Cost: O(|key|); a key holding `__ANON_` also walks its memoized
+// package ancestors, O(s), s = segments.
+pub(super) fn is_anon_declaration_key(key: &str) -> bool {
+    key.contains('\u{0}')
+        || (key.contains("__ANON_")
+            && crate::qualified::package_ancestors(Symbol::intern(key)).any(|name| {
+                crate::value::is_internal_anon_type_name(
+                    crate::qualified::last_segment(name).as_str(),
+                )
+            }))
+}
+
+/// `c2` of `rest` = `M::c2` when `M` is the last component of the package
+/// `package_name` being listed (`M`, `Outer::M`): rakudo resolves such a
+/// qualified declaration against the enclosing package.
+// Cost: O(|rest| + |package|).
+pub(super) fn self_qualified_member(rest: &str, package_name: &str) -> Option<&'static str> {
+    let rest_sym = Symbol::intern(rest);
+    if !crate::qualified::is_qualified(rest_sym) {
+        return None;
+    }
+    let segments = crate::qualified::segments(rest_sym);
+    let [head, tail] = segments else {
+        return None;
+    };
+    let own = crate::qualified::last_segment(Symbol::intern(package_name));
+    (head.as_str() == own.as_str() && !tail.as_str().is_empty()).then(|| tail.as_str())
+}
+
+/// Whether `package_name`'s stash is assembled by a rule other than the
+/// per-key membership above (a pseudo-package, a built-in, an `EXPORT`
+/// view, or the root), so a single key cannot be answered by probing.
+fn stash_needs_whole_build(package: &str, package_name: &str) -> bool {
+    package_name.is_empty()
+        || matches!(package_name, "GLOBAL" | "PROCESS" | "Bool" | "MY")
+        || package_name == "EXPORT::all"
+        || package_name.ends_with("::EXPORT::all")
+        || crate::runtime::accessors_stash::package_export_tag_parts(package).is_some()
+        || crate::runtime::accessors_stash::package_export_module(package_name).is_some()
+}
+
+/// Whether debug builds check the per-key `GLOBAL` stash read against the
+/// whole stash (`MUTSU_CHECK_GLOBAL_STASH`).
+#[cfg(debug_assertions)]
+fn global_stash_check_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var_os("MUTSU_CHECK_GLOBAL_STASH").is_some())
 }
 
 impl crate::runtime::type_state::TypeState {

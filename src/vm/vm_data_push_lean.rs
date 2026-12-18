@@ -59,8 +59,8 @@ impl Interpreter {
         }
         match self.stack.last() {
             Some(top)
-                if Self::lean_store_value_is_plain(top)
-                    || Self::lean_push_value_is_plain_instance(top) => {}
+                if crate::vm::vm_var_assign_element_lean::lean_store_value_is_plain(top)
+                    || lean_push_value_is_plain_instance(top) => {}
             _ => return false,
         }
         if !self.lean_store_variable_ok(code, slot, name_idx) {
@@ -108,17 +108,17 @@ impl Interpreter {
         self.stack.push(array);
         true
     }
+}
 
-    /// Whether the pushed value is an instance the general push would append
-    /// as it is: not a lazy `Match` (stored unviewed), a `Proxy` (FETCHed on
-    /// the way in) or a boot object (a raw VM value the general push routes
-    /// through its own lanes).
-    // Cost: O(1), tag probes and one class-name compare.
-    pub(super) fn lean_push_value_is_plain_instance(val: &Value) -> bool {
-        val.is_instance_value()
-            && !val.is_lazy_match_value()
-            && !val.is_proxy_value()
-            && !val.is_boot_scalar_box()
-            && !crate::runtime::boot_collection::is_boot_collection_invocant(val)
-    }
+/// Whether the pushed value is an instance the general push would append
+/// as it is: not a lazy `Match` (stored unviewed), a `Proxy` (FETCHed on
+/// the way in) or a boot object (a raw VM value the general push routes
+/// through its own lanes).
+// Cost: O(1), tag probes and one class-name compare.
+pub(super) fn lean_push_value_is_plain_instance(val: &Value) -> bool {
+    val.is_instance_value()
+        && !val.is_lazy_match_value()
+        && !val.is_proxy_value()
+        && !val.is_boot_scalar_box()
+        && !crate::runtime::boot_collection::is_boot_collection_invocant(val)
 }

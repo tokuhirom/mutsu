@@ -460,7 +460,7 @@ impl Interpreter {
                 continue;
             }
             let sym = Symbol::intern(k);
-            let lane = Self::type_meta_key_for_sym(sym);
+            let lane = crate::runtime::runtime_var_meta::type_meta_key_for_sym(sym);
             if !recorded.is_some_and(|types| types.contains_key(lane.as_str())) {
                 stale.push(lane);
             }
@@ -539,7 +539,7 @@ impl Interpreter {
                 return *answer;
             }
         }
-        let answer = Self::scan_class_scoped_subs(&registry, class_name);
+        let answer = scan_class_scoped_subs(&registry, class_name);
         let mut memo = self.caches.class_scoped_subs.borrow_mut();
         if memo.0 != state {
             *memo = (state, Default::default());
@@ -551,75 +551,77 @@ impl Interpreter {
         answer
     }
 
-    // Cost: O(1) expected for a class that declares subs; otherwise O(k) over the
-    // k classes that do, with no allocation.
-    fn scan_class_scoped_subs(
-        registry: &crate::runtime::registry::RegistryReadGuard<'_>,
-        class_name: &str,
-    ) -> bool {
-        // A package-qualified spelling of either side (`Outer::Inner` against
-        // `Inner`), tested without building the `::name` strings: this runs on
-        // every method call, over every class that declares a sub.
-        let qualified_by = |long: &str, short: &str| {
-            let mut head = long;
-            while let Some((outer, _)) = crate::str_scan::rsplit_once_double_colon(head) {
-                // `short` is the run of segments after `outer::`.
-                if long[outer.len() + 2..] == *short {
-                    return true;
-                }
-                head = outer;
+
+
+
+
+
+
+
+
+
+
+
+
+}
+
+// Cost: O(1) expected for a class that declares subs; otherwise O(k) over the
+// k classes that do, with no allocation.
+fn scan_class_scoped_subs(
+    registry: &crate::runtime::registry::RegistryReadGuard<'_>,
+    class_name: &str,
+) -> bool {
+    // A package-qualified spelling of either side (`Outer::Inner` against
+    // `Inner`), tested without building the `::name` strings: this runs on
+    // every method call, over every class that declares a sub.
+    let qualified_by = |long: &str, short: &str| {
+        let mut head = long;
+        while let Some((outer, _)) = crate::str_scan::rsplit_once_double_colon(head) {
+            // `short` is the run of segments after `outer::`.
+            if long[outer.len() + 2..] == *short {
+                return true;
             }
-            false
-        };
-        registry
-            .class_subs
-            .get(class_name)
-            .is_some_and(|subs| !subs.is_empty())
-            || registry
-                .class_subs
-                .keys()
-                .any(|k| qualified_by(k, class_name) || qualified_by(class_name, k))
-    }
-
-
-
-
-
-
-
-
-
-
-
-
-    /// Normalize a scoped `state`-variable storage key into a form stable across
-    /// mutsu's two compilations of the same routine (the registered body `&f` and
-    /// the on-the-fly multi-candidate body `&f/0` reach `state $n` under different
-    /// `current_package` suffixes and opcode positions). Used as the cross-thread
-    /// shared-cell key so `start f()` and a direct `f()` agree (Track C). Strips a
-    /// trailing `@<digits>` (opcode position) and any `/<digits>` candidate suffix.
-    pub(crate) fn normalize_state_key(key: &str) -> String {
-        let trimmed = match key.rfind('@') {
-            Some(pos)
-                if pos + 1 < key.len() && key[pos + 1..].bytes().all(|b| b.is_ascii_digit()) =>
-            {
-                &key[..pos]
-            }
-            _ => key,
-        };
-        let mut out = String::with_capacity(trimmed.len());
-        let mut chars = trimmed.chars().peekable();
-        while let Some(c) = chars.next() {
-            if c == '/' && chars.peek().is_some_and(|n| n.is_ascii_digit()) {
-                while chars.peek().is_some_and(|n| n.is_ascii_digit()) {
-                    chars.next();
-                }
-            } else {
-                out.push(c);
-            }
+            head = outer;
         }
-        out
+        false
+    };
+    registry
+        .class_subs
+        .get(class_name)
+        .is_some_and(|subs| !subs.is_empty())
+        || registry
+            .class_subs
+            .keys()
+            .any(|k| qualified_by(k, class_name) || qualified_by(class_name, k))
+}
+
+/// Normalize a scoped `state`-variable storage key into a form stable across
+/// mutsu's two compilations of the same routine (the registered body `&f` and
+/// the on-the-fly multi-candidate body `&f/0` reach `state $n` under different
+/// `current_package` suffixes and opcode positions). Used as the cross-thread
+/// shared-cell key so `start f()` and a direct `f()` agree (Track C). Strips a
+/// trailing `@<digits>` (opcode position) and any `/<digits>` candidate suffix.
+pub(crate) fn normalize_state_key(key: &str) -> String {
+    let trimmed = match key.rfind('@') {
+        Some(pos)
+            if pos + 1 < key.len() && key[pos + 1..].bytes().all(|b| b.is_ascii_digit()) =>
+        {
+            &key[..pos]
+        }
+        _ => key,
+    };
+    let mut out = String::with_capacity(trimmed.len());
+    let mut chars = trimmed.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '/' && chars.peek().is_some_and(|n| n.is_ascii_digit()) {
+            while chars.peek().is_some_and(|n| n.is_ascii_digit()) {
+                chars.next();
+            }
+        } else {
+            out.push(c);
+        }
     }
+    out
 }
 
 impl crate::runtime::io_state::IoState {

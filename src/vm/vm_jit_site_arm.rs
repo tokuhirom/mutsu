@@ -195,7 +195,7 @@ impl Interpreter {
             && super::vm_jit::USER_INFIX_DECLS.load(std::sync::atomic::Ordering::Relaxed) == 0
             && super::vm_jit::local_read_unspoiled()
             && !crate::env::return_rebound_possible()
-            && !Interpreter::atomic_var_seen_anywhere()
+            && !crate::runtime::runtime_var_meta::atomic_var_seen_anywhere()
             && !self.lexicals.atomic_var_seen()
             && !self.threads.shared_vars_dirty_any()
             && !self.dispatch.any_routine_wrapped()

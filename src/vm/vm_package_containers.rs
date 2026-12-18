@@ -18,7 +18,7 @@ impl Interpreter {
     /// constant naming another package. An explicitly stored spelling wins.
     fn package_container_key(&self, name: &str) -> String {
         if !self.has_our_var(name) {
-            if let Some(bare) = Self::pseudo_package_unqualified_name(name)
+            if let Some(bare) = crate::vm::vm_env_helpers::pseudo_package_unqualified_name(name)
                 && self.has_our_var(&bare)
             {
                 return bare;
@@ -51,21 +51,11 @@ impl Interpreter {
     // Cost: O(n) for a pseudo-package-qualified name, n = its length (the
     // prefix test interns nothing); O(1) otherwise.
     pub(crate) fn pseudo_package_scalar_store_name(&self, name: &str) -> Option<String> {
-        let bare = Self::pseudo_package_unqualified_name(name)?;
+        let bare = crate::vm::vm_env_helpers::pseudo_package_unqualified_name(name)?;
         (!bare.starts_with(['*', '@', '%', '&'])
             && !self.has_our_var(name)
             && self.has_our_var(&bare))
         .then_some(bare)
-    }
-
-    /// Whether `val` is the plain container a declared `our @a` / `our %h`
-    /// holds, as opposed to the content of an auto-created Scalar slot.
-    fn is_declared_package_container(val: &Value, positional: bool) -> bool {
-        match val.view() {
-            ValueView::Array(_, kind) => positional && !kind.is_itemized(),
-            ValueView::Hash(_) => !positional && !val.hash_is_itemized(),
-            _ => false,
-        }
     }
 
     /// `@PKG::a = RHS` / `%PKG::h = RHS` on a slot no `our` declared: store
@@ -94,7 +84,7 @@ impl Interpreter {
         {
             return false;
         }
-        let bare = Self::pseudo_package_unqualified_name(name);
+        let bare = crate::vm::vm_env_helpers::pseudo_package_unqualified_name(name);
         if bare.as_deref().is_some_and(|b| b[1..].starts_with('*')) {
             return false;
         }
@@ -102,7 +92,7 @@ impl Interpreter {
         let existing = self
             .get_our_var(&key)
             .or_else(|| self.env().get(name).cloned());
-        if existing.is_some_and(|v| Self::is_declared_package_container(&v, positional)) {
+        if existing.is_some_and(|v| is_declared_package_container(&v, positional)) {
             return false;
         }
         let rhs = self.stack.pop().unwrap_or(Value::NIL);
@@ -153,7 +143,9 @@ impl Interpreter {
                 fresh
             }
         };
-        if !env_val.is_some_and(|v| Self::same_container_arc(&v, &stored)) {
+        if !env_val.is_some_and(|v| {
+            crate::vm::vm_var_assign_computed_attr::same_container_arc(&v, &stored)
+        }) {
             self.env_mut().insert(name.to_string(), stored.clone());
         }
         Some(stored)
@@ -168,20 +160,32 @@ impl Interpreter {
             return;
         };
         if !matches!(val.view(), ValueView::Hash(_) | ValueView::Array(..))
-            || pre.is_some_and(|pre| Self::same_container_arc(&pre, &val))
+            || pre.is_some_and(|pre| {
+                crate::vm::vm_var_assign_computed_attr::same_container_arc(&pre, &val)
+            })
         {
             return;
         }
         let key = self.package_container_key(name);
         self.set_our_var(key, val);
     }
+}
 
-    /// Whether `name` (a sub's free variable, as `code.locals` spells it) is the
-    /// lexical alias an `our` declaration of the frame running `code` installs.
-    // Cost: O(o), o = `our` declarations of `code`.
-    pub(super) fn our_alias_of_frame(code: &CompiledCode, name: &str) -> bool {
-        code.our_locals
-            .iter()
-            .any(|(slot, _)| code.locals.get(*slot).is_some_and(|n| n == name))
+/// Whether `val` is the plain container a declared `our @a` / `our %h`
+/// holds, as opposed to the content of an auto-created Scalar slot.
+fn is_declared_package_container(val: &Value, positional: bool) -> bool {
+    match val.view() {
+        ValueView::Array(_, kind) => positional && !kind.is_itemized(),
+        ValueView::Hash(_) => !positional && !val.hash_is_itemized(),
+        _ => false,
     }
+}
+
+/// Whether `name` (a sub's free variable, as `code.locals` spells it) is the
+/// lexical alias an `our` declaration of the frame running `code` installs.
+// Cost: O(o), o = `our` declarations of `code`.
+pub(super) fn our_alias_of_frame(code: &CompiledCode, name: &str) -> bool {
+    code.our_locals
+        .iter()
+        .any(|(slot, _)| code.locals.get(*slot).is_some_and(|n| n == name))
 }

@@ -87,7 +87,7 @@ impl Interpreter {
         if !is_multi_candidate_value {
             self.closures_created += 1;
         }
-        let compiled_code = Self::resolve_closure_code(code, cc_idx);
+        let compiled_code = crate::vm::vm_register_ops::resolve_closure_code(code, cc_idx);
         self.lexicals
             .note_frame_lexical_closure_body(code, idx, &compiled_code);
         // A block closes over its creator's topic binding. Share its container
@@ -160,7 +160,7 @@ impl Interpreter {
         if let Some(callable_type) = spec.callable_type {
             env.insert_sym(
                 crate::symbol::well_known::callable_type(),
-                Self::callable_type_value(callable_type),
+                callable_type_value(callable_type),
             );
         }
         // A WhateverCode's source text (`*.flat`) stays on its compiled body,
@@ -332,63 +332,63 @@ impl Interpreter {
             }
         }
     }
+}
 
-    /// A return value that may *be* (or carry) a routine declared inside the
-    /// callee body — i.e. a `my sub` that escaped by being returned. When the
-    /// body declares an inner routine and returns one of these, its registry
-    /// entry must survive the call so it stays callable by name (e.g. `my &bar
-    /// := producer()` then `bar(...)`). A materialized multi dispatcher is the
-    /// exception: it owns its candidates by value and stays callable after the
-    /// family's lexical registry entries are restored.
-    ///
-    /// A `Seq`/`LazyList` also counts: `gather r()` (`r` declared in the same
-    /// body) returns a lazy sequence whose generator has NOT run `r` yet at
-    /// return time — the actual call happens later, whenever the caller
-    /// iterates it (`.List`, `.first`, …), which is after this body's own
-    /// registry snapshot would otherwise already have been restored. Treating
-    /// every `Seq`/`LazyList` as escaping is conservative (it also covers one
-    /// that captures no declared routine at all, e.g. a `map` result), but
-    /// correctness comes first: restoring too early breaks the call outright
-    /// (`Unknown function`), while never restoring for a Seq-returning body
-    /// only re-leaks the same declaration the un-scoped method-dispatch path
-    /// leaked unconditionally before this check existed at all.
-    pub(super) fn return_value_escapes_routine(v: &Value) -> bool {
-        match v.view() {
-            ValueView::Sub(data)
-                if data
-                    .env
-                    .get_sym(crate::symbol::well_known::multi_dispatch_candidates())
-                    .is_some() =>
-            {
-                false
-            }
-            ValueView::Sub(_)
-            | ValueView::WeakSub(_)
-            | ValueView::Routine { .. }
-            | ValueView::Mixin(..)
-            | ValueView::Seq(_)
-            | ValueView::LazyList(_) => true,
-            _ => false,
+/// A return value that may *be* (or carry) a routine declared inside the
+/// callee body — i.e. a `my sub` that escaped by being returned. When the
+/// body declares an inner routine and returns one of these, its registry
+/// entry must survive the call so it stays callable by name (e.g. `my &bar
+/// := producer()` then `bar(...)`). A materialized multi dispatcher is the
+/// exception: it owns its candidates by value and stays callable after the
+/// family's lexical registry entries are restored.
+///
+/// A `Seq`/`LazyList` also counts: `gather r()` (`r` declared in the same
+/// body) returns a lazy sequence whose generator has NOT run `r` yet at
+/// return time — the actual call happens later, whenever the caller
+/// iterates it (`.List`, `.first`, …), which is after this body's own
+/// registry snapshot would otherwise already have been restored. Treating
+/// every `Seq`/`LazyList` as escaping is conservative (it also covers one
+/// that captures no declared routine at all, e.g. a `map` result), but
+/// correctness comes first: restoring too early breaks the call outright
+/// (`Unknown function`), while never restoring for a Seq-returning body
+/// only re-leaks the same declaration the un-scoped method-dispatch path
+/// leaked unconditionally before this check existed at all.
+pub(super) fn return_value_escapes_routine(v: &Value) -> bool {
+    match v.view() {
+        ValueView::Sub(data)
+            if data
+                .env
+                .get_sym(crate::symbol::well_known::multi_dispatch_candidates())
+                .is_some() =>
+        {
+            false
         }
+        ValueView::Sub(_)
+        | ValueView::WeakSub(_)
+        | ValueView::Routine { .. }
+        | ValueView::Mixin(..)
+        | ValueView::Seq(_)
+        | ValueView::LazyList(_) => true,
+        _ => false,
     }
+}
 
-    /// The `Str` value of a closure's callable type (`WhateverCode`,
-    /// `Method`, `Submethod`), built once per thread: every closure of that
-    /// kind shares it instead of allocating its own copy of the name.
-    // Cost: O(k), k = callable type names seen by this thread (at most three).
-    fn callable_type_value(name: &'static str) -> Value {
-        thread_local! {
-            static VALUES: std::cell::RefCell<Vec<(&'static str, Value)>> =
-                const { std::cell::RefCell::new(Vec::new()) };
-        }
-        VALUES.with(|values| {
-            let mut values = values.borrow_mut();
-            if let Some((_, val)) = values.iter().find(|(n, _)| *n == name) {
-                return val.clone();
-            }
-            let val = Value::str_from(name);
-            values.push((name, val.clone()));
-            val
-        })
+/// The `Str` value of a closure's callable type (`WhateverCode`,
+/// `Method`, `Submethod`), built once per thread: every closure of that
+/// kind shares it instead of allocating its own copy of the name.
+// Cost: O(k), k = callable type names seen by this thread (at most three).
+fn callable_type_value(name: &'static str) -> Value {
+    thread_local! {
+        static VALUES: std::cell::RefCell<Vec<(&'static str, Value)>> =
+            const { std::cell::RefCell::new(Vec::new()) };
     }
+    VALUES.with(|values| {
+        let mut values = values.borrow_mut();
+        if let Some((_, val)) = values.iter().find(|(n, _)| *n == name) {
+            return val.clone();
+        }
+        let val = Value::str_from(name);
+        values.push((name, val.clone()));
+        val
+    })
 }

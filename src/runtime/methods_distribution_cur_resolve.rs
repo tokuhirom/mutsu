@@ -108,70 +108,12 @@ impl Interpreter {
         }
     }
 
-    fn matches_depspec(
-        meta: &Value,
-        short_name: &str,
-        auth_matcher: &Option<String>,
-        version_matcher: &Option<String>,
-        api_matcher: &Option<String>,
-    ) -> bool {
-        let meta_name = meta
-            .hash_get_str("name")
-            .map(|v| v.to_string_value())
-            .unwrap_or_default();
-        // A distribution matches if its name equals short_name, OR if short_name
-        // appears as a key in the distribution's "provides" map.
-        let name_matches = meta_name == short_name || {
-            meta.hash_get_str("provides")
-                .and_then(|p| {
-                    if let ValueView::Hash(map) = p.view() {
-                        Some(map.clone())
-                    } else {
-                        None
-                    }
-                })
-                .map(|map| map.contains_key(short_name))
-                .unwrap_or(false)
-        };
-        if !name_matches {
-            return false;
-        }
-        if let Some(auth_m) = auth_matcher {
-            let meta_auth = meta
-                .hash_get_str("auth")
-                .map(|v| v.to_string_value())
-                .unwrap_or_default();
-            if meta_auth != *auth_m {
-                return false;
-            }
-        }
-        if let Some(ver_m) = version_matcher {
-            let meta_ver = meta
-                .hash_get_str("ver")
-                .or_else(|| meta.hash_get_str("version"))
-                .map(|v| v.to_string_value())
-                .unwrap_or_default();
-            if !Self::version_matcher_accepts(&meta_ver, ver_m) {
-                return false;
-            }
-        }
-        if let Some(api_m) = api_matcher {
-            let meta_api = meta
-                .hash_get_str("api")
-                .map(|v| v.to_string_value())
-                .unwrap_or_default();
-            if !Self::version_matcher_accepts(&meta_api, api_m) {
-                return false;
-            }
-        }
-        true
-    }
 
     /// The `auth-matcher` / `version-matcher` / `api-matcher` an `is
     /// CompUnit::DependencySpecification` subclass answers, which may be a
     /// user override (Pakku::Spec's `:ver(* > 0.2)` selectors): a code object,
     /// regex, range or junction the string matching of
-    /// [`Self::matches_depspec`] cannot express. `None` for a plain
+    /// [`crate::runtime::methods_distribution_cur_resolve::matches_depspec`] cannot express. `None` for a plain
     /// specification.
     // Cost: O(1) plus the three user method calls.
     pub(crate) fn depspec_user_matchers(
@@ -240,18 +182,6 @@ impl Interpreter {
         true
     }
 
-    /// A depspec's version/api matcher is smartmatched against the
-    /// distribution's version, as in Rakudo (`$meta-ver ~~ Version.new($m)`):
-    /// `0.3.5+` accepts any later version, `1.*` any 1.x, and a Bool `True`
-    /// matcher (the unset default) or `*` accepts everything.
-    fn version_matcher_accepts(meta_ver: &str, matcher: &str) -> bool {
-        if matcher.is_empty() || matcher == "True" || matcher == "*" {
-            return true;
-        }
-        let (parts, plus, minus) = Value::parse_version_string(matcher.trim_start_matches('v'));
-        let meta = Value::version_from_str(meta_ver.trim_start_matches('v'));
-        Self::version_smart_match(&meta, &parts, plus, minus)
-    }
 
     /// Get candidates for a CompUnit::Repository::FileSystem.
     pub(crate) fn cur_fs_candidates(
@@ -285,7 +215,7 @@ impl Interpreter {
             })?;
             let meta = self.parse_json_to_value(&json_str)?;
             // Check depspec match using parent meta
-            if !(Self::matches_depspec(
+            if !(matches_depspec(
                 &meta,
                 &short_name,
                 &auth_matcher,
@@ -354,7 +284,7 @@ impl Interpreter {
             return Ok(Value::array(Vec::new()));
         };
         let prefix = effective_prefix.as_str();
-        if !(Self::matches_depspec(
+        if !(matches_depspec(
             &meta,
             &short_name,
             &auth_matcher,
@@ -411,7 +341,7 @@ impl Interpreter {
                 _ => None,
             };
             if let Some(meta) = core_meta
-                && Self::matches_depspec(
+                && matches_depspec(
                     &meta,
                     &short_name,
                     &auth_matcher,
@@ -438,7 +368,7 @@ impl Interpreter {
                 let Ok(meta) = self.parse_json_to_value(&json_str) else {
                     continue;
                 };
-                if !(Self::matches_depspec(
+                if !(matches_depspec(
                     &meta,
                     &short_name,
                     &auth_matcher,
@@ -465,4 +395,76 @@ impl Interpreter {
         }
         Ok(Value::array(results))
     }
+}
+
+fn matches_depspec(
+    meta: &Value,
+    short_name: &str,
+    auth_matcher: &Option<String>,
+    version_matcher: &Option<String>,
+    api_matcher: &Option<String>,
+) -> bool {
+    let meta_name = meta
+        .hash_get_str("name")
+        .map(|v| v.to_string_value())
+        .unwrap_or_default();
+    // A distribution matches if its name equals short_name, OR if short_name
+    // appears as a key in the distribution's "provides" map.
+    let name_matches = meta_name == short_name || {
+        meta.hash_get_str("provides")
+            .and_then(|p| {
+                if let ValueView::Hash(map) = p.view() {
+                    Some(map.clone())
+                } else {
+                    None
+                }
+            })
+            .map(|map| map.contains_key(short_name))
+            .unwrap_or(false)
+    };
+    if !name_matches {
+        return false;
+    }
+    if let Some(auth_m) = auth_matcher {
+        let meta_auth = meta
+            .hash_get_str("auth")
+            .map(|v| v.to_string_value())
+            .unwrap_or_default();
+        if meta_auth != *auth_m {
+            return false;
+        }
+    }
+    if let Some(ver_m) = version_matcher {
+        let meta_ver = meta
+            .hash_get_str("ver")
+            .or_else(|| meta.hash_get_str("version"))
+            .map(|v| v.to_string_value())
+            .unwrap_or_default();
+        if !version_matcher_accepts(&meta_ver, ver_m) {
+            return false;
+        }
+    }
+    if let Some(api_m) = api_matcher {
+        let meta_api = meta
+            .hash_get_str("api")
+            .map(|v| v.to_string_value())
+            .unwrap_or_default();
+        if !version_matcher_accepts(&meta_api, api_m) {
+            return false;
+        }
+    }
+    true
+}
+
+/// A depspec's version/api matcher is smartmatched against the
+/// distribution's version, as in Rakudo (`$meta-ver ~~ Version.new($m)`):
+/// `0.3.5+` accepts any later version, `1.*` any 1.x, and a Bool `True`
+/// matcher (the unset default) or `*` accepts everything.
+fn version_matcher_accepts(meta_ver: &str, matcher: &str) -> bool {
+    if matcher.is_empty() || matcher == "True" || matcher == "*" {
+        return true;
+    }
+    let (parts, plus, minus) = Value::parse_version_string(matcher.trim_start_matches('v'));
+    let meta = Value::version_from_str(meta_ver.trim_start_matches('v'));
+    crate::runtime::Interpreter::version_smart_match(&meta, &parts, plus, minus)
 }

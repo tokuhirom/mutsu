@@ -86,13 +86,13 @@ impl Interpreter {
         let known: Vec<String> = self
             .parser_scan_lib_paths()
             .iter()
-            .map(|path| Self::canonical_repo_spec(path))
+            .map(|path| crate::runtime::repo_chain::canonical_repo_spec(path))
             .collect();
         let saved_repo_head = self.repo_chain_head();
         let used_repositories_before = self.module.used_repositories.len();
         for path in request.lib_paths.iter() {
             let spec = Self::strip_file_repo_spec(path.clone());
-            if !known.contains(&Self::canonical_repo_spec(&spec)) {
+            if !known.contains(&crate::runtime::repo_chain::canonical_repo_spec(&spec)) {
                 self.chain_repo_in_front(&spec);
             }
         }
@@ -134,7 +134,7 @@ impl Interpreter {
             std::mem::replace(&mut self.module.parse_time_hook_site, request.site);
         take_hook_reached_importer();
         if request.site != 0 {
-            let key = Self::parse_time_hook_key(bare, &[], request.site);
+            let key = crate::runtime::runtime_module_export_sub::parse_time_hook_key(bare, &[], request.site);
             self.module.parse_time_hook_fact_maps.remove(&key);
         }
         let nested = request.nested;
@@ -208,7 +208,7 @@ impl Interpreter {
             // tags to the hook, which the in-position import runs.
             Ok(()) if !self.module.module_export_defs.contains_key(bare) => {
                 match self.module.unknown_import_tag(bare, request.tags) {
-                    Some(tag) => LoadOutcome::Failed(Self::no_such_import_tag(bare, &tag).into()),
+                    Some(tag) => LoadOutcome::Failed(crate::runtime::import_tags::no_such_import_tag(bare, &tag).into()),
                     None => LoadOutcome::Loaded,
                 }
             }
@@ -633,19 +633,6 @@ impl Interpreter {
             || self.types.registry().package_kinds.contains_key(head)
     }
 
-    /// Whether a `use` importing `import_tags` (`None`: every tag) imports an
-    /// export whose tags `tags` answers membership of: a `use` with no tags
-    /// imports `DEFAULT`, one with tags imports those, `MANDATORY` always
-    /// comes, and `:ALL` takes everything.
-    // Cost: O(i), i = the import's tags.
-    fn import_admits(import_tags: Option<&[String]>, tags: &dyn Fn(&str) -> bool) -> bool {
-        match import_tags {
-            None => true,
-            Some(requested) if requested.iter().any(|tag| tag == "ALL") => true,
-            Some([]) => tags("DEFAULT") || tags("MANDATORY"),
-            Some(requested) => tags("MANDATORY") || requested.iter().any(|tag| tags(tag)),
-        }
-    }
 
     /// The sigil-less and variable symbols a `use` of `module` with
     /// `import_tags` (`None`: every tag) at parse site `site` imports,
@@ -672,7 +659,7 @@ impl Interpreter {
             .get(module)
             .map(|vars| {
                 vars.iter()
-                    .filter(|(_, tags)| Self::import_admits(import_tags, &|tag| tags.contains(tag)))
+                    .filter(|(_, tags)| import_admits(import_tags, &|tag| tags.contains(tag)))
                     .map(|(name, _)| name.clone())
                     .collect()
             })
@@ -792,7 +779,7 @@ impl Interpreter {
         module: &str,
         import_tags: Option<&[String]>,
     ) -> Vec<String> {
-        let admits = |tags: &dyn Fn(&str) -> bool| Self::import_admits(import_tags, tags);
+        let admits = |tags: &dyn Fn(&str) -> bool| import_admits(import_tags, tags);
         let mut names: Vec<String> = Vec::new();
         // A package-less compunit's exports are recorded under its package,
         // `GLOBAL`; the module the load attributed them to still names them
@@ -820,6 +807,20 @@ impl Interpreter {
         names.sort();
         names.dedup();
         names
+    }
+}
+
+/// Whether a `use` importing `import_tags` (`None`: every tag) imports an
+/// export whose tags `tags` answers membership of: a `use` with no tags
+/// imports `DEFAULT`, one with tags imports those, `MANDATORY` always
+/// comes, and `:ALL` takes everything.
+// Cost: O(i), i = the import's tags.
+fn import_admits(import_tags: Option<&[String]>, tags: &dyn Fn(&str) -> bool) -> bool {
+    match import_tags {
+        None => true,
+        Some(requested) if requested.iter().any(|tag| tag == "ALL") => true,
+        Some([]) => tags("DEFAULT") || tags("MANDATORY"),
+        Some(requested) => tags("MANDATORY") || requested.iter().any(|tag| tags(tag)),
     }
 }
 

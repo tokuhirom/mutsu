@@ -83,11 +83,11 @@ impl Interpreter {
         attrs.insert("values".to_string(), Value::array(Vec::new()));
         attrs.insert("taps".to_string(), Value::array(Vec::new()));
         attrs.insert("supplier_id".to_string(), Value::int(out_sid as i64));
-        attrs.insert("live".to_string(), Value::truth(Self::live_recipe_is_live(recipe)));
+        attrs.insert("live".to_string(), Value::truth(live_recipe_is_live(recipe)));
         // What a preserving root replays to the recipe's tap is the backlog
         // of this instance too, until the react subscribes.
         if for_react
-            && Self::live_recipe_root(recipe).is_some_and(|root| root.contains_key("preserving"))
+            && live_recipe_root(recipe).is_some_and(|root| root.contains_key("preserving"))
         {
             attrs.insert("preserving".to_string(), Value::TRUE);
         }
@@ -121,106 +121,9 @@ impl Interpreter {
         )
     }
 
-    /// The attributes of the source a live per-tap recipe ultimately taps.
-    // Cost: O(d), d = stages in the recipe.
-    fn live_recipe_root(supply: &Value) -> Option<crate::value::AttrMap> {
-        let mut cur = supply.clone();
-        loop {
-            let ValueView::Instance { attributes, .. } = cur.view() else {
-                return None;
-            };
-            let attrs = attributes.as_map();
-            if !attrs.contains_key(Self::LIVE_RECIPE_KEY) {
-                return Some((*attrs).clone());
-            }
-            let next = attrs.get("derive_source").cloned()?;
-            drop(attrs);
-            cur = next;
-        }
-    }
 
-    /// `.live` of a live per-tap recipe: walk its stages down to the live
-    /// source; a `head` stage on the way makes it not live.
-    // Cost: O(d), d = stages in the recipe.
-    pub(crate) fn live_recipe_is_live(supply: &Value) -> bool {
-        let mut cur = supply.clone();
-        loop {
-            let ValueView::Instance { attributes, .. } = cur.view() else {
-                return false;
-            };
-            let attrs = attributes.as_map();
-            if !attrs.contains_key(Self::LIVE_RECIPE_KEY) {
-                return attrs.get("live").is_some_and(Value::truthy);
-            }
-            if attrs
-                .get("derive_mode")
-                .is_some_and(|m| !matches!(m.to_string_value().as_str(), "map" | "grep" | "do" | "start"))
-            {
-                return false;
-            }
-            let Some(next) = attrs.get("derive_source").cloned() else {
-                return false;
-            };
-            drop(attrs);
-            cur = next;
-        }
-    }
 
-    /// `merge` / `zip` / `zip-latest` (`kind`) over `sources` plus the
-    /// named `:with` / `:initial` in `args`, as a per-tap recipe
-    /// (ADR-18443), when a source is live or a recipe and none is backed by a
-    /// native event channel (those keep their pump). `None` otherwise, and
-    /// for anything but Supply instances, which the eager paths report.
-    // Cost: O(n), n = the arguments.
-    pub(crate) fn multi_source_recipe(kind: &str, args: &[Value]) -> Option<Value> {
-        let mut flat = Vec::with_capacity(args.len());
-        super::types::flatten_into_slurpy(args, &mut flat);
-        let mut with_fn = None;
-        let mut initial = None;
-        let mut sources = Vec::with_capacity(flat.len());
-        for arg in flat {
-            match arg.view() {
-                ValueView::Pair(key, value) if key == "with" => with_fn = Some(value.clone()),
-                ValueView::Pair(key, value) if key == "initial" => {
-                    if let ValueView::Array(items, ..) = value.view() {
-                        initial = Some(items.to_vec());
-                    }
-                }
-                ValueView::Instance { class_name, .. }
-                    if crate::value::supply_class::is_supply_class(class_name) =>
-                {
-                    sources.push(arg.clone())
-                }
-                _ => return None,
-            }
-        }
-        let mut any_live = false;
-        for source in &sources {
-            let ValueView::Instance { attributes, .. } = source.view() else {
-                return None;
-            };
-            let attrs = attributes.as_map();
-            if Self::is_channel_backed_source(&attrs) || attrs.contains_key("supply_id") {
-                return None;
-            }
-            any_live |= Self::stage_is_live_recipe(&attrs);
-        }
-        any_live.then(|| Self::make_multi_source_recipe(kind, sources, with_fn, initial))
-    }
 
-    /// Record `sid`, a supplier a `migrate` tapped an inner supply into
-    /// ([`Self::tap_supply_into`]), with that `tap`, so switching away from
-    /// it releases the inner supply.
-    // Cost: O(c), c = the close callbacks.
-    pub(crate) fn migrate_own_inner(sid: u64, tap: Value) {
-        crate::runtime::native_methods::register_supplier_close_callback(
-            sid,
-            crate::runtime::native_methods::native_method_shim(tap, "close", false),
-        );
-        if let Ok(mut owned) = migrate_owned().lock() {
-            owned.insert(sid);
-        }
-    }
 
     /// A `migrate` switched away from the inner supplier `sid`: if the
     /// migration tapped it itself, close that tap. A supplier the program
@@ -234,6 +137,107 @@ impl Interpreter {
             }
         }
         Ok(())
+    }
+}
+
+/// The attributes of the source a live per-tap recipe ultimately taps.
+// Cost: O(d), d = stages in the recipe.
+fn live_recipe_root(supply: &Value) -> Option<crate::value::AttrMap> {
+    let mut cur = supply.clone();
+    loop {
+        let ValueView::Instance { attributes, .. } = cur.view() else {
+            return None;
+        };
+        let attrs = attributes.as_map();
+        if !attrs.contains_key(crate::runtime::Interpreter::LIVE_RECIPE_KEY) {
+            return Some((*attrs).clone());
+        }
+        let next = attrs.get("derive_source").cloned()?;
+        drop(attrs);
+        cur = next;
+    }
+}
+
+/// `.live` of a live per-tap recipe: walk its stages down to the live
+/// source; a `head` stage on the way makes it not live.
+// Cost: O(d), d = stages in the recipe.
+pub(crate) fn live_recipe_is_live(supply: &Value) -> bool {
+    let mut cur = supply.clone();
+    loop {
+        let ValueView::Instance { attributes, .. } = cur.view() else {
+            return false;
+        };
+        let attrs = attributes.as_map();
+        if !attrs.contains_key(crate::runtime::Interpreter::LIVE_RECIPE_KEY) {
+            return attrs.get("live").is_some_and(Value::truthy);
+        }
+        if attrs
+            .get("derive_mode")
+            .is_some_and(|m| !matches!(m.to_string_value().as_str(), "map" | "grep" | "do" | "start"))
+        {
+            return false;
+        }
+        let Some(next) = attrs.get("derive_source").cloned() else {
+            return false;
+        };
+        drop(attrs);
+        cur = next;
+    }
+}
+
+/// `merge` / `zip` / `zip-latest` (`kind`) over `sources` plus the
+/// named `:with` / `:initial` in `args`, as a per-tap recipe
+/// (ADR-18443), when a source is live or a recipe and none is backed by a
+/// native event channel (those keep their pump). `None` otherwise, and
+/// for anything but Supply instances, which the eager paths report.
+// Cost: O(n), n = the arguments.
+pub(crate) fn multi_source_recipe(kind: &str, args: &[Value]) -> Option<Value> {
+    let mut flat = Vec::with_capacity(args.len());
+    super::types::flatten_into_slurpy(args, &mut flat);
+    let mut with_fn = None;
+    let mut initial = None;
+    let mut sources = Vec::with_capacity(flat.len());
+    for arg in flat {
+        match arg.view() {
+            ValueView::Pair(key, value) if key == "with" => with_fn = Some(value.clone()),
+            ValueView::Pair(key, value) if key == "initial" => {
+                if let ValueView::Array(items, ..) = value.view() {
+                    initial = Some(items.to_vec());
+                }
+            }
+            ValueView::Instance { class_name, .. }
+                if crate::value::supply_class::is_supply_class(class_name) =>
+            {
+                sources.push(arg.clone())
+            }
+            _ => return None,
+        }
+    }
+    let mut any_live = false;
+    for source in &sources {
+        let ValueView::Instance { attributes, .. } = source.view() else {
+            return None;
+        };
+        let attrs = attributes.as_map();
+        if crate::runtime::Interpreter::is_channel_backed_source(&attrs) || attrs.contains_key("supply_id") {
+            return None;
+        }
+        any_live |= crate::runtime::Interpreter::stage_is_live_recipe(&attrs);
+    }
+    any_live.then(|| crate::runtime::Interpreter::make_multi_source_recipe(kind, sources, with_fn, initial))
+}
+
+/// Record `sid`, a supplier a `migrate` tapped an inner supply into
+/// ([`crate::runtime::Interpreter::tap_supply_into`]), with that `tap`, so switching away from
+/// it releases the inner supply.
+// Cost: O(c), c = the close callbacks.
+pub(crate) fn migrate_own_inner(sid: u64, tap: Value) {
+    crate::runtime::native_methods::register_supplier_close_callback(
+        sid,
+        crate::runtime::native_methods::native_method_shim(tap, "close", false),
+    );
+    if let Ok(mut owned) = migrate_owned().lock() {
+        owned.insert(sid);
     }
 }
 

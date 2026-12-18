@@ -64,7 +64,7 @@ impl Interpreter {
             return true;
         }
         let Some(name) =
-            key.with_str(|k| Self::toplevel_global_routine_name(k).and_then(Symbol::lookup))
+            key.with_str(|k| crate::runtime::unit_private_routines::toplevel_global_routine_name(k).and_then(Symbol::lookup))
         else {
             return true;
         };

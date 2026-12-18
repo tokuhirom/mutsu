@@ -167,32 +167,6 @@ impl Interpreter {
         Ok(Value::seq(items[..count].to_vec()))
     }
 
-    pub(in crate::runtime) fn split_host_port_literal(input: &str) -> (String, Option<u16>) {
-        let s = input.trim();
-        if s.is_empty() {
-            return (String::new(), None);
-        }
-        if let Some(stripped) = s.strip_prefix('[')
-            && let Some(end_rel) = stripped.find(']')
-        {
-            let end = end_rel + 1;
-            let host = &s[..=end];
-            let rest = &s[end + 1..];
-            if let Some(port_str) = rest.strip_prefix(':')
-                && let Ok(port) = port_str.parse::<u16>()
-            {
-                return (host.to_string(), Some(port));
-            }
-            return (s.to_string(), None);
-        }
-        if let Some((host, port_str)) = s.rsplit_once(':')
-            && !host.contains(':')
-            && let Ok(port) = port_str.parse::<u16>()
-        {
-            return (host.to_string(), Some(port));
-        }
-        (s.to_string(), None)
-    }
 
     /// Cost: see [`rotate_value`](crate::builtins::method_table::collection_rotate::rotate_value).
     pub(crate) fn dispatch_rotate(
@@ -202,6 +176,33 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         crate::builtins::method_table::collection_rotate::rotate_value(&target, args)
     }
+}
+
+pub(in crate::runtime) fn split_host_port_literal(input: &str) -> (String, Option<u16>) {
+    let s = input.trim();
+    if s.is_empty() {
+        return (String::new(), None);
+    }
+    if let Some(stripped) = s.strip_prefix('[')
+        && let Some(end_rel) = stripped.find(']')
+    {
+        let end = end_rel + 1;
+        let host = &s[..=end];
+        let rest = &s[end + 1..];
+        if let Some(port_str) = rest.strip_prefix(':')
+            && let Ok(port) = port_str.parse::<u16>()
+        {
+            return (host.to_string(), Some(port));
+        }
+        return (s.to_string(), None);
+    }
+    if let Some((host, port_str)) = s.rsplit_once(':')
+        && !host.contains(':')
+        && let Ok(port) = port_str.parse::<u16>()
+    {
+        return (host.to_string(), Some(port));
+    }
+    (s.to_string(), None)
 }
 
 impl crate::runtime::type_state::TypeState {

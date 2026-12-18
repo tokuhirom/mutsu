@@ -83,7 +83,7 @@ impl Interpreter {
 
         // The real path publishes every positional argument as `@_` (the
         // legacy path, by contrast, publishes only the unconsumed ones).
-        if Self::call_owns_args_array(data) {
+        if crate::vm::vm_closure_light_bind::call_owns_args_array(data) {
             self.env_mut().insert_sym(
                 crate::symbol::wk::positional_slurpy(),
                 Value::array(args.to_vec()),
@@ -91,7 +91,8 @@ impl Interpreter {
         }
 
         for ((param, arg), pd) in params.iter().zip(args).zip(data.param_defs.iter()) {
-            let val = Self::apply_scalar_param_bind(param.bind(), arg.clone());
+            let val =
+                crate::vm::vm_scalar_param_bind::apply_scalar_param_bind(param.bind(), arg.clone());
             // `bind_param_value_sym`'s only branch a plain `$` name can reach
             // besides the store itself.
             if matches!(
@@ -109,9 +110,11 @@ impl Interpreter {
                 // `bind_param_type_constraint_sym(.., Some("Mu"))`, as the
                 // general binder records it for a declared `Mu $x`.
                 self.bind_param_type_constraint_sym(&pd.name, param.sym(), Some("Mu"));
-            } else if Self::env_type_constraint_seen_for(param.sym()) {
+            } else if crate::runtime::runtime_var_meta::env_type_constraint_seen_for(param.sym()) {
                 self.env_mut()
-                    .remove_sym(Self::type_meta_key_for_sym(param.sym()));
+                    .remove_sym(crate::runtime::runtime_var_meta::type_meta_key_for_sym(
+                        param.sym(),
+                    ));
             }
             self.lexicals
                 .mark_readonly_sym_with(param.sym(), param.readonly());

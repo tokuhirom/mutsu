@@ -85,7 +85,7 @@ impl Interpreter {
         code: &crate::opcode::CompiledCode,
         val: &Value,
     ) {
-        if Self::is_topic_ro_assignment(val) {
+        if crate::vm::vm_core_helpers::is_topic_ro_assignment(val) {
             return;
         }
         let Some(source_name) = self.topic_state.topic_source_var.clone() else {

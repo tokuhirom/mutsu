@@ -3,69 +3,8 @@ use crate::binding_desc::DeclaredConstraint;
 use crate::symbol::Symbol;
 
 impl Interpreter {
-    pub(super) fn const_str(code: &CompiledCode, idx: u32) -> &str {
-        match code.constants[idx as usize].as_str() {
-            Some(s) => s,
-            None => unreachable!("expected string constant"),
-        }
-    }
-
-    /// Index the current `$/` for a positional capture variable (`$0`, `$1`, ...)
-    /// when no digit env key exists (i.e. `$/` was bound/assigned directly rather
-    /// than set by a match). Mirrors Raku's `$N == $/[N]`: an Array indexes
-    /// positionally, and any non-Match scalar self-indexes (`.[0]` is the value,
-    /// `.[N>0]` is Nil). A Match a match exported as digit keys is answered by
-    /// those keys, but a frame that reads the `$/` it shares with its scope
-    /// (`env::routine_owned`) does not see the keys of the frame that matched:
-    /// it indexes the Match's positional captures. Other instances are Nil.
-    pub(super) fn bound_slash_positional(slash: &Value, i: usize) -> Value {
-        slash.with_deref(|v| match v.view() {
-            ValueView::Array(data, _) => data.get(i).cloned().unwrap_or(Value::NIL),
-            // `$/` bound to a Capture (`$/ = \(7)`) indexes its positionals.
-            ValueView::Capture { positional, .. } => {
-                positional.get(i).cloned().unwrap_or(Value::NIL)
-            }
-            // An `is Capture` object (EEL's `$/ = self`) indexes the Capture it
-            // carries (`native_base::CAPTURE_PAYLOAD`).
-            ValueView::Instance { attributes, .. }
-                if attributes
-                    .as_map()
-                    .contains_key(crate::builtins::native_base::CAPTURE_PAYLOAD) =>
-            {
-                attributes
-                    .as_map()
-                    .get(crate::builtins::native_base::CAPTURE_PAYLOAD)
-                    .and_then(|c| match c.view() {
-                        ValueView::Capture { positional, .. } => positional.get(i).cloned(),
-                        _ => None,
-                    })
-                    .unwrap_or(Value::NIL)
-            }
-            ValueView::Instance { .. } => v
-                .match_list()
-                .and_then(|list| match list.view() {
-                    ValueView::Array(items, _) => items.get(i).cloned(),
-                    _ => None,
-                })
-                .unwrap_or(Value::NIL),
-            _ => {
-                if i == 0 {
-                    v.clone()
-                } else {
-                    Value::NIL
-                }
-            }
-        })
-    }
-
     pub(crate) fn string_succ(s: &str) -> String {
         crate::value::str_increment::string_succ(s)
-    }
-
-    /// `$x++`'s new value: `.succ` (`builtins::value_succ`, ADR-0118), with
-    /// 1 for a value it does not handle.
-    pub(super) fn increment_value(value: &Value) -> Value {
-        crate::builtins::value_succ(value).unwrap_or_else(|| Value::int(1))
     }
 
     pub(crate) fn normalize_incdec_source(value: Value) -> Value {
@@ -83,26 +22,6 @@ impl Interpreter {
             _ => {}
         }
         value
-    }
-
-    /// The value an undefined `++`/`--` target starts from, given the declared
-    /// type of the container it lives in. Raku's `postfix:<++>` is `.=succ` on
-    /// the *current* value, and for an uninitialized slot that value is the
-    /// declared type's own zero — `Bool` increments to `True`, not to `Int` 1.
-    /// A definiteness/coercion smiley (`Bool:D`) names the same base type, so
-    /// it is stripped before the lookup.
-    pub(crate) fn incdec_seed_for_constraint(constraint: &str) -> Value {
-        let base = match constraint.find(':') {
-            Some(i) if matches!(&constraint[i..], ":D" | ":U" | ":_") => &constraint[..i],
-            _ => constraint,
-        };
-        match base {
-            "Num" | "num" => Value::num(0.0),
-            "Rat" => crate::value::make_rat(0, 1),
-            "Complex" => Value::complex(0.0, 0.0),
-            "Bool" => Value::FALSE,
-            _ => Value::int(0),
-        }
     }
 
     /// Like normalize_incdec_source, but also checks the variable's type
@@ -126,19 +45,13 @@ impl Interpreter {
     ) -> Value {
         if value.is_nil() {
             if let Some(tc) = loan_env!(self, var_type_constraint_for(var_name, name_sym)) {
-                Self::incdec_seed_for_constraint(&tc)
+                incdec_seed_for_constraint(&tc)
             } else {
                 Value::int(0)
             }
         } else {
             Self::normalize_incdec_source(value)
         }
-    }
-
-    /// `$x--`'s new value: `.pred` (`builtins::value_pred`, ADR-0118), with
-    /// -1 for a value it does not handle.
-    pub(crate) fn decrement_value(value: &Value) -> Value {
-        crate::builtins::value_pred(value).unwrap_or_else(|| Value::int(-1))
     }
 
     pub(super) fn strict_undeclared_error(&self, name: &str) -> RuntimeError {
@@ -177,59 +90,8 @@ impl Interpreter {
         err
     }
 
-    /// True when a `GetGlobal` read of `name` that resolved through none of
-    /// the real stores (env, unit/package/module lexicals, `our`-vars,
-    /// per-call state, ...) should still NOT be reported as undeclared by
-    /// `use strict`, because it is one of several pseudo-variable / dynamic-
-    /// scope shapes `GetGlobal` also carries that are not ordinary lexicals:
-    ///
-    /// - `*`-prefixed dynamic variables (`$*FOO`): an undeclared dynamic var
-    ///   is a *runtime* "Dynamic variable ... not found" error in real Raku,
-    ///   raised unconditionally (not gated by `use strict`) by a mechanism
-    ///   mutsu does not implement yet (see the read-side ticket this
-    ///   exemption came from) — `use strict` must not invent a different
-    ///   error for the same case.
-    /// - `?`-prefixed compile-time pseudo vars (`$?CLASS`, `$?FILE`, ...):
-    ///   these are validated by a separate compile-time mechanism in real
-    ///   Raku (also unconditional, not `use strict`-gated); out of scope
-    ///   here.
-    /// - Internal compiler temporaries (leading `__`), mirroring the
-    ///   `SetGlobal` write-side check.
-    /// - Fully-qualified names (containing `::`), mirroring the `SetGlobal`
-    ///   write-side check.
-    /// - Bare `$!` / `$/` (the exception/match magic vars with no twigil
-    ///   attached) and pure-digit names (`$0`, `$1`, ... positional
-    ///   captures): all legitimately read as Nil when unset, in both raku
-    ///   and mutsu, regardless of `use strict`.
-    pub(super) fn strict_read_exempt(name: &str) -> bool {
-        name.is_empty()
-            || name.starts_with('*')
-            || name.starts_with('?')
-            || name.starts_with("__")
-            || crate::qualified::is_qualified(Symbol::intern(name))
-            || name == "!"
-            || name == "/"
-            || name.bytes().all(|b| b.is_ascii_digit())
-    }
-
-    /// Check if a bare word is a pseudo-package name (MY, OUTER, CORE, etc.)
-    pub(crate) fn is_pseudo_package_bare(name: &str) -> bool {
-        crate::runtime::Interpreter::is_pseudo_package_name(name)
-    }
-
     pub(crate) fn is_builtin_type(name: &str) -> bool {
         crate::compile_shared::is_builtin_type(name)
-    }
-
-    /// Check if a name is a type with a smiley suffix (:U, :D, :_).
-    pub(super) fn is_type_with_smiley(name: &str, interp: &crate::runtime::Interpreter) -> bool {
-        let (base, smiley) = crate::runtime::types::strip_type_smiley(name);
-        if smiley.is_none() {
-            return false;
-        }
-        // `has_type` (not just `has_class`) so a subset / role / enum base is also
-        // recognized — `T:D` for `subset T ...` is a type term, not a bare Str.
-        interp.has_type(base) || Self::is_builtin_type(base)
     }
 
     /// Get the current $*COLLATION settings, falling back to defaults.
@@ -264,37 +126,7 @@ impl Interpreter {
         value: Value,
     ) -> Value {
         let constraint = loan_env!(self, var_type_constraint_for(var_name, name_sym));
-        Self::wrap_native_int_for_constraint(constraint.as_deref(), value)
-    }
-
-    /// [`Self::maybe_wrap_native_int`] for a constraint the caller already
-    /// resolved.
-    // Cost: O(1), plus a BigInt wrap for an out-of-range value.
-    pub(super) fn wrap_native_int_for_constraint(constraint: Option<&str>, value: Value) -> Value {
-        use crate::runtime::native_types;
-        use num_traits::ToPrimitive;
-
-        let Some(constraint) = constraint else {
-            return value;
-        };
-        if !native_types::is_native_int_type(constraint) {
-            return value;
-        }
-
-        let big_val = match value.view() {
-            // The common case, machine arithmetic and no allocation.
-            ValueView::Int(n) => {
-                return crate::native_values::wrap_native_int_value(constraint, n).unwrap_or(value);
-            }
-            ValueView::BigInt(n) => (**n).clone(),
-            _ => return value,
-        };
-
-        let wrapped = native_types::wrap_native_int(constraint, &big_val);
-        wrapped
-            .to_i64()
-            .map(Value::int)
-            .unwrap_or_else(|| Value::bigint(wrapped))
+        wrap_native_int_for_constraint(constraint.as_deref(), value)
     }
 
     /// Wrap the result of an in-place native integer operation. This differs
@@ -331,7 +163,7 @@ impl Interpreter {
         let Some(constraint) = constraint else {
             return value;
         };
-        Self::wrap_native_int_arithmetic_for_constraint(&constraint, value)
+        wrap_native_int_arithmetic_for_constraint(&constraint, value)
     }
 
     /// [`Self::wrap_native_int_arithmetic_result_for`] for a caller that also
@@ -343,7 +175,7 @@ impl Interpreter {
     ///
     /// `NativeInt`/`NativeStr`/`NativeNum` answer the wrap without touching
     /// `env` at all: a `str`/`num` constraint is never a native *int* type, so
-    /// [`Self::wrap_native_int_arithmetic_for_constraint`] is the identity for
+    /// [`crate::vm::vm_value_helpers::wrap_native_int_arithmetic_for_constraint`] is the identity for
     /// it regardless of the value's shape, and `int`/`int64`/`atomicint` all
     /// wrap at the same 64-bit signed boundary (`native_types::native_type_bits`),
     /// so the exact declared spelling does not matter to the wrap itself —
@@ -367,10 +199,10 @@ impl Interpreter {
         {
             match code.declared_constraint(idx as usize) {
                 DeclaredConstraint::NativeInt => {
-                    return Self::wrap_native_int_arithmetic_for_constraint("int64", value);
+                    return wrap_native_int_arithmetic_for_constraint("int64", value);
                 }
                 DeclaredConstraint::NativeUint => {
-                    return Self::wrap_native_int_arithmetic_for_constraint("uint64", value);
+                    return wrap_native_int_arithmetic_for_constraint("uint64", value);
                 }
                 DeclaredConstraint::NativeStr | DeclaredConstraint::NativeNum => return value,
                 // No constraint: no native width to wrap to.
@@ -389,134 +221,293 @@ impl Interpreter {
                 == Some(var_name.trim_start_matches('$'))
         {
             return match self.held_slot_scalar_type(code, idx as usize, var_name) {
-                Some(constraint) => {
-                    Self::wrap_native_int_arithmetic_for_constraint(&constraint, value)
-                }
+                Some(constraint) => wrap_native_int_arithmetic_for_constraint(&constraint, value),
                 None => value,
             };
         }
         self.wrap_native_int_arithmetic_result_for(var_name, name_sym, value)
     }
+}
 
-    /// Apply native arithmetic wrapping using an already-known type constraint.
-    /// This is also used for native array/hash elements and shared container
-    /// cells, where looking up a scalar variable name would be insufficient.
-    pub(crate) fn wrap_native_int_arithmetic_for_constraint(
-        constraint: &str,
-        value: Value,
-    ) -> Value {
-        use crate::runtime::native_types;
-        use num_traits::ToPrimitive;
+pub(super) fn const_str(code: &CompiledCode, idx: u32) -> &str {
+    match code.constants[idx as usize].as_str() {
+        Some(s) => s,
+        None => unreachable!("expected string constant"),
+    }
+}
 
-        let (base, _) = crate::runtime::types::strip_type_smiley(constraint);
-        if !native_types::is_native_int_type(base) {
-            return value;
+/// Index the current `$/` for a positional capture variable (`$0`, `$1`, ...)
+/// when no digit env key exists (i.e. `$/` was bound/assigned directly rather
+/// than set by a match). Mirrors Raku's `$N == $/[N]`: an Array indexes
+/// positionally, and any non-Match scalar self-indexes (`.[0]` is the value,
+/// `.[N>0]` is Nil). A Match a match exported as digit keys is answered by
+/// those keys, but a frame that reads the `$/` it shares with its scope
+/// (`env::routine_owned`) does not see the keys of the frame that matched:
+/// it indexes the Match's positional captures. Other instances are Nil.
+pub(super) fn bound_slash_positional(slash: &Value, i: usize) -> Value {
+    slash.with_deref(|v| match v.view() {
+        ValueView::Array(data, _) => data.get(i).cloned().unwrap_or(Value::NIL),
+        // `$/` bound to a Capture (`$/ = \(7)`) indexes its positionals.
+        ValueView::Capture { positional, .. } => positional.get(i).cloned().unwrap_or(Value::NIL),
+        // An `is Capture` object (EEL's `$/ = self`) indexes the Capture it
+        // carries (`native_base::CAPTURE_PAYLOAD`).
+        ValueView::Instance { attributes, .. }
+            if attributes
+                .as_map()
+                .contains_key(crate::builtins::native_base::CAPTURE_PAYLOAD) =>
+        {
+            attributes
+                .as_map()
+                .get(crate::builtins::native_base::CAPTURE_PAYLOAD)
+                .and_then(|c| match c.view() {
+                    ValueView::Capture { positional, .. } => positional.get(i).cloned(),
+                    _ => None,
+                })
+                .unwrap_or(Value::NIL)
         }
-        match value.view() {
-            ValueView::Int(n) => {
-                crate::native_values::wrap_native_int_value(base, n).unwrap_or(value)
+        ValueView::Instance { .. } => v
+            .match_list()
+            .and_then(|list| match list.view() {
+                ValueView::Array(items, _) => items.get(i).cloned(),
+                _ => None,
+            })
+            .unwrap_or(Value::NIL),
+        _ => {
+            if i == 0 {
+                v.clone()
+            } else {
+                Value::NIL
             }
-            ValueView::BigInt(n) => {
-                let wrapped = native_types::wrap_native_int(base, &n);
-                wrapped
-                    .to_i64()
-                    .map(Value::int)
-                    .unwrap_or_else(|| Value::bigint(wrapped))
-            }
-            _ => value,
         }
+    })
+}
+
+/// `$x++`'s new value: `.succ` (`builtins::value_succ`, ADR-0118), with
+/// 1 for a value it does not handle.
+pub(super) fn increment_value(value: &Value) -> Value {
+    crate::builtins::value_succ(value).unwrap_or_else(|| Value::int(1))
+}
+
+/// The value an undefined `++`/`--` target starts from, given the declared
+/// type of the container it lives in. Raku's `postfix:<++>` is `.=succ` on
+/// the *current* value, and for an uninitialized slot that value is the
+/// declared type's own zero — `Bool` increments to `True`, not to `Int` 1.
+/// A definiteness/coercion smiley (`Bool:D`) names the same base type, so
+/// it is stripped before the lookup.
+pub(crate) fn incdec_seed_for_constraint(constraint: &str) -> Value {
+    let base = match constraint.find(':') {
+        Some(i) if matches!(&constraint[i..], ":D" | ":U" | ":_") => &constraint[..i],
+        _ => constraint,
+    };
+    match base {
+        "Num" | "num" => Value::num(0.0),
+        "Rat" => crate::value::make_rat(0, 1),
+        "Complex" => Value::complex(0.0, 0.0),
+        "Bool" => Value::FALSE,
+        _ => Value::int(0),
+    }
+}
+
+/// `$x--`'s new value: `.pred` (`builtins::value_pred`, ADR-0118), with
+/// -1 for a value it does not handle.
+pub(crate) fn decrement_value(value: &Value) -> Value {
+    crate::builtins::value_pred(value).unwrap_or_else(|| Value::int(-1))
+}
+
+/// True when a `GetGlobal` read of `name` that resolved through none of
+/// the real stores (env, unit/package/module lexicals, `our`-vars,
+/// per-call state, ...) should still NOT be reported as undeclared by
+/// `use strict`, because it is one of several pseudo-variable / dynamic-
+/// scope shapes `GetGlobal` also carries that are not ordinary lexicals:
+///
+/// - `*`-prefixed dynamic variables (`$*FOO`): an undeclared dynamic var
+///   is a *runtime* "Dynamic variable ... not found" error in real Raku,
+///   raised unconditionally (not gated by `use strict`) by a mechanism
+///   mutsu does not implement yet (see the read-side ticket this
+///   exemption came from) — `use strict` must not invent a different
+///   error for the same case.
+/// - `?`-prefixed compile-time pseudo vars (`$?CLASS`, `$?FILE`, ...):
+///   these are validated by a separate compile-time mechanism in real
+///   Raku (also unconditional, not `use strict`-gated); out of scope
+///   here.
+/// - Internal compiler temporaries (leading `__`), mirroring the
+///   `SetGlobal` write-side check.
+/// - Fully-qualified names (containing `::`), mirroring the `SetGlobal`
+///   write-side check.
+/// - Bare `$!` / `$/` (the exception/match magic vars with no twigil
+///   attached) and pure-digit names (`$0`, `$1`, ... positional
+///   captures): all legitimately read as Nil when unset, in both raku
+///   and mutsu, regardless of `use strict`.
+pub(super) fn strict_read_exempt(name: &str) -> bool {
+    name.is_empty()
+        || name.starts_with('*')
+        || name.starts_with('?')
+        || name.starts_with("__")
+        || crate::qualified::is_qualified(Symbol::intern(name))
+        || name == "!"
+        || name == "/"
+        || name.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// Check if a bare word is a pseudo-package name (MY, OUTER, CORE, etc.)
+pub(crate) fn is_pseudo_package_bare(name: &str) -> bool {
+    crate::runtime::Interpreter::is_pseudo_package_name(name)
+}
+
+/// Check if a name is a type with a smiley suffix (:U, :D, :_).
+pub(super) fn is_type_with_smiley(name: &str, interp: &crate::runtime::Interpreter) -> bool {
+    let (base, smiley) = crate::runtime::types::strip_type_smiley(name);
+    if smiley.is_none() {
+        return false;
+    }
+    // `has_type` (not just `has_class`) so a subset / role / enum base is also
+    // recognized — `T:D` for `subset T ...` is a type term, not a bare Str.
+    interp.has_type(base) || crate::runtime::Interpreter::is_builtin_type(base)
+}
+
+/// [`crate::runtime::Interpreter::maybe_wrap_native_int`] for a constraint the caller already
+/// resolved.
+// Cost: O(1), plus a BigInt wrap for an out-of-range value.
+pub(super) fn wrap_native_int_for_constraint(constraint: Option<&str>, value: Value) -> Value {
+    use crate::runtime::native_types;
+    use num_traits::ToPrimitive;
+
+    let Some(constraint) = constraint else {
+        return value;
+    };
+    if !native_types::is_native_int_type(constraint) {
+        return value;
     }
 
-    /// Recursively flatten a value like a `*@` slurpy would: non-itemized
-    /// Array/List elements are expanded, itemized containers are preserved.
-    /// Ranges and Seqs are also expanded into their elements.
-    pub(super) fn flatten_value_for_slurpy(val: &Value, out: &mut Vec<Value>) {
-        match val.view() {
-            ValueView::Array(items, kind) if kind.is_real_array() => {
-                // Every element of a real Array (the `[...]` constructor or
-                // an `@`-var) lives in an implicit Scalar container in
-                // Raku, so expanding the array contributes its elements
-                // AS-IS -- one level only, never recursing into a nested
-                // Array element (`f [[1,2],[3,4]]` is 2 elements, not 4;
-                // `f [1,[2,3]]` is `1, $[2,3]`, not `1, 2, 3`).
-                for item in items.iter() {
-                    out.push(item.clone());
-                }
+    let big_val = match value.view() {
+        // The common case, machine arithmetic and no allocation.
+        ValueView::Int(n) => {
+            return crate::native_values::wrap_native_int_value(constraint, n).unwrap_or(value);
+        }
+        ValueView::BigInt(n) => (**n).clone(),
+        _ => return value,
+    };
+
+    let wrapped = native_types::wrap_native_int(constraint, &big_val);
+    wrapped
+        .to_i64()
+        .map(Value::int)
+        .unwrap_or_else(|| Value::bigint(wrapped))
+}
+
+/// Apply native arithmetic wrapping using an already-known type constraint.
+/// This is also used for native array/hash elements and shared container
+/// cells, where looking up a scalar variable name would be insufficient.
+pub(crate) fn wrap_native_int_arithmetic_for_constraint(constraint: &str, value: Value) -> Value {
+    use crate::runtime::native_types;
+    use num_traits::ToPrimitive;
+
+    let (base, _) = crate::runtime::types::strip_type_smiley(constraint);
+    if !native_types::is_native_int_type(base) {
+        return value;
+    }
+    match value.view() {
+        ValueView::Int(n) => crate::native_values::wrap_native_int_value(base, n).unwrap_or(value),
+        ValueView::BigInt(n) => {
+            let wrapped = native_types::wrap_native_int(base, &n);
+            wrapped
+                .to_i64()
+                .map(Value::int)
+                .unwrap_or_else(|| Value::bigint(wrapped))
+        }
+        _ => value,
+    }
+}
+
+/// Recursively flatten a value like a `*@` slurpy would: non-itemized
+/// Array/List elements are expanded, itemized containers are preserved.
+/// Ranges and Seqs are also expanded into their elements.
+pub(super) fn flatten_value_for_slurpy(val: &Value, out: &mut Vec<Value>) {
+    match val.view() {
+        ValueView::Array(items, kind) if kind.is_real_array() => {
+            // Every element of a real Array (the `[...]` constructor or
+            // an `@`-var) lives in an implicit Scalar container in
+            // Raku, so expanding the array contributes its elements
+            // AS-IS -- one level only, never recursing into a nested
+            // Array element (`f [[1,2],[3,4]]` is 2 elements, not 4;
+            // `f [1,[2,3]]` is `1, $[2,3]`, not `1, 2, 3`).
+            for item in items.iter() {
+                out.push(item.clone());
             }
-            ValueView::Hash(map) if !val.hash_is_itemized() => {
-                out.extend(
-                    map.map
-                        .iter()
-                        .map(|(k, v)| Value::pair(k.to_string(), v.clone())),
-                );
+        }
+        ValueView::Hash(map) if !val.hash_is_itemized() => {
+            out.extend(
+                map.map
+                    .iter()
+                    .map(|(k, v)| Value::pair(k.to_string(), v.clone())),
+            );
+        }
+        ValueView::Array(items, kind) if !kind.is_itemized() => {
+            // List-kind (uncontainerized): flatten fully, e.g.
+            // `f (1,(2,3))` is 3 elements.
+            for item in items.iter() {
+                flatten_value_for_slurpy(item, out);
             }
-            ValueView::Array(items, kind) if !kind.is_itemized() => {
-                // List-kind (uncontainerized): flatten fully, e.g.
-                // `f (1,(2,3))` is 3 elements.
-                for item in items.iter() {
-                    Self::flatten_value_for_slurpy(item, out);
-                }
-            }
-            ValueView::Range(a, b) => {
-                if b >= a {
-                    for i in a..=b {
-                        out.push(Value::int(i));
-                    }
-                }
-            }
-            ValueView::RangeExcl(a, b) => {
-                if b > a {
-                    for i in a..b {
-                        out.push(Value::int(i));
-                    }
-                }
-            }
-            ValueView::RangeExclStart(a, b) => {
-                let start = a.saturating_add(1);
-                if b >= start {
-                    for i in start..=b {
-                        out.push(Value::int(i));
-                    }
-                }
-            }
-            ValueView::RangeExclBoth(a, b) => {
-                let start = a.saturating_add(1);
-                if b > start {
-                    for i in start..b {
-                        out.push(Value::int(i));
-                    }
-                }
-            }
-            ValueView::GenericRange {
-                start,
-                end,
-                excl_start,
-                excl_end,
-            } => {
-                // Try to convert to integer range for flattening
-                let a = crate::runtime::to_int(start);
-                let b = crate::runtime::to_int(end);
-                let s = if excl_start { a + 1 } else { a };
-                let e = if excl_end { b } else { b + 1 };
-                for i in s..e {
+        }
+        ValueView::Range(a, b) => {
+            if b >= a {
+                for i in a..=b {
                     out.push(Value::int(i));
                 }
             }
-            // A `$`-held Seq (`$s.item`) is one item (ADR-21448 D3).
-            ValueView::Seq(_) if val.is_item_seq() => out.push(val.clone()),
-            ValueView::Seq(items) => {
-                for item in items.iter() {
-                    Self::flatten_value_for_slurpy(item, out);
+        }
+        ValueView::RangeExcl(a, b) => {
+            if b > a {
+                for i in a..b {
+                    out.push(Value::int(i));
                 }
             }
-            ValueView::Slip(items) => {
-                for item in items.iter() {
-                    Self::flatten_value_for_slurpy(item, out);
+        }
+        ValueView::RangeExclStart(a, b) => {
+            let start = a.saturating_add(1);
+            if b >= start {
+                for i in start..=b {
+                    out.push(Value::int(i));
                 }
             }
-            _ => {
-                out.push(val.clone());
+        }
+        ValueView::RangeExclBoth(a, b) => {
+            let start = a.saturating_add(1);
+            if b > start {
+                for i in start..b {
+                    out.push(Value::int(i));
+                }
             }
+        }
+        ValueView::GenericRange {
+            start,
+            end,
+            excl_start,
+            excl_end,
+        } => {
+            // Try to convert to integer range for flattening
+            let a = crate::runtime::to_int(start);
+            let b = crate::runtime::to_int(end);
+            let s = if excl_start { a + 1 } else { a };
+            let e = if excl_end { b } else { b + 1 };
+            for i in s..e {
+                out.push(Value::int(i));
+            }
+        }
+        // A `$`-held Seq (`$s.item`) is one item (ADR-21448 D3).
+        ValueView::Seq(_) if val.is_item_seq() => out.push(val.clone()),
+        ValueView::Seq(items) => {
+            for item in items.iter() {
+                flatten_value_for_slurpy(item, out);
+            }
+        }
+        ValueView::Slip(items) => {
+            for item in items.iter() {
+                flatten_value_for_slurpy(item, out);
+            }
+        }
+        _ => {
+            out.push(val.clone());
         }
     }
 }

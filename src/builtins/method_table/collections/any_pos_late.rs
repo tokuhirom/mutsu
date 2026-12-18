@@ -69,7 +69,11 @@ macro_rules! handler {
     ($fn:ident, $method:expr) => {
         // Cost: O(d), d = indices of the call or dimensions of a shaped invocant.
         fn $fn(_: &mut Interpreter, t: &Value, args: &[Value], named: Named<'_>) -> Answer {
-            Interpreter::array_pos_late(t, $method, &indices(args, named))
+            crate::runtime::methods_array_pos_rows::array_pos_late(
+                t,
+                $method,
+                &indices(args, named),
+            )
         }
     };
 }
@@ -78,11 +82,13 @@ handler!(at_pos, ArrayPosMethod::At);
 // Cost: O(d), d = indices of the call or dimensions of a shaped invocant.
 fn exists_pos(i: &mut Interpreter, t: &Value, args: &[Value], named: Named<'_>) -> Answer {
     let all = indices(args, named);
-    Interpreter::array_pos_late(t, ArrayPosMethod::Exists, &all).or_else(|| match all.as_slice() {
-        // A `Match`'s positional capture (`dispatch_method_by_name_3`, §9.139).
-        [_] => i.dispatch_match_exists_pos(t, &all),
-        _ => None,
-    })
+    crate::runtime::methods_array_pos_rows::array_pos_late(t, ArrayPosMethod::Exists, &all).or_else(
+        || match all.as_slice() {
+            // A `Match`'s positional capture (`dispatch_method_by_name_3`, §9.139).
+            [_] => i.dispatch_match_exists_pos(t, &all),
+            _ => None,
+        },
+    )
 }
 handler!(assign_pos, ArrayPosMethod::Assign);
 handler!(bind_pos, ArrayPosMethod::Bind);

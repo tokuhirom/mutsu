@@ -30,13 +30,13 @@ impl Interpreter {
             let right = args.last().cloned().unwrap_or(Value::NIL);
             return self.eval_sequence(left, right, exclude_end);
         }
-        let mut groups: Vec<Vec<Value>> = args.iter().map(Self::chain_operand_items).collect();
+        let mut groups: Vec<Vec<Value>> = args.iter().map(chain_operand_items).collect();
         let last = groups.len() - 1;
         let mut ends = Vec::with_capacity(last);
         let mut exclusive = Vec::with_capacity(last);
         for group in groups.iter_mut().skip(1) {
             let end = group.first().cloned().unwrap_or(Value::NIL);
-            let stops_short = Self::chain_endpoint_seeds_next(&end);
+            let stops_short = chain_endpoint_seeds_next(&end);
             if !stops_short && !group.is_empty() {
                 group.remove(0);
             }
@@ -78,30 +78,7 @@ impl Interpreter {
         Ok(Self::lazy_concat_pipe(parts))
     }
 
-    /// An operand of the chain as the list of its elements: a list or a
-    /// range gives its elements, any other value is a one-element list.
-    // Cost: O(n), n = elements of the operand.
-    fn chain_operand_items(value: &Value) -> Vec<Value> {
-        match value.view() {
-            ValueView::Array(items, ..) => items.iter().cloned().collect(),
-            ValueView::Seq(_)
-            | ValueView::Slip(_)
-            | ValueView::Range(..)
-            | ValueView::RangeExcl(..)
-            | ValueView::RangeExclStart(..)
-            | ValueView::RangeExclBoth(..)
-            | ValueView::GenericRange { .. } => crate::runtime::utils::value_to_list(value),
-            _ => vec![value.clone()],
-        }
-    }
 
-    /// Whether a chain endpoint is a value (a number or a string) that a
-    /// segment stops short of and that seeds the next segment, rather than a
-    /// matcher the segment consumes.
-    // Cost: O(1).
-    fn chain_endpoint_seeds_next(end: &Value) -> bool {
-        end.is_numeric() || matches!(end.view(), ValueView::Str(_))
-    }
 
     /// The elements one segment produced.
     // Cost: O(n), n = elements of the segment.
@@ -113,4 +90,29 @@ impl Interpreter {
             _ => vec![segment],
         })
     }
+}
+
+/// An operand of the chain as the list of its elements: a list or a
+/// range gives its elements, any other value is a one-element list.
+// Cost: O(n), n = elements of the operand.
+fn chain_operand_items(value: &Value) -> Vec<Value> {
+    match value.view() {
+        ValueView::Array(items, ..) => items.iter().cloned().collect(),
+        ValueView::Seq(_)
+        | ValueView::Slip(_)
+        | ValueView::Range(..)
+        | ValueView::RangeExcl(..)
+        | ValueView::RangeExclStart(..)
+        | ValueView::RangeExclBoth(..)
+        | ValueView::GenericRange { .. } => crate::runtime::utils::value_to_list(value),
+        _ => vec![value.clone()],
+    }
+}
+
+/// Whether a chain endpoint is a value (a number or a string) that a
+/// segment stops short of and that seeds the next segment, rather than a
+/// matcher the segment consumes.
+// Cost: O(1).
+fn chain_endpoint_seeds_next(end: &Value) -> bool {
+    end.is_numeric() || matches!(end.view(), ValueView::Str(_))
 }

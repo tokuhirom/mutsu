@@ -4,72 +4,9 @@ use crate::value::ValueView;
 use crate::runtime::methods_signature_errors::make_x_immutable_error;
 
 impl Interpreter {
-    pub(super) fn deref_lvalue_value(mut value: Value) -> Value {
-        for _ in 0..256 {
-            match value.view() {
-                ValueView::ContainerRef(_) => value = value.deref_container(),
-                ValueView::Scalar(inner) => value = inner.clone(),
-                _ => return value,
-            }
-        }
-        value
-    }
 
-    /// A method receiver with no accessor to call back as a setter: not an
-    /// instance (attribute accessors write back), not a role mixin, not a
-    /// `Pair` (`.value`/`.key` have their own in-place arm) and not a package
-    /// (path accessors are resolved from their root argument).
-    // Cost: O(1).
-    fn is_plain_method_receiver(target: &Value) -> bool {
-        let target = Self::deref_lvalue_value(target.clone());
-        !matches!(
-            target.view(),
-            ValueView::Instance { .. }
-                | ValueView::Mixin(..)
-                | ValueView::Pair(..)
-                | ValueView::ValuePair(..)
-                | ValueView::Package(_)
-        )
-    }
 
-    /// A container an element store can land in directly: a real `Array`
-    /// (not an immutable `List`) or a plain Str-keyed `Hash`.
-    // Cost: O(1).
-    fn is_mutable_store_container(current: &Value) -> bool {
-        match current.view() {
-            ValueView::Array(_, kind) => matches!(
-                kind,
-                crate::value::ArrayKind::Array
-                    | crate::value::ArrayKind::ItemArray
-                    | crate::value::ArrayKind::Shaped
-            ),
-            ValueView::Hash(h) => h.key_type.is_none(),
-            _ => false,
-        }
-    }
 
-    fn detached_lvalue_value(value: &Value) -> Value {
-        match value.view() {
-            ValueView::ContainerRef(cell) => {
-                Self::detached_lvalue_value(&cell.load())
-            }
-            ValueView::Hash(hash) => Value::hash(
-                hash.iter()
-                    .map(|(key, value)| (key.clone(), Self::detached_lvalue_value(value)))
-                    .collect::<ValueMap>(),
-            ),
-            ValueView::Array(array, kind) => Value::array_with_kind(
-                crate::gc::Gc::new(crate::value::ArrayData::new(
-                    array
-                        .iter()
-                        .map(Self::detached_lvalue_value)
-                        .collect::<Vec<_>>(),
-                )),
-                kind,
-            ),
-            _ => value.clone(),
-        }
-    }
 
     /// Handle `$obj.method<key> = value` — index assignment through a method accessor.
     /// Gets the current container (hash/array) via the accessor, modifies it, writes back.
@@ -90,7 +27,7 @@ impl Interpreter {
         let target = call.invocant.deref_container();
         let method = call.method.to_string_value();
         let method_args = Self::sub_call_args_from_value(call.method_args);
-        if let Some(keys) = Self::method_lvalue_slice_keys(call.index) {
+        if let Some(keys) = crate::runtime::builtins_method_lvalue_slice::method_lvalue_slice_keys(call.index) {
             return self.index_assign_method_lvalue_slice(args, call.index_pos, keys);
         }
         let index = call.index.clone();
@@ -152,7 +89,7 @@ impl Interpreter {
                 // a `ContainerRef`. Unwrapping inside the step match instead
                 // consumed the step without descending, so the walk came up one
                 // level short and answered `Nil`.
-                selected = Self::deref_lvalue_value(selected);
+                selected = deref_lvalue_value(selected);
                 selected = match selected.view() {
                     ValueView::Hash(hash) => hash
                         .get(&step.to_string_value())
@@ -300,7 +237,7 @@ impl Interpreter {
             },
             _ => None,
         };
-        let current = Self::deref_lvalue_value(current);
+        let current = deref_lvalue_value(current);
         let mut source_install = None;
         let bound_cell = if is_bind && matches!(current.view(), ValueView::Hash(_)) {
             Some(Value::container_ref(self.bind_key_source_cell(
@@ -366,7 +303,7 @@ impl Interpreter {
             self.store_into_aggregate_lvalue(&aggregate, value.clone());
             if let Some(root) = method_args.first() {
                 self.env
-                    .insert(var_name.clone(), Self::detached_lvalue_value(root));
+                    .insert(var_name.clone(), detached_lvalue_value(root));
             }
             return Ok(value);
         }
@@ -391,7 +328,7 @@ impl Interpreter {
                     }
                     if let Some(root) = method_args.first() {
                         self.env
-                            .insert(var_name.clone(), Self::detached_lvalue_value(root));
+                            .insert(var_name.clone(), detached_lvalue_value(root));
                     }
                     return Ok(value);
                 }
@@ -406,7 +343,7 @@ impl Interpreter {
                         items.assign_elem_through_raw(index, value.clone());
                         if let Some(root) = method_args.first() {
                             self.env
-                                .insert(var_name.clone(), Self::detached_lvalue_value(root));
+                                .insert(var_name.clone(), detached_lvalue_value(root));
                         }
                         return Ok(value);
                     }
@@ -518,7 +455,7 @@ impl Interpreter {
         // The accessor returned an `is Array` / `is Hash` subclass instance
         // (`$a.self[1] = 1`, `$o.arr[0] = 7`): store into its backing storage
         // in place, through the attribute cell every alias shares.
-        if Self::store_into_storage_instance_element(&current, &index, &value) {
+        if crate::runtime::builtins_multidim_assign_storage::store_into_storage_instance_element(&current, &index, &value) {
             return Ok(value);
         }
 
@@ -745,8 +682,8 @@ impl Interpreter {
         // non-container return) falls through and is refused, as raku does.
         // The container an rw method's location holds is stored into the same
         // way: it is the location's own.
-        let plain_receiver = Self::is_plain_method_receiver(&target);
-        if (plain_receiver || in_place) && Self::is_mutable_store_container(&current) {
+        let plain_receiver = is_plain_method_receiver(&target);
+        if (plain_receiver || in_place) && is_mutable_store_container(&current) {
             match current.view() {
                 ValueView::Hash(h) if h.key_type.is_none() => {
                     let key = index.to_string_value();
@@ -961,7 +898,7 @@ impl Interpreter {
         if let ValueView::Instance { class_name, .. } = target.view()
             && let Some(def) =
                 self.resolve_method(&class_name.resolve(), &method, &method_args, &target)?
-            && Self::method_refuses_lvalue_store(&def)
+            && crate::runtime::methods_mut_method_lvalue::method_refuses_lvalue_store(&def)
         {
             return Ok(effective_value);
         }
@@ -1093,7 +1030,7 @@ impl Interpreter {
                     unsafe { crate::value::gc_contents_mut(&node) };
                 // The one `DELETE-POS` routine: the slot becomes a hole (it
                 // reads `(Any)`, `:exists` is False) and trailing holes go.
-                Self::delete_pos_in_array_data(data, idx as usize, shaped)
+                crate::runtime::methods_subscript_protocol::delete_pos_in_array_data(data, idx as usize, shaped)
             }
             _ => return Ok(absent_default.unwrap_or(Value::NIL)),
         };
@@ -1226,5 +1163,72 @@ impl Interpreter {
             value,
             preserve_hash_entries,
         )
+    }
+}
+
+pub(super) fn deref_lvalue_value(mut value: Value) -> Value {
+    for _ in 0..256 {
+        match value.view() {
+            ValueView::ContainerRef(_) => value = value.deref_container(),
+            ValueView::Scalar(inner) => value = inner.clone(),
+            _ => return value,
+        }
+    }
+    value
+}
+
+/// A method receiver with no accessor to call back as a setter: not an
+/// instance (attribute accessors write back), not a role mixin, not a
+/// `Pair` (`.value`/`.key` have their own in-place arm) and not a package
+/// (path accessors are resolved from their root argument).
+// Cost: O(1).
+fn is_plain_method_receiver(target: &Value) -> bool {
+    let target = deref_lvalue_value(target.clone());
+    !matches!(
+        target.view(),
+        ValueView::Instance { .. }
+            | ValueView::Mixin(..)
+            | ValueView::Pair(..)
+            | ValueView::ValuePair(..)
+            | ValueView::Package(_)
+    )
+}
+
+/// A container an element store can land in directly: a real `Array`
+/// (not an immutable `List`) or a plain Str-keyed `Hash`.
+// Cost: O(1).
+fn is_mutable_store_container(current: &Value) -> bool {
+    match current.view() {
+        ValueView::Array(_, kind) => matches!(
+            kind,
+            crate::value::ArrayKind::Array
+                | crate::value::ArrayKind::ItemArray
+                | crate::value::ArrayKind::Shaped
+        ),
+        ValueView::Hash(h) => h.key_type.is_none(),
+        _ => false,
+    }
+}
+
+fn detached_lvalue_value(value: &Value) -> Value {
+    match value.view() {
+        ValueView::ContainerRef(cell) => {
+            detached_lvalue_value(&cell.load())
+        }
+        ValueView::Hash(hash) => Value::hash(
+            hash.iter()
+                .map(|(key, value)| (key.clone(), detached_lvalue_value(value)))
+                .collect::<ValueMap>(),
+        ),
+        ValueView::Array(array, kind) => Value::array_with_kind(
+            crate::gc::Gc::new(crate::value::ArrayData::new(
+                array
+                    .iter()
+                    .map(detached_lvalue_value)
+                    .collect::<Vec<_>>(),
+            )),
+            kind,
+        ),
+        _ => value.clone(),
     }
 }

@@ -132,7 +132,7 @@ impl Interpreter {
             // A class that IS `Cool` (a grammar, whose matches are `Match`
             // objects, or `class C is Cool`) has those methods itself, so
             // they never reach its `FALLBACK` (Grammar::ABNF's `$/[0].comb`).
-            || (Self::cool_only_builtin_method(name)
+            || (crate::runtime::methods_native_bypass::cool_only_builtin_method(name)
                 && self.class_has_wildcard_handles_or_fallback(cn)
                 && !self.types.class_mro(cn).iter().any(|c| *c == crate::sym!("Cool")))
     }

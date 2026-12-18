@@ -324,23 +324,6 @@ impl Interpreter {
         }
     }
 
-    /// Whether storing `new` over `old` is provably not a change, for the
-    /// immutable scalars only: an aggregate may be mutated in place behind an
-    /// unchanged pointer, so writing the same container back is how a worker
-    /// announces an element update and must keep marking the name dirty.
-    // Cost: O(1).
-    pub(crate) fn is_unchanged_scalar_write(old: &Value, new: &Value) -> bool {
-        matches!(
-            old.view(),
-            ValueView::Int(_)
-                | ValueView::Num(_)
-                | ValueView::Bool(_)
-                | ValueView::Rat(..)
-                | ValueView::Package(_)
-                | ValueView::Nil
-                | ValueView::Str(_)
-        ) && crate::vm::vm_method_dispatch::cheaply_unchanged(old, new)
-    }
 
 
     /// Write a shared variable. Updates both the local env and shared_vars.
@@ -430,7 +413,7 @@ impl Interpreter {
                     .threads
                     .shared_vars
                     .get(key)
-                    .is_some_and(|current| Self::is_unchanged_scalar_write(&current, &value))
+                    .is_some_and(|current| is_unchanged_scalar_write(&current, &value))
                 {
                     return;
                 }
@@ -625,7 +608,7 @@ impl Interpreter {
         // env probe, and the `shared_vars` read lock. This runs on EVERY scalar
         // assignment, so the guard belongs here rather than at the (three,
         // easily-missed) call sites — one of which already had it.
-        if !Self::atomic_name_possible(name) {
+        if !crate::runtime::atomic_names::atomic_name_possible(name) {
             return;
         }
         let name_key = MetaNs::AtomicName.owned_key_for_str(name);
@@ -666,7 +649,7 @@ impl Interpreter {
     pub(crate) fn reset_atomic_var_key_decl(&mut self, name: &str) {
         // Same guard as `reset_atomic_var_key`: nothing to clear before this
         // name was registered atomic, and this runs on every declaration.
-        if !Self::atomic_name_possible(name) {
+        if !crate::runtime::atomic_names::atomic_name_possible(name) {
             return;
         }
         let name_key = MetaNs::AtomicName.owned_key_for_str(name);
@@ -746,6 +729,24 @@ impl Interpreter {
             }
         }
     }
+}
+
+/// Whether storing `new` over `old` is provably not a change, for the
+/// immutable scalars only: an aggregate may be mutated in place behind an
+/// unchanged pointer, so writing the same container back is how a worker
+/// announces an element update and must keep marking the name dirty.
+// Cost: O(1).
+pub(crate) fn is_unchanged_scalar_write(old: &Value, new: &Value) -> bool {
+    matches!(
+        old.view(),
+        ValueView::Int(_)
+            | ValueView::Num(_)
+            | ValueView::Bool(_)
+            | ValueView::Rat(..)
+            | ValueView::Package(_)
+            | ValueView::Nil
+            | ValueView::Str(_)
+    ) && crate::vm::vm_method_dispatch::cheaply_unchanged(old, new)
 }
 
 impl crate::runtime::thread_sharing::ThreadSharing {

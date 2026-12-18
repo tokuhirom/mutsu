@@ -271,28 +271,7 @@ impl Interpreter {
         Value::make_instance(Symbol::intern("Control::Caller"), attrs)
     }
 
-    /// The synthesized name of the next `EVAL` compilation unit: `EVAL_0`,
-    /// `EVAL_1`, ... The counter is per process and is consumed only when a
-    /// name is actually synthesized, so an `EVAL ..., :filename` call does not
-    /// advance it (rakudo behaves the same way).
-    fn next_eval_unit_name() -> String {
-        crate::unit_source_file::next_eval_unit_name()
-    }
 
-    /// Is this compilation-unit name a *pseudo* name rather than a path?
-    ///
-    /// `-e` (and `-`, a program read from stdin) are rakudo's own spellings for
-    /// a unit that has no file, and mutsu adds bracketed names of its own
-    /// (`<unknown>`, `<repl>`). None of them denotes a location, so
-    /// [`Interpreter::absolutify_unit_name`] must leave them alone: rakudo
-    /// reports a bare `-e` for `$?FILE` under `raku -e`, not `$*CWD/-e`.
-    ///
-    /// A synthesized `EVAL` unit name (`EVAL_0`) is not in this set, but the
-    /// EVAL path never absolutifies it either (rakudo's `$?FILE` is bare
-    /// `EVAL_0`); an explicit relative `:filename` is still absolutified.
-    pub(crate) fn is_pseudo_unit_name(name: &str) -> bool {
-        name == "-e" || name == "-" || (name.starts_with('<') && name.ends_with('>'))
-    }
 
     /// Absolutify a compilation-unit name for `$?FILE`, which is always an
     /// absolute path even when the unit's own name is relative (`EVAL_0`,
@@ -405,7 +384,7 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         // EVAL of a RakuAST node (ADR-0011 Phase 5): lower it to the internal AST
         // and run it through the existing evaluator — no new execution engine.
-        if let Some(first_arg) = Self::positional_value(args, 0)
+        if let Some(first_arg) = crate::runtime::call_helpers::positional_value(args, 0)
             && let ValueView::RakuAst(node) = first_arg.view()
         {
             // A lowered tree is an EVAL'd compilation unit: it runs through the
@@ -417,7 +396,7 @@ impl Interpreter {
             let mut operators = self.collect_operator_sub_names();
             // At parse time, also those the unit's code around a slang
             // production declares, which the interpreter has not run yet.
-            operators.extend(Self::parse_position_operators());
+            operators.extend(crate::runtime::slang_host_inline::parse_position_operators());
             let names = crate::rakuast::frontend::lower_scope(&operators);
             // Lowering reads the unit's `use v6.x` into the current revision;
             // the calling unit's is put back afterwards.
@@ -440,7 +419,7 @@ impl Interpreter {
                 }));
             }
             if !prologue.is_empty() {
-                Self::inject_closure_prologue(&mut stmts, prologue);
+                crate::runtime::parse_time_outer_vars::inject_closure_prologue(&mut stmts, prologue);
             }
             // The tree is the unit `$*CU` names while it compiles.
             let _unit = crate::unit_source_text::UnitSourceTextGuard::enter_tree(crate::rakuast::Item::from_value(first_arg));
@@ -478,7 +457,7 @@ impl Interpreter {
             }
             return result;
         }
-        if let Some(first_arg) = Self::positional_value(args, 0)
+        if let Some(first_arg) = crate::runtime::call_helpers::positional_value(args, 0)
             && let ValueView::Instance { attributes, .. } = first_arg.view()
             && let Some(base) = attributes.rakuast_base()
             && let ValueView::RakuAst(node) = base.view()
@@ -489,13 +468,13 @@ impl Interpreter {
             let mut operators = self.collect_operator_sub_names();
             // At parse time, also those the unit's code around a slang
             // production declares, which the interpreter has not run yet.
-            operators.extend(Self::parse_position_operators());
+            operators.extend(crate::runtime::slang_host_inline::parse_position_operators());
             let names = crate::rakuast::frontend::lower_scope(&operators);
             let stmts = crate::rakuast::lower(&names, node)?;
             return self.eval_lowered_unit(stmts);
         }
         // EVAL only accepts strings (and Buf), not blocks
-        if let Some(first_arg) = Self::positional_value(args, 0) {
+        if let Some(first_arg) = crate::runtime::call_helpers::positional_value(args, 0) {
             match first_arg.view() {
                 ValueView::Sub(_) | ValueView::Routine { .. } | ValueView::WeakSub(_) => {
                     return Err(RuntimeError::new(
@@ -516,10 +495,10 @@ impl Interpreter {
                 _ => {}
             }
         }
-        let code = Self::positional_string(args, 0);
+        let code = crate::runtime::call_helpers::positional_string(args, 0);
         // EVAL parses the source codepoints, not Str's escaped marker bytes.
         let code = crate::grapheme_break::unescape_literal_marker(&code);
-        if let Some(lang) = Self::named_value(args, "lang") {
+        if let Some(lang) = crate::runtime::call_helpers::named_value(args, "lang") {
             let lang = lang.to_string_value();
             if !lang.eq_ignore_ascii_case("raku") && !lang.eq_ignore_ascii_case("perl6") {
                 let message = format!("No compiler available for language '{}'", lang);
@@ -537,10 +516,10 @@ impl Interpreter {
         }
         // `context => $ctx` compiles in that frame's package; a Test.throws-like
         // snippet declaring Foo must not create Test::Foo.
-        let context_arg = Self::named_value(args, "context");
+        let context_arg = crate::runtime::call_helpers::named_value(args, "context");
         let saved_package = context_arg
             .as_ref()
-            .and_then(Self::eval_context_package)
+            .and_then(crate::runtime::accessors_stash::eval_context_package)
             .or_else(|| repl_unit.map(|_| "GLOBAL".to_string()))
             // A method EVAL compiles under its declaring package even if
             // dispatch left the caller's package current. Keep class-body
@@ -566,16 +545,16 @@ impl Interpreter {
             let state = self.classify_eval_context_routine(ctx);
             self.eval.context_routine.replace(state)
         });
-        let check_only = Self::named_value(args, "check").is_some_and(|v| v.truthy());
+        let check_only = crate::runtime::call_helpers::named_value(args, "check").is_some_and(|v| v.truthy());
         // Each EVAL is its own compilation unit with its own name: the explicit
         // `:filename` argument, or a synthesized `EVAL_<N>` (N a per-process
         // counter consumed only when a name is actually synthesized). The name
         // is what `Code.file` reports, while `$?FILE` reports it absolutified
         // against `$*CWD` -- the same as-invoked / absolute split the mainline
         // compilation unit already has.
-        let explicit_name = Self::named_value(args, "filename").map(|v| v.to_string_value());
+        let explicit_name = crate::runtime::call_helpers::named_value(args, "filename").map(|v| v.to_string_value());
         let synthesized = explicit_name.is_none();
-        let unit_name = explicit_name.unwrap_or_else(Self::next_eval_unit_name);
+        let unit_name = explicit_name.unwrap_or_else(next_eval_unit_name);
         let saved_env_file = self.env.get("?FILE").cloned();
         // Record which unit this EVAL was compiled inside. `EVAL` compiles in
         // the caller's lexical scope, so an operator declared in the enclosing
@@ -594,7 +573,7 @@ impl Interpreter {
             None => Some(
                 context_arg
                     .as_ref()
-                    .and_then(Self::eval_context_unit)
+                    .and_then(crate::runtime::accessors_stash::eval_context_unit)
                     .unwrap_or(self.current_unit),
             ),
         };
@@ -904,7 +883,7 @@ impl Interpreter {
     /// `__mutsu_callable_id`) -- falls back to the pre-Slice-4 behavior of
     /// the first routine boundary catching the signal.
     fn classify_eval_context_routine(&self, ctx: &Value) -> EvalContextRoutineState {
-        let Some(key) = Self::eval_context_routine(ctx) else {
+        let Some(key) = crate::runtime::accessors_stash::eval_context_routine(ctx) else {
             return EvalContextRoutineState::Mainline;
         };
         let live_frame = self.routine_stack.iter().rev().find(|f| {
@@ -919,4 +898,27 @@ impl Interpreter {
             None => EvalContextRoutineState::Dead,
         }
     }
+}
+
+/// The synthesized name of the next `EVAL` compilation unit: `EVAL_0`,
+/// `EVAL_1`, ... The counter is per process and is consumed only when a
+/// name is actually synthesized, so an `EVAL ..., :filename` call does not
+/// advance it (rakudo behaves the same way).
+fn next_eval_unit_name() -> String {
+    crate::unit_source_file::next_eval_unit_name()
+}
+
+/// Is this compilation-unit name a *pseudo* name rather than a path?
+///
+/// `-e` (and `-`, a program read from stdin) are rakudo's own spellings for
+/// a unit that has no file, and mutsu adds bracketed names of its own
+/// (`<unknown>`, `<repl>`). None of them denotes a location, so
+/// [`Interpreter::absolutify_unit_name`] must leave them alone: rakudo
+/// reports a bare `-e` for `$?FILE` under `raku -e`, not `$*CWD/-e`.
+///
+/// A synthesized `EVAL` unit name (`EVAL_0`) is not in this set, but the
+/// EVAL path never absolutifies it either (rakudo's `$?FILE` is bare
+/// `EVAL_0`); an explicit relative `:filename` is still absolutified.
+pub(crate) fn is_pseudo_unit_name(name: &str) -> bool {
+    name == "-e" || name == "-" || (name.starts_with('<') && name.ends_with('>'))
 }

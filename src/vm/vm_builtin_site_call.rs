@@ -67,7 +67,7 @@ impl Interpreter {
         else {
             return None;
         };
-        if *slot != idx || !Self::method_site_static_ok(code, call_ip) {
+        if *slot != idx || !crate::vm::vm_method_site_static::method_site_static_ok(code, call_ip) {
             return None;
         }
         let idx = idx as usize;
@@ -87,7 +87,7 @@ impl Interpreter {
                 || code
                     .locals
                     .get(idx)
-                    .is_none_or(|name| !Self::atomic_name_possible(name)))
+                    .is_none_or(|name| !crate::runtime::atomic_names::atomic_name_possible(name)))
         {
             return None;
         }

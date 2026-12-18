@@ -1,7 +1,6 @@
 //! The Unix self-pipe signal watcher behind `signal()` and `nqp::signal`.
 
 use super::*;
-use crate::runtime::Interpreter;
 use crate::runtime::nqp_ops_async::QueueSink;
 use std::sync::{Mutex, OnceLock};
 
@@ -45,7 +44,7 @@ impl SignalRegistration {
                 let _ = tx.send(SupplyEvent::Emit(value.clone()));
             }
             SignalRegistration::Queue(sink) => {
-                sink.push(vec![Interpreter::boot_int(signum as i64)]);
+                sink.push(vec![crate::runtime::boot_scalar::boot_int(signum as i64)]);
             }
         }
     }

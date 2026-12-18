@@ -103,7 +103,7 @@ impl Interpreter {
         // a closure captures up to that root and its `return` targets the
         // routine named there. Eligibility admits such a body only when its
         // inner code is closures (`inner_subs_are_closures`).
-        let closure_frame = Self::light_body_needs_own_frame(cf);
+        let closure_frame = crate::vm::vm_light_closure_frame::light_body_needs_own_frame(cf);
         let outer_is_unit = cf.code.links_frame_to_unit();
         // Only a body that names lexicals by string needs the root forced: the
         // rest may run in the caller's env as before, unmarked.
@@ -195,7 +195,9 @@ impl Interpreter {
         let seeded_by_name = cf.code.locals_sym.len() != num_locals;
         if !seeded_by_name {
             for (i, sym) in cf.code.locals_sym.iter().enumerate() {
-                if cf.code.is_fresh_local(i) || Self::is_state_slot(&cf.code, i) {
+                if cf.code.is_fresh_local(i)
+                    || crate::vm::vm_call_state_seed::is_state_slot(&cf.code, i)
+                {
                     continue;
                 }
                 if let Some(val) = self.env().get_sym(*sym) {
@@ -541,7 +543,7 @@ impl Interpreter {
             let closure_escaped = cf.code.closures_name_inner_routines
                 && self.closures_created != closures_created_before;
             let skip_restore = closure_escaped
-                || matches!(&final_result, Ok(v) if Self::return_value_escapes_routine(v));
+                || matches!(&final_result, Ok(v) if crate::vm::vm_closure_build::return_value_escapes_routine(v));
             if !skip_restore {
                 self.restore_routine_registry(snapshot);
             }

@@ -221,53 +221,56 @@ impl Interpreter {
     }
 
 
-    /// Name the `@`/`%` variable `name`'s parse-time container `start` after
-    /// it, as the run's `my @x` names its fresh container: `.VAR.name` reads
-    /// the aggregate's descriptor name (#20883). One a declaration already
-    /// named keeps its name; an anonymous one ("element") takes the
-    /// variable's.
-    // Cost: O(1).
-    pub(super) fn name_pad_aggregate(start: &Value, name: &str) {
-        if !name.starts_with(['@', '%']) {
-            return;
-        }
-        let mut aggregate = match start.view() {
-            ValueView::ContainerRef(cell) => cell.load(),
-            _ => start.clone(),
-        };
-        let anonymous = match aggregate.view() {
-            ValueView::Array(data, _) => data.descriptor_name.as_deref().is_none_or(|n| n == "element"),
-            ValueView::Hash(data) => data.descriptor_name.as_deref().is_none_or(|n| n == "element"),
-            _ => false,
-        };
-        if anonymous {
-            aggregate.stamp_descriptor_name(name);
-        }
-    }
 
-    /// A new unit-pad container for the unit variable `name` (ADR-20166 §2.1),
-    /// in its static state: a Scalar cell holding `Any`, an empty `Array` or
-    /// `Hash`. An array's or a hash's node is its container: every copy of
-    /// the value writes through to it (ADR-16595).
-    // Cost: O(1).
-    pub(super) fn unit_pad_container(name: &str) -> Value {
-        match name.as_bytes().first() {
-            Some(b'@' | b'%') => Self::parse_time_var_start(name),
-            _ => Value::container_ref(crate::gc::Gc::new(crate::value::ContainerCell::new(
-                Self::parse_time_var_start(name),
-            ))),
-        }
-    }
 
-    /// The value a plain `my` variable named `name` (the compiler's name:
-    /// `x`, `@a`, `%h`) holds before anything is assigned to it.
-    // Cost: O(1).
-    pub(super) fn parse_time_var_start(name: &str) -> Value {
-        match name.as_bytes().first() {
-            Some(b'@') => Value::real_array(Vec::new()),
-            Some(b'%') => Value::hash(crate::value::HashData::default()),
-            _ => Value::package(crate::symbol::Symbol::intern("Any")),
-        }
+}
+
+/// Name the `@`/`%` variable `name`'s parse-time container `start` after
+/// it, as the run's `my @x` names its fresh container: `.VAR.name` reads
+/// the aggregate's descriptor name (#20883). One a declaration already
+/// named keeps its name; an anonymous one ("element") takes the
+/// variable's.
+// Cost: O(1).
+pub(super) fn name_pad_aggregate(start: &Value, name: &str) {
+    if !name.starts_with(['@', '%']) {
+        return;
+    }
+    let mut aggregate = match start.view() {
+        ValueView::ContainerRef(cell) => cell.load(),
+        _ => start.clone(),
+    };
+    let anonymous = match aggregate.view() {
+        ValueView::Array(data, _) => data.descriptor_name.as_deref().is_none_or(|n| n == "element"),
+        ValueView::Hash(data) => data.descriptor_name.as_deref().is_none_or(|n| n == "element"),
+        _ => false,
+    };
+    if anonymous {
+        aggregate.stamp_descriptor_name(name);
+    }
+}
+
+/// A new unit-pad container for the unit variable `name` (ADR-20166 §2.1),
+/// in its static state: a Scalar cell holding `Any`, an empty `Array` or
+/// `Hash`. An array's or a hash's node is its container: every copy of
+/// the value writes through to it (ADR-16595).
+// Cost: O(1).
+pub(super) fn unit_pad_container(name: &str) -> Value {
+    match name.as_bytes().first() {
+        Some(b'@' | b'%') => parse_time_var_start(name),
+        _ => Value::container_ref(crate::gc::Gc::new(crate::value::ContainerCell::new(
+            parse_time_var_start(name),
+        ))),
+    }
+}
+
+/// The value a plain `my` variable named `name` (the compiler's name:
+/// `x`, `@a`, `%h`) holds before anything is assigned to it.
+// Cost: O(1).
+pub(super) fn parse_time_var_start(name: &str) -> Value {
+    match name.as_bytes().first() {
+        Some(b'@') => Value::real_array(Vec::new()),
+        Some(b'%') => Value::hash(crate::value::HashData::default()),
+        _ => Value::package(crate::symbol::Symbol::intern("Any")),
     }
 }
 
@@ -295,230 +298,231 @@ impl Interpreter {
         match name.as_bytes().first() {
             Some(b'@' | b'%') => {
                 let info = Self::parse_container_constraint(name, ty);
-                self.tag_container_metadata(Self::parse_time_var_start(name), info)
+                self.tag_container_metadata(parse_time_var_start(name), info)
             }
             _ => crate::ast::host_factory::with_typed_scalar(name, ty, crate::value::make_scalar_cell),
         }
     }
 
-    /// What a parameter declared with `type_constraint` holds at BEGIN time:
-    /// its nominal type object, `Any` for an untyped one.
-    // Cost: O(len(type_constraint)).
-    pub(super) fn param_begin_time_value(type_constraint: Option<&str>) -> Value {
-        let base = type_constraint
-            .map(|tc| tc.split(['(', '[']).next().unwrap_or(tc))
-            .map(|tc| {
-                crate::type_smiley::strip_type_smiley(tc)
-            })
-            .filter(|tc| !tc.is_empty())
-            .unwrap_or("Any");
-        Value::package(crate::symbol::Symbol::intern(base))
-    }
 
-    /// Whether `name` (the compiler's name) is an ordinary variable name: an
-    /// identifier after an optional `@`/`%`, not `_`, a placeholder or a
-    /// match/error variable, which a block always has of its own.
-    // Cost: O(1).
-    pub(super) fn ordinary_var_name(name: &str) -> bool {
-        let bare = name.strip_prefix(['@', '%']).unwrap_or(name);
-        bare.chars().next().is_some_and(char::is_alphabetic)
+}
+
+/// What a parameter declared with `type_constraint` holds at BEGIN time:
+/// its nominal type object, `Any` for an untyped one.
+// Cost: O(len(type_constraint)).
+pub(super) fn param_begin_time_value(type_constraint: Option<&str>) -> Value {
+    let base = type_constraint
+        .map(|tc| tc.split(['(', '[']).next().unwrap_or(tc))
+        .map(|tc| {
+            crate::type_smiley::strip_type_smiley(tc)
+        })
+        .filter(|tc| !tc.is_empty())
+        .unwrap_or("Any");
+    Value::package(crate::symbol::Symbol::intern(base))
+}
+
+/// Whether `name` (the compiler's name) is an ordinary variable name: an
+/// identifier after an optional `@`/`%`, not `_`, a placeholder or a
+/// match/error variable, which a block always has of its own.
+// Cost: O(1).
+pub(super) fn ordinary_var_name(name: &str) -> bool {
+    let bare = name.strip_prefix(['@', '%']).unwrap_or(name);
+    bare.chars().next().is_some_and(char::is_alphabetic)
+}
+
+
+/// The variables `begin` declares when it is a bare `BEGIN my $x = EXPR`
+/// or `BEGIN my ($a, @b) = EXPR` of plain variables (ADR-18342 D5), by
+/// the compiler's names; none otherwise. With `uninitialized_ok` (the
+/// program's own parse) a plain `BEGIN my @a` with no initializer counts
+/// too (ADR-20414).
+// Cost: O(v), v = the variables of the declaration.
+pub(super) fn begin_declared_vars(begin: &Stmt, uninitialized_ok: bool) -> Vec<String> {
+    let Stmt::Phaser { bare: true, body, .. } = begin else {
+        return Vec::new();
+    };
+    match body.as_slice() {
+        [Stmt::VarDecl {
+            name,
+            type_constraint,
+            is_state: false,
+            is_our: false,
+            is_dynamic: false,
+            has_initializer,
+            marks,
+            bind: None,
+            constant: None,
+            ..
+        }] if (type_constraint.is_none() || begin_declared_type(begin).is_some())
+            && (*has_initializer || (uninitialized_ok && marks.is_plain())) =>
+        {
+            vec![name.clone()]
+        }
+        [Stmt::Ast(node)]
+            if matches!(node.as_ref(), crate::ast::parsed::ParsedStmt::SignatureDecl(_)) =>
+        {
+            match node.as_ref() {
+            crate::ast::parsed::ParsedStmt::SignatureDecl(decl)
+                if plain_assigned_group(decl) =>
+            {
+                decl.vars.iter().map(|var| var.name.clone()).collect()
+            }
+            _ => Vec::new(),
+        }
+        }
+        // `BEGIN EXPR` whose expression declares plain variables (`(my $f =
+        // ...)`), on the program's own parse (#20166).
+        body if uninitialized_ok => crate::ast::begin_expr_decls::expression_declared_vars(body)
+            .map(|decls| {
+                decls
+                    .into_iter()
+                    .filter_map(crate::ast::begin_expr_decls::decl_name)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default(),
+        _ => Vec::new(),
     }
 }
 
-impl Interpreter {
-    /// The variables `begin` declares when it is a bare `BEGIN my $x = EXPR`
-    /// or `BEGIN my ($a, @b) = EXPR` of plain variables (ADR-18342 D5), by
-    /// the compiler's names; none otherwise. With `uninitialized_ok` (the
-    /// program's own parse) a plain `BEGIN my @a` with no initializer counts
-    /// too (ADR-20414).
-    // Cost: O(v), v = the variables of the declaration.
-    pub(super) fn begin_declared_vars(begin: &Stmt, uninitialized_ok: bool) -> Vec<String> {
-        let Stmt::Phaser { bare: true, body, .. } = begin else {
-            return Vec::new();
+/// The type of the variable `begin` declares, when it is a bare `BEGIN
+/// my T $x = EXPR` plain but for a core type or a class the parse
+/// composed (`my Int $x`, `my uint8 @a`): the run starts it from its
+/// typed container, so what `EXPR` gives is checked against it as the
+/// declaration checks it (ADR-20414).
+// Cost: O(t), t = length of the type name.
+pub(super) fn begin_declared_type(begin: &Stmt) -> Option<String> {
+    let Stmt::Phaser { bare: true, body, .. } = begin else {
+        return None;
+    };
+    match body.as_slice() {
+        [decl @ Stmt::VarDecl { type_constraint: Some(_), .. }] => {
+            crate::parser::begin_declared_typed_var(decl).map(|(_, ty)| ty)
+        }
+        _ => None,
+    }
+}
+
+/// Whether `begin` is a bare `BEGIN` of one variable declaration (`BEGIN
+/// my $x = EXPR`), the shape a nested one declares into its own scope
+/// with (ADR-20414).
+// A code variable counts (`BEGIN my &f = { ... }`): its replay holds the
+// routine as a `RakuAST::Literal`.
+// TODO: a nested `BEGIN my ($a, @b) = EXPR` too, once the scope table
+// notes a destructuring declaration's variables.
+// Cost: O(1).
+pub(super) fn begin_declares_one_var(begin: &Stmt) -> bool {
+    matches!(
+        begin,
+        Stmt::Phaser { bare: true, body, .. }
+            if matches!(body.as_slice(), [Stmt::VarDecl { .. }])
+    )
+}
+
+/// Whether `decl` is `my ($a, @b, &c) = EXPR`: plain variables, no type,
+/// trait, default or nested group, assigned rather than bound.
+// TODO: a hash element needs the hash's pairs in its replay.
+// Cost: O(v), v = the variables of the declaration.
+fn plain_assigned_group(decl: &crate::ast::SignatureDecl) -> bool {
+    !decl.is_state
+        && !decl.is_our
+        && decl.type_constraint.is_none()
+        && decl.group_default.is_none()
+        && !decl.has_nested_group
+        && decl.init.as_ref().is_some_and(|init| !init.is_binding)
+        && decl.vars.iter().all(|var| {
+            !var.is_slurpy
+                && !var.is_optional
+                && !var.is_named
+                && !var.sigilless
+                && var.default.is_none()
+                && var.per_var_type_constraint.is_none()
+                && var.where_constraint.is_none()
+                && var.literal_value.is_none()
+                && var.param_trait.is_none()
+                && !var.name.starts_with(['*', '%'])
+        })
+}
+
+/// The name a declared variable is assigned under while the `BEGIN`
+/// runs: its own, or for a code element (`&b`) a scalar alias. The
+/// fragment compiles a store to an undeclared `&b` as read-only, and the
+/// run only needs the value, which the replay declares as `&b`.
+// Cost: O(n), n = length of `name`.
+pub(super) fn declared_run_name(name: &str) -> String {
+    match name.strip_prefix('&') {
+        Some(bare) => format!("begin·code·{bare}"),
+        None => name.to_string(),
+    }
+}
+
+/// `lowered`, the lowered bare `BEGIN` that declares `declares`, as a
+/// `BEGIN` block that assigns them instead (see
+/// [`begin_declared_vars`]): its declarations of them become
+/// assignments, or go when they only declare. (A group's element is
+/// declared with its value as the expression, `has_initializer` unset.)
+// Cost: O(s), s = the statements of the lowered body.
+pub(super) fn begin_declaration_as_assignment(
+    mut lowered: Vec<Stmt>,
+    declares: &[String],
+) -> Vec<Stmt> {
+    if declares.is_empty() {
+        return lowered;
+    }
+    if let [Stmt::Phaser { bare, body, .. }] = lowered.as_mut_slice() {
+        // Declarations in the expression of a `BEGIN EXPR` (#20166): each
+        // becomes an assignment where it stands. A body this does not
+        // rewrite whole takes the shapes below.
+        if crate::ast::begin_expr_decls::sole_statement(body).is_some() {
+            let mut rewritten = body.clone();
+            if crate::ast::begin_expr_decls::declarations_as_assignments(
+                &mut rewritten,
+                declares,
+                &|name| declared_run_name(name),
+            ) {
+                *body = rewritten;
+                *bare = false;
+                return lowered;
+            }
+        }
+        let statements = match body.as_mut_slice() {
+            [crate::ast::sequence!(parts)] => std::mem::take(parts),
+            _ => std::mem::take(body),
         };
-        match body.as_slice() {
-            [Stmt::VarDecl {
-                name,
-                type_constraint,
-                is_state: false,
-                is_our: false,
-                is_dynamic: false,
-                has_initializer,
-                marks,
-                bind: None,
-                constant: None,
-                ..
-            }] if (type_constraint.is_none() || Self::begin_declared_type(begin).is_some())
-                && (*has_initializer || (uninitialized_ok && marks.is_plain())) =>
-            {
-                vec![name.clone()]
-            }
-            [Stmt::Ast(node)]
-                if matches!(node.as_ref(), crate::ast::parsed::ParsedStmt::SignatureDecl(_)) =>
-            {
-                match node.as_ref() {
-                crate::ast::parsed::ParsedStmt::SignatureDecl(decl)
-                    if Self::plain_assigned_group(decl) =>
-                {
-                    decl.vars.iter().map(|var| var.name.clone()).collect()
-                }
-                _ => Vec::new(),
-            }
-            }
-            // `BEGIN EXPR` whose expression declares plain variables (`(my $f =
-            // ...)`), on the program's own parse (#20166).
-            body if uninitialized_ok => crate::ast::begin_expr_decls::expression_declared_vars(body)
-                .map(|decls| {
-                    decls
-                        .into_iter()
-                        .filter_map(crate::ast::begin_expr_decls::decl_name)
-                        .map(str::to_string)
-                        .collect()
-                })
-                .unwrap_or_default(),
-            _ => Vec::new(),
-        }
-    }
-
-    /// The type of the variable `begin` declares, when it is a bare `BEGIN
-    /// my T $x = EXPR` plain but for a core type or a class the parse
-    /// composed (`my Int $x`, `my uint8 @a`): the run starts it from its
-    /// typed container, so what `EXPR` gives is checked against it as the
-    /// declaration checks it (ADR-20414).
-    // Cost: O(t), t = length of the type name.
-    pub(super) fn begin_declared_type(begin: &Stmt) -> Option<String> {
-        let Stmt::Phaser { bare: true, body, .. } = begin else {
-            return None;
-        };
-        match body.as_slice() {
-            [decl @ Stmt::VarDecl { type_constraint: Some(_), .. }] => {
-                crate::parser::begin_declared_typed_var(decl).map(|(_, ty)| ty)
-            }
-            _ => None,
-        }
-    }
-
-    /// Whether `begin` is a bare `BEGIN` of one variable declaration (`BEGIN
-    /// my $x = EXPR`), the shape a nested one declares into its own scope
-    /// with (ADR-20414).
-    // A code variable counts (`BEGIN my &f = { ... }`): its replay holds the
-    // routine as a `RakuAST::Literal`.
-    // TODO: a nested `BEGIN my ($a, @b) = EXPR` too, once the scope table
-    // notes a destructuring declaration's variables.
-    // Cost: O(1).
-    pub(super) fn begin_declares_one_var(begin: &Stmt) -> bool {
-        matches!(
-            begin,
-            Stmt::Phaser { bare: true, body, .. }
-                if matches!(body.as_slice(), [Stmt::VarDecl { .. }])
-        )
-    }
-
-    /// Whether `decl` is `my ($a, @b, &c) = EXPR`: plain variables, no type,
-    /// trait, default or nested group, assigned rather than bound.
-    // TODO: a hash element needs the hash's pairs in its replay.
-    // Cost: O(v), v = the variables of the declaration.
-    fn plain_assigned_group(decl: &crate::ast::SignatureDecl) -> bool {
-        !decl.is_state
-            && !decl.is_our
-            && decl.type_constraint.is_none()
-            && decl.group_default.is_none()
-            && !decl.has_nested_group
-            && decl.init.as_ref().is_some_and(|init| !init.is_binding)
-            && decl.vars.iter().all(|var| {
-                !var.is_slurpy
-                    && !var.is_optional
-                    && !var.is_named
-                    && !var.sigilless
-                    && var.default.is_none()
-                    && var.per_var_type_constraint.is_none()
-                    && var.where_constraint.is_none()
-                    && var.literal_value.is_none()
-                    && var.param_trait.is_none()
-                    && !var.name.starts_with(['*', '%'])
-            })
-    }
-
-    /// The name a declared variable is assigned under while the `BEGIN`
-    /// runs: its own, or for a code element (`&b`) a scalar alias. The
-    /// fragment compiles a store to an undeclared `&b` as read-only, and the
-    /// run only needs the value, which the replay declares as `&b`.
-    // Cost: O(n), n = length of `name`.
-    pub(super) fn declared_run_name(name: &str) -> String {
-        match name.strip_prefix('&') {
-            Some(bare) => format!("begin·code·{bare}"),
-            None => name.to_string(),
-        }
-    }
-
-    /// `lowered`, the lowered bare `BEGIN` that declares `declares`, as a
-    /// `BEGIN` block that assigns them instead (see
-    /// [`Self::begin_declared_vars`]): its declarations of them become
-    /// assignments, or go when they only declare. (A group's element is
-    /// declared with its value as the expression, `has_initializer` unset.)
-    // Cost: O(s), s = the statements of the lowered body.
-    pub(super) fn begin_declaration_as_assignment(
-        mut lowered: Vec<Stmt>,
-        declares: &[String],
-    ) -> Vec<Stmt> {
-        if declares.is_empty() {
-            return lowered;
-        }
-        if let [Stmt::Phaser { bare, body, .. }] = lowered.as_mut_slice() {
-            // Declarations in the expression of a `BEGIN EXPR` (#20166): each
-            // becomes an assignment where it stands. A body this does not
-            // rewrite whole takes the shapes below.
-            if crate::ast::begin_expr_decls::sole_statement(body).is_some() {
-                let mut rewritten = body.clone();
-                if crate::ast::begin_expr_decls::declarations_as_assignments(
-                    &mut rewritten,
-                    declares,
-                    &|name| Self::declared_run_name(name),
-                ) {
-                    *body = rewritten;
-                    *bare = false;
-                    return lowered;
-                }
-            }
-            let statements = match body.as_mut_slice() {
-                [crate::ast::sequence!(parts)] => std::mem::take(parts),
-                _ => std::mem::take(body),
-            };
-            *body = statements
-                .into_iter()
-                .filter_map(|stmt| match stmt {
-                    Stmt::VarDecl {
+        *body = statements
+            .into_iter()
+            .filter_map(|stmt| match stmt {
+                Stmt::VarDecl {
+                    name,
+                    expr,
+                    has_initializer,
+                    ..
+                } if declares.contains(&name) => {
+                    let name = declared_run_name(&name);
+                    (has_initializer
+                    || !matches!(&expr, crate::ast::Expr::Literal(v) if v.is_nil()))
+                    .then(|| Stmt::Assign {
                         name,
                         expr,
-                        has_initializer,
-                        ..
-                    } if declares.contains(&name) => {
-                        let name = Self::declared_run_name(&name);
-                        (has_initializer
-                        || !matches!(&expr, crate::ast::Expr::Literal(v) if v.is_nil()))
-                        .then(|| Stmt::Assign {
-                            name,
-                            expr,
-                            op: crate::ast::AssignOp::Assign,
-                            target_is_sigilless: false,
-                        })
-                    }
-                    other => Some(other),
-                })
-                .collect();
-            // What the body reads of a code element (a group declaration's
-            // value, `(&a, $b)`) reads its alias too.
-            let mut aliases = CodeElementAliases(declares);
-            crate::ast_visit::VisitMut::visit_stmts_mut(&mut aliases, body);
-            *bare = false;
-        }
-        lowered
+                        op: crate::ast::AssignOp::Assign,
+                        target_is_sigilless: false,
+                    })
+                }
+                other => Some(other),
+            })
+            .collect();
+        // What the body reads of a code element (a group declaration's
+        // value, `(&a, $b)`) reads its alias too.
+        let mut aliases = CodeElementAliases(declares);
+        crate::ast_visit::VisitMut::visit_stmts_mut(&mut aliases, body);
+        *bare = false;
     }
+    lowered
 }
 
 /// Rewrites a read of a declared code element (`&b`) into a read of the
 /// scalar alias it is assigned under while the `BEGIN` runs
-/// ([`Interpreter::declared_run_name`]).
+/// ([`crate::runtime::compile_time_begin_pad::declared_run_name`]).
 struct CodeElementAliases<'a>(&'a [String]);
 
 impl crate::ast_visit::VisitMut for CodeElementAliases<'_> {
@@ -531,7 +535,7 @@ impl crate::ast_visit::VisitMut for CodeElementAliases<'_> {
             Stmt::Assign { name, .. } => self
                 .0
                 .iter()
-                .any(|declared| *name == Interpreter::declared_run_name(declared)),
+                .any(|declared| *name == declared_run_name(declared)),
             _ => false,
         };
         if initializer {
@@ -544,7 +548,7 @@ impl crate::ast_visit::VisitMut for CodeElementAliases<'_> {
         if let crate::ast::Expr::CodeVar(name) = expr {
             let sigiled = format!("&{name}");
             if self.0.contains(&sigiled) {
-                *expr = crate::ast::Expr::Var(Interpreter::declared_run_name(&sigiled));
+                *expr = crate::ast::Expr::Var(declared_run_name(&sigiled));
                 return;
             }
         }

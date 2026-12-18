@@ -242,7 +242,10 @@ impl Interpreter {
             // A lazy-gather take-limit suspension is not an exception: CATCH
             // never sees it and the region does not end (#9585).
             // A parked `await` is not an exception either (ADR-19820 §2).
-            Err(e) if Self::is_gather_take_limit_signal(&e) || Self::is_await_park(&e) => {
+            Err(e)
+                if crate::vm::vm_try_catch_gather::is_gather_take_limit_signal(&e)
+                    || Self::is_await_park(&e) =>
+            {
                 let body_stack = self.suspended_body_stack(&e, code, saved_depth);
                 Err(self.park_try_catch_gather_suspend(code, try_ip, catch_begin, e, body_stack))
             }
@@ -652,7 +655,7 @@ impl Interpreter {
                                     pending_err = new_err;
                                     continue;
                                 }
-                                Err(new_err) if Self::is_gather_take_limit_signal(&new_err) => {
+                                Err(new_err) if crate::vm::vm_try_catch_gather::is_gather_take_limit_signal(&new_err) => {
                                     return Err(self.park_try_catch_gather_suspend(
                                         code,
                                         try_ip,

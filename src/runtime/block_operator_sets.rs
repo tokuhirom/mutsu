@@ -35,7 +35,7 @@ impl Interpreter {
     pub(crate) fn bind_block_operator(&mut self, id: Symbol, def: std::sync::Arc<FunctionDef>) {
         let name = def.name;
         let dispatcher = self.sub_value_from_multi_candidates(&name.resolve(), vec![def]);
-        let dispatcher = Self::with_proto_shadowing_core(Self::with_builtin_operator_fallback(
+        let dispatcher = crate::runtime::accessors_resolve::with_proto_shadowing_core(Self::with_builtin_operator_fallback(
             dispatcher,
         ));
         self.install_block_operator(id, name, dispatcher);

@@ -66,33 +66,6 @@ impl Interpreter {
         Ok(self.make_sub_rw_proxy("substr", "substr-rw", cell, start, end - start, true))
     }
 
-    /// Refuse a `Callable` `subbuf-rw` start: rakudo coerces `$from` (the
-    /// method with `.Numeric`, the routine with `.Int`), which has no
-    /// candidate for one, unlike `subbuf`'s `&From` (#20726).
-    // Cost: O(1).
-    pub(crate) fn check_subbuf_rw_from(
-        from: Option<&Value>,
-        from_coercion: &str,
-    ) -> Result<(), RuntimeError> {
-        let Some(from) = from else {
-            return Ok(());
-        };
-        let from = from.deref_container();
-        if matches!(
-            from.view(),
-            ValueView::Whatever
-                | ValueView::HyperWhatever
-                | ValueView::Sub(_)
-                | ValueView::WeakSub(_)
-                | ValueView::Routine { .. }
-        ) {
-            return Err(crate::runtime::mu_coercion_no_match_error(
-                from_coercion,
-                crate::runtime::value_type_name(&from),
-            ));
-        }
-        Ok(())
-    }
 
     /// Create a Proxy for `subbuf-rw` binding (`my $r := $b.subbuf-rw(1, 2)`,
     /// `my $r := subbuf-rw($b, 1, 2)`). The Proxy closes over the buffer
@@ -115,7 +88,7 @@ impl Interpreter {
             }
             _ => 0,
         };
-        Self::check_subbuf_rw_from(args.first(), from_coercion)?;
+        check_subbuf_rw_from(args.first(), from_coercion)?;
         // A `Callable` end is an index into the buffer (`subbuf`'s `&End`),
         // not `substr`'s length.
         let resolved = self.resolve_subbuf_callable_args(&buf, args);
@@ -171,7 +144,7 @@ impl Interpreter {
             modifier: None,
             quoted: false, sugar: false,
         })];
-        let fetcher = Self::sub_rw_closure(
+        let fetcher = sub_rw_closure(
             &format!("sub-rw:fetch:{read_method}"),
             "__sub_rw_fetch",
             (vec!["$".to_string()], vec![plain_param("$")]),
@@ -198,7 +171,7 @@ impl Interpreter {
                 target_is_sigilless: false,
             });
         }
-        let storer = Self::sub_rw_closure(
+        let storer = sub_rw_closure(
             &format!("sub-rw:store:{rw_routine}:{track_len}"),
             "__sub_rw_store",
             (
@@ -212,17 +185,46 @@ impl Interpreter {
         Value::proxy_parts(fetcher, storer, None, false)
     }
 
-    /// One of the Proxy's two closures: the shared compiled chunk for `key`
-    /// over the Proxy's own captured `env`.
-    // Cost: O(1) after the first request for `key`.
-    fn sub_rw_closure(
-        key: &str,
-        name: &str,
-        (params, param_defs): (Vec<String>, Vec<ParamDef>),
-        body: Vec<Stmt>,
-        env: crate::env::Env,
-    ) -> Value {
-        let chunk = crate::runtime::synthesized_closure_code(key, &params, &param_defs, &body);
-        Value::make_sub_compiled(Symbol::intern(name), params, param_defs, body, env, chunk)
+}
+
+/// Refuse a `Callable` `subbuf-rw` start: rakudo coerces `$from` (the
+/// method with `.Numeric`, the routine with `.Int`), which has no
+/// candidate for one, unlike `subbuf`'s `&From` (#20726).
+// Cost: O(1).
+pub(crate) fn check_subbuf_rw_from(
+    from: Option<&Value>,
+    from_coercion: &str,
+) -> Result<(), RuntimeError> {
+    let Some(from) = from else {
+        return Ok(());
+    };
+    let from = from.deref_container();
+    if matches!(
+        from.view(),
+        ValueView::Whatever
+            | ValueView::HyperWhatever
+            | ValueView::Sub(_)
+            | ValueView::WeakSub(_)
+            | ValueView::Routine { .. }
+    ) {
+        return Err(crate::runtime::mu_coercion_no_match_error(
+            from_coercion,
+            crate::runtime::value_type_name(&from),
+        ));
     }
+    Ok(())
+}
+
+/// One of the Proxy's two closures: the shared compiled chunk for `key`
+/// over the Proxy's own captured `env`.
+// Cost: O(1) after the first request for `key`.
+fn sub_rw_closure(
+    key: &str,
+    name: &str,
+    (params, param_defs): (Vec<String>, Vec<ParamDef>),
+    body: Vec<Stmt>,
+    env: crate::env::Env,
+) -> Value {
+    let chunk = crate::runtime::synthesized_closure_code(key, &params, &param_defs, &body);
+    Value::make_sub_compiled(Symbol::intern(name), params, param_defs, body, env, chunk)
 }

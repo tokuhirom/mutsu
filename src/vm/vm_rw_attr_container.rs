@@ -74,7 +74,7 @@ impl Interpreter {
             self.stack.push(fetched);
             return Ok(());
         }
-        let attr = Self::const_str(code, name_idx).to_string();
+        let attr = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
         let Some(base) = self.frame_self_value(code) else {
             return Ok(());
         };
@@ -119,7 +119,7 @@ impl Interpreter {
     /// `ContainerRef` cell, or decline (`None`) under the same conditions
     /// `exec_attr_container_ref_op`'s doc comment lists.
     fn try_promote_attr_container(&mut self, code: &CompiledCode, name_idx: u32) -> Option<Value> {
-        let attr = Self::const_str(code, name_idx).to_string();
+        let attr = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
         self.try_promote_attr_container_named(code, &attr)
     }
 

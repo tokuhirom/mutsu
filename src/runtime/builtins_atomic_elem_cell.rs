@@ -54,7 +54,7 @@ impl Interpreter {
             } else {
                 Value::int(self.binding_elem_index(container, key)?)
             };
-            if let Some(cell) = Self::binding_elem_cell(container, &key, is_hash) {
+            if let Some(cell) = binding_elem_cell(container, &key, is_hash) {
                 return Ok(AtomicElemCell {
                     cell,
                     on_lane: false,
@@ -98,69 +98,70 @@ impl Interpreter {
         })
     }
 
-    /// The element's cell inside `container` itself, promoting the element in
-    /// place (and creating it when it is missing: an atomic op needs a cell
-    /// before the first write). `None` when `container` is not the array or
-    /// hash `is_hash` says it is.
-    // Cost: O(1) amortized for an element in range or an existing key;
-    // O(i - n) to grow an array of n elements to index i.
-    fn binding_elem_cell(
-        container: &Value,
-        key: &Value,
-        is_hash: bool,
-    ) -> Option<crate::gc::Gc<crate::value::ContainerCell>> {
-        let target = container.deref_container();
-        // The container's own ADR-0068 lock serializes the promotion against
-        // another element atomic on the same container: two first touches must
-        // not each mint a cell for one element. Keyed on the cell the binding
-        // is held in when there is one (two threads writing a celled container
-        // share the cell, not the node), else on the node.
-        let cell_addr = match container.view() {
-            ValueView::ContainerRef(cell) => Some(crate::gc::Gc::as_ptr(&cell) as usize),
-            _ => None,
-        };
-        let _structure =
-            crate::value::container_lock::ContainerStructGuard::acquire_for(cell_addr, &target);
-        let slot = match target.view() {
-            ValueView::Hash(h) if is_hash => {
-                let key = key.to_string_value();
-                let mut slot = target.hash_slot_ref(&key, true)?;
-                if matches!(slot.view(), ValueView::HashEntryRef { .. }) {
-                    // A missing key: store the hash's hole value (its
-                    // `is default`, else its value type's zero or type object)
-                    // so there is an element to promote.
-                    let hole = match h.default.as_deref() {
-                        Some(d) => d.clone(),
-                        None => {
-                            let ty = h.value_type.as_deref().unwrap_or("Any");
-                            crate::native_values::native_zero_value(ty).unwrap_or_else(|| {
-                                Value::package(crate::symbol::Symbol::intern(ty))
-                            })
-                        }
-                    };
-                    slot.hash_entry_write(hole);
-                    slot = target.hash_slot_ref(&key, true)?;
-                }
-                slot
-            }
-            ValueView::Array(items, _) if !is_hash => {
-                let index = match key.view() {
-                    ValueView::Int(i) => i,
-                    _ => 0,
+}
+
+/// The element's cell inside `container` itself, promoting the element in
+/// place (and creating it when it is missing: an atomic op needs a cell
+/// before the first write). `None` when `container` is not the array or
+/// hash `is_hash` says it is.
+// Cost: O(1) amortized for an element in range or an existing key;
+// O(i - n) to grow an array of n elements to index i.
+fn binding_elem_cell(
+    container: &Value,
+    key: &Value,
+    is_hash: bool,
+) -> Option<crate::gc::Gc<crate::value::ContainerCell>> {
+    let target = container.deref_container();
+    // The container's own ADR-0068 lock serializes the promotion against
+    // another element atomic on the same container: two first touches must
+    // not each mint a cell for one element. Keyed on the cell the binding
+    // is held in when there is one (two threads writing a celled container
+    // share the cell, not the node), else on the node.
+    let cell_addr = match container.view() {
+        ValueView::ContainerRef(cell) => Some(crate::gc::Gc::as_ptr(&cell) as usize),
+        _ => None,
+    };
+    let _structure =
+        crate::value::container_lock::ContainerStructGuard::acquire_for(cell_addr, &target);
+    let slot = match target.view() {
+        ValueView::Hash(h) if is_hash => {
+            let key = key.to_string_value();
+            let mut slot = target.hash_slot_ref(&key, true)?;
+            if matches!(slot.view(), ValueView::HashEntryRef { .. }) {
+                // A missing key: store the hash's hole value (its
+                // `is default`, else its value type's zero or type object)
+                // so there is an element to promote.
+                let hole = match h.default.as_deref() {
+                    Some(d) => d.clone(),
+                    None => {
+                        let ty = h.value_type.as_deref().unwrap_or("Any");
+                        crate::native_values::native_zero_value(ty).unwrap_or_else(|| {
+                            Value::package(crate::symbol::Symbol::intern(ty))
+                        })
+                    }
                 };
-                let idx = if index < 0 {
-                    (items.len() as i64 + index).max(0) as usize
-                } else {
-                    index as usize
-                };
-                target.array_grow_to(idx);
-                target.array_slot_ref(idx, true)?
+                slot.hash_entry_write(hole);
+                slot = target.hash_slot_ref(&key, true)?;
             }
-            _ => return None,
-        };
-        match slot.view() {
-            ValueView::ContainerRef(cell) => Some(cell.clone()),
-            _ => None,
+            slot
         }
+        ValueView::Array(items, _) if !is_hash => {
+            let index = match key.view() {
+                ValueView::Int(i) => i,
+                _ => 0,
+            };
+            let idx = if index < 0 {
+                (items.len() as i64 + index).max(0) as usize
+            } else {
+                index as usize
+            };
+            target.array_grow_to(idx);
+            target.array_slot_ref(idx, true)?
+        }
+        _ => return None,
+    };
+    match slot.view() {
+        ValueView::ContainerRef(cell) => Some(cell.clone()),
+        _ => None,
     }
 }

@@ -348,3 +348,9 @@ these preconditions:
   `IoState` 33, `DispatchState` 28, `ModuleState` 22, eight more holders 28). What stays reads a
   frame field (about 2,300), spans holders (about 350), passes `self` on, or touches no state
   (about 6,400 functions, mostly the VM's own orchestration): by D1 these stay on `Interpreter`.
+- Associated functions (2026-12-18): 1,664 functions in `impl Interpreter` blocks took no `self`
+  at all, so the type was only a namespace for them. They are now free functions in the module
+  that already held them (`runtime` 1,078, `vm` 577, `trir` 9). About 430 stay: they name `Self`
+  as a type, are part of the public API, share a name with another function, or are reached
+  through a private module. With this the D1 method half is done; what remains on `Interpreter`
+  needs the frame or more than one holder, which D1 keeps there.

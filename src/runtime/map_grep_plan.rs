@@ -284,7 +284,7 @@ impl Interpreter {
         for &k in &code.my_declared_sym {
             if !code.free_var_syms.contains(&k) {
                 push(&mut temporaries, k);
-                push(&mut temporaries, Self::type_meta_key_for_sym(k));
+                push(&mut temporaries, crate::runtime::runtime_var_meta::type_meta_key_for_sym(k));
             }
         }
         for &k in &code.dynamic_declared_sym {

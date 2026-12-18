@@ -428,15 +428,6 @@ impl Interpreter {
         found?.as_str().map(str::to_owned)
     }
 
-    /// Mark a typed declaration in progress until the guard drops: its own
-    /// reads of the record it writes are exempt from
-    /// [`Self::debug_check_by_name_type_record`].
-    #[cfg(debug_assertions)]
-    pub(super) fn debug_type_decl_scope() -> DebugTypeDeclScope {
-        DEBUG_TYPE_DECL_DEPTH.with(|d| d.set(d.get() + 1));
-        DebugTypeDeclScope
-    }
-
     /// The constraint text slot `idx`'s declarations baked into `code`
     /// ([`CompiledCode::local_constraint`], #14702), while the declaration
     /// site's run-time fact holds: the spelling still names the builtin type,
@@ -565,12 +556,21 @@ impl Interpreter {
     }
 }
 
+/// Mark a typed declaration in progress until the guard drops: its own
+/// reads of the record it writes are exempt from
+/// [`crate::runtime::Interpreter::debug_check_by_name_type_record`].
+#[cfg(debug_assertions)]
+pub(super) fn debug_type_decl_scope() -> DebugTypeDeclScope {
+    DEBUG_TYPE_DECL_DEPTH.with(|d| d.set(d.get() + 1));
+    DebugTypeDeclScope
+}
+
 #[cfg(debug_assertions)]
 thread_local! {
     static DEBUG_TYPE_DECL_DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
-/// The guard [`Interpreter::debug_type_decl_scope`] returns.
+/// The guard [`crate::vm::vm_slot_type_constraint::debug_type_decl_scope`] returns.
 #[cfg(debug_assertions)]
 pub(super) struct DebugTypeDeclScope;
 

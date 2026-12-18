@@ -48,7 +48,7 @@ impl Interpreter {
                 Value::hash_insert_through(&mut hd.map, k, val);
             }
             ValueView::Array(arc, _) => {
-                if let Some(i) = Self::index_to_usize(key) {
+                if let Some(i) = crate::vm::vm_var_multidim_helpers::index_to_usize(key) {
                     // SAFETY: aliased in-place mutation of a shared array; see
                     // `gc_contents_mut`.
                     let data = unsafe { crate::value::gc_contents_mut(&arc) };
@@ -142,41 +142,6 @@ impl Interpreter {
         crate::value::attr_twigil_base(name)
     }
 
-    /// The qualified private-attribute keys of `bare` as declared by `owner`,
-    /// memoized (see [`QualifiedAttrKeys`]).
-    // Cost: O(1) amortized: one hash probe of three interned ids; the first
-    // ask per (owner, bare, sigil) interns two strings of O(len) each.
-    pub(super) fn qualified_attr_keys(
-        owner: crate::symbol::Symbol,
-        bare: crate::symbol::Symbol,
-        sigil: char,
-    ) -> QualifiedAttrKeys {
-        QUALIFIED_ATTR_KEYS.with(|memo| {
-            *memo
-                .borrow_mut()
-                .entry((owner, bare, sigil))
-                .or_insert_with(|| {
-                    let (owner, bare) = (owner.as_str(), bare.as_str());
-                    QualifiedAttrKeys {
-                        with_sigil: crate::symbol::Symbol::intern(&format!(
-                            "{owner}\0{sigil}{bare}"
-                        )),
-                        plain: crate::symbol::Symbol::intern(&format!("{owner}\0{bare}")),
-                    }
-                })
-        })
-    }
-
-    /// The sigil-prefixed storage key of `bare` (`%bare`), memoized.
-    // Cost: O(1) amortized, as `qualified_attr_keys`.
-    fn sigil_attr_key(bare: crate::symbol::Symbol, sigil: char) -> crate::symbol::Symbol {
-        SIGIL_ATTR_KEYS.with(|memo| {
-            *memo.borrow_mut().entry((bare, sigil)).or_insert_with(|| {
-                crate::symbol::Symbol::intern(&format!("{sigil}{}", bare.as_str()))
-            })
-        })
-    }
-
     /// Pick the cell key actually present in `map` for the attribute `(bare,
     /// is_private)`, preferring the method owner class's qualified private key
     /// when present (Parent/Child same-named `$!priv` disambiguation), matching
@@ -192,7 +157,7 @@ impl Interpreter {
         map: &crate::value::AttrMap,
     ) -> Option<crate::symbol::Symbol> {
         if is_private && let Some(owner) = owner {
-            let keys = Self::qualified_attr_keys(owner, bare, sigil);
+            let keys = qualified_attr_keys(owner, bare, sigil);
             if map.contains_key(keys.with_sigil) {
                 return Some(keys.with_sigil);
             }
@@ -203,18 +168,12 @@ impl Interpreter {
         // A sigil-colliding declaration (`has %!d; has $.d`) stores every
         // declaration but the public one under `<sigil>bare`, so that key
         // must be tried before the bare key (the public declaration's).
-        let sigil_key = Self::sigil_attr_key(bare, sigil);
+        let sigil_key = sigil_attr_key(bare, sigil);
         if map.contains_key(sigil_key) {
             Some(sigil_key)
         } else {
             map.contains_key(bare).then_some(bare)
         }
-    }
-
-    /// Whether `code` is a method body: its invocant is its first local slot.
-    // Cost: O(1).
-    pub(super) fn is_method_body(code: &CompiledCode) -> bool {
-        code.locals_sym.first() == Some(&crate::symbol::wk::self_())
     }
 
     /// `self` for an attribute access made by `code`'s frame. A method body's
@@ -226,7 +185,7 @@ impl Interpreter {
     /// object, resolves it by name as before.
     // Cost: O(1) for a method body; get_env_self's cost otherwise.
     pub(super) fn attr_access_self(&self, code: &CompiledCode) -> Option<Value> {
-        if Self::is_method_body(code)
+        if is_method_body(code)
             && let Some(v) = self.locals.first()
             && matches!(
                 v.view(),
@@ -289,41 +248,7 @@ impl Interpreter {
         Option<crate::gc::Gc<crate::value::InstanceAttrs>>,
         Option<crate::gc::Gc<crate::value::InstanceAttrs>>,
     ) {
-        Self::method_attr_cells_for(val, owner, self.types.is_role(owner))
-    }
-
-    /// [`Self::method_attr_cells`] for a caller that already knows whether
-    /// `owner` is a role (the running method's frame memoizes it).
-    pub(crate) fn method_attr_cells_for(
-        val: &Value,
-        owner: &str,
-        owner_is_role: bool,
-    ) -> (
-        Option<crate::gc::Gc<crate::value::InstanceAttrs>>,
-        Option<crate::gc::Gc<crate::value::InstanceAttrs>>,
-    ) {
-        let inner = Self::self_instance_attrs(val);
-        if !owner_is_role {
-            return (None, inner);
-        }
-        let mut current = val.clone();
-        for _ in 0..8 {
-            match current.view() {
-                ValueView::Mixin(inner_value, mixins) => {
-                    // The memoized marker, probed as a `&str`: no `String`
-                    // is built per attribute read.
-                    if mixins.contains_key(MetaNs::Role.str_key_for_str(owner)) {
-                        return (Some(mixins.attributes().clone()), inner);
-                    }
-                    current = inner_value.as_ref().clone();
-                }
-                ValueView::ContainerRef(_) => {
-                    current = current.deref_container();
-                }
-                _ => break,
-            }
-        }
-        (None, inner)
+        method_attr_cells_for(val, owner, self.types.is_role(owner))
     }
 
     /// Select the primary live attribute cell for a resolved method owner.
@@ -336,31 +261,6 @@ impl Interpreter {
     ) -> Option<crate::gc::Gc<crate::value::InstanceAttrs>> {
         let (role, inner) = self.method_attr_cells(val, owner);
         role.or(inner)
-    }
-
-    /// The role-cell key of `bare` for the role `owner`, found by walking
-    /// `val`'s mixin layers; `None` when no layer composes `owner`.
-    fn role_attr_key_in_mixin(
-        val: &Value,
-        owner: &str,
-        bare: crate::symbol::Symbol,
-    ) -> Option<crate::symbol::Symbol> {
-        let mut current = val.clone();
-        for _ in 0..8 {
-            match current.view() {
-                ValueView::Mixin(inner_value, mixins) => {
-                    // The memoized marker, probed as a `&str`: no `String`
-                    // is built per attribute read.
-                    if mixins.contains_key(MetaNs::Role.str_key_for_str(owner)) {
-                        return Some(mixins.role_attribute_key(owner, bare.as_str()));
-                    }
-                    current = inner_value.as_ref().clone();
-                }
-                ValueView::ContainerRef(_) => current = current.deref_container(),
-                _ => return None,
-            }
-        }
-        None
     }
 
     /// Read a scalar attribute straight from `self`'s shared cell. `Some` only
@@ -460,11 +360,10 @@ impl Interpreter {
     ) -> Option<R> {
         let (owner, owner_is_role) = self.attr_access_owner(site);
         let owner_str = owner.map_or("", |o| o.as_str());
-        let (role_cell, inner_cell) =
-            Self::method_attr_cells_for(self_val, owner_str, owner_is_role);
+        let (role_cell, inner_cell) = method_attr_cells_for(self_val, owner_str, owner_is_role);
         if let Some(attributes) = role_cell {
             let map = attributes.as_map();
-            let key = Self::role_attr_key_in_mixin(self_val, owner_str, bare)
+            let key = role_attr_key_in_mixin(self_val, owner_str, bare)
                 .filter(|key| map.contains_key(*key))
                 .or_else(|| Self::attr_key_in_map(owner, bare, is_private, sigil, &map));
             if let Some(key) = key {
@@ -493,7 +392,7 @@ impl Interpreter {
             };
             if let Some(key) = Self::attr_key_in_map(owner, bare, is_private, sigil, &map) {
                 if let Some((code, idx)) = site {
-                    Self::fill_attr_site(code, idx, &map, key, bare, is_private);
+                    crate::vm::vm_attr_site::fill_attr_site(code, idx, &map, key, bare, is_private);
                 }
                 return Some(f(&attributes, &map, key));
             }
@@ -631,26 +530,6 @@ impl Interpreter {
         .flatten()
     }
 
-    /// The instance class `Symbol` and shared attribute cell for a `self` value,
-    /// unwrapping a `Mixin` like [`Self::self_instance_attrs`]. `None` for a
-    /// type object / non-instance.
-    fn instance_class_and_attrs(
-        val: &Value,
-    ) -> Option<(
-        crate::symbol::Symbol,
-        crate::gc::Gc<crate::value::InstanceAttrs>,
-    )> {
-        match val.view() {
-            ValueView::Instance {
-                class_name,
-                attributes,
-                ..
-            } => Some((class_name, attributes.clone())),
-            ValueView::Mixin(inner, _) => Self::instance_class_and_attrs(inner),
-            _ => None,
-        }
-    }
-
     /// Rakudo parity (weird-errors.t test 29): reading a private attribute
     /// (`$!x`) on a concrete invocant whose class neither carries the attribute
     /// in its cell nor declares it anywhere in its MRO throws the P6opaque
@@ -667,7 +546,7 @@ impl Interpreter {
             return None;
         }
         let self_val = self.get_env_self()?;
-        let (class_sym, attributes) = Self::instance_class_and_attrs(&self_val)?;
+        let (class_sym, attributes) = instance_class_and_attrs(&self_val)?;
         {
             let map = attributes.as_map();
             if Self::attr_key_in_map(
@@ -1090,31 +969,6 @@ impl Interpreter {
         self.write_self_attr_cell(name, val);
     }
 
-    /// True if `name` is an array/hash attribute twigil (`@!`/`@.`/`%!`/`%.`) —
-    /// an attribute whose whole container value lives in env, so a mutating op
-    /// keyed by the name operates on the env copy.
-    pub(crate) fn is_array_hash_attr_twigil(name: &str) -> bool {
-        (name.starts_with("@!")
-            || name.starts_with("@.")
-            || name.starts_with("%!")
-            || name.starts_with("%."))
-            && Self::attr_twigil_base(name).is_some()
-    }
-
-    /// True for the twigils a *subscript* op may target: the array/hash forms
-    /// above plus the sigilless scalar forms (`!x`/`.x`), because a scalar
-    /// attribute can itself hold a Hash/Array that `$!h<k> = v` mutates.
-    ///
-    /// Deliberately NOT used by the whole-value ops (`SetGlobal`, `CallMethodMut`,
-    /// `ArrayPush`). A scalar attribute is cell-direct: those ops already reach
-    /// the cell through the scalar read/write path — `$!a.push(1)` mutates the
-    /// container the cell holds in place — so routing them through this env↔cell
-    /// sync would buy nothing and would put a stale env copy in the path of a
-    /// concurrent cell write from another thread.
-    pub(crate) fn is_subscriptable_attr_twigil(name: &str) -> bool {
-        Self::attr_twigil_base(name).is_some()
-    }
-
     /// Snapshot the env/shared value of an array/hash attribute variable before a
     /// mutating op, so [`Self::mirror_attr_env_to_cell`] can tell a genuine
     /// mutation (env value changed) from a non-mutating method call (`@!a.join`)
@@ -1132,7 +986,7 @@ impl Interpreter {
         code: &CompiledCode,
         name_idx: u32,
     ) -> Option<Value> {
-        self.attr_env_snapshot_matching(code, name_idx, Self::is_array_hash_attr_twigil)
+        self.attr_env_snapshot_matching(code, name_idx, is_array_hash_attr_twigil)
     }
 
     /// [`Self::attr_env_snapshot`] for the subscript ops, which also cover a
@@ -1156,7 +1010,7 @@ impl Interpreter {
         if !crate::value::is_attr_twigil_sym(sym) {
             return None;
         }
-        self.attr_env_snapshot_matching(code, name_idx, Self::is_subscriptable_attr_twigil)
+        self.attr_env_snapshot_matching(code, name_idx, is_subscriptable_attr_twigil)
     }
 
     fn attr_env_snapshot_matching(
@@ -1165,7 +1019,7 @@ impl Interpreter {
         name_idx: u32,
         applies: fn(&str) -> bool,
     ) -> Option<Value> {
-        let name = Self::const_str(code, name_idx);
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         if !applies(name) {
             return None;
         }
@@ -1186,7 +1040,7 @@ impl Interpreter {
             // live cell value so the op mutates current state.
             if !env_val
                 .as_ref()
-                .is_some_and(|v| Self::same_container_arc(v, &cell_val))
+                .is_some_and(|v| same_container_arc(v, &cell_val))
             {
                 self.env_mut().insert(name.clone(), cell_val.clone());
                 if let Some(slot) = self.find_local_slot(code, &name) {
@@ -1196,16 +1050,6 @@ impl Interpreter {
             return Some(cell_val);
         }
         env_val
-    }
-
-    /// Cheap container identity check: true when both values are the same
-    /// Array/Hash Arc (a clone that has not been copy-on-write forked).
-    pub(crate) fn same_container_arc(a: &Value, b: &Value) -> bool {
-        match (a.view(), b.view()) {
-            (ValueView::Array(x, _), ValueView::Array(y, _)) => crate::gc::Gc::ptr_eq(&x, &y),
-            (ValueView::Hash(x), ValueView::Hash(y)) => crate::gc::Gc::ptr_eq(&x, &y),
-            _ => false,
-        }
     }
 
     /// Mirror an array/hash attribute variable's post-mutation value into `self`'s
@@ -1220,7 +1064,7 @@ impl Interpreter {
         name_idx: u32,
         pre: Option<Value>,
     ) {
-        self.mirror_attr_env_to_cell_matching(code, name_idx, pre, Self::is_array_hash_attr_twigil);
+        self.mirror_attr_env_to_cell_matching(code, name_idx, pre, is_array_hash_attr_twigil);
     }
 
     /// [`Self::mirror_attr_env_to_cell`] for the subscript ops, which also cover
@@ -1239,12 +1083,7 @@ impl Interpreter {
         if !crate::value::is_attr_twigil_sym(sym) {
             return;
         }
-        self.mirror_attr_env_to_cell_matching(
-            code,
-            name_idx,
-            pre,
-            Self::is_subscriptable_attr_twigil,
-        );
+        self.mirror_attr_env_to_cell_matching(code, name_idx, pre, is_subscriptable_attr_twigil);
     }
 
     fn mirror_attr_env_to_cell_matching(
@@ -1254,7 +1093,7 @@ impl Interpreter {
         pre: Option<Value>,
         applies: fn(&str) -> bool,
     ) {
-        let name = Self::const_str(code, name_idx);
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         if !applies(name) {
             return;
         }
@@ -1313,6 +1152,160 @@ impl Interpreter {
         if let Some(slot) = self.find_local_slot(code, name) {
             self.mirror_attr_local_to_cell(code, slot);
         }
+    }
+}
+
+/// The qualified private-attribute keys of `bare` as declared by `owner`,
+/// memoized (see [`QualifiedAttrKeys`]).
+// Cost: O(1) amortized: one hash probe of three interned ids; the first
+// ask per (owner, bare, sigil) interns two strings of O(len) each.
+pub(super) fn qualified_attr_keys(
+    owner: crate::symbol::Symbol,
+    bare: crate::symbol::Symbol,
+    sigil: char,
+) -> QualifiedAttrKeys {
+    QUALIFIED_ATTR_KEYS.with(|memo| {
+        *memo
+            .borrow_mut()
+            .entry((owner, bare, sigil))
+            .or_insert_with(|| {
+                let (owner, bare) = (owner.as_str(), bare.as_str());
+                QualifiedAttrKeys {
+                    with_sigil: crate::symbol::Symbol::intern(&format!("{owner}\0{sigil}{bare}")),
+                    plain: crate::symbol::Symbol::intern(&format!("{owner}\0{bare}")),
+                }
+            })
+    })
+}
+
+/// The sigil-prefixed storage key of `bare` (`%bare`), memoized.
+// Cost: O(1) amortized, as `qualified_attr_keys`.
+fn sigil_attr_key(bare: crate::symbol::Symbol, sigil: char) -> crate::symbol::Symbol {
+    SIGIL_ATTR_KEYS.with(|memo| {
+        *memo
+            .borrow_mut()
+            .entry((bare, sigil))
+            .or_insert_with(|| crate::symbol::Symbol::intern(&format!("{sigil}{}", bare.as_str())))
+    })
+}
+
+/// Whether `code` is a method body: its invocant is its first local slot.
+// Cost: O(1).
+pub(super) fn is_method_body(code: &CompiledCode) -> bool {
+    code.locals_sym.first() == Some(&crate::symbol::wk::self_())
+}
+
+/// [`crate::runtime::Interpreter::method_attr_cells`] for a caller that already knows whether
+/// `owner` is a role (the running method's frame memoizes it).
+pub(crate) fn method_attr_cells_for(
+    val: &Value,
+    owner: &str,
+    owner_is_role: bool,
+) -> (
+    Option<crate::gc::Gc<crate::value::InstanceAttrs>>,
+    Option<crate::gc::Gc<crate::value::InstanceAttrs>>,
+) {
+    let inner = crate::runtime::Interpreter::self_instance_attrs(val);
+    if !owner_is_role {
+        return (None, inner);
+    }
+    let mut current = val.clone();
+    for _ in 0..8 {
+        match current.view() {
+            ValueView::Mixin(inner_value, mixins) => {
+                // The memoized marker, probed as a `&str`: no `String`
+                // is built per attribute read.
+                if mixins.contains_key(MetaNs::Role.str_key_for_str(owner)) {
+                    return (Some(mixins.attributes().clone()), inner);
+                }
+                current = inner_value.as_ref().clone();
+            }
+            ValueView::ContainerRef(_) => {
+                current = current.deref_container();
+            }
+            _ => break,
+        }
+    }
+    (None, inner)
+}
+
+/// The role-cell key of `bare` for the role `owner`, found by walking
+/// `val`'s mixin layers; `None` when no layer composes `owner`.
+fn role_attr_key_in_mixin(
+    val: &Value,
+    owner: &str,
+    bare: crate::symbol::Symbol,
+) -> Option<crate::symbol::Symbol> {
+    let mut current = val.clone();
+    for _ in 0..8 {
+        match current.view() {
+            ValueView::Mixin(inner_value, mixins) => {
+                // The memoized marker, probed as a `&str`: no `String`
+                // is built per attribute read.
+                if mixins.contains_key(MetaNs::Role.str_key_for_str(owner)) {
+                    return Some(mixins.role_attribute_key(owner, bare.as_str()));
+                }
+                current = inner_value.as_ref().clone();
+            }
+            ValueView::ContainerRef(_) => current = current.deref_container(),
+            _ => return None,
+        }
+    }
+    None
+}
+
+/// The instance class `Symbol` and shared attribute cell for a `self` value,
+/// unwrapping a `Mixin` like [`crate::runtime::Interpreter::self_instance_attrs`]. `None` for a
+/// type object / non-instance.
+fn instance_class_and_attrs(
+    val: &Value,
+) -> Option<(
+    crate::symbol::Symbol,
+    crate::gc::Gc<crate::value::InstanceAttrs>,
+)> {
+    match val.view() {
+        ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } => Some((class_name, attributes.clone())),
+        ValueView::Mixin(inner, _) => instance_class_and_attrs(inner),
+        _ => None,
+    }
+}
+
+/// True if `name` is an array/hash attribute twigil (`@!`/`@.`/`%!`/`%.`) —
+/// an attribute whose whole container value lives in env, so a mutating op
+/// keyed by the name operates on the env copy.
+pub(crate) fn is_array_hash_attr_twigil(name: &str) -> bool {
+    (name.starts_with("@!")
+        || name.starts_with("@.")
+        || name.starts_with("%!")
+        || name.starts_with("%."))
+        && crate::runtime::Interpreter::attr_twigil_base(name).is_some()
+}
+
+/// True for the twigils a *subscript* op may target: the array/hash forms
+/// above plus the sigilless scalar forms (`!x`/`.x`), because a scalar
+/// attribute can itself hold a Hash/Array that `$!h<k> = v` mutates.
+///
+/// Deliberately NOT used by the whole-value ops (`SetGlobal`, `CallMethodMut`,
+/// `ArrayPush`). A scalar attribute is cell-direct: those ops already reach
+/// the cell through the scalar read/write path — `$!a.push(1)` mutates the
+/// container the cell holds in place — so routing them through this env↔cell
+/// sync would buy nothing and would put a stale env copy in the path of a
+/// concurrent cell write from another thread.
+pub(crate) fn is_subscriptable_attr_twigil(name: &str) -> bool {
+    crate::runtime::Interpreter::attr_twigil_base(name).is_some()
+}
+
+/// Cheap container identity check: true when both values are the same
+/// Array/Hash Arc (a clone that has not been copy-on-write forked).
+pub(crate) fn same_container_arc(a: &Value, b: &Value) -> bool {
+    match (a.view(), b.view()) {
+        (ValueView::Array(x, _), ValueView::Array(y, _)) => crate::gc::Gc::ptr_eq(&x, &y),
+        (ValueView::Hash(x), ValueView::Hash(y)) => crate::gc::Gc::ptr_eq(&x, &y),
+        _ => false,
     }
 }
 

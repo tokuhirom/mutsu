@@ -240,60 +240,11 @@ impl Interpreter {
             .is_ok_and(|def| def.is_some_and(|def| def.is_test_assertion))
     }
 
-    pub(super) fn positional_values(args: &[Value]) -> Vec<&Value> {
-        args.iter()
-            .filter(|v| !matches!(v.view(), ValueView::Pair(_, _)))
-            .collect()
-    }
 
-    pub(super) fn positional_value(args: &[Value], index: usize) -> Option<&Value> {
-        let mut count = 0;
-        for arg in args {
-            if !matches!(arg.view(), ValueView::Pair(_, _)) {
-                if count == index {
-                    return Some(arg);
-                }
-                count += 1;
-            }
-        }
-        None
-    }
 
-    pub(super) fn positional_value_required<'a>(
-        args: &'a [Value],
-        index: usize,
-        message: &str,
-    ) -> Result<&'a Value, RuntimeError> {
-        Self::positional_value(args, index).ok_or_else(|| RuntimeError::new(message.to_string()))
-    }
 
-    pub(super) fn positional_string(args: &[Value], index: usize) -> String {
-        Self::positional_value(args, index)
-            .map(|v| v.to_string_value())
-            .unwrap_or_default()
-    }
 
-    pub(super) fn named_bool(args: &[Value], name: &str) -> bool {
-        for arg in args {
-            if let ValueView::Pair(key, value) = arg.view()
-                && key == name
-            {
-                return value.truthy();
-            }
-        }
-        false
-    }
 
-    pub(super) fn named_value(args: &[Value], name: &str) -> Option<Value> {
-        for arg in args {
-            if let ValueView::Pair(key, value) = arg.view()
-                && key == name
-            {
-                return Some(value.deref_container());
-            }
-        }
-        None
-    }
 
     /// Convert a Failure value into an Err (simulating sink-context behavior).
     /// In Raku, a Failure in sink context throws its wrapped exception.
@@ -326,6 +277,61 @@ impl Interpreter {
         }
         Ok(val)
     }
+}
+
+pub(super) fn positional_values(args: &[Value]) -> Vec<&Value> {
+    args.iter()
+        .filter(|v| !matches!(v.view(), ValueView::Pair(_, _)))
+        .collect()
+}
+
+pub(super) fn positional_value(args: &[Value], index: usize) -> Option<&Value> {
+    let mut count = 0;
+    for arg in args {
+        if !matches!(arg.view(), ValueView::Pair(_, _)) {
+            if count == index {
+                return Some(arg);
+            }
+            count += 1;
+        }
+    }
+    None
+}
+
+pub(super) fn positional_value_required<'a>(
+    args: &'a [Value],
+    index: usize,
+    message: &str,
+) -> Result<&'a Value, RuntimeError> {
+    positional_value(args, index).ok_or_else(|| RuntimeError::new(message.to_string()))
+}
+
+pub(super) fn positional_string(args: &[Value], index: usize) -> String {
+    positional_value(args, index)
+        .map(|v| v.to_string_value())
+        .unwrap_or_default()
+}
+
+pub(super) fn named_bool(args: &[Value], name: &str) -> bool {
+    for arg in args {
+        if let ValueView::Pair(key, value) = arg.view()
+            && key == name
+        {
+            return value.truthy();
+        }
+    }
+    false
+}
+
+pub(super) fn named_value(args: &[Value], name: &str) -> Option<Value> {
+    for arg in args {
+        if let ValueView::Pair(key, value) = arg.view()
+            && key == name
+        {
+            return Some(value.deref_container());
+        }
+    }
+    None
 }
 
 impl crate::runtime::io_state::IoState {

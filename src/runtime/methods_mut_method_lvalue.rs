@@ -68,19 +68,6 @@ impl Interpreter {
         }
     }
 
-    /// Whether an `ArrayKind` names a container whose elements can be assigned
-    /// to. `List`/`ItemList` are raku's immutable list types: `my $l = (1, 2);
-    /// $l.pairs[0].value = 3` raises "Cannot modify an immutable Int (1)",
-    /// while the `Array` kinds write through (`my $l = [1, 2]` gives `[3 2]`).
-    /// The Pair `.value` lvalue path uses this to decide whether an Array-valued
-    /// pair may be assigned INTO; a `List` may not, and the write falls through
-    /// to the read-only guard instead.
-    pub(super) fn array_kind_is_mutable(kind: crate::value::ArrayKind) -> bool {
-        !matches!(
-            kind,
-            crate::value::ArrayKind::List | crate::value::ArrayKind::ItemList
-        )
-    }
 
     pub(crate) fn assign_method_lvalue_with_values(
         &mut self,
@@ -469,7 +456,7 @@ impl Interpreter {
                     )));
                 }
                 if let Some((attr_name, attr_sigil)) =
-                    Self::rw_method_attribute_target(&method_def.body)
+                    crate::runtime::methods_mut_rw_attr::rw_method_attribute_target(&method_def.body)
                 {
                     let mut updated = attributes.to_map();
                     let current = if method_args.is_empty() {
@@ -479,7 +466,7 @@ impl Interpreter {
                         None
                     };
                     let mut assigned_value = if method_args.is_empty() {
-                        Self::normalize_rw_accessor_assignment(
+                        crate::runtime::methods_mut::normalize_rw_accessor_assignment(
                             current,
                             value,
                             preserve_hash_entries,
@@ -561,7 +548,7 @@ impl Interpreter {
                         None
                     };
                     let mut assigned_value = if method_args.is_empty() {
-                        Self::normalize_rw_accessor_assignment(
+                        crate::runtime::methods_mut::normalize_rw_accessor_assignment(
                             current,
                             value,
                             preserve_hash_entries,
@@ -1186,7 +1173,7 @@ impl Interpreter {
                 // to the accessor write: normalize against the inner value and
                 // (below) write through the cell instead of replacing it.
                 let current = updated.get(&attr_key).cloned().map(|v| v.deref_container());
-                let mut assigned_value = Self::normalize_rw_accessor_assignment(
+                let mut assigned_value = crate::runtime::methods_mut::normalize_rw_accessor_assignment(
                     current,
                     value.clone(),
                     preserve_hash_entries,
@@ -1431,8 +1418,8 @@ impl Interpreter {
         // that container via its own STORE/element-assignment, which needs no
         // `is rw` on the accessor (only a *scalar* `$!attr` needs `is rw` to
         // expose the container for rebinding).
-        let rw_attr_target = Self::rw_method_attribute_target(&method_def.body);
-        if Self::method_refuses_lvalue_store(&method_def) {
+        let rw_attr_target = crate::runtime::methods_mut_rw_attr::rw_method_attribute_target(&method_def.body);
+        if method_refuses_lvalue_store(&method_def) {
             return Err(RuntimeError::new(format!(
                 "X::Assignment::RO: method '{}' is not rw",
                 method
@@ -1512,7 +1499,7 @@ impl Interpreter {
                 None
             };
             let mut assigned_value = if method_args.is_empty() {
-                Self::normalize_rw_accessor_assignment(
+                crate::runtime::methods_mut::normalize_rw_accessor_assignment(
                     current,
                     value,
                     preserve_hash_entries,
@@ -1558,7 +1545,7 @@ impl Interpreter {
             if matches!(attr_sigil, '@' | '%')
                 && !detaches
                 && let Some(existing) = updated.get(&attr_name).cloned()
-                && Self::store_into_attr_container(&existing, &assigned_value)
+                && crate::runtime::methods_mut_rw_attr::store_into_attr_container(&existing, &assigned_value)
             {
                 return Ok(assigned_value);
             }
@@ -1606,7 +1593,7 @@ impl Interpreter {
         // the invocant's backing array storage element. The index is a literal
         // or a positional parameter of the method.
         if attributes.contains_key(crate::symbol::wk::array_storage())
-            && let Some((index_expr, is_pos)) = Self::rw_method_self_index_target(&method_def.body)
+            && let Some((index_expr, is_pos)) = crate::runtime::methods_mut_rw_attr::rw_method_self_index_target(&method_def.body)
         {
             let idx_val = match &index_expr {
                 Expr::Literal(v) => v.to_value().clone(),
@@ -1723,11 +1710,6 @@ impl Interpreter {
         )))
     }
 
-    /// The variable name (with sigil) a target expression assigns through, or
-    /// `None` for a non-variable target. `%!hash` -> `Some("%!hash")`.
-    fn expr_lvalue_var_name(expr: &Expr) -> Option<String> {
-        expr.sigiled_var_name()
-    }
 
     /// Assign through an `is raw` container-accessor method whose body is a
     /// single `EXPR.AT-KEY(...)` / `EXPR.AT-POS(...)` call: bind the method's
@@ -1827,7 +1809,7 @@ impl Interpreter {
                 }
             }
         };
-        let inner_var = Self::expr_lvalue_var_name(inner_target);
+        let inner_var = expr_lvalue_var_name(inner_target);
         let recur = (|| {
             let inner_target_val = self.eval_block_value(&[Stmt::Expr((*inner_target).clone())])?;
             let mut inner_arg_vals = Vec::with_capacity(inner_args.len());
@@ -1848,23 +1830,44 @@ impl Interpreter {
         Ok(Some(recur?))
     }
 
-    /// Whether a store through `method_def`'s return is refused as
-    /// `X::Assignment::RO: method 'm' is not rw`: it is not rw-capable and
-    /// its body does not hand back an `@!`/`%!` attribute or `return-rw` one.
-    // Cost: O(b), b = statements of the method body.
-    pub(crate) fn method_refuses_lvalue_store(method_def: &MethodDef) -> bool {
-        let returns_rw_attr = Self::rw_method_attribute_target(&method_def.body)
-            .as_ref()
-            .is_some_and(|(_, sigil)| {
-                *sigil == '@'
-                    || *sigil == '%'
-                    || method_def
-                        .body
-                        .iter()
-                        .any(Self::stmt_contains_return_rw_call)
-            });
-        !Self::method_is_rw_capable(method_def) && !returns_rw_attr
-    }
+}
+
+/// Whether an `ArrayKind` names a container whose elements can be assigned
+/// to. `List`/`ItemList` are raku's immutable list types: `my $l = (1, 2);
+/// $l.pairs[0].value = 3` raises "Cannot modify an immutable Int (1)",
+/// while the `Array` kinds write through (`my $l = [1, 2]` gives `[3 2]`).
+/// The Pair `.value` lvalue path uses this to decide whether an Array-valued
+/// pair may be assigned INTO; a `List` may not, and the write falls through
+/// to the read-only guard instead.
+pub(super) fn array_kind_is_mutable(kind: crate::value::ArrayKind) -> bool {
+    !matches!(
+        kind,
+        crate::value::ArrayKind::List | crate::value::ArrayKind::ItemList
+    )
+}
+
+/// The variable name (with sigil) a target expression assigns through, or
+/// `None` for a non-variable target. `%!hash` -> `Some("%!hash")`.
+fn expr_lvalue_var_name(expr: &Expr) -> Option<String> {
+    expr.sigiled_var_name()
+}
+
+/// Whether a store through `method_def`'s return is refused as
+/// `X::Assignment::RO: method 'm' is not rw`: it is not rw-capable and
+/// its body does not hand back an `@!`/`%!` attribute or `return-rw` one.
+// Cost: O(b), b = statements of the method body.
+pub(crate) fn method_refuses_lvalue_store(method_def: &MethodDef) -> bool {
+    let returns_rw_attr = crate::runtime::methods_mut_rw_attr::rw_method_attribute_target(&method_def.body)
+        .as_ref()
+        .is_some_and(|(_, sigil)| {
+            *sigil == '@'
+                || *sigil == '%'
+                || method_def
+                    .body
+                    .iter()
+                    .any(crate::runtime::methods_mut_rw_attr::stmt_contains_return_rw_call)
+        });
+    !crate::runtime::Interpreter::method_is_rw_capable(method_def) && !returns_rw_attr
 }
 
 impl crate::runtime::type_state::TypeState {

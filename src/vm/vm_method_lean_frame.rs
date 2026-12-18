@@ -225,7 +225,12 @@ impl Interpreter {
         let named_ok = def.param_defs.iter().enumerate().all(|(idx, pd)| {
             !pd.named
                 || crate::value::attr_twigil_base(&pd.name).is_some()
-                || Self::named_param_fast_eligible(pd, args, true, def.named_fast(idx))
+                || crate::vm::vm_call_eligibility::named_param_fast_eligible(
+                    pd,
+                    args,
+                    true,
+                    def.named_fast(idx),
+                )
         });
         if !named_ok {
             return false;
@@ -252,7 +257,9 @@ impl Interpreter {
                 return false;
             }
             if let Some(sigil) = crate::opcode::FastParamCheck::light_aggregate_sigil(pd) {
-                return Self::light_aggregate_arg_admitted(sigil, a);
+                return crate::vm::vm_light_aggregate_params::light_aggregate_arg_admitted(
+                    sigil, a,
+                );
             }
             match pd.type_constraint.as_deref() {
                 None => self.light_arg_is_any(a),
@@ -313,7 +320,11 @@ impl Interpreter {
         } = call;
         let owner_class: &str = owner_sym.as_str();
         let (role_attrs_cell, inner_attrs_cell) =
-            Self::method_attr_cells_for(&base, owner_class, false);
+            crate::vm::vm_var_assign_computed_attr::method_attr_cells_for(
+                &base,
+                owner_class,
+                false,
+            );
         let attrs_cell = role_attrs_cell.or_else(|| inner_attrs_cell.clone());
         let fallback_attrs_cell = inner_attrs_cell.filter(|cell| {
             attrs_cell.as_ref().is_some_and(|primary| {
@@ -641,15 +652,28 @@ impl Interpreter {
             // is its own effective spec (`method_effective_return_spec`).
             let spec = method_def.return_type.as_deref();
             if let Some(spec) = spec
-                && Self::lean_return_passes_user_class(spec, &final_result)
+                && crate::vm::vm_method_lean_return::lean_return_passes_user_class(
+                    spec,
+                    &final_result,
+                )
             {
-                return final_result.map(|v| (Self::method_frame_result_sharing(&base, v), None));
+                return final_result.map(|v| {
+                    (
+                        crate::vm::vm_method_body_run::method_frame_result_sharing(&base, v),
+                        None,
+                    )
+                });
             }
             let return_fast = spec.and_then(|spec| self.method_return_fast(owner_class, spec));
             let effective = spec.filter(|_| return_fast.is_none());
             self.finalize_method_result_fast(cc, final_result, spec, effective, return_fast)
         };
-        final_result.map(|v| (Self::method_frame_result_sharing(&base, v), None))
+        final_result.map(|v| {
+            (
+                crate::vm::vm_method_body_run::method_frame_result_sharing(&base, v),
+                None,
+            )
+        })
     }
 }
 

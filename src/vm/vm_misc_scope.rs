@@ -194,7 +194,7 @@ impl Interpreter {
             raw
         };
         let val = Self::itemize_scalar_store(&local_name, raw);
-        let qualified = Self::const_str(code, qualified_idx).to_string();
+        let qualified = crate::vm::vm_value_helpers::const_str(code, qualified_idx).to_string();
         // A redeclaration of `our $x` (module re-eval'd, block re-entered,
         // loop body) names the SAME package container in Raku — reuse the
         // existing cell if the package store already has one under the
@@ -219,7 +219,7 @@ impl Interpreter {
             if let Some(tc) = constraint_idx {
                 crate::value::register_container_constraint_named(
                     &container,
-                    Self::const_str(code, tc),
+                    crate::vm::vm_value_helpers::const_str(code, tc),
                     &if local_name.starts_with(['$', '@', '%', '&']) {
                         local_name.clone()
                     } else {
@@ -275,17 +275,6 @@ impl Interpreter {
         self.set_our_var(qualified, cell);
     }
 
-    /// A `state @s`/`%s` declaration names its fresh container, as `my`
-    /// does (`@s.VAR.name` is "@s" through any later pass-by-binding chain).
-    /// The caller detached the container, so stamping touches no other holder.
-    // Cost: O(1).
-    fn named_state_container(name: &str, mut container: Value) -> Value {
-        if !crate::runtime::utils::has_anon_marker(name) {
-            container.stamp_descriptor_name(name);
-        }
-        container
-    }
-
     /// Whether `StateVarInit` on `slot` has nothing to do but its readonly
     /// unmark, given the value the store holds under the op's key: a lean
     /// anonymous `state $` (env-free, metadata unread:
@@ -309,16 +298,6 @@ impl Interpreter {
                 .locals
                 .get(slot)
                 .is_some_and(|local| local.is_container_ref() && stored.same_binding(local))
-    }
-
-    /// A `state` slot's interned name, which its readonly unmark is keyed by.
-    // Cost: O(1).
-    #[inline]
-    pub(super) fn state_slot_name_sym(code: &CompiledCode, slot: usize) -> crate::symbol::Symbol {
-        code.locals_syms()
-            .get(slot)
-            .copied()
-            .unwrap_or_else(|| crate::symbol::Symbol::intern(&code.locals[slot]))
     }
 
     /// An `@` / `%` variable's initializer that is a Seq whose values are
@@ -363,7 +342,7 @@ impl Interpreter {
         let name = &code.locals[slot_idx];
         // The slot's interned name, so the steady state below probes the env by
         // symbol instead of re-hashing the text for each probe.
-        let name_sym = Self::state_slot_name_sym(code, slot_idx);
+        let name_sym = state_slot_name_sym(code, slot_idx);
         // The first entry stores the initializer: a Seq that has not run yet
         // (`state @p = @t.grep(*.so)`) runs now, as for `my @p = ...`, or the
         // coercion below would copy out nothing.
@@ -415,11 +394,12 @@ impl Interpreter {
         } else {
             (None, String::new())
         };
-        let scalar_type_constraint: Option<String> =
-            (!name.starts_with('@') && !name.starts_with('%') && Self::env_type_constraint_seen())
-                .then(|| self.held_slot_scalar_type(code, slot_idx, name))
-                .flatten()
-                .filter(|t| t != "Mu");
+        let scalar_type_constraint: Option<String> = (!name.starts_with('@')
+            && !name.starts_with('%')
+            && crate::runtime::runtime_var_meta::env_type_constraint_seen())
+        .then(|| self.held_slot_scalar_type(code, slot_idx, name))
+        .flatten()
+        .filter(|t| t != "Mu");
         let type_constrained_scalar = scalar_type_constraint.as_deref().is_some_and(|t| {
             t.starts_with("buf") || t.starts_with("blob") || t.starts_with("array[")
         });
@@ -438,13 +418,13 @@ impl Interpreter {
                 let arr = runtime::coerce_to_array(init_val);
                 // A `Nil` item of the initializer list decays to the
                 // container's default, as for `my @a = ...` (ADR-0049).
-                Self::named_state_container(
+                named_state_container(
                     name,
                     self.decay_nil_elements_for_var_assign(name, arr)?
                         .detach_shared_container(),
                 )
             } else if name.starts_with('%') {
-                Self::named_state_container(
+                named_state_container(
                     name,
                     self.state_hash_initial(init_val, key_type.clone(), value_type.clone()),
                 )
@@ -504,13 +484,13 @@ impl Interpreter {
             let mut coerced = if name.starts_with('@') {
                 let arr = runtime::coerce_to_array(init_val);
                 // Same Nil-item decay as `SetLocal`'s `@` store (ADR-0049).
-                Self::named_state_container(
+                named_state_container(
                     name,
                     self.decay_nil_elements_for_var_assign(name, arr)?
                         .detach_shared_container(),
                 )
             } else if name.starts_with('%') {
-                Self::named_state_container(
+                named_state_container(
                     name,
                     self.state_hash_initial(init_val, key_type.clone(), value_type.clone()),
                 )
@@ -533,7 +513,8 @@ impl Interpreter {
                 // The slot's own type is the seed's base (ADR-21148).
                 let tc = tc.clone();
                 if !self.types.constraint_is_user_subset(&tc)
-                    && let Some(native) = Self::native_nil_seed_value(&tc)
+                    && let Some(native) =
+                        crate::vm::vm_var_type_user_site::native_nil_seed_value(&tc)
                 {
                     native
                 } else {
@@ -667,7 +648,7 @@ impl Interpreter {
         // Store metadata mapping variable name to its state storage key.
         // Closures that capture this variable can use this to update state
         // storage when they modify the variable.
-        let meta_key = Self::state_meta_key_for_sym(name_sym);
+        let meta_key = crate::runtime::runtime_var_meta::state_meta_key_for_sym(name_sym);
         // The steady state finds the entry already there: compare against the
         // key text without building the display string (an unscoped key is its
         // own text).
@@ -907,12 +888,14 @@ impl Interpreter {
         } else {
             None
         };
-        let ran_undo = !Self::should_run_success_queue(&body_result, body_value.clone())
-            || matches!(&body_result, Err(e) if self.return_passes_through_innermost_routine(e));
+        let ran_undo = !crate::vm::vm_misc_block::should_run_success_queue(
+            &body_result,
+            body_value.clone(),
+        ) || matches!(&body_result, Err(e) if self.return_passes_through_innermost_routine(e));
 
         // Set $! before LEAVE/UNDO phasers run so they can see the exception
         if let Err(ref e) = body_result
-            && Self::is_exceptional_block_exit(e)
+            && crate::vm::vm_misc_block::is_exceptional_block_exit(e)
         {
             let err_val = e.exception_value();
             self.env_mut().assign_error_var(err_val.clone());
@@ -992,7 +975,7 @@ impl Interpreter {
             }
             // If the body threw an exception, set $! so POST can see it
             if let Err(ref e) = body_result
-                && Self::is_exceptional_block_exit(e)
+                && crate::vm::vm_misc_block::is_exceptional_block_exit(e)
             {
                 let err_val = e.exception_value();
                 self.env_mut().assign_error_var(err_val.clone());
@@ -1388,4 +1371,25 @@ impl Interpreter {
         *ip = end;
         Ok(())
     }
+}
+
+/// A `state @s`/`%s` declaration names its fresh container, as `my`
+/// does (`@s.VAR.name` is "@s" through any later pass-by-binding chain).
+/// The caller detached the container, so stamping touches no other holder.
+// Cost: O(1).
+fn named_state_container(name: &str, mut container: Value) -> Value {
+    if !crate::runtime::utils::has_anon_marker(name) {
+        container.stamp_descriptor_name(name);
+    }
+    container
+}
+
+/// A `state` slot's interned name, which its readonly unmark is keyed by.
+// Cost: O(1).
+#[inline]
+pub(super) fn state_slot_name_sym(code: &CompiledCode, slot: usize) -> crate::symbol::Symbol {
+    code.locals_syms()
+        .get(slot)
+        .copied()
+        .unwrap_or_else(|| crate::symbol::Symbol::intern(&code.locals[slot]))
 }

@@ -32,7 +32,7 @@ impl Interpreter {
         val: Value,
     ) -> Result<(), RuntimeError> {
         let raw_key = key.to_string_value();
-        let stash_name = Self::const_str(code, stash_name_idx);
+        let stash_name = crate::vm::vm_value_helpers::const_str(code, stash_name_idx);
         let package = Self::normalize_stash_package(stash_name);
         // `UNIT::EXPORT::<tag> := Other::EXPORT::<tag2>` re-exports a whole tag.
         if !package.is_empty()

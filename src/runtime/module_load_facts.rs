@@ -14,7 +14,6 @@
 //! sub's shared-body capture, a compile the cache cannot serve, and the verify
 //! mode.
 
-use super::Interpreter;
 use super::module_merge::ScopeNameCandidate;
 use super::undeclared_routines::RecordedCalls;
 use crate::ast::Stmt;
@@ -75,8 +74,8 @@ impl ModuleLoadFacts {
     /// written for a unit that passed it.
     // Cost: O(n), n = size of the AST (a handful of walks).
     pub(crate) fn compute(stmts: &[Stmt], prologue_len: usize, pod_source: &str) -> Self {
-        let export_stash_types = Interpreter::collect_export_stash_types(stmts);
-        let mut exported_type_names: Vec<String> = Interpreter::collect_exported_type_names(stmts)
+        let export_stash_types = crate::runtime::run_modules_scans::collect_export_stash_types(stmts);
+        let mut exported_type_names: Vec<String> = crate::runtime::run_modules_scans::collect_exported_type_names(stmts)
             .into_iter()
             .chain(export_stash_types.iter().map(|(short, _)| short.clone()))
             .collect();
@@ -85,10 +84,10 @@ impl ModuleLoadFacts {
         ModuleLoadFacts {
             prologue_len,
             is_empty: stmts.is_empty(),
-            has_block_phasers: Interpreter::block_has_split_phasers(stmts),
-            exported_operator_names: Interpreter::extract_module_exported_operator_names(stmts),
+            has_block_phasers: crate::runtime::resolution_call_sub::block_has_split_phasers(stmts),
+            exported_operator_names: crate::runtime::run_modules::extract_module_exported_operator_names(stmts),
             recorded_calls: super::undeclared_routines::record_mainline_calls(stmts),
-            unit_name: Interpreter::detect_unit_package_name(stmts),
+            unit_name: crate::runtime::run_modules::detect_unit_package_name(stmts),
             block_package_names: stmts
                 .iter()
                 .filter_map(|s| match s {
@@ -100,20 +99,20 @@ impl ModuleLoadFacts {
                     _ => None,
                 })
                 .collect(),
-            scope_name_candidates: Interpreter::module_scope_name_candidates(stmts),
-            use_only: Interpreter::should_skip_runtime_for_use_only_module(stmts),
-            top_level_uses: Interpreter::top_level_use_modules(stmts),
-            unit_lexical_names: Interpreter::collect_unit_lexical_names(stmts),
-            unit_package_scope_names: Interpreter::collect_unit_package_scope_names(stmts),
-            my_constant_names: Interpreter::collect_my_constant_names(stmts),
-            unit_our_var_names: Interpreter::collect_unit_our_var_names(stmts),
-            own_dynamic_names: Interpreter::collect_module_own_dynamic_names(stmts),
-            has_state_sub: Interpreter::module_has_state_sub(stmts),
+            scope_name_candidates: crate::runtime::module_merge::module_scope_name_candidates(stmts),
+            use_only: crate::runtime::run_prelude::should_skip_runtime_for_use_only_module(stmts),
+            top_level_uses: crate::runtime::module_merge::top_level_use_modules(stmts),
+            unit_lexical_names: crate::runtime::run_modules::collect_unit_lexical_names(stmts),
+            unit_package_scope_names: crate::runtime::run_modules::collect_unit_package_scope_names(stmts),
+            my_constant_names: crate::runtime::run_modules::collect_my_constant_names(stmts),
+            unit_our_var_names: crate::runtime::run_modules::collect_unit_our_var_names(stmts),
+            own_dynamic_names: crate::runtime::run_modules::collect_module_own_dynamic_names(stmts),
+            has_state_sub: crate::runtime::run_modules_scans::module_has_state_sub(stmts),
             exported_type_names,
-            our_routine_names: Interpreter::module_our_routine_names(stmts),
-            pod_ranges: Interpreter::pod_ranges_of(pod_source),
+            our_routine_names: crate::runtime::module_merge::module_our_routine_names(stmts),
+            pod_ranges: crate::runtime::io_pod_blocks::pod_ranges_of(pod_source),
             routine_enums: super::routine_scoped_enums::RoutineEnumCollector::collect(stmts),
-            exporthow_declares: Interpreter::collect_exporthow_declares(stmts),
+            exporthow_declares: crate::runtime::exporthow_facts::collect_exporthow_declares(stmts),
             export_stash_types,
         }
     }

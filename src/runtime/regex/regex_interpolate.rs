@@ -14,98 +14,8 @@ enum BakeCtx {
 impl Interpreter {
 
 
-    /// Scan a `<…>` construct whose `<` sits at `chars[start]`. Returns the body
-    /// between the delimiters, whether a matching `>` was found, and the index
-    /// just past the construct.
-    fn scan_angle_construct(chars: &[char], start: usize) -> (String, bool, usize) {
-        let mut depth = 1usize;
-        let mut inner = String::new();
-        let mut i = start + 1;
-        let mut paren = 0usize;
-        let mut bracket = 0usize;
-        let mut brace = 0usize;
-        let mut quote: Option<char> = None;
-        let mut esc = false;
-        while i < chars.len() {
-            let c = chars[i];
-            if let Some(q) = quote {
-                if esc {
-                    esc = false;
-                } else if c == '\\' {
-                    esc = true;
-                } else if c == q {
-                    quote = None;
-                }
-            } else {
-                match c {
-                    '\'' | '"' => quote = Some(c),
-                    '(' => paren += 1,
-                    ')' => paren = paren.saturating_sub(1),
-                    '[' => bracket += 1,
-                    ']' => bracket = bracket.saturating_sub(1),
-                    '{' => brace += 1,
-                    '}' => brace = brace.saturating_sub(1),
-                    '<' if paren == 0 && bracket == 0 && brace == 0 => depth += 1,
-                    '>' if paren == 0 && bracket == 0 && brace == 0 => {
-                        depth -= 1;
-                        if depth == 0 {
-                            return (inner, true, i + 1);
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            inner.push(c);
-            i += 1;
-        }
-        (inner, false, i)
-    }
 
-    /// A `<…>` whose body is a *sub-pattern of the same regex* — the lookaround
-    /// assertions. Split into `(keyword, body)` so a caller that rewrites the
-    /// pattern text (baking bound params, interpolating them) can descend into
-    /// the body. Everything else in angle brackets — `<[…]>` character classes,
-    /// `<{code}>` / `<$var>` interpolations, subrule calls — is opaque here and
-    /// must be left verbatim.
-    fn split_lookaround_body(inner: &str) -> Option<(&str, &str)> {
-        let head = super::super::regex_parse_core::lookaround_keyword_len(inner)?;
-        Some(inner.split_at(head))
-    }
 
-    /// Split a code assertion (`<?{ … }>`, `<!{ … }>`, `<{ … }>`,
-    /// `<name={ … }>`) into its `?`/`!`/`name=` head and the `{ … }` block
-    /// itself.
-    ///
-    /// Such a body is Raku code that runs at match time, in the *caller's*
-    /// env — so a rule's parameters have to be baked into it exactly like a
-    /// bare `{ … }` block's. Without this, `token t($x) { <?{ $x eq 'a' }> }`
-    /// saw `Nil` for its own parameter (raku prints the bound value), and an
-    /// anonymous `token ($text) { <?{ … $text … }> }` — the shape
-    /// HomoGlypher's `tokenize` returns — could never see its argument.
-    fn split_code_assertion_body(inner: &str) -> Option<(&str, &str)> {
-        let head = match inner.as_bytes().first() {
-            Some(b'{') => 0,
-            Some(b'?') | Some(b'!') if inner.as_bytes().get(1) == Some(&b'{') => 1,
-            // `<name={ … }>`: the aliased form of `<{ … }>`, whose block runs
-            // at match time too.
-            _ => {
-                let eq = inner.find("={")?;
-                let lhs = &inner[..eq];
-                let is_ident = lhs
-                    .chars()
-                    .next()
-                    .is_some_and(|c| c.is_alphabetic() || c == '_')
-                    && lhs
-                        .chars()
-                        .all(|c| c.is_alphanumeric() || c == '_' || c == '-' || c == '\'');
-                if !is_ident {
-                    return None;
-                }
-                eq + 1
-            }
-        };
-        Some(inner.split_at(head))
-    }
 
     /// Walk a regex pattern source and, inside each top-level `{ ... }` code
     /// block, replace bare `$name` references for `param_names` with a
@@ -137,11 +47,11 @@ impl Interpreter {
             // need the same baking (YAMLish's `block` computes its indent in a
             // `{ … }` inside a `<?before … >`).
             if ch == '<' {
-                let (inner, closed, next) = Self::scan_angle_construct(&chars, i);
+                let (inner, closed, next) = scan_angle_construct(&chars, i);
                 i = next;
                 out.push('<');
-                match Self::split_lookaround_body(&inner)
-                    .or_else(|| Self::split_code_assertion_body(&inner))
+                match split_lookaround_body(&inner)
+                    .or_else(|| split_code_assertion_body(&inner))
                 {
                     Some((keyword, body)) => {
                         out.push_str(keyword);
@@ -169,7 +79,7 @@ impl Interpreter {
                 // Capture body of code block. The end is found quote-aware:
                 // a brace inside a string literal (`{ say "a}b" }`) is not a
                 // block delimiter.
-                let j = Self::find_matching_brace_end_in_chars(&chars, i).unwrap_or(chars.len());
+                let j = find_matching_brace_end_in_chars(&chars, i).unwrap_or(chars.len());
                 let body_start = i + 1;
                 let body: String = chars[body_start..j].iter().collect();
                 let baked = self.bake_params_in_code_text(&body, param_names);
@@ -249,7 +159,7 @@ impl Interpreter {
                     // `"@x[]"`: its elements joined by a space (#18670).
                     if chars[i] == '@'
                         && let Some((name, next)) =
-                            Self::param_read_at(&chars, i, param_names, true)
+                            param_read_at(&chars, i, param_names, true)
                         && chars.get(next) == Some(&'[')
                         && chars.get(next + 1) == Some(&']')
                         && let Some(value) = self.env.get(&name).cloned()
@@ -259,14 +169,14 @@ impl Interpreter {
                             .map(Value::to_string_value)
                             .collect::<Vec<_>>()
                             .join(" ");
-                        out.push_str(&Self::escape_for_double_quoted(&joined));
+                        out.push_str(&escape_for_double_quoted(&joined));
                         i = next + 2;
                         continue;
                     }
-                    match Self::param_read_at(&chars, i, param_names, false) {
+                    match param_read_at(&chars, i, param_names, false) {
                         Some((name, next)) => match self.env.get(&name) {
                             Some(value) => {
-                                out.push_str(&Self::escape_for_double_quoted(
+                                out.push_str(&escape_for_double_quoted(
                                     &value.clone().to_string_value(),
                                 ));
                                 i = next;
@@ -322,12 +232,12 @@ impl Interpreter {
                         }
                         _ => {}
                     }
-                    match Self::param_read_at(&chars, i, param_names, true) {
+                    match param_read_at(&chars, i, param_names, true) {
                         Some((name, next)) => match self
                             .env
                             .get(&name)
                             .cloned()
-                            .and_then(|v| Self::value_to_raku_literal(&v))
+                            .and_then(|v| value_to_raku_literal(&v))
                         {
                             Some(literal) => {
                                 out.push_str(&literal);
@@ -349,87 +259,8 @@ impl Interpreter {
         out
     }
 
-    /// The env key of a bound parameter read starting at `chars[i]`, with the
-    /// index just past it: the bare name for `$name`, and with `aggregates`
-    /// (a code block, not a string) the sigiled `@name` / `%name` a token's
-    /// array or hash parameter -- a slurpy `*@x` above all -- is bound under
-    /// (#18670). `None` when this is no such read, or names something the
-    /// caller did not bind.
-    // Cost: O(n + p), n = the name's length, p = the parameter names.
-    fn param_read_at(
-        chars: &[char],
-        i: usize,
-        param_names: &[String],
-        aggregates: bool,
-    ) -> Option<(String, usize)> {
-        let sigil = chars[i];
-        if !(sigil == '$' || (aggregates && matches!(sigil, '@' | '%'))) {
-            return None;
-        }
-        let next = *chars.get(i + 1)?;
-        if !(next.is_alphabetic() || next == '_') {
-            return None;
-        }
-        let mut j = i + 1;
-        while j < chars.len() && (chars[j].is_alphanumeric() || chars[j] == '_') {
-            j += 1;
-        }
-        let name: String = chars[i + 1..j].iter().collect();
-        if !param_names.contains(&name) {
-            return None;
-        }
-        Some((if sigil == '$' { name } else { format!("{sigil}{name}") }, j))
-    }
 
-    /// Escape a value for splicing into a double-quoted Raku string, so that
-    /// what it holds is what the string yields. Every character that would
-    /// otherwise start an interpolation (`$`, `@`, `%`, `&`, `{`) or end the
-    /// string (`"`), plus the escape character itself, is backslashed.
-    ///
-    /// Escaping only `\\` and `"` — which is what both splice sites used to do
-    /// — loses any value containing `$`, `@` or `{`: the spliced text is read
-    /// back by the enclosing string's own interpolation rules, silently
-    /// yielding a *different* string (or `Nil`) rather than the value.
-    pub(in crate::runtime::regex) fn escape_for_double_quoted(text: &str) -> String {
-        let mut out = String::with_capacity(text.len());
-        for ch in text.chars() {
-            if matches!(ch, '\\' | '"' | '$' | '@' | '%' | '&' | '{' | '}') {
-                out.push('\\');
-            }
-            out.push(ch);
-        }
-        out
-    }
 
-    fn value_to_raku_literal(value: &Value) -> Option<String> {
-        match value.view() {
-            ValueView::Int(n) => Some(n.to_string()),
-            ValueView::Num(n) => Some(format!("{n}e0")),
-            ValueView::Bool(true) => Some("True".to_string()),
-            ValueView::Bool(false) => Some("False".to_string()),
-            ValueView::Nil => Some("Nil".to_string()),
-            ValueView::Str(s) => {
-                let escaped = s.replace('\\', "\\\\").replace('\'', "\\'");
-                Some(format!("'{escaped}'"))
-            }
-            // A callable is a value, not source text. Keeping its lexical
-            // reference in the code block lets the enclosing matcher provide
-            // the actual closure at match time; `raku_value` would stringify
-            // the Block and turn `$callback()` into a call on a Str.
-            ValueView::Sub(_) | ValueView::WeakSub(_) => None,
-            // Likewise any other opaque value (an object, or a container
-            // holding one): its `.raku` re-parsed is not the value, so the
-            // reference stays and the matcher binds the real value for the
-            // rule's match window (`install_subrule_dynamic_params_named`).
-            _ if super::regex_dynparams::regex_param_value_is_opaque(value) => None,
-            // Bound token parameters are evaluated before the token's code
-            // blocks run.  Reparse their ordinary Raku representation in the
-            // caller-side block so composite arguments (notably Pair/Hash and
-            // angle-word lists) retain their value instead of becoming an
-            // unresolved lexical.
-            _ => Some(crate::builtins::methods_0arg::raku_repr::raku_value(value)),
-        }
-    }
 
     pub(in crate::runtime) fn interpolate_bound_regex_scalars(&self, pattern: &str) -> String {
         self.interpolate_bound_regex_scalars_declared(
@@ -518,7 +349,7 @@ impl Interpreter {
                 // the baking pass may itself have written there, escaping a
                 // parameter value that contains a brace — does not end it
                 // early and leave the rest to be rewritten as pattern text.
-                let end = Self::find_matching_brace_end_in_chars(&chars, i)
+                let end = find_matching_brace_end_in_chars(&chars, i)
                     .map_or(chars.len(), |j| j + 1);
                 out.extend(chars[i..end].iter());
                 i = end;
@@ -528,10 +359,10 @@ impl Interpreter {
             // a lookaround, whose body is a sub-pattern of this same regex and so
             // may name the bound parameters (`<?before $indent …>`).
             if ch == '<' {
-                let (inner, closed, next) = Self::scan_angle_construct(&chars, i);
+                let (inner, closed, next) = scan_angle_construct(&chars, i);
                 i = next;
                 out.push('<');
-                match Self::split_lookaround_body(&inner) {
+                match split_lookaround_body(&inner) {
                     Some((keyword, body)) => {
                         out.push_str(keyword);
                         out.push_str(&self.interpolate_bound_regex_scalars_declared(body, declared_my_vars, only));
@@ -636,7 +467,7 @@ impl Interpreter {
                         match value.view() {
                             ValueView::Regex(pat) => out.push_str(&pat),
                             _ => {
-                                out.push_str(&Self::regex_escape_literal(&value.to_string_value()))
+                                out.push_str(&crate::runtime::regex::regex_resolve::regex_escape_literal(&value.to_string_value()))
                             }
                         }
                         if !is_const {
@@ -765,7 +596,7 @@ impl Interpreter {
                     continue;
                 }
             }
-            let spec = Self::parse_named_regex_lookup_spec(&inner);
+            let spec = crate::runtime::regex::regex_resolve::parse_named_regex_lookup_spec(&inner);
             if spec.arg_exprs.is_empty() {
                 out.push('<');
                 out.push_str(&inner);
@@ -829,60 +660,238 @@ impl Interpreter {
         }
     }
 
-    pub(super) fn find_top_level_semicolon(text: &str) -> Option<usize> {
-        let mut paren = 0usize;
-        let mut bracket = 0usize;
-        let mut brace = 0usize;
-        let mut quote: Option<char> = None;
-        let mut escaped = false;
-        for (idx, ch) in text.char_indices() {
-            if let Some(q) = quote {
-                if escaped {
-                    escaped = false;
-                    continue;
-                }
-                if ch == '\\' {
-                    escaped = true;
-                    continue;
-                }
-                if ch == q {
-                    quote = None;
-                }
-                continue;
+
+
+}
+
+/// Scan a `<…>` construct whose `<` sits at `chars[start]`. Returns the body
+/// between the delimiters, whether a matching `>` was found, and the index
+/// just past the construct.
+fn scan_angle_construct(chars: &[char], start: usize) -> (String, bool, usize) {
+    let mut depth = 1usize;
+    let mut inner = String::new();
+    let mut i = start + 1;
+    let mut paren = 0usize;
+    let mut bracket = 0usize;
+    let mut brace = 0usize;
+    let mut quote: Option<char> = None;
+    let mut esc = false;
+    while i < chars.len() {
+        let c = chars[i];
+        if let Some(q) = quote {
+            if esc {
+                esc = false;
+            } else if c == '\\' {
+                esc = true;
+            } else if c == q {
+                quote = None;
             }
-            match ch {
-                '\'' | '"' => quote = Some(ch),
+        } else {
+            match c {
+                '\'' | '"' => quote = Some(c),
                 '(' => paren += 1,
                 ')' => paren = paren.saturating_sub(1),
                 '[' => bracket += 1,
                 ']' => bracket = bracket.saturating_sub(1),
                 '{' => brace += 1,
                 '}' => brace = brace.saturating_sub(1),
-                ';' if paren == 0 && bracket == 0 && brace == 0 => return Some(idx),
+                '<' if paren == 0 && bracket == 0 && brace == 0 => depth += 1,
+                '>' if paren == 0 && bracket == 0 && brace == 0 => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return (inner, true, i + 1);
+                    }
+                }
                 _ => {}
             }
         }
-        None
+        inner.push(c);
+        i += 1;
     }
+    (inner, false, i)
+}
 
-    /// The byte index of the `}` closing the code block whose `{` is at byte
-    /// `open_idx` of `text`.
-    // Cost: O(n), n = chars after `open_idx`.
-    pub(super) fn find_matching_brace_end(text: &str, open_idx: usize) -> Option<usize> {
-        let rest: Vec<(usize, char)> = text[open_idx..].char_indices().skip(1).collect();
-        let chars: Vec<char> = rest.iter().map(|(_, c)| *c).collect();
-        let end = crate::regex_code_nested::code_block_body_len(&chars)?;
-        Some(open_idx + rest[end].0)
-    }
+/// A `<…>` whose body is a *sub-pattern of the same regex* — the lookaround
+/// assertions. Split into `(keyword, body)` so a caller that rewrites the
+/// pattern text (baking bound params, interpolating them) can descend into
+/// the body. Everything else in angle brackets — `<[…]>` character classes,
+/// `<{code}>` / `<$var>` interpolations, subrule calls — is opaque here and
+/// must be left verbatim.
+fn split_lookaround_body(inner: &str) -> Option<(&str, &str)> {
+    let head = super::super::regex_parse_core::lookaround_keyword_len(inner)?;
+    Some(inner.split_at(head))
+}
 
-    /// [`Self::find_matching_brace_end`] for a caller that already holds the
-    /// text as a `char` slice and counts in chars rather than bytes.
-    // Cost: O(n), n = chars after `open_idx`.
-    pub(super) fn find_matching_brace_end_in_chars(
-        chars: &[char],
-        open_idx: usize,
-    ) -> Option<usize> {
-        let end = crate::regex_code_nested::code_block_body_len(chars.get(open_idx + 1..)?)?;
-        Some(open_idx + 1 + end)
+/// Split a code assertion (`<?{ … }>`, `<!{ … }>`, `<{ … }>`,
+/// `<name={ … }>`) into its `?`/`!`/`name=` head and the `{ … }` block
+/// itself.
+///
+/// Such a body is Raku code that runs at match time, in the *caller's*
+/// env — so a rule's parameters have to be baked into it exactly like a
+/// bare `{ … }` block's. Without this, `token t($x) { <?{ $x eq 'a' }> }`
+/// saw `Nil` for its own parameter (raku prints the bound value), and an
+/// anonymous `token ($text) { <?{ … $text … }> }` — the shape
+/// HomoGlypher's `tokenize` returns — could never see its argument.
+fn split_code_assertion_body(inner: &str) -> Option<(&str, &str)> {
+    let head = match inner.as_bytes().first() {
+        Some(b'{') => 0,
+        Some(b'?') | Some(b'!') if inner.as_bytes().get(1) == Some(&b'{') => 1,
+        // `<name={ … }>`: the aliased form of `<{ … }>`, whose block runs
+        // at match time too.
+        _ => {
+            let eq = inner.find("={")?;
+            let lhs = &inner[..eq];
+            let is_ident = lhs
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_alphabetic() || c == '_')
+                && lhs
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || c == '_' || c == '-' || c == '\'');
+            if !is_ident {
+                return None;
+            }
+            eq + 1
+        }
+    };
+    Some(inner.split_at(head))
+}
+
+/// The env key of a bound parameter read starting at `chars[i]`, with the
+/// index just past it: the bare name for `$name`, and with `aggregates`
+/// (a code block, not a string) the sigiled `@name` / `%name` a token's
+/// array or hash parameter -- a slurpy `*@x` above all -- is bound under
+/// (#18670). `None` when this is no such read, or names something the
+/// caller did not bind.
+// Cost: O(n + p), n = the name's length, p = the parameter names.
+fn param_read_at(
+    chars: &[char],
+    i: usize,
+    param_names: &[String],
+    aggregates: bool,
+) -> Option<(String, usize)> {
+    let sigil = chars[i];
+    if !(sigil == '$' || (aggregates && matches!(sigil, '@' | '%'))) {
+        return None;
     }
+    let next = *chars.get(i + 1)?;
+    if !(next.is_alphabetic() || next == '_') {
+        return None;
+    }
+    let mut j = i + 1;
+    while j < chars.len() && (chars[j].is_alphanumeric() || chars[j] == '_') {
+        j += 1;
+    }
+    let name: String = chars[i + 1..j].iter().collect();
+    if !param_names.contains(&name) {
+        return None;
+    }
+    Some((if sigil == '$' { name } else { format!("{sigil}{name}") }, j))
+}
+
+/// Escape a value for splicing into a double-quoted Raku string, so that
+/// what it holds is what the string yields. Every character that would
+/// otherwise start an interpolation (`$`, `@`, `%`, `&`, `{`) or end the
+/// string (`"`), plus the escape character itself, is backslashed.
+///
+/// Escaping only `\\` and `"` — which is what both splice sites used to do
+/// — loses any value containing `$`, `@` or `{`: the spliced text is read
+/// back by the enclosing string's own interpolation rules, silently
+/// yielding a *different* string (or `Nil`) rather than the value.
+pub(in crate::runtime::regex) fn escape_for_double_quoted(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        if matches!(ch, '\\' | '"' | '$' | '@' | '%' | '&' | '{' | '}') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+fn value_to_raku_literal(value: &Value) -> Option<String> {
+    match value.view() {
+        ValueView::Int(n) => Some(n.to_string()),
+        ValueView::Num(n) => Some(format!("{n}e0")),
+        ValueView::Bool(true) => Some("True".to_string()),
+        ValueView::Bool(false) => Some("False".to_string()),
+        ValueView::Nil => Some("Nil".to_string()),
+        ValueView::Str(s) => {
+            let escaped = s.replace('\\', "\\\\").replace('\'', "\\'");
+            Some(format!("'{escaped}'"))
+        }
+        // A callable is a value, not source text. Keeping its lexical
+        // reference in the code block lets the enclosing matcher provide
+        // the actual closure at match time; `raku_value` would stringify
+        // the Block and turn `$callback()` into a call on a Str.
+        ValueView::Sub(_) | ValueView::WeakSub(_) => None,
+        // Likewise any other opaque value (an object, or a container
+        // holding one): its `.raku` re-parsed is not the value, so the
+        // reference stays and the matcher binds the real value for the
+        // rule's match window (`install_subrule_dynamic_params_named`).
+        _ if super::regex_dynparams::regex_param_value_is_opaque(value) => None,
+        // Bound token parameters are evaluated before the token's code
+        // blocks run.  Reparse their ordinary Raku representation in the
+        // caller-side block so composite arguments (notably Pair/Hash and
+        // angle-word lists) retain their value instead of becoming an
+        // unresolved lexical.
+        _ => Some(crate::builtins::methods_0arg::raku_repr::raku_value(value)),
+    }
+}
+
+pub(super) fn find_top_level_semicolon(text: &str) -> Option<usize> {
+    let mut paren = 0usize;
+    let mut bracket = 0usize;
+    let mut brace = 0usize;
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    for (idx, ch) in text.char_indices() {
+        if let Some(q) = quote {
+            if escaped {
+                escaped = false;
+                continue;
+            }
+            if ch == '\\' {
+                escaped = true;
+                continue;
+            }
+            if ch == q {
+                quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '\'' | '"' => quote = Some(ch),
+            '(' => paren += 1,
+            ')' => paren = paren.saturating_sub(1),
+            '[' => bracket += 1,
+            ']' => bracket = bracket.saturating_sub(1),
+            '{' => brace += 1,
+            '}' => brace = brace.saturating_sub(1),
+            ';' if paren == 0 && bracket == 0 && brace == 0 => return Some(idx),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The byte index of the `}` closing the code block whose `{` is at byte
+/// `open_idx` of `text`.
+// Cost: O(n), n = chars after `open_idx`.
+pub(super) fn find_matching_brace_end(text: &str, open_idx: usize) -> Option<usize> {
+    let rest: Vec<(usize, char)> = text[open_idx..].char_indices().skip(1).collect();
+    let chars: Vec<char> = rest.iter().map(|(_, c)| *c).collect();
+    let end = crate::regex_code_nested::code_block_body_len(&chars)?;
+    Some(open_idx + rest[end].0)
+}
+
+/// [`find_matching_brace_end`] for a caller that already holds the
+/// text as a `char` slice and counts in chars rather than bytes.
+// Cost: O(n), n = chars after `open_idx`.
+pub(super) fn find_matching_brace_end_in_chars(
+    chars: &[char],
+    open_idx: usize,
+) -> Option<usize> {
+    let end = crate::regex_code_nested::code_block_body_len(chars.get(open_idx + 1..)?)?;
+    Some(open_idx + 1 + end)
 }

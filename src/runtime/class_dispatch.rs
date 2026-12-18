@@ -289,7 +289,7 @@ impl Interpreter {
                     .is_none()
             {
                 let mro = self.types.class_mro(receiver_class_name);
-                if Self::builtin_method_level(&mro, method_name).is_some() {
+                if crate::runtime::resolution_method_rank::builtin_method_level(&mro, method_name).is_some() {
                     let v = self.run_core_type_builtin(inv_value, method_name, args)?;
                     return Ok((v, None));
                 }
@@ -614,7 +614,7 @@ impl Interpreter {
             if method_def.compiled_code.is_none() && method_def.delegation.is_none() {
                 let mut owned = method_def.clone();
                 let dist = self.module.resolve_package_distribution(owner_class);
-                Self::compile_method_def_in_place_with_dist(&mut owned, owner_class, dist);
+                crate::runtime::accessors_resolve::compile_method_def_in_place_with_dist(&mut owned, owner_class, dist);
                 compiled_holder = Some(owned);
                 compiled_holder.as_ref().unwrap()
             } else {

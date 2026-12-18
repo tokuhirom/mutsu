@@ -116,15 +116,7 @@ impl Interpreter {
     /// best frame set mutsu can offer for the latter.
     pub(crate) fn build_backtrace_value_with_runtime(&self, is_runtime: bool) -> Value {
         let bt = self.build_backtrace_value_with_leading(&[]);
-        Self::stamp_backtrace_runtime(bt, is_runtime)
-    }
-
-    /// Overwrite a freshly built `Backtrace`'s `is-runtime` attribute.
-    fn stamp_backtrace_runtime(bt: Value, is_runtime: bool) -> Value {
-        if let ValueView::Instance { attributes, .. } = bt.view() {
-            attributes.insert("is-runtime".to_string(), Value::truth(is_runtime));
-        }
-        bt
+        stamp_backtrace_runtime(bt, is_runtime)
     }
 
     /// Build a `Backtrace` value from the current routine stack (see
@@ -133,6 +125,14 @@ impl Interpreter {
     pub(crate) fn build_backtrace_value_with_leading(&self, leading: &[&str]) -> Value {
         self.capture_backtrace().render_value(leading)
     }
+}
+
+/// Overwrite a freshly built `Backtrace`'s `is-runtime` attribute.
+fn stamp_backtrace_runtime(bt: Value, is_runtime: bool) -> Value {
+    if let ValueView::Instance { attributes, .. } = bt.view() {
+        attributes.insert("is-runtime".to_string(), Value::truth(is_runtime));
+    }
+    bt
 }
 
 /// A synthetic setting-routine `Backtrace::Frame` (structured-only).

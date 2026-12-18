@@ -49,7 +49,7 @@ impl Interpreter {
     ) -> Result<bool, RuntimeError> {
         match r {
             Ok(v) => Ok(v.truthy()),
-            Err(e) => Self::where_failure(e),
+            Err(e) => where_failure(e),
         }
     }
 
@@ -63,15 +63,10 @@ impl Interpreter {
     ) -> Result<bool, RuntimeError> {
         match r {
             Ok(v) => Ok(self.smart_match(arg, &v)),
-            Err(e) => Self::where_failure(e),
+            Err(e) => where_failure(e),
         }
     }
 
-    /// A `where` evaluation that did not return a value: an exception escapes
-    /// the dispatch, a control-flow signal is a non-match.
-    fn where_failure(e: RuntimeError) -> Result<bool, RuntimeError> {
-        if e.control.is_none() { Err(e) } else { Ok(false) }
-    }
 
 
     fn coercion_dispatch_value(&mut self, constraint: &str, arg: &Value) -> Option<Value> {
@@ -308,7 +303,7 @@ impl Interpreter {
                         Err(_) => continue,
                     }
                 }
-                (None, None) => Self::missing_optional_param_value(sib),
+                (None, None) => crate::runtime::types::missing_optional_param_value(sib),
             };
             self.env.insert(sib.name.clone(), value);
         }
@@ -559,7 +554,7 @@ impl Interpreter {
                     // type object and the nominal check stays a no-op
                     // (`multi xz(CAT $x = * <=> *)`, roast S12-subset/multi-dispatch.t).
                     let mut missing = if pd.default.is_some() {
-                        Self::missing_optional_param_value(pd)
+                        crate::runtime::types::missing_optional_param_value(pd)
                     } else {
                         self.omitted_optional_param_value(pd)
                     };
@@ -580,7 +575,7 @@ impl Interpreter {
                         && let Some(constraint) = &pd.type_constraint
                         && !pd.name.starts_with('@')
                         && !pd.name.starts_with('%')
-                        && self.types.constraint_is_subset(Self::constraint_base_name(
+                        && self.types.constraint_is_subset(crate::runtime::dispatch::constraint_base_name(
                             crate::runtime::types::strip_type_smiley(constraint).0,
                         ))
                         && let Ok(default) = self.with_candidate_package(candidate_package, |this| {
@@ -804,14 +799,14 @@ impl Interpreter {
                             .coercion_dispatch_value(&resolved_constraint, arg)
                             .is_none()
                             || !self.type_matches_value(
-                                Self::constraint_base_name(&resolved_constraint),
+                                crate::runtime::dispatch::constraint_base_name(&resolved_constraint),
                                 &dispatch_arg,
                             )
                         {
                             return Ok(false);
                         }
                     } else if let Some(accepts) =
-                        Self::rakuast_node_accepts(&resolved_constraint, &dispatch_arg)
+                        rakuast_node_accepts(&resolved_constraint, &dispatch_arg)
                     {
                         debug_assert_eq!(
                             accepts,
@@ -1290,7 +1285,7 @@ impl Interpreter {
                                     Err(_) => return Ok(false),
                                 }
                             } else {
-                                Self::missing_optional_param_value(pd)
+                                crate::runtime::types::missing_optional_param_value(pd)
                             }
                         }
                     };
@@ -1443,7 +1438,7 @@ impl Interpreter {
         arg_idx: Option<usize>,
         site: &CallSite,
     ) -> bool {
-        let base = Self::constraint_base_name(constraint);
+        let base = crate::runtime::dispatch::constraint_base_name(constraint);
         if crate::runtime::native_types::native_family(base).is_none() {
             return true;
         }
@@ -1499,7 +1494,7 @@ impl Interpreter {
                 }),
             };
             if source_constraint.is_some_and(|source| {
-                crate::runtime::native_types::native_family(Self::constraint_base_name(&source))
+                crate::runtime::native_types::native_family(crate::runtime::dispatch::constraint_base_name(&source))
                     .is_some()
             }) {
                 return true;
@@ -1737,40 +1732,45 @@ impl Interpreter {
     }
 }
 
-impl Interpreter {
-    /// Whether a RakuAST node `arg` satisfies the RakuAST parameter type `tc`
-    /// (`RakuAST::Node:D`, `RakuAST::IntLiteral`), answered from rakudo's
-    /// measured hierarchy ([`crate::rakuast::type_object_does`]) -- the same
-    /// last step the general matcher takes for such a value -- without the
-    /// matcher's earlier layers (~15k instructions per check;
-    /// `RakuAST::Deparse` asks it for each of its 267 `multi method deparse`
-    /// candidates). A node is always definite, so `:D` holds; `:U`/`:_`, a
-    /// parameterization or a coercion, a type object and any non-RakuAST
-    /// type answer `None` and take the general path unchanged.
-    // Cost: O(d + r), d = MRO depth, r = roles of the node's class.
-    fn rakuast_node_accepts(tc: &str, arg: &Value) -> Option<bool> {
-        let ValueView::RakuAst(node) = arg.view() else {
-            return None;
-        };
-        let base = tc.strip_suffix(":D").unwrap_or(tc);
-        if !base.starts_with("RakuAST::") {
-            return None;
-        }
-        // Only `::` separators: a `:U`/`:_` smiley leaves an odd colon, a
-        // parameterization, coercion or sub-signature a bracket.
-        let mut colons = 0usize;
-        for b in base.bytes() {
-            match b {
-                b':' => colons += 1,
-                b'[' | b']' | b'(' | b')' | b'<' | b'>' | b'{' | b' ' => return None,
-                _ => {}
-            }
-        }
-        if !colons.is_multiple_of(2) {
-            return None;
-        }
-        Some(crate::rakuast::type_object_does(node.class.printed_name(), base))
+/// A `where` evaluation that did not return a value: an exception escapes
+/// the dispatch, a control-flow signal is a non-match.
+fn where_failure(e: RuntimeError) -> Result<bool, RuntimeError> {
+    if e.control.is_none() { Err(e) } else { Ok(false) }
+}
+
+
+/// Whether a RakuAST node `arg` satisfies the RakuAST parameter type `tc`
+/// (`RakuAST::Node:D`, `RakuAST::IntLiteral`), answered from rakudo's
+/// measured hierarchy ([`crate::rakuast::type_object_does`]) -- the same
+/// last step the general matcher takes for such a value -- without the
+/// matcher's earlier layers (~15k instructions per check;
+/// `RakuAST::Deparse` asks it for each of its 267 `multi method deparse`
+/// candidates). A node is always definite, so `:D` holds; `:U`/`:_`, a
+/// parameterization or a coercion, a type object and any non-RakuAST
+/// type answer `None` and take the general path unchanged.
+// Cost: O(d + r), d = MRO depth, r = roles of the node's class.
+fn rakuast_node_accepts(tc: &str, arg: &Value) -> Option<bool> {
+    let ValueView::RakuAst(node) = arg.view() else {
+        return None;
+    };
+    let base = tc.strip_suffix(":D").unwrap_or(tc);
+    if !base.starts_with("RakuAST::") {
+        return None;
     }
+    // Only `::` separators: a `:U`/`:_` smiley leaves an odd colon, a
+    // parameterization, coercion or sub-signature a bracket.
+    let mut colons = 0usize;
+    for b in base.bytes() {
+        match b {
+            b':' => colons += 1,
+            b'[' | b']' | b'(' | b')' | b'<' | b'>' | b'{' | b' ' => return None,
+            _ => {}
+        }
+    }
+    if !colons.is_multiple_of(2) {
+        return None;
+    }
+    Some(crate::rakuast::type_object_does(node.class.printed_name(), base))
 }
 
 /// Whether a sub-signature can unpack "nothing": every parameter is optional,

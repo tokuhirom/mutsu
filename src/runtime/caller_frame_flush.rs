@@ -58,26 +58,6 @@ impl Interpreter {
         flushed
     }
 
-    /// `base` with `flushed` in a scoped overlay on top. The flushed locals
-    /// never go on the live env: a callee or closure resolving a free name
-    /// through the live chain must not meet the caller's variables there.
-    // Cost: O(k), k = flushed locals, plus one env handle clone.
-    pub(super) fn caller_overlay_env(base: Env, flushed: &[(crate::symbol::Symbol, Value)]) -> Env {
-        if flushed.is_empty() {
-            return base;
-        }
-        // A block tier, not a frame root: the entry is the calling frame,
-        // whose root (and static link, which `CALLER::OUTER::` reads,
-        // #18787) lies below the overlay.
-        let mut env = match Env::open_block_tier(base) {
-            Ok((env, _)) => env,
-            Err(env) => Env::scoped_child(env),
-        };
-        for (sym, value) in flushed {
-            env.insert_sym(*sym, value.clone());
-        }
-        env
-    }
 
     /// The lexicals the frame `entry` was pushed from declares itself, when
     /// the entry recorded that frame's code (`CallFrameEntry::flushed_frame`).
@@ -113,7 +93,7 @@ impl Interpreter {
         match entry.flushed_frame {
             Some((code, base)) if entry.flush_deferred => {
                 let flushed = self.flush_calling_frame_slots(code, base);
-                std::borrow::Cow::Owned(Self::caller_overlay_env(entry.env.clone(), &flushed))
+                std::borrow::Cow::Owned(caller_overlay_env(entry.env.clone(), &flushed))
             }
             _ => std::borrow::Cow::Borrowed(&entry.env),
         }
@@ -167,4 +147,25 @@ impl Interpreter {
         self.callframe_stack.light.push(stub);
         LightCallerFrame::Stub
     }
+}
+
+/// `base` with `flushed` in a scoped overlay on top. The flushed locals
+/// never go on the live env: a callee or closure resolving a free name
+/// through the live chain must not meet the caller's variables there.
+// Cost: O(k), k = flushed locals, plus one env handle clone.
+pub(super) fn caller_overlay_env(base: Env, flushed: &[(crate::symbol::Symbol, Value)]) -> Env {
+    if flushed.is_empty() {
+        return base;
+    }
+    // A block tier, not a frame root: the entry is the calling frame,
+    // whose root (and static link, which `CALLER::OUTER::` reads,
+    // #18787) lies below the overlay.
+    let mut env = match Env::open_block_tier(base) {
+        Ok((env, _)) => env,
+        Err(env) => Env::scoped_child(env),
+    };
+    for (sym, value) in flushed {
+        env.insert_sym(*sym, value.clone());
+    }
+    env
 }

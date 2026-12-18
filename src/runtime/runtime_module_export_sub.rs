@@ -99,28 +99,6 @@ impl Interpreter {
         self.env = caller_env;
     }
 
-    /// Overlay the importer's live dynamic variables onto a remembered
-    /// module-scope env, before `sub EXPORT` is re-run in it.
-    ///
-    /// [`ModuleExportDef::Sub`] carries the module's own scope as it stood at
-    /// its FIRST load, so a re-`use` would otherwise run EXPORT against that
-    /// load's `$*x` values. A `$*PACKAGE_LOADED` already incremented to 1 then
-    /// reads as 0, increments back to 1, and
-    /// [`Interpreter::restore_caller_env_keeping_dynamics`] sees no change to
-    /// carry back — the second load goes uncounted (#8229). Dynamics are
-    /// dynamic-scope: the live binding belongs to whoever is importing now,
-    /// not to the scope that happened to load the module first.
-    fn overlay_caller_dynamics(env: &mut crate::env::Env, caller_env: &crate::env::Env) {
-        // The caller's env may be a tier (an import region, a block): its own
-        // iterator lists only that tier's writes, not the dynamics an outer
-        // frame declared.
-        let visible = caller_env.flattened();
-        for (key, value) in &visible {
-            if key.is_dynamic_var_env_key() {
-                env.insert_sym(*key, value.clone());
-            }
-        }
-    }
 
     /// If the just-loaded module defined `sub EXPORT`, call it with the `use`
     /// arguments and install the symbols from its returned `Map`(s) into the
@@ -358,7 +336,7 @@ impl Interpreter {
                     return Ok(());
                 };
                 let empty_fns = crate::opcode::CompiledFns::default();
-                Self::overlay_caller_dynamics(&mut module_env, &saved_env);
+                overlay_caller_dynamics(&mut module_env, &saved_env);
                 self.env = module_env;
                 self.bind_compile_time_lang();
                 self.bind_compile_time_resolver();
@@ -427,33 +405,14 @@ impl Interpreter {
         result
     }
 
-    /// The key an `EVAL` pre-run's hook result is kept under.
-    // Cost: O(|module| + total length of the arguments).
-    fn hook_replay_key(module: &str, args: &[Value]) -> String {
-        let mut key = module.to_string();
-        for arg in args {
-            key.push('\u{1f}');
-            key.push_str(&arg.to_string_value());
-        }
-        key
-    }
 
-    /// A parse-time `use` has a unique site even when its argument's run-time
-    /// value differs from the value a preceding `BEGIN` left at parse time.
-    // Cost: O(|module| + log(site)) for a site, else O(|module| + arguments).
-    pub(super) fn parse_time_hook_key(module: &str, args: &[Value], site: u32) -> String {
-        if site == 0 {
-            return Self::hook_replay_key(module, args);
-        }
-        format!("{module}\u{1e}{site}")
-    }
 
     /// Keep `result`, the map the hook of `module` returned for `args`, when
     /// an `EVAL` pre-run is running it.
     // Cost: O(1) when not recording; else one key build and table write.
     fn record_eval_hook_result(&mut self, module: &str, args: &[Value], result: &Value) {
         if self.module.eval_hook_recording {
-            let key = Self::hook_replay_key(module, args);
+            let key = hook_replay_key(module, args);
             let generated = self.module.pending_generated_lexicals.clone();
             self.module
                 .eval_hook_results
@@ -481,7 +440,7 @@ impl Interpreter {
         }
         let reached_importer = crate::runtime::compile_time_use::take_hook_reached_importer();
         let site = self.module.parse_time_hook_site;
-        let key = Self::parse_time_hook_key(module, args, site);
+        let key = parse_time_hook_key(module, args, site);
         let mut generated = std::mem::take(&mut self.module.pending_generated_lexicals);
         // A `use` inside a block loads under a preload scope: a declaration
         // the hook merged into the unit (`set-unit`) belongs to the unit, not
@@ -531,27 +490,9 @@ impl Interpreter {
                 })
             })
             .flat_map(|(_, queue)| queue.iter())
-            .any(|(_, map, _)| Self::export_map_binds(map, "&MAIN"))
+            .any(|(_, map, _)| export_map_binds(map, "&MAIN"))
     }
 
-    /// Whether the export map `val` (as [`Self::install_export_map`] reads
-    /// it) binds `name`.
-    // Cost: O(m), m = entries of the map.
-    fn export_map_binds(val: &Value, name: &str) -> bool {
-        match val.view() {
-            ValueView::Hash(gc) => gc.map.contains_key(name),
-            ValueView::Array(items, ..) => items.iter().any(|item| Self::export_map_binds(item, name)),
-            ValueView::Instance {
-                class_name,
-                attributes,
-                ..
-            } if crate::value::types::is_stash_class_name(&class_name.resolve()) => attributes
-                .as_map()
-                .get("symbols")
-                .is_some_and(|symbols| Self::export_map_binds(symbols, name)),
-            _ => false,
-        }
-    }
 
     /// The map a parse-time load got from the hook of `module` for `args`
     /// for the `use` statement at parse site `site`. Every run of that
@@ -571,7 +512,7 @@ impl Interpreter {
         if self.module.parse_time_hook_results.is_empty() {
             return None;
         }
-        let key = Self::parse_time_hook_key(module, args, site);
+        let key = parse_time_hook_key(module, args, site);
         let queue = self.module.parse_time_hook_results.get_mut(&key)?;
         if site != 0 {
             return queue
@@ -601,7 +542,7 @@ impl Interpreter {
         }
         self.module
             .eval_hook_results
-            .get(&Self::hook_replay_key(module, args))
+            .get(&hook_replay_key(module, args))
             .cloned()
     }
 
@@ -799,7 +740,7 @@ impl Interpreter {
                     value.clone(),
                 );
             }
-            let normalized_op = Interpreter::normalize_categorical_operator_name(op);
+            let normalized_op = crate::runtime::accessors::normalize_categorical_operator_name(op);
             if matches!(
                 op.split_once(":<").map(|(c, _)| c),
                 Some("prefix" | "postfix" | "infix" | "circumfix" | "postcircumfix")
@@ -838,7 +779,7 @@ impl Interpreter {
         };
         let normalized_env_key = if sigil == Some('&') {
             let op = &env_key[1..];
-            let normalized_op = Interpreter::normalize_categorical_operator_name(op);
+            let normalized_op = crate::runtime::accessors::normalize_categorical_operator_name(op);
             format!("&{normalized_op}")
         } else {
             env_key.clone()
@@ -936,6 +877,69 @@ impl Interpreter {
             self.import_env_insert(&normalized_env_key, value);
         }
         self.invalidate_fn_resolution();
+    }
+}
+
+/// Overlay the importer's live dynamic variables onto a remembered
+/// module-scope env, before `sub EXPORT` is re-run in it.
+///
+/// [`ModuleExportDef::Sub`] carries the module's own scope as it stood at
+/// its FIRST load, so a re-`use` would otherwise run EXPORT against that
+/// load's `$*x` values. A `$*PACKAGE_LOADED` already incremented to 1 then
+/// reads as 0, increments back to 1, and
+/// [`Interpreter::restore_caller_env_keeping_dynamics`] sees no change to
+/// carry back — the second load goes uncounted (#8229). Dynamics are
+/// dynamic-scope: the live binding belongs to whoever is importing now,
+/// not to the scope that happened to load the module first.
+fn overlay_caller_dynamics(env: &mut crate::env::Env, caller_env: &crate::env::Env) {
+    // The caller's env may be a tier (an import region, a block): its own
+    // iterator lists only that tier's writes, not the dynamics an outer
+    // frame declared.
+    let visible = caller_env.flattened();
+    for (key, value) in &visible {
+        if key.is_dynamic_var_env_key() {
+            env.insert_sym(*key, value.clone());
+        }
+    }
+}
+
+/// The key an `EVAL` pre-run's hook result is kept under.
+// Cost: O(|module| + total length of the arguments).
+fn hook_replay_key(module: &str, args: &[Value]) -> String {
+    let mut key = module.to_string();
+    for arg in args {
+        key.push('\u{1f}');
+        key.push_str(&arg.to_string_value());
+    }
+    key
+}
+
+/// A parse-time `use` has a unique site even when its argument's run-time
+/// value differs from the value a preceding `BEGIN` left at parse time.
+// Cost: O(|module| + log(site)) for a site, else O(|module| + arguments).
+pub(super) fn parse_time_hook_key(module: &str, args: &[Value], site: u32) -> String {
+    if site == 0 {
+        return hook_replay_key(module, args);
+    }
+    format!("{module}\u{1e}{site}")
+}
+
+/// Whether the export map `val` (as [`crate::runtime::Interpreter::install_export_map`] reads
+/// it) binds `name`.
+// Cost: O(m), m = entries of the map.
+fn export_map_binds(val: &Value, name: &str) -> bool {
+    match val.view() {
+        ValueView::Hash(gc) => gc.map.contains_key(name),
+        ValueView::Array(items, ..) => items.iter().any(|item| export_map_binds(item, name)),
+        ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } if crate::value::types::is_stash_class_name(&class_name.resolve()) => attributes
+            .as_map()
+            .get("symbols")
+            .is_some_and(|symbols| export_map_binds(symbols, name)),
+        _ => false,
     }
 }
 

@@ -46,9 +46,9 @@ impl Interpreter {
         total: usize,
     ) -> Result<(Vec<usize>, bool), RuntimeError> {
         let resolved = self.resolve_callable_nth(nth, total)?;
-        let single = Self::is_single_nth(&resolved);
+        let single = crate::runtime::methods_match_dispatch::is_single_nth(&resolved);
         if matches!(nth.view(), ValueView::Sub(_))
-            && Self::callable_nth_out_of_range(&resolved, total)
+            && callable_nth_out_of_range(&resolved, total)
         {
             return Ok((Vec::new(), single));
         }
@@ -57,11 +57,12 @@ impl Interpreter {
         Ok((indices, single))
     }
 
-    /// Whether a Callable's single-index answer `value` falls outside the
-    /// `total` matches: such an answer selects nothing (`:nth(*-5)` on two
-    /// matches is Nil), where a literal out-of-range index is an error.
-    // Cost: O(1).
-    pub(crate) fn callable_nth_out_of_range(value: &Value, total: usize) -> bool {
-        matches!(value.view(), ValueView::Int(i) if i < 1 || i as usize > total)
-    }
+}
+
+/// Whether a Callable's single-index answer `value` falls outside the
+/// `total` matches: such an answer selects nothing (`:nth(*-5)` on two
+/// matches is Nil), where a literal out-of-range index is an error.
+// Cost: O(1).
+pub(crate) fn callable_nth_out_of_range(value: &Value, total: usize) -> bool {
+    matches!(value.view(), ValueView::Int(i) if i < 1 || i as usize > total)
 }

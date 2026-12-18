@@ -90,7 +90,7 @@ impl Interpreter {
     pub(super) fn builtin_grammar_match(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         let orig = args.first().map(Value::to_string_value).unwrap_or_default();
         let at = |i: usize| args.get(i).and_then(Value::as_int).unwrap_or(0);
-        let cursor = Self::make_cursor_value("Raku::Grammar", &orig, at(1), at(2), false);
+        let cursor = crate::runtime::regex::regex_cursor::make_cursor_value("Raku::Grammar", &orig, at(1), at(2), false);
         if let (Some(name), ValueView::Instance { attributes, .. }) =
             (args.get(3).filter(|v| !v.is_nil()), cursor.view())
         {

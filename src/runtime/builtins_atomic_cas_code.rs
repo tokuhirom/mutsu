@@ -52,7 +52,7 @@ impl Interpreter {
         // on it, the lenient ones included (#12008).
         if name.starts_with('@') && super::builtins_atomic_target::is_narrow_declared_type(&constraint)
         {
-            return Err(Self::narrow_atomic_refusal(name));
+            return Err(crate::runtime::builtins_atomic_target::narrow_atomic_refusal(name));
         }
         if matches!(constraint.as_str(), "Any" | "Mu") || new_val.is_nil() {
             return Ok(());
@@ -106,7 +106,7 @@ impl Interpreter {
                 Self::itemize_scalar_store(name, new_val)
             };
             let mut guard = cell.lock().unwrap_or_else(|e| e.into_inner());
-            if Self::cas_retry_matches(&current, &guard) {
+            if crate::runtime::builtins_atomic::cas_retry_matches(&current, &guard) {
                 *guard = new_val.clone();
                 return Ok(new_val);
             }
@@ -181,7 +181,7 @@ impl Interpreter {
         loop {
             let current = {
                 let guard = cell.lock().unwrap_or_else(|e| e.into_inner());
-                Self::multidim_get(&guard, inner_dims)
+                crate::runtime::builtins_atomic_shared::multidim_get(&guard, inner_dims)
             };
             let new_val = {
                 let call_args = if let ValueView::Sub(sub) = code.view() {
@@ -199,8 +199,8 @@ impl Interpreter {
             };
             self.check_atomic_elem_type(&arr_name, &new_val)?;
             let mut guard = cell.lock().unwrap_or_else(|e| e.into_inner());
-            if Self::cas_retry_matches(&current, &Self::multidim_get(&guard, inner_dims)) {
-                *guard = Self::multidim_set(&guard, inner_dims, new_val);
+            if crate::runtime::builtins_atomic::cas_retry_matches(&current, &crate::runtime::builtins_atomic_shared::multidim_get(&guard, inner_dims)) {
+                *guard = crate::runtime::builtins_atomic_shared::multidim_set(&guard, inner_dims, new_val);
                 if let Ok(mut dirty) = self.threads.shared_vars_dirty.write() {
                     dirty.insert(arr_name.clone());
                 }

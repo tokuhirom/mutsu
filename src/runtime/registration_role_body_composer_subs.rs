@@ -166,7 +166,7 @@ impl Interpreter {
         self.leave_source_file(saved_file);
         self.set_current_package(saved_package);
         for (name, prior) in saved {
-            Self::restore_env_entry(&mut self.env, &name, prior);
+            crate::runtime::registration_class_compose_body::restore_env_entry(&mut self.env, &name, prior);
         }
         // The composition happens once per class but can run inside a routine
         // that declares inner routines. That routine's exit restores the

@@ -141,7 +141,7 @@ impl Interpreter {
             return self.create_of_kind(sym.as_str(), kind, ty);
         }
         // A `BOOT*` collection type (or a raw collection): an empty raw one.
-        if let Some(raw) = Self::create_boot_collection(&ty) {
+        if let Some(raw) = crate::runtime::boot_collection::create_boot_collection(&ty) {
             return Ok(raw);
         }
         // A mixin type object keeps its roles (#11209).
@@ -181,7 +181,7 @@ impl Interpreter {
         ty: Value,
     ) -> Result<Value, RuntimeError> {
         match kind {
-            CreateKind::Boot => Self::create_boot_collection(&ty)
+            CreateKind::Boot => crate::runtime::boot_collection::create_boot_collection(&ty)
                 .ok_or_else(|| RuntimeError::new(format!("nqp::create: {name} is not a BOOT type"))),
             CreateKind::Uni => {
                 // `name` is interned, so a named form is borrowed: no `String`.

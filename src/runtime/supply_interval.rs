@@ -49,7 +49,7 @@ impl Interpreter {
         // the shared timer path used below.
         // A `CurrentThreadScheduler` cannot honour `:every`, so ticking
         // through it makes the tap die exactly as Rakudo's does.
-        let scheduler = Self::named_value(args, "scheduler")
+        let scheduler = crate::runtime::call_helpers::named_value(args, "scheduler")
             .or_else(|| self.user_scheduler())
             .or_else(|| self.current_thread_scheduler());
 

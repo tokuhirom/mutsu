@@ -13,7 +13,7 @@ impl Interpreter {
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
         if !args.is_empty()
-            || !Self::native_iterator_row_available(target, method, args)
+            || !crate::vm::vm_native_dispatch::native_iterator_row_available(target, method, args)
             || self.accessor_ref().get()
             || self.types.wrap_chains_may_reach(target)
             || crate::runtime::find_method_intercept::any_user_find_method()

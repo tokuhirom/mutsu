@@ -54,33 +54,12 @@ impl Interpreter {
     // Cost: O(1); each element is pulled through the body when the pipe
     // reads it, O(1) amortized (`SeqBody::extend_gather_prefix`).
     pub(crate) fn gather_stream(&self, value: Value) -> Value {
-        match Self::gather_stream_source(&value) {
+        match gather_stream_source(&value) {
             Some(source) => Value::lazy_list(crate::gc::Gc::new(
                 crate::value::LazyList::new_stream_pipe(source),
             )),
             None => value,
         }
-    }
-
-    /// The Seq a [`Self::gather_stream`] pipe pulls: a fresh body that took
-    /// over an uncached gather's coroutine (leaving `value` consumed), or a
-    /// cached gather `value` itself. `None` for every other value.
-    // Cost: O(1).
-    pub(super) fn gather_stream_source(value: &Value) -> Option<Value> {
-        if !value.is_seq_value() {
-            return None;
-        }
-        let ValueView::Seq(body) = value.view() else {
-            return None;
-        };
-        if let Some(list) = body.take_gather_source() {
-            let fresh = crate::value::SeqBody::deferred(crate::value::SeqSource::Gather(list));
-            // The pipe re-reads earlier elements (an overlapping `rotor`, a
-            // cross product's inner operand), so the private body keeps them.
-            fresh.mark_cache_requested();
-            return Some(Value::seq_body(fresh));
-        }
-        body.shared_gather_source().map(|_| value.clone())
     }
 
     /// The operand of a reduction `[op] value`, read as
@@ -100,7 +79,7 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         if !scan
             && matches!(op, "max" | "min")
-            && let Some(body) = Self::plain_seq_body(&value, true)
+            && let Some(body) = plain_seq_body(&value, true)
         {
             self.reify_seq_body(&body)?;
             return Ok(value);
@@ -137,7 +116,7 @@ impl Interpreter {
         {
             return Ok(items);
         }
-        let Some(body) = Self::plain_seq_body(&value, item) else {
+        let Some(body) = plain_seq_body(&value, item) else {
             return Ok(value);
         };
         if body.is_consumed() {
@@ -155,26 +134,6 @@ impl Interpreter {
             SeqTaken::Taken => Value::seq(items),
             SeqTaken::Served => value,
         })
-    }
-
-    /// The body of a `Seq` read as a sequence: a plain view, or a
-    /// `$`-itemized one when `item` is set (a reduction iterates `[+] $s`,
-    /// while `$s Z 1` zips it as one element). Never a `.List` view.
-    // Cost: O(1).
-    fn plain_seq_body(value: &Value, item: bool) -> Option<std::sync::Arc<crate::value::SeqBody>> {
-        use crate::value::SeqView;
-        if !value.is_seq_value() {
-            return None;
-        }
-        match value.view() {
-            ValueView::Seq(body)
-                if matches!(body.view(), SeqView::Seq)
-                    || (item && matches!(body.view(), SeqView::ItemSeq)) =>
-            {
-                Some(std::sync::Arc::clone(&body))
-            }
-            _ => None,
-        }
     }
 
     /// `flat` over a streamed gather (the §8.2 Stream class hands `flat` the
@@ -206,7 +165,7 @@ impl Interpreter {
         if method != "flat" || !args.is_empty() || !Self::is_gather_seq(target) {
             return None;
         }
-        Self::gather_stream_source(target).map(Self::lazy_flat_gather)
+        gather_stream_source(target).map(Self::lazy_flat_gather)
     }
 
     /// The arguments of builtin routine `name` with every plain gather `Seq`
@@ -271,9 +230,7 @@ impl Interpreter {
             // iterated again, whatever its source was. A routine that is not
             // known to iterate it (`infix:<~~>` against a type) may still take
             // it.
-            if matches!(read, GatherRead::Stream | GatherRead::Consume)
-                && Self::is_consumed_seq(arg)
-            {
+            if matches!(read, GatherRead::Stream | GatherRead::Consume) && is_consumed_seq(arg) {
                 return Err(crate::value::seq_consumed_error());
             }
             let arg = match arg.view() {
@@ -291,7 +248,7 @@ impl Interpreter {
                 // operator form. The variable's itemization is not the
                 // value's: `sum($seq)` still reads the elements.
                 ValueView::LazyList(list)
-                    if Self::is_finite_pipe(arg)
+                    if is_finite_pipe(arg)
                         && matches!(read, GatherRead::Consume | GatherRead::Cache) =>
                 {
                     let items = self.force_lazy_list_vm(&list)?;
@@ -346,30 +303,7 @@ impl Interpreter {
     // Cost: O(n), n = arguments.
     pub(crate) fn has_builtin_seq_read(args: &[Value]) -> bool {
         args.iter()
-            .any(|a| Self::is_gather_arg(a) || Self::is_consumed_seq(a) || Self::is_finite_pipe(a))
-    }
-
-    /// Whether `value` is a not-lazy `LazyList` pipe: the `.map` / `.grep`
-    /// stage a plain gather streams into (`(gather {...}).map(&f)`), which a
-    /// builtin reading its elements through pure code cannot pull itself
-    /// (#20564). An infinite one (`(1..*).map(&f)`) is lazy and left alone.
-    // Cost: O(1).
-    fn is_finite_pipe(value: &Value) -> bool {
-        matches!(value.view(), ValueView::LazyList(list) if !list.is_lazy_now())
-    }
-
-    /// Whether `value` is a `Seq` whose source an earlier read already took.
-    // Cost: O(1).
-    fn is_consumed_seq(value: &Value) -> bool {
-        value.is_seq_value() && matches!(value.view(), ValueView::Seq(body) if body.is_consumed())
-    }
-
-    /// [`Self::is_gather_seq`], or a named argument whose value is one.
-    // Cost: O(1).
-    pub(crate) fn is_gather_arg(value: &Value) -> bool {
-        Self::is_gather_seq(value)
-            || (value.is_any_pair_value()
-                && matches!(value.view(), ValueView::Pair(_, inner) if Self::is_gather_seq(inner)))
+            .any(|a| is_gather_arg(a) || is_consumed_seq(a) || is_finite_pipe(a))
     }
 
     /// Run a plain gather `Seq` to completion before a reader that renders it
@@ -405,6 +339,70 @@ impl Interpreter {
         }
         Ok(())
     }
+}
+
+/// The Seq a [`crate::runtime::Interpreter::gather_stream`] pipe pulls: a fresh body that took
+/// over an uncached gather's coroutine (leaving `value` consumed), or a
+/// cached gather `value` itself. `None` for every other value.
+// Cost: O(1).
+pub(super) fn gather_stream_source(value: &Value) -> Option<Value> {
+    if !value.is_seq_value() {
+        return None;
+    }
+    let ValueView::Seq(body) = value.view() else {
+        return None;
+    };
+    if let Some(list) = body.take_gather_source() {
+        let fresh = crate::value::SeqBody::deferred(crate::value::SeqSource::Gather(list));
+        // The pipe re-reads earlier elements (an overlapping `rotor`, a
+        // cross product's inner operand), so the private body keeps them.
+        fresh.mark_cache_requested();
+        return Some(Value::seq_body(fresh));
+    }
+    body.shared_gather_source().map(|_| value.clone())
+}
+
+/// The body of a `Seq` read as a sequence: a plain view, or a
+/// `$`-itemized one when `item` is set (a reduction iterates `[+] $s`,
+/// while `$s Z 1` zips it as one element). Never a `.List` view.
+// Cost: O(1).
+fn plain_seq_body(value: &Value, item: bool) -> Option<std::sync::Arc<crate::value::SeqBody>> {
+    use crate::value::SeqView;
+    if !value.is_seq_value() {
+        return None;
+    }
+    match value.view() {
+        ValueView::Seq(body)
+            if matches!(body.view(), SeqView::Seq)
+                || (item && matches!(body.view(), SeqView::ItemSeq)) =>
+        {
+            Some(std::sync::Arc::clone(&body))
+        }
+        _ => None,
+    }
+}
+
+/// Whether `value` is a not-lazy `LazyList` pipe: the `.map` / `.grep`
+/// stage a plain gather streams into (`(gather {...}).map(&f)`), which a
+/// builtin reading its elements through pure code cannot pull itself
+/// (#20564). An infinite one (`(1..*).map(&f)`) is lazy and left alone.
+// Cost: O(1).
+fn is_finite_pipe(value: &Value) -> bool {
+    matches!(value.view(), ValueView::LazyList(list) if !list.is_lazy_now())
+}
+
+/// Whether `value` is a `Seq` whose source an earlier read already took.
+// Cost: O(1).
+fn is_consumed_seq(value: &Value) -> bool {
+    value.is_seq_value() && matches!(value.view(), ValueView::Seq(body) if body.is_consumed())
+}
+
+/// [`crate::runtime::Interpreter::is_gather_seq`], or a named argument whose value is one.
+// Cost: O(1).
+pub(crate) fn is_gather_arg(value: &Value) -> bool {
+    crate::runtime::Interpreter::is_gather_seq(value)
+        || (value.is_any_pair_value()
+            && matches!(value.view(), ValueView::Pair(_, inner) if crate::runtime::Interpreter::is_gather_seq(inner)))
 }
 
 /// How a builtin routine reads a plain gather argument, measured against

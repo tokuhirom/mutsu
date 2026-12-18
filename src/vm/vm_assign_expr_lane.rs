@@ -28,7 +28,10 @@ impl Interpreter {
         }
         let val = self.locals[idx].clone();
         self.stack
-            .push(Self::itemize_scalar_assign_result(&code.locals[idx], val));
+            .push(crate::vm::vm_run_loop::itemize_scalar_assign_result(
+                &code.locals[idx],
+                val,
+            ));
         true
     }
 }

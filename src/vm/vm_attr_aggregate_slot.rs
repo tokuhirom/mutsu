@@ -51,13 +51,6 @@ impl AttrOpPre {
 }
 
 impl Interpreter {
-    /// The private aggregate attribute slot of `target_slot`, if it is one.
-    // Cost: O(1) (a memoized per-chunk table read).
-    fn aggregate_attr_slot(code: &CompiledCode, target_slot: Option<u32>) -> Option<usize> {
-        let slot = target_slot? as usize;
-        code.is_private_aggregate_attr_slot(slot).then_some(slot)
-    }
-
     /// Prologue of a whole-container op (`ArrayPush`, `CallMethodMut`) on
     /// `name_idx` held in `target_slot`.
     // Cost: O(d) for an aggregate attribute slot on a site-cache hit, d = the
@@ -77,7 +70,9 @@ impl Interpreter {
         // result as an element op's does (#20948).
         let sym = code.const_sym(name_idx);
         if crate::value::is_attr_twigil_sym(sym)
-            && !Self::is_array_hash_attr_twigil(Self::const_str(code, name_idx))
+            && !crate::vm::vm_var_assign_computed_attr::is_array_hash_attr_twigil(
+                crate::vm::vm_value_helpers::const_str(code, name_idx),
+            )
             && self
                 .read_self_attr_cell_for_op(code, name_idx, target_slot)
                 .is_some_and(|v| {
@@ -102,7 +97,7 @@ impl Interpreter {
         name_idx: u32,
         target_slot: Option<u32>,
     ) -> Option<Value> {
-        let name = Self::const_str(code, name_idx);
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         if let Some(slot) = target_slot.map(|s| s as usize)
             && code
                 .locals
@@ -141,7 +136,7 @@ impl Interpreter {
         code: &CompiledCode,
         target_slot: Option<u32>,
     ) -> Option<AttrOpPre> {
-        let slot = Self::aggregate_attr_slot(code, target_slot)?;
+        let slot = aggregate_attr_slot(code, target_slot)?;
         let sym = code.locals_sym[slot];
         let container = match self.read_self_attr_cell_slot(code, slot) {
             Some(container) => {
@@ -284,4 +279,11 @@ impl Interpreter {
             }
         }
     }
+}
+
+/// The private aggregate attribute slot of `target_slot`, if it is one.
+// Cost: O(1) (a memoized per-chunk table read).
+fn aggregate_attr_slot(code: &CompiledCode, target_slot: Option<u32>) -> Option<usize> {
+    let slot = target_slot? as usize;
+    code.is_private_aggregate_attr_slot(slot).then_some(slot)
 }

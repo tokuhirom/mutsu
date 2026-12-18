@@ -69,7 +69,7 @@ impl Interpreter {
             if i >= self.trir_local_elems(list)? {
                 return Ok(exit);
             }
-            let cp = Self::trir_atpos_i(&self.trir.ol[list], i)?;
+            let cp = crate::trir::exec_str::trir_atpos_i(&self.trir.ol[list], i)?;
             self.trir.nl[code] = cp;
             if !((0..128).contains(&cp) && mask >> cp & 1 == 1) {
                 return Ok(ip + 6);

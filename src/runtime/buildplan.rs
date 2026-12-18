@@ -134,7 +134,7 @@ impl Interpreter {
             }
         }
         for attr in &attrs {
-            if !Self::has_build_default(attr) {
+            if !has_build_default(attr) {
                 continue;
             }
             let kind = native_kind(attr.type_constraint.as_deref());
@@ -152,7 +152,7 @@ impl Interpreter {
             ]));
         }
         for attr in &attrs {
-            if Self::has_build_default(attr)
+            if has_build_default(attr)
                 || attr.is_required.is_some()
                 || native_kind(attr.type_constraint.as_deref()) != 0
             {
@@ -179,7 +179,7 @@ impl Interpreter {
             let ValueView::Array(items, _) = plan.view() else {
                 continue;
             };
-            all.extend(items.iter().filter(|task| !Self::is_noop_task(task)).cloned());
+            all.extend(items.iter().filter(|task| !is_noop_task(task)).cloned());
         }
         Value::vm_array(all)
     }
@@ -206,23 +206,7 @@ impl Interpreter {
         stored.unwrap_or_else(|| self.derive_buildallplan(class))
     }
 
-    /// Whether `attr` has a written initializer, which its default task runs
-    /// (not a type-object seed, nor an `is default(...)` value alone).
-    // Cost: O(1).
-    fn has_build_default(attr: &ClassAttributeDef) -> bool {
-        attr.default.is_some() && !attr.default_is_seed && !attr.default_is_trait
-    }
 
-    /// Whether `task` is a `[1000, type, name]` no-op entry.
-    // Cost: O(1).
-    fn is_noop_task(task: &Value) -> bool {
-        match task.view() {
-            ValueView::Array(items, _) => items
-                .first()
-                .is_some_and(|code| code.as_int() == Some(task_code::NOOP)),
-            _ => false,
-        }
-    }
 
     /// The `BUILD`/`TWEAK` submethod `class` declares itself, or the
     /// `method BUILD`/`TWEAK` it inherits, as a `Code` task, or `None`.
@@ -252,7 +236,7 @@ impl Interpreter {
             return value.into_owned();
         }
         let object = self.make_attribute_object(attr, owner);
-        Self::nqp_attr_value(&object, "$!build").unwrap_or(Value::NIL)
+        crate::runtime::nqp_ops_builtin::nqp_attr_value(&object, "$!build").unwrap_or(Value::NIL)
     }
 
     /// `Metamodel::ClassHOW.create_BUILDPLAN(type)`: derive and store the
@@ -287,7 +271,7 @@ impl Interpreter {
         let Some(how) = self.types.registry().class_how_values.get(class).cloned() else {
             return Ok(());
         };
-        if !Self::is_how_with_role_mixed_in(&how) {
+        if !crate::runtime::methods_classhow_attribute::is_how_with_role_mixed_in(&how) {
             return Ok(());
         }
         let type_obj = Value::package(Symbol::intern(class));
@@ -320,5 +304,23 @@ impl Interpreter {
             _ => Vec::new(),
         };
         Ok(Value::array(tasks))
+    }
+}
+
+/// Whether `attr` has a written initializer, which its default task runs
+/// (not a type-object seed, nor an `is default(...)` value alone).
+// Cost: O(1).
+fn has_build_default(attr: &ClassAttributeDef) -> bool {
+    attr.default.is_some() && !attr.default_is_seed && !attr.default_is_trait
+}
+
+/// Whether `task` is a `[1000, type, name]` no-op entry.
+// Cost: O(1).
+fn is_noop_task(task: &Value) -> bool {
+    match task.view() {
+        ValueView::Array(items, _) => items
+            .first()
+            .is_some_and(|code| code.as_int() == Some(task_code::NOOP)),
+        _ => false,
     }
 }

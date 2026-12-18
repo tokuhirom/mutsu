@@ -214,19 +214,19 @@ impl ProcTask {
                 let buf = crate::value::value_buf::make_buf_from_bytes(task.buf_class, chunk);
                 task.push(
                     &stream.callback,
-                    vec![Interpreter::boot_int(seq), buf, boot_str_type()],
+                    vec![crate::runtime::boot_scalar::boot_int(seq), buf, boot_str_type()],
                 );
                 seq += 1;
                 stream.gate.take();
                 true
             });
             let last = match error {
-                Some(e) => Interpreter::boot_str(&crate::runtime::native_io::fs_errors::libuv_text(&e)),
+                Some(e) => crate::runtime::boot_scalar::boot_str(&crate::runtime::native_io::fs_errors::libuv_text(&e)),
                 None => boot_str_type(),
             };
             task.push(
                 &stream.callback,
-                vec![Interpreter::boot_int(seq), boot_str_type(), last],
+                vec![crate::runtime::boot_scalar::boot_int(seq), boot_str_type(), last],
             );
             stream.gate.finish();
             // The last stream of a reaped child was read to its end: the
@@ -341,8 +341,8 @@ impl Interpreter {
                     );
                     queue.send(Value::vm_array(vec![
                         cb,
-                        Interpreter::boot_str(&message),
-                        Interpreter::boot_int(-i64::from(errno)),
+                        crate::runtime::boot_scalar::boot_str(&message),
+                        crate::runtime::boot_scalar::boot_int(-i64::from(errno)),
                     ]));
                 }
                 return Ok(handle);
@@ -387,7 +387,7 @@ impl Interpreter {
                 &cb,
                 vec![
                     Value::nqp_typed_list(fds, NqpElemKind::Int),
-                    Interpreter::boot_int(i64::from(task.pid)),
+                    crate::runtime::boot_scalar::boot_int(i64::from(task.pid)),
                 ],
             );
         }
@@ -415,7 +415,7 @@ impl Interpreter {
                 retire_task(id, &waiter_task);
                 if let Some(done) = done {
                     let status = status.as_ref().map_or(-1, wait_status);
-                    waiter_task.push(&done, vec![Interpreter::boot_int(status)]);
+                    waiter_task.push(&done, vec![crate::runtime::boot_scalar::boot_int(status)]);
                 }
             },
         );
@@ -489,7 +489,7 @@ fn nqp_killprocasync(args: &[Value]) -> Result<Value, RuntimeError> {
     let signal = crate::runtime::to_int(&operand(&args[1]));
     // Killing a reaped child is not an error.
     if let Some(task) = task_of(&args[0], "killprocasync requires a process handle")? {
-        Interpreter::send_signal(i64::from(task.pid), signal);
+        crate::runtime::system_introspect::send_signal(i64::from(task.pid), signal);
     }
     Ok(Value::int(0))
 }

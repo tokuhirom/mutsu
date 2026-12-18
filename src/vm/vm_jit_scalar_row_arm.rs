@@ -73,8 +73,8 @@ impl Interpreter {
     /// from the memo as it stands.
     // Cost: O(1); once per site per JIT compilation.
     pub(super) fn jit_scalar_row_arm(&self, code: &CompiledCode, ip: usize) -> Option<usize> {
-        let name_idx = Self::scalar_row_front_name(&code.ops[ip])?;
-        if !Self::method_site_static_ok(code, ip) {
+        let name_idx = crate::vm::vm_scalar_row_front::scalar_row_front_name(&code.ops[ip])?;
+        if !crate::vm::vm_method_site_static::method_site_static_ok(code, ip) {
             return None;
         }
         let generation = self.types.registry_write_generation();

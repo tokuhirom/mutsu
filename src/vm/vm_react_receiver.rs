@@ -43,7 +43,7 @@ impl Interpreter {
         progressed: &mut bool,
     ) -> Result<ReceiverFlow, RuntimeError> {
         if let Ok((seq, _)) = &poll {
-            while let Some(oldest) = Self::oldest_receiver_event_before(react_subs, si, *seq) {
+            while let Some(oldest) = oldest_receiver_event_before(react_subs, si, *seq) {
                 let Some(earlier) = react_subs[oldest].receiver.as_ref().map(|r| r.try_recv())
                 else {
                     break;
@@ -67,29 +67,6 @@ impl Interpreter {
             waker,
             progressed,
         )
-    }
-
-    /// The live receiver subscription other than `si` whose next event was sent
-    /// earliest, if that is before `seq`.
-    // Cost: O(r), r = receiver subscriptions.
-    fn oldest_receiver_event_before(
-        react_subs: &[ReactSubscription],
-        si: usize,
-        seq: u64,
-    ) -> Option<usize> {
-        let mut oldest: Option<(u64, usize)> = None;
-        for (j, sub) in react_subs.iter().enumerate() {
-            if j == si || sub.done || sub.supplier_id.is_some() || sub.channel.is_some() {
-                continue;
-            }
-            if let Some(next) = sub.receiver.as_ref().and_then(|r| r.peek_seq())
-                && next < seq
-                && oldest.is_none_or(|(o, _)| next < o)
-            {
-                oldest = Some((next, j));
-            }
-        }
-        oldest.map(|(_, j)| j)
     }
 
     /// Deliver one receiver poll result to `react_subs[si]`'s consumer.
@@ -374,4 +351,27 @@ impl Interpreter {
             }
         }
     }
+}
+
+/// The live receiver subscription other than `si` whose next event was sent
+/// earliest, if that is before `seq`.
+// Cost: O(r), r = receiver subscriptions.
+fn oldest_receiver_event_before(
+    react_subs: &[ReactSubscription],
+    si: usize,
+    seq: u64,
+) -> Option<usize> {
+    let mut oldest: Option<(u64, usize)> = None;
+    for (j, sub) in react_subs.iter().enumerate() {
+        if j == si || sub.done || sub.supplier_id.is_some() || sub.channel.is_some() {
+            continue;
+        }
+        if let Some(next) = sub.receiver.as_ref().and_then(|r| r.peek_seq())
+            && next < seq
+            && oldest.is_none_or(|(o, _)| next < o)
+        {
+            oldest = Some((next, j));
+        }
+    }
+    oldest.map(|(_, j)| j)
 }

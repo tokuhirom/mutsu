@@ -140,76 +140,75 @@ pub(crate) fn repr_is_vm_hash(v: &Value) -> bool {
     v.is_vm_hash() || matches!(v.view(), ValueView::Package(name) if name == crate::sym!("BOOTHash"))
 }
 
-impl Interpreter {
-    /// `nqp::create` of a `BOOT*` type object (or of a raw value, whose type
-    /// it takes): an empty raw collection, or a scalar box holding zero.
-    // Cost: O(1).
-    pub(crate) fn create_boot_collection(ty: &Value) -> Option<Value> {
-        let name = boot_type_of(ty)?;
-        if let Some(boxed) = Self::create_boot_scalar(name.as_str()) {
-            return Some(boxed);
-        }
-        Some(match boot_array_elem(name.as_str()) {
-            Some(kind) => Value::nqp_typed_list(Vec::new(), kind),
-            None => Value::vm_hash(crate::value::ValueMap::default()),
-        })
-    }
 
-    /// A method call on a raw `VMArray` / `VMHash`, a BOOT scalar box or a
-    /// `BOOT*` type object: Rakudo gives them a `KnowHOW` and no methods, so
-    /// only the meta-level questions are answered and every other name dies
-    /// with `X::Method::NotFound` naming the `BOOT*` type. `None` for any
-    /// other invocant.
-    // Cost: O(1).
-    pub(crate) fn vm_collection_method(
-        target: &Value,
-        method: &str,
-    ) -> Option<Result<Value, RuntimeError>> {
-        // An `IterationBuffer` view is a high-level `Any`: it answers its own
-        // type and leaves every other method to the ordinary dispatch.
-        if target.is_iteration_buffer_view() {
-            return match method {
-                "WHAT" => Some(Ok(Value::package(Symbol::intern("IterationBuffer")))),
-                "^name" => Some(Ok(Value::str_from("IterationBuffer"))),
-                "REPR" => Some(Ok(Value::str_from("VMArray"))),
-                // `IterationBuffer` derives from `Any` alone, not from the
-                // `List` whose storage it views (#12700).
-                "^mro" => Some(Ok(Value::array(
-                    ["IterationBuffer", "Any", "Mu"]
-                        .map(|n| Value::package(Symbol::intern(n)))
-                        .to_vec(),
-                ))),
-                _ => None,
-            };
-        }
-        let name = boot_type_of(target)?.as_str();
-        Some(match method {
-            "WHAT" => Ok(Value::package(Symbol::intern(name))),
-            "^name" => Ok(Value::str_from(name)),
-            "REPR" => Ok(Value::str_from(boot_repr(name))),
-            "HOW" => Ok(Value::package(Symbol::intern("KnowHOW"))),
-            "VAR" => Ok(target.clone()),
-            // `.WHERE` is a pseudo-method every object answers, a raw collection
-            // too (`nqp::objectid` lowers to it): its node's identity, the same
-            // as the high-level view of that node answers.
-            "WHERE" => crate::builtins::method_table::identity_where(target, &[])
-                .unwrap_or_else(|| {
-                    Err(crate::runtime::did_you_mean::method_not_found(method, name))
-                }),
-            // Any other meta-method asks the `KnowHOW`, which has no such
-            // method either.
-            _ if let Some(meta) = method.strip_prefix('^') => Err(
-                crate::runtime::did_you_mean::method_not_found(meta, "KnowHOW"),
-            ),
-            _ => Err(crate::runtime::did_you_mean::method_not_found(
-                method, name,
-            )),
-        })
+/// `nqp::create` of a `BOOT*` type object (or of a raw value, whose type
+/// it takes): an empty raw collection, or a scalar box holding zero.
+// Cost: O(1).
+pub(crate) fn create_boot_collection(ty: &Value) -> Option<Value> {
+    let name = boot_type_of(ty)?;
+    if let Some(boxed) = crate::runtime::boot_scalar::create_boot_scalar(name.as_str()) {
+        return Some(boxed);
     }
+    Some(match boot_array_elem(name.as_str()) {
+        Some(kind) => Value::nqp_typed_list(Vec::new(), kind),
+        None => Value::vm_hash(crate::value::ValueMap::default()),
+    })
+}
+
+/// A method call on a raw `VMArray` / `VMHash`, a BOOT scalar box or a
+/// `BOOT*` type object: Rakudo gives them a `KnowHOW` and no methods, so
+/// only the meta-level questions are answered and every other name dies
+/// with `X::Method::NotFound` naming the `BOOT*` type. `None` for any
+/// other invocant.
+// Cost: O(1).
+pub(crate) fn vm_collection_method(
+    target: &Value,
+    method: &str,
+) -> Option<Result<Value, RuntimeError>> {
+    // An `IterationBuffer` view is a high-level `Any`: it answers its own
+    // type and leaves every other method to the ordinary dispatch.
+    if target.is_iteration_buffer_view() {
+        return match method {
+            "WHAT" => Some(Ok(Value::package(Symbol::intern("IterationBuffer")))),
+            "^name" => Some(Ok(Value::str_from("IterationBuffer"))),
+            "REPR" => Some(Ok(Value::str_from("VMArray"))),
+            // `IterationBuffer` derives from `Any` alone, not from the
+            // `List` whose storage it views (#12700).
+            "^mro" => Some(Ok(Value::array(
+                ["IterationBuffer", "Any", "Mu"]
+                    .map(|n| Value::package(Symbol::intern(n)))
+                    .to_vec(),
+            ))),
+            _ => None,
+        };
+    }
+    let name = boot_type_of(target)?.as_str();
+    Some(match method {
+        "WHAT" => Ok(Value::package(Symbol::intern(name))),
+        "^name" => Ok(Value::str_from(name)),
+        "REPR" => Ok(Value::str_from(boot_repr(name))),
+        "HOW" => Ok(Value::package(Symbol::intern("KnowHOW"))),
+        "VAR" => Ok(target.clone()),
+        // `.WHERE` is a pseudo-method every object answers, a raw collection
+        // too (`nqp::objectid` lowers to it): its node's identity, the same
+        // as the high-level view of that node answers.
+        "WHERE" => crate::builtins::method_table::identity_where(target, &[])
+            .unwrap_or_else(|| {
+                Err(crate::runtime::did_you_mean::method_not_found(method, name))
+            }),
+        // Any other meta-method asks the `KnowHOW`, which has no such
+        // method either.
+        _ if let Some(meta) = method.strip_prefix('^') => Err(
+            crate::runtime::did_you_mean::method_not_found(meta, "KnowHOW"),
+        ),
+        _ => Err(crate::runtime::did_you_mean::method_not_found(
+            method, name,
+        )),
+    })
 }
 
 /// Whether a method call on `target` must go through
-/// [`Interpreter::vm_collection_method`]: a raw collection, an
+/// [`crate::runtime::boot_collection::vm_collection_method`]: a raw collection, an
 /// `IterationBuffer` view, a BOOT scalar box or a `BOOT*` type object. Tag
 /// probes on the common path; an object pays one class-name match.
 // Cost: O(1).
@@ -225,113 +224,112 @@ pub(crate) fn is_boot_collection_invocant(target: &Value) -> bool {
                 if is_boot_object_class_sym(class_name)))
 }
 
-impl Interpreter {
-    /// `nqp::p6bindattrinvres($obj, T, '$!reified' | '$!storage', $raw)` with a
-    /// raw `VMArray` / `VMHash` `$raw`: Rakudo installs `$raw` as the
-    /// wrapper's storage, so the object handed back and `$raw` share every
-    /// element from then on. mutsu's high-level collection *is* its storage
-    /// node, so the answer is the high-level view (the wrapper's kind) of
-    /// `$raw`'s node — O(1), where copying the elements in was O(e) and lost
-    /// every later write through `$raw` (ADR-12666 §3.6). The wrapper's own
-    /// container metadata (element type, declared type, default) moves onto
-    /// the adopted node.
-    ///
-    /// `None` when this is not such a bind (another attribute, a non-raw
-    /// value, a shaped or lazy wrapper, an instance): the caller binds as
-    /// before. A plain `nqp::bindattr` onto an existing object cannot adopt —
-    /// every holder of the object points at its own node (#12672).
-    // Cost: O(1).
-    pub(crate) fn adopt_raw_storage(obj: &Value, attr: &str, raw: &Value) -> Option<Value> {
-        let bare = attr
-            .trim_start_matches(['$', '@', '%', '&'])
-            .trim_start_matches(['!', '.']);
-        if !matches!(bare, "reified" | "storage")
-            || obj.is_vm_collection()
-            || obj.is_iteration_buffer_view()
-        {
-            return None;
-        }
-        match (obj.view(), raw.view()) {
-            (ValueView::Array(old, kind), ValueView::Array(new, _))
-                if (raw.is_vm_array() || raw.is_iteration_buffer_view())
-                    && matches!(
-                        kind,
-                        crate::value::ArrayKind::List | crate::value::ArrayKind::Array
-                    ) =>
-            {
-                if !crate::gc::Gc::ptr_eq(&old, &new) {
-                    // SAFETY: audited aliased in-place container write (see
-                    // value::aliased_mut) — a metadata copy onto the adopted
-                    // node, no other borrow into it live across the write.
-                    let data = unsafe { crate::value::gc_contents_mut(&new) };
-                    if old.value_type.is_some() {
-                        data.value_type.clone_from(&old.value_type);
-                    }
-                    if old.declared_type.is_some() {
-                        data.declared_type.clone_from(&old.declared_type);
-                    }
-                    if old.default.is_some() {
-                        data.default.clone_from(&old.default);
-                    }
-                }
-                Some(Value::array_with_kind((*new).clone(), kind))
-            }
-            (ValueView::Hash(old), ValueView::Hash(new)) if raw.is_vm_hash() => {
-                if !crate::gc::Gc::ptr_eq(&old, &new) {
-                    // SAFETY: as above.
-                    let data = unsafe { crate::value::gc_contents_mut(&new) };
-                    if old.value_type.is_some() {
-                        data.value_type.clone_from(&old.value_type);
-                    }
-                    if old.key_type.is_some() {
-                        data.key_type.clone_from(&old.key_type);
-                    }
-                    if old.declared_type.is_some() {
-                        data.declared_type.clone_from(&old.declared_type);
-                    }
-                    if old.default.is_some() {
-                        data.default.clone_from(&old.default);
-                    }
-                    data.bare_values |= old.bare_values;
-                }
-                Some(Value::hash_with_data_itemized(
-                    (*new).clone(),
-                    obj.hash_is_itemized(),
-                ))
-            }
-            _ => None,
-        }
-    }
 
-    /// `nqp::p6bindattrinvres($capture, Capture, '@!list' | '%!hash', $raw)`:
-    /// the Capture handed back has `$raw`'s elements as its positionals (or
-    /// its pairs as its nameds), the other half kept -- the read side is
-    /// `nqp_attr_value`'s Capture arm. A Capture is an immutable value in
-    /// mutsu, so the bind builds the new one rather than writing into
-    /// `$capture` (which is why a plain `nqp::bindattr` is not handled):
-    /// `nqp::p6bindattrinvres(nqp::create(Capture), Capture, '@!list', self)`
-    /// is how a List-like class makes its `.Capture` (ValueList).
-    ///
-    /// `None` when `obj` is not a Capture, `attr` is neither attribute, or
-    /// `raw` is not a list (hash) nqp can read.
-    // Cost: O(n), n = elements (pairs) of `raw`.
-    pub(crate) fn capture_with_storage(obj: &Value, attr: &str, raw: &Value) -> Option<Value> {
-        let ValueView::Capture { positional, named } = obj.view() else {
-            return None;
-        };
-        match Self::nqp_attr_bare(attr) {
-            "list" => Some(Value::capture(
-                Self::nqp_elems_of(raw)?,
-                (*named).clone(),
-            )),
-            "hash" => match raw.view() {
-                ValueView::Hash(map) => {
-                    Some(Value::capture(positional.to_vec(), map.map.clone()))
+/// `nqp::p6bindattrinvres($obj, T, '$!reified' | '$!storage', $raw)` with a
+/// raw `VMArray` / `VMHash` `$raw`: Rakudo installs `$raw` as the
+/// wrapper's storage, so the object handed back and `$raw` share every
+/// element from then on. mutsu's high-level collection *is* its storage
+/// node, so the answer is the high-level view (the wrapper's kind) of
+/// `$raw`'s node — O(1), where copying the elements in was O(e) and lost
+/// every later write through `$raw` (ADR-12666 §3.6). The wrapper's own
+/// container metadata (element type, declared type, default) moves onto
+/// the adopted node.
+///
+/// `None` when this is not such a bind (another attribute, a non-raw
+/// value, a shaped or lazy wrapper, an instance): the caller binds as
+/// before. A plain `nqp::bindattr` onto an existing object cannot adopt —
+/// every holder of the object points at its own node (#12672).
+// Cost: O(1).
+pub(crate) fn adopt_raw_storage(obj: &Value, attr: &str, raw: &Value) -> Option<Value> {
+    let bare = attr
+        .trim_start_matches(['$', '@', '%', '&'])
+        .trim_start_matches(['!', '.']);
+    if !matches!(bare, "reified" | "storage")
+        || obj.is_vm_collection()
+        || obj.is_iteration_buffer_view()
+    {
+        return None;
+    }
+    match (obj.view(), raw.view()) {
+        (ValueView::Array(old, kind), ValueView::Array(new, _))
+            if (raw.is_vm_array() || raw.is_iteration_buffer_view())
+                && matches!(
+                    kind,
+                    crate::value::ArrayKind::List | crate::value::ArrayKind::Array
+                ) =>
+        {
+            if !crate::gc::Gc::ptr_eq(&old, &new) {
+                // SAFETY: audited aliased in-place container write (see
+                // value::aliased_mut) — a metadata copy onto the adopted
+                // node, no other borrow into it live across the write.
+                let data = unsafe { crate::value::gc_contents_mut(&new) };
+                if old.value_type.is_some() {
+                    data.value_type.clone_from(&old.value_type);
                 }
-                _ => None,
-            },
-            _ => None,
+                if old.declared_type.is_some() {
+                    data.declared_type.clone_from(&old.declared_type);
+                }
+                if old.default.is_some() {
+                    data.default.clone_from(&old.default);
+                }
+            }
+            Some(Value::array_with_kind((*new).clone(), kind))
         }
+        (ValueView::Hash(old), ValueView::Hash(new)) if raw.is_vm_hash() => {
+            if !crate::gc::Gc::ptr_eq(&old, &new) {
+                // SAFETY: as above.
+                let data = unsafe { crate::value::gc_contents_mut(&new) };
+                if old.value_type.is_some() {
+                    data.value_type.clone_from(&old.value_type);
+                }
+                if old.key_type.is_some() {
+                    data.key_type.clone_from(&old.key_type);
+                }
+                if old.declared_type.is_some() {
+                    data.declared_type.clone_from(&old.declared_type);
+                }
+                if old.default.is_some() {
+                    data.default.clone_from(&old.default);
+                }
+                data.bare_values |= old.bare_values;
+            }
+            Some(Value::hash_with_data_itemized(
+                (*new).clone(),
+                obj.hash_is_itemized(),
+            ))
+        }
+        _ => None,
+    }
+}
+
+/// `nqp::p6bindattrinvres($capture, Capture, '@!list' | '%!hash', $raw)`:
+/// the Capture handed back has `$raw`'s elements as its positionals (or
+/// its pairs as its nameds), the other half kept -- the read side is
+/// `nqp_attr_value`'s Capture arm. A Capture is an immutable value in
+/// mutsu, so the bind builds the new one rather than writing into
+/// `$capture` (which is why a plain `nqp::bindattr` is not handled):
+/// `nqp::p6bindattrinvres(nqp::create(Capture), Capture, '@!list', self)`
+/// is how a List-like class makes its `.Capture` (ValueList).
+///
+/// `None` when `obj` is not a Capture, `attr` is neither attribute, or
+/// `raw` is not a list (hash) nqp can read.
+// Cost: O(n), n = elements (pairs) of `raw`.
+pub(crate) fn capture_with_storage(obj: &Value, attr: &str, raw: &Value) -> Option<Value> {
+    let ValueView::Capture { positional, named } = obj.view() else {
+        return None;
+    };
+    match crate::runtime::nqp_ops_builtin::nqp_attr_bare(attr) {
+        "list" => Some(Value::capture(
+            crate::runtime::nqp_ops_list::nqp_elems_of(raw)?,
+            (*named).clone(),
+        )),
+        "hash" => match raw.view() {
+            ValueView::Hash(map) => {
+                Some(Value::capture(positional.to_vec(), map.map.clone()))
+            }
+            _ => None,
+        },
+        _ => None,
     }
 }
 

@@ -38,7 +38,7 @@ impl Interpreter {
         let plan = code.sub_decl_plans.get(*plan_idx as usize)?;
         let plan_env = |interp: &Self| {
             let mut env = interp.clone_env();
-            Self::own_return_type(&mut env, plan.return_type.as_deref());
+            own_return_type(&mut env, plan.return_type.as_deref());
             env
         };
         // Build the Sub from the routine the RegisterDecl just installed —
@@ -54,7 +54,7 @@ impl Interpreter {
         Some(if let Some(def) = registered {
             // Flatten: a Sub returned as a value is dispatched cross-scope.
             let mut captured = self.clone_env();
-            Self::own_return_type(&mut captured, def.return_type.as_deref());
+            own_return_type(&mut captured, def.return_type.as_deref());
             let mut owned: Vec<Symbol> = Vec::new();
             // ...but the flattened env only has what `env` holds. A `my` in
             // THIS routine's body lives in a local slot, so the returned Sub
@@ -118,20 +118,20 @@ impl Interpreter {
             }
         })
     }
+}
 
-    /// A routine's return type is its own, never the declaring frame's: the
-    /// flattened env carries the *enclosing* routine's `__mutsu_return_type`
-    /// (`sub f(--> Code:D) { sub g($x) { $x } }` called through `&f` checked
-    /// g's Int result against `Code:D`). Same rule as closure creation
-    /// (`vm_closure_build`) and the `EVAL` trailing declaration.
-    // Cost: O(1).
-    fn own_return_type(env: &mut Env, return_type: Option<&str>) {
-        env.remove_sym(crate::symbol::well_known::return_type());
-        if let Some(rt) = return_type {
-            env.insert_sym(
-                crate::symbol::well_known::return_type(),
-                Value::str_from(rt),
-            );
-        }
+/// A routine's return type is its own, never the declaring frame's: the
+/// flattened env carries the *enclosing* routine's `__mutsu_return_type`
+/// (`sub f(--> Code:D) { sub g($x) { $x } }` called through `&f` checked
+/// g's Int result against `Code:D`). Same rule as closure creation
+/// (`vm_closure_build`) and the `EVAL` trailing declaration.
+// Cost: O(1).
+fn own_return_type(env: &mut Env, return_type: Option<&str>) {
+    env.remove_sym(crate::symbol::well_known::return_type());
+    if let Some(rt) = return_type {
+        env.insert_sym(
+            crate::symbol::well_known::return_type(),
+            Value::str_from(rt),
+        );
     }
 }

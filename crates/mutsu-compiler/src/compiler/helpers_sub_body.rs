@@ -754,6 +754,20 @@ impl Compiler {
             return_type.is_some_and(|spec| sub_compiler.return_spec_capture_free(spec));
         let return_spec_env_free = return_spec_capture_free
             && return_type.is_some_and(|spec| sub_compiler.return_spec_env_free(spec));
+        // ADR-22584 §2.1: the same question for each typed parameter, as a
+        // method body asks it (`helpers_method_body.rs`), so the light path
+        // may read a user-typed parameter's resolution from the routine's
+        // cache. A type-only parameter (`sub f(Store)`) may name an enum
+        // value, and a signature that binds a name per activation (`::T`,
+        // `\x`) refuses the cache outright.
+        let param_types_capture_free =
+            !crate::ast::ParamDef::any_binds_per_activation_name(param_defs)
+                && param_defs.iter().all(|pd| {
+                    pd.type_constraint.as_deref().is_none_or(|tc| {
+                        !pd.is_type_only() && sub_compiler.return_spec_capture_free(tc)
+                    })
+                });
+        sub_compiler.code.param_types_capture_free = param_types_capture_free;
         // A `--> T` naming a `constant T = Type` alias is its target, settled
         // here as rakudo settles it at compile time (#21605); a core type's
         // spelling that a lexical class shadows names that class (#22349).

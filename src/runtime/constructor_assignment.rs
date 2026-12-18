@@ -62,7 +62,7 @@ impl Interpreter {
                     Err(_) => continue,
                 }
             } else {
-                Self::coerce_provided_attr_value_by_sigil(value.clone(), attr.sigil)
+                crate::runtime::methods_signature::coerce_provided_attr_value_by_sigil(value.clone(), attr.sigil)
             };
             // A coercion-typed attribute (`has Str() $.x`) coerces a
             // provided value through its target type, as `.new` does.
@@ -114,7 +114,7 @@ impl Interpreter {
         {
             self.check_attr_store_type(class_key, key, sigil, value.deref_container())?;
             let storage = super::attribute_storage_key(class_attrs_info, key, sigil);
-            Self::bind_constructor_attribute(attrs, storage, key, value);
+            crate::runtime::constructor_binding::bind_constructor_attribute(attrs, storage, key, value);
             return Ok(());
         }
         let mut value = value.deref_container();
@@ -158,7 +158,7 @@ impl Interpreter {
             self.coerce_value_to_is_type(&type_name, sigil, value)?
         } else {
             let coerced =
-                Self::coerce_provided_attr_value_by_sigil(value, sigil);
+                crate::runtime::methods_signature::coerce_provided_attr_value_by_sigil(value, sigil);
             // A `%`-sigil attribute bound to a non-Hash
             // object list-contextualizes it (Raku's
             // Hash.STORE): an object with a custom

@@ -11,14 +11,15 @@ impl Interpreter {
     /// filled on the first call of the registry generation, or `None` when
     /// some parameter's constraint may name a binding an activation makes
     /// (`CompiledCode::param_types_capture_free`). Index `i` is the key of
-    /// `method_def.param_defs[i]`.
+    /// `param_defs[i]`. A sub's light binder asks it too, with the routine's
+    /// declaring package as `owner_sym` (ADR-22584).
     // Cost: one lock on a hit in the same generation and owner; else one
     // resolution and one memo admission per typed parameter.
-    pub(super) fn method_param_type_keys(
+    pub(super) fn routine_param_type_keys(
         &mut self,
         cc: &CompiledCode,
         owner_sym: Symbol,
-        method_def: &crate::runtime::MethodDef,
+        param_defs: &[crate::ast::ParamDef],
     ) -> Option<crate::opcode::ParamTypeKeys> {
         if !cc.param_types_capture_free {
             return None;
@@ -28,7 +29,7 @@ impl Interpreter {
             // A resolution rule the cache does not know about shows up here
             // in a debug build instead of silently diverging.
             #[cfg(debug_assertions)]
-            for (pd, key) in method_def.param_defs.iter().zip(keys.iter()) {
+            for (pd, key) in param_defs.iter().zip(keys.iter()) {
                 if let (Some(key), Some(tc)) = (key, pd.type_constraint.as_deref()) {
                     debug_assert_eq!(
                         &*key.resolved,
@@ -39,8 +40,7 @@ impl Interpreter {
             }
             return Some(keys);
         }
-        let keys: crate::opcode::ParamTypeKeys = method_def
-            .param_defs
+        let keys: crate::opcode::ParamTypeKeys = param_defs
             .iter()
             .map(|pd| {
                 let tc = pd.type_constraint.as_deref().filter(|_| !pd.is_invocant)?;

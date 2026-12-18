@@ -129,7 +129,7 @@ impl Interpreter {
             let mut attrs = HashMap::new();
             attrs.insert(
                 "path".to_string(),
-                Value::str(Self::stringify_path(&out_path)),
+                Value::str(crate::runtime::io_env::stringify_path(&out_path)),
             );
             if !out_path.is_absolute() {
                 if let Some(cwd) = &requested_cwd_opt {
@@ -137,7 +137,7 @@ impl Interpreter {
                 } else if dir_from_cwd && requested_is_absolute {
                     attrs.insert(
                         "cwd".to_string(),
-                        Value::str(Self::stringify_path(&path_buf)),
+                        Value::str(crate::runtime::io_env::stringify_path(&path_buf)),
                     );
                 }
             }
@@ -162,7 +162,7 @@ impl Interpreter {
                 "X::IO::Dir",
                 format!(
                     "Failed to get the directory contents of '{}': Failed to open dir: {}",
-                    Self::stringify_path(&path_buf),
+                    crate::runtime::io_env::stringify_path(&path_buf),
                     reason
                 ),
             )

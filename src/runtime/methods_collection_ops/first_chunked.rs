@@ -3,17 +3,6 @@
 use super::*;
 
 impl Interpreter {
-    /// Whether `.first` can read `target`'s items in place (a List or a
-    /// reified Seq; a mutable Array goes through its element cells instead).
-    pub(crate) fn first_borrows(target: &Value) -> bool {
-        matches!(
-            target.descalarize().view(),
-            ValueView::Array(..)
-                | ValueView::Seq(_)
-                | ValueView::HyperSeq(_)
-                | ValueView::RaceSeq(_)
-        )
-    }
 
     /// `.first` over an Array/List/Seq receiver without decomposing all of it:
     /// the items are handed to the matcher in chunks of doubling size (from
@@ -99,4 +88,16 @@ impl Interpreter {
         }
         Ok(None)
     }
+}
+
+/// Whether `.first` can read `target`'s items in place (a List or a
+/// reified Seq; a mutable Array goes through its element cells instead).
+pub(crate) fn first_borrows(target: &Value) -> bool {
+    matches!(
+        target.descalarize().view(),
+        ValueView::Array(..)
+            | ValueView::Seq(_)
+            | ValueView::HyperSeq(_)
+            | ValueView::RaceSeq(_)
+    )
 }

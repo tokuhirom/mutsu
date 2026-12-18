@@ -20,116 +20,16 @@ impl Interpreter {
         )
     }
 
-    /// Only reached for values [`Self::is_deferred_nth_value`] rejected, so
-    /// every Range that gets here has a bounded, small upper end.
-    fn subst_nth_indices(value: &Value) -> Vec<i64> {
-        match value.view() {
-            ValueView::Int(n) => vec![n],
-            ValueView::Array(items, _) => items.iter().map(|v: &Value| v.to_f64() as i64).collect(),
-            ValueView::Range(lo, hi) => (lo..=hi).collect(),
-            ValueView::RangeExcl(lo, hi) => (lo..hi).collect(),
-            ValueView::RangeExclStart(lo, hi) => ((lo + 1)..=hi).collect(),
-            ValueView::RangeExclBoth(lo, hi) => ((lo + 1)..hi).collect(),
-            _ => vec![value.to_f64() as i64],
-        }
-    }
 
     /// The largest `:nth` Range endpoint still expanded eagerly by
-    /// [`Self::subst_nth_indices`]. A substitution can never have more matches
+    /// [`crate::runtime::methods_string::subst_nth_indices`]. A substitution can never have more matches
     /// than the subject has characters, so anything past this is only ever
     /// clamped away — and expanding it costs 8 bytes per index.
     const NTH_EAGER_RANGE_LIMIT: i64 = 100_000;
 
-    /// Whether a `:nth` argument can only be turned into concrete indices once
-    /// the match count is known. `Whatever`/`WhateverCode` obviously can; so can
-    /// an unbounded Range: `:nth(2..*)` has an infinite upper end, and expanding
-    /// it eagerly asked for an `i64::MAX`-element `Vec` (a `capacity overflow`
-    /// abort). These go through `resolve_nth_value_indices`, which clamps every
-    /// Range flavour to the number of matches — the same resolution
-    /// `.match(:nth(...))` already uses. A small bounded Range stays on the
-    /// eager path, where its literal length also decides `result_is_list`.
-    pub(super) fn is_deferred_nth_value(value: &Value) -> bool {
-        // Any Callable (`*-1`, a block `{2}`) is called once the match count
-        // is known (`resolve_callable_nth`).
-        if matches!(value.view(), ValueView::Whatever | ValueView::Sub(_)) {
-            return true;
-        }
-        // A Seq (`1…3`) or lazy list has no eager expansion here either; the
-        // shared resolver reads it, as `.match` does.
-        if matches!(value.view(), ValueView::Seq(_) | ValueView::LazyList(_)) {
-            return true;
-        }
-        Self::deferred_nth_range_end(value).is_some()
-    }
 
-    /// Whether a deferred `:nth` value selects a span of matches, so the
-    /// substitution's `$/` is a list: a Range too large to expand eagerly, or a
-    /// Seq / lazy list (`1…3`). A Callable or `*` selects one.
-    // Cost: O(1).
-    pub(super) fn deferred_nth_is_multi(value: &Value) -> bool {
-        Self::deferred_nth_range_end(value).is_some()
-            || matches!(value.view(), ValueView::Seq(_) | ValueView::LazyList(_))
-    }
 
-    /// The upper endpoint of a `:nth` Range too large to expand eagerly, or
-    /// `None` when the value is not such a Range. Also the "this spec selects a
-    /// whole span of matches, not one" signal `result_is_list` needs.
-    pub(super) fn deferred_nth_range_end(value: &Value) -> Option<i64> {
-        let hi = match value.view() {
-            ValueView::Range(_, hi)
-            | ValueView::RangeExcl(_, hi)
-            | ValueView::RangeExclStart(_, hi)
-            | ValueView::RangeExclBoth(_, hi) => hi,
-            // A `GenericRange` was never expanded by `subst_nth_indices` at all
-            // (it fell through to the numify-the-whole-value arm); the deferred
-            // resolver understands it, including an `Inf`/`*` end.
-            ValueView::GenericRange { .. } => return Some(i64::MAX),
-            _ => return None,
-        };
-        (hi > Self::NTH_EAGER_RANGE_LIMIT).then_some(hi)
-    }
 
-    /// Build the `$/` value after a multi-match substitution. With a List-result
-    /// adverb (`:g`/`:x`/multi-`:nth`) `$/` is a (possibly empty) List of Match
-    /// objects; otherwise it is the single first Match, or Nil when nothing
-    /// matched.
-    ///
-    /// A capture that carries no subject of its own (the literal `.subst` path
-    /// publishes bare spans) shares one built here from `text`. Building it
-    /// converts the whole subject, so one per capture made a `:g` over `r`
-    /// matches O(n * r) -- the quadratic #9143 removed from the scans and the
-    /// nightly `t/regex/subst/subst-slow-path-linear.t` caught coming back.
-    // Cost: O(n + r), n = chars of `text`, r = captures; the fallback subject is
-    // built at most once.
-    pub(super) fn subst_match_var(
-        selected: &[RegexCaptures],
-        text: &str,
-        result_is_list: bool,
-    ) -> Value {
-        let fallback = std::cell::OnceCell::new();
-        let to_match = |c: &RegexCaptures| {
-            let target = c.target().cloned().unwrap_or_else(|| {
-                fallback
-                    .get_or_init(|| crate::runtime::MatchTarget::new(text))
-                    .clone()
-            });
-            Value::make_match_object_full(
-                c.from as i64,
-                c.to as i64,
-                &c.positional,
-                &c.named,
-                target,
-            )
-            .with_match_cursor_pos(c.narrowed_pos())
-        };
-        if result_is_list {
-            Value::array(selected.iter().map(to_match).collect()).item()
-        } else if let Some(c) = selected.first() {
-            to_match(c)
-        } else {
-            Value::NIL
-        }
-    }
 
     // Cost: the slow path for `.subst` (closure replacement, `:nth`/`:x`/`:c`/`:p`,
     // case adverbs, non-Str invocants); plain `Str.subst(Str|Regex, Str, :g?)` is
@@ -183,12 +83,12 @@ impl Interpreter {
                     // select 1-based match indices. The argument may be an Int, a
                     // list of Ints, or a Range (`:nth(1..3)`).
                     "nth" | "st" | "nd" | "rd" | "th" => {
-                        if Self::is_deferred_nth_value(value) {
+                        if is_deferred_nth_value(value) {
                             // Resolved later against the match count.
                             nth_deferred.push(value.clone());
                             nth.get_or_insert_with(Vec::new);
                         } else {
-                            let idxs = Self::subst_nth_indices(value);
+                            let idxs = subst_nth_indices(value);
                             nth.get_or_insert_with(Vec::new).extend(idxs);
                         }
                     }
@@ -298,7 +198,7 @@ impl Interpreter {
                 // deferred `Whatever` selects exactly one and is not.
                 let deferred_nth_is_range = nth_deferred
                     .iter()
-                    .any(Self::deferred_nth_is_multi);
+                    .any(deferred_nth_is_multi);
                 let single_nth = nth_len == Some(1) && !deferred_nth_is_range;
                 let nth_is_multi = nth_len.is_some_and(|n| n > 1) || deferred_nth_is_range;
                 let result_is_list =
@@ -371,7 +271,7 @@ impl Interpreter {
 
                     // Apply :nth - select specific 1-based match indices
                     if let Some(ref nth_list) = nth {
-                        Self::validate_subst_nth_list(nth_list)?;
+                        crate::runtime::methods_string_literal_subst::validate_subst_nth_list(nth_list)?;
                         let total = selected.len();
                         let mut indices: Vec<usize> = Vec::new();
                         for &n in nth_list {
@@ -411,7 +311,7 @@ impl Interpreter {
                         transforms,
                     };
                     let result = self.subst_replace_matches(&chars, &selected, &text, replacement)?;
-                    let match_var = Self::subst_match_var(&selected, &text, result_is_list);
+                    let match_var = subst_match_var(&selected, &text, result_is_list);
                     self.env.assign_match_var(match_var.clone());
                     self.publish_subst_capture_env(&match_var);
                     Ok(Value::str(result))
@@ -481,5 +381,110 @@ impl Interpreter {
                 ))
             }
         }
+    }
+}
+
+/// Only reached for values [`is_deferred_nth_value`] rejected, so
+/// every Range that gets here has a bounded, small upper end.
+fn subst_nth_indices(value: &Value) -> Vec<i64> {
+    match value.view() {
+        ValueView::Int(n) => vec![n],
+        ValueView::Array(items, _) => items.iter().map(|v: &Value| v.to_f64() as i64).collect(),
+        ValueView::Range(lo, hi) => (lo..=hi).collect(),
+        ValueView::RangeExcl(lo, hi) => (lo..hi).collect(),
+        ValueView::RangeExclStart(lo, hi) => ((lo + 1)..=hi).collect(),
+        ValueView::RangeExclBoth(lo, hi) => ((lo + 1)..hi).collect(),
+        _ => vec![value.to_f64() as i64],
+    }
+}
+
+/// Whether a `:nth` argument can only be turned into concrete indices once
+/// the match count is known. `Whatever`/`WhateverCode` obviously can; so can
+/// an unbounded Range: `:nth(2..*)` has an infinite upper end, and expanding
+/// it eagerly asked for an `i64::MAX`-element `Vec` (a `capacity overflow`
+/// abort). These go through `resolve_nth_value_indices`, which clamps every
+/// Range flavour to the number of matches — the same resolution
+/// `.match(:nth(...))` already uses. A small bounded Range stays on the
+/// eager path, where its literal length also decides `result_is_list`.
+pub(super) fn is_deferred_nth_value(value: &Value) -> bool {
+    // Any Callable (`*-1`, a block `{2}`) is called once the match count
+    // is known (`resolve_callable_nth`).
+    if matches!(value.view(), ValueView::Whatever | ValueView::Sub(_)) {
+        return true;
+    }
+    // A Seq (`1…3`) or lazy list has no eager expansion here either; the
+    // shared resolver reads it, as `.match` does.
+    if matches!(value.view(), ValueView::Seq(_) | ValueView::LazyList(_)) {
+        return true;
+    }
+    deferred_nth_range_end(value).is_some()
+}
+
+/// Whether a deferred `:nth` value selects a span of matches, so the
+/// substitution's `$/` is a list: a Range too large to expand eagerly, or a
+/// Seq / lazy list (`1…3`). A Callable or `*` selects one.
+// Cost: O(1).
+pub(super) fn deferred_nth_is_multi(value: &Value) -> bool {
+    deferred_nth_range_end(value).is_some()
+        || matches!(value.view(), ValueView::Seq(_) | ValueView::LazyList(_))
+}
+
+/// The upper endpoint of a `:nth` Range too large to expand eagerly, or
+/// `None` when the value is not such a Range. Also the "this spec selects a
+/// whole span of matches, not one" signal `result_is_list` needs.
+pub(super) fn deferred_nth_range_end(value: &Value) -> Option<i64> {
+    let hi = match value.view() {
+        ValueView::Range(_, hi)
+        | ValueView::RangeExcl(_, hi)
+        | ValueView::RangeExclStart(_, hi)
+        | ValueView::RangeExclBoth(_, hi) => hi,
+        // A `GenericRange` was never expanded by `subst_nth_indices` at all
+        // (it fell through to the numify-the-whole-value arm); the deferred
+        // resolver understands it, including an `Inf`/`*` end.
+        ValueView::GenericRange { .. } => return Some(i64::MAX),
+        _ => return None,
+    };
+    (hi > crate::runtime::Interpreter::NTH_EAGER_RANGE_LIMIT).then_some(hi)
+}
+
+/// Build the `$/` value after a multi-match substitution. With a List-result
+/// adverb (`:g`/`:x`/multi-`:nth`) `$/` is a (possibly empty) List of Match
+/// objects; otherwise it is the single first Match, or Nil when nothing
+/// matched.
+///
+/// A capture that carries no subject of its own (the literal `.subst` path
+/// publishes bare spans) shares one built here from `text`. Building it
+/// converts the whole subject, so one per capture made a `:g` over `r`
+/// matches O(n * r) -- the quadratic #9143 removed from the scans and the
+/// nightly `t/regex/subst/subst-slow-path-linear.t` caught coming back.
+// Cost: O(n + r), n = chars of `text`, r = captures; the fallback subject is
+// built at most once.
+pub(super) fn subst_match_var(
+    selected: &[RegexCaptures],
+    text: &str,
+    result_is_list: bool,
+) -> Value {
+    let fallback = std::cell::OnceCell::new();
+    let to_match = |c: &RegexCaptures| {
+        let target = c.target().cloned().unwrap_or_else(|| {
+            fallback
+                .get_or_init(|| crate::runtime::MatchTarget::new(text))
+                .clone()
+        });
+        Value::make_match_object_full(
+            c.from as i64,
+            c.to as i64,
+            &c.positional,
+            &c.named,
+            target,
+        )
+        .with_match_cursor_pos(c.narrowed_pos())
+    };
+    if result_is_list {
+        Value::array(selected.iter().map(to_match).collect()).item()
+    } else if let Some(c) = selected.first() {
+        to_match(c)
+    } else {
+        Value::NIL
     }
 }

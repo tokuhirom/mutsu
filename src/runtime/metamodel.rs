@@ -30,14 +30,6 @@ impl Interpreter {
 
 
 
-    fn custom_type_id(type_val: &Value, op: &str) -> Result<u64, RuntimeError> {
-        match type_val.view() {
-            ValueView::CustomType(c) => Ok(c.id),
-            _ => Err(RuntimeError::new(format!(
-                "{op}: first argument must be a custom type"
-            ))),
-        }
-    }
 
     /// Metamodel::Primitives.install_method_cache($type, %cache, :$authoritative = True)
     // Cost: O(c), c = entries of the cache.
@@ -46,7 +38,7 @@ impl Interpreter {
             .first()
             .cloned()
             .ok_or_else(|| RuntimeError::new("install_method_cache requires a type argument"))?;
-        let id = Self::custom_type_id(&type_val, "install_method_cache")?;
+        let id = custom_type_id(&type_val, "install_method_cache")?;
         let mut entries = Vec::new();
         if let Some(cache) = args.get(1)
             && let ValueView::Hash(items) = cache.view()
@@ -458,7 +450,7 @@ impl Interpreter {
         let Some(how) = self.types.registry().class_how_values.get(class_name).cloned() else {
             return Ok(());
         };
-        if !Self::is_how_with_role_mixed_in(&how) {
+        if !crate::runtime::methods_classhow_attribute::is_how_with_role_mixed_in(&how) {
             return Ok(());
         }
         if self.class_how_compose_hook(class_name) {
@@ -753,6 +745,15 @@ impl Interpreter {
             }
         }
         Ok(())
+    }
+}
+
+fn custom_type_id(type_val: &Value, op: &str) -> Result<u64, RuntimeError> {
+    match type_val.view() {
+        ValueView::CustomType(c) => Ok(c.id),
+        _ => Err(RuntimeError::new(format!(
+            "{op}: first argument must be a custom type"
+        ))),
     }
 }
 

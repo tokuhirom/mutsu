@@ -22,7 +22,7 @@ impl Interpreter {
         let target = self.settle_regex_comb_seq(target)?;
         // A role mixin over a list-ish value greps the inner elements (see
         // mixin_iteration_target on the map dispatch).
-        let target = Self::mixin_iteration_target(target);
+        let target = crate::runtime::methods_dispatch_match2::mixin_iteration_target(target);
         // The matcher binds to grep's `Mu $test` parameter, which reads a
         // `Proxy` once: `@t.grep($obj.state)` with an `is rw` `state` returning
         // a Proxy (Tinky) greps by the value FETCH answers, not by the Proxy.
@@ -79,7 +79,7 @@ impl Interpreter {
         // `($: Mu $t, *%_)`), so a call without one resolves none of them
         // (#11630) -- adverbs or not.
         if positional_args.is_empty() {
-            return Err(Self::grep_no_matcher_error(&target, args));
+            return Err(crate::runtime::methods_collection_ops::grep_no_matcher::grep_no_matcher_error(&target, args));
         }
         let args = &positional_args;
 
@@ -111,7 +111,7 @@ impl Interpreter {
         if matches!(grep_adverb, GrepAdverb::V)
             && Self::is_lazy_pipe_source(&target)
             && let Some(func) = args.first().cloned()
-            && let Some(pipe) = Self::make_lazy_pipe(target.clone(), func, true)
+            && let Some(pipe) = crate::runtime::methods_collection::make_lazy_pipe(target.clone(), func, true)
         {
             return Ok(pipe);
         }
@@ -159,12 +159,12 @@ impl Interpreter {
                     match self.eval_grep_over_items(args.first().cloned(), vec![value]) {
                         Ok(kept) => filtered_values.extend(Self::value_to_list(&kept)),
                         Err(e) => {
-                            quit = Some(Self::supply_stage_quit_reason(e)?);
+                            quit = Some(crate::runtime::methods_supply_dispatch::supply_stage_quit_reason(e)?);
                             break;
                         }
                     }
                 }
-                Ok(Self::static_supply_from_stage(
+                Ok(crate::runtime::methods_supply_dispatch::static_supply_from_stage(
                     filtered_values,
                     &attributes.as_map(),
                     quit,

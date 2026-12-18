@@ -798,7 +798,7 @@ impl Interpreter {
                                             cursor,
                                         ) {
                                             Some((end, returned_match)) => {
-                                                let inner = Self::grammar_method_captures(
+                                                let inner = crate::runtime::regex::regex_grammar_method::grammar_method_captures(
                                                     pos, end, returned_match,
                                                 );
                                                 let (end, delta) = self

@@ -63,7 +63,7 @@ impl Interpreter {
     pub(crate) fn bind_hook_routine_lexically(&mut self, name: &str, value: &Value) -> bool {
         let subscript_dispatcher = name.starts_with("postcircumfix:<")
             && crate::lexical_builtin_op::binds_lexically(name)
-            && Self::is_builtin_operator_dispatcher(value);
+            && crate::runtime::lexical_imports::is_builtin_operator_dispatcher(value);
         // `&MAIN` is read by name when the program ends, not through a call
         // site, so it stays an env binding.
         if (name.contains(':') && !subscript_dispatcher)

@@ -51,7 +51,7 @@ impl Interpreter {
                 .deref_container()
         };
         let (ty, stash) = (operand(0), operand(1));
-        let Some(key) = Self::who_override_key(&ty) else {
+        let Some(key) = who_override_key(&ty) else {
             return Err(RuntimeError::new(
                 "nqp::setwho needs a type object as its first operand",
             ));
@@ -60,16 +60,6 @@ impl Interpreter {
         Ok(ty)
     }
 
-    /// The key a type object's `.WHO` replacement is filed under: a package by
-    /// name, a `create_type` type object by its identity.
-    // Cost: O(1).
-    pub(crate) fn who_override_key(ty: &Value) -> Option<String> {
-        match ty.view() {
-            ValueView::Package(name) => Some(name.resolve().to_string()),
-            ValueView::CustomType(c) => Some(format!("\u{0}custom-type#{}", c.id)),
-            _ => None,
-        }
-    }
 
 
     /// `nqp::rebless($obj, $type)`: give `$obj` the type `$type`, which must be
@@ -113,6 +103,17 @@ impl Interpreter {
             result = self.eval_does_values_mutating(result, role)?;
         }
         Ok(result)
+    }
+}
+
+/// The key a type object's `.WHO` replacement is filed under: a package by
+/// name, a `create_type` type object by its identity.
+// Cost: O(1).
+pub(crate) fn who_override_key(ty: &Value) -> Option<String> {
+    match ty.view() {
+        ValueView::Package(name) => Some(name.resolve().to_string()),
+        ValueView::CustomType(c) => Some(format!("\u{0}custom-type#{}", c.id)),
+        _ => None,
     }
 }
 

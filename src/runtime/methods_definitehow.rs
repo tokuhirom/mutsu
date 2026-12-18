@@ -29,18 +29,18 @@ impl Interpreter {
         let name = match target.view() {
             ValueView::Package(name) => name.resolve(),
             ValueView::Instance { class_name, .. } => class_name.resolve(),
-            _ => return Some(Err(Self::definitehow_method_not_found(method))),
+            _ => return Some(Err(definitehow_method_not_found(method))),
         };
         let (base, smiley) = crate::runtime::types::strip_type_smiley(&name);
         let Some(smiley) = smiley else {
             // `Int.^base_type` / `Int.^definite`: the receiver's metaclass is
             // `ClassHOW`, which has neither method.
-            return Some(Err(Self::definitehow_method_not_found(method)));
+            return Some(Err(definitehow_method_not_found(method)));
         };
         if smiley == ":_" {
             // `:_` asserts nothing, so Rakudo folds `Any:_` back to plain `Any`
             // — a `ClassHOW`, with neither method.
-            return Some(Err(Self::definitehow_method_not_found(method)));
+            return Some(Err(definitehow_method_not_found(method)));
         }
         Some(Ok(match method {
             "base_type" => Value::package(Symbol::intern(base)),
@@ -48,10 +48,11 @@ impl Interpreter {
         }))
     }
 
-    fn definitehow_method_not_found(method: &str) -> RuntimeError {
-        RuntimeError::new(format!(
-            "X::Method::NotFound: No such method '{method}' for invocant of type \
-             'Perl6::Metamodel::ClassHOW'"
-        ))
-    }
+}
+
+fn definitehow_method_not_found(method: &str) -> RuntimeError {
+    RuntimeError::new(format!(
+        "X::Method::NotFound: No such method '{method}' for invocant of type \
+         'Perl6::Metamodel::ClassHOW'"
+    ))
 }

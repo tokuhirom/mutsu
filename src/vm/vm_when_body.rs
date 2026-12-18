@@ -36,7 +36,7 @@ impl Interpreter {
             Ok(()) => {}
             // A coroutine suspension, not an exit: park where the body goes
             // on (#20566).
-            Err(e) if Self::is_gather_take_limit_signal(&e) => {
+            Err(e) if crate::vm::vm_try_catch_gather::is_gather_take_limit_signal(&e) => {
                 match self.park_clause_gather_suspend(code, when_ip, end, e, stack_base) {
                     Ok(e) => return Err(e),
                     Err(e) => {

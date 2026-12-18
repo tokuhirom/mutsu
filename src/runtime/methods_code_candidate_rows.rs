@@ -53,7 +53,7 @@ impl Interpreter {
         let _ = (target, data, &args);
         if op == CodeOp::AddDispatchee && args.len() == 1 {
             let (package, name) = (data.package.resolve(), data.name.resolve());
-            Self::grow_captured_dispatcher(data, &args[0]);
+            crate::runtime::dispatch_proto_dispatchee::grow_captured_dispatcher(data, &args[0]);
             return Some(
                 self.add_routine_dispatchee(&package, &name, &args[0])
                     .map(|()| target.clone()),

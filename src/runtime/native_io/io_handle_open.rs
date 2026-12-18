@@ -71,7 +71,7 @@ impl Interpreter {
         target_val: &Value,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let target = Self::io_handle_attrs(target_val);
+        let target = crate::runtime::native_io::io_handle::io_handle_attrs(target_val);
         // A handle already bound to a standard stream has no filesystem
         // path to reopen: its `path` attribute is the sentinel name
         // ("STDOUT"/"STDERR"/"STDIN"), which `.path` reports as
@@ -83,7 +83,7 @@ impl Interpreter {
         // live stream and returns `self`, so `$*OUT.open(:w) === $*OUT`.
         // (The `open` *sub* on `$*OUT.path` keeps its own fresh-handle
         // behaviour, which matches Rakudo too; see `builtin_open`.)
-        if let Some(id) = Self::handle_id_from_value(target_val)
+        if let Some(id) = crate::runtime::handle_io::handle_id_from_value(target_val)
             && self
                 .io.io_handles()
                 .with(id, |state| state.target != IoHandleTarget::File)

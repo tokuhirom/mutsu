@@ -233,7 +233,7 @@ impl Interpreter {
         // snapshot for: a parametric role pun (`$r does Native[$r, $lib]`,
         // once per `is native` routine) has an empty body (#18003).
         let saved_functions_keys: HashSet<String> = if per_entry
-            || !body_plan.iter().any(Self::class_body_op_publishes_routines)
+            || !body_plan.iter().any(crate::runtime::registration_class_body_tail::class_body_op_publishes_routines)
         {
             HashSet::new()
         } else {
@@ -711,7 +711,7 @@ impl Interpreter {
             is_raw: false,
             declarator: crate::ast::RoutineDeclarator::Method,
             empty_sig: false,
-            is_stub: Self::is_stub_routine_body(proto_body),
+            is_stub: crate::runtime::registration::is_stub_routine_body(proto_body),
             return_type: return_type.clone(),
             is_default: false,
             deprecated_message: None,
@@ -820,7 +820,7 @@ impl Interpreter {
         if let Stmt::Expr(Expr::AnonSubParams { params, body, .. }) = stmt
             && params.first().map(String::as_str) == Some("self")
         {
-            Self::validate_attr_declared_in_class(&cx.attr_ctx(), body)?;
+            crate::runtime::registration_class_attr::validate_attr_declared_in_class(&cx.attr_ctx(), body)?;
         }
         // BEGIN phasers and EVAL calls in class bodies may fail
         // (e.g. `BEGIN EVAL q[has $.x]` or `EVAL q[has $.x]`).

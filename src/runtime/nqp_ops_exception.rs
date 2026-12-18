@@ -205,7 +205,7 @@ impl Interpreter {
             // after the first), as MoarVM renders it. An exception that was
             // never thrown has none.
             // Cost: O(f), f = frames in the backtrace.
-            "backtracestrings" => Ok(Value::vm_array(Self::nqp_backtrace_strings(&arg(args, 0)))),
+            "backtracestrings" => Ok(Value::vm_array(nqp_backtrace_strings(&arg(args, 0)))),
             _ => return None,
         })
     }
@@ -270,31 +270,32 @@ impl Interpreter {
         }
     }
 
-    /// The `nqp::backtracestrings` lines of a thrown exception: read from the
-    /// `Backtrace` its Raku exception object carries.
-    // Cost: O(f), f = frames in the backtrace.
-    fn nqp_backtrace_strings(ex: &Value) -> Vec<Value> {
-        let raku_ex = boot_field(ex, "payload").unwrap_or_else(|| ex.clone());
-        let ValueView::Instance { attributes, .. } = raku_ex.view() else {
-            return Vec::new();
-        };
-        let Some(bt) = attributes.as_map().get("backtrace").cloned() else {
-            return Vec::new();
-        };
-        let ValueView::Instance { attributes, .. } = bt.view() else {
-            return Vec::new();
-        };
-        use crate::builtins::backtrace_methods::{frame_field, frames_of};
-        frames_of(&attributes)
-            .iter()
-            .enumerate()
-            .map(|(i, frame)| {
-                let file = frame_field(frame, "file");
-                let line = frame_field(frame, "line");
-                let sub = frame_field(frame, "subname");
-                let lead = if i == 0 { "   at" } else { " from" };
-                Value::str(format!("{lead} {file}:{line}  ({file}:{sub})"))
-            })
-            .collect()
-    }
+}
+
+/// The `nqp::backtracestrings` lines of a thrown exception: read from the
+/// `Backtrace` its Raku exception object carries.
+// Cost: O(f), f = frames in the backtrace.
+fn nqp_backtrace_strings(ex: &Value) -> Vec<Value> {
+    let raku_ex = boot_field(ex, "payload").unwrap_or_else(|| ex.clone());
+    let ValueView::Instance { attributes, .. } = raku_ex.view() else {
+        return Vec::new();
+    };
+    let Some(bt) = attributes.as_map().get("backtrace").cloned() else {
+        return Vec::new();
+    };
+    let ValueView::Instance { attributes, .. } = bt.view() else {
+        return Vec::new();
+    };
+    use crate::builtins::backtrace_methods::{frame_field, frames_of};
+    frames_of(&attributes)
+        .iter()
+        .enumerate()
+        .map(|(i, frame)| {
+            let file = frame_field(frame, "file");
+            let line = frame_field(frame, "line");
+            let sub = frame_field(frame, "subname");
+            let lead = if i == 0 { "   at" } else { " from" };
+            Value::str(format!("{lead} {file}:{line}  ({file}:{sub})"))
+        })
+        .collect()
 }

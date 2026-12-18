@@ -27,7 +27,7 @@
 use super::*;
 use crate::regex_source_scan::{pattern_has_code, scan_source_names};
 
-/// How deep [`Interpreter::smartmatch_value_sync`] follows nested containers
+/// How deep [`crate::vm::vm_smartmatch_sync::smartmatch_value_sync`] follows nested containers
 /// before it starts remembering the mutable ones it has visited, so a
 /// self-referential structure (`@a[0] = @a`) cannot recurse forever.
 const VALUE_SYNC_TRACK_DEPTH: usize = 64;
@@ -42,214 +42,6 @@ fn merge_names(have: &mut Vec<String>, more: &[String]) {
 }
 
 impl Interpreter {
-    /// What must be published before the RHS compiled into `[rhs_start,
-    /// rhs_end)` runs: the variables every regex literal, and every
-    /// `s///`/`S///` pattern and replacement, in it can name
-    /// ([`regex_pattern_var_names`], [`subst_replacement_var_names`]). A
-    /// `tr///` interpolates nothing. Any other op needs nothing: a routine,
-    /// method or closure it reaches reads its free variables the way it does
-    /// for a plain call. A regex the RHS only *computes* (`$x ~~ $re`) is
-    /// covered after the RHS has run, by [`Self::smartmatch_value_sync`].
-    // Cost: O(r + p), r = ops of the RHS, p = total source length of its regex
-    // literals and substitutions.
-    pub(super) fn smartmatch_rhs_sync(
-        code: &CompiledCode,
-        rhs_start: usize,
-        rhs_end: usize,
-    ) -> Vec<String> {
-        let const_str = |idx: u32| match code.constants.get(idx as usize).map(Value::view) {
-            Some(ValueView::Str(s)) => s.to_string(),
-            _ => String::new(),
-        };
-        let mut names = Vec::new();
-        for op in code.ops.get(rhs_start..rhs_end).unwrap_or(&[]) {
-            let const_idx = match op {
-                OpCode::LoadConst(idx) => *idx,
-                OpCode::LoadRegexClosure { const_idx, .. } => *const_idx,
-                OpCode::Subst {
-                    pattern_idx,
-                    replacement_idx,
-                    ..
-                }
-                | OpCode::NonDestructiveSubst {
-                    pattern_idx,
-                    replacement_idx,
-                    ..
-                } => {
-                    merge_names(
-                        &mut names,
-                        &regex_pattern_var_names(&const_str(*pattern_idx)),
-                    );
-                    merge_names(
-                        &mut names,
-                        &subst_replacement_var_names(&const_str(*replacement_idx)),
-                    );
-                    continue;
-                }
-                _ => continue,
-            };
-            match code.constants.get(const_idx as usize).map(Value::view) {
-                Some(ValueView::Regex(pattern)) => {
-                    merge_names(&mut names, &regex_pattern_var_names(pattern.as_str()))
-                }
-                Some(ValueView::RegexWithAdverbs(adverbs)) => merge_names(
-                    &mut names,
-                    &regex_pattern_var_names(adverbs.pattern.as_str()),
-                ),
-                _ => {}
-            }
-        }
-        names
-    }
-
-    /// What must be published before the smartmatch itself runs `left`
-    /// against the RHS *value* `right`: a regex value names the variables in
-    /// its pattern; a junction, a list, a pair, a capture or a mixin is
-    /// searched for the regexes it holds (the match visits those elements
-    /// anyway), and so is a hash when `left` is a hash (`Hash ~~ Hash` matches
-    /// value against value; any other `~~ %h` is a key lookup and runs no
-    /// regex). Any other value (a type object, a scalar, a range, an instance
-    /// with a user `ACCEPTS`, a callable) reads nothing by a runtime-parsed
-    /// name.
-    ///
-    /// Nor does a value whose elements need user code to reach: the match
-    /// never runs that code. A lazy list RHS answers `False` without being
-    /// reified (as in Rakudo), and a nested `Proxy` or unforced lazy thunk is
-    /// compared as it stands. The op FETCHes / forces a *top-level* one before
-    /// calling this (Rakudo decontainerizes the RHS too), and a forced thunk's
-    /// cached value is searched like any other.
-    // Cost: O(k + p), k = elements reachable in `right` (the match visits them
-    // too), p = total pattern length of the regexes among them; O(1) for a
-    // non-container value.
-    pub(super) fn smartmatch_value_sync(left: &Value, right: &Value) -> Vec<String> {
-        let left_is_hash = left.with_deref(|l| matches!(l.view(), ValueView::Hash(_)));
-        let mut names = Vec::new();
-        let mut seen = std::collections::HashSet::new();
-        Self::value_sync_at(right, left_is_hash, 0, &mut seen, &mut names);
-        names
-    }
-
-    fn value_sync_at(
-        value: &Value,
-        left_is_hash: bool,
-        depth: usize,
-        seen: &mut std::collections::HashSet<usize>,
-        names: &mut Vec<String>,
-    ) {
-        // Past the tracking depth, visit each mutable container once: only an
-        // `Array`, a `Hash` or a container cell can close a cycle.
-        let first_visit = |seen: &mut std::collections::HashSet<usize>, addr: usize| {
-            depth <= VALUE_SYNC_TRACK_DEPTH || seen.insert(addr)
-        };
-        let each = |items: &mut dyn Iterator<Item = &Value>,
-                    seen: &mut std::collections::HashSet<usize>,
-                    names: &mut Vec<String>| {
-            for item in items {
-                Self::value_sync_at(item, left_is_hash, depth + 1, seen, names);
-            }
-        };
-        // A lazy `Match` holds no regex the smartmatch would run -- it falls in
-        // the same no-op bucket as the eager Instance it presents as -- and
-        // `view()` would force its materialization. That cost is per element:
-        // `$s ~~ s:g/../../` returns the list of every occurrence's Match, and
-        // syncing it used to materialize (and then drop) each one.
-        if value.is_lazy_match_value() {
-            return;
-        }
-        match value.view() {
-            ValueView::Regex(pattern) => {
-                merge_names(names, &regex_pattern_var_names(pattern.as_str()))
-            }
-            ValueView::RegexWithAdverbs(adverbs) => {
-                merge_names(names, &regex_pattern_var_names(adverbs.pattern.as_str()))
-            }
-            ValueView::Routine {
-                captured_regex: Some(inner),
-                ..
-            } => Self::value_sync_at(inner, left_is_hash, depth + 1, seen, names),
-            ValueView::Junction { values, .. } => each(&mut values.iter(), seen, names),
-            ValueView::Array(items, _) => {
-                if first_visit(seen, crate::gc::Gc::as_ptr(&items) as usize) {
-                    each(&mut items.iter(), seen, names)
-                }
-            }
-            ValueView::Seq(body) | ValueView::HyperSeq(body) | ValueView::RaceSeq(body) => {
-                each(&mut body.iter(), seen, names)
-            }
-            ValueView::Slip(items) => each(&mut items.iter(), seen, names),
-            ValueView::Hash(map) if left_is_hash => {
-                if first_visit(seen, crate::gc::Gc::as_ptr(&map) as usize) {
-                    each(&mut map.values(), seen, names)
-                }
-            }
-            ValueView::Pair(_, v) => Self::value_sync_at(v, left_is_hash, depth + 1, seen, names),
-            ValueView::ValuePair(_, v) => {
-                Self::value_sync_at(v, left_is_hash, depth + 1, seen, names)
-            }
-            ValueView::Capture { positional, named } => {
-                each(&mut positional.iter().chain(named.values()), seen, names)
-            }
-            ValueView::Mixin(inner, _) => {
-                Self::value_sync_at(inner, left_is_hash, depth + 1, seen, names)
-            }
-            ValueView::Scalar(inner) => {
-                Self::value_sync_at(inner, left_is_hash, depth + 1, seen, names)
-            }
-            ValueView::VarRef { value, .. } => {
-                Self::value_sync_at(value, left_is_hash, depth + 1, seen, names)
-            }
-            ValueView::ContainerRef(cell) | ValueView::ContainerView(cell) => {
-                if first_visit(seen, crate::gc::Gc::as_ptr(&cell) as usize) {
-                    let inner = value.deref_container();
-                    Self::value_sync_at(&inner, left_is_hash, depth + 1, seen, names)
-                }
-            }
-            ValueView::LazyThunk(thunk) => {
-                let cached = thunk.cache.lock().ok().and_then(|c| c.clone());
-                if let Some(v) = cached {
-                    Self::value_sync_at(&v, left_is_hash, depth + 1, seen, names)
-                }
-            }
-            _ => {}
-        }
-    }
-
-    /// [`Self::smartmatch_rhs_sync`] and [`Self::smartmatch_rhs_adverb_names`]
-    /// of the `SmartMatchExpr` op whose RHS is `[rhs_start, rhs_end)`, computed
-    /// for every such op of the chunk on first use and memoized on it: both
-    /// are pure functions of the chunk's ops and constants.
-    // Cost: O(1) after the chunk's first smartmatch; that first call is
-    // O(o + p), o = the chunk's ops, p = the total length of the patterns its
-    // smartmatch RHSs hold.
-    pub(super) fn smartmatch_rhs_names(
-        code: &CompiledCode,
-        rhs_start: usize,
-        rhs_end: usize,
-    ) -> std::sync::Arc<crate::opcode::SmartMatchRhsNames> {
-        let compute = |start: usize, end: usize| {
-            std::sync::Arc::new(crate::opcode::SmartMatchRhsNames {
-                sync: Self::smartmatch_rhs_sync(code, start, end),
-                adverb: Self::smartmatch_rhs_adverb_names(code, start, end),
-            })
-        };
-        let table = code.smartmatch_rhs_names.get_or_init(|| {
-            code.ops
-                .iter()
-                .enumerate()
-                .filter_map(|(i, op)| match op {
-                    OpCode::SmartMatchExpr { rhs_end, .. } => {
-                        Some((i + 1, compute(i + 1, *rhs_end as usize)))
-                    }
-                    _ => None,
-                })
-                .collect()
-        });
-        match table.get(&rhs_start) {
-            Some(names) => std::sync::Arc::clone(names),
-            None => compute(rhs_start, rhs_end),
-        }
-    }
-
     /// Whether the RHS `[rhs_start, rhs_end)` is a lone regex literal load
     /// whose closure will carry every one of `names` itself: each is captured
     /// from a local slot that holds a value, so `capture_regex_closure` takes
@@ -289,39 +81,239 @@ impl Interpreter {
         }
     }
 
-    /// The variables the regex-with-adverbs literals (`m:i/$re/`) in the RHS
-    /// ops `[rhs_start, rhs_end)` can name. Their pattern text is resolved by
-    /// name, so unlike a plain regex literal they need a slot-only local that
-    /// holds a value published too.
-    // Cost: O(r + p), r = ops of the RHS, p = total pattern length of its
-    // adverbed regex literals.
-    pub(super) fn smartmatch_rhs_adverb_names(
-        code: &CompiledCode,
-        rhs_start: usize,
-        rhs_end: usize,
-    ) -> Vec<String> {
-        let mut names = Vec::new();
-        for op in code.ops.get(rhs_start..rhs_end).unwrap_or(&[]) {
-            let OpCode::LoadConst(idx) = op else { continue };
-            if let Some(ValueView::RegexWithAdverbs(adverbs)) =
-                code.constants.get(*idx as usize).map(Value::view)
-            {
-                merge_names(
-                    &mut names,
-                    &regex_pattern_var_names(adverbs.pattern.as_str()),
-                );
-            }
-        }
-        names
-    }
-
-    /// Publish the set slots [`Self::smartmatch_rhs_adverb_names`] named.
+    /// Publish the set slots [`crate::vm::vm_smartmatch_sync::smartmatch_rhs_adverb_names`] named.
     // Cost: O(n), n = names.
     pub(super) fn apply_smartmatch_adverb_sync(&mut self, code: &CompiledCode, names: &[String]) {
         if !names.is_empty() {
             self.sync_regex_interpolation_env_for_names(code, names, true);
         }
     }
+}
+
+/// What must be published before the RHS compiled into `[rhs_start,
+/// rhs_end)` runs: the variables every regex literal, and every
+/// `s///`/`S///` pattern and replacement, in it can name
+/// ([`regex_pattern_var_names`], [`subst_replacement_var_names`]). A
+/// `tr///` interpolates nothing. Any other op needs nothing: a routine,
+/// method or closure it reaches reads its free variables the way it does
+/// for a plain call. A regex the RHS only *computes* (`$x ~~ $re`) is
+/// covered after the RHS has run, by [`smartmatch_value_sync`].
+// Cost: O(r + p), r = ops of the RHS, p = total source length of its regex
+// literals and substitutions.
+pub(super) fn smartmatch_rhs_sync(
+    code: &CompiledCode,
+    rhs_start: usize,
+    rhs_end: usize,
+) -> Vec<String> {
+    let const_str = |idx: u32| match code.constants.get(idx as usize).map(Value::view) {
+        Some(ValueView::Str(s)) => s.to_string(),
+        _ => String::new(),
+    };
+    let mut names = Vec::new();
+    for op in code.ops.get(rhs_start..rhs_end).unwrap_or(&[]) {
+        let const_idx = match op {
+            OpCode::LoadConst(idx) => *idx,
+            OpCode::LoadRegexClosure { const_idx, .. } => *const_idx,
+            OpCode::Subst {
+                pattern_idx,
+                replacement_idx,
+                ..
+            }
+            | OpCode::NonDestructiveSubst {
+                pattern_idx,
+                replacement_idx,
+                ..
+            } => {
+                merge_names(
+                    &mut names,
+                    &regex_pattern_var_names(&const_str(*pattern_idx)),
+                );
+                merge_names(
+                    &mut names,
+                    &subst_replacement_var_names(&const_str(*replacement_idx)),
+                );
+                continue;
+            }
+            _ => continue,
+        };
+        match code.constants.get(const_idx as usize).map(Value::view) {
+            Some(ValueView::Regex(pattern)) => {
+                merge_names(&mut names, &regex_pattern_var_names(pattern.as_str()))
+            }
+            Some(ValueView::RegexWithAdverbs(adverbs)) => merge_names(
+                &mut names,
+                &regex_pattern_var_names(adverbs.pattern.as_str()),
+            ),
+            _ => {}
+        }
+    }
+    names
+}
+
+/// What must be published before the smartmatch itself runs `left`
+/// against the RHS *value* `right`: a regex value names the variables in
+/// its pattern; a junction, a list, a pair, a capture or a mixin is
+/// searched for the regexes it holds (the match visits those elements
+/// anyway), and so is a hash when `left` is a hash (`Hash ~~ Hash` matches
+/// value against value; any other `~~ %h` is a key lookup and runs no
+/// regex). Any other value (a type object, a scalar, a range, an instance
+/// with a user `ACCEPTS`, a callable) reads nothing by a runtime-parsed
+/// name.
+///
+/// Nor does a value whose elements need user code to reach: the match
+/// never runs that code. A lazy list RHS answers `False` without being
+/// reified (as in Rakudo), and a nested `Proxy` or unforced lazy thunk is
+/// compared as it stands. The op FETCHes / forces a *top-level* one before
+/// calling this (Rakudo decontainerizes the RHS too), and a forced thunk's
+/// cached value is searched like any other.
+// Cost: O(k + p), k = elements reachable in `right` (the match visits them
+// too), p = total pattern length of the regexes among them; O(1) for a
+// non-container value.
+pub(super) fn smartmatch_value_sync(left: &Value, right: &Value) -> Vec<String> {
+    let left_is_hash = left.with_deref(|l| matches!(l.view(), ValueView::Hash(_)));
+    let mut names = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    value_sync_at(right, left_is_hash, 0, &mut seen, &mut names);
+    names
+}
+
+fn value_sync_at(
+    value: &Value,
+    left_is_hash: bool,
+    depth: usize,
+    seen: &mut std::collections::HashSet<usize>,
+    names: &mut Vec<String>,
+) {
+    // Past the tracking depth, visit each mutable container once: only an
+    // `Array`, a `Hash` or a container cell can close a cycle.
+    let first_visit = |seen: &mut std::collections::HashSet<usize>, addr: usize| {
+        depth <= VALUE_SYNC_TRACK_DEPTH || seen.insert(addr)
+    };
+    let each = |items: &mut dyn Iterator<Item = &Value>,
+                seen: &mut std::collections::HashSet<usize>,
+                names: &mut Vec<String>| {
+        for item in items {
+            value_sync_at(item, left_is_hash, depth + 1, seen, names);
+        }
+    };
+    // A lazy `Match` holds no regex the smartmatch would run -- it falls in
+    // the same no-op bucket as the eager Instance it presents as -- and
+    // `view()` would force its materialization. That cost is per element:
+    // `$s ~~ s:g/../../` returns the list of every occurrence's Match, and
+    // syncing it used to materialize (and then drop) each one.
+    if value.is_lazy_match_value() {
+        return;
+    }
+    match value.view() {
+        ValueView::Regex(pattern) => merge_names(names, &regex_pattern_var_names(pattern.as_str())),
+        ValueView::RegexWithAdverbs(adverbs) => {
+            merge_names(names, &regex_pattern_var_names(adverbs.pattern.as_str()))
+        }
+        ValueView::Routine {
+            captured_regex: Some(inner),
+            ..
+        } => value_sync_at(inner, left_is_hash, depth + 1, seen, names),
+        ValueView::Junction { values, .. } => each(&mut values.iter(), seen, names),
+        ValueView::Array(items, _) => {
+            if first_visit(seen, crate::gc::Gc::as_ptr(&items) as usize) {
+                each(&mut items.iter(), seen, names)
+            }
+        }
+        ValueView::Seq(body) | ValueView::HyperSeq(body) | ValueView::RaceSeq(body) => {
+            each(&mut body.iter(), seen, names)
+        }
+        ValueView::Slip(items) => each(&mut items.iter(), seen, names),
+        ValueView::Hash(map) if left_is_hash => {
+            if first_visit(seen, crate::gc::Gc::as_ptr(&map) as usize) {
+                each(&mut map.values(), seen, names)
+            }
+        }
+        ValueView::Pair(_, v) => value_sync_at(v, left_is_hash, depth + 1, seen, names),
+        ValueView::ValuePair(_, v) => value_sync_at(v, left_is_hash, depth + 1, seen, names),
+        ValueView::Capture { positional, named } => {
+            each(&mut positional.iter().chain(named.values()), seen, names)
+        }
+        ValueView::Mixin(inner, _) => value_sync_at(inner, left_is_hash, depth + 1, seen, names),
+        ValueView::Scalar(inner) => value_sync_at(inner, left_is_hash, depth + 1, seen, names),
+        ValueView::VarRef { value, .. } => {
+            value_sync_at(value, left_is_hash, depth + 1, seen, names)
+        }
+        ValueView::ContainerRef(cell) | ValueView::ContainerView(cell) => {
+            if first_visit(seen, crate::gc::Gc::as_ptr(&cell) as usize) {
+                let inner = value.deref_container();
+                value_sync_at(&inner, left_is_hash, depth + 1, seen, names)
+            }
+        }
+        ValueView::LazyThunk(thunk) => {
+            let cached = thunk.cache.lock().ok().and_then(|c| c.clone());
+            if let Some(v) = cached {
+                value_sync_at(&v, left_is_hash, depth + 1, seen, names)
+            }
+        }
+        _ => {}
+    }
+}
+
+/// [`smartmatch_rhs_sync`] and [`smartmatch_rhs_adverb_names`]
+/// of the `SmartMatchExpr` op whose RHS is `[rhs_start, rhs_end)`, computed
+/// for every such op of the chunk on first use and memoized on it: both
+/// are pure functions of the chunk's ops and constants.
+// Cost: O(1) after the chunk's first smartmatch; that first call is
+// O(o + p), o = the chunk's ops, p = the total length of the patterns its
+// smartmatch RHSs hold.
+pub(super) fn smartmatch_rhs_names(
+    code: &CompiledCode,
+    rhs_start: usize,
+    rhs_end: usize,
+) -> std::sync::Arc<crate::opcode::SmartMatchRhsNames> {
+    let compute = |start: usize, end: usize| {
+        std::sync::Arc::new(crate::opcode::SmartMatchRhsNames {
+            sync: smartmatch_rhs_sync(code, start, end),
+            adverb: smartmatch_rhs_adverb_names(code, start, end),
+        })
+    };
+    let table = code.smartmatch_rhs_names.get_or_init(|| {
+        code.ops
+            .iter()
+            .enumerate()
+            .filter_map(|(i, op)| match op {
+                OpCode::SmartMatchExpr { rhs_end, .. } => {
+                    Some((i + 1, compute(i + 1, *rhs_end as usize)))
+                }
+                _ => None,
+            })
+            .collect()
+    });
+    match table.get(&rhs_start) {
+        Some(names) => std::sync::Arc::clone(names),
+        None => compute(rhs_start, rhs_end),
+    }
+}
+
+/// The variables the regex-with-adverbs literals (`m:i/$re/`) in the RHS
+/// ops `[rhs_start, rhs_end)` can name. Their pattern text is resolved by
+/// name, so unlike a plain regex literal they need a slot-only local that
+/// holds a value published too.
+// Cost: O(r + p), r = ops of the RHS, p = total pattern length of its
+// adverbed regex literals.
+pub(super) fn smartmatch_rhs_adverb_names(
+    code: &CompiledCode,
+    rhs_start: usize,
+    rhs_end: usize,
+) -> Vec<String> {
+    let mut names = Vec::new();
+    for op in code.ops.get(rhs_start..rhs_end).unwrap_or(&[]) {
+        let OpCode::LoadConst(idx) = op else { continue };
+        if let Some(ValueView::RegexWithAdverbs(adverbs)) =
+            code.constants.get(*idx as usize).map(Value::view)
+        {
+            merge_names(
+                &mut names,
+                &regex_pattern_var_names(adverbs.pattern.as_str()),
+            );
+        }
+    }
+    names
 }
 
 /// Every local a regex pattern can name, as env keys (see

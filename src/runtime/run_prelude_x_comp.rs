@@ -65,28 +65,27 @@ role GLOBAL::X::Comp is Exception {
 }
 "#;
 
-impl Interpreter {
-    /// Prepend [`X_COMP_ROLE_PRELUDE`] to a compunit that names `X::Comp` (or
-    /// one of its subtypes) without declaring its own `role X::Comp`.
-    /// Injected for modules too: `static` composes it from `static.rakumod`,
-    /// which the script that loads it never names.
-    // Cost: O(n) substring scan of the source, n = its length; the prelude is parsed once.
-    pub(super) fn inject_x_comp_prelude(source: &CodeText<'_>, stmts: &mut Vec<Stmt>) {
-        if !source.contains("X::Comp") || source.contains("role X::Comp") {
-            return;
-        }
-        use std::sync::OnceLock;
-        static X_COMP_STMTS: OnceLock<Vec<Stmt>> = OnceLock::new();
-        let prelude = X_COMP_STMTS.get_or_init(|| {
-            crate::runtime::prelude_source::parse_prelude_source(X_COMP_ROLE_PRELUDE)
-                .map(|(s, _)| s)
-                .unwrap_or_default()
-        });
-        if prelude.is_empty() {
-            return;
-        }
-        let mut combined = prelude.clone();
-        combined.append(stmts);
-        *stmts = combined;
+
+/// Prepend [`X_COMP_ROLE_PRELUDE`] to a compunit that names `X::Comp` (or
+/// one of its subtypes) without declaring its own `role X::Comp`.
+/// Injected for modules too: `static` composes it from `static.rakumod`,
+/// which the script that loads it never names.
+// Cost: O(n) substring scan of the source, n = its length; the prelude is parsed once.
+pub(super) fn inject_x_comp_prelude(source: &CodeText<'_>, stmts: &mut Vec<Stmt>) {
+    if !source.contains("X::Comp") || source.contains("role X::Comp") {
+        return;
     }
+    use std::sync::OnceLock;
+    static X_COMP_STMTS: OnceLock<Vec<Stmt>> = OnceLock::new();
+    let prelude = X_COMP_STMTS.get_or_init(|| {
+        crate::runtime::prelude_source::parse_prelude_source(X_COMP_ROLE_PRELUDE)
+            .map(|(s, _)| s)
+            .unwrap_or_default()
+    });
+    if prelude.is_empty() {
+        return;
+    }
+    let mut combined = prelude.clone();
+    combined.append(stmts);
+    *stmts = combined;
 }

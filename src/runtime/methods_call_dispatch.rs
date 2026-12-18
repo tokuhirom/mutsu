@@ -45,22 +45,6 @@ impl Interpreter {
         self.call_method_with_values(eigenstate.clone(), method, args.to_vec())
     }
 
-    /// Whether `value` is 6.e's `PseudoStash` (`Some(true)`) or 6.c's
-    /// (`Some(false)`), as a type object or a stash; `None` for anything else.
-    // Cost: O(1).
-    pub(crate) fn pseudo_stash_revision(value: &Value) -> Option<bool> {
-        match value.view() {
-            ValueView::Package(name) => match name.as_str() {
-                crate::value::V6E_PSEUDO_STASH => Some(true),
-                "PseudoStash" => Some(false),
-                _ => None,
-            },
-            ValueView::Hash(h) if h.declared_type.as_deref() == Some("PseudoStash") => {
-                Some(h.pseudo_stash_6e)
-            }
-            _ => None,
-        }
-    }
 
     /// Build a `HyperConfiguration` instance carrying `.batch`/`.degree`. A
     /// `None` reports the core default (batch 64; degree = available CPU cores).
@@ -72,31 +56,6 @@ impl Interpreter {
         Value::make_instance(crate::symbol::Symbol::intern("HyperConfiguration"), attrs)
     }
 
-    /// Whether `err` is the plain (non-private) `X::Method::NotFound` raised for
-    /// `method` itself — i.e. the whole dispatch chain found no candidate at all,
-    /// as opposed to a method that *was* found and threw something of its own.
-    fn is_method_not_found_for(err: &RuntimeError, method: &str) -> bool {
-        let Some(exc) = err.exception.as_deref() else {
-            return false;
-        };
-        let ValueView::Instance {
-            class_name,
-            attributes,
-            ..
-        } = exc.view()
-        else {
-            return false;
-        };
-        if class_name.resolve() != "X::Method::NotFound" {
-            return false;
-        }
-        let map = attributes.as_map();
-        if map.get("private").is_some_and(|v| v.truthy()) {
-            return false;
-        }
-        map.get("method")
-            .is_some_and(|v| v.to_string_value() == method)
-    }
 
     /// Method dispatch entry point, wrapping [`Self::call_method_with_values_inner`]
     /// with Raku's implicit `*%_`.
@@ -404,7 +363,7 @@ impl Interpreter {
             return Ok(target);
         }
         match self.call_method_with_values_inner(target.clone(), method, args, reify_seq) {
-            Err(err) if Self::is_method_not_found_for(&err, method) => {
+            Err(err) if is_method_not_found_for(&err, method) => {
                 self.call_method_with_values_inner(target, method, positional, reify_seq)
             }
             other => other,
@@ -1342,7 +1301,7 @@ impl Interpreter {
             ) {
                 return result;
             }
-            let list = Self::hyper_seq_as_list(&target).unwrap_or(Value::NIL);
+            let list = crate::runtime::methods_hyper_seq_rows::hyper_seq_as_list(&target).unwrap_or(Value::NIL);
             return self.call_method_with_values(list, method, args);
         }
 
@@ -1372,7 +1331,7 @@ impl Interpreter {
         // .VAR on VarRef
         if method == "VAR"
             && args.is_empty()
-            && let Some((source_name, inner)) = Self::varref_parts(&target)
+            && let Some((source_name, inner)) = crate::runtime::methods_signature_candidates::varref_parts(&target)
         {
             return self.call_method_mut_with_values(&source_name, inner, "VAR", vec![]);
         }
@@ -1425,7 +1384,7 @@ impl Interpreter {
             ..
         } = target.view()
             && Self::is_metamodel_how(&class_name)
-            && Self::is_classhow_method(method)
+            && crate::runtime::methods_native_bypass::is_classhow_method(method)
         {
             let how_args = self.how_dispatch_args(&attributes, method, &args);
             return self.dispatch_classhow_method(method, how_args);
@@ -1631,7 +1590,7 @@ impl Interpreter {
             if let ValueView::Channel(ch) = receiver.view()
                 && crate::builtins::method_table::CHANNEL_LIST_COERCIONS.contains(&method)
             {
-                return Self::channel_list_coercion(&ch, method);
+                return crate::runtime::methods_promise::channel_list_coercion(&ch, method);
             }
         }
 
@@ -1819,7 +1778,7 @@ impl Interpreter {
             ValueView::Package(name) => self.types.type_object_capture(name),
             // The eager drain (`.list` pulls on demand, #12727).
             ValueView::Channel(ch) => Some(
-                Self::channel_list_coercion(&ch, "List")
+                crate::runtime::methods_promise::channel_list_coercion(&ch, "List")
                     .and_then(|list| self.list_to_capture(&list)),
             ),
             ValueView::Instance { class_name, .. } if crate::value::supply_class::is_supply_class(class_name) => Some(
@@ -1853,7 +1812,7 @@ impl Interpreter {
                     .and_then(|items| self.list_to_capture(&Value::array(items))),
             ),
             ValueView::Instance { class_name, .. }
-                if Self::is_native_io_handle_class(class_name.as_str()) =>
+                if crate::runtime::builtins_dispatch_next::is_native_io_handle_class(class_name.as_str()) =>
             {
                 None
             }
@@ -1913,6 +1872,49 @@ impl Interpreter {
         }
         Ok(Value::capture(positional, named))
     }
+}
+
+/// Whether `value` is 6.e's `PseudoStash` (`Some(true)`) or 6.c's
+/// (`Some(false)`), as a type object or a stash; `None` for anything else.
+// Cost: O(1).
+pub(crate) fn pseudo_stash_revision(value: &Value) -> Option<bool> {
+    match value.view() {
+        ValueView::Package(name) => match name.as_str() {
+            crate::value::V6E_PSEUDO_STASH => Some(true),
+            "PseudoStash" => Some(false),
+            _ => None,
+        },
+        ValueView::Hash(h) if h.declared_type.as_deref() == Some("PseudoStash") => {
+            Some(h.pseudo_stash_6e)
+        }
+        _ => None,
+    }
+}
+
+/// Whether `err` is the plain (non-private) `X::Method::NotFound` raised for
+/// `method` itself — i.e. the whole dispatch chain found no candidate at all,
+/// as opposed to a method that *was* found and threw something of its own.
+fn is_method_not_found_for(err: &RuntimeError, method: &str) -> bool {
+    let Some(exc) = err.exception.as_deref() else {
+        return false;
+    };
+    let ValueView::Instance {
+        class_name,
+        attributes,
+        ..
+    } = exc.view()
+    else {
+        return false;
+    };
+    if class_name.resolve() != "X::Method::NotFound" {
+        return false;
+    }
+    let map = attributes.as_map();
+    if map.get("private").is_some_and(|v| v.truthy()) {
+        return false;
+    }
+    map.get("method")
+        .is_some_and(|v| v.to_string_value() == method)
 }
 
 impl crate::runtime::type_state::TypeState {

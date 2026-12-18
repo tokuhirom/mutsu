@@ -34,7 +34,7 @@ impl Interpreter {
         let mut chunk = crate::opcode::CompiledCode::new();
         let name = outer.name;
         chunk.static_info = Some(outer);
-        let mut answer = Self::bare_block_sub_data(name, None, None);
+        let mut answer = crate::runtime::system_introspect::bare_block_sub_data(name, None, None);
         answer.is_bare_block = false;
         answer.is_direct_code = true;
         answer.compiled_code = Some(Arc::new(chunk));

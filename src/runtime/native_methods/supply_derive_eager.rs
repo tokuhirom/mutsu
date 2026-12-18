@@ -26,7 +26,7 @@ impl Interpreter {
         let mut params = Vec::with_capacity(args.len() + 1);
         params.push(Value::str(name.to_string()));
         params.extend(args);
-        Self::mark_live_recipe(Self::make_on_demand_derived_supply_named(
+        Self::mark_live_recipe(crate::runtime::native_methods::supply_derive::make_on_demand_derived_supply_named(
             source,
             EAGER_STAGE_MODE,
             Value::array(params),

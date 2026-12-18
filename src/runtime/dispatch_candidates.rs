@@ -122,7 +122,7 @@ impl Interpreter {
         let (literal, typed, constrained, subsig, writable) =
             self.candidate_specificity_rank_for_args(def, args);
         let (distance, profile) = self.candidate_type_distance_profile(args, def);
-        let params = Self::dispatch_visible_params(def);
+        let params = crate::runtime::dispatch::dispatch_visible_params(def);
         // A capture with a sub-signature (`multi f(|c($x))`) ranks by the
         // flattened sub-signature, but to rakudo it is still a slurpy capture
         // whose sub-signature is a bind check and which declares no
@@ -581,7 +581,7 @@ impl Interpreter {
         let mut best_shape_sorted = best_shape;
         best_shape_sorted.sort();
         if tied.len() > 1
-            && !tied.iter().any(Self::candidate_has_typed_named_param)
+            && !tied.iter().any(candidate_has_typed_named_param)
             && tied
                 .iter()
                 .all(|def| !self.candidate_uses_order_sensitive_dispatch(def))
@@ -626,7 +626,7 @@ impl Interpreter {
             // `multi r(Numeric:D, $, Numeric:D)` and `multi r(Numeric, $,
             // Numeric)` resolves `r(2, '+', 3)` to the first, #13280).
             if tier_bind_check
-                || multi_rank::needs_named_bind_check(&Self::dispatch_visible_params(&matches[0]))
+                || multi_rank::needs_named_bind_check(&crate::runtime::dispatch::dispatch_visible_params(&matches[0]))
                 || self.candidate_rank_key(&matches[0], args).refinement[0] > 0
             {
                 return Ok(Some(matches.remove(0)));
@@ -637,31 +637,6 @@ impl Interpreter {
         Ok(Some(matches.remove(0)))
     }
 
-    /// Whether any *named* parameter of `def` carries a type constraint.
-    ///
-    /// Narrowness in Raku is computed from the POSITIONAL parameters only —
-    /// named parameters decide whether a candidate is *applicable*, never how
-    /// narrow it is. So two candidates that differ only in the types of their
-    /// named parameters land in the same narrowness group, and rakudo does not
-    /// call that ambiguous: a candidate with type-constrained nameds needs a
-    /// trial bind, and the FIRST one that binds wins.
-    ///
-    /// ```text
-    /// multi f(Str :$a,     :$b) { "A" }
-    /// multi f(    :$a, Str :$b) { "B" }
-    /// f(a => "x", b => "y")   # "A" -- declaration order, not ambiguous
-    /// ```
-    ///
-    /// (Both are applicable; A is simply declared first. Reversing the two
-    /// declarations makes the call return "B".) The positional analogue
-    /// `multi g(Str $a, $b)` / `multi g($a, Str $b)` really is ambiguous, in
-    /// rakudo and here alike, which is why this only suppresses the report when
-    /// a named type constraint is what tied the candidates.
-    fn candidate_has_typed_named_param(def: &Arc<FunctionDef>) -> bool {
-        Self::dispatch_visible_params(def)
-            .into_iter()
-            .any(|p| p.named && p.type_constraint.is_some())
-    }
 
     /// The narrowness tuple of `def` with no call in flight, in
     /// `(literal, typed, constrained, subsig, writable)` order — the first
@@ -714,7 +689,7 @@ impl Interpreter {
         def: &FunctionDef,
         args: &[Value],
     ) -> (usize, usize, usize, usize, usize) {
-        self.params_specificity_rank(&Self::dispatch_visible_params(def), args)
+        self.params_specificity_rank(&crate::runtime::dispatch::dispatch_visible_params(def), args)
     }
 
     /// The constraint a parameter effectively dispatches on when `arg` binds
@@ -797,7 +772,7 @@ impl Interpreter {
         let owner = WalkOwner {
             package: def.package,
         };
-        self.params_type_distance_profile(args, &Self::dispatch_visible_params(def), owner)
+        self.params_type_distance_profile(args, &crate::runtime::dispatch::dispatch_visible_params(def), owner)
     }
 
     /// Unwrap a [`Value::varref`] wrapper to get the inner value and the source
@@ -814,25 +789,6 @@ impl Interpreter {
         }
     }
 
-    /// Return how many MRO levels separate `constraint` from the actual type
-    /// of `value`.  0 means exact match; larger means less specific.
-    /// The builtin type catalog's spelling of a sized Buf/Blob type name.
-    /// Raku source spells these `buf8`/`blob8`; `.^name` and the catalog
-    /// render them parameterized (`Buf[uint8]`). Anything else is returned
-    /// unchanged.
-    fn catalog_buf_type_name(name: &str) -> &str {
-        match name {
-            "buf8" => "Buf[uint8]",
-            "buf16" => "Buf[uint16]",
-            "buf32" => "Buf[uint32]",
-            "buf64" => "Buf[uint64]",
-            "blob8" => "Blob[uint8]",
-            "blob16" => "Blob[uint16]",
-            "blob32" => "Blob[uint32]",
-            "blob64" => "Blob[uint64]",
-            other => other,
-        }
-    }
 
     pub(crate) fn type_hierarchy_distance(&self, constraint: &str, value: &Value) -> usize {
         // A variable keeps holding the plain Array/Hash node `does` composed
@@ -1013,7 +969,7 @@ impl Interpreter {
         if let ValueView::Instance { class_name, .. } = value.view() {
             let cn = class_name.resolve();
             // `buf8` and `Buf[uint8]` are one type spelled two ways.
-            let catalog_base = Self::catalog_buf_type_name(base);
+            let catalog_base = catalog_buf_type_name(base);
             if base == cn.as_str() || catalog_base == cn.as_str() {
                 return 0;
             }
@@ -1137,7 +1093,7 @@ impl Interpreter {
             }),
             _ => builtin_type_mro(value_type),
         };
-        let catalog_base = Self::catalog_buf_type_name(base);
+        let catalog_base = catalog_buf_type_name(base);
         for (i, &ancestor) in builtin_mro.iter().enumerate() {
             if ancestor == catalog_base {
                 return i;
@@ -1213,7 +1169,7 @@ impl Interpreter {
         };
         // If the source variable has a native type constraint, use it for dispatch.
         if let Some(vt) = var_type
-            && Self::is_native_type_name(vt)
+            && is_native_type_name(vt)
         {
             // Any native constraint in the SAME FAMILY is equally specific, not
             // just the identically-spelled one: rakudo answers `int8` for a
@@ -1221,8 +1177,8 @@ impl Interpreter {
             // `int64` against `int64`/`Int`. Comparing the spellings meant only
             // the one written the same way beat `Int`, so `my int $n` lost the
             // `int64`, `int8` and `int32` candidates to the boxed one.
-            if Self::native_family(base).is_some()
-                && Self::native_family(base) == Self::native_family(vt)
+            if native_family(base).is_some()
+                && native_family(base) == native_family(vt)
             {
                 return 0;
             }
@@ -1239,24 +1195,72 @@ impl Interpreter {
         self.type_hierarchy_distance(constraint, value)
     }
 
-    /// Check if a type name is a native type.
-    fn is_native_type_name(name: &str) -> bool {
-        crate::runtime::native_types::native_family(name).is_some()
-    }
 
-    /// Map native type names to their boxed equivalents.
-    /// The native *family* a native type name belongs to, or `None` when the
-    /// name is not native. Two names in one family rank EQUALLY specific for an
-    /// argument of that family, which is what rakudo does: `my int $n` picks the
-    /// `int8` candidate over `Int` just as it picks `int64` over `Int`, and two
-    /// same-family candidates are an "Ambiguous call" there rather than one
-    /// winning. The families are exactly the boundaries rakudo enforces —
-    /// signedness is one (a `my int $n` against `uint`/`Int` candidates answers
-    /// `Int`, and an integer literal against `byte`/`Int` answers `Int`), and so
-    /// is int-vs-num (`my int $n` against `num`/`Int` answers `Int`).
-    fn native_family(name: &str) -> Option<&'static str> {
-        crate::runtime::native_types::native_family(name)
+}
+
+/// Whether any *named* parameter of `def` carries a type constraint.
+///
+/// Narrowness in Raku is computed from the POSITIONAL parameters only —
+/// named parameters decide whether a candidate is *applicable*, never how
+/// narrow it is. So two candidates that differ only in the types of their
+/// named parameters land in the same narrowness group, and rakudo does not
+/// call that ambiguous: a candidate with type-constrained nameds needs a
+/// trial bind, and the FIRST one that binds wins.
+///
+/// ```text
+/// multi f(Str :$a,     :$b) { "A" }
+/// multi f(    :$a, Str :$b) { "B" }
+/// f(a => "x", b => "y")   # "A" -- declaration order, not ambiguous
+/// ```
+///
+/// (Both are applicable; A is simply declared first. Reversing the two
+/// declarations makes the call return "B".) The positional analogue
+/// `multi g(Str $a, $b)` / `multi g($a, Str $b)` really is ambiguous, in
+/// rakudo and here alike, which is why this only suppresses the report when
+/// a named type constraint is what tied the candidates.
+fn candidate_has_typed_named_param(def: &Arc<FunctionDef>) -> bool {
+    crate::runtime::dispatch::dispatch_visible_params(def)
+        .into_iter()
+        .any(|p| p.named && p.type_constraint.is_some())
+}
+
+/// Return how many MRO levels separate `constraint` from the actual type
+/// of `value`.  0 means exact match; larger means less specific.
+/// The builtin type catalog's spelling of a sized Buf/Blob type name.
+/// Raku source spells these `buf8`/`blob8`; `.^name` and the catalog
+/// render them parameterized (`Buf[uint8]`). Anything else is returned
+/// unchanged.
+fn catalog_buf_type_name(name: &str) -> &str {
+    match name {
+        "buf8" => "Buf[uint8]",
+        "buf16" => "Buf[uint16]",
+        "buf32" => "Buf[uint32]",
+        "buf64" => "Buf[uint64]",
+        "blob8" => "Blob[uint8]",
+        "blob16" => "Blob[uint16]",
+        "blob32" => "Blob[uint32]",
+        "blob64" => "Blob[uint64]",
+        other => other,
     }
+}
+
+/// Check if a type name is a native type.
+fn is_native_type_name(name: &str) -> bool {
+    crate::runtime::native_types::native_family(name).is_some()
+}
+
+/// Map native type names to their boxed equivalents.
+/// The native *family* a native type name belongs to, or `None` when the
+/// name is not native. Two names in one family rank EQUALLY specific for an
+/// argument of that family, which is what rakudo does: `my int $n` picks the
+/// `int8` candidate over `Int` just as it picks `int64` over `Int`, and two
+/// same-family candidates are an "Ambiguous call" there rather than one
+/// winning. The families are exactly the boundaries rakudo enforces —
+/// signedness is one (a `my int $n` against `uint`/`Int` candidates answers
+/// `Int`, and an integer literal against `byte`/`Int` answers `Int`), and so
+/// is int-vs-num (`my int $n` against `num`/`Int` answers `Int`).
+fn native_family(name: &str) -> Option<&'static str> {
+    crate::runtime::native_types::native_family(name)
 }
 
 impl crate::runtime::type_state::TypeState {

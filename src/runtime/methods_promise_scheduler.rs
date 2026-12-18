@@ -28,7 +28,7 @@ impl Interpreter {
         let ValueView::Instance { class_name, .. } = sched.view() else {
             return None;
         };
-        if Self::is_builtin_scheduler(&sched) {
+        if is_builtin_scheduler(&sched) {
             return None;
         }
         // Only a scheduler that actually provides `cue` can drive the promise.
@@ -49,19 +49,6 @@ impl Interpreter {
         .then_some(sched)
     }
 
-    /// Whether `value` is one of the built-in schedulers (instance or type
-    /// object), which mutsu drives natively instead of through `.cue`.
-    fn is_builtin_scheduler(value: &Value) -> bool {
-        let name = match value.view() {
-            ValueView::Instance { class_name, .. } => class_name,
-            ValueView::Package(name) => name,
-            _ => return false,
-        };
-        name == crate::sym!("Scheduler")
-            || name == crate::sym!("ThreadPoolScheduler")
-            || name == crate::sym!("CurrentThreadScheduler")
-            || name == crate::sym!("FakeScheduler")
-    }
 
     /// The scheduler a new promise binds (ADR-0105 D1), as Rakudo's
     /// `Promise.new(:$scheduler = $*SCHEDULER)` does: an explicit
@@ -74,7 +61,7 @@ impl Interpreter {
         explicit: Option<Value>,
     ) -> Option<Value> {
         match explicit {
-            Some(sched) if sched.is_nil() || Self::is_builtin_scheduler(&sched) => None,
+            Some(sched) if sched.is_nil() || is_builtin_scheduler(&sched) => None,
             Some(sched) => Some(sched),
             None => self.user_scheduler(),
         }
@@ -100,7 +87,7 @@ impl Interpreter {
             return sched;
         }
         match self.env().get("*SCHEDULER").map(Value::deref_container) {
-            Some(sched) if Self::is_builtin_scheduler(&sched) => sched,
+            Some(sched) if is_builtin_scheduler(&sched) => sched,
             _ => Value::make_instance(
                 Symbol::intern("ThreadPoolScheduler"),
                 std::collections::HashMap::new(),
@@ -108,30 +95,6 @@ impl Interpreter {
         }
     }
 
-    /// A zero-arg bare block whose body is `body`, as a first-class
-    /// `Callable` a user scheduler can store and invoke later. The body is a
-    /// single call into a native method on a literal instance, so the block
-    /// itself does no work of its own.
-    pub(in crate::runtime) fn synthesized_thunk(
-        key: &str,
-        body: Vec<crate::ast::Stmt>,
-        env: Env,
-    ) -> Value {
-        let chunk = crate::runtime::synthesized_closure_code(key, &[], &[], &body);
-        let mut thunk = Value::make_sub_compiled(Symbol::intern(""), Vec::<String>::new(), Vec::<crate::ast::ParamDef>::new(), body, env, chunk);
-        if let ValueView::Sub(data) = thunk.view() {
-            let mut data = (**data).clone();
-            data.package = Symbol::intern("GLOBAL");
-            // The captured names are the thunk's own: they win over a thunk
-            // of the same shape running in the caller's frame.
-            data.authoritative_captures = vec![
-                Symbol::intern(THUNK_VOW_VAR),
-                Symbol::intern(THUNK_ARG_VAR),
-            ];
-            thunk = Value::sub_value(crate::gc::Gc::new(data));
-        }
-        thunk
-    }
 
     /// `start { ... }` / `Promise.start`: under a bound user scheduler the
     /// body is cued through that scheduler's `.cue`, as Rakudo does
@@ -154,8 +117,8 @@ impl Interpreter {
         // The body's outcome resolves the promise, so the runtime holds its
         // vow — the same as the pool path.
         promise.mark_vowed();
-        let block = Self::strip_start_block_topics(block);
-        let thunk = Self::promise_start_thunk(&promise, block);
+        let block = strip_start_block_topics(block);
+        let thunk = promise_start_thunk(&promise, block);
         // TODO: Rakudo also passes `:catch(-> $ex { $vow.break($ex) })`; the
         // thunk breaks the promise itself instead, because a synthesized
         // block has no parameter list to receive the exception with.
@@ -163,48 +126,8 @@ impl Interpreter {
         Ok(Value::promise(promise))
     }
 
-    /// Raku gives each `start` block fresh `$/` and `$!`: strip them from the
-    /// closure's captured env so they don't override the thread's fresh Nil
-    /// values.
-    pub(in crate::runtime) fn strip_start_block_topics(block: Value) -> Value {
-        let ValueView::Sub(data) = block.view() else {
-            return block;
-        };
-        let mut new_data = (**data).clone();
-        new_data.env.remove("/");
-        new_data.env.remove("!");
-        new_data.env.remove("$/");
-        new_data.env.remove("$!");
-        Value::sub_value(crate::gc::Gc::new(new_data))
-    }
 
-    /// The block a user scheduler is cued with for `start`: its body is
-    /// `$vow.__mutsu_run_start(&block)`, which runs `block` and keeps or
-    /// breaks the promise with its outcome.
-    fn promise_start_thunk(promise: &SharedPromise, block: Value) -> Value {
-        Self::vow_method_thunk(promise, "__mutsu_run_start", block)
-    }
 
-    /// A zero-arg block whose body is `$vow.<method>(arg)`, `$vow` being a
-    /// `Promise::Vow` on `promise`.
-    pub(super) fn vow_method_thunk(promise: &SharedPromise, method: &str, arg: Value) -> Value {
-        let mut vow_attrs = std::collections::HashMap::new();
-        vow_attrs.insert("promise".to_string(), Value::promise(promise.clone()));
-        let vow = Value::make_instance(Symbol::intern("Promise::Vow"), vow_attrs);
-        // The vow and the argument ride in the captured env, so every thunk
-        // of one method shares a single compiled body.
-        let mut env = Env::new();
-        env.insert(THUNK_VOW_VAR.to_string(), vow);
-        env.insert(THUNK_ARG_VAR.to_string(), arg);
-        let body = vec![crate::ast::Stmt::Expr(crate::ast::Expr::MethodCall {
-            target: Box::new(crate::ast::Expr::Var(THUNK_VOW_VAR.to_string())),
-            name: Symbol::intern(method),
-            args: vec![crate::ast::Expr::Var(THUNK_ARG_VAR.to_string())],
-            modifier: None,
-            quoted: false, sugar: false,
-        })];
-        Self::synthesized_thunk(&format!("thunk:vow:{method}"), body, env)
-    }
 
     /// `Promise::Vow.__mutsu_run_start(&block)`: run a scheduler-cued `start`
     /// body on the current thread and resolve the vowed promise with its
@@ -270,11 +193,11 @@ impl Interpreter {
         let promise = dispatch.promise().clone();
         let id = crate::value::promise_wake::register_user_dispatch(dispatch);
         let dispatcher =
-            Self::vow_method_thunk(&promise, "__mutsu_run_dispatch", Value::int(id as i64));
+            vow_method_thunk(&promise, "__mutsu_run_dispatch", Value::int(id as i64));
         // The dispatcher only runs native subscribers and never throws; the
         // `:catch` is there because Rakudo passes one (a scheduler may branch
         // on it, as `Test::Scheduler` does).
-        let catch = Self::synthesized_thunk("thunk:empty", Vec::new(), Env::new());
+        let catch = synthesized_thunk("thunk:empty", Vec::new(), Env::new());
         let named_catch = Value::pair("catch".to_string(), catch);
         match self.call_method_with_values(scheduler, "cue", vec![dispatcher, named_catch]) {
             Ok(_) => Ok(()),
@@ -287,16 +210,99 @@ impl Interpreter {
         }
     }
 
-    /// `Promise::Vow.__mutsu_run_dispatch($id)`: the body of the block
-    /// [`Self::cue_user_dispatch`] cued — run the registered dispatch here.
-    // Cost: O(s), s = subscribers (each wake also waits for its awaiter's
-    // next blocking point, ADR-0105 D3).
-    pub(in crate::runtime) fn run_cued_dispatch(id: &Value) -> Value {
-        if let Some(id) = id.as_int()
-            && let Some(dispatch) = crate::value::promise_wake::take_user_dispatch(id as u64)
-        {
-            dispatch.run();
-        }
-        Value::NIL
+}
+
+/// Whether `value` is one of the built-in schedulers (instance or type
+/// object), which mutsu drives natively instead of through `.cue`.
+fn is_builtin_scheduler(value: &Value) -> bool {
+    let name = match value.view() {
+        ValueView::Instance { class_name, .. } => class_name,
+        ValueView::Package(name) => name,
+        _ => return false,
+    };
+    name == crate::sym!("Scheduler")
+        || name == crate::sym!("ThreadPoolScheduler")
+        || name == crate::sym!("CurrentThreadScheduler")
+        || name == crate::sym!("FakeScheduler")
+}
+
+/// A zero-arg bare block whose body is `body`, as a first-class
+/// `Callable` a user scheduler can store and invoke later. The body is a
+/// single call into a native method on a literal instance, so the block
+/// itself does no work of its own.
+pub(in crate::runtime) fn synthesized_thunk(
+    key: &str,
+    body: Vec<crate::ast::Stmt>,
+    env: Env,
+) -> Value {
+    let chunk = crate::runtime::synthesized_closure_code(key, &[], &[], &body);
+    let mut thunk = Value::make_sub_compiled(Symbol::intern(""), Vec::<String>::new(), Vec::<crate::ast::ParamDef>::new(), body, env, chunk);
+    if let ValueView::Sub(data) = thunk.view() {
+        let mut data = (**data).clone();
+        data.package = Symbol::intern("GLOBAL");
+        // The captured names are the thunk's own: they win over a thunk
+        // of the same shape running in the caller's frame.
+        data.authoritative_captures = vec![
+            Symbol::intern(THUNK_VOW_VAR),
+            Symbol::intern(THUNK_ARG_VAR),
+        ];
+        thunk = Value::sub_value(crate::gc::Gc::new(data));
     }
+    thunk
+}
+
+/// Raku gives each `start` block fresh `$/` and `$!`: strip them from the
+/// closure's captured env so they don't override the thread's fresh Nil
+/// values.
+pub(in crate::runtime) fn strip_start_block_topics(block: Value) -> Value {
+    let ValueView::Sub(data) = block.view() else {
+        return block;
+    };
+    let mut new_data = (**data).clone();
+    new_data.env.remove("/");
+    new_data.env.remove("!");
+    new_data.env.remove("$/");
+    new_data.env.remove("$!");
+    Value::sub_value(crate::gc::Gc::new(new_data))
+}
+
+/// The block a user scheduler is cued with for `start`: its body is
+/// `$vow.__mutsu_run_start(&block)`, which runs `block` and keeps or
+/// breaks the promise with its outcome.
+fn promise_start_thunk(promise: &SharedPromise, block: Value) -> Value {
+    vow_method_thunk(promise, "__mutsu_run_start", block)
+}
+
+/// A zero-arg block whose body is `$vow.<method>(arg)`, `$vow` being a
+/// `Promise::Vow` on `promise`.
+pub(super) fn vow_method_thunk(promise: &SharedPromise, method: &str, arg: Value) -> Value {
+    let mut vow_attrs = std::collections::HashMap::new();
+    vow_attrs.insert("promise".to_string(), Value::promise(promise.clone()));
+    let vow = Value::make_instance(Symbol::intern("Promise::Vow"), vow_attrs);
+    // The vow and the argument ride in the captured env, so every thunk
+    // of one method shares a single compiled body.
+    let mut env = Env::new();
+    env.insert(THUNK_VOW_VAR.to_string(), vow);
+    env.insert(THUNK_ARG_VAR.to_string(), arg);
+    let body = vec![crate::ast::Stmt::Expr(crate::ast::Expr::MethodCall {
+        target: Box::new(crate::ast::Expr::Var(THUNK_VOW_VAR.to_string())),
+        name: Symbol::intern(method),
+        args: vec![crate::ast::Expr::Var(THUNK_ARG_VAR.to_string())],
+        modifier: None,
+        quoted: false, sugar: false,
+    })];
+    synthesized_thunk(&format!("thunk:vow:{method}"), body, env)
+}
+
+/// `Promise::Vow.__mutsu_run_dispatch($id)`: the body of the block
+/// [`crate::runtime::Interpreter::cue_user_dispatch`] cued — run the registered dispatch here.
+// Cost: O(s), s = subscribers (each wake also waits for its awaiter's
+// next blocking point, ADR-0105 D3).
+pub(in crate::runtime) fn run_cued_dispatch(id: &Value) -> Value {
+    if let Some(id) = id.as_int()
+        && let Some(dispatch) = crate::value::promise_wake::take_user_dispatch(id as u64)
+    {
+        dispatch.run();
+    }
+    Value::NIL
 }

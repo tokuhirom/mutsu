@@ -154,7 +154,7 @@ impl Interpreter {
         let Some(code) = def.compiled_code.clone() else {
             return self.call_action_method(actions, method.as_str(), match_obj);
         };
-        let Some(class) = Self::actions_class_sym(actions) else {
+        let Some(class) = crate::runtime::methods_grammar_action_walk::actions_class_sym(actions) else {
             return self.call_action_method(actions, method.as_str(), match_obj);
         };
         self.dispatch_compiled_method(

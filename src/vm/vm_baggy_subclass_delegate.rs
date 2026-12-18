@@ -19,81 +19,6 @@
 use super::*;
 
 impl Interpreter {
-    /// Methods delegated to `__baggy_data__`. Curated rather than "everything"
-    /// so a method the class genuinely wants handled by ordinary `Instance`
-    /// dispatch (`.new`, `.WHAT`, `does`, `isa`, a user-defined method —
-    /// already excluded via `has_user_method` at the call site) is never
-    /// intercepted here.
-    fn is_baggy_storage_method(method: &str) -> bool {
-        matches!(
-            method,
-            "AT-KEY"
-                | "ASSIGN-KEY"
-                | "BIND-KEY"
-                | "DELETE-KEY"
-                | "EXISTS-KEY"
-                | "STORE"
-                | "elems"
-                | "total"
-                | "keys"
-                | "values"
-                | "kv"
-                | "pairs"
-                | "antipairs"
-                | "invert"
-                | "list"
-                | "List"
-                | "Array"
-                | "array"
-                | "Seq"
-                | "Slip"
-                | "hash"
-                | "Hash"
-                | "Map"
-                | "iterator"
-                | "Bool"
-                | "Numeric"
-                | "Int"
-                | "Str"
-                | "Stringy"
-                | "Set"
-                | "SetHash"
-                | "Bag"
-                | "BagHash"
-                | "Mix"
-                | "MixHash"
-                | "Setty"
-                | "Baggy"
-                | "Mixy"
-                | "grab"
-                | "grabpairs"
-                | "add"
-                | "remove"
-                | "set"
-                | "unset"
-                | "pick"
-                | "pickpairs"
-                | "roll"
-                | "sum"
-                | "min"
-                | "max"
-                | "minmax"
-                | "sort"
-                | "map"
-                | "grep"
-                | "first"
-                | "classify"
-                | "categorize"
-                | "ACCEPTS"
-                // The internal element-lvalue protocol the native `AT-KEY`
-                // base candidate is expressed in — see
-                // `runtime::run::CONTAINER_ELEMENT_PROXY_SRC`. Not reachable
-                // from user code by any ordinary name.
-                | "__mutsu_container_at_key"
-                | "__mutsu_container_assign_key"
-        )
-    }
-
     /// Shared precondition for both delegates: `target` is an `Instance` of a
     /// class that inherits a QuantHash base, carries the backing attribute, and
     /// does not define `method` itself.
@@ -111,7 +36,7 @@ impl Interpreter {
         else {
             return None;
         };
-        if !Self::is_baggy_storage_method(method) {
+        if !is_baggy_storage_method(method) {
             return None;
         }
         if !attributes.contains_key(crate::symbol::wk::baggy_data()) {
@@ -196,7 +121,12 @@ impl Interpreter {
             };
             let mut outcome: Result<Value, RuntimeError> = Ok(result);
             let applied = attributes.with_attr_mut("__baggy_data__", |slot| {
-                match Self::quanthash_with_weight(slot, key, Some(&elem), &assigned) {
+                match crate::vm::vm_loop_writeback_quant::quanthash_with_weight(
+                    slot,
+                    key,
+                    Some(&elem),
+                    &assigned,
+                ) {
                     Ok(Some(updated)) => *slot = updated,
                     // An immutable `Set`/`Bag`/`Mix` base: the same
                     // X::Assignment::RO a plain one raises.
@@ -412,4 +342,79 @@ impl Interpreter {
         )?;
         Some(stored.map(|_| (effective, new_val)))
     }
+}
+
+/// Methods delegated to `__baggy_data__`. Curated rather than "everything"
+/// so a method the class genuinely wants handled by ordinary `Instance`
+/// dispatch (`.new`, `.WHAT`, `does`, `isa`, a user-defined method —
+/// already excluded via `has_user_method` at the call site) is never
+/// intercepted here.
+fn is_baggy_storage_method(method: &str) -> bool {
+    matches!(
+        method,
+        "AT-KEY"
+            | "ASSIGN-KEY"
+            | "BIND-KEY"
+            | "DELETE-KEY"
+            | "EXISTS-KEY"
+            | "STORE"
+            | "elems"
+            | "total"
+            | "keys"
+            | "values"
+            | "kv"
+            | "pairs"
+            | "antipairs"
+            | "invert"
+            | "list"
+            | "List"
+            | "Array"
+            | "array"
+            | "Seq"
+            | "Slip"
+            | "hash"
+            | "Hash"
+            | "Map"
+            | "iterator"
+            | "Bool"
+            | "Numeric"
+            | "Int"
+            | "Str"
+            | "Stringy"
+            | "Set"
+            | "SetHash"
+            | "Bag"
+            | "BagHash"
+            | "Mix"
+            | "MixHash"
+            | "Setty"
+            | "Baggy"
+            | "Mixy"
+            | "grab"
+            | "grabpairs"
+            | "add"
+            | "remove"
+            | "set"
+            | "unset"
+            | "pick"
+            | "pickpairs"
+            | "roll"
+            | "sum"
+            | "min"
+            | "max"
+            | "minmax"
+            | "sort"
+            | "map"
+            | "grep"
+            | "first"
+            | "classify"
+            | "categorize"
+            | "ACCEPTS"
+            // The internal element-lvalue protocol the native `AT-KEY`
+            // base candidate is expressed in — see
+            // `runtime::run::CONTAINER_ELEMENT_PROXY_SRC`. Not reachable
+            // from user code by any ordinary name.
+            | "__mutsu_container_at_key"
+            | "__mutsu_container_assign_key"
+    )
 }

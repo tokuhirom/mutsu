@@ -3,37 +3,6 @@ use super::*;
 use crate::compiled_operator::MetaKind;
 
 impl Interpreter {
-    /// How a `Z`/`X` with infix `op` combines one row (`is_zip` picks the
-    /// `Z=>` Pair form, which keeps a List key intact).
-    /// Takes the compiler-interned `op` so nothing is interned per execution.
-    pub(super) fn meta_row_combine(op: Symbol, is_zip: bool) -> crate::value::RowCombine {
-        use crate::value::RowCombine;
-        match op.as_str() {
-            "" | "," => RowCombine::List,
-            "=>" if is_zip => RowCombine::Pair,
-            "~~" => RowCombine::SmartMatch,
-            _ => RowCombine::Infix(op),
-        }
-    }
-
-    /// The routine a bare `X` / `Z` metaoperator is (`infix:<X>`), which
-    /// user candidates extend.
-    // Cost: O(1).
-    fn list_infix_routine(meta: MetaKind) -> Option<&'static str> {
-        match meta {
-            MetaKind::Cross => Some("infix:<X>"),
-            MetaKind::Zip => Some("infix:<Z>"),
-            _ => None,
-        }
-    }
-
-    pub(super) fn should_retry_with_canonical_infix_name(name: &str) -> bool {
-        matches!(
-            name,
-            "(<=)" | "⊆" | "(>=)" | "⊇" | "(<)" | "⊂" | "(>)" | "⊃" | "⊈" | "⊉" | "⊄" | "⊅"
-        )
-    }
-
     pub(super) fn exec_meta_op(&mut self, meta: MetaKind, op: Symbol) -> Result<(), RuntimeError> {
         let right = self.stack.pop().unwrap_or(Value::NIL);
         let left = self.stack.pop().unwrap_or(Value::NIL);
@@ -42,7 +11,7 @@ impl Interpreter {
         // joins the core candidate and wins the call it accepts. The operands
         // are still unconsumed here.
         if op.as_str().is_empty()
-            && let Some(canon) = Self::list_infix_routine(meta)
+            && let Some(canon) = list_infix_routine(meta)
             && self.user_infix_override(canon)
             && let Some(result) =
                 self.try_user_list_infix(canon, vec![left.clone(), right.clone()])?
@@ -124,7 +93,7 @@ impl Interpreter {
             // pair produced, as in Rakudo (#9159).
             MetaKind::Cross => {
                 let columns = [left, right];
-                match Self::lazy_cross_pipe(&columns, Self::meta_row_combine(op_sym, false)) {
+                match Self::lazy_cross_pipe(&columns, meta_row_combine(op_sym, false)) {
                     Some(pipe) => pipe,
                     None => {
                         let [left, right] = columns;
@@ -164,7 +133,7 @@ impl Interpreter {
             // produced, as in Rakudo (#9159).
             MetaKind::Zip => {
                 let columns = [left, right];
-                match Self::lazy_zip_pipe(&columns, Self::meta_row_combine(op_sym, true)) {
+                match Self::lazy_zip_pipe(&columns, meta_row_combine(op_sym, true)) {
                     Some(pipe) => pipe,
                     None => {
                         let rows = if op.is_empty() || op == "," {
@@ -197,7 +166,7 @@ impl Interpreter {
                             let left_list = if is_unbounded_operand(&left) {
                                 Vec::new()
                             } else {
-                                Self::zip_operand_list(&left)
+                                crate::vm::vm_helpers_lazy_adaptor::zip_operand_list(&left)
                             };
                             let nested_left = if left_list.len() == 2 {
                                 match left_list[1].view() {
@@ -361,7 +330,7 @@ impl Interpreter {
         operands.reverse();
         // A chain `a X b X c` is one call of the list-associative `infix:<X>`.
         if op.as_str().is_empty()
-            && let Some(canon) = Self::list_infix_routine(meta)
+            && let Some(canon) = list_infix_routine(meta)
             && self.user_infix_override(canon)
             && let Some(result) = self.try_user_list_infix(canon, operands.clone())?
         {
@@ -372,7 +341,7 @@ impl Interpreter {
 
         let result = match meta {
             MetaKind::Cross => {
-                let combine = Self::meta_row_combine(op_sym, false);
+                let combine = meta_row_combine(op_sym, false);
                 match Self::lazy_cross_pipe(&operands, combine.clone()) {
                     Some(pipe) => pipe,
                     None => {
@@ -419,7 +388,7 @@ impl Interpreter {
             MetaKind::Zip => {
                 // `=>` is not list-associative, so an n-ary zip folds it
                 // like any other infix.
-                let combine = Self::meta_row_combine(op_sym, n == 2);
+                let combine = meta_row_combine(op_sym, n == 2);
                 match Self::lazy_zip_pipe(&operands, combine.clone()) {
                     Some(pipe) => pipe,
                     None => {
@@ -445,4 +414,35 @@ impl Interpreter {
         self.stack.push(result);
         Ok(())
     }
+}
+
+/// How a `Z`/`X` with infix `op` combines one row (`is_zip` picks the
+/// `Z=>` Pair form, which keeps a List key intact).
+/// Takes the compiler-interned `op` so nothing is interned per execution.
+pub(super) fn meta_row_combine(op: Symbol, is_zip: bool) -> crate::value::RowCombine {
+    use crate::value::RowCombine;
+    match op.as_str() {
+        "" | "," => RowCombine::List,
+        "=>" if is_zip => RowCombine::Pair,
+        "~~" => RowCombine::SmartMatch,
+        _ => RowCombine::Infix(op),
+    }
+}
+
+/// The routine a bare `X` / `Z` metaoperator is (`infix:<X>`), which
+/// user candidates extend.
+// Cost: O(1).
+fn list_infix_routine(meta: MetaKind) -> Option<&'static str> {
+    match meta {
+        MetaKind::Cross => Some("infix:<X>"),
+        MetaKind::Zip => Some("infix:<Z>"),
+        _ => None,
+    }
+}
+
+pub(super) fn should_retry_with_canonical_infix_name(name: &str) -> bool {
+    matches!(
+        name,
+        "(<=)" | "⊆" | "(>=)" | "⊇" | "(<)" | "⊂" | "(>)" | "⊃" | "⊈" | "⊉" | "⊄" | "⊅"
+    )
 }

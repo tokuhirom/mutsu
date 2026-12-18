@@ -189,7 +189,7 @@ impl Interpreter {
         if data
             .descriptor_name
             .as_deref()
-            .is_some_and(Self::is_destructure_staging_temp)
+            .is_some_and(crate::vm::vm_var_assign_nil_decay::is_destructure_staging_temp)
         {
             return None;
         }
@@ -205,22 +205,6 @@ impl Interpreter {
         (0..len)
             .map(|i| target.array_slot_ref(i, true))
             .collect::<Option<_>>()
-    }
-
-    /// One element's own container for a hash key, for a source that reads a
-    /// *subset* of a hash's slots (an associative slice). `None` for an
-    /// immutable `Map` (whose elements are not assignable) and for a key the
-    /// hash does not have — `hash_slot_ref` hands back a lazy `HashEntryRef`
-    /// vivification path there, which is a path token rather than an alias.
-    pub(crate) fn hash_element_cell_at(target: &Value, key: &str) -> Option<Value> {
-        let ValueView::Hash(data) = target.view() else {
-            return None;
-        };
-        if data.declared_type.as_deref() == Some("Map") || data.bare_values {
-            return None;
-        }
-        let cell = target.hash_slot_ref(key, true)?;
-        matches!(cell.view(), ValueView::ContainerRef(_)).then_some(cell)
     }
 
     // Cost: O(n) for `sort` (O(n log n) comparisons), O(1) per pulled element
@@ -338,45 +322,8 @@ impl Interpreter {
     fn shaped_multidim_pairs(&mut self, target: &Value) -> Option<Value> {
         let mut pairs = Vec::new();
         let mut indices = Vec::new();
-        Self::collect_leaf_cell_pairs(target, &mut indices, &mut pairs)?;
+        collect_leaf_cell_pairs(target, &mut indices, &mut pairs)?;
         Some(Value::seq_element_containers(pairs))
-    }
-
-    fn collect_leaf_cell_pairs(
-        node: &Value,
-        indices: &mut Vec<i64>,
-        out: &mut Vec<Value>,
-    ) -> Option<()> {
-        let ValueView::Array(items, _) = node.view() else {
-            return None;
-        };
-        // Clone the children out before promoting: `array_slot_ref` mutates the
-        // node's item vector in place, so no borrow into it may be live.
-        let children: Vec<Value> = items.iter().cloned().collect();
-        if children
-            .iter()
-            .any(|v| matches!(v.view(), ValueView::Array(..)))
-        {
-            for (i, child) in children.iter().enumerate() {
-                indices.push(i as i64);
-                let walked = Self::collect_leaf_cell_pairs(child, indices, out);
-                indices.pop();
-                walked?;
-            }
-        } else {
-            for i in 0..children.len() {
-                let cell = node.array_slot_ref(i, true)?;
-                let mut key = indices.clone();
-                key.push(i as i64);
-                let key = if key.len() == 1 {
-                    Value::int(key[0])
-                } else {
-                    Value::array(key.into_iter().map(Value::int).collect())
-                };
-                out.push(Value::value_pair(key, cell));
-            }
-        }
-        Some(())
     }
 
     // Cost: O(n), n = number of hash elements (one pass; at most one cell
@@ -435,4 +382,57 @@ impl Interpreter {
         }
         Some(Value::seq_element_containers(out))
     }
+}
+
+/// One element's own container for a hash key, for a source that reads a
+/// *subset* of a hash's slots (an associative slice). `None` for an
+/// immutable `Map` (whose elements are not assignable) and for a key the
+/// hash does not have — `hash_slot_ref` hands back a lazy `HashEntryRef`
+/// vivification path there, which is a path token rather than an alias.
+pub(crate) fn hash_element_cell_at(target: &Value, key: &str) -> Option<Value> {
+    let ValueView::Hash(data) = target.view() else {
+        return None;
+    };
+    if data.declared_type.as_deref() == Some("Map") || data.bare_values {
+        return None;
+    }
+    let cell = target.hash_slot_ref(key, true)?;
+    matches!(cell.view(), ValueView::ContainerRef(_)).then_some(cell)
+}
+
+fn collect_leaf_cell_pairs(
+    node: &Value,
+    indices: &mut Vec<i64>,
+    out: &mut Vec<Value>,
+) -> Option<()> {
+    let ValueView::Array(items, _) = node.view() else {
+        return None;
+    };
+    // Clone the children out before promoting: `array_slot_ref` mutates the
+    // node's item vector in place, so no borrow into it may be live.
+    let children: Vec<Value> = items.iter().cloned().collect();
+    if children
+        .iter()
+        .any(|v| matches!(v.view(), ValueView::Array(..)))
+    {
+        for (i, child) in children.iter().enumerate() {
+            indices.push(i as i64);
+            let walked = collect_leaf_cell_pairs(child, indices, out);
+            indices.pop();
+            walked?;
+        }
+    } else {
+        for i in 0..children.len() {
+            let cell = node.array_slot_ref(i, true)?;
+            let mut key = indices.clone();
+            key.push(i as i64);
+            let key = if key.len() == 1 {
+                Value::int(key[0])
+            } else {
+                Value::array(key.into_iter().map(Value::int).collect())
+            };
+            out.push(Value::value_pair(key, cell));
+        }
+    }
+    Some(())
 }

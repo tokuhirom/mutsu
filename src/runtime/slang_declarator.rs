@@ -149,16 +149,12 @@ pub(crate) fn candidate_prologue(regex_src: &str) -> String {
     out
 }
 
-impl Interpreter {
 
-
-
-    fn slang_how_type_name(how: &Value) -> String {
-        match how.view() {
-            ValueView::Package(sym) => sym.resolve(),
-            ValueView::Instance { class_name, .. } => class_name.resolve(),
-            _ => how.to_string_value(),
-        }
+fn slang_how_type_name(how: &Value) -> String {
+    match how.view() {
+        ValueView::Package(sym) => sym.resolve(),
+        ValueView::Instance { class_name, .. } => class_name.resolve(),
+        _ => how.to_string_value(),
     }
 }
 
@@ -264,7 +260,7 @@ impl crate::runtime::regex_grammar_state::RegexGrammarState {
                 self
                     .slang_declarator_hows
                     .get(&kind)
-                    .map(crate::runtime::Interpreter::slang_how_type_name)
+                    .map(slang_how_type_name)
             })
             .unwrap_or_default();
         SlangDeclarator {

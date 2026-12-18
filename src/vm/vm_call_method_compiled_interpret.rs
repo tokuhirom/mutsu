@@ -582,7 +582,10 @@ impl Interpreter {
                 let shares_scalar_container =
                     self.method_shares_container_into_scalar_param(&entry.method_def, &args);
                 let seq_into_array_param =
-                    Self::method_binds_seq_into_array_param(&entry.method_def, &args);
+                    crate::vm::vm_call_eligibility::method_binds_seq_into_array_param(
+                        &entry.method_def,
+                        &args,
+                    );
                 if !needs_default_eval
                     && !has_attr_aliases
                     && !shares_scalar_container

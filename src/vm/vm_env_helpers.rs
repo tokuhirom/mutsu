@@ -358,70 +358,10 @@ impl Interpreter {
             .truncate_test_assertion_line_stack(entry_test_assertion_depth);
     }
 
-    fn twigil_dynamic_alias(name: &str) -> Option<String> {
-        crate::runtime::utils::twigil_dynamic_alias(name)
-    }
-
-    fn main_unqualified_name(name: &str) -> Option<String> {
-        // Sigils are single-byte ASCII, so `name[1..]` is a valid boundary once
-        // the first char is one of them. Check the constant `Main::` prefix
-        // directly instead of building `"{sigil}Main::"` for all four sigils on
-        // every call -- this runs on the variable-access hot path.
-        let sigil = name.chars().next()?;
-        if !matches!(sigil, '$' | '@' | '%' | '&') {
-            return None;
-        }
-        let rest = name[1..].strip_prefix("Main::")?;
-        Some(format!("{sigil}{rest}"))
-    }
-
     /// Look up an `our`-scoped variable by trying the bare (unqualified) name
     /// after stripping pseudo-package prefixes like GLOBAL::, OUR::, etc.
     pub(crate) fn our_var_pseudo_unqualified(&self, name: &str) -> Option<Value> {
-        Self::pseudo_package_unqualified_name(name).and_then(|bare| self.get_our_var(&bare))
-    }
-
-    /// Reconstruct the package-qualified key for a bare free-variable name
-    /// referenced from inside one of `cur`'s named subs (where the compiler
-    /// leaves the name unqualified because the sub-body compile scope is a
-    /// mangled `Pkg::&sub/arity` name). e.g. `("X", "P")` -> `Some("P::X")`,
-    /// `("@a", "P")` -> `Some("@P::a")`. Returns `None` for names that are
-    /// already qualified, sigil-stripped twigils, or positional captures —
-    /// mirroring the `GetGlobal` bare-name read fallback so reads and writes
-    /// resolve to the same canonical store.
-    ///
-    /// It runs on the container-read path: `our_package_var_key` walks up to
-    /// four candidate packages' `::` chains on EVERY `@`/`%` read once a
-    /// program declares any `our` variable (#7571). Every question here is a
-    /// memoized property of the two symbols, so a call allocates nothing and
-    /// scans no text (#11507).
-    // Cost: O(1) amortized (flag-table reads and one memo probe).
-    pub(super) fn package_qualified_candidate(name: Symbol, cur: Symbol) -> Option<Symbol> {
-        if !Self::name_has_package_candidates(name)
-            || crate::qualified::is_global_package(cur)
-            || crate::qualified::is_routine_scoped_package(cur)
-        {
-            return None;
-        }
-        Some(crate::qualified::qualified_var(cur, name))
-    }
-
-    /// The half of [`Self::package_qualified_candidate`] decided by the name
-    /// alone: whether ANY package could hold it as a package variable. An
-    /// already-qualified name, a twigil variable (`@!attr`, `$.attr`, `$*dyn`,
-    /// `$?FILE`, `$=pod`, `$/`), a `_`-led name or a positional capture never
-    /// is, whatever the package -- so a caller walking several packages asks
-    /// this once instead of once per package.
-    // Cost: O(1) (one flag-table read and the first char of the name).
-    pub(super) fn name_has_package_candidates(name: Symbol) -> bool {
-        if crate::qualified::is_qualified(name) {
-            return false;
-        }
-        let bare_first = name.as_str().trim_start_matches(['$', '@', '%', '&']);
-        bare_first.chars().next().is_some_and(|first_ch| {
-            !(matches!(first_ch, '_' | '/' | '!' | '?' | '*' | '.' | '=')
-                || first_ch.is_ascii_digit())
-        })
+        pseudo_package_unqualified_name(name).and_then(|bare| self.get_our_var(&bare))
     }
 
     /// Resolve a bare enum-member name through the current package chain
@@ -474,7 +414,7 @@ impl Interpreter {
         // The symbol mirror, not `current_package()`: that takes the `RwLock`
         // and clones the `String` on every free-variable read.
         let cur = self.current_package_sym();
-        if let Some(candidate) = Self::package_qualified_candidate(name, cur)
+        if let Some(candidate) = package_qualified_candidate(name, cur)
             && let Some(v) = self.get_our_var(candidate.as_str())
         {
             return Some(v.clone());
@@ -517,7 +457,7 @@ impl Interpreter {
     /// always wins. Never falls through to the bare (GLOBAL) name — the
     /// lexical alias for `our` is block-scoped.
     pub(crate) fn package_chain_var_fallback(&self, name: Symbol) -> Option<Value> {
-        if !Self::name_has_package_candidates(name) {
+        if !name_has_package_candidates(name) {
             return None;
         }
         // Both questions are decided by the package name's TEXT, so they are
@@ -648,12 +588,12 @@ impl Interpreter {
             for pkg in crate::qualified::package_ancestors(crate::symbol::Symbol::intern(&mro_pkg))
             {
                 if pkg.as_str() != cur.as_str() {
-                    if let Some(candidate) = Self::package_qualified_candidate(name_sym, pkg)
+                    if let Some(candidate) = package_qualified_candidate(name_sym, pkg)
                         && let Some(value) = self.get_our_var(candidate.as_str())
                     {
                         return Some(value);
                     }
-                    if let Some(candidate) = Self::package_qualified_candidate(name_sym, pkg)
+                    if let Some(candidate) = package_qualified_candidate(name_sym, pkg)
                         && let Some(value) = self.get_env_with_main_alias(candidate.as_str())
                     {
                         return Some(value);
@@ -1036,50 +976,6 @@ impl Interpreter {
         Some((key.as_str(), cells))
     }
 
-    /// Look up a unit lexical through the running routine's package chain.
-    ///
-    /// A package chain is also used for classes nested in the same compilation
-    /// unit, but it must not cross into a parent package's separate unit. For
-    /// example, `Test::Probe` must not see the private `$output` lexical owned
-    /// by the separately loaded `Test` unit. `owner` is the package registered
-    /// for the routine's defining unit; when present, the walk stops there.
-    // Cost: O(d) expected, d = `candidate`'s `::` depth; each step is a
-    // memoized parent symbol and two hash probes, with no interning.
-    pub(super) fn lookup_unit_lexical_chain<'a>(
-        table: &'a crate::runtime::PackageLexicals,
-        candidate: crate::symbol::Symbol,
-        name: &str,
-        owner: Option<crate::symbol::Symbol>,
-    ) -> Option<&'a Value> {
-        if !table.contains_name(name) {
-            return None;
-        }
-        if candidate.as_str().is_empty() {
-            return table.get("").and_then(|entries| entries.get(name));
-        }
-        for (depth, package) in crate::qualified::package_ancestors(candidate).enumerate() {
-            if let Some(found) = table
-                .get(package.as_str())
-                .and_then(|entries| entries.get(name))
-            {
-                return Some(found);
-            }
-            if let Some(owner) = owner {
-                // The walk stops at the owner, and never leaves `candidate`
-                // at all unless the owner is one of its ancestors: asked
-                // once, after the first miss, rather than up front on every
-                // lookup.
-                if package == owner
-                    || depth == 0
-                        && !crate::qualified::package_ancestors(candidate).any(|p| p == owner)
-                {
-                    return None;
-                }
-            }
-        }
-        None
-    }
-
     /// The store entry `name` names from the frame that is running, or `None`.
     ///
     /// A free reference reaches here in one of two shapes, exactly as it does for
@@ -1200,11 +1096,11 @@ impl Interpreter {
             // Only scalars are in the store (see `collect_unit_lexical_names`) and
             // a scalar is keyed sigil-less, so the only sigil that can appear here
             // is its own.
-            let (pkg, bare) = Self::unit_lexical_scalar_split(split)?;
+            let (pkg, bare) = unit_lexical_scalar_split(split)?;
             if pkg != cur || crate::qualified::is_global_package(cur_sym) {
                 return None;
             }
-            return Self::lookup_unit_lexical_chain(
+            return lookup_unit_lexical_chain(
                 &self.lexicals.unit_lexicals.read(),
                 cur_sym,
                 bare,
@@ -1224,9 +1120,7 @@ impl Interpreter {
             if candidates[..i].contains(&Some(candidate)) {
                 continue;
             }
-            if let Some(found) =
-                Self::lookup_unit_lexical_chain(&table, candidate, name, lexical_owner)
-            {
+            if let Some(found) = lookup_unit_lexical_chain(&table, candidate, name, lexical_owner) {
                 return Some(found.clone());
             }
         }
@@ -1254,16 +1148,6 @@ impl Interpreter {
                     && !crate::qualified::is_routine_scoped_package(*pkg)
             })
         })
-    }
-
-    /// A qualified unit-lexical name's package and bare scalar name. Only
-    /// scalars are in the store, keyed sigil-less, so a `@`/`%`/`&` name never
-    /// resolves here.
-    // Cost: O(1).
-    pub(super) fn unit_lexical_scalar_split(
-        split: crate::qualified::QualifiedVar,
-    ) -> Option<(&'static str, &'static str)> {
-        matches!(split.sigil, "" | "$").then_some((split.pkg, split.bare))
     }
 
     /// True when `name` resolves to a file-scope lexical of the compunit the
@@ -1344,7 +1228,7 @@ impl Interpreter {
     /// end.
     ///
     /// ADR-0039 slice 1: a whole-container (`@`/`%`) reassignment must go
-    /// through [`Self::cell_store_preserving_container_identity`], which copies
+    /// through [`crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity`], which copies
     /// the new contents INTO the cell's existing backing `Gc` node rather than
     /// swapping the cell to point at a fresh one. A plain `clone_from` here
     /// orphans every by-value holder of the old `Gc` (e.g. a raw-captured
@@ -1374,7 +1258,9 @@ impl Interpreter {
             {
                 return true;
             }
-            Self::cell_store_preserving_container_identity(name, &cell, val);
+            crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity(
+                name, &cell, val,
+            );
             return true;
         }
         false
@@ -1401,7 +1287,12 @@ impl Interpreter {
             .unit_lexical_slot(name, None)
             .and_then(|v| Self::binding_cell_of(&v))
         {
-            Self::seat_in_binding_cell(val.clone(), cell, scalar, source_kind);
+            crate::vm::vm_var_assign_set_local::seat_in_binding_cell(
+                val.clone(),
+                cell,
+                scalar,
+                source_kind,
+            );
             return true;
         }
         // No binding cell. A compunit lexical reached through the package
@@ -1427,7 +1318,8 @@ impl Interpreter {
         if self.unit_lexical_slot(name, None).is_none() {
             return false;
         }
-        let (container, decision) = Self::rebound_container(val.clone(), scalar, source_kind);
+        let (container, decision) =
+            crate::vm::vm_var_assign_set_local::rebound_container(val.clone(), scalar, source_kind);
         if scalar
             && !val.is_container_ref()
             && let ValueView::ContainerRef(fresh) = container.view()
@@ -1539,7 +1431,7 @@ impl Interpreter {
         // and clones the `String` on every free-variable read.
         let cur_sym = self.current_package_sym();
         let cur: &str = cur_sym.as_str();
-        if let Some(candidate) = Self::package_qualified_candidate(Symbol::intern(name), cur_sym)
+        if let Some(candidate) = package_qualified_candidate(Symbol::intern(name), cur_sym)
             && self.has_our_var(candidate.as_str())
         {
             // A plain `our $x` keeps its value in ONE shared cell that the
@@ -1552,7 +1444,11 @@ impl Interpreter {
                 .as_ref()
                 .map(Value::view)
             {
-                Self::cell_store_preserving_container_identity(candidate.as_str(), &cell, val);
+                crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity(
+                    candidate.as_str(),
+                    &cell,
+                    val,
+                );
                 return true;
             }
             self.set_our_var(candidate.as_str().to_string(), val.clone());
@@ -1629,75 +1525,6 @@ impl Interpreter {
                 }
                 None => false,
             })
-    }
-
-    /// Strip pseudo-package qualifiers (GLOBAL::, OUR::, MY::) from a
-    /// sigiled variable name, returning the bare variable name.
-    /// e.g. "$GLOBAL::x" → Some("x"), "$OUR::x" → Some("x")
-    pub(super) fn pseudo_package_unqualified_name(name: &str) -> Option<String> {
-        // The pseudo-package prefixes are constants -- match them directly
-        // rather than re-formatting `"{pkg}::"` on every variable access.
-        const PSEUDO: [&str; 3] = ["GLOBAL::", "OUR::", "MY::"];
-        let sigil = name.chars().next();
-        if matches!(sigil, Some('$' | '@' | '%' | '&')) {
-            // Sigils are single-byte ASCII, so `name[1..]` is a valid boundary.
-            let rest = &name[1..];
-            // PROCESS:: exposes the process-level dynamic variables: a
-            // `$PROCESS::IN` is the dynamic `$*IN`, stored under the twigil env
-            // key (`*IN` for scalars, `@*x`/`%*x` for array/hash). Map it there
-            // so the plain global read/write path finds the same slot `$*` does.
-            if let Some(bare) = rest.strip_prefix("PROCESS::") {
-                return Some(match sigil.unwrap() {
-                    '@' => format!("@*{bare}"),
-                    '%' => format!("%*{bare}"),
-                    _ => format!("*{bare}"),
-                });
-            }
-            for prefix in PSEUDO {
-                if let Some(bare) = rest.strip_prefix(prefix) {
-                    return Some(format!("{}{bare}", sigil.unwrap()));
-                }
-            }
-        }
-        // Also handle unsigiled forms (e.g. "GLOBAL::x")
-        if let Some(bare) = name.strip_prefix("PROCESS::") {
-            return Some(format!("*{bare}"));
-        }
-        for prefix in PSEUDO {
-            if let Some(bare) = name.strip_prefix(prefix) {
-                return Some(bare.to_string());
-            }
-        }
-        None
-    }
-
-    /// Whether `name` is a `PROCESS::`-qualified variable (`$PROCESS::OUT`,
-    /// `@PROCESS::x`, or the sigilless `PROCESS::x`).
-    // Cost: O(1).
-    fn is_process_qualified(name: &str) -> bool {
-        let rest = match name.as_bytes().first() {
-            Some(b'$' | b'@' | b'%' | b'&') => &name[1..],
-            _ => name,
-        };
-        rest.starts_with("PROCESS::")
-    }
-
-    /// `$x` -> `$Main::x` (any sigil), `None` for a sigil-less or already
-    /// qualified name. The key is memoized per symbol pair, so the miss path
-    /// of every env read no longer allocates it.
-    // Cost: O(1) amortized.
-    fn main_qualified_name(name: &str, sym: Option<Symbol>) -> Option<Symbol> {
-        if !name.starts_with(['$', '@', '%', '&']) {
-            return None;
-        }
-        let name = sym.unwrap_or_else(|| Symbol::intern(name));
-        if crate::qualified::is_qualified(name) {
-            return None;
-        }
-        Some(crate::qualified::qualified_var(
-            crate::symbol::wk::main_package(),
-            name,
-        ))
     }
 
     /// Look up a sigiled variable name (e.g. "@z") in the locals array by its
@@ -1988,27 +1815,27 @@ impl Interpreter {
         {
             return Some(val.clone());
         }
-        if let Some(alias) = Self::twigil_dynamic_alias(name) {
+        if let Some(alias) = twigil_dynamic_alias(name) {
             return self
                 .env()
                 .get(&alias)
                 .cloned()
                 .or_else(|| self.global_package_dynamic_fallback(name));
         }
-        if let Some(alias) = Self::main_unqualified_name(name) {
+        if let Some(alias) = main_unqualified_name(name) {
             return self.env().get(&alias).cloned();
         }
-        if let Some(qualified) = Self::main_qualified_name(name, Some(sym)) {
+        if let Some(qualified) = main_qualified_name(name, Some(sym)) {
             return self.env().get(qualified.as_str()).cloned();
         }
         // Strip GLOBAL::, OUR::, MY:: pseudo-package qualifiers to find
         // the variable under its bare name in the environment.
-        if let Some(bare) = Self::pseudo_package_unqualified_name(name) {
+        if let Some(bare) = pseudo_package_unqualified_name(name) {
             // `$PROCESS::OUT` shares the env key `*OUT` with a `my $*OUT`, which
             // shadows only `$*OUT`: under such a declaration the process value
             // is the base-tier seed (nothing was published, or the stash read
             // above answered).
-            if Self::is_process_qualified(name)
+            if is_process_qualified(name)
                 && let Some(seed) = self.process_seed_if_shadowed(&bare)
             {
                 return Some(seed);
@@ -2046,7 +1873,8 @@ impl Interpreter {
             // Memoized per name symbol (see `placeholder_key_sym`): a program
             // that declares one placeholder parameter anywhere would otherwise
             // `format!` a fresh key on every variable read in the rest of it.
-            let placeholder = Self::placeholder_key_sym(Symbol::intern(name));
+            let placeholder =
+                crate::runtime::runtime_var_meta::placeholder_key_sym(Symbol::intern(name));
             if let Some(val) = self.env().get_sym(placeholder) {
                 return Some(val.clone());
             }
@@ -2134,7 +1962,7 @@ impl Interpreter {
             // that declares one placeholder parameter anywhere does not pay a
             // `format!` + intern on every local store in the rest of it.
             let placeholder_sym = match sym {
-                Some(sym) => Self::placeholder_key_sym(sym),
+                Some(sym) => crate::runtime::runtime_var_meta::placeholder_key_sym(sym),
                 None => Symbol::intern(&format!("^{name}")),
             };
             if self.env().contains_key_sym(placeholder_sym) {
@@ -2224,8 +2052,8 @@ impl Interpreter {
         // (ADR-11318, #11318). It is mirrored into this env below (the pseudo-
         // package branch) only when the binding here is the process one: a
         // `my $*OUT` in scope keeps its own value.
-        if Self::is_process_qualified(name)
-            && let Some(key) = Self::pseudo_package_unqualified_name(name)
+        if is_process_qualified(name)
+            && let Some(key) = pseudo_package_unqualified_name(name)
             && !self.publish_process_dynamic(&key, value.clone())
         {
             return;
@@ -2257,7 +2085,9 @@ impl Interpreter {
             && let Some(cell_val) = self.env().get_for(name, name_sym).cloned()
             && let ValueView::ContainerRef(arc) = cell_val.view()
         {
-            Self::cell_store_preserving_container_identity(name, &arc, &value);
+            crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity(
+                name, &arc, &value,
+            );
             return;
         }
         // Slice B (docs/vm-single-store.md): while a carrier (EVAL / interpreter
@@ -2278,8 +2108,8 @@ impl Interpreter {
         // costs a `format!` + an interning env probe on every mirrored local store.
         if crate::env::placeholder_var_possible() && !name.starts_with('^') {
             let placeholder = match name_sym {
-                Some(sym) => Self::placeholder_key_sym(sym),
-                None => Self::placeholder_key_sym(Symbol::intern(name)),
+                Some(sym) => crate::runtime::runtime_var_meta::placeholder_key_sym(sym),
+                None => crate::runtime::runtime_var_meta::placeholder_key_sym(Symbol::intern(name)),
             };
             // `insert_sym` skips `env::note_env_key`, which is sound here (and
             // is what the `name_sym` branch above already does): the key is only
@@ -2292,7 +2122,7 @@ impl Interpreter {
             }
         }
         loan_env!(self, set_shared_var_sym(name, name_sym, value.clone()));
-        if let Some(alias) = Self::twigil_dynamic_alias(name) {
+        if let Some(alias) = twigil_dynamic_alias(name) {
             self.env_mut().insert(alias, value.clone());
         }
         if let Some(inner) = name
@@ -2304,11 +2134,11 @@ impl Interpreter {
             self.env_mut()
                 .insert(format!("&{}", op_name), value.clone());
         }
-        if let Some(alias) = Self::main_unqualified_name(name) {
+        if let Some(alias) = main_unqualified_name(name) {
             self.env_mut().insert(alias, value);
             return;
         }
-        if let Some(qualified) = Self::main_qualified_name(name, name_sym)
+        if let Some(qualified) = main_qualified_name(name, name_sym)
             && self.env().contains_key(qualified.as_str())
         {
             self.env_mut().insert(qualified.resolve(), value);
@@ -2325,15 +2155,17 @@ impl Interpreter {
                 self.get_our_var(&key).as_ref().map(Value::view)
         {
             let cell = cell.clone();
-            Self::cell_store_preserving_container_identity(&key, &cell, &value);
+            crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity(
+                &key, &cell, &value,
+            );
             return;
         }
         // Write through GLOBAL::, OUR::, MY:: pseudo-package qualifiers to the
         // bare variable name in the environment.
-        if let Some(bare) = Self::pseudo_package_unqualified_name(name) {
+        if let Some(bare) = pseudo_package_unqualified_name(name) {
             // (`$PROCESS::X` was published to the process stash at the top
             // of this function; this is the env mirror.)
-            if let Some(alias) = Self::twigil_dynamic_alias(&bare) {
+            if let Some(alias) = twigil_dynamic_alias(&bare) {
                 self.env_mut().insert(alias, value.clone());
             }
             self.env_mut().insert(bare, value);
@@ -2554,7 +2386,10 @@ impl Interpreter {
             // variable to its value at the spawn).
             if self.threads.shared_vars_active
                 && self.env().get(name).is_some_and(|current| {
-                    Self::is_unchanged_scalar_write(current, &self.locals[i])
+                    crate::runtime::runtime_shared_vars::is_unchanged_scalar_write(
+                        current,
+                        &self.locals[i],
+                    )
                 })
             {
                 continue;
@@ -2691,22 +2526,6 @@ impl Interpreter {
         self.set_env_with_main_alias(name, self.locals[i].clone());
     }
 
-    /// Check if a local name looks like a bare function parameter (no sigil).
-    /// These are stored by the compiler for function params like `$n` → `n`.
-    fn is_bare_param_name(name: &str, sym: Symbol) -> bool {
-        !name.is_empty()
-            && !name.starts_with('$')
-            && !name.starts_with('@')
-            && !name.starts_with('%')
-            && !name.starts_with('&')
-            && !name.starts_with('.')
-            && !name.starts_with('!')
-            && !name.starts_with('^')
-            && name != "_"
-            && !crate::qualified::is_qualified(sym)
-            && !name.starts_with("__mutsu_")
-    }
-
     /// Write-through mirror of a single local slot into the interpreter env.
     ///
     /// Replaces the lazy `ensure_env_synced` batch flush (Slice 6.2): instead of
@@ -2742,7 +2561,7 @@ impl Interpreter {
         }
         // Skip topic (_), attributes (.x, !x), and package-qualified names to
         // avoid corrupting outer scope.
-        if Self::is_bare_param_name(name, sym.unwrap_or_else(|| Symbol::intern(name))) {
+        if is_bare_param_name(name, sym.unwrap_or_else(|| Symbol::intern(name))) {
             crate::vm::vm_stats::record_env_flush(1);
             self.set_env_with_main_alias_sym(name, sym, self.locals[idx].clone());
         }
@@ -3481,6 +3300,203 @@ impl Interpreter {
             self.locals[slot] = val;
         }
     }
+}
+
+fn twigil_dynamic_alias(name: &str) -> Option<String> {
+    crate::runtime::utils::twigil_dynamic_alias(name)
+}
+
+fn main_unqualified_name(name: &str) -> Option<String> {
+    // Sigils are single-byte ASCII, so `name[1..]` is a valid boundary once
+    // the first char is one of them. Check the constant `Main::` prefix
+    // directly instead of building `"{sigil}Main::"` for all four sigils on
+    // every call -- this runs on the variable-access hot path.
+    let sigil = name.chars().next()?;
+    if !matches!(sigil, '$' | '@' | '%' | '&') {
+        return None;
+    }
+    let rest = name[1..].strip_prefix("Main::")?;
+    Some(format!("{sigil}{rest}"))
+}
+
+/// Reconstruct the package-qualified key for a bare free-variable name
+/// referenced from inside one of `cur`'s named subs (where the compiler
+/// leaves the name unqualified because the sub-body compile scope is a
+/// mangled `Pkg::&sub/arity` name). e.g. `("X", "P")` -> `Some("P::X")`,
+/// `("@a", "P")` -> `Some("@P::a")`. Returns `None` for names that are
+/// already qualified, sigil-stripped twigils, or positional captures —
+/// mirroring the `GetGlobal` bare-name read fallback so reads and writes
+/// resolve to the same canonical store.
+///
+/// It runs on the container-read path: `our_package_var_key` walks up to
+/// four candidate packages' `::` chains on EVERY `@`/`%` read once a
+/// program declares any `our` variable (#7571). Every question here is a
+/// memoized property of the two symbols, so a call allocates nothing and
+/// scans no text (#11507).
+// Cost: O(1) amortized (flag-table reads and one memo probe).
+pub(super) fn package_qualified_candidate(name: Symbol, cur: Symbol) -> Option<Symbol> {
+    if !name_has_package_candidates(name)
+        || crate::qualified::is_global_package(cur)
+        || crate::qualified::is_routine_scoped_package(cur)
+    {
+        return None;
+    }
+    Some(crate::qualified::qualified_var(cur, name))
+}
+
+/// The half of [`package_qualified_candidate`] decided by the name
+/// alone: whether ANY package could hold it as a package variable. An
+/// already-qualified name, a twigil variable (`@!attr`, `$.attr`, `$*dyn`,
+/// `$?FILE`, `$=pod`, `$/`), a `_`-led name or a positional capture never
+/// is, whatever the package -- so a caller walking several packages asks
+/// this once instead of once per package.
+// Cost: O(1) (one flag-table read and the first char of the name).
+pub(super) fn name_has_package_candidates(name: Symbol) -> bool {
+    if crate::qualified::is_qualified(name) {
+        return false;
+    }
+    let bare_first = name.as_str().trim_start_matches(['$', '@', '%', '&']);
+    bare_first.chars().next().is_some_and(|first_ch| {
+        !(matches!(first_ch, '_' | '/' | '!' | '?' | '*' | '.' | '=') || first_ch.is_ascii_digit())
+    })
+}
+
+/// Look up a unit lexical through the running routine's package chain.
+///
+/// A package chain is also used for classes nested in the same compilation
+/// unit, but it must not cross into a parent package's separate unit. For
+/// example, `Test::Probe` must not see the private `$output` lexical owned
+/// by the separately loaded `Test` unit. `owner` is the package registered
+/// for the routine's defining unit; when present, the walk stops there.
+// Cost: O(d) expected, d = `candidate`'s `::` depth; each step is a
+// memoized parent symbol and two hash probes, with no interning.
+pub(super) fn lookup_unit_lexical_chain<'a>(
+    table: &'a crate::runtime::PackageLexicals,
+    candidate: crate::symbol::Symbol,
+    name: &str,
+    owner: Option<crate::symbol::Symbol>,
+) -> Option<&'a Value> {
+    if !table.contains_name(name) {
+        return None;
+    }
+    if candidate.as_str().is_empty() {
+        return table.get("").and_then(|entries| entries.get(name));
+    }
+    for (depth, package) in crate::qualified::package_ancestors(candidate).enumerate() {
+        if let Some(found) = table
+            .get(package.as_str())
+            .and_then(|entries| entries.get(name))
+        {
+            return Some(found);
+        }
+        if let Some(owner) = owner {
+            // The walk stops at the owner, and never leaves `candidate`
+            // at all unless the owner is one of its ancestors: asked
+            // once, after the first miss, rather than up front on every
+            // lookup.
+            if package == owner
+                || depth == 0 && !crate::qualified::package_ancestors(candidate).any(|p| p == owner)
+            {
+                return None;
+            }
+        }
+    }
+    None
+}
+
+/// A qualified unit-lexical name's package and bare scalar name. Only
+/// scalars are in the store, keyed sigil-less, so a `@`/`%`/`&` name never
+/// resolves here.
+// Cost: O(1).
+pub(super) fn unit_lexical_scalar_split(
+    split: crate::qualified::QualifiedVar,
+) -> Option<(&'static str, &'static str)> {
+    matches!(split.sigil, "" | "$").then_some((split.pkg, split.bare))
+}
+
+/// Strip pseudo-package qualifiers (GLOBAL::, OUR::, MY::) from a
+/// sigiled variable name, returning the bare variable name.
+/// e.g. "$GLOBAL::x" → Some("x"), "$OUR::x" → Some("x")
+pub(super) fn pseudo_package_unqualified_name(name: &str) -> Option<String> {
+    // The pseudo-package prefixes are constants -- match them directly
+    // rather than re-formatting `"{pkg}::"` on every variable access.
+    const PSEUDO: [&str; 3] = ["GLOBAL::", "OUR::", "MY::"];
+    let sigil = name.chars().next();
+    if matches!(sigil, Some('$' | '@' | '%' | '&')) {
+        // Sigils are single-byte ASCII, so `name[1..]` is a valid boundary.
+        let rest = &name[1..];
+        // PROCESS:: exposes the process-level dynamic variables: a
+        // `$PROCESS::IN` is the dynamic `$*IN`, stored under the twigil env
+        // key (`*IN` for scalars, `@*x`/`%*x` for array/hash). Map it there
+        // so the plain global read/write path finds the same slot `$*` does.
+        if let Some(bare) = rest.strip_prefix("PROCESS::") {
+            return Some(match sigil.unwrap() {
+                '@' => format!("@*{bare}"),
+                '%' => format!("%*{bare}"),
+                _ => format!("*{bare}"),
+            });
+        }
+        for prefix in PSEUDO {
+            if let Some(bare) = rest.strip_prefix(prefix) {
+                return Some(format!("{}{bare}", sigil.unwrap()));
+            }
+        }
+    }
+    // Also handle unsigiled forms (e.g. "GLOBAL::x")
+    if let Some(bare) = name.strip_prefix("PROCESS::") {
+        return Some(format!("*{bare}"));
+    }
+    for prefix in PSEUDO {
+        if let Some(bare) = name.strip_prefix(prefix) {
+            return Some(bare.to_string());
+        }
+    }
+    None
+}
+
+/// Whether `name` is a `PROCESS::`-qualified variable (`$PROCESS::OUT`,
+/// `@PROCESS::x`, or the sigilless `PROCESS::x`).
+// Cost: O(1).
+fn is_process_qualified(name: &str) -> bool {
+    let rest = match name.as_bytes().first() {
+        Some(b'$' | b'@' | b'%' | b'&') => &name[1..],
+        _ => name,
+    };
+    rest.starts_with("PROCESS::")
+}
+
+/// `$x` -> `$Main::x` (any sigil), `None` for a sigil-less or already
+/// qualified name. The key is memoized per symbol pair, so the miss path
+/// of every env read no longer allocates it.
+// Cost: O(1) amortized.
+fn main_qualified_name(name: &str, sym: Option<Symbol>) -> Option<Symbol> {
+    if !name.starts_with(['$', '@', '%', '&']) {
+        return None;
+    }
+    let name = sym.unwrap_or_else(|| Symbol::intern(name));
+    if crate::qualified::is_qualified(name) {
+        return None;
+    }
+    Some(crate::qualified::qualified_var(
+        crate::symbol::wk::main_package(),
+        name,
+    ))
+}
+
+/// Check if a local name looks like a bare function parameter (no sigil).
+/// These are stored by the compiler for function params like `$n` → `n`.
+fn is_bare_param_name(name: &str, sym: Symbol) -> bool {
+    !name.is_empty()
+        && !name.starts_with('$')
+        && !name.starts_with('@')
+        && !name.starts_with('%')
+        && !name.starts_with('&')
+        && !name.starts_with('.')
+        && !name.starts_with('!')
+        && !name.starts_with('^')
+        && name != "_"
+        && !crate::qualified::is_qualified(sym)
+        && !name.starts_with("__mutsu_")
 }
 
 impl crate::runtime::slot_coherence::SlotCoherence {

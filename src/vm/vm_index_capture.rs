@@ -9,14 +9,12 @@
 
 use super::*;
 
-impl Interpreter {
-    /// The List a positional subscript of `target` addresses when `target` is
-    /// a (possibly itemized) Capture: its positional arguments.
-    // Cost: O(p), p = the Capture's positional arguments (copied into the List).
-    pub(super) fn capture_positional_receiver(target: &Value) -> Option<Value> {
-        let ValueView::Capture { positional, .. } = target.descalarize().view() else {
-            return None;
-        };
-        Some(Value::array(positional.clone()))
-    }
+/// The List a positional subscript of `target` addresses when `target` is
+/// a (possibly itemized) Capture: its positional arguments.
+// Cost: O(p), p = the Capture's positional arguments (copied into the List).
+pub(super) fn capture_positional_receiver(target: &Value) -> Option<Value> {
+    let ValueView::Capture { positional, .. } = target.descalarize().view() else {
+        return None;
+    };
+    Some(Value::array(positional.clone()))
 }

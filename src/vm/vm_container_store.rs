@@ -80,7 +80,9 @@ impl Interpreter {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .clone();
-            return Err(Self::readonly_binding_error(kind, &bound));
+            return Err(crate::vm::vm_check_read_only::readonly_binding_error(
+                kind, &bound,
+            ));
         }
         // A custom descriptor bound onto the cell runs the descriptor
         // protocol instead of the checks below (ADR-20492); only a cell with a

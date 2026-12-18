@@ -305,7 +305,7 @@ impl Interpreter {
         }
         match self.with_handle_mut_opt(&handle, |state| Ok(state.is_stderr_target())) {
             Ok(Some(is_stderr)) => !is_stderr,
-            Ok(None) => Self::handle_id_from_value(&handle).is_none(),
+            Ok(None) => crate::runtime::handle_io::handle_id_from_value(&handle).is_none(),
             Err(_) => false,
         }
     }

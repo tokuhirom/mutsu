@@ -119,38 +119,12 @@ impl Interpreter {
     /// Rakudo's wording (`fs_errors::two_path_exception`).
     // Cost: O(b), b = the source file's size in bytes.
     pub(crate) fn copy_file_op(&self, from: &Path, to: &Path, createonly: bool) -> Value {
-        match Self::copy_file_reason(from, to, createonly) {
+        match copy_file_reason(from, to, createonly) {
             Ok(()) => Value::TRUE,
             Err(reason) => failure_of(two_path_exception("X::IO::Copy", "copy", from, to, &reason)),
         }
     }
 
-    /// The copy itself, answering the `os-error` text on failure (also the
-    /// fallback step of `move`). Rakudo refuses a copy onto the source itself
-    /// by comparing the absolute paths; this also compares the canonical
-    /// paths, since copying a file onto itself through another spelling would
-    /// truncate it.
-    // Cost: O(b), b = the source file's size in bytes.
-    pub(crate) fn copy_file_reason(from: &Path, to: &Path, createonly: bool) -> Result<(), String> {
-        if createonly && to.exists() {
-            return Err(":createonly specified and destination exists".to_string());
-        }
-        if from == to
-            || (from.exists()
-                && to.exists()
-                && fs::canonicalize(from).ok() == fs::canonicalize(to).ok())
-        {
-            return Err("source and target are the same".to_string());
-        }
-        // libuv refuses a directory on either side with EISDIR; `fs::copy`
-        // reports a directory source as a generic "not a regular file".
-        if from.is_dir() || to.is_dir() {
-            return Err("Failed to copy file: illegal operation on a directory".to_string());
-        }
-        fs::copy(from, to)
-            .map(|_| ())
-            .map_err(|err| format!("Failed to copy file: {}", libuv_text(&err)))
-    }
 
     /// `rename` / `move` and their `IO::Path` methods: move the file at `from`
     /// to `to` (both already resolved against the cwd). `rename` is one
@@ -183,7 +157,7 @@ impl Interpreter {
         match fs_syscalls::rename_path(from, to) {
             Ok(()) => Value::TRUE,
             Err(reason) if verb != "move" => fail(&reason),
-            Err(_) => match Self::copy_file_reason(from, to, createonly) {
+            Err(_) => match copy_file_reason(from, to, createonly) {
                 Ok(()) => match fs::remove_file(from) {
                     Ok(()) => Value::TRUE,
                     Err(err) => fail(&format!("Failed to delete file: {}", libuv_text(&err))),
@@ -265,4 +239,31 @@ impl Interpreter {
             }
         }
     }
+}
+
+/// The copy itself, answering the `os-error` text on failure (also the
+/// fallback step of `move`). Rakudo refuses a copy onto the source itself
+/// by comparing the absolute paths; this also compares the canonical
+/// paths, since copying a file onto itself through another spelling would
+/// truncate it.
+// Cost: O(b), b = the source file's size in bytes.
+pub(crate) fn copy_file_reason(from: &Path, to: &Path, createonly: bool) -> Result<(), String> {
+    if createonly && to.exists() {
+        return Err(":createonly specified and destination exists".to_string());
+    }
+    if from == to
+        || (from.exists()
+            && to.exists()
+            && fs::canonicalize(from).ok() == fs::canonicalize(to).ok())
+    {
+        return Err("source and target are the same".to_string());
+    }
+    // libuv refuses a directory on either side with EISDIR; `fs::copy`
+    // reports a directory source as a generic "not a regular file".
+    if from.is_dir() || to.is_dir() {
+        return Err("Failed to copy file: illegal operation on a directory".to_string());
+    }
+    fs::copy(from, to)
+        .map(|_| ())
+        .map_err(|err| format!("Failed to copy file: {}", libuv_text(&err)))
 }

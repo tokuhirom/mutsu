@@ -64,37 +64,7 @@ const CORE_CODE_REF_FUNCTION_NAMES: &[&str] = &[
 
 
 impl Interpreter {
-    /// `sprintf`/`printf` declare their format as `Str(Cool) $format`, and a
-    /// `Junction` autothreads through that coercion. Returns the junction kind
-    /// and its eigenstates when the format argument is a `Junction`.
-    fn sprintf_format_junction(args: &[Value]) -> Option<(crate::value::JunctionKind, Vec<Value>)> {
-        match args.first()?.view() {
-            ValueView::Junction { kind, values } => Some((kind, values.iter().cloned().collect())),
-            _ => None,
-        }
-    }
 
-    // Cost: O(v), v = number of variants.
-    /// The variant of `enum_name` named `name` (a CLI argument spelling such as
-    /// `Rock`), unlike [`Self::coerce_to_enum_variant`], which looks up by value.
-    pub(super) fn enum_variant_by_name(
-        enum_name: &str,
-        variants: &[(String, EnumValue)],
-        name: &str,
-    ) -> Option<Value> {
-        variants
-            .iter()
-            .enumerate()
-            .find(|(_, (key, _))| key == name)
-            .map(|(idx, (key, val))| {
-                Value::enum_parts(
-                    Symbol::intern(enum_name),
-                    Symbol::intern(key),
-                    val.clone(),
-                    idx,
-                )
-            })
-    }
 
     pub(super) fn coerce_to_enum_variant(
         &mut self,
@@ -328,7 +298,7 @@ impl Interpreter {
             "__mutsu_bind_positional_element" => self.builtin_bind_positional_element(&args),
             "__mutsu_feed_whatever" => self.builtin_feed_whatever(&args),
             "__mutsu_supply_tapped" => self.builtin_supply_tapped(&args),
-            "__mutsu_supply_tappable_tap" => Ok(Self::builtin_supply_tappable_tap(&args)),
+            "__mutsu_supply_tappable_tap" => Ok(crate::runtime::supply_tap_hook::builtin_supply_tappable_tap(&args)),
             "__mutsu_feed_append" => self.builtin_feed_append(&args),
             "__mutsu_feed_append_whatever" => self.builtin_feed_append_whatever(&args),
             "__mutsu_reverse_xx" => self.builtin_reverse_xx(&args),
@@ -343,7 +313,7 @@ impl Interpreter {
             "__mutsu_hyper_assign_merge" => self.builtin_hyper_assign_merge(&args),
             "__mutsu_hyper_assign_view" => self.builtin_hyper_assign_view(&args),
             "__mutsu_subscript_adverb" => self.builtin_subscript_adverb(&args),
-            "__mutsu_subscript_adverb_error" => Self::builtin_subscript_adverb_error(&args),
+            "__mutsu_subscript_adverb_error" => crate::runtime::builtins_multidim_subscript::builtin_subscript_adverb_error(&args),
             "__mutsu_subscript_named_adverbs" => self.builtin_subscript_named_adverbs(&args),
             "__mutsu_multidim_adverb" => self.builtin_multidim_adverb(&args),
             "__mutsu_multidim_subscript_adverb" => self.builtin_multidim_subscript_adverb(&args),
@@ -434,7 +404,7 @@ impl Interpreter {
                 let call_args = args.get(1..).unwrap_or(&[]);
                 let message = format!(
                     "Cannot resolve caller {}; none of these signatures matches:\n    (\\a, \\b)\n    (\\a, **@b is raw)",
-                    Self::multi_call_profile(&routine, call_args)
+                    crate::runtime::dispatch_proto_call::multi_call_profile(&routine, call_args)
                 );
                 Err(Self::multi_no_match_exception(&routine, message))
             }
@@ -486,7 +456,7 @@ impl Interpreter {
             "WHAT" | "HOW" | "WHO" | "WHICH" | "WHERE" | "DEFINITE" | "REPR"
                 if args.len() != 1 =>
             {
-                Err(Self::mop_macro_call_refuted(name, &args))
+                Err(crate::runtime::mop_macro_refute::mop_macro_call_refuted(name, &args))
             }
             // A by-name handle of one (`CORE::<&WHAT>`, `::('&DEFINITE')`)
             // runs the routine's compiled `Sub` (ADR-20164).
@@ -646,7 +616,7 @@ impl Interpreter {
             "snitch" => self.builtin_snitch(&args),
             // List operations
             "join" => self.builtin_join(&args),
-            "item" => Ok(Self::builtin_item(&args)),
+            "item" => Ok(crate::runtime::builtins_collection::builtin_item(&args)),
             // See `make_list_expr`: the word-quoting literal's reserved
             // spelling, so a user's own `sub list` cannot capture it.
             "list" | "__mutsu_word_list" => self.builtin_list(&args),
@@ -865,7 +835,7 @@ impl Interpreter {
                 // Junction of formatted strings (`sprintf("%s"|"[%s]", 5)` is
                 // `any("5", "[5]")`). A Junction in `@args` does not autothread
                 // — the slurpy is untyped, so the directive rejects it.
-                if let Some((kind, formats)) = Self::sprintf_format_junction(&args) {
+                if let Some((kind, formats)) = sprintf_format_junction(&args) {
                     let mut results = Vec::with_capacity(formats.len());
                     for f in formats {
                         let mut threaded = args.clone();
@@ -884,7 +854,7 @@ impl Interpreter {
                 // the format once per member (`printf("%.2f ", 1/3|1/4|3/4)`).
                 // Two Junction arguments hit the slurpy candidate and die, so
                 // only the exactly-one-argument shape threads.
-                if let Some((kind, formats)) = Self::sprintf_format_junction(&args) {
+                if let Some((kind, formats)) = sprintf_format_junction(&args) {
                     let mut results = Vec::with_capacity(formats.len());
                     for f in formats {
                         let mut threaded = args.clone();
@@ -1001,7 +971,7 @@ impl Interpreter {
             "lines" => self.builtin_lines(&args),
             "words" => self.builtin_words(&args),
             // System
-            "getlogin" => Ok(Value::str(Self::get_login_name().unwrap_or_default())),
+            "getlogin" => Ok(Value::str(crate::runtime::system_introspect::get_login_name().unwrap_or_default())),
             "gethost" => self.builtin_gethost(&args),
             "chroot" => self.builtin_chroot(&args),
             "run" => {
@@ -1037,7 +1007,7 @@ impl Interpreter {
                 .try_native_lex_ref_routine(name, &args)
                 .unwrap_or_else(|| Err(RuntimeError::new(format!("Unknown function: {name}")))),
             // Cost: O(n) expected, n = length of the file name (interned).
-            "__mutsu_outer_var" => Ok(Self::builtin_outer_var(&args)),
+            "__mutsu_outer_var" => Ok(crate::runtime::parse_time_outer_vars::builtin_outer_var(&args)),
             "__mutsu_slang_shim" => self.builtin_slang_shim(&args),
             // A parse-time `statement` action's `$*R` (ADR-21813 §2.2, §2.3).
             // Cost: O(1) to record a merge; O(s) for a lookup, s = open scopes.
@@ -1059,7 +1029,7 @@ impl Interpreter {
             "__mutsu_slang_parse_lexical" => {
                 let name = args.first().map(Value::to_string_value).unwrap_or_default();
                 let current_only = args.get(1).is_some_and(Value::truthy);
-                Ok(Value::truth(Self::in_unit_parse_state(|| {
+                Ok(Value::truth(crate::runtime::slang_host_inline::in_unit_parse_state(|| {
                     crate::parser::parse_scope_declares(&name, current_only)
                 })))
             }
@@ -1138,26 +1108,7 @@ impl Interpreter {
         Self::is_builtin_function(name) || system_eval_names::is_eval_known_routine_name(name)
     }
 
-    /// MOP pseudo-methods (`WHAT`, `HOW`, `VAR`) that Raku also exposes as
-    /// first-class `&`-callables (`&WHAT`, `.map(&WHAT)`). They are dispatched as
-    /// bare functions (see the function-call handler), but are deliberately kept
-    /// out of `BUILTIN_FUNCTION_NAMES` so they do not shadow the same-named
-    /// methods in other resolution paths; `resolve_code_var` special-cases them.
-    pub(crate) fn is_mop_macro_function(name: &str) -> bool {
-        matches!(name, "WHAT" | "HOW" | "VAR")
-    }
 
-    /// Core subs that are callable as bare functions but are dispatched by a
-    /// route other than `BUILTIN_FUNCTION_NAMES` (the list-method-shaped
-    /// `pick`/`roll`/`head`/..., which the call path forwards to the method on
-    /// their last argument). Adding them to `BUILTIN_FUNCTION_NAMES` would
-    /// change how their calls dispatch (`pick(*, @list)` stops working), so
-    /// `resolve_code_var` consults this list only to expose `&pick`, `&roll`,
-    /// ... as first-class Routine values; calling one goes through the same
-    /// by-name function dispatch as a bare call.
-    pub(crate) fn core_code_ref_function_names() -> &'static [&'static str] {
-        CORE_CODE_REF_FUNCTION_NAMES
-    }
 
     pub(crate) fn is_core_code_ref_function(name: &str) -> bool {
         CORE_CODE_REF_FUNCTION_NAMES.contains(&name)
@@ -1207,4 +1158,57 @@ impl Interpreter {
     }
 
     // Reduce/produce/zip operations are in builtins_reduce.rs
+}
+
+/// `sprintf`/`printf` declare their format as `Str(Cool) $format`, and a
+/// `Junction` autothreads through that coercion. Returns the junction kind
+/// and its eigenstates when the format argument is a `Junction`.
+fn sprintf_format_junction(args: &[Value]) -> Option<(crate::value::JunctionKind, Vec<Value>)> {
+    match args.first()?.view() {
+        ValueView::Junction { kind, values } => Some((kind, values.iter().cloned().collect())),
+        _ => None,
+    }
+}
+
+// Cost: O(v), v = number of variants.
+/// The variant of `enum_name` named `name` (a CLI argument spelling such as
+/// `Rock`), unlike [`crate::runtime::Interpreter::coerce_to_enum_variant`], which looks up by value.
+pub(super) fn enum_variant_by_name(
+    enum_name: &str,
+    variants: &[(String, EnumValue)],
+    name: &str,
+) -> Option<Value> {
+    variants
+        .iter()
+        .enumerate()
+        .find(|(_, (key, _))| key == name)
+        .map(|(idx, (key, val))| {
+            Value::enum_parts(
+                Symbol::intern(enum_name),
+                Symbol::intern(key),
+                val.clone(),
+                idx,
+            )
+        })
+}
+
+/// MOP pseudo-methods (`WHAT`, `HOW`, `VAR`) that Raku also exposes as
+/// first-class `&`-callables (`&WHAT`, `.map(&WHAT)`). They are dispatched as
+/// bare functions (see the function-call handler), but are deliberately kept
+/// out of `BUILTIN_FUNCTION_NAMES` so they do not shadow the same-named
+/// methods in other resolution paths; `resolve_code_var` special-cases them.
+pub(crate) fn is_mop_macro_function(name: &str) -> bool {
+    matches!(name, "WHAT" | "HOW" | "VAR")
+}
+
+/// Core subs that are callable as bare functions but are dispatched by a
+/// route other than `BUILTIN_FUNCTION_NAMES` (the list-method-shaped
+/// `pick`/`roll`/`head`/..., which the call path forwards to the method on
+/// their last argument). Adding them to `BUILTIN_FUNCTION_NAMES` would
+/// change how their calls dispatch (`pick(*, @list)` stops working), so
+/// `resolve_code_var` consults this list only to expose `&pick`, `&roll`,
+/// ... as first-class Routine values; calling one goes through the same
+/// by-name function dispatch as a bare call.
+pub(crate) fn core_code_ref_function_names() -> &'static [&'static str] {
+    CORE_CODE_REF_FUNCTION_NAMES
 }

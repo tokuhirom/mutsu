@@ -99,7 +99,7 @@ impl Interpreter {
         }
         match self.try_plain_method_early_lane(
             code,
-            Self::const_str(code, target_name_idx),
+            crate::vm::vm_value_helpers::const_str(code, target_name_idx),
             name.raw,
             name.sym,
             arity as usize,

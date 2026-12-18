@@ -356,7 +356,7 @@ mod tests {
     #[test]
     fn preprocess_count_skip_skips_only_next_test() {
         let src = "#?rakudo 1 skip 'reason'\n{\n    is EVAL('$bar'), Any, 'x'\n    is 42, 42, 'still runs';\n}\nsay 42;\n";
-        let out = Interpreter::preprocess_roast_directives(src);
+        let out = crate::runtime::run_roast_preprocess::preprocess_roast_directives(src);
         assert!(out.contains("skip 'reason', 1;"));
         assert!(!out.contains("is EVAL('$bar'), Any, 'x'"));
         assert!(out.contains("is 42, 42, 'still runs';"));
@@ -366,7 +366,7 @@ mod tests {
     #[test]
     fn preprocess_block_skip_consumes_entire_block() {
         let src = "#?rakudo skip 'reason'\n{\n    is EVAL('$bar'), Any, 'x'\n}\nsay 42;\n";
-        let out = Interpreter::preprocess_roast_directives(src);
+        let out = crate::runtime::run_roast_preprocess::preprocess_roast_directives(src);
         assert!(out.contains("skip 'reason', 1;"));
         assert!(!out.contains("is EVAL('$bar'), Any, 'x'"));
         assert!(out.contains("say 42;"));
@@ -375,7 +375,7 @@ mod tests {
     #[test]
     fn preprocess_rakudo_eval_skips_the_following_block() {
         let src = "use Test; plan 2;\n#?rakudo eval\n{\n    pass 'one';\n    flunk 'two';\n}\n";
-        let out = Interpreter::preprocess_roast_directives(src);
+        let out = crate::runtime::run_roast_preprocess::preprocess_roast_directives(src);
         assert_eq!(out.matches("skip 'Rakudo-only eval', 1;").count(), 2);
         assert!(!out.contains("pass 'one'"));
         assert!(!out.contains("flunk 'two'"));
@@ -384,7 +384,7 @@ mod tests {
     #[test]
     fn preprocess_block_skip_counts_tap_ok_as_test_assertion() {
         let src = "#?rakudo skip 'reason'\n{\n    tap-ok $s, [1], 'tap';\n    ok True, 'ok';\n}\n";
-        let out = Interpreter::preprocess_roast_directives(src);
+        let out = crate::runtime::run_roast_preprocess::preprocess_roast_directives(src);
         assert_eq!(out.matches("skip 'reason', 1;").count(), 2);
         assert!(!out.contains("tap-ok $s, [1], 'tap';"));
         assert!(!out.contains("ok True, 'ok';"));
@@ -393,7 +393,7 @@ mod tests {
     #[test]
     fn preprocess_rakudo_todo_emits_bare_reason() {
         let src = "#?rakudo todo 'NYI'\nok True, 'still runs';\n#?rakudo 2 todo 'later'\nis 42, 42, 'also runs';\n";
-        let out = Interpreter::preprocess_roast_directives(src);
+        let out = crate::runtime::run_roast_preprocess::preprocess_roast_directives(src);
         // The reason is emitted bare: `use Test` loads rakudo's own module,
         // which has no "drop the annotation if it passes" convention (#7566).
         assert!(out.contains("todo 'NYI', 1;"), "output: {out}");
@@ -429,7 +429,7 @@ mod tests {
         interp.io.set_immediate_stdout(false);
         // run() only applies fudge when MUTSU_FUDGE is set; preprocess explicitly
         // so the test exercises the fudge pipeline regardless of the env gate.
-        let src = Interpreter::preprocess_roast_directives(
+        let src = crate::runtime::run_roast_preprocess::preprocess_roast_directives(
             "use Test; plan 1;\n#?rakudo todo 'NYI'\nok True, 'pass';",
         );
         let result = interp.run(&src);
@@ -448,7 +448,7 @@ mod tests {
         interp.io.set_immediate_stdout(false);
         // run() only applies fudge when MUTSU_FUDGE is set; preprocess explicitly
         // so the test exercises the fudge pipeline regardless of the env gate.
-        let src = Interpreter::preprocess_roast_directives(
+        let src = crate::runtime::run_roast_preprocess::preprocess_roast_directives(
             "use Test; plan 1;\n#?rakudo todo 'NYI'\nok False, 'fail';",
         );
         let result = interp.run(&src);

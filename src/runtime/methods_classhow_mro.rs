@@ -2,13 +2,6 @@ use super::*;
 use crate::symbol::Symbol;
 
 impl Interpreter {
-    pub(super) fn is_role_mixed_type(invocant: &Value) -> bool {
-        let ValueView::Mixin(inner, mixins) = invocant.view() else {
-            return false;
-        };
-        let base = crate::value::what_type_name(inner.as_ref());
-        crate::value::types::role_mixin_suffix_excluding(mixins, &base).is_some()
-    }
 
     pub(super) fn classhow_mro_names(&mut self, invocant: &Value) -> Vec<String> {
         let class_name = match invocant.view() {
@@ -68,7 +61,7 @@ impl Interpreter {
         // When the owner already is that registered mixin class
         // (`Class.^mixin(R)`, see `mop_receiver_owner`), its own MRO starts
         // with it, so it is not inserted again (#20753).
-        if Self::is_role_mixed_type(invocant)
+        if is_role_mixed_type(invocant)
             && self.types.mixin_class_of_type_object(invocant).as_deref() != Some(class_name.as_str())
         {
             mro.insert(0, class_name.clone());
@@ -124,7 +117,7 @@ impl Interpreter {
             .map(|name| {
                 if self.types.registry().roles.contains_key(&name) {
                     self.punned_role_type_object(&name)
-                } else if let Some(role) = Self::plain_role_pun_source(&name)
+                } else if let Some(role) = crate::runtime::role_plain_pun::plain_role_pun_source(&name)
                     && self.types.registry().roles.contains_key(role)
                 {
                     // The pun an `is R` parent inherits (#20633) is listed as
@@ -155,7 +148,7 @@ impl Interpreter {
         let mut seen: HashSet<String> = HashSet::new();
 
         for (index, entry) in base_mro.iter().enumerate() {
-            if index == 0 && Self::is_role_mixed_type(invocant) {
+            if index == 0 && is_role_mixed_type(invocant) {
                 result.push(self.dispatch_what(invocant, Vec::new())?);
                 if let ValueView::Mixin(_, mixins) = invocant.view() {
                     for role in
@@ -404,4 +397,12 @@ impl Interpreter {
             .filter(|name| !hidden_set.contains(name))
             .collect()
     }
+}
+
+pub(super) fn is_role_mixed_type(invocant: &Value) -> bool {
+    let ValueView::Mixin(inner, mixins) = invocant.view() else {
+        return false;
+    };
+    let base = crate::value::what_type_name(inner.as_ref());
+    crate::value::types::role_mixin_suffix_excluding(mixins, &base).is_some()
 }

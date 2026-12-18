@@ -53,88 +53,6 @@ impl Interpreter {
         Ok(v.as_int().unwrap_or_else(|| crate::runtime::to_int(&v)))
     }
 
-    /// Element `idx` of a list, exactly as `runtime/nqp_ops.rs`'s own
-    /// `atpos_i` reads it: 0 both past the end and for a target with no
-    /// elements at all.
-    /// `nqp::ordat`'s answer: the same routine the untyped op runs
-    /// (`builtins::str_prim`, ADR-0117).
-    pub(super) fn trir_ord_at(src: &Value, pos: i64) -> i64 {
-        crate::builtins::str_prim::nqp_ordat(src, pos)
-    }
-
-    /// [`Self::trir_ord_at`], taking the grapheme index from `memo` when
-    /// `src` is the string it holds, and remembering `src`'s otherwise.
-    //
-    // The identity hit is inlined into the op arms: a scanner calls this once
-    // per character, and the out-of-line call's prologue and epilogue were a
-    // third of a hit (#8673).
-    // Cost: O(1) on a memo hit, plus `char_at`.
-    #[inline(always)]
-    pub(super) fn trir_ord_at_memo(memo: &mut super::frame::StrMemo, src: &Value, pos: i64) -> i64 {
-        // A hit by identity: `src` is the very body the memo holds. One
-        // pointer compare, where reading either side's text matches on the
-        // body's representation first.
-        if let (Some((s, idx)), Some(body)) = (memo.as_ref(), src.as_str_body())
-            && std::ptr::eq(std::sync::Arc::as_ptr(s), body)
-        {
-            return crate::builtins::str_prim::ordat_in(s.as_str(), idx, pos);
-        }
-        Self::trir_ord_at_memo_miss(memo, src, pos)
-    }
-
-    /// [`Self::trir_ord_at_memo`] past its identity hit.
-    // Cost: O(1) on a text-address hit, plus `char_at`; O(n) to index a new
-    // string, n = its bytes.
-    #[inline(never)]
-    fn trir_ord_at_memo_miss(memo: &mut super::frame::StrMemo, src: &Value, pos: i64) -> i64 {
-        // A hit by the text's address: the memo's string and `src` read the
-        // same buffer, so the index describes it. A tag probe, where `view()`
-        // decodes through the out-of-line kind match and bumps the refcount.
-        if let (Some((s, idx)), Some(text)) = (memo.as_ref(), src.as_str()) {
-            let held: &str = s.as_str();
-            if std::ptr::eq(held.as_ptr(), text.as_ptr()) && held.len() == text.len() {
-                return crate::builtins::str_prim::ordat_in(held, idx, pos);
-            }
-        }
-        let ValueView::Str(arc) = src.view() else {
-            return Self::trir_ord_at(src, pos);
-        };
-        if let Some((s, idx)) = memo.as_ref()
-            && std::sync::Arc::ptr_eq(s, &arc)
-        {
-            return crate::builtins::str_prim::ordat_in(s.as_str(), idx, pos);
-        }
-        let (s, idx) = crate::builtins::grapheme_index::str_and_index(src);
-        let cp = crate::builtins::str_prim::ordat_in(s.as_str(), &idx, pos);
-        *memo = Some((s, idx));
-        cp
-    }
-
-    /// `nqp::chars`'s answer, in graphemes.
-    pub(super) fn trir_chars_len(src: &Value) -> i64 {
-        crate::builtins::str_prim::chars(src) as i64
-    }
-
-    /// Run `f` over `src`'s text and grapheme index. When `src` is the very
-    /// string the frame's memo holds (the text a scanner reads over and over,
-    /// which `nqp::ordat` already put there), the memo's index is used;
-    /// otherwise the shared per-thread cache's (`with_str_index`), whose
-    /// lookup is a thread-local borrow, a list probe and a refcount bump.
-    // Cost: O(1) on a memo hit, plus f.
-    #[inline]
-    pub(super) fn trir_with_text<R>(
-        memo: &super::frame::StrMemo,
-        src: &Value,
-        f: impl FnOnce(&str, &crate::builtins::grapheme_index::GraphemeIndex) -> R,
-    ) -> R {
-        if let (Some((s, idx)), Some(body)) = (memo.as_ref(), src.as_str_body())
-            && std::ptr::eq(std::sync::Arc::as_ptr(s), body)
-        {
-            return f(s.as_str(), idx);
-        }
-        crate::builtins::grapheme_index::with_str_index(src, f)
-    }
-
     /// `nqp::substr($src, $from, $want)`'s answer.
     pub(super) fn trir_substr(
         &mut self,
@@ -142,7 +60,7 @@ impl Interpreter {
         from: i64,
         want: i64,
     ) -> Result<Value, RuntimeError> {
-        Self::trir_with_text(&self.trir.str_memo, src, |text, idx| {
+        trir_with_text(&self.trir.str_memo, src, |text, idx| {
             crate::builtins::str_prim::nqp_substr_in(text, idx, from, Some(want))
         })
     }
@@ -169,7 +87,7 @@ impl Interpreter {
                 let yes = crate::builtins::grapheme_index::with_str(
                     &constants[needle as usize],
                     |needle| {
-                        Self::trir_with_text(&t.str_memo, &t.ol[obase + text as usize], |s, idx| {
+                        trir_with_text(&t.str_memo, &t.ol[obase + text as usize], |s, idx| {
                             str_prim::nqp_eqat_in(s, idx, needle, pos, Fold::Exact)
                         })
                     },
@@ -182,7 +100,7 @@ impl Interpreter {
                 let at = crate::builtins::grapheme_index::with_str(
                     &constants[needle as usize],
                     |needle| {
-                        Self::trir_with_text(&t.str_memo, &t.ol[obase + text as usize], |s, idx| {
+                        trir_with_text(&t.str_memo, &t.ol[obase + text as usize], |s, idx| {
                             str_prim::nqp_index_in(s, idx, needle, from, Fold::Exact)
                         })
                     },
@@ -193,10 +111,9 @@ impl Interpreter {
                 let want = self.ipop();
                 let from = self.ipop();
                 let t = &self.trir;
-                let v =
-                    Self::trir_with_text(&t.str_memo, &t.ol[obase + text as usize], |s, idx| {
-                        str_prim::nqp_substr_in(s, idx, from, Some(want))
-                    })?;
+                let v = trir_with_text(&t.str_memo, &t.ol[obase + text as usize], |s, idx| {
+                    str_prim::nqp_substr_in(s, idx, from, Some(want))
+                })?;
                 self.trir.os.push(v);
             }
             TrOp::FindCClassLocal { want, text } => {
@@ -204,12 +121,9 @@ impl Interpreter {
                 let offset = self.ipop();
                 let cclass = self.ipop();
                 let t = &self.trir;
-                let found =
-                    Self::trir_with_text(&t.str_memo, &t.ol[obase + text as usize], |s, idx| {
-                        crate::builtins::cclass::nqp_find_cclass_in(
-                            want, cclass, s, idx, offset, count,
-                        )
-                    });
+                let found = trir_with_text(&t.str_memo, &t.ol[obase + text as usize], |s, idx| {
+                    crate::builtins::cclass::nqp_find_cclass_in(want, cclass, s, idx, offset, count)
+                });
                 self.trir.ns.push(found);
             }
             _ => {}
@@ -220,7 +134,7 @@ impl Interpreter {
     /// `nqp::eqat($haystack, $needle, $pos)`'s answer.
     pub(super) fn trir_eqat(&mut self, haystack: &Value, needle: &Value, pos: i64) -> i64 {
         crate::builtins::grapheme_index::with_str(needle, |needle| {
-            Self::trir_with_text(&self.trir.str_memo, haystack, |text, idx| {
+            trir_with_text(&self.trir.str_memo, haystack, |text, idx| {
                 crate::builtins::str_prim::nqp_eqat_in(
                     text,
                     idx,
@@ -248,8 +162,8 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         loop {
             let t = &mut self.trir;
-            let cp = Self::trir_ord_at_memo(&mut t.str_memo, &t.ol[text], t.nl[pos]);
-            if (Self::trir_atpos_i(t.outer(table), cp)? != 0) == on {
+            let cp = trir_ord_at_memo(&mut t.str_memo, &t.ol[text], t.nl[pos]);
+            if (trir_atpos_i(t.outer(table), cp)? != 0) == on {
                 return Ok(());
             }
             t.nl[pos] = crate::runtime::nqp_native::add_i(t.nl[pos], i64::from(c));
@@ -264,7 +178,7 @@ impl Interpreter {
         let offset = self.ipop();
         let cclass = self.ipop();
         let src = self.opop();
-        let found = Self::trir_with_text(&self.trir.str_memo, &src, |text, idx| {
+        let found = trir_with_text(&self.trir.str_memo, &src, |text, idx| {
             crate::builtins::cclass::nqp_find_cclass_in(want, cclass, text, idx, offset, count)
         });
         self.trir.ns.push(found);
@@ -283,7 +197,7 @@ impl Interpreter {
                 let needle = self.opop();
                 let haystack = self.opop();
                 let at = crate::builtins::grapheme_index::with_str(&needle, |needle| {
-                    Self::trir_with_text(&self.trir.str_memo, &haystack, |text, idx| {
+                    trir_with_text(&self.trir.str_memo, &haystack, |text, idx| {
                         crate::builtins::str_prim::nqp_index_in(
                             text,
                             idx,
@@ -325,16 +239,98 @@ impl Interpreter {
         let pos = self.ipop();
         let cclass = self.ipop();
         let src = self.opop();
-        let yes = Self::trir_with_text(&self.trir.str_memo, &src, |text, idx| {
+        let yes = trir_with_text(&self.trir.str_memo, &src, |text, idx| {
             crate::builtins::cclass::nqp_iscclass_in(cclass, text, idx, pos)
         });
         self.trir.ns.push(i64::from(yes));
     }
+}
 
-    /// `nqp::atpos_i`'s answer: the op's own body (`nqp_backing::atpos_i`).
-    pub(super) fn trir_atpos_i(v: &Value, idx: i64) -> Result<i64, RuntimeError> {
-        crate::runtime::nqp_backing::atpos_i(v, idx)
+/// Element `idx` of a list, exactly as `runtime/nqp_ops.rs`'s own
+/// `atpos_i` reads it: 0 both past the end and for a target with no
+/// elements at all.
+/// `nqp::ordat`'s answer: the same routine the untyped op runs
+/// (`builtins::str_prim`, ADR-0117).
+pub(super) fn trir_ord_at(src: &Value, pos: i64) -> i64 {
+    crate::builtins::str_prim::nqp_ordat(src, pos)
+}
+
+/// [`trir_ord_at`], taking the grapheme index from `memo` when
+/// `src` is the string it holds, and remembering `src`'s otherwise.
+//
+// The identity hit is inlined into the op arms: a scanner calls this once
+// per character, and the out-of-line call's prologue and epilogue were a
+// third of a hit (#8673).
+// Cost: O(1) on a memo hit, plus `char_at`.
+#[inline(always)]
+pub(super) fn trir_ord_at_memo(memo: &mut super::frame::StrMemo, src: &Value, pos: i64) -> i64 {
+    // A hit by identity: `src` is the very body the memo holds. One
+    // pointer compare, where reading either side's text matches on the
+    // body's representation first.
+    if let (Some((s, idx)), Some(body)) = (memo.as_ref(), src.as_str_body())
+        && std::ptr::eq(std::sync::Arc::as_ptr(s), body)
+    {
+        return crate::builtins::str_prim::ordat_in(s.as_str(), idx, pos);
     }
+    trir_ord_at_memo_miss(memo, src, pos)
+}
+
+/// [`trir_ord_at_memo`] past its identity hit.
+// Cost: O(1) on a text-address hit, plus `char_at`; O(n) to index a new
+// string, n = its bytes.
+#[inline(never)]
+fn trir_ord_at_memo_miss(memo: &mut super::frame::StrMemo, src: &Value, pos: i64) -> i64 {
+    // A hit by the text's address: the memo's string and `src` read the
+    // same buffer, so the index describes it. A tag probe, where `view()`
+    // decodes through the out-of-line kind match and bumps the refcount.
+    if let (Some((s, idx)), Some(text)) = (memo.as_ref(), src.as_str()) {
+        let held: &str = s.as_str();
+        if std::ptr::eq(held.as_ptr(), text.as_ptr()) && held.len() == text.len() {
+            return crate::builtins::str_prim::ordat_in(held, idx, pos);
+        }
+    }
+    let ValueView::Str(arc) = src.view() else {
+        return trir_ord_at(src, pos);
+    };
+    if let Some((s, idx)) = memo.as_ref()
+        && std::sync::Arc::ptr_eq(s, &arc)
+    {
+        return crate::builtins::str_prim::ordat_in(s.as_str(), idx, pos);
+    }
+    let (s, idx) = crate::builtins::grapheme_index::str_and_index(src);
+    let cp = crate::builtins::str_prim::ordat_in(s.as_str(), &idx, pos);
+    *memo = Some((s, idx));
+    cp
+}
+
+/// `nqp::chars`'s answer, in graphemes.
+pub(super) fn trir_chars_len(src: &Value) -> i64 {
+    crate::builtins::str_prim::chars(src) as i64
+}
+
+/// Run `f` over `src`'s text and grapheme index. When `src` is the very
+/// string the frame's memo holds (the text a scanner reads over and over,
+/// which `nqp::ordat` already put there), the memo's index is used;
+/// otherwise the shared per-thread cache's (`with_str_index`), whose
+/// lookup is a thread-local borrow, a list probe and a refcount bump.
+// Cost: O(1) on a memo hit, plus f.
+#[inline]
+pub(super) fn trir_with_text<R>(
+    memo: &super::frame::StrMemo,
+    src: &Value,
+    f: impl FnOnce(&str, &crate::builtins::grapheme_index::GraphemeIndex) -> R,
+) -> R {
+    if let (Some((s, idx)), Some(body)) = (memo.as_ref(), src.as_str_body())
+        && std::ptr::eq(std::sync::Arc::as_ptr(s), body)
+    {
+        return f(s.as_str(), idx);
+    }
+    crate::builtins::grapheme_index::with_str_index(src, f)
+}
+
+/// `nqp::atpos_i`'s answer: the op's own body (`nqp_backing::atpos_i`).
+pub(super) fn trir_atpos_i(v: &Value, idx: i64) -> Result<i64, RuntimeError> {
+    crate::runtime::nqp_backing::atpos_i(v, idx)
 }
 
 /// The low `bits` bits of `v`, sign-extended when `signed`: a store into a

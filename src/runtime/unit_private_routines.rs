@@ -25,7 +25,7 @@
 //! which [`Interpreter::hide_toplevel_global_routines`] makes exact: it empties
 //! the package-less single-routine namespace before the body runs, so whatever
 //! is in it afterwards came from that body. On top of that, the same predicate
-//! the hide uses ([`Interpreter::is_toplevel_global_routine_key`]) excludes:
+//! the hide uses ([`crate::runtime::builtins_system_require::is_toplevel_global_routine_key`]) excludes:
 //!
 //! - **`sub EXPORT`** (`GLOBAL::EXPORT`), a per-load magic name that
 //!   `apply_module_export` calls and deletes *after* the load
@@ -157,7 +157,7 @@ impl Interpreter {
             .keys_materialized()
             .filter_map(|k| {
                 let ks = k.resolve();
-                let name = Self::toplevel_global_routine_name(&ks)?;
+                let name = toplevel_global_routine_name(&ks)?;
                 Some((*k, name.to_string()))
             })
             .collect();
@@ -285,13 +285,13 @@ impl Interpreter {
             .iter()
             .filter_map(|key| {
                 let ks = key.resolve();
-                let name = Self::toplevel_global_routine_name(&ks)?;
+                let name = toplevel_global_routine_name(&ks)?;
                 // Operators (`infix:<op>` ...) are secluded like any routine:
                 // left in `GLOBAL::`, the alias is dropped when the loading
                 // scope's own entries come back and the importer's bodies lose
                 // the operator once its load returns. The other categorical
                 // names (`trait_mod:<is>`) are additive multis and stay put.
-                if name == "MAIN" || (name.contains(":<") && !Self::is_operator_routine_name(name))
+                if name == "MAIN" || (name.contains(":<") && !is_operator_routine_name(name))
                 {
                     return None;
                 }
@@ -311,7 +311,7 @@ impl Interpreter {
             .filter_map(|k| {
                 let ks = k.resolve();
                 let (head, _) = ks.split_once('/')?;
-                Self::toplevel_global_routine_name(head).map(str::to_string)
+                toplevel_global_routine_name(head).map(str::to_string)
             })
             .collect();
         let unit = self.io.unit_of_source(Some(source_path));
@@ -356,27 +356,9 @@ impl Interpreter {
         }
     }
 
-    /// Whether `name` spells an operator routine (`infix:<+>`, `circumfix:<[ ]>`).
-    // Cost: O(1).
-    fn is_operator_routine_name(name: &str) -> bool {
-        matches!(
-            name.split_once(":<").map(|(category, _)| category),
-            Some("prefix" | "postfix" | "infix" | "circumfix" | "postcircumfix")
-        )
-    }
 
 
 
-    /// The bare routine name of a package-less top-level registry key, or
-    /// `None` when `key` is not one. See
-    /// [`Self::is_toplevel_global_routine_key`], whose predicate this is.
-    pub(crate) fn toplevel_global_routine_name(key: &str) -> Option<&str> {
-        key.strip_prefix("GLOBAL::").filter(|tail| {
-            !crate::qualified::is_qualified_str(tail)
-                && !has_candidate_separator(tail)
-                && *tail != "EXPORT"
-        })
-    }
 
     /// A compunit-private routine named `name` visible to the code running
     /// right now, if any. Visible means: declared by the unit currently
@@ -489,6 +471,26 @@ impl Interpreter {
 
 
 
+}
+
+/// Whether `name` spells an operator routine (`infix:<+>`, `circumfix:<[ ]>`).
+// Cost: O(1).
+fn is_operator_routine_name(name: &str) -> bool {
+    matches!(
+        name.split_once(":<").map(|(category, _)| category),
+        Some("prefix" | "postfix" | "infix" | "circumfix" | "postcircumfix")
+    )
+}
+
+/// The bare routine name of a package-less top-level registry key, or
+/// `None` when `key` is not one. See
+/// [`crate::runtime::builtins_system_require::is_toplevel_global_routine_key`], whose predicate this is.
+pub(crate) fn toplevel_global_routine_name(key: &str) -> Option<&str> {
+    key.strip_prefix("GLOBAL::").filter(|tail| {
+        !crate::qualified::is_qualified_str(tail)
+            && !has_candidate_separator(tail)
+            && *tail != "EXPORT"
+    })
 }
 
 /// Whether the registry key tail `tail` names a multi candidate

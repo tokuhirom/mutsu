@@ -215,7 +215,7 @@ impl Interpreter {
         let rw_mask = if !call.args.iter().any(|a| !matches!(a, TrArg::Value(_))) {
             0
         } else if let Some(target) = &lexical {
-            target.def.as_deref().map_or(0, Self::rw_positional_mask)
+            target.def.as_deref().map_or(0, rw_positional_mask)
         } else {
             self.trir_callee_rw_mask(&call.name.resolve())
         };
@@ -537,36 +537,13 @@ impl Interpreter {
         let mut mask = core_rw
             | self
                 .resolve_function(name)
-                .map_or(0, |def| Self::rw_positional_mask(&def));
+                .map_or(0, |def| rw_positional_mask(&def));
         let sym = crate::symbol::Symbol::intern(name);
         for cand in self
             .resolve_all_multi_candidates_cached_sym(name, sym)
             .iter()
         {
-            mask |= Self::rw_positional_mask(cand);
-        }
-        mask
-    }
-
-    /// The bits of `def`'s first 64 positional parameters that bind the
-    /// argument's container: `is rw`, and a sigilless (`\x`) parameter, which
-    /// is implicitly raw and aliases a variable handed to it (as the untyped
-    /// call's `WrapVarRef` lets it).
-    // Cost: O(p), p = the routine's parameters.
-    fn rw_positional_mask(def: &crate::ast::FunctionDef) -> u64 {
-        let mut mask = 0u64;
-        let mut positional = 0usize;
-        for pd in def.param_defs.iter() {
-            if pd.named {
-                continue;
-            }
-            if positional >= 64 {
-                break;
-            }
-            if pd.traits.iter().any(|t| t == "rw") || (pd.sigilless && !pd.slurpy && !pd.onearg) {
-                mask |= 1 << positional;
-            }
-            positional += 1;
+            mask |= rw_positional_mask(cand);
         }
         mask
     }
@@ -579,4 +556,27 @@ impl Interpreter {
             TrKind::Obj => self.trir.os.push(v),
         }
     }
+}
+
+/// The bits of `def`'s first 64 positional parameters that bind the
+/// argument's container: `is rw`, and a sigilless (`\x`) parameter, which
+/// is implicitly raw and aliases a variable handed to it (as the untyped
+/// call's `WrapVarRef` lets it).
+// Cost: O(p), p = the routine's parameters.
+fn rw_positional_mask(def: &crate::ast::FunctionDef) -> u64 {
+    let mut mask = 0u64;
+    let mut positional = 0usize;
+    for pd in def.param_defs.iter() {
+        if pd.named {
+            continue;
+        }
+        if positional >= 64 {
+            break;
+        }
+        if pd.traits.iter().any(|t| t == "rw") || (pd.sigilless && !pd.slurpy && !pd.onearg) {
+            mask |= 1 << positional;
+        }
+        positional += 1;
+    }
+    mask
 }

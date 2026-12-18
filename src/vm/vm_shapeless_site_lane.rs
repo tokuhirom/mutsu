@@ -74,7 +74,9 @@ impl Interpreter {
             }
             _ => return None,
         };
-        if Self::is_array_hash_attr_twigil(Self::const_str(code, target_name_idx)) {
+        if crate::vm::vm_var_assign_computed_attr::is_array_hash_attr_twigil(
+            crate::vm::vm_value_helpers::const_str(code, target_name_idx),
+        ) {
             return None;
         }
         let generation = self.types.registry_write_generation();

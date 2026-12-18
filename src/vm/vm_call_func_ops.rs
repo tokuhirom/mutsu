@@ -81,19 +81,6 @@ impl Interpreter {
         }
     }
 
-    /// Bind a cached target's lifetime to the table that vouches for it.
-    ///
-    /// # Safety
-    /// `ptr` must have been taken from `fns` while `fns.id()` had the value the
-    /// caller compared against, and `fns` must not have been mutated since.
-    #[inline]
-    unsafe fn ic_target(
-        _fns: &CompiledFns,
-        ptr: *const Arc<CompiledFunction>,
-    ) -> &Arc<CompiledFunction> {
-        unsafe { &*ptr }
-    }
-
     /// Remember what this name resolved to, for the current epoch.
     #[inline]
     fn call_ic_fill(
@@ -116,33 +103,6 @@ impl Interpreter {
             name: name_sym.id(),
             pkg: pkg_sym.id(),
         };
-    }
-
-    /// Names of builtin listops/functions that a same-named user-defined
-    /// subroutine may shadow. When both exist, the user sub wins.
-    ///
-    /// This is intentionally narrow: most user subs don't conflict with a
-    /// builtin, and unconditionally routing every `has_function` name through
-    /// `call_function_fallback` changes dispatch in ways that affect things
-    /// like MAIN/GENERATE-USAGE handling.
-    /// True if the `&name` value in env comes from a lexical override
-    /// (e.g. `sub callit(&foo) { ... }`) rather than the normal package
-    /// binding for the named sub. A lexical override has a different
-    /// identity (its stored `SubData.name` does not match `name`) — either
-    /// because it's an anonymous block passed as `&foo`, or because it's a
-    /// different sub with the same parameter name.
-    /// Whether `callable` was declared in the compilation unit `code` belongs
-    /// to. A `sub EXPORT`-installed `&name` is a lexical import of the
-    /// *importing* unit (#8746); inside the exporting module itself the bare
-    /// name keeps its own lexical meaning, so a wrapper `-> |c { name(|c) }`
-    /// around a same-named inner import calls that import, not itself.
-    pub(super) fn callable_declared_in_unit_of(callable: &Value, code: &CompiledCode) -> bool {
-        match (callable.view(), code.source_file) {
-            (ValueView::Sub(sub), Some(file)) => {
-                sub.source_file.as_deref() == Some(file.resolve().as_str())
-            }
-            _ => false,
-        }
     }
 
     /// The sub form of a class body's `my method NAME`, when a bare call of
@@ -233,42 +193,6 @@ impl Interpreter {
         )
     }
 
-    /// Control-flow / dispatch-control names that must never be taken over by
-    /// the lexical `&`-var Interpreter dispatch: the interpreter's call_function match
-    /// implements their non-local semantics (loop control, gather/take,
-    /// multi-dispatch redirection), and a lexical `&return`-style binding
-    /// dispatched as a plain closure would lose them (or recurse infinitely).
-    fn is_control_flow_function_name(name: &str) -> bool {
-        matches!(
-            name,
-            "return"
-                | "return-rw"
-                | "take"
-                | "take-rw"
-                | "emit"
-                | "done"
-                | "last"
-                | "next"
-                | "redo"
-                | "proceed"
-                | "succeed"
-                | "leave"
-                | "die"
-                | "fail"
-                | "warn"
-                | "exit"
-                | "callsame"
-                | "nextsame"
-                | "callwith"
-                | "nextwith"
-                | "samewith"
-                | "nextcallee"
-                | "lastcall"
-                | "make"
-                | "start"
-        )
-    }
-
     /// Resolve a *pure* lexical `&name` callable for Interpreter-native dispatch
     /// (Track A): a `&code` parameter binding (local slot) or a `my &f = ...`
     /// env binding, for a name with NO same-named package sub / proto / multi
@@ -320,26 +244,6 @@ impl Interpreter {
         candidate.filter(Self::is_lexical_amp_call_target)
     }
 
-    /// Whether a bare call `name(...)` may dispatch to a lexical `&name`
-    /// callable: not a builtin / interpreter-handled / carrier / control-flow
-    /// name, and (unless `&name` is an imported alias) no same-named package
-    /// sub / proto / multi, whose shadow case is handled separately.
-    ///
-    /// Cost: O(1) hashed probes, plus the anchor-unit walk of
-    /// `env_key_imported_here` when some unit imported `&name`.
-    /// Whether `data` is a multi dispatcher value one of whose captured
-    /// candidates returns a container (`is rw`).
-    // Cost: O(c), c = captured candidates.
-    fn dispatcher_has_container_candidate(data: &crate::value::SubData) -> bool {
-        matches!(
-            data.env
-                .get_sym(crate::symbol::wk::multi_dispatch_candidates())
-                .map(Value::view),
-            Some(ValueView::Array(cands, _))
-                if cands.iter().any(|c| matches!(c.view(), ValueView::Sub(d) if d.candidate_returns_container()))
-        )
-    }
-
     /// The lexical `&name` that shadows a registered routine at this call site,
     /// or the routine a program bound into the setting's stash under `name`.
     /// The sink decision must inspect this same callable after dispatch.
@@ -351,7 +255,7 @@ impl Interpreter {
         code: &CompiledCode,
         name_idx: u32,
     ) -> Option<Value> {
-        let name = Self::const_str(code, name_idx);
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         let name_sym = code.const_sym(name_idx);
         // A routine bound into the setting's stash (`&CORE::none := &f`) is
         // what a call of the name reaches when the program declares no
@@ -389,14 +293,14 @@ impl Interpreter {
                 (is_export_override || captured)
                     .then(|| self.env().get_sym(amp_sym).cloned())
                     .flatten()
-                    .filter(|v| captured || !Self::callable_declared_in_unit_of(v, code))
+                    .filter(|v| captured || !callable_declared_in_unit_of(v, code))
             });
         candidate.filter(|v| Self::env_callable_is_lexical_override(v, name))
     }
 
     pub(crate) fn lexical_amp_call_eligible(&mut self, name: &str) -> bool {
-        if Self::is_control_flow_function_name(name)
-            || Self::is_interpreter_carrier_function(name)
+        if is_control_flow_function_name(name)
+            || crate::vm::vm_call_dispatch::is_interpreter_carrier_function(name)
             || self.is_interpreter_handled_function(name)
         {
             return false;
@@ -570,7 +474,7 @@ impl Interpreter {
                     if cl.is_some() {
                         loan_env!(self, set_pending_callsite_line(cl));
                     }
-                    let name_str = Self::const_str(code, name_idx);
+                    let name_str = crate::vm::vm_value_helpers::const_str(code, name_idx);
                     let result = self.call_compiled_function_light_spec(
                         cf,
                         &args,
@@ -599,7 +503,7 @@ impl Interpreter {
         let site = CallSite {
             arg_kinds: CallArgKinds {
                 named: true,
-                slip: Self::stack_args_have_slip(code, arg_sources_idx),
+                slip: crate::vm::vm_call_helpers::stack_args_have_slip(code, arg_sources_idx),
             },
             ..site.clone()
         };
@@ -625,7 +529,7 @@ impl Interpreter {
         let site = CallSite::of_op(
             StaticCallSite::of(code, static_arg_types),
             arg_sources_idx,
-            Self::stack_arg_kinds(code, arg_sources_idx),
+            crate::vm::vm_call_helpers::stack_arg_kinds(code, arg_sources_idx),
             literal_native_args,
         );
         self.exec_call_func_op_inner(code, name_idx, arity, compiled_fns, &site)
@@ -656,8 +560,8 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
     ) -> Option<(Arc<CompiledFunction>, Symbol, Symbol)> {
         let name_sym = code.const_sym(name_idx);
-        let name_str = Self::const_str(code, name_idx);
-        let kinds = Self::stack_arg_kinds(code, arg_sources_idx);
+        let name_str = crate::vm::vm_value_helpers::const_str(code, name_idx);
+        let kinds = crate::vm::vm_call_helpers::stack_arg_kinds(code, arg_sources_idx);
         if kinds.named
             || kinds.slip
             || code.lexical_routine_at(name_idx).is_some()
@@ -684,7 +588,7 @@ impl Interpreter {
             // SAFETY: as at the cache hit in `exec_call_func_op_inner`: the
             // slot's `fns_id` equals this table's, so the address is into this
             // unmutated table and lives as long as its borrow.
-            Some(p) => Arc::clone(unsafe { Self::ic_target(compiled_fns, p) }),
+            Some(p) => Arc::clone(unsafe { ic_target(compiled_fns, p) }),
             None => match self
                 .caches
                 .pos_light_call_cache
@@ -768,7 +672,7 @@ impl Interpreter {
         // caller decoded it (`stack_arg_kinds`).
         // Ultra-fast path: positional light-call cache for positional-only functions.
         if !skip_name_caches {
-            let name_str = Self::const_str(code, name_idx);
+            let name_str = crate::vm::vm_value_helpers::const_str(code, name_idx);
             let name_sym = code.const_sym(name_idx);
             // The entries are generation-tagged and survive a generation
             // change; only the `call_ic` slots, which carry no generation of
@@ -803,7 +707,7 @@ impl Interpreter {
                     // mutating entry point re-draws the id), so no rehash can
                     // have moved the value. The referent therefore lives at
                     // that address for as long as the borrow of the table.
-                    .map(|p| unsafe { Self::ic_target(compiled_fns, p) });
+                    .map(|p| unsafe { ic_target(compiled_fns, p) });
                 if cached.is_none() {
                     cached = match self
                         .caches
@@ -898,7 +802,7 @@ impl Interpreter {
                         if cf.trir.is_some()
                             // A parameterless routine runs TRIR only when
                             // `zero_param_trir_ok` says so (#18080).
-                            && (!cf.param_defs.is_empty() || Self::zero_param_trir_ok(cf))
+                            && (!cf.param_defs.is_empty() || crate::vm::vm_call_zero_param::zero_param_trir_ok(cf))
                             // ADR-0110 §3.3's run-time guard: a wrapped
                             // routine must reach its wrapper. This cache never
                             // holds one (its fill skips a wrapped name and a
@@ -945,7 +849,9 @@ impl Interpreter {
                             && !has_junction
                             && !call_has_slip
                             && !call_has_named
-                            && Self::is_cached_zero_param_routine(cf, name_str)
+                            && crate::vm::vm_call_zero_param::is_cached_zero_param_routine(
+                                cf, name_str,
+                            )
                         {
                             return self.call_zero_param_routine(
                                 code,
@@ -979,7 +885,7 @@ impl Interpreter {
                             // for the same reason — hoisting it put a
                             // `cl.is_some()` test on every cached light call.
                             && (!cf.light_full_arity_only
-                                || Self::positional_light_full_arity_call(
+                                || crate::vm::vm_call_eligibility::positional_light_full_arity_call(
                                     cf,
                                     arity_usize
                                         - (cl.is_some()
@@ -998,14 +904,14 @@ impl Interpreter {
                             // whichever call first populated this entry. Free
                             // for the overwhelming majority of routines
                             // (`has_rw_positional_param` is false).
-                            && Self::positional_light_rw_args_admitted(
+                            && crate::vm::vm_call_eligibility::positional_light_rw_args_admitted(
                                 cf,
                                 &self.stack[self.stack.len() - arity_usize..],
                             )
                             // Same per-call re-check for a plain `@x`/`%x`
                             // parameter's argument shape; one bool test for
                             // a routine without one.
-                            && Self::positional_light_aggregate_args_admitted(
+                            && crate::vm::vm_light_aggregate_params::positional_light_aggregate_args_admitted(
                                 cf,
                                 &self.stack[self.stack.len() - arity_usize..],
                             )
@@ -1015,6 +921,12 @@ impl Interpreter {
                                 cf,
                                 &self.stack[self.stack.len() - arity_usize..],
                                 Some(code),
+                            )
+                            // And for a user-typed parameter's argument
+                            // (`vm_call_light_nominal.rs`, ADR-22584).
+                            && self.light_nominal_args_admitted(
+                                cf,
+                                &self.stack[self.stack.len() - arity_usize..],
                             )
                         {
                             // Bind straight out of the stack (no args buffer):
@@ -1120,8 +1032,11 @@ impl Interpreter {
         // where the operator-name match reads the name's text.
         if self
             .env()
-            .frame_activation_binds_routine(Self::const_str(code, name_idx))
-            && IncrementOp::from_routine_name(Self::const_str(code, name_idx)).is_none()
+            .frame_activation_binds_routine(crate::vm::vm_value_helpers::const_str(code, name_idx))
+            && IncrementOp::from_routine_name(crate::vm::vm_value_helpers::const_str(
+                code, name_idx,
+            ))
+            .is_none()
         {
             return Some(self.exec_call_on_code_var_op(
                 code,
@@ -1171,7 +1086,7 @@ impl Interpreter {
         // rather than a bareword term -- a call name never reaches that
         // function, so the two chokepoints need the same check independently.
         if crate::qualified::is_qualified(code.const_sym(name_idx)) {
-            let name_str = Self::const_str(code, name_idx);
+            let name_str = crate::vm::vm_value_helpers::const_str(code, name_idx);
             if !self.qualified_name_visible_here(name_str) {
                 return Some(Err(RuntimeError::new(format!(
                     "Could not find symbol '{}'",
@@ -1188,7 +1103,7 @@ impl Interpreter {
         // for the builtin and leave the variable alone when a (non-`is rw`)
         // user candidate wins.
         if arity == 1 && !self.stack.is_empty() {
-            let name_str = Self::const_str(code, name_idx);
+            let name_str = crate::vm::vm_value_helpers::const_str(code, name_idx);
             if let Some(op) = IncrementOp::from_routine_name(name_str) {
                 let arg = self.stack[self.stack.len() - 1].clone();
                 if self.core_increment_candidate_wins(name_str, std::slice::from_ref(&arg))
@@ -1241,7 +1156,7 @@ impl Interpreter {
             // mainline `bar`), so only gate while an empty-sig proto is still
             // the visible one.
             && self
-                .resolve_proto_function(Self::const_str(code, name_idx))
+                .resolve_proto_function(crate::vm::vm_value_helpers::const_str(code, name_idx))
                 .is_some_and(|p| p.empty_sig)
         {
             let arity_usize = arity as usize;
@@ -1256,7 +1171,7 @@ impl Interpreter {
                     .map(crate::value::types::what_type_name)
                     .collect();
                 if !positional_types.is_empty() {
-                    let name_str = Self::const_str(code, name_idx);
+                    let name_str = crate::vm::vm_value_helpers::const_str(code, name_idx);
                     let msg = format!(
                         "Calling {}({}) will never work with signature of the proto ()",
                         name_str,
@@ -1345,14 +1260,15 @@ impl Interpreter {
                     // container; the named light path binds a copy. Decode the
                     // arg sources lazily (only on a named-cache hit) so the
                     // common path pays nothing.
-                    let named_share = self.stack.len() >= arity_usize && {
-                        let decoded = self.decode_arg_sources(code, arg_sources_idx);
-                        Self::call_shares_container_into_named_scalar_param(
+                    let named_share = self.stack.len() >= arity_usize
+                        && {
+                            let decoded = self.decode_arg_sources(code, arg_sources_idx);
+                            crate::vm::vm_call_eligibility::call_shares_container_into_named_scalar_param(
                             cf,
                             &self.stack[self.stack.len() - arity_usize..],
                             decoded.as_deref(),
                         )
-                    };
+                        };
                     // Junction autothreading happens in the slow dispatch
                     // (maybe_autothread_func_call), which this cache hit
                     // bypasses. A Junction in a positional slot of a mixed
@@ -1379,7 +1295,7 @@ impl Interpreter {
                         if cl.is_some() {
                             loan_env!(self, set_pending_callsite_line(cl));
                         }
-                        let name_str = Self::const_str(code, name_idx);
+                        let name_str = crate::vm::vm_value_helpers::const_str(code, name_idx);
                         let result = self.call_compiled_function_light(
                             cf,
                             &args,
@@ -1419,7 +1335,7 @@ impl Interpreter {
                 .map(Some)
         };
         if let Some(otf_unit) = otf_unit {
-            let name_str = Self::const_str(code, name_idx);
+            let name_str = crate::vm::vm_value_helpers::const_str(code, name_idx);
             let name_sym = code.const_sym(name_idx);
             {
                 // Skip this type-blind name-keyed fast cache for multi names: the
@@ -1478,7 +1394,7 @@ impl Interpreter {
                         // arg-source table to find the caller variable, so decode
                         // it here (only on an otf-cache hit).
                         let decoded_sources = self.decode_arg_sources(code, arg_sources_idx);
-                        let named_share = Self::call_shares_container_into_named_scalar_param(
+                        let named_share = crate::vm::vm_call_eligibility::call_shares_container_into_named_scalar_param(
                             &cf,
                             &args,
                             decoded_sources.as_deref(),
@@ -1492,7 +1408,8 @@ impl Interpreter {
                         // routinely is.
                         let body_fns = cf.compiled_fns.clone();
                         let compiled_fns = body_fns.as_deref().unwrap_or(compiled_fns);
-                        let result = if !named_share && Self::is_light_call_eligible(&cf, name_str)
+                        let result = if !named_share
+                            && crate::vm::vm_call_eligibility::is_light_call_eligible(&cf, name_str)
                         {
                             self.call_compiled_function_light(
                                 &cf,
@@ -1593,7 +1510,7 @@ impl Interpreter {
         // expensive arg processing, CALL-ME check, wrap chain check, autothread, etc.
         // Only the callsite line pair (if present) needs to be popped from the stack.
         if !has_lexical_override && arity <= 1 {
-            let name_str = Self::const_str(code, name_idx);
+            let name_str = crate::vm::vm_value_helpers::const_str(code, name_idx);
             let name_sym = code.const_sym(name_idx);
             let cache_key = (
                 name_sym,
@@ -1611,7 +1528,7 @@ impl Interpreter {
                     .get(self.caches.fn_resolve_gen, &cache_key)
                 && let Some(cf) = compiled_fns.get(cached_key)
                 && cf.fingerprint == *cached_fp
-                && Self::is_fast_call_eligible(cf, name_str)
+                && crate::vm::vm_call_eligibility::is_fast_call_eligible(cf, name_str)
                 && !cf.is_raw
             {
                 // Name the routine in the name-keyed light cache, whose hit
@@ -1642,7 +1559,7 @@ impl Interpreter {
                 );
             }
         }
-        let name = Self::const_str(code, name_idx).to_string();
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
         let name_sym = code.const_sym(name_idx);
         let arity = arity as usize;
         if self.stack.len() < arity {
@@ -1659,15 +1576,20 @@ impl Interpreter {
         // `|EXPR` -- decided by call-site syntax, not by a value merely
         // evaluating to a Slip (`f(@a.Slip)` stays one argument).
         let decoded_sources = self.decode_arg_sources(code, arg_sources_idx);
-        let (args, arg_sources) =
-            Self::spread_call_args_by_syntax(code, raw_args, arg_sources_idx, decoded_sources);
+        let (args, arg_sources) = crate::vm::vm_call_helpers::spread_call_args_by_syntax(
+            code,
+            raw_args,
+            arg_sources_idx,
+            decoded_sources,
+        );
         let args = self.normalize_call_args_for_target(&name, name_sym, args);
         let (args, callsite_line) = self.sanitize_call_args_owned(args);
         // Don't auto-FETCH Proxy args for callees that take their arguments as
         // CONTAINERS by contract, or when in lvalue assignment context
         // (e.g. `f() = 42` calls f with in_lvalue_assignment=true).
         let skip_proxy_fetch =
-            Self::callee_takes_arg_containers(name.as_str()) || self.in_lvalue_assignment;
+            crate::vm::vm_call_helpers::callee_takes_arg_containers(name.as_str())
+                || self.in_lvalue_assignment;
         let args = if skip_proxy_fetch {
             args
         } else {
@@ -2058,8 +1980,12 @@ impl Interpreter {
         // ADR-0054 S2: spread only the `|EXPR` positions, decided by
         // call-site syntax rather than a value's runtime Slip-shape.
         let decoded_sources = self.decode_arg_sources(code, arg_sources_idx);
-        let (args, arg_sources) =
-            Self::spread_call_args_by_syntax(code, raw_args, arg_sources_idx, decoded_sources);
+        let (args, arg_sources) = crate::vm::vm_call_helpers::spread_call_args_by_syntax(
+            code,
+            raw_args,
+            arg_sources_idx,
+            decoded_sources,
+        );
         let target = self.stack.pop().ok_or_else(|| {
             RuntimeError::new("Interpreter stack underflow in CallOnValue target".to_string())
         })?;
@@ -2172,7 +2098,8 @@ impl Interpreter {
         // storage slot so a same-named `$!f` cannot answer for it (#17272).
         let binding = match binding {
             CodeVarBinding::ByName
-                if let Some(attr) = Self::const_str(code, name_idx).strip_prefix('!')
+                if let Some(attr) =
+                    crate::vm::vm_value_helpers::const_str(code, name_idx).strip_prefix('!')
                     && !attr.is_empty()
                     && !crate::qualified::is_qualified_str(attr)
                     && let Some(callable) = self.read_attr_cell_by_key(
@@ -2192,7 +2119,9 @@ impl Interpreter {
         // (ADR-20164), unless the program declares the name itself.
         let binding = match binding {
             CodeVarBinding::ByName => {
-                match self.setting_sub_code_var(Self::const_str(code, name_idx))? {
+                match self
+                    .setting_sub_code_var(crate::vm::vm_value_helpers::const_str(code, name_idx))?
+                {
                     Some(sub) => CodeVarBinding::Bound(sub),
                     None => CodeVarBinding::ByName,
                 }
@@ -2231,7 +2160,7 @@ impl Interpreter {
         // re-interning the same constant per call is exactly what #7766 is
         // about.
         let name_sym = code.const_sym(name_idx);
-        let name = Self::const_str(code, name_idx).to_string();
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
         let arity = arity as usize;
         if self.stack.len() < arity {
             return Err(RuntimeError::new(
@@ -2243,7 +2172,7 @@ impl Interpreter {
         // ADR-0054 S2: spread only the `|EXPR` positions, decided by
         // call-site syntax rather than a value's runtime Slip-shape.
         let decoded_sources = self.decode_arg_sources_shared(code, arg_sources_idx);
-        let (args, arg_sources) = Self::spread_call_args_by_syntax_shared(
+        let (args, arg_sources) = crate::vm::vm_call_helpers::spread_call_args_by_syntax_shared(
             code,
             raw_args,
             arg_sources_idx,
@@ -2356,7 +2285,7 @@ impl Interpreter {
             // A family dispatcher hands on the container one of its `is rw`
             // candidates returns. Asked once: both decisions below need it.
             let container_dispatcher = matches!(target.view(),
-                ValueView::Sub(data) if Self::dispatcher_has_container_candidate(&data));
+                ValueView::Sub(data) if dispatcher_has_container_candidate(&data));
             let sub_is_rw = if let ValueView::Sub(data) = target.view() {
                 data.fetches_returned_proxy() && !container_dispatcher
             } else {
@@ -2698,9 +2627,9 @@ impl Interpreter {
                 // those candidates got distinct compiled-routine keys, resolution
                 // could not hand this path a per-candidate body at all
                 // (roast/S06-multi/positional-vs-named.t).
-                if Self::is_light_call_eligible(cf, name)
+                if crate::vm::vm_call_eligibility::is_light_call_eligible(cf, name)
                     && !self.has_multi_candidates_cached_sym(name_sym)
-                    && !Self::call_shares_container_into_named_scalar_param(
+                    && !crate::vm::vm_call_eligibility::call_shares_container_into_named_scalar_param(
                         cf,
                         &args,
                         arg_sources.as_deref().map(Vec::as_slice),
@@ -3073,7 +3002,7 @@ impl Interpreter {
                         // candidate — a default param is safe here (unlike the
                         // single/builtin-shadow paths). See
                         // `def_is_otf_compilable_multi_candidate`.
-                        && Self::def_is_otf_compilable_multi_candidate(&def)
+                        && def_is_otf_compilable_multi_candidate(&def)
                     {
                         let fetches_proxy = Self::def_fetches_returned_proxy(&def);
                         self.dispatch
@@ -3151,12 +3080,12 @@ impl Interpreter {
                         let gate_ok = if is_builtin {
                             // Genuine builtin shadow: strict gate (no default —
                             // name-cache pollution hazard, PR #3546).
-                            Self::def_is_otf_compilable(&def)
+                            def_is_otf_compilable(&def)
                         } else {
                             // Non-builtin module/dynamic single sub: defaults are
                             // name-cache-safe here (no builtin to mis-bind), but
                             // interpreter-coupled bodies/signatures stay excluded.
-                            Self::def_is_otf_compilable_module_single(&def)
+                            def_is_otf_compilable_module_single(&def)
                         };
                         if gate_ok {
                             let fetches_proxy = Self::def_fetches_returned_proxy(&def);
@@ -3239,7 +3168,7 @@ impl Interpreter {
                 && let Some(def) = loan_env!(self, resolve_function_with_types(name, &args)).ok().flatten()
                 // Only OTF-compile simple functions: no default params, no
                 // code params (&foo), no where constraints, no closures.
-                && Self::def_is_otf_compilable(&def)
+                && def_is_otf_compilable(&def)
                 {
                     let fetches_proxy = Self::def_fetches_returned_proxy(&def);
                     let caller_code = trir_args.map(|raw| (code, raw));
@@ -3404,7 +3333,7 @@ impl Interpreter {
         // CARRIER (is_interpreter_carrier_function) vs TODO: compile to
         // bytecode (else branch = true tree-walk function fallback). The
         // record_* split already tracks this at runtime. See ledger §2/§C.
-        if Self::is_interpreter_carrier_function(name) {
+        if crate::vm::vm_call_dispatch::is_interpreter_carrier_function(name) {
             crate::vm::vm_stats::record_function_carrier(name);
         } else {
             crate::vm::vm_stats::record_function_fallback(name);
@@ -3475,20 +3404,6 @@ impl Interpreter {
         loan_env!(self, maybe_fetch_rw_proxy(result, auto_fetch))
     }
 
-    /// Whether a signature is exactly one bare capture parameter (`(|)`, no
-    /// name, type, `where` or sub-signature), which binds any argument list.
-    // Cost: O(1).
-    fn is_bare_capture_signature(params: &[crate::ast::ParamDef]) -> bool {
-        matches!(params, [pd] if pd.name == "_capture"
-            && pd.slurpy
-            && pd.sigilless
-            && !pd.named
-            && pd.type_constraint.is_none()
-            && pd.where_constraint.is_none()
-            && pd.sub_signature.is_none()
-            && pd.outer_sub_signature.is_none())
-    }
-
     /// Whether a resolved `FunctionDef` is simple enough to compile on-the-fly to
     /// bytecode and run via the Interpreter (instead of tree-walking it through the
     /// interpreter): a plain body and no default/where/code-signature/`&`-code
@@ -3544,7 +3459,7 @@ impl Interpreter {
         // path, which raises X::TypeCheck::Argument.
         // A bare `(|)` capture takes every argument list, so it gates nothing.
         let proto_matches = proto.param_defs.is_empty()
-            || Self::is_bare_capture_signature(&proto.param_defs)
+            || is_bare_capture_signature(&proto.param_defs)
             // A `where` that dies falls through too: the interpreter path
             // matches again and raises it.
             || self.method_args_match(args, &proto.param_defs).ok()?;
@@ -3575,7 +3490,7 @@ impl Interpreter {
         // profile in `compile_and_call_function_def` regardless of defaults), so a
         // default param is safe to OTF here — see
         // `def_is_otf_compilable_multi_candidate`.
-        if !Self::def_is_otf_compilable_multi_candidate(&def) {
+        if !def_is_otf_compilable_multi_candidate(&def) {
             return None;
         }
         Some(def)
@@ -3652,7 +3567,7 @@ impl Interpreter {
             // `FunctionDef`). The body and the proto's own signature must be
             // OTF-compilable; its `{*}`s were parsed as `__PROTO_DISPATCH__()`
             // calls already (#10746).
-            if !Self::def_is_otf_compilable(proto) {
+            if !def_is_otf_compilable(proto) {
                 return None;
             }
             let cf = self.otf_compile_function_def(proto);
@@ -3779,7 +3694,7 @@ impl Interpreter {
             // defaults), so default-bearing candidates are as safe to OTF here as
             // the non-default ones already are. Permit defaults (see
             // `def_is_otf_compilable_multi_candidate`).
-            && Self::def_is_otf_compilable_multi_candidate(&def)
+            && def_is_otf_compilable_multi_candidate(&def)
         {
             // pending_call_arg_sources is still set (resolution only reads it);
             // `compile_and_call_function_def`'s bind consumes it for the rw chain.
@@ -3891,57 +3806,6 @@ impl Interpreter {
         Some((new_args, sources))
     }
 
-    pub(super) fn def_is_otf_compilable(def: &crate::ast::FunctionDef) -> bool {
-        // `where` constraints are NOT excluded: the winning multi candidate is
-        // resolved by `resolve_function_with_types` / `resolve_proto_candidate_with_types`,
-        // which already evaluate `where` (via `args_match_param_types`) to pick
-        // the winner, so the resolved def already satisfies its `where`. The
-        // compiled binding path (`call_compiled_function_named` ->
-        // `bind_function_args_values`) re-checks `where` and raises the same
-        // `X::TypeCheck::Binding::Parameter` the interpreter would on failure
-        // (for single candidates), and merges the `&name` Sub's captured env so
-        // a `where` referencing closure variables resolves them — byte-identical
-        // to the interpreter fallback (ledger §D, multi-dispatch VM-ization).
-        //
-        // A `&callback` parameter is also NOT excluded: it binds and is invoked
-        // (`cb()`, `cb($x)`) exactly like any compiled local, including blocks,
-        // `&name`-passed subs, and closures over outer lexicals. A `&cb` with an
-        // explicit code signature (`&cb:(Int)`, `code_signature`) is now allowed
-        // too: the winning candidate is picked by `resolve_function_with_types`
-        // (which matches the callback's signature against `code_signature`), so the
-        // resolved def already satisfies it and the compiled binding just binds the
-        // callable — byte-identical to the interpreter. Any cross-candidate
-        // ambiguity (`&c:(Int)` vs untyped `&c`) is a *resolution*-level gap that
-        // fires identically with or without OTF, so it is unaffected. Only a param
-        // with a default value stays excluded here (the name-cache-pollution /
-        // builtin-shadow hazard, PR #3546 — allowed at genuine multi sites via
-        // `def_is_otf_compilable_multi_candidate`).
-        !Self::routine_body_facts(def).needs_interpreter
-            && def.param_defs.iter().all(|pd| pd.default.is_none())
-    }
-
-    /// Like `def_is_otf_compilable`, but also permits a parameter with a default
-    /// value. Safe ONLY at a genuine *multi*-candidate dispatch site (the
-    /// `has_multi_candidates_cached` branch): there `compile_and_call_function_def`
-    /// does NOT name-cache the compiled candidate (the name is multi-cached, so
-    /// its `!has_multi_candidates_cached` guard is false), so a default-bearing
-    /// candidate cannot pollute the name-keyed `otf_call_cache` and mis-bind a
-    /// later same-named call — the builtin-shadow hazard that deferred the blanket
-    /// default-OTF (PR #3546: Test::Util's `our sub run(Str, Str = '')` shadowing
-    /// the `run` builtin). The compiled binding (`bind_function_args_values`)
-    /// evaluates defaults exactly as the interpreter does, so this is
-    /// byte-identical (ledger §D, multi-dispatch VM-ization). (For non-builtin
-    /// single module/dynamic subs, the name-cache is also safe — see
-    /// `def_is_otf_compilable_module_single`, which carries extra body/signature
-    /// gates those subs need.)
-    pub(super) fn def_is_otf_compilable_multi_candidate(def: &crate::ast::FunctionDef) -> bool {
-        // `code_signature` params (`&cb:(Int)`) are allowed: the multi resolver
-        // already picked this candidate by matching the callback's signature, so
-        // the compiled binding only binds the callable (byte-identical). Defaults
-        // are allowed because a multi site does not name-cache the candidate.
-        !Self::routine_body_facts(def).needs_interpreter
-    }
-
     /// The OTF-compilation gates' body predicates for `def`, computed once and
     /// memoized on the def itself (`FunctionDef::body_facts_cache`).
     ///
@@ -3955,7 +3819,7 @@ impl Interpreter {
     ) -> crate::ast::RoutineBodyFacts {
         *def.body_facts_cache
             .get_or_init(|| crate::ast::RoutineBodyFacts {
-                needs_interpreter: Self::function_body_needs_interpreter(&def.body),
+                needs_interpreter: function_body_needs_interpreter(&def.body),
                 declares_state: Self::function_body_declares_state(&def.body),
                 uses_return_rw: crate::opcode::body_uses_return_rw(&def.body),
                 result_is_decontainerized: crate::ast::result_decont::result_is_decontainerized(
@@ -3973,138 +3837,6 @@ impl Interpreter {
             })
     }
 
-    /// Check if a function body contains constructs that require the full
-    /// interpreter path — now only a top-level `class`/`role` declaration.
-    ///
-    /// A `start { … }` in the body used to force the interpreter here too, on
-    /// the theory that a spawned block needs the tree-walk path "for proper
-    /// thread spawning". That exclusion is gone (2026-08-22): `start` compiles
-    /// like any other call. Three facts made it indefensible:
-    ///
-    ///   - The single largest dispatch arm never consulted it. Ordinary module/
-    ///     dynamic single subs are gated by `def_is_otf_compilable_module_single`,
-    ///     which has admitted `start`-containing bodies since ADR-0019 C6e-2c —
-    ///     the compiled caller-env merge excludes the callee's own params,
-    ///     so a recursive sub's param
-    ///     re-bind can no longer clobber a spawned closure's capture
-    ///     (t/start-body-param-compiled.t). Only the *multi* candidate, proto
-    ///     and builtin-shadow gates still saw this predicate, so identical
-    ///     bodies compiled or tree-walked purely by declaration form.
-    ///   - It only ever caught `start` in expression-statement position (or
-    ///     inside a call/method-call argument). `my $p = start { … };` is a
-    ///     `Stmt::VarDecl`, which this walk does not descend into at all, so the
-    ///     most common way to write a `start` block already compiled.
-    ///   - Removing it is behaviour-preserving in practice: the recursive
-    ///     multi/proto shapes the gate was protecting (fib, fan-out, a `Str`
-    ///     param read after an `await`) produce raku-identical results on the
-    ///     compiled path — pinned by t/start-multi-candidate-compiled.t.
-    // Cost: O(n), n = size of the body's expression statements.
-    pub(crate) fn function_body_needs_interpreter(body: &[crate::ast::Stmt]) -> bool {
-        crate::routine_scans::declares_type_at_top(body)
-    }
-
-    /// Whether a *non-builtin* single module/dynamic sub (reached via the
-    /// `user_function_matches_call` branch) is safe to OTF-compile to bytecode
-    /// instead of tree-walking through `call_function_fallback`.
-    ///
-    /// A genuine builtin shadow is gated by `def_is_otf_compilable` (PR-2), but
-    /// an ordinary module sub may contain interpreter-coupled constructs that
-    /// `def_is_otf_compilable` does not catch, whose semantics are NOT preserved
-    /// when the def is compiled standalone on-the-fly:
-    ///   - a `state` variable shared across `start` threads (a routine's state
-    ///     lives in a shared cell that a per-thread OTF recompile would sever —
-    ///     t/concurrent-state-var; admitted via the cross-thread shared captured
-    ///     body, `imported_state_body_for_def`).
-    ///
-    /// `start` bodies were excluded until ADR-0019 C6e-2c: a recursive sub whose
-    /// start closure captured a param used to get its capture clobbered by the
-    /// recursive call's param re-bind under OTF (t/start-block-return-value.t
-    /// test 3). The compiled caller-env merge now excludes the callee's own
-    /// params, so each invocation's binding
-    /// stays isolated from the thread env the closure reads — verified by A/B
-    /// (full `t/` + all whitelisted S17/S07-hyperrace/integration roast files,
-    /// zero failures; pinned by t/start-body-param-compiled.t). The *other*
-    /// gates (`def_is_otf_compilable`, `def_is_otf_compilable_multi_candidate`)
-    /// kept a blanket `start` exclusion until 2026-08-22, when it was dropped
-    /// from `function_body_needs_interpreter` for the same reason — see that
-    /// function's doc.
-    ///
-    /// A sigilless *scalar* (`\x`) param whose alias writeback crosses an `EVAL`
-    /// boundary was also historically excluded (t/sigilless-params) — compiled-
-    /// safe since C6e-2a.
-    ///
-    /// Formerly-excluded body constructs verified OTF-safe and now admitted
-    /// (§3 fallback removal, 2026-07-11/12): nested sub/proto/token decls
-    /// (non-local `when` control flow stays inside the nested routine —
-    /// Test::Util's `is-deeply-junction`), `subtest`, `CATCH`/`CONTROL`
-    /// handlers, phasers (ENTER/LEAVE), `once`, and nested class/role/grammar
-    /// decls (same-named `my` classes stay distinct via `decl_id`; captured
-    /// lexicals, inheritance, parameterized roles and grammar parsing all
-    /// match raku). All run through the same VM ops the precompiled path
-    /// uses; pinned by t/module-sub-otf-interpreter-constructs.t.
-    ///
-    /// `EVAL`/`EVALFILE` are also admitted (2026-07-12, after the #4435 EVAL
-    /// CALLER-frame fix): `eval_eval_string` runs on `self` with the live
-    /// `self.env`, so an EVAL inside an OTF-compiled body sees the same
-    /// lexical scope and CALLER:: frame layout as under the tree-walk path —
-    /// param/lexical reads and writes, nested sub declarations, CALLER::
-    /// depth resolution, `$_`, module-private sibling calls, and CATCH around
-    /// a dying EVAL all verified raku-identical OTF vs interpreter (pinned by
-    /// t/module-sub-otf-interpreter-constructs.t).
-    ///
-    /// `is rw`/`is raw`/`is copy`/`is readonly`/`is required` params are NOW
-    /// allowed (§2 multi-dispatch VM-ization): the compiled binding already
-    /// honored them for builtin shadows, and the rw/raw caller writeback carries
-    /// a compile-time caller slot (#4091). `is encoded(...)` (NativeCall
-    /// marshalling) is allowed too (ADR-0019 C6e-3c): it is inert on both
-    /// dispatch arms, since the shared compiled binder
-    /// (`bind_function_args_values`) only branches on `rw`/`raw`/`copy`/
-    /// `invocant`.
-    ///
-    /// Defaults ARE allowed (name-cache-safe: no same-named builtin to mis-bind,
-    /// and a single candidate always resolves to this def). Bodies and
-    /// signatures that pass this gate compile and run identically OTF vs
-    /// precompiled (ledger §D, multi-dispatch VM-ization). Being too strict here
-    /// is harmless — it just keeps the sub on the interpreter fallback.
-    ///
-    /// `is test-assertion` IS allowed: `call_compiled_function_named` pushes the
-    /// test-assertion line context, so an assertion failing inside an OTF-compiled
-    /// helper reports the same caller line the interpreter path would (whatever
-    /// the parser stamped on the call's caller-line marker).
-    /// The signature/body gates a module single sub must pass to be run as
-    /// compiled bytecode, EXCLUDING the `state` check. Factored out of
-    /// `def_is_otf_compilable_module_single` so the shared-captured-body path
-    /// (`imported_state_body_for_def`) can admit a `state`-bearing module sub —
-    /// which the per-call OTF path excludes (a per-thread recompile severs the
-    /// shared `state` cell), but which the cross-thread shared captured body
-    /// handles correctly.
-    pub(crate) fn def_module_single_sig_body_ok_ignoring_state(
-        def: &crate::ast::FunctionDef,
-    ) -> bool {
-        // Parameter shapes no longer gate compilation. ADR-0019 C6e-2a made a
-        // sigilless *scalar* (`\x`) compiled-safe (the compiled return path
-        // flushes its final value through the `__mutsu_sigilless_alias::`
-        // chain before the caller-env merge — vm_call_named_inner — which
-        // covers the EVAL-boundary caller-alias writeback that used to require
-        // the interpreter arm; t/sigilless-params.t test 3). C6e-2b lifted the
-        // sub-signature (destructuring) exclusion too: binding runs through
-        // the shared `bind_function_args_values` on both arms, and the
-        // destructured elements bind read-only, so the historical exclusion
-        // reason (caller-alias writeback) never applied to them
-        // (t/subsig-param-compiled.t). C6e-2c lifted the last *body* exclusion
-        // (`start`-containing bodies — see the gate doc above). C6e-3c lifted
-        // the last param-trait exclusion (`is encoded(...)`, see the gate doc
-        // above), so no parameter shape or trait gates compilation anymore.
-        def.param_defs.iter().all(|pd| {
-            pd.traits.iter().all(|t| {
-                matches!(
-                    t.as_str(),
-                    "copy" | "rw" | "raw" | "readonly" | "required" | "encoded"
-                )
-            })
-        })
-    }
-
     /// Return the shared captured body for a resolved module sub def IF routing it
     /// through that body (instead of a per-call OTF recompile) is both safe and
     /// beneficial. Currently narrowed to `state`-declaring module subs: the shared
@@ -4120,7 +3852,7 @@ impl Interpreter {
     ) -> Option<std::sync::Arc<CompiledFunction>> {
         if self.module.imported_compiled_fns.is_empty()
             || !Self::routine_body_facts(def).declares_state
-            || !Self::def_module_single_sig_body_ok_ignoring_state(def)
+            || !def_module_single_sig_body_ok_ignoring_state(def)
         {
             return None;
         }
@@ -4172,44 +3904,6 @@ impl Interpreter {
         result
     }
 
-    pub(super) fn def_is_otf_compilable_module_single(def: &crate::ast::FunctionDef) -> bool {
-        // §2 (multi-dispatch VM-ization): `is rw`/`is raw` no longer force the
-        // interpreter fallback. The non-module gate (`def_is_otf_compilable`) already
-        // OTF-compiles rw subs, and the rw-arg writeback now carries a compile-time
-        // caller slot (#4091), so the compiled binding refreshes the caller variable
-        // identically to the interpreter — including across an EVAL call boundary.
-        //
-        // Return types — plain, definite, subset AND coercion (`--> Foo:D()`)
-        // — are all OTF-safe. The coercion exclusion was lifted 2026-07-12:
-        // the compiled return path now drives the same COERCE dispatch the
-        // interpreter does (custom COERCE multis, Nil/Failure passed as-is,
-        // X::TypeCheck::Return / X::Coerce::Impossible on failure), verified
-        // against raku with several coercion subs coexisting
-        // (roast/S12-coercion/coercion-return.t + t/module-sub-otf-coercion-
-        // return.t). Plain/definite returns already let Test::Util's
-        // `make-temp-file`/`make-rand-path` (`--> IO::Path:D`, calling a
-        // module-private sibling) OTF-compile (PR closure-env #3899/#3902
-        // made module-level lexical + private-sibling reads work under OTF;
-        // the chmod-IntStr allomorph fix unblocked S32-io/chdir.t).
-        // Signature/body gates (shared with the cross-thread shared-body path):
-        //   - parameter shapes no longer exclude: captures (`|c`) bind
-        //     read-only, sigilless scalars (`\x`) are compiled-safe since
-        //     ADR-0019 C6e-2a (the compiled return path flushes the alias
-        //     chain before the caller-env merge, covering the EVAL-boundary
-        //     writeback), and sub-signature destructuring since C6e-2b (shared
-        //     binder, read-only elements);
-        //   - standard binding-time traits (`is copy`/`is rw`/`is raw`/`is
-        //     readonly`/`is required`) are OTF-safe (compiled binding honors them,
-        //     rw/raw writeback carries the #4091 caller slot); NativeCall
-        //     marshalling (`is encoded('utf8')`) is OTF-safe too since C6e-3c
-        //     (the trait is inert on both dispatch arms).
-        // Plus the `state` exclusion: a per-call OTF recompile would sever a
-        // module sub's shared `state` cell (the cross-thread shared captured body,
-        // `imported_state_body_for_def`, is the path that admits `state`).
-        Self::def_module_single_sig_body_ok_ignoring_state(def)
-            && !Self::routine_body_facts(def).declares_state
-    }
-
     /// True if the body declares a `state` variable anywhere (recursing through
     /// nested blocks, but not into nested routines or closures, which own
     /// their `state`).
@@ -4217,4 +3911,333 @@ impl Interpreter {
     pub(crate) fn function_body_declares_state(body: &[crate::ast::Stmt]) -> bool {
         crate::routine_scans::declares_state(body)
     }
+}
+
+/// Bind a cached target's lifetime to the table that vouches for it.
+///
+/// # Safety
+/// `ptr` must have been taken from `fns` while `fns.id()` had the value the
+/// caller compared against, and `fns` must not have been mutated since.
+#[inline]
+unsafe fn ic_target(
+    _fns: &CompiledFns,
+    ptr: *const Arc<CompiledFunction>,
+) -> &Arc<CompiledFunction> {
+    unsafe { &*ptr }
+}
+
+/// Names of builtin listops/functions that a same-named user-defined
+/// subroutine may shadow. When both exist, the user sub wins.
+///
+/// This is intentionally narrow: most user subs don't conflict with a
+/// builtin, and unconditionally routing every `has_function` name through
+/// `call_function_fallback` changes dispatch in ways that affect things
+/// like MAIN/GENERATE-USAGE handling.
+/// True if the `&name` value in env comes from a lexical override
+/// (e.g. `sub callit(&foo) { ... }`) rather than the normal package
+/// binding for the named sub. A lexical override has a different
+/// identity (its stored `SubData.name` does not match `name`) — either
+/// because it's an anonymous block passed as `&foo`, or because it's a
+/// different sub with the same parameter name.
+/// Whether `callable` was declared in the compilation unit `code` belongs
+/// to. A `sub EXPORT`-installed `&name` is a lexical import of the
+/// *importing* unit (#8746); inside the exporting module itself the bare
+/// name keeps its own lexical meaning, so a wrapper `-> |c { name(|c) }`
+/// around a same-named inner import calls that import, not itself.
+pub(super) fn callable_declared_in_unit_of(callable: &Value, code: &CompiledCode) -> bool {
+    match (callable.view(), code.source_file) {
+        (ValueView::Sub(sub), Some(file)) => {
+            sub.source_file.as_deref() == Some(file.resolve().as_str())
+        }
+        _ => false,
+    }
+}
+
+/// Control-flow / dispatch-control names that must never be taken over by
+/// the lexical `&`-var Interpreter dispatch: the interpreter's call_function match
+/// implements their non-local semantics (loop control, gather/take,
+/// multi-dispatch redirection), and a lexical `&return`-style binding
+/// dispatched as a plain closure would lose them (or recurse infinitely).
+fn is_control_flow_function_name(name: &str) -> bool {
+    matches!(
+        name,
+        "return"
+            | "return-rw"
+            | "take"
+            | "take-rw"
+            | "emit"
+            | "done"
+            | "last"
+            | "next"
+            | "redo"
+            | "proceed"
+            | "succeed"
+            | "leave"
+            | "die"
+            | "fail"
+            | "warn"
+            | "exit"
+            | "callsame"
+            | "nextsame"
+            | "callwith"
+            | "nextwith"
+            | "samewith"
+            | "nextcallee"
+            | "lastcall"
+            | "make"
+            | "start"
+    )
+}
+
+/// Whether a bare call `name(...)` may dispatch to a lexical `&name`
+/// callable: not a builtin / interpreter-handled / carrier / control-flow
+/// name, and (unless `&name` is an imported alias) no same-named package
+/// sub / proto / multi, whose shadow case is handled separately.
+///
+/// Cost: O(1) hashed probes, plus the anchor-unit walk of
+/// `env_key_imported_here` when some unit imported `&name`.
+/// Whether `data` is a multi dispatcher value one of whose captured
+/// candidates returns a container (`is rw`).
+// Cost: O(c), c = captured candidates.
+fn dispatcher_has_container_candidate(data: &crate::value::SubData) -> bool {
+    matches!(
+        data.env
+            .get_sym(crate::symbol::wk::multi_dispatch_candidates())
+            .map(Value::view),
+        Some(ValueView::Array(cands, _))
+            if cands.iter().any(|c| matches!(c.view(), ValueView::Sub(d) if d.candidate_returns_container()))
+    )
+}
+
+/// Whether a signature is exactly one bare capture parameter (`(|)`, no
+/// name, type, `where` or sub-signature), which binds any argument list.
+// Cost: O(1).
+fn is_bare_capture_signature(params: &[crate::ast::ParamDef]) -> bool {
+    matches!(params, [pd] if pd.name == "_capture"
+        && pd.slurpy
+        && pd.sigilless
+        && !pd.named
+        && pd.type_constraint.is_none()
+        && pd.where_constraint.is_none()
+        && pd.sub_signature.is_none()
+        && pd.outer_sub_signature.is_none())
+}
+
+pub(super) fn def_is_otf_compilable(def: &crate::ast::FunctionDef) -> bool {
+    // `where` constraints are NOT excluded: the winning multi candidate is
+    // resolved by `resolve_function_with_types` / `resolve_proto_candidate_with_types`,
+    // which already evaluate `where` (via `args_match_param_types`) to pick
+    // the winner, so the resolved def already satisfies its `where`. The
+    // compiled binding path (`call_compiled_function_named` ->
+    // `bind_function_args_values`) re-checks `where` and raises the same
+    // `X::TypeCheck::Binding::Parameter` the interpreter would on failure
+    // (for single candidates), and merges the `&name` Sub's captured env so
+    // a `where` referencing closure variables resolves them — byte-identical
+    // to the interpreter fallback (ledger §D, multi-dispatch VM-ization).
+    //
+    // A `&callback` parameter is also NOT excluded: it binds and is invoked
+    // (`cb()`, `cb($x)`) exactly like any compiled local, including blocks,
+    // `&name`-passed subs, and closures over outer lexicals. A `&cb` with an
+    // explicit code signature (`&cb:(Int)`, `code_signature`) is now allowed
+    // too: the winning candidate is picked by `resolve_function_with_types`
+    // (which matches the callback's signature against `code_signature`), so the
+    // resolved def already satisfies it and the compiled binding just binds the
+    // callable — byte-identical to the interpreter. Any cross-candidate
+    // ambiguity (`&c:(Int)` vs untyped `&c`) is a *resolution*-level gap that
+    // fires identically with or without OTF, so it is unaffected. Only a param
+    // with a default value stays excluded here (the name-cache-pollution /
+    // builtin-shadow hazard, PR #3546 — allowed at genuine multi sites via
+    // `def_is_otf_compilable_multi_candidate`).
+    !crate::runtime::Interpreter::routine_body_facts(def).needs_interpreter
+        && def.param_defs.iter().all(|pd| pd.default.is_none())
+}
+
+/// Like `def_is_otf_compilable`, but also permits a parameter with a default
+/// value. Safe ONLY at a genuine *multi*-candidate dispatch site (the
+/// `has_multi_candidates_cached` branch): there `compile_and_call_function_def`
+/// does NOT name-cache the compiled candidate (the name is multi-cached, so
+/// its `!has_multi_candidates_cached` guard is false), so a default-bearing
+/// candidate cannot pollute the name-keyed `otf_call_cache` and mis-bind a
+/// later same-named call — the builtin-shadow hazard that deferred the blanket
+/// default-OTF (PR #3546: Test::Util's `our sub run(Str, Str = '')` shadowing
+/// the `run` builtin). The compiled binding (`bind_function_args_values`)
+/// evaluates defaults exactly as the interpreter does, so this is
+/// byte-identical (ledger §D, multi-dispatch VM-ization). (For non-builtin
+/// single module/dynamic subs, the name-cache is also safe — see
+/// `def_is_otf_compilable_module_single`, which carries extra body/signature
+/// gates those subs need.)
+pub(super) fn def_is_otf_compilable_multi_candidate(def: &crate::ast::FunctionDef) -> bool {
+    // `code_signature` params (`&cb:(Int)`) are allowed: the multi resolver
+    // already picked this candidate by matching the callback's signature, so
+    // the compiled binding only binds the callable (byte-identical). Defaults
+    // are allowed because a multi site does not name-cache the candidate.
+    !crate::runtime::Interpreter::routine_body_facts(def).needs_interpreter
+}
+
+/// Check if a function body contains constructs that require the full
+/// interpreter path — now only a top-level `class`/`role` declaration.
+///
+/// A `start { … }` in the body used to force the interpreter here too, on
+/// the theory that a spawned block needs the tree-walk path "for proper
+/// thread spawning". That exclusion is gone (2026-08-22): `start` compiles
+/// like any other call. Three facts made it indefensible:
+///
+///   - The single largest dispatch arm never consulted it. Ordinary module/
+///     dynamic single subs are gated by `def_is_otf_compilable_module_single`,
+///     which has admitted `start`-containing bodies since ADR-0019 C6e-2c —
+///     the compiled caller-env merge excludes the callee's own params,
+///     so a recursive sub's param
+///     re-bind can no longer clobber a spawned closure's capture
+///     (t/start-body-param-compiled.t). Only the *multi* candidate, proto
+///     and builtin-shadow gates still saw this predicate, so identical
+///     bodies compiled or tree-walked purely by declaration form.
+///   - It only ever caught `start` in expression-statement position (or
+///     inside a call/method-call argument). `my $p = start { … };` is a
+///     `Stmt::VarDecl`, which this walk does not descend into at all, so the
+///     most common way to write a `start` block already compiled.
+///   - Removing it is behaviour-preserving in practice: the recursive
+///     multi/proto shapes the gate was protecting (fib, fan-out, a `Str`
+///     param read after an `await`) produce raku-identical results on the
+///     compiled path — pinned by t/start-multi-candidate-compiled.t.
+// Cost: O(n), n = size of the body's expression statements.
+pub(crate) fn function_body_needs_interpreter(body: &[crate::ast::Stmt]) -> bool {
+    crate::routine_scans::declares_type_at_top(body)
+}
+
+/// Whether a *non-builtin* single module/dynamic sub (reached via the
+/// `user_function_matches_call` branch) is safe to OTF-compile to bytecode
+/// instead of tree-walking through `call_function_fallback`.
+///
+/// A genuine builtin shadow is gated by `def_is_otf_compilable` (PR-2), but
+/// an ordinary module sub may contain interpreter-coupled constructs that
+/// `def_is_otf_compilable` does not catch, whose semantics are NOT preserved
+/// when the def is compiled standalone on-the-fly:
+///   - a `state` variable shared across `start` threads (a routine's state
+///     lives in a shared cell that a per-thread OTF recompile would sever —
+///     t/concurrent-state-var; admitted via the cross-thread shared captured
+///     body, `imported_state_body_for_def`).
+///
+/// `start` bodies were excluded until ADR-0019 C6e-2c: a recursive sub whose
+/// start closure captured a param used to get its capture clobbered by the
+/// recursive call's param re-bind under OTF (t/start-block-return-value.t
+/// test 3). The compiled caller-env merge now excludes the callee's own
+/// params, so each invocation's binding
+/// stays isolated from the thread env the closure reads — verified by A/B
+/// (full `t/` + all whitelisted S17/S07-hyperrace/integration roast files,
+/// zero failures; pinned by t/start-body-param-compiled.t). The *other*
+/// gates (`def_is_otf_compilable`, `def_is_otf_compilable_multi_candidate`)
+/// kept a blanket `start` exclusion until 2026-08-22, when it was dropped
+/// from `function_body_needs_interpreter` for the same reason — see that
+/// function's doc.
+///
+/// A sigilless *scalar* (`\x`) param whose alias writeback crosses an `EVAL`
+/// boundary was also historically excluded (t/sigilless-params) — compiled-
+/// safe since C6e-2a.
+///
+/// Formerly-excluded body constructs verified OTF-safe and now admitted
+/// (§3 fallback removal, 2026-07-11/12): nested sub/proto/token decls
+/// (non-local `when` control flow stays inside the nested routine —
+/// Test::Util's `is-deeply-junction`), `subtest`, `CATCH`/`CONTROL`
+/// handlers, phasers (ENTER/LEAVE), `once`, and nested class/role/grammar
+/// decls (same-named `my` classes stay distinct via `decl_id`; captured
+/// lexicals, inheritance, parameterized roles and grammar parsing all
+/// match raku). All run through the same VM ops the precompiled path
+/// uses; pinned by t/module-sub-otf-interpreter-constructs.t.
+///
+/// `EVAL`/`EVALFILE` are also admitted (2026-07-12, after the #4435 EVAL
+/// CALLER-frame fix): `eval_eval_string` runs on `self` with the live
+/// `self.env`, so an EVAL inside an OTF-compiled body sees the same
+/// lexical scope and CALLER:: frame layout as under the tree-walk path —
+/// param/lexical reads and writes, nested sub declarations, CALLER::
+/// depth resolution, `$_`, module-private sibling calls, and CATCH around
+/// a dying EVAL all verified raku-identical OTF vs interpreter (pinned by
+/// t/module-sub-otf-interpreter-constructs.t).
+///
+/// `is rw`/`is raw`/`is copy`/`is readonly`/`is required` params are NOW
+/// allowed (§2 multi-dispatch VM-ization): the compiled binding already
+/// honored them for builtin shadows, and the rw/raw caller writeback carries
+/// a compile-time caller slot (#4091). `is encoded(...)` (NativeCall
+/// marshalling) is allowed too (ADR-0019 C6e-3c): it is inert on both
+/// dispatch arms, since the shared compiled binder
+/// (`bind_function_args_values`) only branches on `rw`/`raw`/`copy`/
+/// `invocant`.
+///
+/// Defaults ARE allowed (name-cache-safe: no same-named builtin to mis-bind,
+/// and a single candidate always resolves to this def). Bodies and
+/// signatures that pass this gate compile and run identically OTF vs
+/// precompiled (ledger §D, multi-dispatch VM-ization). Being too strict here
+/// is harmless — it just keeps the sub on the interpreter fallback.
+///
+/// `is test-assertion` IS allowed: `call_compiled_function_named` pushes the
+/// test-assertion line context, so an assertion failing inside an OTF-compiled
+/// helper reports the same caller line the interpreter path would (whatever
+/// the parser stamped on the call's caller-line marker).
+/// The signature/body gates a module single sub must pass to be run as
+/// compiled bytecode, EXCLUDING the `state` check. Factored out of
+/// `def_is_otf_compilable_module_single` so the shared-captured-body path
+/// (`imported_state_body_for_def`) can admit a `state`-bearing module sub —
+/// which the per-call OTF path excludes (a per-thread recompile severs the
+/// shared `state` cell), but which the cross-thread shared captured body
+/// handles correctly.
+pub(crate) fn def_module_single_sig_body_ok_ignoring_state(def: &crate::ast::FunctionDef) -> bool {
+    // Parameter shapes no longer gate compilation. ADR-0019 C6e-2a made a
+    // sigilless *scalar* (`\x`) compiled-safe (the compiled return path
+    // flushes its final value through the `__mutsu_sigilless_alias::`
+    // chain before the caller-env merge — vm_call_named_inner — which
+    // covers the EVAL-boundary caller-alias writeback that used to require
+    // the interpreter arm; t/sigilless-params.t test 3). C6e-2b lifted the
+    // sub-signature (destructuring) exclusion too: binding runs through
+    // the shared `bind_function_args_values` on both arms, and the
+    // destructured elements bind read-only, so the historical exclusion
+    // reason (caller-alias writeback) never applied to them
+    // (t/subsig-param-compiled.t). C6e-2c lifted the last *body* exclusion
+    // (`start`-containing bodies — see the gate doc above). C6e-3c lifted
+    // the last param-trait exclusion (`is encoded(...)`, see the gate doc
+    // above), so no parameter shape or trait gates compilation anymore.
+    def.param_defs.iter().all(|pd| {
+        pd.traits.iter().all(|t| {
+            matches!(
+                t.as_str(),
+                "copy" | "rw" | "raw" | "readonly" | "required" | "encoded"
+            )
+        })
+    })
+}
+
+pub(super) fn def_is_otf_compilable_module_single(def: &crate::ast::FunctionDef) -> bool {
+    // §2 (multi-dispatch VM-ization): `is rw`/`is raw` no longer force the
+    // interpreter fallback. The non-module gate (`def_is_otf_compilable`) already
+    // OTF-compiles rw subs, and the rw-arg writeback now carries a compile-time
+    // caller slot (#4091), so the compiled binding refreshes the caller variable
+    // identically to the interpreter — including across an EVAL call boundary.
+    //
+    // Return types — plain, definite, subset AND coercion (`--> Foo:D()`)
+    // — are all OTF-safe. The coercion exclusion was lifted 2026-07-12:
+    // the compiled return path now drives the same COERCE dispatch the
+    // interpreter does (custom COERCE multis, Nil/Failure passed as-is,
+    // X::TypeCheck::Return / X::Coerce::Impossible on failure), verified
+    // against raku with several coercion subs coexisting
+    // (roast/S12-coercion/coercion-return.t + t/module-sub-otf-coercion-
+    // return.t). Plain/definite returns already let Test::Util's
+    // `make-temp-file`/`make-rand-path` (`--> IO::Path:D`, calling a
+    // module-private sibling) OTF-compile (PR closure-env #3899/#3902
+    // made module-level lexical + private-sibling reads work under OTF;
+    // the chmod-IntStr allomorph fix unblocked S32-io/chdir.t).
+    // Signature/body gates (shared with the cross-thread shared-body path):
+    //   - parameter shapes no longer exclude: captures (`|c`) bind
+    //     read-only, sigilless scalars (`\x`) are compiled-safe since
+    //     ADR-0019 C6e-2a (the compiled return path flushes the alias
+    //     chain before the caller-env merge, covering the EVAL-boundary
+    //     writeback), and sub-signature destructuring since C6e-2b (shared
+    //     binder, read-only elements);
+    //   - standard binding-time traits (`is copy`/`is rw`/`is raw`/`is
+    //     readonly`/`is required`) are OTF-safe (compiled binding honors them,
+    //     rw/raw writeback carries the #4091 caller slot); NativeCall
+    //     marshalling (`is encoded('utf8')`) is OTF-safe too since C6e-3c
+    //     (the trait is inert on both dispatch arms).
+    // Plus the `state` exclusion: a per-call OTF recompile would sever a
+    // module sub's shared `state` cell (the cross-thread shared captured body,
+    // `imported_state_body_for_def`, is the path that admits `state`).
+    def_module_single_sig_body_ok_ignoring_state(def)
+        && !crate::runtime::Interpreter::routine_body_facts(def).declares_state
 }

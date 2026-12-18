@@ -98,7 +98,7 @@ impl Interpreter {
                         if !def.is_private {
                             continue;
                         }
-                        if Self::is_stub_method_body(&def.body) {
+                        if crate::runtime::resolution::is_stub_method_body(&def.body) {
                             continue;
                         }
                         if def
@@ -144,7 +144,7 @@ impl Interpreter {
                     if !def.is_private {
                         continue;
                     }
-                    if Self::is_stub_method_body(&def.body) {
+                    if crate::runtime::resolution::is_stub_method_body(&def.body) {
                         continue;
                     }
                     if self.method_args_match_for_invocant(
@@ -211,7 +211,7 @@ impl Interpreter {
                 .get_method_overloads_with_role_fallback(cn, method_name);
             if let Some(overloads) = overloads {
                 for def in overloads {
-                    if def.is_private && !Self::is_stub_method_body(&def.body) {
+                    if def.is_private && !crate::runtime::resolution::is_stub_method_body(&def.body) {
                         out.push((cn.to_string(), def));
                     }
                 }

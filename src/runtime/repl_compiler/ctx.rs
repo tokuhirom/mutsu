@@ -60,7 +60,7 @@ impl Interpreter {
     /// The env snapshot of the context `ctx` names, if it names one.
     // Cost: O(1).
     pub(crate) fn nqp_ctx_env(&self, ctx: &Value) -> Option<&Env> {
-        let id = Self::eval_context_id(ctx)?;
+        let id = crate::runtime::repl_compiler::eval_context_id(ctx)?;
         self.eval.repl_compiler.contexts.get(id).map(|c| &c.env)
     }
 
@@ -83,7 +83,7 @@ impl Interpreter {
     /// The static descriptor id recorded for the context `ctx` names.
     // Cost: O(1).
     pub(crate) fn nqp_ctx_static_id(&self, ctx: &Value) -> Option<u64> {
-        let id = Self::eval_context_id(ctx)?;
+        let id = crate::runtime::repl_compiler::eval_context_id(ctx)?;
         self.eval.repl_compiler.contexts.get(id)?.static_id
     }
 }
@@ -96,7 +96,7 @@ impl crate::runtime::eval_state::EvalState {
     pub(crate) fn nqp_ctxouter(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         let Some(ctx) = args
             .first()
-            .and_then(crate::runtime::Interpreter::eval_context_id)
+            .and_then(crate::runtime::repl_compiler::eval_context_id)
             .and_then(|id| self.repl_compiler.contexts.get(id))
         else {
             return Err(RuntimeError::new("ctxouter needs an MVMContext"));
@@ -125,7 +125,7 @@ impl crate::runtime::eval_state::EvalState {
     pub(crate) fn nqp_ctxcaller(&mut self, args: &[Value]) -> Value {
         let caller = args
             .first()
-            .and_then(crate::runtime::Interpreter::eval_context_id)
+            .and_then(crate::runtime::repl_compiler::eval_context_id)
             .and_then(|id| self.repl_compiler.contexts.get(id))
             .and_then(|ctx| ctx.caller);
         match caller {
@@ -148,7 +148,7 @@ impl crate::runtime::eval_state::EvalState {
         through_callers: bool,
     ) -> Option<Value> {
         let key = name.strip_prefix('$').unwrap_or(name);
-        let mut id = ctx.and_then(crate::runtime::Interpreter::eval_context_id);
+        let mut id = ctx.and_then(crate::runtime::repl_compiler::eval_context_id);
         while let Some(i) = id {
             let frame = self.repl_compiler.contexts.get(i)?;
             if let Some(v) = frame.env.get(key) {
@@ -166,7 +166,7 @@ impl crate::runtime::eval_state::EvalState {
         let mut pad = crate::value::ValueMap::default();
         if let Some(ctx) = args
             .first()
-            .and_then(crate::runtime::Interpreter::eval_context_id)
+            .and_then(crate::runtime::repl_compiler::eval_context_id)
             .and_then(|id| self.repl_compiler.contexts.get(id))
         {
             for (key, value) in ctx.env.iter() {

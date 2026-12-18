@@ -3,17 +3,6 @@
 use super::*;
 
 impl Interpreter {
-    pub(super) fn encode_element_index(idx: &Value) -> String {
-        match idx.view() {
-            ValueView::Array(indices, ..) => indices
-                .iter()
-                .map(|v| v.to_string_value())
-                .collect::<Vec<_>>()
-                .join(";"),
-            _ => idx.to_string_value(),
-        }
-    }
-
     pub(super) fn mark_initialized_index(
         &mut self,
         place: StorePlace,
@@ -77,7 +66,7 @@ impl Interpreter {
         let is_whatever = matches!(idx.view(), ValueView::Whatever);
         let mut to_remove: Vec<usize> = Vec::new();
         if !is_whatever {
-            Self::collect_usize_indices(idx, &mut to_remove);
+            collect_usize_indices(idx, &mut to_remove);
             if to_remove.is_empty() {
                 return;
             }
@@ -105,99 +94,110 @@ impl Interpreter {
             });
         }
     }
+}
 
-    /// Flatten a subscript index `Value` (scalar / array slice / range) into the
-    /// list of non-negative integer array indices it addresses.
-    fn collect_usize_indices(idx: &Value, out: &mut Vec<usize>) {
-        match idx.view() {
-            ValueView::Array(items, ..) => {
-                for item in items.iter() {
-                    Self::collect_usize_indices(item, out);
-                }
+pub(super) fn encode_element_index(idx: &Value) -> String {
+    match idx.view() {
+        ValueView::Array(indices, ..) => indices
+            .iter()
+            .map(|v| v.to_string_value())
+            .collect::<Vec<_>>()
+            .join(";"),
+        _ => idx.to_string_value(),
+    }
+}
+
+/// Flatten a subscript index `Value` (scalar / array slice / range) into the
+/// list of non-negative integer array indices it addresses.
+fn collect_usize_indices(idx: &Value, out: &mut Vec<usize>) {
+    match idx.view() {
+        ValueView::Array(items, ..) => {
+            for item in items.iter() {
+                collect_usize_indices(item, out);
             }
-            ValueView::Range(..)
-            | ValueView::RangeExcl(..)
-            | ValueView::RangeExclStart(..)
-            | ValueView::RangeExclBoth(..)
-            | ValueView::GenericRange { .. } => {
-                for item in &crate::runtime::utils::value_to_list(idx) {
-                    Self::collect_usize_indices(item, out);
-                }
+        }
+        ValueView::Range(..)
+        | ValueView::RangeExcl(..)
+        | ValueView::RangeExclStart(..)
+        | ValueView::RangeExclBoth(..)
+        | ValueView::GenericRange { .. } => {
+            for item in &crate::runtime::utils::value_to_list(idx) {
+                collect_usize_indices(item, out);
             }
-            // ADR-0049 slice 5: delegate scalar conversion to the same
-            // `index_to_usize` every OTHER multi-dim/array index site uses
-            // (Int/Num/Rat/FatRat/BigRat, with a finite check) instead of a
-            // narrower ad-hoc Int/Num-only match with a string-parse
-            // fallback -- the old fallback silently dropped a `Rat` index
-            // (`1.5` in raku source is a `Rat`, not a `Num`; its
-            // `to_string_value()` is "1.5", which does not parse as a
-            // `usize`), so `@a[1.5]:delete` never recorded the deleted slot
-            // in `initialized` and a trailing hole was left untrimmed.
-            _ => {
-                if let Some(i) = Self::index_to_usize(idx) {
-                    out.push(i);
-                }
+        }
+        // ADR-0049 slice 5: delegate scalar conversion to the same
+        // `index_to_usize` every OTHER multi-dim/array index site uses
+        // (Int/Num/Rat/FatRat/BigRat, with a finite check) instead of a
+        // narrower ad-hoc Int/Num-only match with a string-parse
+        // fallback -- the old fallback silently dropped a `Rat` index
+        // (`1.5` in raku source is a `Rat`, not a `Num`; its
+        // `to_string_value()` is "1.5", which does not parse as a
+        // `usize`), so `@a[1.5]:delete` never recorded the deleted slot
+        // in `initialized` and a trailing hole was left untrimmed.
+        _ => {
+            if let Some(i) = crate::vm::vm_var_multidim_helpers::index_to_usize(idx) {
+                out.push(i);
             }
         }
     }
+}
 
-    /// Whether element `idx` of `container` has no writable container: it was
-    /// `:=`-bound to a bare value (`@a[i] := 42`, `.BIND-POS`/`.BIND-KEY`), which
-    /// leaves a read-only cell in the slot (`Value::bound_element`). An
-    /// in-place mutator (`++`, `--`) must refuse such an element (#10984).
-    // Cost: O(1): one flag load in a program with no such bind; else one
-    // element/hash probe.
-    pub(super) fn element_has_no_container(container: Option<&Value>, idx: &Value) -> bool {
-        if !crate::value::readonly_cells_possible() {
-            return false;
-        }
-        let idx = match idx.view() {
-            ValueView::Array(items, _) if items.len() == 1 => items[0].clone(),
-            _ => idx.clone(),
-        };
-        let slot = match container.map(Value::view) {
-            Some(ValueView::Array(items, _)) => match idx.view() {
-                ValueView::Int(i) => usize::try_from(i).ok().and_then(|i| items.get(i).cloned()),
-                _ => None,
-            },
-            Some(ValueView::Hash(map)) => {
-                let key = if map.key_type.is_some() {
-                    crate::runtime::utils::value_which_key(&idx)
-                } else {
-                    idx.to_string_value()
-                };
-                map.map.get(&key).cloned()
-            }
+/// Whether element `idx` of `container` has no writable container: it was
+/// `:=`-bound to a bare value (`@a[i] := 42`, `.BIND-POS`/`.BIND-KEY`), which
+/// leaves a read-only cell in the slot (`Value::bound_element`). An
+/// in-place mutator (`++`, `--`) must refuse such an element (#10984).
+// Cost: O(1): one flag load in a program with no such bind; else one
+// element/hash probe.
+pub(super) fn element_has_no_container(container: Option<&Value>, idx: &Value) -> bool {
+    if !crate::value::readonly_cells_possible() {
+        return false;
+    }
+    let idx = match idx.view() {
+        ValueView::Array(items, _) if items.len() == 1 => items[0].clone(),
+        _ => idx.clone(),
+    };
+    let slot = match container.map(Value::view) {
+        Some(ValueView::Array(items, _)) => match idx.view() {
+            ValueView::Int(i) => usize::try_from(i).ok().and_then(|i| items.get(i).cloned()),
             _ => None,
-        };
-        matches!(
-            slot.as_ref().map(Value::view),
-            Some(ValueView::ContainerRef(cell)) if cell.is_readonly()
-        )
-    }
-
-    /// The value held by the read-only cell at `target[d0;d1;...]`, when that
-    /// slot is one (an element bound to a bare value); `None` otherwise,
-    /// including for any index that is not a plain in-range `Int`.
-    // Cost: O(d), d = dimensions.
-    pub(super) fn multidim_readonly_slot(target: &Value, dims: &[Value]) -> Option<Value> {
-        let mut cur = target.deref_container();
-        for (n, d) in dims.iter().enumerate() {
-            let ValueView::Int(i) = d.view() else {
-                return None;
+        },
+        Some(ValueView::Hash(map)) => {
+            let key = if map.key_type.is_some() {
+                crate::runtime::utils::value_which_key(&idx)
+            } else {
+                idx.to_string_value()
             };
-            let ValueView::Array(items, _) = cur.view() else {
-                return None;
-            };
-            let slot = items.get(usize::try_from(i).ok()?)?.clone();
-            if n + 1 == dims.len() {
-                return match slot.view() {
-                    ValueView::ContainerRef(cell) if cell.is_readonly() => Some(cell.load()),
-                    _ => None,
-                };
-            }
-            cur = slot.deref_container();
+            map.map.get(&key).cloned()
         }
-        None
+        _ => None,
+    };
+    matches!(
+        slot.as_ref().map(Value::view),
+        Some(ValueView::ContainerRef(cell)) if cell.is_readonly()
+    )
+}
+
+/// The value held by the read-only cell at `target[d0;d1;...]`, when that
+/// slot is one (an element bound to a bare value); `None` otherwise,
+/// including for any index that is not a plain in-range `Int`.
+// Cost: O(d), d = dimensions.
+pub(super) fn multidim_readonly_slot(target: &Value, dims: &[Value]) -> Option<Value> {
+    let mut cur = target.deref_container();
+    for (n, d) in dims.iter().enumerate() {
+        let ValueView::Int(i) = d.view() else {
+            return None;
+        };
+        let ValueView::Array(items, _) = cur.view() else {
+            return None;
+        };
+        let slot = items.get(usize::try_from(i).ok()?)?.clone();
+        if n + 1 == dims.len() {
+            return match slot.view() {
+                ValueView::ContainerRef(cell) if cell.is_readonly() => Some(cell.load()),
+                _ => None,
+            };
+        }
+        cur = slot.deref_container();
     }
+    None
 }

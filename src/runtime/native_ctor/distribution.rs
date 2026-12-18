@@ -21,7 +21,7 @@ impl Interpreter {
                 .map(Value::to_string_value)
                 .unwrap_or_default();
             let translate_nl =
-                Self::named_value(&args, "translate-nl").is_some_and(|v| v.truthy());
+                crate::runtime::call_helpers::named_value(&args, "translate-nl").is_some_and(|v| v.truthy());
             crate::runtime::stream_decoder_object::new_decoder(
                 &encoding,
                 translate_nl,

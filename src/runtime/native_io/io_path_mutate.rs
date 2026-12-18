@@ -89,7 +89,7 @@ impl Interpreter {
                 // directory" for a directory target).
                 let msg = format!(
                     "Failed to remove the file '{}': {}",
-                    Self::stringify_path(&path_buf),
+                    crate::runtime::io_env::stringify_path(&path_buf),
                     reason
                 );
                 let mut ex_attrs = HashMap::new();
@@ -236,7 +236,7 @@ impl Interpreter {
             .first()
             .map(|v| v.to_string_value())
             .ok_or_else(|| RuntimeError::new(format!("{} requires destination", method)))?;
-        let createonly = Self::named_bool(args, "createonly");
+        let createonly = crate::runtime::call_helpers::named_bool(args, "createonly");
         let dest_buf = self.io_path_destination(args.first(), &dest);
         Ok(if method == "copy" {
             self.copy_file_op(&path_buf, &dest_buf, createonly)
@@ -268,7 +268,7 @@ impl Interpreter {
                 .first()
                 .map(|v| v.to_string_value())
                 .ok_or_else(|| RuntimeError::new("symlink requires a link name"))?;
-            let absolute = Self::named_value(args, "absolute")
+            let absolute = crate::runtime::call_helpers::named_value(args, "absolute")
                 .map(|v| v.truthy())
                 .unwrap_or(true);
             let target_for_symlink = if absolute {
@@ -291,7 +291,7 @@ impl Interpreter {
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
         let (_, path_buf) = self.io_path_resolved(attributes);
-        let abs = Self::stringify_path(&path_buf);
+        let abs = crate::runtime::io_env::stringify_path(&path_buf);
         let Ok(meta) = fs::symlink_metadata(&path_buf) else {
             return Ok(super::helpers::io_path_missing_failure(&abs, "l"));
         };
@@ -301,12 +301,12 @@ impl Interpreter {
         let target = fs::read_link(&path_buf).map_err(|e| {
             RuntimeError::new(format!("Failed to readlink file: {e}"))
         })?;
-        let target = Self::stringify_path(&self.resolve_path(&Self::stringify_path(&target)));
+        let target = crate::runtime::io_env::stringify_path(&self.resolve_path(&crate::runtime::io_env::stringify_path(&target)));
         let cwd = match args.first() {
             Some(cwd) => cwd.to_string_value(),
             None => path_buf
                 .parent()
-                .map(Self::stringify_path)
+                .map(crate::runtime::io_env::stringify_path)
                 .unwrap_or_else(|| "/".to_string()),
         };
         let path = self.make_io_path_instance(&target);

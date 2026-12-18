@@ -463,21 +463,6 @@ impl Interpreter {
         }
     }
 
-    fn default_check_constraint_base(constraint: &str) -> &str {
-        let bytes = constraint.as_bytes();
-        let mut end = constraint.len();
-        for (idx, ch) in constraint.char_indices() {
-            // A `:` ends the name only as a type smiley (`Int:D`); the `::` of a
-            // package-qualified name (`X::AdHoc`) is part of it.
-            let package_separator = ch == ':'
-                && (bytes.get(idx + 1) == Some(&b':') || (idx > 0 && bytes[idx - 1] == b':'));
-            if ch == '[' || ch == '(' || (ch == ':' && !package_separator) {
-                end = idx;
-                break;
-            }
-        }
-        &constraint[..end]
-    }
 
     fn static_default_value_for_typecheck(&mut self, expr: &Expr) -> Option<Value> {
         match expr {
@@ -761,7 +746,7 @@ impl Interpreter {
             let Some(constraint) = &pd.type_constraint else {
                 continue;
             };
-            let base_constraint = Self::default_check_constraint_base(constraint);
+            let base_constraint = default_check_constraint_base(constraint);
             if !self.has_type(base_constraint) {
                 continue;
             }
@@ -1238,7 +1223,7 @@ impl Interpreter {
             ));
         }
         if metadata.is_none() {
-            Self::validate_callable_param_return_redeclaration(param_defs)?;
+            crate::runtime::registration::validate_callable_param_return_redeclaration(param_defs)?;
         }
         // A routine declared inside a module keeps running after the module's
         // loading frame has gone away.  Resolve its bare user-defined type
@@ -1274,11 +1259,11 @@ impl Interpreter {
                 },
             )
             && metadata.map_or_else(
-                || Self::body_contains_non_nil_return(body),
+                || crate::runtime::registration::body_contains_non_nil_return(body),
                 |metadata| metadata.has_non_nil_return,
             )
         {
-            return Err(Self::malformed_return_value_compile_error(spec));
+            return Err(crate::runtime::registration::malformed_return_value_compile_error(spec));
         }
         // Auto-detect @_ / %_ usage for subs without explicit signatures
         // A plan's signature is immutable across registrations. Keep its Arc
@@ -1493,7 +1478,7 @@ impl Interpreter {
             declarator,
             empty_sig,
             is_stub: metadata.map_or_else(
-                || Self::is_stub_routine_body(body),
+                || crate::runtime::registration::is_stub_routine_body(body),
                 |metadata| metadata.is_stub,
             ),
             return_type: effective_return_type,
@@ -2739,7 +2724,7 @@ impl Interpreter {
                 is_raw: false,
                 declarator: crate::ast::RoutineDeclarator::Sub,
                 empty_sig: proto_empty_sig,
-                is_stub: Self::is_stub_routine_body(body),
+                is_stub: crate::runtime::registration::is_stub_routine_body(body),
                 return_type: return_type.cloned(),
                 is_default: false,
                 deprecated_message: None,
@@ -2827,7 +2812,7 @@ impl Interpreter {
                 is_raw: false,
                 declarator: crate::ast::RoutineDeclarator::Sub,
                 empty_sig: proto_empty_sig,
-                is_stub: Self::is_stub_routine_body(body),
+                is_stub: crate::runtime::registration::is_stub_routine_body(body),
                 return_type: return_type.cloned(),
                 is_default: false,
                 deprecated_message: None,
@@ -3164,6 +3149,22 @@ impl Interpreter {
         }
         crate::builtins::map_hash_coerce::to_map(Value::hash(map))
     }
+}
+
+fn default_check_constraint_base(constraint: &str) -> &str {
+    let bytes = constraint.as_bytes();
+    let mut end = constraint.len();
+    for (idx, ch) in constraint.char_indices() {
+        // A `:` ends the name only as a type smiley (`Int:D`); the `::` of a
+        // package-qualified name (`X::AdHoc`) is part of it.
+        let package_separator = ch == ':'
+            && (bytes.get(idx + 1) == Some(&b':') || (idx > 0 && bytes[idx - 1] == b':'));
+        if ch == '[' || ch == '(' || (ch == ':' && !package_separator) {
+            end = idx;
+            break;
+        }
+    }
+    &constraint[..end]
 }
 
 impl Interpreter {

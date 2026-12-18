@@ -40,13 +40,6 @@ fn role_base_name(name: &str) -> &str {
 impl Interpreter {
 
 
-    /// Whether a `has` declaration carries the core `is box_target` trait.
-    // Cost: O(t), t = unknown traits on the declaration.
-    pub(crate) fn declares_box_target(decl: &crate::opcode::CompiledAttrDecl) -> bool {
-        decl.unknown_traits
-            .iter()
-            .any(|(kind, name, _)| kind == "is" && name == "box_target")
-    }
 
     /// The bare name of the box-target attribute `obj` has, from its class,
     /// the roles that class composes, or the roles mixed into the value.
@@ -91,7 +84,7 @@ impl Interpreter {
         let Some(attr) = self.box_target_attr_name(&obj) else {
             return Ok(obj);
         };
-        let target = Self::nqp_attr_value(&obj, &attr)
+        let target = crate::runtime::nqp_ops_builtin::nqp_attr_value(&obj, &attr)
             .map(|v| crate::runtime::types::unwrap_varref_value(v).deref_container());
         match target {
             Some(value) if matches!(value.view(), ValueView::Instance { .. }) => Ok(value),
@@ -101,6 +94,14 @@ impl Interpreter {
             ))),
         }
     }
+}
+
+/// Whether a `has` declaration carries the core `is box_target` trait.
+// Cost: O(t), t = unknown traits on the declaration.
+pub(crate) fn declares_box_target(decl: &crate::opcode::CompiledAttrDecl) -> bool {
+    decl.unknown_traits
+        .iter()
+        .any(|(kind, name, _)| kind == "is" && name == "box_target")
 }
 
 impl crate::runtime::type_state::TypeState {

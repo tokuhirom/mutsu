@@ -92,7 +92,7 @@ impl Interpreter {
                 .is_some_and(|rest| rest.is_empty() || rest.starts_with('\u{1f}'));
             if ours {
                 found = true;
-                Self::hook_map_keys(map, &mut out);
+                hook_map_keys(map, &mut out);
             }
         }
         if !found {
@@ -128,7 +128,7 @@ impl Interpreter {
         if site == 0 {
             return Vec::new();
         }
-        let key = Self::parse_time_hook_key(module, &[], site);
+        let key = crate::runtime::runtime_module_export_sub::parse_time_hook_key(module, &[], site);
         let mut keys = Vec::new();
         for map in self
             .module
@@ -137,7 +137,7 @@ impl Interpreter {
             .into_iter()
             .flatten()
         {
-            Self::raw_hook_map_keys(map, &mut keys);
+            raw_hook_map_keys(map, &mut keys);
         }
         keys
     }
@@ -157,7 +157,7 @@ impl Interpreter {
         if site == 0 {
             return None;
         }
-        let key = Self::parse_time_hook_key(module, &[], site);
+        let key = crate::runtime::runtime_module_export_sub::parse_time_hook_key(module, &[], site);
         let wanted = format!("&{name}");
         let value = self
             .module
@@ -165,7 +165,7 @@ impl Interpreter {
             .get(&key)
             .into_iter()
             .flatten()
-            .find_map(|map| Self::hook_map_value(map, &wanted))?;
+            .find_map(|map| hook_map_value(map, &wanted))?;
         let ValueView::Sub(data) = value.view() else {
             return None;
         };
@@ -193,7 +193,7 @@ impl Interpreter {
             .parse_time_hook_fact_maps
             .values()
             .flatten()
-            .find_map(|map| Self::hook_map_value(map, name))
+            .find_map(|map| hook_map_value(map, name))
         {
             return Some(value);
         }
@@ -219,61 +219,59 @@ impl Interpreter {
         .into_iter()
         .find(|code| !code.is_nil())
     }
+}
 
-    /// The value a hook's returned map binds under `key`, walking the shapes
-    /// [`Self::raw_hook_map_keys`] walks.
-    // Cost: O(m), m = the maps nested in `map`.
-    fn hook_map_value(map: &Value, key: &str) -> Option<Value> {
-        match map.view() {
-            ValueView::Hash(gc) => gc.map.get(key).cloned(),
-            ValueView::Array(items, ..) => items
-                .iter()
-                .find_map(|item| Self::hook_map_value(item, key)),
-            ValueView::Instance {
-                class_name,
-                attributes,
-                ..
-            } if crate::value::types::is_stash_class_name(&class_name.resolve()) => attributes
-                .as_map()
-                .get("symbols")
-                .and_then(|symbols| Self::hook_map_value(symbols, key)),
-            _ => None,
-        }
+/// The value a hook's returned map binds under `key`, walking the shapes
+/// [`raw_hook_map_keys`] walks.
+// Cost: O(m), m = the maps nested in `map`.
+fn hook_map_value(map: &Value, key: &str) -> Option<Value> {
+    match map.view() {
+        ValueView::Hash(gc) => gc.map.get(key).cloned(),
+        ValueView::Array(items, ..) => items.iter().find_map(|item| hook_map_value(item, key)),
+        ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } if crate::value::types::is_stash_class_name(&class_name.resolve()) => attributes
+            .as_map()
+            .get("symbols")
+            .and_then(|symbols| hook_map_value(symbols, key)),
+        _ => None,
     }
+}
 
-    /// The sigil-stripped keys of a hook's returned map (see
-    /// [`Self::raw_hook_map_keys`]).
-    // Cost: O(k), k = keys.
-    fn hook_map_keys(map: &Value, out: &mut Vec<String>) {
-        let mut raw = Vec::new();
-        Self::raw_hook_map_keys(map, &mut raw);
-        out.extend(
-            raw.iter()
-                .map(|k| k.trim_start_matches(['&', '$', '@', '%']).to_string()),
-        );
-    }
+/// The sigil-stripped keys of a hook's returned map (see
+/// [`raw_hook_map_keys`]).
+// Cost: O(k), k = keys.
+fn hook_map_keys(map: &Value, out: &mut Vec<String>) {
+    let mut raw = Vec::new();
+    raw_hook_map_keys(map, &mut raw);
+    out.extend(
+        raw.iter()
+            .map(|k| k.trim_start_matches(['&', '$', '@', '%']).to_string()),
+    );
+}
 
-    /// The keys of a hook's returned map as written, walking the shapes
-    /// `install_export_map` installs from (a Hash, an Array of them, a stash).
-    // Cost: O(k), k = keys.
-    fn raw_hook_map_keys(map: &Value, out: &mut Vec<String>) {
-        match map.view() {
-            ValueView::Hash(gc) => out.extend(gc.map.keys().map(|k| k.to_string())),
-            ValueView::Array(items, ..) => {
-                for item in items.iter() {
-                    Self::raw_hook_map_keys(item, out);
-                }
+/// The keys of a hook's returned map as written, walking the shapes
+/// `install_export_map` installs from (a Hash, an Array of them, a stash).
+// Cost: O(k), k = keys.
+fn raw_hook_map_keys(map: &Value, out: &mut Vec<String>) {
+    match map.view() {
+        ValueView::Hash(gc) => out.extend(gc.map.keys().map(|k| k.to_string())),
+        ValueView::Array(items, ..) => {
+            for item in items.iter() {
+                raw_hook_map_keys(item, out);
             }
-            ValueView::Instance {
-                class_name,
-                attributes,
-                ..
-            } if crate::value::types::is_stash_class_name(&class_name.resolve()) => {
-                if let Some(symbols) = attributes.as_map().get("symbols") {
-                    Self::raw_hook_map_keys(symbols, out);
-                }
-            }
-            _ => {}
         }
+        ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } if crate::value::types::is_stash_class_name(&class_name.resolve()) => {
+            if let Some(symbols) = attributes.as_map().get("symbols") {
+                raw_hook_map_keys(symbols, out);
+            }
+        }
+        _ => {}
     }
 }

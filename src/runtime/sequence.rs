@@ -7,36 +7,8 @@ use crate::value::seq_gen::{EndpointKind, SeqGen, SeqMode};
 pub(super) const SEQ_EAGER_PREFIX_MAX_SIZE: u64 = 4096;
 
 impl Interpreter {
-    pub(super) fn normalize_sequence_arg(value: &Value) -> Value {
-        match value.view() {
-            ValueView::Capture { positional, .. } => Value::array(positional.clone()),
-            _ => value.clone(),
-        }
-    }
 
-    fn sequence_deduction_error(from: &[Value]) -> RuntimeError {
-        let from_str = from
-            .iter()
-            .map(Value::to_string_value)
-            .collect::<Vec<_>>()
-            .join(",");
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("from".to_string(), Value::str(from_str));
-        let ex = Value::make_instance(Symbol::intern("X::Sequence::Deduction"), attrs);
-        let mut err = RuntimeError::new("X::Sequence::Deduction");
-        err.exception = Some(Box::new(ex));
-        err
-    }
 
-    fn sequence_empty_endpoint_error() -> RuntimeError {
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("action".to_string(), Value::str_from("endpoint"));
-        attrs.insert("what".to_string(), Value::str_from("list"));
-        let ex = Value::make_instance(Symbol::intern("X::Cannot::Empty"), attrs);
-        let mut err = RuntimeError::new("X::Cannot::Empty");
-        err.exception = Some(Box::new(ex));
-        err
-    }
 
     /// `LAZY-LIST ... endpoint` where the left is a genuinely-INFINITE lazy
     /// sequence (a closure generator or an arithmetic/geometric `sequence_spec`):
@@ -90,7 +62,7 @@ impl Interpreter {
                 End::Regex(pat) => self
                     .regex_find_first(pat, &elem.to_string_value())
                     .is_some(),
-                End::Value(ep) => Self::seq_endpoint_value_matches(&elem, ep),
+                End::Value(ep) => seq_endpoint_value_matches(&elem, ep),
             };
             if hit {
                 if !exclusive {
@@ -103,23 +75,6 @@ impl Interpreter {
         Ok(Some(Value::array(result)))
     }
 
-    /// Endpoint equality for a value-terminated `...`: numeric operands compare
-    /// by value, a Str endpoint by the element's string form, everything else
-    /// by structural equality.
-    fn seq_endpoint_value_matches(elem: &Value, endpoint: &Value) -> bool {
-        match (
-            Self::seq_value_to_f64(elem),
-            Self::seq_value_to_f64(endpoint),
-        ) {
-            (Some(a), Some(b)) => a == b,
-            _ => match (elem.view(), endpoint.view()) {
-                (ValueView::Str(a), ValueView::Str(b)) => *a == *b,
-                // `Str.ACCEPTS`: a Str endpoint compares the element's string form.
-                (_, ValueView::Str(b)) => **b == elem.to_string_value(),
-                _ => elem == endpoint,
-            },
-        }
-    }
 
     pub(super) fn eval_sequence(
         &mut self,
@@ -254,7 +209,7 @@ impl Interpreter {
 
         let seeds_raw = Self::value_to_list(&left);
         if seeds_raw.is_empty() {
-            return Err(Self::sequence_empty_endpoint_error());
+            return Err(sequence_empty_endpoint_error());
         }
 
         // Separate seed values from generator closure
@@ -290,7 +245,7 @@ impl Interpreter {
             }
             ValueView::Array(items, ..) => {
                 if items.is_empty() {
-                    return Err(Self::sequence_empty_endpoint_error());
+                    return Err(sequence_empty_endpoint_error());
                 }
                 let first = &items[0];
                 let rest: Vec<Value> = items[1..].to_vec();
@@ -322,7 +277,7 @@ impl Interpreter {
             | ValueView::GenericRange { .. } => {
                 let items = super::utils::value_to_list(&right);
                 if items.is_empty() {
-                    return Err(Self::sequence_empty_endpoint_error());
+                    return Err(sequence_empty_endpoint_error());
                 }
                 let first = items[0].clone();
                 let rest: Vec<Value> = items[1..].to_vec();
@@ -438,7 +393,7 @@ impl Interpreter {
                         }
                     } else {
                         if seeds.len() == 3 {
-                            return Err(Self::sequence_deduction_error(&seeds));
+                            return Err(sequence_deduction_error(&seeds));
                         }
                         // For longer histories, follow the most recent trend.
                         SeqMode::Arithmetic(diffs[diffs.len() - 1])
@@ -800,7 +755,7 @@ impl Interpreter {
 
         // Generate values
         let mut result: Vec<Value> = seeds.clone();
-        let longer_string_seed = Self::sequence_longer_string_seed(&seeds, endpoint.as_ref());
+        let longer_string_seed = crate::runtime::sequence_gen_run::sequence_longer_string_seed(&seeds, endpoint.as_ref());
         if longer_string_seed && matches!(mode, SeqMode::Arithmetic(step) if step > 0.0) {
             result.extend(extra_rhs);
             return Ok(Value::array(result));
@@ -1037,5 +992,54 @@ impl Interpreter {
         } else {
             Ok(Value::array(result))
         }
+    }
+}
+
+pub(super) fn normalize_sequence_arg(value: &Value) -> Value {
+    match value.view() {
+        ValueView::Capture { positional, .. } => Value::array(positional.clone()),
+        _ => value.clone(),
+    }
+}
+
+fn sequence_deduction_error(from: &[Value]) -> RuntimeError {
+    let from_str = from
+        .iter()
+        .map(Value::to_string_value)
+        .collect::<Vec<_>>()
+        .join(",");
+    let mut attrs = std::collections::HashMap::new();
+    attrs.insert("from".to_string(), Value::str(from_str));
+    let ex = Value::make_instance(Symbol::intern("X::Sequence::Deduction"), attrs);
+    let mut err = RuntimeError::new("X::Sequence::Deduction");
+    err.exception = Some(Box::new(ex));
+    err
+}
+
+fn sequence_empty_endpoint_error() -> RuntimeError {
+    let mut attrs = std::collections::HashMap::new();
+    attrs.insert("action".to_string(), Value::str_from("endpoint"));
+    attrs.insert("what".to_string(), Value::str_from("list"));
+    let ex = Value::make_instance(Symbol::intern("X::Cannot::Empty"), attrs);
+    let mut err = RuntimeError::new("X::Cannot::Empty");
+    err.exception = Some(Box::new(ex));
+    err
+}
+
+/// Endpoint equality for a value-terminated `...`: numeric operands compare
+/// by value, a Str endpoint by the element's string form, everything else
+/// by structural equality.
+fn seq_endpoint_value_matches(elem: &Value, endpoint: &Value) -> bool {
+    match (
+        crate::runtime::Interpreter::seq_value_to_f64(elem),
+        crate::runtime::Interpreter::seq_value_to_f64(endpoint),
+    ) {
+        (Some(a), Some(b)) => a == b,
+        _ => match (elem.view(), endpoint.view()) {
+            (ValueView::Str(a), ValueView::Str(b)) => *a == *b,
+            // `Str.ACCEPTS`: a Str endpoint compares the element's string form.
+            (_, ValueView::Str(b)) => **b == elem.to_string_value(),
+            _ => elem == endpoint,
+        },
     }
 }

@@ -9,7 +9,6 @@
 use crate::value::Value;
 use crate::value::signature::SigInfo;
 
-use super::Interpreter;
 
 /// Which of `.arity` and `.count` a row selected.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,8 +24,8 @@ impl ArityCount {
     // Cost: O(p), p = the signature's parameters.
     pub(crate) fn of_info(self, info: &SigInfo) -> Value {
         match self {
-            Self::Arity => Value::int(Interpreter::signature_required_positional_count(info)),
-            Self::Count => Interpreter::signature_count_value(info),
+            Self::Arity => Value::int(crate::runtime::methods_signature_candidates::signature_required_positional_count(info)),
+            Self::Count => crate::runtime::methods_signature_candidates::signature_count_value(info),
         }
     }
 
@@ -35,8 +34,8 @@ impl ArityCount {
     // Cost: O(c * p), c = candidates, p = their parameters.
     pub(crate) fn of_candidates(self, infos: &[SigInfo]) -> Value {
         match self {
-            Self::Arity => Interpreter::candidate_arity_value(infos),
-            Self::Count => Interpreter::candidate_count_value(infos),
+            Self::Arity => crate::runtime::methods_signature_candidates::candidate_arity_value(infos),
+            Self::Count => crate::runtime::methods_signature_candidates::candidate_count_value(infos),
         }
     }
 }

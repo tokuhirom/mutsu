@@ -17,9 +17,9 @@ impl Interpreter {
         args: &[Value],
         squish: bool,
     ) -> Result<Value, RuntimeError> {
-        let as_fn = Self::named_value(args, "as");
-        let with_fn = Self::named_value(args, "with");
-        let expires = Self::named_value(args, "expires");
+        let as_fn = crate::runtime::call_helpers::named_value(args, "as");
+        let with_fn = crate::runtime::call_helpers::named_value(args, "with");
+        let expires = crate::runtime::call_helpers::named_value(args, "expires");
 
         let values = match attributes.get("values").map(Value::view) {
             Some(ValueView::Array(items, ..)) => items.to_vec(),
@@ -189,7 +189,7 @@ impl Interpreter {
         for val in values {
             let mapped = self.apply_classify_mapper(&mapper, &val)?;
             let keys = if categorize {
-                Self::flatten_categorize_keys(mapped)
+                flatten_categorize_keys(mapped)
             } else {
                 vec![mapped]
             };
@@ -271,7 +271,7 @@ impl Interpreter {
         // `.classify` produces a single key; `.categorize` produces a list of
         // keys (a value may go to several buckets, or to none for `()`).
         let keys: Vec<Value> = if categorize {
-            Self::flatten_categorize_keys(mapped)
+            flatten_categorize_keys(mapped)
         } else {
             vec![mapped]
         };
@@ -336,7 +336,7 @@ impl Interpreter {
         for action in actions {
             match action {
                 SupplierEmitAction::Call(tap, emitted, delay_seconds) => {
-                    Self::sleep_for_supply_delay(delay_seconds);
+                    crate::runtime::native_methods::sleep_for_supply_delay(delay_seconds);
                     let _ = self.call_supply_callback(tap, vec![emitted]);
                 }
                 SupplierEmitAction::HeadLimitReached { supplier_id: sid2 } => {
@@ -356,22 +356,23 @@ impl Interpreter {
         }
     }
 
-    /// Flatten a `.categorize` mapper result into a list of keys.
-    /// Lists/Arrays/Seqs/Slips contribute their elements; an empty list
-    /// contributes no keys (the value is dropped); anything else is a single key.
-    pub(super) fn flatten_categorize_keys(mapped: Value) -> Vec<Value> {
-        match mapped.view() {
-            ValueView::Array(items, ..) => return items.iter().cloned().collect(),
-            ValueView::Seq(items) => {
-                return items.iter().cloned().collect();
-            }
-            ValueView::Slip(items) => {
-                return items.iter().cloned().collect();
-            }
-            // An empty/undefined mapper result contributes no keys.
-            ValueView::Nil => return Vec::new(),
-            _ => {}
+}
+
+/// Flatten a `.categorize` mapper result into a list of keys.
+/// Lists/Arrays/Seqs/Slips contribute their elements; an empty list
+/// contributes no keys (the value is dropped); anything else is a single key.
+pub(super) fn flatten_categorize_keys(mapped: Value) -> Vec<Value> {
+    match mapped.view() {
+        ValueView::Array(items, ..) => return items.iter().cloned().collect(),
+        ValueView::Seq(items) => {
+            return items.iter().cloned().collect();
         }
-        vec![mapped]
+        ValueView::Slip(items) => {
+            return items.iter().cloned().collect();
+        }
+        // An empty/undefined mapper result contributes no keys.
+        ValueView::Nil => return Vec::new(),
+        _ => {}
     }
+    vec![mapped]
 }

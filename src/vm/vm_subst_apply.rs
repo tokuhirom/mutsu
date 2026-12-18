@@ -18,37 +18,6 @@ pub(super) enum DynamicRepl<'a> {
 }
 
 impl Interpreter {
-    /// Create a Match object for a substitution match, including its positional
-    /// (`$0`, `$1`, ...) and named (`$<name>`) captures, so the post-`s///` `$/`
-    /// exposes them like a plain `m//` match does.
-    /// Every Match of one substitution shares `target`, the subject built once
-    /// per call: a fresh target per Match copied the subject and its chars for
-    /// every match, and `$/` kept all r copies alive (#9143).
-    // Cost: O(captures), a refcount bump of the shared `target`.
-    pub(super) fn make_subst_match(
-        target: &crate::runtime::MatchTarget,
-        start: usize,
-        end: usize,
-        caps: &SubstMatchCaps,
-    ) -> Value {
-        if let Some(spans) = &caps.spans {
-            return Value::make_match_object_full_visible(
-                start as i64,
-                end as i64,
-                &spans.positional,
-                &spans.named,
-                target.clone(),
-            );
-        }
-        Value::make_match_object_with_captures(
-            start as i64,
-            end as i64,
-            &caps.positional,
-            &caps.named,
-            target.clone(),
-        )
-    }
-
     /// The matches a substitution with `:nth` value `nth` and `:x` value `x`
     /// replaces, out of `all_matches` (in scan order), and whether that
     /// selection is a single Match rather than a List (a single-index `:nth`,
@@ -100,40 +69,6 @@ impl Interpreter {
         Ok((selected, single))
     }
 
-    // Cost: O(n + r) plus the replacement text, n = chars of `text`, r = ranges
-    // (ascending, converted to bytes by one forward cursor).
-    pub(super) fn apply_substitutions(
-        text: &str,
-        ranges: &[(usize, usize)],
-        replacement: &str,
-        samecase: bool,
-        sigspace: bool,
-        samemark: bool,
-        samespace: bool,
-    ) -> String {
-        let mut out = String::with_capacity(text.len());
-        let mut prev_end_b = 0usize;
-        let mut cursor = runtime::CharByteCursor::new(text);
-        for (start, end) in ranges {
-            let start_b = cursor.byte_of(*start);
-            let end_b = cursor.byte_of(*end);
-            out.push_str(&text[prev_end_b..start_b]);
-            let matched_text = &text[start_b..end_b];
-            let repl = apply_subst_case_transforms(
-                replacement,
-                matched_text,
-                samecase,
-                samemark,
-                sigspace,
-                samespace,
-            );
-            out.push_str(&repl);
-            prev_end_b = end_b;
-        }
-        out.push_str(&text[prev_end_b..]);
-        out
-    }
-
     /// Build a substitution output whose replacement interpolates. The
     /// replacement expression (parsed once under `qq` rules, see
     /// `vm_subst_repl`, or an assignment-form RHS's compiled thunk) is
@@ -154,7 +89,7 @@ impl Interpreter {
     ) -> Result<String, RuntimeError> {
         // Snapshot the env entries we overwrite so we can restore them after.
         let saved_slash = self.env().get("/").cloned();
-        let cap_names = Self::subst_capture_env_names(per_match_captures);
+        let cap_names = subst_capture_env_names(per_match_captures);
         let saved_caps: Vec<(String, Option<Value>)> = cap_names
             .into_iter()
             .map(|n| {
@@ -189,7 +124,7 @@ impl Interpreter {
                     // replacement's *string* half reads through `$/`; one written
                     // inside an embedded `{ ... }` block is an ordinary variable
                     // lookup, so the numbered captures are also published by name.
-                    let match_obj = Self::make_subst_match(target, *start, *end, caps);
+                    let match_obj = make_subst_match(target, *start, *end, caps);
                     self.env_mut().insert("/".to_string(), match_obj.clone());
                     for (n, (name, _)) in saved_caps.iter().enumerate() {
                         match caps.positional.get(n) {
@@ -253,18 +188,83 @@ impl Interpreter {
         }
         result.map(|()| out)
     }
+}
 
-    /// The `$0`, `$1`, ... env names a dynamic replacement may read: always the
-    /// first ten (so a stale outer `$3` cannot leak into a replacement whose
-    /// match has fewer captures), plus any higher-numbered capture this
-    /// substitution actually produced.
-    fn subst_capture_env_names(per_match_captures: &[SubstMatchCaps]) -> Vec<String> {
-        let max = per_match_captures
-            .iter()
-            .map(|c| c.positional.len())
-            .max()
-            .unwrap_or(0)
-            .max(10);
-        (0..max).map(|n| n.to_string()).collect()
+/// Create a Match object for a substitution match, including its positional
+/// (`$0`, `$1`, ...) and named (`$<name>`) captures, so the post-`s///` `$/`
+/// exposes them like a plain `m//` match does.
+/// Every Match of one substitution shares `target`, the subject built once
+/// per call: a fresh target per Match copied the subject and its chars for
+/// every match, and `$/` kept all r copies alive (#9143).
+// Cost: O(captures), a refcount bump of the shared `target`.
+pub(super) fn make_subst_match(
+    target: &crate::runtime::MatchTarget,
+    start: usize,
+    end: usize,
+    caps: &SubstMatchCaps,
+) -> Value {
+    if let Some(spans) = &caps.spans {
+        return Value::make_match_object_full_visible(
+            start as i64,
+            end as i64,
+            &spans.positional,
+            &spans.named,
+            target.clone(),
+        );
     }
+    Value::make_match_object_with_captures(
+        start as i64,
+        end as i64,
+        &caps.positional,
+        &caps.named,
+        target.clone(),
+    )
+}
+
+// Cost: O(n + r) plus the replacement text, n = chars of `text`, r = ranges
+// (ascending, converted to bytes by one forward cursor).
+pub(super) fn apply_substitutions(
+    text: &str,
+    ranges: &[(usize, usize)],
+    replacement: &str,
+    samecase: bool,
+    sigspace: bool,
+    samemark: bool,
+    samespace: bool,
+) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut prev_end_b = 0usize;
+    let mut cursor = runtime::CharByteCursor::new(text);
+    for (start, end) in ranges {
+        let start_b = cursor.byte_of(*start);
+        let end_b = cursor.byte_of(*end);
+        out.push_str(&text[prev_end_b..start_b]);
+        let matched_text = &text[start_b..end_b];
+        let repl = apply_subst_case_transforms(
+            replacement,
+            matched_text,
+            samecase,
+            samemark,
+            sigspace,
+            samespace,
+        );
+        out.push_str(&repl);
+        prev_end_b = end_b;
+    }
+    out.push_str(&text[prev_end_b..]);
+    out
+}
+
+/// The `$0`, `$1`, ... env names a dynamic replacement may read: always the
+/// first ten (so a stale outer `$3` cannot leak into a replacement whose
+/// match has fewer captures), plus any higher-numbered capture this
+/// substitution actually produced.
+fn subst_capture_env_names(per_match_captures: &[SubstMatchCaps]) -> Vec<String> {
+    let max = per_match_captures
+        .iter()
+        .map(|c| c.positional.len())
+        .max()
+        .unwrap_or(0)
+        .max(10);
+    (0..max).map(|n| n.to_string()).collect()
 }

@@ -42,7 +42,7 @@ impl Interpreter {
         replacement: Option<&Value>,
         input: &str,
     ) -> Result<Value, RuntimeError> {
-        let replacement = Self::encoding_replacement(replacement);
+        let replacement = crate::runtime::methods_string_encoding::encoding_replacement(replacement);
         self.encode_string_buffer(input, encoding, replacement.as_deref())
     }
 }

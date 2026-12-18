@@ -127,7 +127,7 @@ impl Interpreter {
         // An `is rw` argument still passed by name (a file-scope variable)
         // is written back by the closure's capture binding: leave it to it.
         if args.iter().any(|a| matches!(a.view(), ValueView::VarRef { .. }))
-            && Self::routine_has_rw_param(&routine)
+            && routine_has_rw_param(&routine)
         {
             return None;
         }
@@ -137,17 +137,18 @@ impl Interpreter {
         Some(self.nqp_nativecall(&[rettype, routine.clone(), Value::vm_array(args.to_vec())]))
     }
 
-    /// Whether the native routine declares an `is rw` positional parameter.
-    // Cost: O(p), p = parameters.
-    fn routine_has_rw_param(routine: &Value) -> bool {
-        let inner = crate::value::peel_mixins(routine).0;
-        let ValueView::Sub(sub) = inner.view() else {
-            return true;
-        };
-        sub.param_defs
-            .iter()
-            .any(|pd| !pd.named && pd.traits.iter().any(|t| t == "rw"))
-    }
+}
+
+/// Whether the native routine declares an `is rw` positional parameter.
+// Cost: O(p), p = parameters.
+fn routine_has_rw_param(routine: &Value) -> bool {
+    let inner = crate::value::peel_mixins(routine).0;
+    let ValueView::Sub(sub) = inner.view() else {
+        return true;
+    };
+    sub.param_defs
+        .iter()
+        .any(|pd| !pd.named && pd.traits.iter().any(|t| t == "rw"))
 }
 
 /// The pinned `NativeCall/Types.rakumod` (ADR-22471 D2): the source of the
@@ -292,7 +293,7 @@ impl Interpreter {
             return None;
         }
         // `nqp::atposref_*(self, $pos)` on CArray storage (`nqp_ops_native`).
-        let len = Self::nqp_elems_len_of(target).unwrap_or(0);
+        let len = crate::runtime::nqp_ops_list::nqp_elems_len_of(target).unwrap_or(0);
         Some(
             crate::runtime::nqp_backing::resolve_index(pos, len)
                 .map(|i| crate::runtime::native_pos_ref::native_pos_ref(target.clone(), i as i64, kind)),

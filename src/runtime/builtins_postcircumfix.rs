@@ -85,7 +85,7 @@ impl Interpreter {
                 // form a user candidate delegates an assignment with) assigns
                 // element by element, each index its value in turn, as
                 // `@a[0, 1] = <S Z>` does (#20310).
-                if Self::is_slice_index(&index) {
+                if is_slice_index(&index) {
                     let indices = crate::runtime::utils::value_to_list(&index);
                     let values = crate::runtime::utils::value_to_list(&value);
                     let mut assigned = Vec::with_capacity(indices.len());
@@ -359,16 +359,6 @@ impl Interpreter {
         Some(self.core_subscript(target.clone(), idx.clone(), true))
     }
 
-    /// Whether a subscript index is a slice (several indices) rather than one
-    /// key: a non-itemized list, a `Seq` or a `Range`.
-    // Cost: O(1).
-    fn is_slice_index(index: &Value) -> bool {
-        match index.view() {
-            ValueView::Array(_, kind) => !kind.is_itemized(),
-            ValueView::Seq(_) | ValueView::LazyList(_) => true,
-            _ => index.is_range(),
-        }
-    }
 
     /// Run the native subscript opcode for one (target, index) pair.
     fn core_subscript(
@@ -402,6 +392,17 @@ impl Interpreter {
         self.dispatch.skip_postcircumfix_overload = false;
         result?;
         Ok(self.stack.pop().unwrap_or(Value::NIL))
+    }
+}
+
+/// Whether a subscript index is a slice (several indices) rather than one
+/// key: a non-itemized list, a `Seq` or a `Range`.
+// Cost: O(1).
+fn is_slice_index(index: &Value) -> bool {
+    match index.view() {
+        ValueView::Array(_, kind) => !kind.is_itemized(),
+        ValueView::Seq(_) | ValueView::LazyList(_) => true,
+        _ => index.is_range(),
     }
 }
 

@@ -3,25 +3,6 @@ use crate::symbol::Symbol;
 use std::sync::Arc;
 
 impl Interpreter {
-    /// Extract the NOMINAL type from a type constraint string.
-    ///
-    /// Raku coercion types like `Bool(Mu)` mean "accept Mu (the nominal type) and
-    /// coerce it to Bool". For autothreading purposes, only the nominal type matters:
-    /// a `Bool(Mu)` parameter accepts Mu (which includes Junction), so no threading.
-    ///
-    /// Examples:
-    ///   `"Bool(Mu)"` → `"Mu"` (nominal = Mu, accepts Junction)
-    ///   `"Str(Any)"` → `"Any"` (nominal = Any, does thread)
-    ///   `"Bool"`     → `"Bool"` (no coercion)
-    fn nominal_type(type_constraint: &str) -> &str {
-        // `CoerceTo(NominalType)` — extract the inner type
-        if let Some(inner_start) = type_constraint.find('(')
-            && type_constraint.ends_with(')')
-        {
-            return &type_constraint[inner_start + 1..type_constraint.len() - 1];
-        }
-        type_constraint
-    }
     /// Check if any function call arguments are Junctions that need auto-threading.
     /// Returns Some(result) if auto-threading was performed, None if no auto-threading needed.
     pub(super) fn maybe_autothread_func_call(
@@ -118,9 +99,9 @@ impl Interpreter {
                 if v.is_any_pair_value()
                     && let ValueView::Pair(_, val) = v.view()
                 {
-                    return Self::unwrap_junction_value(val).is_some();
+                    return unwrap_junction_value(val).is_some();
                 }
-                Self::unwrap_junction_value(v).is_some()
+                unwrap_junction_value(v).is_some()
             })
             .map(|(i, _)| i)
             .collect();
@@ -284,43 +265,15 @@ impl Interpreter {
         Ok(Some(Value::junction(kind, results)))
     }
 
-    /// Unwrap a Junction value (possibly through Scalar wrapper).
-    pub(super) fn unwrap_junction_value(
-        val: &Value,
-    ) -> Option<(crate::value::JunctionKind, Arc<Vec<Value>>)> {
-        // A variable argument (`g($x)` with `Mu $x`) arrives wrapped in a
-        // varref carrying the variable's declared type; the Junction is its
-        // value (#13148).
-        if let Some((_, inner, _)) = val.as_varref() {
-            return Self::unwrap_junction_value(inner);
-        }
-        // Tag-probed: a leaf or a lazy Match (whose `view()` would
-        // materialize it) is no Junction.
-        if val.is_scalar_leaf() || val.is_lazy_match_value() {
-            return None;
-        }
-        match val.view() {
-            ValueView::Junction { kind, values } => Some((kind, values.clone())),
-            ValueView::Scalar(inner) => {
-                if let ValueView::Junction { kind, values } = inner.view() {
-                    Some((kind, values.clone()))
-                } else {
-                    None
-                }
-            }
-            _ => None,
-        }
-    }
-
     /// Extract junction from an argument, handling both positional and named (Pair) args.
     /// Returns (kind, values, pair_key) where pair_key is Some(key) for Pair args.
     pub(crate) fn extract_junction_from_arg(
         val: &Value,
     ) -> Option<(crate::value::JunctionKind, Arc<Vec<Value>>, Option<String>)> {
         if let ValueView::Pair(key, inner) = val.view() {
-            Self::unwrap_junction_value(inner).map(|(k, v)| (k, v, Some(key.clone())))
+            unwrap_junction_value(inner).map(|(k, v)| (k, v, Some(key.clone())))
         } else {
-            Self::unwrap_junction_value(val).map(|(k, v)| (k, v, None))
+            unwrap_junction_value(val).map(|(k, v)| (k, v, None))
         }
     }
 
@@ -441,7 +394,7 @@ impl Interpreter {
 
         // `Metamodel::Primitives` methods (`parameterize_type`, `is_type`, ...)
         // take their arguments as `Mu`: a Junction is an ordinary value there.
-        if Self::is_metamodel_primitives(target) {
+        if is_metamodel_primitives(target) {
             return Ok(None);
         }
 
@@ -453,9 +406,9 @@ impl Interpreter {
                 if v.is_any_pair_value()
                     && let ValueView::Pair(_, val) = v.view()
                 {
-                    return Self::unwrap_junction_value(val).is_some();
+                    return unwrap_junction_value(val).is_some();
                 }
-                Self::unwrap_junction_value(v).is_some()
+                unwrap_junction_value(v).is_some()
             })
             .map(|(i, _)| i)
             .collect();
@@ -494,8 +447,7 @@ impl Interpreter {
             };
             match class_name_sym {
                 Some(name) => {
-                    let resolved_args: Vec<Value> =
-                        args.iter().map(Self::unwrap_junction_deep).collect();
+                    let resolved_args: Vec<Value> = args.iter().map(unwrap_junction_deep).collect();
                     match self.resolve_method_with_owner(&name.resolve(), method, &resolved_args)? {
                         Some((_, def)) => self.autothread_indices_for_params(
                             args,
@@ -550,7 +502,7 @@ impl Interpreter {
                     }
                     ValueView::Instance { class_name, .. } | ValueView::Package(class_name) => {
                         let resolved_args: Vec<Value> =
-                            args.iter().map(Self::unwrap_junction_deep).collect();
+                            args.iter().map(unwrap_junction_deep).collect();
                         // A private call (`self!m($j)`) carries the `!` in its name:
                         // its candidates are the private methods, which the public
                         // lookup never finds, so it would thread every junction even
@@ -763,7 +715,7 @@ impl Interpreter {
         for &idx in indices.iter() {
             let whole = overloads.iter().any(|def| {
                 def.is_private == is_private
-                    && Self::candidate_binds_positional_count(&def.param_defs, positional_args)
+                    && candidate_binds_positional_count(&def.param_defs, positional_args)
                     && self
                         .autothread_indices_for_params(args, &[idx], &def.param_defs)
                         .is_empty()
@@ -773,30 +725,6 @@ impl Interpreter {
             }
         }
         *indices = keep;
-    }
-
-    /// Whether a candidate with parameters `pds` accepts `n` positional
-    /// arguments (its invocant aside): at least its required positionals, and
-    /// at most its positionals unless a slurpy or capture takes the rest.
-    // Cost: O(p), p = parameters.
-    fn candidate_binds_positional_count(pds: &[crate::ast::ParamDef], n: usize) -> bool {
-        let params: Vec<&crate::ast::ParamDef> = pds
-            .iter()
-            .filter(|pd| !pd.is_invocant && !pd.implicit_invocant)
-            .collect();
-        let positional = params.iter().filter(|pd| !pd.named && !pd.is_variadic());
-        let count = positional.clone().count();
-        let required = positional
-            .filter(|pd| !(pd.optional_marker || pd.default.is_some()))
-            .count();
-        let takes_rest = params.iter().any(|pd| {
-            !pd.named
-                && ((pd.slurpy && !pd.name.starts_with('%'))
-                    || pd.double_slurpy
-                    || pd.onearg
-                    || pd.name.starts_with('|'))
-        });
-        n >= required && (takes_rest || n <= count)
     }
 
     /// Whether the proto parameter at positional `idx` is declared `Mu` /
@@ -814,19 +742,10 @@ impl Interpreter {
             .is_some_and(|pd| {
                 !(pd.slurpy || pd.onearg || pd.double_slurpy)
                     && pd.type_constraint.as_deref().is_some_and(|tc| {
-                        let nominal =
-                            crate::runtime::types::strip_type_smiley(Self::nominal_type(tc)).0;
+                        let nominal = crate::runtime::types::strip_type_smiley(nominal_type(tc)).0;
                         matches!(nominal, "Mu" | "Junction")
                     })
             })
-    }
-
-    /// Whether `target` is the `Metamodel::Primitives` type object, whose
-    /// methods never autothread a Junction argument.
-    // Cost: O(1).
-    pub(crate) fn is_metamodel_primitives(target: &Value) -> bool {
-        target.is_package_value()
-            && matches!(target.view(), ValueView::Package(name) if name == crate::sym!("Metamodel::Primitives"))
     }
 
     /// Rakudo quirk: a class that declares `multi method ACCEPTS` without a
@@ -852,7 +771,7 @@ impl Interpreter {
         {
             return Ok(false);
         }
-        let resolved_args: Vec<Value> = args.iter().map(Self::unwrap_junction_deep).collect();
+        let resolved_args: Vec<Value> = args.iter().map(unwrap_junction_deep).collect();
         Ok(self
             .resolve_method_with_owner(&class_name, "ACCEPTS", &resolved_args)?
             .is_some_and(|(_, def)| def.is_multi))
@@ -887,7 +806,7 @@ impl Interpreter {
         if !self.has_user_method(&owner, &meta_name) {
             return Ok(None);
         }
-        let resolved_args: Vec<Value> = args.iter().map(Self::unwrap_junction_deep).collect();
+        let resolved_args: Vec<Value> = args.iter().map(unwrap_junction_deep).collect();
         let Some((_, def)) = self.resolve_method_with_owner(&owner, &meta_name, &resolved_args)?
         else {
             return Ok(None);
@@ -917,36 +836,6 @@ impl Interpreter {
         None
     }
 
-    /// Recursively unwrap a Junction to get a non-junction eigenstate.
-    fn unwrap_junction_deep(val: &Value) -> Value {
-        // A variable argument arrives wrapped in a varref (#13148).
-        if let Some((_, inner, _)) = val.as_varref()
-            && Self::unwrap_junction_value(inner).is_some()
-        {
-            return Self::unwrap_junction_deep(inner);
-        }
-        match val.view() {
-            ValueView::Junction { values, .. } => {
-                if let Some(first) = values.first() {
-                    Self::unwrap_junction_deep(first)
-                } else {
-                    Value::NIL
-                }
-            }
-            ValueView::Scalar(inner) if matches!(inner.view(), ValueView::Junction { .. }) => {
-                Self::unwrap_junction_deep(inner)
-            }
-            ValueView::Pair(key, val) => {
-                let inner = Self::unwrap_junction_deep(val);
-                if std::ptr::eq(val, &inner) {
-                    return val.clone();
-                }
-                Value::pair(key.clone(), inner)
-            }
-            _ => val.clone(),
-        }
-    }
-
     /// Try to get param_defs for a function to determine which params accept Junction.
     /// Narrow `junction_indices` to the arguments whose *parameter* does not
     /// accept a `Junction` — the ones Raku actually auto-threads over. A
@@ -970,8 +859,7 @@ impl Interpreter {
             // type (Mu here) — autothreading is based on the nominal. A subset
             // whose ultimate base type is Mu/Junction passes the junction
             // through to its where-clause check as well.
-            let nominal =
-                crate::runtime::types::strip_type_smiley(Self::nominal_type(tc.as_str())).0;
+            let nominal = crate::runtime::types::strip_type_smiley(nominal_type(tc.as_str())).0;
             if matches!(nominal, "Mu" | "Junction") {
                 return true;
             }
@@ -1056,7 +944,7 @@ impl Interpreter {
             let junction_indices: Vec<usize> = args
                 .iter()
                 .enumerate()
-                .filter(|(_, v)| Self::unwrap_junction_value(v).is_some())
+                .filter(|(_, v)| unwrap_junction_value(v).is_some())
                 .map(|(i, _)| i)
                 .collect();
             if self
@@ -1068,7 +956,7 @@ impl Interpreter {
             }
         }
         // Replace junction args with non-junction placeholder values for type resolution
-        let resolved_args: Vec<Value> = args.iter().map(Self::unwrap_junction_deep).collect();
+        let resolved_args: Vec<Value> = args.iter().map(unwrap_junction_deep).collect();
         if let Some(def) = loan_env!(self, resolve_function_with_types(name, &resolved_args))
             .ok()
             .flatten()
@@ -1130,6 +1018,116 @@ impl Interpreter {
             return Some(vec![pd; n]);
         }
         None
+    }
+}
+
+/// Extract the NOMINAL type from a type constraint string.
+///
+/// Raku coercion types like `Bool(Mu)` mean "accept Mu (the nominal type) and
+/// coerce it to Bool". For autothreading purposes, only the nominal type matters:
+/// a `Bool(Mu)` parameter accepts Mu (which includes Junction), so no threading.
+///
+/// Examples:
+///   `"Bool(Mu)"` → `"Mu"` (nominal = Mu, accepts Junction)
+///   `"Str(Any)"` → `"Any"` (nominal = Any, does thread)
+///   `"Bool"`     → `"Bool"` (no coercion)
+fn nominal_type(type_constraint: &str) -> &str {
+    // `CoerceTo(NominalType)` — extract the inner type
+    if let Some(inner_start) = type_constraint.find('(')
+        && type_constraint.ends_with(')')
+    {
+        return &type_constraint[inner_start + 1..type_constraint.len() - 1];
+    }
+    type_constraint
+}
+
+/// Unwrap a Junction value (possibly through Scalar wrapper).
+pub(super) fn unwrap_junction_value(
+    val: &Value,
+) -> Option<(crate::value::JunctionKind, Arc<Vec<Value>>)> {
+    // A variable argument (`g($x)` with `Mu $x`) arrives wrapped in a
+    // varref carrying the variable's declared type; the Junction is its
+    // value (#13148).
+    if let Some((_, inner, _)) = val.as_varref() {
+        return unwrap_junction_value(inner);
+    }
+    // Tag-probed: a leaf or a lazy Match (whose `view()` would
+    // materialize it) is no Junction.
+    if val.is_scalar_leaf() || val.is_lazy_match_value() {
+        return None;
+    }
+    match val.view() {
+        ValueView::Junction { kind, values } => Some((kind, values.clone())),
+        ValueView::Scalar(inner) => {
+            if let ValueView::Junction { kind, values } = inner.view() {
+                Some((kind, values.clone()))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+/// Whether a candidate with parameters `pds` accepts `n` positional
+/// arguments (its invocant aside): at least its required positionals, and
+/// at most its positionals unless a slurpy or capture takes the rest.
+// Cost: O(p), p = parameters.
+fn candidate_binds_positional_count(pds: &[crate::ast::ParamDef], n: usize) -> bool {
+    let params: Vec<&crate::ast::ParamDef> = pds
+        .iter()
+        .filter(|pd| !pd.is_invocant && !pd.implicit_invocant)
+        .collect();
+    let positional = params.iter().filter(|pd| !pd.named && !pd.is_variadic());
+    let count = positional.clone().count();
+    let required = positional
+        .filter(|pd| !(pd.optional_marker || pd.default.is_some()))
+        .count();
+    let takes_rest = params.iter().any(|pd| {
+        !pd.named
+            && ((pd.slurpy && !pd.name.starts_with('%'))
+                || pd.double_slurpy
+                || pd.onearg
+                || pd.name.starts_with('|'))
+    });
+    n >= required && (takes_rest || n <= count)
+}
+
+/// Whether `target` is the `Metamodel::Primitives` type object, whose
+/// methods never autothread a Junction argument.
+// Cost: O(1).
+pub(crate) fn is_metamodel_primitives(target: &Value) -> bool {
+    target.is_package_value()
+        && matches!(target.view(), ValueView::Package(name) if name == crate::sym!("Metamodel::Primitives"))
+}
+
+/// Recursively unwrap a Junction to get a non-junction eigenstate.
+fn unwrap_junction_deep(val: &Value) -> Value {
+    // A variable argument arrives wrapped in a varref (#13148).
+    if let Some((_, inner, _)) = val.as_varref()
+        && unwrap_junction_value(inner).is_some()
+    {
+        return unwrap_junction_deep(inner);
+    }
+    match val.view() {
+        ValueView::Junction { values, .. } => {
+            if let Some(first) = values.first() {
+                unwrap_junction_deep(first)
+            } else {
+                Value::NIL
+            }
+        }
+        ValueView::Scalar(inner) if matches!(inner.view(), ValueView::Junction { .. }) => {
+            unwrap_junction_deep(inner)
+        }
+        ValueView::Pair(key, val) => {
+            let inner = unwrap_junction_deep(val);
+            if std::ptr::eq(val, &inner) {
+                return val.clone();
+            }
+            Value::pair(key.clone(), inner)
+        }
+        _ => val.clone(),
     }
 }
 

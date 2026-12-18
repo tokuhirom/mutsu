@@ -62,7 +62,7 @@ impl Interpreter {
             let mut n = String::new();
             for v in arg_values {
                 n.push('\u{0}');
-                n.push_str(&Self::format_named_regex_arg_value(v));
+                n.push_str(&crate::runtime::regex::regex_token_resolve::format_named_regex_arg_value(v));
             }
             n.into_boxed_str()
         });

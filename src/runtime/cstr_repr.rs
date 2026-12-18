@@ -110,7 +110,7 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         let object = self.nqp_create(class.clone())?;
         let addr = leak_c_string(s.as_bytes());
-        Self::nqp_bindattr_value("bindattr_i", &object, CSTR_ADDRESS, Value::int(addr as i64))?;
+        crate::runtime::nqp_ops_builtin::nqp_bindattr_value("bindattr_i", &object, CSTR_ADDRESS, Value::int(addr as i64))?;
         Ok(object)
     }
 

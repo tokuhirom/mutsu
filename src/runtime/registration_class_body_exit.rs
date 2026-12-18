@@ -450,11 +450,11 @@ impl Interpreter {
         // the raw parent list too — builtin parents that are not registry
         // classes may be absent from the computed MRO.
         if !self.types.registry().has_metamodel_how_classes
-            && (parents.iter().any(|c| Self::is_metamodel_class_name(c))
+            && (parents.iter().any(|c| crate::runtime::accessors_state::is_metamodel_class_name(c))
                 || self.types.registry().classes.get(name).is_some_and(|cd| {
                     cd.mro
                         .iter()
-                        .any(|c| Self::is_metamodel_class_name(c.as_str()))
+                        .any(|c| crate::runtime::accessors_state::is_metamodel_class_name(c.as_str()))
                 }))
         {
             self.types.registry_mut().has_metamodel_how_classes = true;

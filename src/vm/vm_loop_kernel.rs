@@ -226,7 +226,15 @@ impl Interpreter {
             if e.store {
                 elem_stores[ns] = (e.slot, e.hash);
                 ns += 1;
-            } else {
+            }
+            if e.live {
+                // Read through the stored node (`Em::elem_read_live`).
+                let Some(kind) = kernel_elem_kind_hint(self, e.slot) else {
+                    return Ok(LoopOutcome::Declined);
+                };
+                elem_reads[nr] = (e.slot, ElemShape::Live, kind);
+                nr += 1;
+            } else if !e.store {
                 let shaped = if e.hash {
                     kernel_hash_kind_hint(self, e.slot).map(|k| (ElemShape::Hash, k))
                 } else {

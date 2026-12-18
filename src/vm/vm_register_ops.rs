@@ -333,7 +333,7 @@ impl Interpreter {
             // take 2). The analysis closure (compiled from the same body by
             // surface_stashed_body_free_vars) names the free vars; the boxing
             // rules are exactly the closure-capture ones.
-            let analysis_cc = Self::resolve_closure_code(code, cc_idx);
+            let analysis_cc = resolve_closure_code(code, cc_idx);
             self.box_captured_lexicals(code, &analysis_cc);
             // The body sees exactly what a closure literal in its place would:
             // its free variables plus the system names, filtered out of the
@@ -466,13 +466,6 @@ impl Interpreter {
         } else {
             Err(RuntimeError::new("MakeGather expects Block"))
         }
-    }
-
-    pub(super) fn resolve_closure_code(
-        code: &CompiledCode,
-        cc_idx: Option<u32>,
-    ) -> Option<std::sync::Arc<CompiledCode>> {
-        cc_idx.map(|i| code.closure_compiled_codes[i as usize].clone())
     }
 
     /// Resolve the creating frame's local slot for a captured free var / upvalue
@@ -1652,7 +1645,8 @@ impl Interpreter {
             {
                 continue;
             }
-            let id_key = Self::callable_id_key_for_syms(def.package, def.name);
+            let id_key =
+                crate::runtime::runtime_var_meta::callable_id_key_for_syms(def.package, def.name);
             if !env.contains_key_sym(code_sym)
                 && let Some(value) = self.env().get_sym(code_sym)
             {
@@ -1728,7 +1722,7 @@ impl Interpreter {
                 } else if let Some(j) = code.upvalue_syms.iter().position(|s| s == sym)
                     && let Some(Some(val)) = self.upvalues.get(j)
                     && sym.with_str(|s| s.starts_with(['@', '%']))
-                    && Self::is_frozen_container(val)
+                    && is_frozen_container(val)
                 {
                     // The creating closure froze this container itself (a
                     // fixed binding of an enclosing frame, below): hand it on.
@@ -1781,7 +1775,7 @@ impl Interpreter {
                     // the binding, and every in-place write reaches it.
                     || (from_own_slot
                         && code.fixed_container_locals.contains(sym)
-                        && Self::is_frozen_container(&resolved))
+                        && is_frozen_container(&resolved))
                     // A lifted `BEGIN <expr>`'s unit-level value slot: the
                     // prologue assigns it once, before any routine of the unit
                     // runs, and nothing writes it after.
@@ -1794,14 +1788,6 @@ impl Interpreter {
                 }
             })
             .collect()
-    }
-
-    /// A plain Array or Hash: the shapes [`Self::capture_upvalues`] freezes
-    /// for a fixed `@`/`%` binding. A lazy list or a cell is excluded (a lazy
-    /// array's slot is rewritten when it reifies; a cell is frozen anyway).
-    // Cost: O(1).
-    fn is_frozen_container(value: &Value) -> bool {
-        matches!(value.view(), ValueView::Array(..) | ValueView::Hash(_))
     }
 
     /// Whether the scalar env-key name `s` carries a type/`where` constraint
@@ -1940,17 +1926,6 @@ impl Interpreter {
                 _ => return cell,
             }
         }
-    }
-
-    /// Wrap the container `container` (a `ContainerRef`) in a fresh binding
-    /// cell — see [`Self::binding_cell_of`].
-    /// Wrap the container `container` (a `ContainerRef`) in a fresh binding
-    /// cell — see [`Self::binding_cell_of`].
-    pub(crate) fn wrap_in_binding_cell(container: Value) -> Value {
-        debug_assert!(container.is_container_ref());
-        Value::container_ref(crate::gc::Gc::new(crate::value::ContainerCell::new(
-            container,
-        )))
     }
 
     pub(super) fn box_captured_lexicals(
@@ -2186,7 +2161,7 @@ impl Interpreter {
             // boxed it; reuse the same Arc.
             if self.locals[idx].is_container_ref() {
                 if rebound && Self::binding_cell_of(&self.locals[idx]).is_none() {
-                    let binding = Self::wrap_in_binding_cell(self.locals[idx].clone());
+                    let binding = wrap_in_binding_cell(self.locals[idx].clone());
                     self.locals[idx] = binding.clone();
                     self.env_mut().insert(s.clone(), binding);
                 }
@@ -2238,7 +2213,7 @@ impl Interpreter {
             self.register_held_slot_cell_constraint(code, idx, &container, &s);
             self.mark_fresh_held_slot_cell_declared_untyped(code, idx, &container, &s);
             let container = if rebound {
-                Self::wrap_in_binding_cell(container)
+                wrap_in_binding_cell(container)
             } else {
                 container
             };
@@ -2310,6 +2285,32 @@ impl Interpreter {
             self.box_decl_local_container_cell(code, idx, false);
         }
     }
+}
+
+pub(super) fn resolve_closure_code(
+    code: &CompiledCode,
+    cc_idx: Option<u32>,
+) -> Option<std::sync::Arc<CompiledCode>> {
+    cc_idx.map(|i| code.closure_compiled_codes[i as usize].clone())
+}
+
+/// A plain Array or Hash: the shapes [`crate::runtime::Interpreter::capture_upvalues`] freezes
+/// for a fixed `@`/`%` binding. A lazy list or a cell is excluded (a lazy
+/// array's slot is rewritten when it reifies; a cell is frozen anyway).
+// Cost: O(1).
+fn is_frozen_container(value: &Value) -> bool {
+    matches!(value.view(), ValueView::Array(..) | ValueView::Hash(_))
+}
+
+/// Wrap the container `container` (a `ContainerRef`) in a fresh binding
+/// cell — see [`crate::runtime::Interpreter::binding_cell_of`].
+/// Wrap the container `container` (a `ContainerRef`) in a fresh binding
+/// cell — see [`crate::runtime::Interpreter::binding_cell_of`].
+pub(crate) fn wrap_in_binding_cell(container: Value) -> Value {
+    debug_assert!(container.is_container_ref());
+    Value::container_ref(crate::gc::Gc::new(crate::value::ContainerCell::new(
+        container,
+    )))
 }
 
 /// The key filter of a filtered (non-reflective) capture: whether the entry

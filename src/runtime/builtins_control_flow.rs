@@ -277,13 +277,6 @@ impl Interpreter {
         })
     }
 
-    pub(super) fn leave_return_value(args: &[Value]) -> Option<Value> {
-        match args {
-            [] => None,
-            [single] => Some(single.clone()),
-            _ => Some(Value::slip_arc(std::sync::Arc::new(args.to_vec()))),
-        }
-    }
 
     pub(crate) fn builtin_leave(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         self.builtin_leave_with_target(None, args)
@@ -304,7 +297,7 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         let mut sig = RuntimeError::last_signal();
         sig.is_leave = true;
-        sig.return_value = Self::leave_return_value(args);
+        sig.return_value = leave_return_value(args);
 
         let current_callable_id = self
             .env
@@ -375,15 +368,6 @@ impl Interpreter {
         Err(sig)
     }
 
-    /// Whether a `&*EXIT` slot actually holds something `exit` can invoke. A
-    /// declared-but-unassigned `my &*EXIT;` holds the `Callable` type object,
-    /// which must NOT swallow the exit.
-    fn is_exit_hook_callable(v: &Value) -> bool {
-        matches!(
-            v.view(),
-            ValueView::Sub(_) | ValueView::Routine { .. } | ValueView::WeakSub(_)
-        )
-    }
 
     /// A sunk `start` block died and nothing can observe its promise any more
     /// (#9767). Rakudo's scheduler reports it ("Unhandled exception in code
@@ -435,7 +419,7 @@ impl Interpreter {
         // `exit` leaves in rakudo; `my $x = exit 1` keeps going
         // and yields the hook's value. This leaves in every position.
         if let Some(hook) = self.env.get("&*EXIT").cloned()
-            && Self::is_exit_hook_callable(&hook)
+            && is_exit_hook_callable(&hook)
         {
             self.call_sub_value(hook, vec![Value::int(code)])?;
             return self.builtin_leave(&[]);
@@ -609,28 +593,11 @@ impl Interpreter {
         self.try_control_inline(message).map(|_| resume)
     }
 
-    pub(super) fn make_stub_exception(message: String) -> Value {
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("message".to_string(), Value::str(message));
-        Value::make_instance(Symbol::intern("X::StubCode"), attrs)
-    }
 
-    /// The message of a stub operator: its arguments joined, or
-    /// `ast::stub::DEFAULT_MESSAGE` when the source wrote none.
-    fn stub_message(args: &[Value]) -> String {
-        if args.is_empty() {
-            return crate::ast::stub::DEFAULT_MESSAGE.to_string();
-        }
-        let mut message = String::new();
-        for arg in args {
-            message.push_str(&arg.to_string_value());
-        }
-        message
-    }
 
     // Cost: O(m), m = length of the message.
     pub(super) fn builtin_stub_die_signal(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
-        let ex = Self::make_stub_exception(Self::stub_message(args));
+        let ex = make_stub_exception(stub_message(args));
         // Raku's `...` uses `fail` semantics: the stub returns a Failure to
         // its direct caller rather than throwing immediately.  At the top
         // level (or when sunk outside a sub boundary) the Failure propagates
@@ -641,7 +608,7 @@ impl Interpreter {
     /// `!!!`: unlike `...`, the stub dies at once instead of failing.
     // Cost: O(m), m = length of the message.
     pub(super) fn builtin_stub_fatal(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
-        let ex = Self::make_stub_exception(Self::stub_message(args));
+        let ex = make_stub_exception(stub_message(args));
         Err(self.runtime_error_from_die_value(&ex, crate::ast::stub::DEFAULT_MESSAGE, false))
     }
 
@@ -665,7 +632,7 @@ impl Interpreter {
     }
 
     pub(super) fn builtin_stub_warn(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
-        let message = Self::stub_message(args);
+        let message = stub_message(args);
         // Resolve inline (like `builtin_warn`) rather than returning a bare
         // `warn_signal` error: `???` now parses at list-prefix precedence
         // (#9780) and can appear as the left operand of `or`/`andthen`/...,
@@ -795,6 +762,43 @@ impl Interpreter {
         }
         Ok(Value::array(results))
     }
+}
+
+pub(super) fn leave_return_value(args: &[Value]) -> Option<Value> {
+    match args {
+        [] => None,
+        [single] => Some(single.clone()),
+        _ => Some(Value::slip_arc(std::sync::Arc::new(args.to_vec()))),
+    }
+}
+
+/// Whether a `&*EXIT` slot actually holds something `exit` can invoke. A
+/// declared-but-unassigned `my &*EXIT;` holds the `Callable` type object,
+/// which must NOT swallow the exit.
+fn is_exit_hook_callable(v: &Value) -> bool {
+    matches!(
+        v.view(),
+        ValueView::Sub(_) | ValueView::Routine { .. } | ValueView::WeakSub(_)
+    )
+}
+
+pub(super) fn make_stub_exception(message: String) -> Value {
+    let mut attrs = std::collections::HashMap::new();
+    attrs.insert("message".to_string(), Value::str(message));
+    Value::make_instance(Symbol::intern("X::StubCode"), attrs)
+}
+
+/// The message of a stub operator: its arguments joined, or
+/// `ast::stub::DEFAULT_MESSAGE` when the source wrote none.
+fn stub_message(args: &[Value]) -> String {
+    if args.is_empty() {
+        return crate::ast::stub::DEFAULT_MESSAGE.to_string();
+    }
+    let mut message = String::new();
+    for arg in args {
+        message.push_str(&arg.to_string_value());
+    }
+    message
 }
 
 impl crate::runtime::io_state::IoState {

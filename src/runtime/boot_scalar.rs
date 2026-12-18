@@ -49,73 +49,80 @@ impl Interpreter {
         if value.is_payload_free_word() {
             return value;
         }
-        Self::unbox_boot_scalar(&value).unwrap_or_else(|| value.hllize_vm_collection())
+        unbox_boot_scalar(&value).unwrap_or_else(|| value.hllize_vm_collection())
     }
 
-    /// `nqp::bootint()` / `bootnum()` / `bootstr()`: the type object.
-    // Cost: O(1).
-    pub(crate) fn boot_scalar_type(op: &str) -> Option<Value> {
-        let name = match op {
-            "bootint" => "BOOTInt",
-            "bootnum" => "BOOTNum",
-            "bootstr" => "BOOTStr",
-            _ => return None,
-        };
-        Some(Value::package(Symbol::intern(name)))
-    }
 
-    /// `nqp::box_*($value, $type)` when `$type` is a BOOT scalar type.
-    // Cost: O(1).
-    pub(crate) fn box_boot_scalar(ty: &Value, value: &Value) -> Option<Value> {
-        let ValueView::Package(name) = ty.view() else {
-            return None;
-        };
-        boot_scalar_kind(name.as_str())?;
-        Some(boot_box(name, value.clone()))
-    }
 
-    /// A `BOOTInt` box holding `i`, as MoarVM boxes the integers an async
-    /// event pushes onto its queue (a signal number, a byte count).
-    // Cost: O(1).
-    pub(crate) fn boot_int(i: i64) -> Value {
-        boot_box(Symbol::intern("BOOTInt"), Value::int(i))
-    }
 
-    /// A `BOOTStr` box holding `s` (a watched file's name, an error).
-    // Cost: O(len(s)).
-    pub(crate) fn boot_str(s: &str) -> Value {
-        boot_box(Symbol::intern("BOOTStr"), Value::str_from(s))
-    }
 
-    /// `nqp::create` of a BOOT scalar type: a box holding the type's zero.
-    // Cost: O(1).
-    pub(crate) fn create_boot_scalar(name: &str) -> Option<Value> {
-        let zero = match boot_scalar_kind(name)? {
-            "isint" => Value::int(0),
-            "isnum" => Value::num(0.0),
-            _ => Value::str_from(""),
-        };
-        Some(boot_box(Symbol::intern(name), zero))
-    }
 
-    /// The native value inside a BOOT scalar box (`None` for any other value).
-    // Cost: O(1).
-    pub(crate) fn unbox_boot_scalar(obj: &Value) -> Option<Value> {
-        obj.boot_scalar_payload()
-    }
 
-    /// `nqp::isint` / `isnum` / `isstr`: 1 for a BOOT box (or type object) of
-    /// that REPR, 0 for anything else, a Raku `Int`/`Num`/`Str` included.
-    // Cost: O(1).
-    pub(crate) fn boot_scalar_test(op: &str, v: &Value) -> Option<bool> {
-        if !matches!(op, "isint" | "isnum" | "isstr") {
-            return None;
+}
+
+/// `nqp::bootint()` / `bootnum()` / `bootstr()`: the type object.
+// Cost: O(1).
+pub(crate) fn boot_scalar_type(op: &str) -> Option<Value> {
+    let name = match op {
+        "bootint" => "BOOTInt",
+        "bootnum" => "BOOTNum",
+        "bootstr" => "BOOTStr",
+        _ => return None,
+    };
+    Some(Value::package(Symbol::intern(name)))
+}
+
+/// `nqp::box_*($value, $type)` when `$type` is a BOOT scalar type.
+// Cost: O(1).
+pub(crate) fn box_boot_scalar(ty: &Value, value: &Value) -> Option<Value> {
+    let ValueView::Package(name) = ty.view() else {
+        return None;
+    };
+    boot_scalar_kind(name.as_str())?;
+    Some(boot_box(name, value.clone()))
+}
+
+/// A `BOOTInt` box holding `i`, as MoarVM boxes the integers an async
+/// event pushes onto its queue (a signal number, a byte count).
+// Cost: O(1).
+pub(crate) fn boot_int(i: i64) -> Value {
+    boot_box(Symbol::intern("BOOTInt"), Value::int(i))
+}
+
+/// A `BOOTStr` box holding `s` (a watched file's name, an error).
+// Cost: O(len(s)).
+pub(crate) fn boot_str(s: &str) -> Value {
+    boot_box(Symbol::intern("BOOTStr"), Value::str_from(s))
+}
+
+/// `nqp::create` of a BOOT scalar type: a box holding the type's zero.
+// Cost: O(1).
+pub(crate) fn create_boot_scalar(name: &str) -> Option<Value> {
+    let zero = match boot_scalar_kind(name)? {
+        "isint" => Value::int(0),
+        "isnum" => Value::num(0.0),
+        _ => Value::str_from(""),
+    };
+    Some(boot_box(Symbol::intern(name), zero))
+}
+
+/// The native value inside a BOOT scalar box (`None` for any other value).
+// Cost: O(1).
+pub(crate) fn unbox_boot_scalar(obj: &Value) -> Option<Value> {
+    obj.boot_scalar_payload()
+}
+
+/// `nqp::isint` / `isnum` / `isstr`: 1 for a BOOT box (or type object) of
+/// that REPR, 0 for anything else, a Raku `Int`/`Num`/`Str` included.
+// Cost: O(1).
+pub(crate) fn boot_scalar_test(op: &str, v: &Value) -> Option<bool> {
+    if !matches!(op, "isint" | "isnum" | "isstr") {
+        return None;
+    }
+    Some(match v.view() {
+        ValueView::Instance { class_name, .. } | ValueView::Package(class_name) => {
+            boot_scalar_kind(class_name.as_str()) == Some(op)
         }
-        Some(match v.view() {
-            ValueView::Instance { class_name, .. } | ValueView::Package(class_name) => {
-                boot_scalar_kind(class_name.as_str()) == Some(op)
-            }
-            _ => false,
-        })
-    }
+        _ => false,
+    })
 }

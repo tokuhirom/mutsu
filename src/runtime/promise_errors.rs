@@ -11,46 +11,8 @@ use super::*;
 use crate::symbol::Symbol;
 
 impl Interpreter {
-    /// Is this broken-promise reason already an exception *object* (so
-    /// `.cause`/`.result` must hand it back with its real type), rather than
-    /// a plain `Str`/number to wrap in `X::AdHoc`?
-    ///
-    /// Shape-based on purpose: a name-based check ("contains Exception" /
-    /// "starts with X::") cannot see a user class's `is Exception` ancestry.
-    /// A role mixed into an exception wraps the instance in a `Mixin`, which
-    /// is how a cause that has already crossed a `.then` boundary arrives
-    /// (the callback rethrew `...+{X::Promise::Broken}`), so look through it
-    /// — otherwise the mixin was stripped and re-wrapped as a bare X::AdHoc.
-    pub(crate) fn is_exception_object(value: &Value) -> bool {
-        Self::exception_instance_of(value).is_some()
-    }
 
-    /// A broken promise's cause as Raku code sees it (`.cause`, a `whenever`
-    /// source's quit): an exception object passes through untouched, any
-    /// other reason (`$p.break("boom")`) is wrapped in `X::AdHoc`. Gated on
-    /// the value's shape, not its type name, so a user class that `is
-    /// Exception` without an `X::` name passes through too.
-    // Cost: O(n), n = the reason's string length when it is wrapped.
-    pub(crate) fn promise_cause_value(reason: Value) -> Value {
-        if Self::is_exception_object(&reason) {
-            return reason;
-        }
-        let text = reason.to_string_value();
-        let mut attrs = HashMap::new();
-        attrs.insert("payload".to_string(), Value::str(text.clone()));
-        attrs.insert("message".to_string(), Value::str(text));
-        Value::make_instance(Symbol::intern("X::AdHoc"), attrs)
-    }
 
-    /// The underlying object `Instance` of a (possibly role-mixed) exception
-    /// value, looking through any number of `but`/`does` wrappers.
-    pub(crate) fn exception_instance_of(value: &Value) -> Option<Value> {
-        match value.view() {
-            ValueView::Instance { .. } => Some(value.clone()),
-            ValueView::Mixin(inner, _) => Self::exception_instance_of(inner),
-            _ => None,
-        }
-    }
 
     /// Compose the `X::Promise::Broken` role into a broken promise's cause,
     /// the way rakudo does on the way out of `Promise.result`.
@@ -98,33 +60,76 @@ impl Interpreter {
         Value::make_instance(class_name, attrs)
     }
 
-    /// `X::Promise::Vowed` — a `.keep`/`.break`/`.vow` through the Promise
-    /// after its vow was already handed out. Carries the `promise` attribute
-    /// Rakudo's exception exposes; the human-readable text comes from
-    /// `format_exception_message()` so `.message`/`.Str`/`.gist` all agree
-    /// (storing it in a `message` attribute would shadow that table).
-    pub(super) fn promise_vowed_error(shared: &SharedPromise) -> RuntimeError {
-        let mut attrs = HashMap::new();
-        attrs.insert("promise".to_string(), Value::promise(shared.clone()));
-        let ex = Value::make_instance(Symbol::intern("X::Promise::Vowed"), attrs);
-        let mut err = RuntimeError::new(
-            "Access denied to keep/break this Promise; already vowed".to_string(),
-        );
-        err.exception = Some(Box::new(ex));
-        err
-    }
 
-    /// `X::Promise::Resolved` — resolving a promise that has already settled.
-    pub(crate) fn promise_resolved_error(shared: &SharedPromise, status: &str) -> RuntimeError {
-        let mut attrs = HashMap::new();
-        attrs.insert("status".to_string(), Value::str(status.to_string()));
-        attrs.insert("promise".to_string(), Value::promise(shared.clone()));
-        let ex = Value::make_instance(Symbol::intern("X::Promise::Resolved"), attrs);
-        let mut err = RuntimeError::new(format!(
-            "Cannot keep/break a Promise more than once (status: {})",
-            status
-        ));
-        err.exception = Some(Box::new(ex));
-        err
+}
+
+/// Is this broken-promise reason already an exception *object* (so
+/// `.cause`/`.result` must hand it back with its real type), rather than
+/// a plain `Str`/number to wrap in `X::AdHoc`?
+///
+/// Shape-based on purpose: a name-based check ("contains Exception" /
+/// "starts with X::") cannot see a user class's `is Exception` ancestry.
+/// A role mixed into an exception wraps the instance in a `Mixin`, which
+/// is how a cause that has already crossed a `.then` boundary arrives
+/// (the callback rethrew `...+{X::Promise::Broken}`), so look through it
+/// — otherwise the mixin was stripped and re-wrapped as a bare X::AdHoc.
+pub(crate) fn is_exception_object(value: &Value) -> bool {
+    exception_instance_of(value).is_some()
+}
+
+/// A broken promise's cause as Raku code sees it (`.cause`, a `whenever`
+/// source's quit): an exception object passes through untouched, any
+/// other reason (`$p.break("boom")`) is wrapped in `X::AdHoc`. Gated on
+/// the value's shape, not its type name, so a user class that `is
+/// Exception` without an `X::` name passes through too.
+// Cost: O(n), n = the reason's string length when it is wrapped.
+pub(crate) fn promise_cause_value(reason: Value) -> Value {
+    if is_exception_object(&reason) {
+        return reason;
     }
+    let text = reason.to_string_value();
+    let mut attrs = HashMap::new();
+    attrs.insert("payload".to_string(), Value::str(text.clone()));
+    attrs.insert("message".to_string(), Value::str(text));
+    Value::make_instance(Symbol::intern("X::AdHoc"), attrs)
+}
+
+/// The underlying object `Instance` of a (possibly role-mixed) exception
+/// value, looking through any number of `but`/`does` wrappers.
+pub(crate) fn exception_instance_of(value: &Value) -> Option<Value> {
+    match value.view() {
+        ValueView::Instance { .. } => Some(value.clone()),
+        ValueView::Mixin(inner, _) => exception_instance_of(inner),
+        _ => None,
+    }
+}
+
+/// `X::Promise::Vowed` — a `.keep`/`.break`/`.vow` through the Promise
+/// after its vow was already handed out. Carries the `promise` attribute
+/// Rakudo's exception exposes; the human-readable text comes from
+/// `format_exception_message()` so `.message`/`.Str`/`.gist` all agree
+/// (storing it in a `message` attribute would shadow that table).
+pub(super) fn promise_vowed_error(shared: &SharedPromise) -> RuntimeError {
+    let mut attrs = HashMap::new();
+    attrs.insert("promise".to_string(), Value::promise(shared.clone()));
+    let ex = Value::make_instance(Symbol::intern("X::Promise::Vowed"), attrs);
+    let mut err = RuntimeError::new(
+        "Access denied to keep/break this Promise; already vowed".to_string(),
+    );
+    err.exception = Some(Box::new(ex));
+    err
+}
+
+/// `X::Promise::Resolved` — resolving a promise that has already settled.
+pub(crate) fn promise_resolved_error(shared: &SharedPromise, status: &str) -> RuntimeError {
+    let mut attrs = HashMap::new();
+    attrs.insert("status".to_string(), Value::str(status.to_string()));
+    attrs.insert("promise".to_string(), Value::promise(shared.clone()));
+    let ex = Value::make_instance(Symbol::intern("X::Promise::Resolved"), attrs);
+    let mut err = RuntimeError::new(format!(
+        "Cannot keep/break a Promise more than once (status: {})",
+        status
+    ));
+    err.exception = Some(Box::new(ex));
+    err
 }

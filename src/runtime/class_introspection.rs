@@ -67,106 +67,11 @@ impl Interpreter {
     }
 
 
-    /// Hardcoded native-method names for the handful of built-in classes
-    /// whose getters/setters are implemented by dedicated `native_io_*`/
-    /// native dispatch helpers rather than through `ClassDef::native_methods`
-    /// (the `is native(&sym)` trait registry). Exact class-name match only —
-    /// does not apply to subclasses. Shared with `resolve_sequence`'s
-    /// `ResolvedCandidate::NativeCallBinding` detection (ADR-0019 E4b step 3,
-    /// `todo/deep/adr0019-e4b-should-bypass-native-fastpath-decomposition.md`)
-    /// so the two stay in lockstep by construction rather than by discipline.
-    pub(super) fn hardcoded_native_method(class_name: &str, method_name: &str) -> bool {
-        // IO::Pipe has native methods handled by native_io_pipe
-        if class_name == "IO::Pipe"
-            && matches!(
-                method_name,
-                "slurp"
-                    | "slurp-rest"
-                    | "Str"
-                    | "gist"
-                    | "encoding"
-                    | "close"
-                    | "split"
-                    | "print"
-                    | "say"
-                    | "put"
-                    | "flush"
-                    | "write"
-                    | "get"
-                    | "lines"
-                    | "eof"
-                    | "proc"
-                    | "IO"
-                    | "path"
-            )
-        {
-            return true;
-        }
-        // IO::Special has native methods handled by native_io_special: every
-        // declared one is a row of the method table (ADR-11276 §9.22); `new` is
-        // the constructor, `Bool`/`defined` are `Mu`'s.
-        if class_name == "IO::Special"
-            && (matches!(method_name, "new" | "Bool" | "defined")
-                || owner_declares_row(&["IO::Special", "Mu"], method_name))
-        {
-            return true;
-        }
-        // IO::Handle has native methods handled by native_io_handle: every one is
-        // a row of the method table (ADR-11276 §9.20), `perl` being `raku`.
-        if class_name == "IO::Handle" && owner_declares_row(&["IO::Handle", "Mu"], method_name) {
-            return true;
-        }
-        // IO::Path's comb reads file content and combs the result.
-        if class_name == "IO::Path" && method_name == "comb" {
-            return true;
-        }
-        // Thread native methods: rows of the method table (ADR-11276 §9.22).
-        // `run` answers the invocant itself, which the native path's copy
-        // rebuilt from the attributes is not: its late row is reached by the
-        // receiver's MRO (§9.139).
-        if class_name == "Thread"
-            && (method_name == "WHAT"
-                || (method_name != "run" && owner_declares_row(&["Thread"], method_name)))
-        {
-            return true;
-        }
-        // Perl6::SysConfig -- the object `nqp::gethllsym("default",
-        // "SysConfig")` hands back (see `Interpreter::bootstrap_hll_syms`
-        // and `native_sys_config`).
-        if class_name == "Perl6::SysConfig" && method_name == "rakudo-build-config" {
-            return true;
-        }
-        // VM native methods
-        if class_name == "VM"
-            && matches!(
-                method_name,
-                "name"
-                    | "auth"
-                    | "version"
-                    | "osname"
-                    | "precomp-ext"
-                    | "precomp-target"
-                    | "prefix"
-                    | "desc"
-                    | "signature"
-                    | "config"
-                    | "properties"
-                    | "raku"
-                    | "platform-library-name"
-                    | "request-garbage-collection"
-                    | "gist"
-                    | "Str"
-            )
-        {
-            return true;
-        }
-        false
-    }
 
     // Cost: O(1) amortized (the MRO walk is memoized per `(class, method)` for
     // one registry write generation); a miss is O(d), d = MRO depth.
     pub(crate) fn is_native_method(&mut self, class_name: &str, method_name: &str) -> bool {
-        if Self::hardcoded_native_method(class_name, method_name) {
+        if hardcoded_native_method(class_name, method_name) {
             return true;
         }
         // A `%?RESOURCES` entry shares the `IO::Path` rows without an
@@ -198,7 +103,7 @@ impl Interpreter {
         method: crate::symbol::Symbol,
     ) -> bool {
         let (class_name, method_name) = (class.as_str(), method.as_str());
-        if Self::hardcoded_native_method(class_name, method_name)
+        if hardcoded_native_method(class_name, method_name)
             || class_name == "Distribution::Resource"
         {
             return self.is_native_method(class_name, method_name);
@@ -403,7 +308,7 @@ impl Interpreter {
                     // never answers the call itself.
                     let local = role_def.methods.get(method_name).is_some_and(|defs| {
                         defs.iter()
-                            .any(|d| !d.is_private && !Self::is_stub_routine_body(&d.body))
+                            .any(|d| !d.is_private && !crate::runtime::registration::is_stub_routine_body(&d.body))
                     });
                     let attr = role_def
                         .attributes
@@ -602,6 +507,102 @@ impl Interpreter {
 
 
 
+}
+
+/// Hardcoded native-method names for the handful of built-in classes
+/// whose getters/setters are implemented by dedicated `native_io_*`/
+/// native dispatch helpers rather than through `ClassDef::native_methods`
+/// (the `is native(&sym)` trait registry). Exact class-name match only —
+/// does not apply to subclasses. Shared with `resolve_sequence`'s
+/// `ResolvedCandidate::NativeCallBinding` detection (ADR-0019 E4b step 3,
+/// `todo/deep/adr0019-e4b-should-bypass-native-fastpath-decomposition.md`)
+/// so the two stay in lockstep by construction rather than by discipline.
+pub(super) fn hardcoded_native_method(class_name: &str, method_name: &str) -> bool {
+    // IO::Pipe has native methods handled by native_io_pipe
+    if class_name == "IO::Pipe"
+        && matches!(
+            method_name,
+            "slurp"
+                | "slurp-rest"
+                | "Str"
+                | "gist"
+                | "encoding"
+                | "close"
+                | "split"
+                | "print"
+                | "say"
+                | "put"
+                | "flush"
+                | "write"
+                | "get"
+                | "lines"
+                | "eof"
+                | "proc"
+                | "IO"
+                | "path"
+        )
+    {
+        return true;
+    }
+    // IO::Special has native methods handled by native_io_special: every
+    // declared one is a row of the method table (ADR-11276 §9.22); `new` is
+    // the constructor, `Bool`/`defined` are `Mu`'s.
+    if class_name == "IO::Special"
+        && (matches!(method_name, "new" | "Bool" | "defined")
+            || owner_declares_row(&["IO::Special", "Mu"], method_name))
+    {
+        return true;
+    }
+    // IO::Handle has native methods handled by native_io_handle: every one is
+    // a row of the method table (ADR-11276 §9.20), `perl` being `raku`.
+    if class_name == "IO::Handle" && owner_declares_row(&["IO::Handle", "Mu"], method_name) {
+        return true;
+    }
+    // IO::Path's comb reads file content and combs the result.
+    if class_name == "IO::Path" && method_name == "comb" {
+        return true;
+    }
+    // Thread native methods: rows of the method table (ADR-11276 §9.22).
+    // `run` answers the invocant itself, which the native path's copy
+    // rebuilt from the attributes is not: its late row is reached by the
+    // receiver's MRO (§9.139).
+    if class_name == "Thread"
+        && (method_name == "WHAT"
+            || (method_name != "run" && owner_declares_row(&["Thread"], method_name)))
+    {
+        return true;
+    }
+    // Perl6::SysConfig -- the object `nqp::gethllsym("default",
+    // "SysConfig")` hands back (see `Interpreter::bootstrap_hll_syms`
+    // and `native_sys_config`).
+    if class_name == "Perl6::SysConfig" && method_name == "rakudo-build-config" {
+        return true;
+    }
+    // VM native methods
+    if class_name == "VM"
+        && matches!(
+            method_name,
+            "name"
+                | "auth"
+                | "version"
+                | "osname"
+                | "precomp-ext"
+                | "precomp-target"
+                | "prefix"
+                | "desc"
+                | "signature"
+                | "config"
+                | "properties"
+                | "raku"
+                | "platform-library-name"
+                | "request-garbage-collection"
+                | "gist"
+                | "Str"
+        )
+    {
+        return true;
+    }
+    false
 }
 
 /// Whether `IO::Path` declares a row for `method` that takes an argument.

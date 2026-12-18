@@ -551,7 +551,7 @@ impl Interpreter {
                     // A type parameter carries its capture marker, as a
                     // class's composed bindings do: the body's subs read
                     // `T` through it (#19980).
-                    if let Some((marker, flag)) = Self::role_type_capture_marker(name, value) {
+                    if let Some((marker, flag)) = crate::runtime::types::role_type_capture_marker(name, value) {
                         saved_role_params.push((marker.clone(), self.env.get(&marker).cloned()));
                         self.env.insert(marker, flag);
                     }
@@ -803,7 +803,7 @@ impl Interpreter {
                     .map(Value::view)
                 {
                     let (_, punned_name) =
-                        Self::parametric_role_pun_name(role_name, type_args.as_slice());
+                        crate::runtime::registration_class_augment::parametric_role_pun_name(role_name, type_args.as_slice());
                     static_packages.push(punned_name);
                 }
                 for package in &static_packages {
@@ -894,7 +894,7 @@ impl Interpreter {
                 && base_remaining.is_empty()
                 && base_class
                     .as_deref()
-                    .is_some_and(Self::is_native_io_handle_class)
+                    .is_some_and(crate::runtime::builtins_dispatch_next::is_native_io_handle_class)
             {
                 vec![super::DeferralEntry::Native {
                     name: lookup_name.to_string(),
@@ -1021,7 +1021,7 @@ impl Interpreter {
                             overloads
                                 .iter()
                                 .filter(|def| !Self::is_runtime_stub_method_def(def))
-                                .map(|def| Self::format_method_def_signature(def, &type_name))
+                                .map(|def| crate::runtime::class::format_method_def_signature(def, &type_name))
                                 .collect::<Vec<_>>()
                         })
                         .unwrap_or_default()
