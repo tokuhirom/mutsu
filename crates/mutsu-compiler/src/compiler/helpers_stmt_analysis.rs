@@ -141,6 +141,7 @@ impl Compiler {
             if let Some(id) = Self::block_lexical_use_set_id(stmt) {
                 let local = local_multis.get_or_insert_with(|| Self::block_multi_names(stmts));
                 let id = Self::with_block_multis(id, local);
+                self.note_use_set_exports(id, stmt);
                 // A block's `use` of the import list the unit's own `use`
                 // opened is the block's own set: it takes a second entry.
                 if !self.lexical_import_chain.contains(&id) || self.unit_active_sets.contains(&id) {
@@ -155,6 +156,54 @@ impl Compiler {
         // (#17771).
         self.enter_block_operator_set(stmts);
         mark
+    }
+
+    /// Note what the `use` statement `stmt`, which fills the set `id`, may
+    /// bind (ADR-22620 D1): the routines its module exports to it when the
+    /// parse loaded the module for this very statement, so its export list
+    /// is complete; otherwise nothing is known and the set may bind any name.
+    /// Two `use`s that fill the same set keep the list only when both know
+    /// it and agree. The table is process-wide: a routine body compiled
+    /// later, by a compiler seeded with the chain alone
+    /// (`seed_lexical_import_chain_from`), asks it too.
+    // Cost: O(r), r = routines the `use` imports.
+    pub(super) fn note_use_set_exports(&mut self, id: Symbol, stmt: &Stmt) {
+        let known = match stmt {
+            Stmt::Use {
+                site,
+                condition: None,
+                imports,
+                ..
+            } if *site != 0 => Some(std::sync::Arc::new(
+                imports
+                    .iter()
+                    .map(|n| Symbol::intern(n))
+                    .collect::<std::collections::HashSet<Symbol>>(),
+            )),
+            _ => None,
+        };
+        let mut table = use_set_exports().write().unwrap_or_else(|e| e.into_inner());
+        match table.get(&id) {
+            Some(prev) if *prev != known => {
+                table.insert(id, None);
+            }
+            Some(_) => {}
+            None => {
+                table.insert(id, known);
+            }
+        }
+    }
+
+    /// Whether the set `id` may bind the routine `name`: its `use`'s export
+    /// list is unknown, or names it (ADR-22620 D1). A set no `use` statement
+    /// noted (a block's own operator set) may bind anything.
+    // Cost: O(1).
+    fn use_set_may_bind(&self, id: Symbol, name: Symbol) -> bool {
+        let table = use_set_exports().read().unwrap_or_else(|e| e.into_inner());
+        match table.get(&id) {
+            Some(Some(names)) => names.contains(&name) || Self::set_extends_family(id, name),
+            _ => true,
+        }
     }
 
     /// The `multi`/`proto` routine names `stmts` (a block body) declares
@@ -305,6 +354,7 @@ impl Compiler {
                 };
                 let local = local_multis.get_or_insert_with(|| Self::block_multi_names(stmts));
                 let id = Self::with_block_multis(id, local);
+                self.note_use_set_exports(id, stmt);
                 if !self.deferred_unit_sets.contains(&id) {
                     self.deferred_unit_sets.push(id);
                     self.lexical_set_decl_mark.insert(id, 0);
@@ -445,7 +495,9 @@ impl Compiler {
     /// a set of its own, which an `EVAL`'s import must not stand in for
     /// (`lexical_import_replay`).
     pub fn enter_eval_unit_lexical_uses(&mut self, stmts: &[Stmt]) {
-        for id in Self::eval_unit_use_set_ids(stmts).into_iter().flatten() {
+        for (stmt, id) in stmts.iter().zip(Self::eval_unit_use_set_ids(stmts)) {
+            let Some(id) = id else { continue };
+            self.note_use_set_exports(id, stmt);
             if !self.lexical_import_chain.contains(&id) {
                 self.lexical_import_chain.push(id);
             }
@@ -609,7 +661,7 @@ impl Compiler {
     /// would emit for `name`, without emitting it.
     // Cost: as `emit_lex_import_builtin_named`.
     fn lex_import_builtin_named_prefix(&mut self, name: &str) -> Option<OpCode> {
-        let chain_idx = self.lexical_import_chain_idx(Symbol::intern(name))?;
+        let chain_idx = self.lexical_import_chain_idx_where(Symbol::intern(name), true)?;
         let name_idx = self.code.add_constant(Value::str(name.to_string()));
         Some(OpCode::LexImportBuiltinOp {
             chain_idx,
@@ -742,6 +794,19 @@ impl Compiler {
     }
 
     pub(super) fn lexical_import_chain_idx(&mut self, name: Symbol) -> Option<u32> {
+        self.lexical_import_chain_idx_where(name, false)
+    }
+
+    /// [`Self::lexical_import_chain_idx`], keeping only the sets that may
+    /// bind `name` when `only_binding` (ADR-22620 D1: a built-in operator's
+    /// prefix): a set whose `use` is known not to export `name` cannot
+    /// change what the operator dispatches to.
+    // Cost: as `lexical_import_chain_idx`, plus O(c log r).
+    pub(super) fn lexical_import_chain_idx_where(
+        &mut self,
+        name: Symbol,
+        only_binding: bool,
+    ) -> Option<u32> {
         if self.lexical_import_chain.is_empty()
             || crate::qualified::is_qualified(name)
             || name.resolve().starts_with("__mutsu")
@@ -758,6 +823,7 @@ impl Compiler {
             .iter()
             .rev()
             .copied()
+            .filter(|id| !only_binding || self.use_set_may_bind(*id, name))
             .filter(|id| {
                 // The unit's top-level `use` binds from its line on: mainline
                 // code above it (outside any routine, whose body is
@@ -847,4 +913,15 @@ impl Compiler {
         self.tmp_counter += 1;
         name
     }
+}
+
+/// What each lexical import set's `use` exports, when known
+/// ([`Compiler::note_use_set_exports`], ADR-22620 D1).
+type UseSetExports = HashMap<Symbol, Option<std::sync::Arc<std::collections::HashSet<Symbol>>>>;
+
+// Cost: O(1).
+fn use_set_exports() -> &'static std::sync::RwLock<UseSetExports> {
+    static TABLE: std::sync::OnceLock<std::sync::RwLock<UseSetExports>> =
+        std::sync::OnceLock::new();
+    TABLE.get_or_init(Default::default)
 }
