@@ -99,7 +99,7 @@ pub(super) fn pure_int_topic_op(func: Option<&Value>) -> Option<PureIntOp> {
 
 impl crate::runtime::dispatch_state::DispatchState {
     /// Both callbacks are total, side-effect-free integer expressions over a
-    /// stable Array of Ints. There are no user infix candidates that could
+    /// stable Array of Ints, or an immutable snapshot of Ints. There are no user infix candidates that could
     /// make an arithmetic opcode invoke user code. A full pull can therefore
     /// run grep to completion before map without changing observable order.
     // Cost: O(n + b), n = source elements, b = callback bytecode length.
@@ -119,7 +119,7 @@ impl crate::runtime::dispatch_state::DispatchState {
             items,
             pos: 0,
             func,
-            mode: MapGrepMode::GrepArray(_) | MapGrepMode::GrepArrayValues(_),
+            mode,
             ..
         }) = chain.unstarted_source()
         else {
@@ -128,7 +128,16 @@ impl crate::runtime::dispatch_state::DispatchState {
         if !pure_int_topic_expression(func.as_ref()) {
             return false;
         }
-        matches!(items, MapGrepItems::Live(_))
+        // The upstream grep reads an Array it does not change, or an
+        // immutable snapshot (a Range, a Seq materialized at the call).
+        let stable_source = match mode {
+            MapGrepMode::GrepArray(_) | MapGrepMode::GrepArrayValues(_) => {
+                matches!(items, MapGrepItems::Live(_))
+            }
+            MapGrepMode::Grep => matches!(items, MapGrepItems::Snapshot(_)),
+            _ => false,
+        };
+        stable_source
             && items.with_items(|values| {
                 values.iter().all(|value| {
                     value.with_deref(|inner| matches!(inner.view(), ValueView::Int(_)))
