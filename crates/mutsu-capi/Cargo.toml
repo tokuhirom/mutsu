@@ -1,0 +1,20 @@
+[package]
+# The C ABI (ADR-20336): `include/mutsu.h` is the contract, implemented on top
+# of `mutsu::embed` and nothing else, the way an outside embedder uses the
+# library. Not published to crates.io: its product is the shared and static
+# library plus the header, not a Rust API.
+name = "mutsu-capi"
+description = "The C ABI of the mutsu Raku interpreter"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+# `libmutsu_capi.so` / `.dylib` / `mutsu_capi.dll` and `libmutsu_capi.a`. The
+# `rlib` lets the Rust tests call the exported functions directly.
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+mutsu = { path = "../..", features = ["native", "jit"] }
