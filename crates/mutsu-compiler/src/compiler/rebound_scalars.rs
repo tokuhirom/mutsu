@@ -128,7 +128,8 @@ impl<'ast> Visit<'ast> for Scan {
         if self.unknown {
             return;
         }
-        if DYNAMIC_LOOKUP_PREFIXES.iter().any(|p| s.contains(p)) {
+        // Every pseudo-package spells `::`: most names need one search.
+        if s.contains("::") && DYNAMIC_LOOKUP_PREFIXES.iter().any(|p| s.contains(p)) {
             self.unknown = true;
             return;
         }
