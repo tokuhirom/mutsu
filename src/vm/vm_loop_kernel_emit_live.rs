@@ -29,10 +29,11 @@ impl Em<'_, '_> {
         let unused = self.b.ins().iconst(self.ptr, 0);
         let slot_v = self.b.ins().iconst(types::I32, slot as i64);
         let f = self.b.ins().iconst(self.ptr, f as i64);
-        let call = self
-            .b
-            .ins()
-            .call_indirect(self.elem.read, f, &[nodes, unused, slot_v, index, out_addr]);
+        let call = self.b.ins().call_indirect(
+            self.elem.read,
+            f,
+            &[nodes, unused, slot_v, index, out_addr],
+        );
         let status = self.b.inst_results(call)[0];
         self.guard_status(status);
         self.b.ins().stack_load(self.ptr, ty, out, 0)

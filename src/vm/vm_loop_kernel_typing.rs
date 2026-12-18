@@ -263,9 +263,7 @@ impl Walk<'_> {
                     let &(_, shape, k) = self.elem_reads.iter().find(|e| e.0 == s)?;
                     stack.push(match (shape, row, *is_positional) {
                         (ElemShape::Array | ElemShape::Live, false, true)
-                        | (ElemShape::Hash, false, false) => {
-                            K::of(k)
-                        }
+                        | (ElemShape::Hash, false, false) => K::of(k),
                         (ElemShape::Grid, false, true) if !prefixed => K::Row(s),
                         (ElemShape::Grid, true, true) if !prefixed => K::of(k),
                         _ => return None,
