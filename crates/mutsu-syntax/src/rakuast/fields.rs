@@ -268,7 +268,7 @@ pub fn model_fields(class: RakuAstClass) -> &'static [(&'static str, Absent)] {
             ("is-array", Absent::False),
         ],
         MetaInfixAssign => &[("infix", Absent::Required)],
-        MetaInfixNegate | BracketedInfix => &[("infix", Absent::Required)],
+        MetaInfixNegate | MetaInfixSequence | BracketedInfix => &[("infix", Absent::Required)],
         RegexSequentialConjunction => &[("branches", Absent::Required)],
         RegexConjunction => &[("branches", Absent::Required)],
         RegexBackReferencePositional => &[("index", Absent::Required)],

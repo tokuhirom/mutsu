@@ -40,6 +40,15 @@ pub(super) const CHAINS: &[OwnerChain] = &[
         ],
     ),
     (
+        "RakuAST::MetaInfix::Sequence",
+        &[
+            "RakuAST::MetaInfix::Sequence",
+            "RakuAST::MetaInfix",
+            "RakuAST::Infixish",
+            "RakuAST::Node",
+        ],
+    ),
+    (
         "RakuAST::MetaInfix::Zip",
         &[
             "RakuAST::MetaInfix::Zip",

@@ -9,7 +9,19 @@
 //! aliases, the `Infix` takes it. Exact or absent: an operator whose text
 //! does not read as an alias keeps its ASCII name.
 
+use super::view::leaf_field;
 use super::{RakuAstClass, RakuAstNode};
+use crate::rakuast::Item;
+
+/// A plain `Infix.new("<op>")` node from a literal operator string.
+// Cost: O(n), n = length of `op`.
+pub(super) fn plain_infix(op: &str) -> RakuAstNode {
+    RakuAstNode {
+        origin: Default::default(),
+        class: RakuAstClass::Infix,
+        fields: vec![leaf_field(None, Item::str(op.to_string()))],
+    }
+}
 
 /// The Unicode spellings rakudo keeps for the infix the parser names `op`,
 /// each measured on rakudo 2026.09.
@@ -96,6 +108,7 @@ pub(super) fn written(infix: &RakuAstNode) -> Option<(String, Option<(usize, usi
                 RakuAstClass::MetaInfixAssign
                     | RakuAstClass::MetaInfixReverse
                     | RakuAstClass::MetaInfixNegate
+                    | RakuAstClass::MetaInfixSequence
                     | RakuAstClass::BracketedInfix
             )
             .then(|| written(op).map(|(text, _)| text))
@@ -125,12 +138,14 @@ pub(super) fn written(infix: &RakuAstNode) -> Option<(String, Option<(usize, usi
             let len = var.len();
             (format!("[{var}]"), Some((1, 1 + len)))
         }
-        RakuAstClass::MetaInfixReverse | RakuAstClass::MetaInfixNegate => {
+        RakuAstClass::MetaInfixReverse
+        | RakuAstClass::MetaInfixNegate
+        | RakuAstClass::MetaInfixSequence => {
             let op = inner()?;
-            let prefix = if infix.class == RakuAstClass::MetaInfixReverse {
-                "R"
-            } else {
-                "!"
+            let prefix = match infix.class {
+                RakuAstClass::MetaInfixReverse => "R",
+                RakuAstClass::MetaInfixSequence => "S",
+                _ => "!",
             };
             let len = op.len();
             (format!("{prefix}{op}"), Some((1, 1 + len)))

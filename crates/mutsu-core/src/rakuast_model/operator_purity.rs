@@ -38,6 +38,7 @@ pub fn is_pure(node: &RakuAstNode) -> Option<bool> {
         RakuAstClass::Prefix => !IMPURE_PREFIX.contains(&symbol_text(node)?.as_str()),
         RakuAstClass::Assignment | RakuAstClass::MetaInfixAssign => false,
         RakuAstClass::MetaInfixNegate
+        | RakuAstClass::MetaInfixSequence
         | RakuAstClass::MetaInfixReverse
         | RakuAstClass::MetaInfixCross
         | RakuAstClass::MetaInfixZip
@@ -56,6 +57,7 @@ pub fn short_circuit(node: &RakuAstNode) -> Option<bool> {
         RakuAstClass::Assignment
         | RakuAstClass::MetaInfixAssign
         | RakuAstClass::MetaInfixNegate
+        | RakuAstClass::MetaInfixSequence
         | RakuAstClass::MetaInfixReverse
         | RakuAstClass::MetaInfixCross
         | RakuAstClass::MetaInfixZip

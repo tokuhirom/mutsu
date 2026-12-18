@@ -113,6 +113,7 @@ pub(super) const ROWS: &[MethodRow] = &[
     row!("RakuAST::MetaInfix::Hyper", "infix"),
     row!("RakuAST::MetaInfix::Negate", "infix"),
     row!("RakuAST::MetaInfix::Reverse", "infix"),
+    row!("RakuAST::MetaInfix::Sequence", "infix"),
     row!("RakuAST::MetaPostfix::Hyper", "postfix"),
     row!("RakuAST::MetaPrefix::Hyper", "prefix"),
     row!("RakuAST::Method", "body"),

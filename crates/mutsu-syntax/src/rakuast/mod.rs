@@ -219,6 +219,7 @@ mod postfix_grouping;
 mod prefix_call;
 mod prefix_operand_origins;
 mod proto;
+mod sequence_meta;
 pub use proto::{routine_multiness, routine_param_defs};
 mod quoted_method_origins;
 mod quoted_string;
@@ -532,6 +533,7 @@ pub enum RakuAstClass {
     Assignment,
     MetaInfixAssign,
     MetaInfixNegate,
+    MetaInfixSequence,
     BracketedInfix,
     RegexSequentialConjunction,
     RegexConjunction,
@@ -942,6 +944,7 @@ impl RakuAstClass {
             Assignment => "RakuAST::Assignment",
             MetaInfixAssign => "RakuAST::MetaInfix::Assign",
             MetaInfixNegate => "RakuAST::MetaInfix::Negate",
+            MetaInfixSequence => "RakuAST::MetaInfix::Sequence",
             BracketedInfix => "RakuAST::BracketedInfix",
             RegexSequentialConjunction => "RakuAST::Regex::SequentialConjunction",
             RegexConjunction => "RakuAST::Regex::Conjunction",
@@ -1508,6 +1511,7 @@ const RAKUAST_CLASSES: &[RakuAstClass] = &[
     RakuAstClass::Assignment,
     RakuAstClass::MetaInfixAssign,
     RakuAstClass::MetaInfixNegate,
+    RakuAstClass::MetaInfixSequence,
     RakuAstClass::BracketedInfix,
     RakuAstClass::RegexSequentialConjunction,
     RakuAstClass::RegexConjunction,
@@ -4459,6 +4463,7 @@ fn constructor_is_supported(class: RakuAstClass) -> bool {
             | RakuAstClass::Postfix
             | RakuAstClass::MetaInfixAssign
             | RakuAstClass::MetaInfixNegate
+            | RakuAstClass::MetaInfixSequence
             | RakuAstClass::BracketedInfix
             | RakuAstClass::RegexSequentialConjunction
             | RakuAstClass::RegexConjunction
