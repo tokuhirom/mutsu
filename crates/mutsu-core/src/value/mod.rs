@@ -10,7 +10,6 @@ use crate::gc::Gc;
 use crate::opcode::{CompiledCode, CompiledFns};
 use crate::symbol::Symbol;
 use num_bigint::BigInt as NumBigInt;
-use num_integer::Integer;
 use num_traits::{Signed, ToPrimitive, Zero};
 /// Global set tracking consumed LazyList instances (gather-based Seqs, and —
 /// via [`claim_lazy_seq_touch`] — a finite `.lazy`-tagged Seq).
@@ -597,6 +596,7 @@ mod attr_site;
 mod attr_slots;
 mod attr_store_kind;
 mod bareword_site;
+pub mod big_gcd;
 pub mod buf_class_names;
 pub mod call_args;
 pub mod capture_text;
@@ -2545,7 +2545,7 @@ pub fn make_big_rat(num: NumBigInt, den: NumBigInt) -> Value {
             Value::Rat(-1, 0)
         };
     }
-    let g = num.gcd(&den);
+    let g = crate::value::big_gcd::big_gcd(&num, &den);
     let mut n = num / &g;
     let mut d = den / &g;
     if d.is_negative() {
@@ -2610,7 +2610,7 @@ pub fn make_big_rat_arith(num: NumBigInt, den: NumBigInt) -> Value {
             Value::Rat(-1, 0)
         };
     }
-    let g = num.gcd(&den);
+    let g = crate::value::big_gcd::big_gcd(&num, &den);
     let mut n = num / &g;
     let mut d = den / &g;
     if d.is_negative() {
@@ -2648,7 +2648,7 @@ pub fn make_big_fat_rat(num: NumBigInt, den: NumBigInt) -> Value {
             Value::Rat(-1, 0)
         };
     }
-    let g = num.gcd(&den);
+    let g = crate::value::big_gcd::big_gcd(&num, &den);
     let mut n = num / &g;
     let mut d = den / &g;
     if d.is_negative() {

@@ -284,7 +284,6 @@ impl MixWeight {
     // Cost: O(b^2), b = the bit length of the operands.
     fn add_exact(a: &MixWeight, b: &MixWeight) -> MixWeight {
         use num_bigint::BigInt;
-        use num_integer::Integer;
         // (numerator, denominator, is_rational, is_fat)
         fn parts(w: &MixWeight) -> Option<(BigInt, BigInt, bool, bool)> {
             Some(match w {
@@ -303,7 +302,7 @@ impl MixWeight {
         };
         let n = &an * &bd + &bn * &ad;
         let d = &ad * &bd;
-        let g = n.gcd(&d);
+        let g = crate::value::big_gcd::big_gcd(&n, &d);
         let (n, d) = if g.sign() == num_bigint::Sign::NoSign {
             (n, d)
         } else {

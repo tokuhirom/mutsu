@@ -4,7 +4,6 @@
 use crate::value::radix_numeric::coerce_to_numeric;
 use crate::value::{Value, ValueView};
 use num_bigint::BigInt;
-use num_integer::Integer;
 use num_traits::{Signed, Zero};
 
 pub fn coerce_numeric(left: Value, right: Value) -> (Value, Value) {
@@ -106,8 +105,8 @@ pub fn big_rat_parts_equal(a: (BigInt, BigInt), b: (BigInt, BigInt)) -> bool {
         }
         return big_rat_parts_to_f64(&an, &ad) == big_rat_parts_to_f64(&bn, &bd);
     }
-    let ga = an.gcd(&ad);
-    let gb = bn.gcd(&bd);
+    let ga = crate::value::big_gcd::big_gcd(&an, &ad);
+    let gb = crate::value::big_gcd::big_gcd(&bn, &bd);
     let mut an = an / &ga;
     let mut ad = ad / ga;
     let mut bn = bn / &gb;
