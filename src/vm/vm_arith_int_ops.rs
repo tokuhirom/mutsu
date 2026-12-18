@@ -169,7 +169,7 @@ impl Interpreter {
         // Runtime-created Sub values do not carry bytecode. Keep their legacy
         // AST compilation fallback, but only for that genuinely uncompiled
         // shape.
-        let compiler = crate::compiler::Compiler::new();
+        let mut compiler = crate::compiler::Compiler::new();
         let (code, compiled_fns) = compiler.compile(&data.body);
         let code = Arc::new(code);
 

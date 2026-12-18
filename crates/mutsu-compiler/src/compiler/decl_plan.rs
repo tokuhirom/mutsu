@@ -182,7 +182,7 @@ impl Compiler {
 
     // Cost: O(n), n = size of `stmts`.
     fn compile_decl_chunk(
-        chunk_compiler: Compiler,
+        mut chunk_compiler: Compiler,
         stmts: &[Stmt],
     ) -> crate::opcode::CompiledDeclExpr {
         let (code, fns) = chunk_compiler.compile(stmts);
