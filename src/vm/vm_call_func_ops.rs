@@ -3004,6 +3004,15 @@ impl Interpreter {
                         // `def_is_otf_compilable_multi_candidate`.
                         && def_is_otf_compilable_multi_candidate(&def)
                     {
+                        if !call_has_named {
+                            self.note_multi_light_def_call(
+                                code,
+                                (name, name_sym),
+                                &args,
+                                &def,
+                                site,
+                            );
+                        }
                         let fetches_proxy = Self::def_fetches_returned_proxy(&def);
                         self.dispatch
                             .set_pending_call_arg_sources_shared(arg_sources.clone());
