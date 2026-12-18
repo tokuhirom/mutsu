@@ -3620,8 +3620,9 @@ impl Compiler {
                 // A `with`/`without` whose body cannot observe that `$_`
                 // aliases the topic's container (`with_topic_alias.rs`) needs
                 // no source tag: the topic is read as a plain value.
-                let alias_unobservable = with_kind.is_some()
-                    && super::with_topic_alias::with_topic_alias_unobservable(body);
+                let alias_unobservable = with_kind.is_some_and(|kind| {
+                    super::with_topic_alias::with_topic_alias_unobservable(body, kind)
+                });
                 // The tail `given` of an `is rw` routine: every `when`/`default`
                 // clause and the body's own last statement may be the value the
                 // routine returns (#9060). Taken first so the topic never sees it.
