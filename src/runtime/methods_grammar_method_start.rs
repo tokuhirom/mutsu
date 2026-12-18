@@ -108,7 +108,7 @@ impl Interpreter {
             // match) -- same outcome as a regex-shaped start rule failing.
             self.env.insert("/".to_string(), Value::NIL);
             return Ok(if is_full_parse {
-                self.parse_failure_for_pattern(text, None)
+                self.parse_failure_for_pattern(package_name, text, None)
             } else {
                 value
             });
