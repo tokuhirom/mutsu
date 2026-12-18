@@ -295,13 +295,18 @@ pub fn replayed_compunit(
 ) -> Option<crate::rakuast::Item> {
     let (built, cut) = {
         let _replay = ReplayGuard::enter(Rc::clone(&records), source);
-        let built = crate::rakuast::compile_time_compunit(
-            &crate::scope::NameScope::default(),
-            source,
-            imported,
-            imported_type,
-        )
-        .ok();
+        // The unit's own parse reported its warnings: rebuilding `$*CU`
+        // from its source must not report them again.
+        let mut built = None;
+        crate::parser::capture_parse_warnings(|| {
+            built = crate::rakuast::compile_time_compunit(
+                &crate::scope::NameScope::default(),
+                source,
+                imported,
+                imported_type,
+            )
+            .ok();
+        });
         (
             built,
             REPLAY.with(|r| r.borrow().as_ref().and_then(|replay| replay.cut)),

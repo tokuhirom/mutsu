@@ -396,6 +396,14 @@ pub mod flags {
     /// (`merge_sigilless_alias_writes`) copies back, so that merge tests
     /// these two bits per env key instead of two string prefixes (#7565).
     pub const PREDICTIVE_SEQ_ITER_KEY: u32 = 1 << 21;
+    /// Some symbol `<this symbol>\0...` has been interned in this process: a
+    /// lexical type's NUL-mangled storage key whose bare spelling is this
+    /// symbol (`my class Point` registers `Point\0<decl-id>`). A monotonic
+    /// latch set at the intern choke point, where every such storage key
+    /// passes first. A clear bit proves no lexical type of this spelling
+    /// exists anywhere in the process, so a lookup of one can skip its env
+    /// walk. See [`crate::symbol::may_have_lexical_storage`].
+    pub const LEXICAL_STORAGE_HEAD: u32 = 1 << 22;
 }
 
 /// The `__mutsu_type::` prefix `flags::SHADOW_META` marks. Kept next to the flag
@@ -879,6 +887,20 @@ pub fn note_foreign_binding(sym: Symbol) {
 pub fn latch_foreign_binding(sym: Symbol) {
     if let Some(slot) = flag_slot(sym.0 as usize) {
         slot.fetch_or(flags::FOREIGN_BINDING, Ordering::Relaxed);
+    }
+}
+
+/// Whether a lexical type storage key `<sym>\0...` may exist
+/// ([`flags::LEXICAL_STORAGE_HEAD`]). `false` is a proof of absence.
+// Cost: O(1) (one relaxed load).
+#[inline]
+pub fn may_have_lexical_storage(sym: Symbol) -> bool {
+    match flag_slot(sym.0 as usize) {
+        Some(slot) => {
+            let f = slot.load(Ordering::Relaxed);
+            f & flags::COMPUTED == 0 || f & flags::LEXICAL_STORAGE_HEAD != 0
+        }
+        None => true,
     }
 }
 
@@ -1500,6 +1522,28 @@ impl Symbol {
         if let Some((&key, &sym)) = table.str_to_id.get_key_value(s) {
             return (sym, key);
         }
+        // A lexical type's storage key latches its bare spelling first, so
+        // the head is interned (and its flags primed) before the latch is
+        // set on it.
+        let storage_head = match s.find('\0') {
+            Some(nul) if nul > 0 => Some(match table.str_to_id.get(&s[..nul]) {
+                Some(&head) => head,
+                None => Self::insert_new_locked(&mut table, &s[..nul]),
+            }),
+            _ => None,
+        };
+        let sym = Self::insert_new_locked(&mut table, s);
+        if let Some(head) = storage_head
+            && let Some(slot) = flag_slot(head.0 as usize)
+        {
+            slot.fetch_or(flags::LEXICAL_STORAGE_HEAD, Ordering::Relaxed);
+        }
+        (sym, table.id_to_str[sym.0 as usize])
+    }
+
+    /// Assign the next id to `s`, which the table (write-locked by the
+    /// caller) does not hold yet: the one place an id is ever assigned.
+    fn insert_new_locked(table: &mut SymbolTable, s: &str) -> Symbol {
         let id = table.id_to_str.len() as u32;
         let sym = Symbol(id);
         let leaked: &'static str = Box::leak(s.to_owned().into_boxed_str());
@@ -1538,7 +1582,7 @@ impl Symbol {
                 CaptureShape::Angle => shaped.1.push(sym),
             }
         }
-        (sym, leaked)
+        sym
     }
 
     /// Borrow the symbol's string without allocating. The returned `&'static

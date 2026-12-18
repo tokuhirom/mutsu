@@ -947,7 +947,7 @@ pub const WORRY_HEADER: &str = "Potential difficulties:";
 /// The parse warnings `f` adds, taken back out of the unit's list so the
 /// caller can publish them later (`unit_passes`).
 // Cost: O(w) plus `f`, w = warnings `f` adds.
-fn capture_parse_warnings(f: impl FnOnce()) -> Vec<(Option<String>, String)> {
+pub(crate) fn capture_parse_warnings(f: impl FnOnce()) -> Vec<(Option<String>, String)> {
     let before = PARSE_WARNINGS.with(|w| w.borrow().len());
     f();
     PARSE_WARNINGS.with(|w| w.borrow_mut().split_off(before))

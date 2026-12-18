@@ -403,7 +403,11 @@ impl Interpreter {
         // pending `$*CU` (#20242). The EVAL's own parse retains its source
         // syntax for `$*CU` (ADR-17558 §7.24): a re-parse of the source would
         // not know the caller's operators and routines.
-        let unit_parse = crate::unit_source_text::UnitParseGuard::enter(true);
+        // A unit whose source spells no compile-time code cannot read its
+        // `$*CU` while it compiles: it skips the retention.
+        let unit_parse = crate::unit_source_text::UnitParseGuard::enter(
+            crate::unit_source_text::source_may_read_compunit(src),
+        );
         let (parse_result, already_run_begins) = self.parse_with_loader(|| {
             crate::parse_dispatch::parse_retaining_unit_syntax(src, || {
                 crate::parser::parse_program_with_operators_and_user_subs(
