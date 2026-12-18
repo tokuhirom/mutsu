@@ -296,7 +296,10 @@ impl Interpreter {
                             stage_base.unwrap_or_else(|| (*attributes.as_map()).clone());
                         let supply_id = self.resolve_supply_channel_id(&supply_attrs);
                         let is_lines = matches!(
-                            attributes.as_map().get(crate::sym!("is_lines")).map(Value::view),
+                            attributes
+                                .as_map()
+                                .get(crate::sym!("is_lines"))
+                                .map(Value::view),
                             Some(ValueView::Bool(true))
                         );
                         // A `.head(N)` under `map`/`grep` stages limits the
@@ -345,8 +348,10 @@ impl Interpreter {
                         // tap existed are still on the queue and must be
                         // delivered, and a value sent after the tap does not
                         // count as emitted until the loop actually runs.
-                        if let Some(ValueView::Channel(ch)) =
-                            attributes.as_map().get(crate::sym!("channel")).map(Value::view)
+                        if let Some(ValueView::Channel(ch)) = attributes
+                            .as_map()
+                            .get(crate::sym!("channel"))
+                            .map(Value::view)
                         {
                             let last_callbacks = items
                                 .get(2)
@@ -370,8 +375,10 @@ impl Interpreter {
                             });
                             continue;
                         }
-                        if let Some(ValueView::Int(supplier_id)) =
-                            attributes.as_map().get(crate::sym!("supplier_id")).map(Value::view)
+                        if let Some(ValueView::Int(supplier_id)) = attributes
+                            .as_map()
+                            .get(crate::sym!("supplier_id"))
+                            .map(Value::view)
                         {
                             let last_callbacks = items
                                 .get(2)
@@ -400,7 +407,9 @@ impl Interpreter {
                         // inner subscription of its `supply { }` body instead of
                         // firing as soon as the body has run.
                         let defer_last;
-                        if let Some(on_demand_cb) = attributes.as_map().get(crate::sym!("on_demand_callback")) {
+                        if let Some(on_demand_cb) =
+                            attributes.as_map().get(crate::sym!("on_demand_callback"))
+                        {
                             // Execute the on-demand callback, which calls emit on the
                             // emitter. Use a tracked emitter supplier id so that `done`
                             // inside the supply block (rewritten to `$emitter.done()`)

@@ -41,7 +41,11 @@ pub(crate) fn is_temporal_operand(value: &Value) -> bool {
 pub(crate) fn instance_days(value: &Value) -> Option<i64> {
     match value.view() {
         ValueView::Instance { attributes, .. } if is_date_like(value) => {
-            match attributes.as_map().get(crate::sym!("days")).map(Value::view) {
+            match attributes
+                .as_map()
+                .get(crate::sym!("days"))
+                .map(Value::view)
+            {
                 Some(ValueView::Int(days)) => Some(days),
                 _ => None,
             }
@@ -93,7 +97,9 @@ pub(crate) fn instance_instant_raw(value: &Value) -> Option<Value> {
             class_name,
             attributes,
             ..
-        } if class_name == crate::sym!("Instant") => attributes.as_map().get(crate::sym!("value")).cloned(),
+        } if class_name == crate::sym!("Instant") => {
+            attributes.as_map().get(crate::sym!("value")).cloned()
+        }
         _ => None,
     }
 }
@@ -130,7 +136,9 @@ pub(crate) fn instance_duration_raw_value(value: &Value) -> Option<Value> {
             class_name,
             attributes,
             ..
-        } if class_name == crate::sym!("Duration") => attributes.as_map().get(crate::sym!("value")).cloned(),
+        } if class_name == crate::sym!("Duration") => {
+            attributes.as_map().get(crate::sym!("value")).cloned()
+        }
         _ => None,
     }
 }

@@ -4742,7 +4742,9 @@ pub(super) fn builtin_value_type_exact_named(tc: &str, value: &Value) -> bool {
 // Cost: O(1) on a hit (one atomic load); one intern once per symbol.
 fn sigilless_sym(sym: Symbol) -> Symbol {
     static BARE: crate::symbol::SymbolSymMemo = crate::symbol::SymbolSymMemo::new();
-    BARE.get(sym, |text| Symbol::intern(text.trim_start_matches(['$', '@', '%'])))
+    BARE.get(sym, |text| {
+        Symbol::intern(text.trim_start_matches(['$', '@', '%']))
+    })
 }
 
 /// [`sigilless_sym`] that strips `&` too: the bare key a bind's readonly mark

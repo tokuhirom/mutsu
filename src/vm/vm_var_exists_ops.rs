@@ -313,7 +313,11 @@ impl Interpreter {
                     attributes,
                     ..
                 } if is_stash_class_name(class_name.as_str()) => {
-                    match attributes.as_map().get(crate::sym!("symbols")).map(Value::view) {
+                    match attributes
+                        .as_map()
+                        .get(crate::sym!("symbols"))
+                        .map(Value::view)
+                    {
                         Some(ValueView::Hash(map)) => Some(map.clone()),
                         _ => None,
                     }
@@ -779,8 +783,10 @@ impl Interpreter {
                                 },
                                 ValueView::Str(key),
                             ) if is_stash_class_name(class_name.as_str()) => {
-                                if let Some(ValueView::Hash(symbols)) =
-                                    attributes.as_map().get(crate::sym!("symbols")).map(Value::view)
+                                if let Some(ValueView::Hash(symbols)) = attributes
+                                    .as_map()
+                                    .get(crate::sym!("symbols"))
+                                    .map(Value::view)
                                 {
                                     symbols.contains_key(key.as_str())
                                 } else {
@@ -795,8 +801,10 @@ impl Interpreter {
                                 },
                                 _,
                             ) if is_stash_class_name(class_name.as_str()) => {
-                                if let Some(ValueView::Hash(symbols)) =
-                                    attributes.as_map().get(crate::sym!("symbols")).map(Value::view)
+                                if let Some(ValueView::Hash(symbols)) = attributes
+                                    .as_map()
+                                    .get(crate::sym!("symbols"))
+                                    .map(Value::view)
                                 {
                                     symbols.contains_key(&idx.to_string_value())
                                 } else {

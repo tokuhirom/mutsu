@@ -125,9 +125,10 @@ impl Interpreter {
         };
         if let Some(var_name) = Self::var_target_from_meta_value(&doee) {
             let current = match doee.view() {
-                ValueView::Instance { attributes, .. } => {
-                    attributes.as_map().get(crate::sym!("__mutsu_var_value")).cloned()
-                }
+                ValueView::Instance { attributes, .. } => attributes
+                    .as_map()
+                    .get(crate::sym!("__mutsu_var_value"))
+                    .cloned(),
                 _ => None,
             }
             .or_else(|| self.get_env_with_main_alias(&var_name))

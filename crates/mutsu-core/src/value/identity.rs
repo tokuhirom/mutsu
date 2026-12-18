@@ -308,8 +308,12 @@ pub fn values_identical(left: &Value, right: &Value) -> bool {
                     _ => a_id == b_id,
                 }
             } else if a_name == b_name
-                && a_attrs.as_map().contains_key(crate::sym!("__mutsu_version_value"))
-                && b_attrs.as_map().contains_key(crate::sym!("__mutsu_version_value"))
+                && a_attrs
+                    .as_map()
+                    .contains_key(crate::sym!("__mutsu_version_value"))
+                && b_attrs
+                    .as_map()
+                    .contains_key(crate::sym!("__mutsu_version_value"))
             {
                 // A Version subclass is a value type, like Version itself.
                 value_which_key(left) == value_which_key(right)
@@ -326,8 +330,14 @@ pub fn values_identical(left: &Value, right: &Value) -> bool {
                 // while `1.HOW === Num.HOW` is False. mutsu allocates a fresh HOW
                 // instance per `.HOW` call, so compare by the introspected type
                 // name (stored in the `name` attribute) rather than instance id.
-                let a_val = a_attrs.as_map().get(crate::sym!("name")).map(|v| v.to_string_value());
-                let b_val = b_attrs.as_map().get(crate::sym!("name")).map(|v| v.to_string_value());
+                let a_val = a_attrs
+                    .as_map()
+                    .get(crate::sym!("name"))
+                    .map(|v| v.to_string_value());
+                let b_val = b_attrs
+                    .as_map()
+                    .get(crate::sym!("name"))
+                    .map(|v| v.to_string_value());
                 a_val == b_val
             } else {
                 a_id == b_id

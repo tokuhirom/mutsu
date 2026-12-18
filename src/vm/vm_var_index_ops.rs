@@ -3546,8 +3546,10 @@ impl Interpreter {
                 // the last capture (`m/ (\d) <?{ $/[*-1] < 5 }> /`).
                 let len = if crate::runtime::utils::is_native_elems_class(class_name.as_str()) {
                     buf_len_or_zero(&attributes) as i64
-                } else if let Some(ValueView::Array(list, ..)) =
-                    attributes.as_map().get(crate::sym!("list")).map(Value::view)
+                } else if let Some(ValueView::Array(list, ..)) = attributes
+                    .as_map()
+                    .get(crate::sym!("list"))
+                    .map(Value::view)
                 {
                     list.len() as i64
                 } else {

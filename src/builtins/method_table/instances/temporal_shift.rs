@@ -166,7 +166,13 @@ pub(crate) fn keep_formatter(
     result: Value,
     original_attrs: &crate::gc::Gc<crate::value::InstanceAttrs>,
 ) -> Value {
-    temporal::with_formatter(result, original_attrs.as_map().get(crate::sym!("formatter")).cloned())
+    temporal::with_formatter(
+        result,
+        original_attrs
+            .as_map()
+            .get(crate::sym!("formatter"))
+            .cloned(),
+    )
 }
 
 pub(crate) fn rebless_datetime_result(

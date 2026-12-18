@@ -136,7 +136,11 @@ pub(crate) fn elems(target: &Value, _args: &[Value]) -> Option<Result<Value, Run
             attributes,
             ..
         } if crate::value::types::is_stash_class_name(class_name.as_str()) => {
-            match attributes.as_map().get(crate::sym!("symbols")).map(Value::view) {
+            match attributes
+                .as_map()
+                .get(crate::sym!("symbols"))
+                .map(Value::view)
+            {
                 Some(ValueView::Hash(map)) => Value::int(map.len() as i64),
                 _ => Value::int(0),
             }

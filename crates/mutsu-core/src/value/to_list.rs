@@ -141,8 +141,10 @@ pub fn value_to_list(val: &Value) -> Vec<Value> {
             // table as key/value pairs. PseudoStashes use the same visible
             // `symbols` representation; their frame metadata remains hidden.
             if crate::value::types::is_stash_class_name(class_name.as_str()) {
-                if let Some(ValueView::Hash(symbols)) =
-                    attributes.as_map().get(crate::sym!("symbols")).map(Value::view)
+                if let Some(ValueView::Hash(symbols)) = attributes
+                    .as_map()
+                    .get(crate::sym!("symbols"))
+                    .map(Value::view)
                 {
                     return symbols
                         .iter()
@@ -229,7 +231,11 @@ pub fn stash_symbol_entries(value: &Value) -> Vec<(Value, Value)> {
     if !crate::value::types::is_stash_class_name(class_name.as_str()) {
         return Vec::new();
     }
-    match attributes.as_map().get(crate::sym!("symbols")).map(Value::view) {
+    match attributes
+        .as_map()
+        .get(crate::sym!("symbols"))
+        .map(Value::view)
+    {
         Some(ValueView::Hash(symbols)) => symbols
             .iter()
             .map(|(key, value)| (symbols.typed_key(key), value.clone()))

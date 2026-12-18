@@ -876,7 +876,9 @@ impl Value {
             // already delegates (`.Str`/`.gist`); this is the same rule for the
             // Value-level renderer that `Test`'s `is` and `~` reach directly.
             ValueView::Instance { attributes, .. }
-                if attributes.as_map().contains_key(crate::sym!("__mutsu_var_target")) =>
+                if attributes
+                    .as_map()
+                    .contains_key(crate::sym!("__mutsu_var_target")) =>
             {
                 attributes
                     .as_map()

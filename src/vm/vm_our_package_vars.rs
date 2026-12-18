@@ -389,7 +389,11 @@ impl Interpreter {
     /// package's own container.
     /// `sym` is the name's symbol when the caller already holds it.
     // Cost: O(1) gates, then as `our_package_var_key_for`.
-    pub(crate) fn our_package_container_for(&self, name: &str, sym: Option<Symbol>) -> Option<Value> {
+    pub(crate) fn our_package_container_for(
+        &self,
+        name: &str,
+        sym: Option<Symbol>,
+    ) -> Option<Value> {
         let key = self.our_package_container_key_for(name, sym)?;
         self.get_our_var(&key).map(Value::into_deref)
     }

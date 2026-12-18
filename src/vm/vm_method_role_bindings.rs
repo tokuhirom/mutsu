@@ -136,7 +136,11 @@ impl Interpreter {
     /// (#17331).
     // Cost: O(1) expected on a hit (one hash probe and a table-state compare);
     // O(b) on a miss, b = the class's bindings.
-    fn method_role_bindings(&mut self, owner_sym: Symbol, receiver: &str) -> MethodRoleBindingsMemo {
+    fn method_role_bindings(
+        &mut self,
+        owner_sym: Symbol,
+        receiver: &str,
+    ) -> MethodRoleBindingsMemo {
         let owner_class = owner_sym.as_str();
         let key = (owner_sym, Symbol::intern(receiver));
         let state = self.types.registry().class_role_param_bindings.state_id();

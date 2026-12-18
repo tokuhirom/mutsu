@@ -380,12 +380,18 @@ impl Value {
                     return super::signature_eqv::signatures_eqv(&a, &b);
                 }
                 let raku_a = if let ValueView::Instance { attributes, .. } = self.view() {
-                    attributes.as_map().get(crate::sym!("raku")).map(|v| v.to_string_value())
+                    attributes
+                        .as_map()
+                        .get(crate::sym!("raku"))
+                        .map(|v| v.to_string_value())
                 } else {
                     None
                 };
                 let raku_b = if let ValueView::Instance { attributes, .. } = other.view() {
-                    attributes.as_map().get(crate::sym!("raku")).map(|v| v.to_string_value())
+                    attributes
+                        .as_map()
+                        .get(crate::sym!("raku"))
+                        .map(|v| v.to_string_value())
                 } else {
                     None
                 };
@@ -497,8 +503,10 @@ impl Value {
                     (None, None) => true,
                     _ => false,
                 };
-                let after_eq = match (a_attrs.as_map().get(crate::sym!("after")), b_attrs.as_map().get(crate::sym!("after")))
-                {
+                let after_eq = match (
+                    a_attrs.as_map().get(crate::sym!("after")),
+                    b_attrs.as_map().get(crate::sym!("after")),
+                ) {
                     (Some(a), Some(b)) => a.eqv_inner(b, seen),
                     (None, None) => true,
                     _ => false,

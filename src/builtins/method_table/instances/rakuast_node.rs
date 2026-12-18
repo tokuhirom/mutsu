@@ -240,7 +240,11 @@ fn origin_position(target: &Value, args: &[Value]) -> Option<Result<Value, Runti
     let ValueView::Instance { attributes, .. } = target.view() else {
         return None;
     };
-    attributes.as_map().get(crate::sym!("from")).cloned().map(Ok)
+    attributes
+        .as_map()
+        .get(crate::sym!("from"))
+        .cloned()
+        .map(Ok)
 }
 
 /// `compile-time-value` of a `RakuAST::Method` declared in a package of the

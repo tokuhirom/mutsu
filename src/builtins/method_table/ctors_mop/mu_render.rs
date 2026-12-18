@@ -186,7 +186,11 @@ fn render(target: &Value, method: &str) -> Option<Result<Value, RuntimeError>> {
             ..
         } if is_stash_class_name(class_name.as_str()) && (method == "gist" || method == "Str") => {
             // Stash.gist and Stash.Str return the package name
-            if let Some(ValueView::Str(name)) = attributes.as_map().get(crate::sym!("name")).map(Value::view) {
+            if let Some(ValueView::Str(name)) = attributes
+                .as_map()
+                .get(crate::sym!("name"))
+                .map(Value::view)
+            {
                 Some(Ok(Value::str(name.to_string())))
             } else {
                 Some(Ok(Value::str(String::new())))

@@ -314,12 +314,7 @@ impl Interpreter {
         self.env_mut().set_callable_id(method_callable_id as i64);
 
         // Role param bindings (see `install_method_role_bindings`).
-        self.install_method_role_bindings(
-            receiver_class_name,
-            owner_sym,
-            method_name,
-            method_def,
-        );
+        self.install_method_role_bindings(receiver_class_name, owner_sym, method_name, method_def);
         // A method can carry its defining lexical environment either from an
         // `.^add_method` closure literal or from a class declared in a routine.
         // Install these true lexical captures before parameter binding.

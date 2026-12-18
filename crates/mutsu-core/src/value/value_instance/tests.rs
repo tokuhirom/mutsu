@@ -79,7 +79,10 @@ fn delta_commit_last_writer_wins_on_a_contended_key() {
     cell.commit_attrs_delta(&before, &updated);
 
     assert_eq!(cell.as_map().get(crate::sym!("x")), Some(&Value::int(1)));
-    assert_eq!(cell.as_map().get(crate::sym!("other")), Some(&Value::int(7)));
+    assert_eq!(
+        cell.as_map().get(crate::sym!("other")),
+        Some(&Value::int(7))
+    );
 }
 
 /// A handler that changed nothing must not write at all, so it cannot clobber
@@ -161,11 +164,15 @@ fn lazy_attributes_materialize_once_on_first_read() {
     assert!(obj.as_map_raw().get("lazy").is_none());
     assert_eq!(calls(&source), 0);
     assert_eq!(
-        obj.as_map().get(crate::sym!("lazy")).map(|v| v.to_string_value()),
+        obj.as_map()
+            .get(crate::sym!("lazy"))
+            .map(|v| v.to_string_value()),
         Some("7".into())
     );
     assert_eq!(
-        obj.as_map().get(crate::sym!("eager")).map(|v| v.to_string_value()),
+        obj.as_map()
+            .get(crate::sym!("eager"))
+            .map(|v| v.to_string_value()),
         Some("1".into())
     );
     assert!(obj.contains_key("lazy"));

@@ -202,8 +202,12 @@ pub(crate) fn listify(target: &Value, want_array: bool) -> Option<Result<Value, 
     // the stateful slow path (`supply_list_values`). Likewise a supply derived
     // from a channel-backed live one (`Supply.interval(..).head(2)`): its
     // values arrive on the parent's channel.
-    if attributes.as_map().contains_key(crate::sym!("on_demand_callback"))
-        || (attributes.as_map().contains_key(crate::sym!("parent_supply_id"))
+    if attributes
+        .as_map()
+        .contains_key(crate::sym!("on_demand_callback"))
+        || (attributes
+            .as_map()
+            .contains_key(crate::sym!("parent_supply_id"))
             && !attributes.as_map().contains_key(crate::sym!("proc_output")))
     {
         return None;
@@ -232,7 +236,11 @@ pub(crate) fn listify(target: &Value, want_array: bool) -> Option<Result<Value, 
             return None;
         }
     }
-    let items = match attributes.as_map().get(crate::sym!("values")).map(Value::view) {
+    let items = match attributes
+        .as_map()
+        .get(crate::sym!("values"))
+        .map(Value::view)
+    {
         Some(ValueView::Array(items, ..)) => items.to_vec(),
         _ => Vec::new(),
     };

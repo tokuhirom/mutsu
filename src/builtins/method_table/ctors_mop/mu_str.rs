@@ -61,10 +61,12 @@ fn str_(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> 
             ..
         } if crate::value::failure_class::is_failure_class(class_name) => {
             // Using a Failure in string context throws the wrapped exception.
-            return Some(Err(match attributes.as_map().get(crate::sym!("exception")) {
-                Some(ex) => RuntimeError::from_exception_value(ex.clone()),
-                None => RuntimeError::new("Failed"),
-            }));
+            return Some(Err(
+                match attributes.as_map().get(crate::sym!("exception")) {
+                    Some(ex) => RuntimeError::from_exception_value(ex.clone()),
+                    None => RuntimeError::new("Failed"),
+                },
+            ));
         }
         // A built-in type object warns and is the empty string; a user type
         // object's name and its own `Str` are the interpreter's.

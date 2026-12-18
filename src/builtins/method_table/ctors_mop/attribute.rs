@@ -97,7 +97,10 @@ fn name(target: &Value, _args: &[Value]) -> Answer {
 /// call finds no method.
 // Cost: O(1).
 fn deprecated(target: &Value, _args: &[Value]) -> Answer {
-    with_meta(target, |meta| meta.as_map().get(crate::sym!("DEPRECATED")).cloned())?.map(Ok)
+    with_meta(target, |meta| {
+        meta.as_map().get(crate::sym!("DEPRECATED")).cloned()
+    })?
+    .map(Ok)
 }
 
 /// `Attribute.type`: the declared type constraint, `Mu` when there is none.
@@ -122,7 +125,10 @@ fn rw(target: &Value, _args: &[Value]) -> Answer {
 // Cost: O(1).
 fn readonly(target: &Value, _args: &[Value]) -> Answer {
     with_meta(target, |meta| {
-        let is_rw = meta.as_map().get(crate::sym!("is_rw")).is_some_and(|v| v.truthy());
+        let is_rw = meta
+            .as_map()
+            .get(crate::sym!("is_rw"))
+            .is_some_and(|v| v.truthy());
         Ok(Value::truth(!is_rw))
     })
 }

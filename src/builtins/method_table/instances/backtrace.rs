@@ -143,7 +143,10 @@ fn summary_row(target: &Value, _args: &[Value]) -> Answer {
 }
 
 fn is_setting(frame: &Gc<InstanceAttrs>) -> bool {
-    frame.as_map().get(crate::sym!("is-setting")).is_some_and(Value::truthy)
+    frame
+        .as_map()
+        .get(crate::sym!("is-setting"))
+        .is_some_and(Value::truthy)
 }
 
 /// The text of the frames `keep` accepts. `frames_of` dereferences each

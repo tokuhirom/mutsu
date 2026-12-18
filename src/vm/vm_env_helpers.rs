@@ -1927,7 +1927,12 @@ impl Interpreter {
 
     /// [`Self::set_env_routine_own`] for a caller that may already hold the
     /// name's symbol.
-    pub(super) fn set_env_routine_own_for(&mut self, name: &str, sym: Option<Symbol>, value: Value) {
+    pub(super) fn set_env_routine_own_for(
+        &mut self,
+        name: &str,
+        sym: Option<Symbol>,
+        value: Value,
+    ) {
         self.set_env_with_main_alias_inner(name, sym, value, false, true);
     }
 
