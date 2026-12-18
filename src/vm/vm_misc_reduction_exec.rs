@@ -200,19 +200,42 @@ impl Interpreter {
             return Ok(());
         }
         // `[...] a, b, c` is the one list-associative sequence `a ... b ... c`,
-        // whose waypoints `infix:<...>` takes all at once.
+        // whose waypoints `infix:<...>` takes all at once; `[\...]` makes one
+        // per prefix. One waypoint is the one-element `Seq` for `...` and too
+        // few arguments for `...^`, as in Rakudo.
         if matches!(base_op, "..." | "...^" | "…" | "…^")
-            && !scan
             && !negate
             && op_callable.is_none()
             && !list.is_empty()
         {
-            let op = if base_op.ends_with('^') {
-                "...^"
-            } else {
-                "..."
+            let exclusive = base_op.ends_with('^');
+            let mut sequence = |items: &[Value]| -> Result<Value, RuntimeError> {
+                match items {
+                    [_] if exclusive => Err(RuntimeError::new(
+                        "Too few positionals passed; expected 2 arguments but got 1",
+                    )),
+                    [only] => Ok(Value::seq(vec![only.clone()])),
+                    _ => {
+                        let op = if exclusive { "...^" } else { "..." };
+                        let value = self.call_infix_routine(op, items)?;
+                        // A sequence is a `Seq`, as `a ... b` written out is.
+                        Ok(match value.view() {
+                            ValueView::Array(elems, kind) if !kind.is_itemized() => {
+                                Value::seq(elems.iter().cloned().collect())
+                            }
+                            _ => value,
+                        })
+                    }
+                }
             };
-            let value = self.call_infix_routine(op, &list)?;
+            let value = if scan {
+                let rows = (1..=list.len())
+                    .map(|n| sequence(&list[..n]))
+                    .collect::<Result<Vec<_>, _>>()?;
+                Value::seq(rows)
+            } else {
+                sequence(&list)?
+            };
             self.stack.push(value);
             return Ok(());
         }

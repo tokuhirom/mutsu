@@ -3,7 +3,7 @@ use Test;
 # Constructs rakudo 2026.11 parses that mutsu rejected, found by running
 # mutsu-syntax over 39 Raku projects (#22656). Each expectation is rakudo's.
 
-plan 32;
+plan 37;
 
 # 1. A listop's trailing comma before `]`.
 {
@@ -23,6 +23,10 @@ plan 32;
     sub f($len, @i = [...] (0, 1).Slip xx 2) { @i }
     is-deeply f(1).List, (0, 1, 0, 1), '[...] as a parameter default';
     is-deeply ([...] 1, 3, 9).List, (1 .. 9).List, '[...] over waypoints';
+    is-deeply ([...] 1), (1,), '[...] of one waypoint is a one-element list';
+    is-deeply ([\...] 1, 3).map(*.List), ((1,), (1, 2, 3)).Seq, '[\\...] makes one sequence per prefix';
+    throws-like { [...^] 1 }, Exception, message => /'Too few positionals'/,
+        '[...^] needs two waypoints';
 }
 
 # 4. A statement prefix with a modifier as a `given` topic.
@@ -67,7 +71,11 @@ is-deeply (anon enum RGB <R G B>), Map.new((R => 0, G => 1, B => 2)), 'anon enum
 }
 
 # 12. A hyper zen angle slice.
-lives-ok { EVAL q|sub { ({:a(1)}, {:a(2)})>><> }; 1| }, '>><> parses';
+throws-like { ({:a(1)}, {:a(2)})>><> }, Exception,
+    message => /'nodemap only supports Callables with a single parameter, got 3'/,
+    '>><> hands &postcircumfix:<{ }> to nodemap, which refuses it';
+throws-like { ({:a(1)},)»{} }, Exception, message => /'got 3'/, '»{} likewise';
+is-deeply (1, 2)»[], (1, 2), '»[] is still a no-op';
 
 # 13. A loop control whose value is a call.
 throws-like { for ^3 { next slip(7, 8) if $_ == 1 } }, Exception,
