@@ -429,7 +429,7 @@ handler!(duckmap, "duckmap", |interp, target, args| Some(
         .map(|mapped| interp.single_item_result(&target, mapped))
 ));
 handler!(nodemap, "nodemap", |interp, target, args| Some(
-    interp.nodemap_iterate(&args[0], &target)
+    interp.nodemap_checked(&args[0], &target)
 ));
 handler!(squish, "squish", |interp, target, args| Some(
     interp.dispatch_squish_method(target, args)
