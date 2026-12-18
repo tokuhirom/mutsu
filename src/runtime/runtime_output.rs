@@ -147,8 +147,14 @@ impl Interpreter {
     /// Forget the `exit` of an earlier run, so the next run on this
     /// interpreter starts unhalted with status 0 (the embedding API runs
     /// several programs on one interpreter, ADR-22524 D9).
-    // Cost: O(1).
+    // Cost: O(1), plus O(s) for the s values an `exit` left on the stack.
     pub(crate) fn reset_exit_for_next_run(&mut self) {
+        // An `exit` stops the run loop wherever it is, leaving the operand
+        // stack as it was. The next run reports its value as "top of stack,
+        // else the last topic set", so a leftover would stand in for it.
+        if self.control.halted {
+            self.stack.clear();
+        }
         self.control.halted = false;
         self.control.exit_code = 0;
         self.control.exit_status_locked = false;

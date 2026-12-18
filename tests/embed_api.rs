@@ -276,3 +276,10 @@ fn raku_and_program_name() {
         RakuValue::Str("host.raku".into())
     );
 }
+
+#[test]
+fn eval_after_an_exit_returns_its_own_value() {
+    let mut raku = Raku::builder().build();
+    assert!(raku.run("exit 3").unwrap().exited);
+    assert_eq!(raku.eval("1 + 1").unwrap(), RakuValue::Int(2));
+}
