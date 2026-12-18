@@ -217,7 +217,12 @@ impl Interpreter {
         let named_ok = def.param_defs.iter().enumerate().all(|(idx, pd)| {
             !pd.named
                 || crate::value::attr_twigil_base(&pd.name).is_some()
-                || Self::named_param_fast_eligible(pd, args, true, def.named_fast(idx))
+                || crate::vm::vm_call_eligibility::named_param_fast_eligible(
+                    pd,
+                    args,
+                    true,
+                    def.named_fast(idx),
+                )
         });
         if !named_ok {
             return false;
