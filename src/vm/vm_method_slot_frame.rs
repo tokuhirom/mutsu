@@ -170,9 +170,9 @@ fn slot_frame_ops_ok_reporting(
     let op_ok = |op: &OpCode| match op.frame_class() {
         FrameOpClass::Pure => true,
         FrameOpClass::LocalRead | FrameOpClass::MethodCall => slot_body_op_ok(op),
+        FrameOpClass::Decl => slot_decl_ok(cc, op, &is_param_slot),
         FrameOpClass::LocalWrite
         | FrameOpClass::NameRead
-        | FrameOpClass::Decl
         | FrameOpClass::NameWrite
         | FrameOpClass::Closure
         | FrameOpClass::RoutineState
@@ -209,7 +209,73 @@ fn slot_frame_ops_ok_reporting(
         && plan
             .locals
             .iter()
-            .all(|init| !matches!(init, LocalInit::Outer))
+            .enumerate()
+            .all(|(slot, init)| !matches!(init, LocalInit::Outer) || declared_first(cc, slot))
+}
+
+/// Whether the declaration op `op` (`FrameOpClass::Decl`) may run in a slot
+/// frame: a plain `my $x` / `my $x = e` of a scalar local that is no
+/// parameter, attribute or dynamic, with no type and no bind, whose slot the
+/// body reads plainly. Such a body runs with an overlay
+/// ([`slot_body_declares`]).
+// Cost: O(1).
+fn slot_decl_ok(cc: &CompiledCode, op: &OpCode, is_param_slot: &dyn Fn(u32) -> bool) -> bool {
+    let plain_local = |slot: u32| {
+        !is_param_slot(slot)
+            && cc.local_attr_key(slot as usize).is_none()
+            && cc.local_read_plain(slot as usize)
+            && cc.declared_constraint(slot as usize)
+                == crate::binding_desc::DeclaredConstraint::Untyped
+    };
+    match op {
+        OpCode::SetVarDynamic {
+            dynamic: false,
+            local_slot: Some(slot),
+            type_follows: false,
+            bind_declaration: false,
+            shadows_by_name: false,
+            ..
+        } => plain_local(*slot),
+        OpCode::SetLocalDecl {
+            slot,
+            typechecked: false,
+            ..
+        } => plain_local(*slot),
+        _ => false,
+    }
+}
+
+/// Whether the local `slot`, which the frame plan would seed from the outer
+/// env by name (`LocalInit::Outer`), is a `my` of this body that every path
+/// declares before it touches the slot: a fresh declaration
+/// (`SetVarDynamic` with a reset) no jump skips, before any other op that
+/// names the slot. The slot frame then seeds it with Nil, which the
+/// declaration overwrites before anything reads it.
+// Cost: O(n), n = ops, once per plan.
+fn declared_first(cc: &CompiledCode, slot: usize) -> bool {
+    let Some(at) = cc.ops.iter().position(|op| {
+        matches!(op, OpCode::SetVarDynamic { local_slot: Some(s), reset, .. }
+            if *s as usize == slot && *reset != crate::opcode::DeclReset::Keep)
+    }) else {
+        return false;
+    };
+    cc.ops[..at].iter().enumerate().all(|(i, op)| match op {
+        OpCode::GetLocal(s) | OpCode::SetLocalDecl { slot: s, .. } => *s as usize != slot,
+        OpCode::JumpIfFalse(t) | OpCode::JumpIfTrue(t) | OpCode::Jump(t) => {
+            forward_target(*t, i, cc.ops.len()).is_some_and(|t| t <= at)
+        }
+        _ => true,
+    })
+}
+
+/// Whether the admitted slot body `cc` declares a `my`
+/// ([`slot_decl_ok`]): its slot frame then keeps a full call-frame record
+/// and an overlay for the declaration's bookkeeping.
+// Cost: O(n), n = ops, once per plan.
+pub(super) fn slot_body_declares(cc: &CompiledCode) -> bool {
+    cc.ops
+        .iter()
+        .any(|op| op.frame_class() == FrameOpClass::Decl)
 }
 
 /// Whether every argument of every method call in the admitted body `cc` is
@@ -325,11 +391,13 @@ fn call_args_are_temporaries(cc: &CompiledCode) -> bool {
                     live = false;
                 }
             }
-            OpCode::Return => {
+            OpCode::Return | OpCode::SetLocalDecl { .. } => {
                 if stack.pop().is_none() {
                     return false;
                 }
             }
+            // A declaration's preparation: no stack effect.
+            OpCode::SetVarDynamic { .. } => {}
             OpCode::CallMethod { arity, .. } | OpCode::CallMethodMut { arity, .. } => {
                 let arity = *arity as usize;
                 if stack.len() < arity + 1 {
@@ -607,7 +675,20 @@ impl Interpreter {
         // writes no name (module docs), so it runs on the caller's handle.
         #[cfg(debug_assertions)]
         let entry_env = self.env().clone();
-        self.push_slot_call_frame();
+        // A body that declares a `my` runs its declarations as the lean frame
+        // does (ADR-22636 stage 2c): a full call-frame record, whose readonly
+        // scope and side registers take the declaration's name-keyed
+        // bookkeeping, and an overlay of its own that takes whatever the
+        // declaration writes into the env. Nothing reads those names back by
+        // name: the body reads its locals from their slots, and a `my` is
+        // invisible to callees.
+        if call.slot_overlay {
+            self.push_call_frame();
+            let overlay = crate::env::Env::scoped_child(self.env().clone());
+            self.set_env(overlay);
+        } else {
+            self.push_slot_call_frame();
+        }
         let saved_stack_depth = self.stack.len();
         self.types.push_method_class_sym(owner_sym, Some(false));
 
@@ -755,7 +836,10 @@ impl Interpreter {
         self.types.pop_method_class();
         self.dispatch.method_dispatch_pure = true;
         // The env handle was never replaced, so there is nothing to restore.
-        let _frame = self.pop_call_frame();
+        let frame = self.pop_call_frame();
+        if call.slot_overlay {
+            self.set_env(frame.saved_env);
+        }
         // Only a body without calls can promise this: a callee's writes, and
         // those of a caller's CATCH run inline at a throw in the body
         // (ADR-0072, `write_throw_env`), land in the env the frame shares with
@@ -903,6 +987,14 @@ pub(super) fn report_slot_frame_refusal(
         eprintln!("direct-frame {who}: {class:?}: {op:?}");
     };
     if !slot_frame_ops_ok_reporting(def, cc, owner, Some(&mut report)) {
+        if !call_args_are_temporaries(cc) {
+            eprintln!(
+                "direct-frame {who}: an argument is a slot's own value, or the stack model fails"
+            );
+        }
         eprintln!("direct-frame {who}: refused");
+        for (i, op) in cc.ops.iter().enumerate() {
+            eprintln!("direct-frame {who}:   {i:3} {op:?}");
+        }
     }
 }
