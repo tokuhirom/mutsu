@@ -61,7 +61,7 @@ pub(crate) struct FnKeysIndexState {
     audit_scans: u64,
 }
 
-/// A base-name key index set aside by [`Interpreter::take_fn_keys_index`].
+/// A base-name key index set aside by [`crate::runtime::dispatch_state::DispatchState::take_fn_keys_index`].
 pub(crate) struct SavedFnKeysIndex {
     by_base: rustc_hash::FxHashMap<Symbol, Arc<[Symbol]>>,
     state: FnKeysIndexState,
@@ -103,7 +103,7 @@ impl Interpreter {
         let base = base_sym.as_str();
         // The version is read BEFORE the scan: a write racing in between
         // leaves a memo under the older version, which just audits again.
-        let version = self.routines().functions_version();
+        let version = self.types.routines().functions_version();
         if self
             .dispatch
             .fn_keys_index
@@ -114,7 +114,7 @@ impl Interpreter {
             return;
         }
         self.dispatch.fn_keys_index.audit_scans += 1;
-        let fresh = self.collect_fn_keys_for_base(base);
+        let fresh = self.types.collect_fn_keys_for_base(base);
         let mut a: Vec<&str> = fresh.iter().map(|k| k.as_str()).collect();
         let mut b: Vec<&str> = keys.iter().map(|k| k.as_str()).collect();
         a.sort_unstable();
@@ -131,28 +131,6 @@ impl Interpreter {
             .insert(base_sym, (version, keys.clone()));
     }
 
-    /// Drop `key`'s base-name entry from the index; on a complete index, mark
-    /// the base name dirty so its next lookup refills it.
-    // Cost: O(1) on a memo hit (base symbol and two hash probes); O(m) on
-    // the first ask for this key, m = key bytes.
-    pub(crate) fn evict_fn_keys_base(&mut self, key: Symbol) -> bool {
-        let base_sym = function_key_base_sym(key);
-        let base = base_sym.as_str();
-        self.dispatch.fn_family_gens.bump(base_sym);
-        let evicted = self.dispatch.fn_keys_by_base.remove(&base_sym).is_some();
-        if self.dispatch.fn_keys_index.complete {
-            self.dispatch.fn_keys_index.dirty.insert(base);
-            if !crate::qualified::is_qualified(key) {
-                self.dispatch
-                    .fn_keys_index
-                    .unqualified_by_base
-                    .entry(base)
-                    .or_default()
-                    .insert(key);
-            }
-        }
-        evicted
-    }
 
     /// The index's answer for `name`'s base name, read without filling it, for
     /// a `&self` caller that cannot run [`Interpreter::fn_keys_for_base`]:
@@ -183,11 +161,6 @@ impl Interpreter {
         Some(Arc::from([]))
     }
 
-    /// The functions map's keys now, for [`Self::invalidate_fn_resolution_since`].
-    // Cost: O(r), r = registered functions.
-    pub(crate) fn fn_key_snapshot(&self) -> std::collections::HashSet<Symbol> {
-        self.routines().functions.keys_materialized().copied().collect()
-    }
 
     /// [`Self::invalidate_fn_resolution`] for a span of registry edits whose
     /// keys the caller did not track: every memo goes, and the base-name key
@@ -202,7 +175,7 @@ impl Interpreter {
         before: &std::collections::HashSet<Symbol>,
     ) {
         let changed: Vec<Symbol> = {
-            let registry = self.routines();
+            let registry = self.types.routines();
             let functions = &registry.functions;
             functions
                 .keys_materialized()
@@ -214,31 +187,8 @@ impl Interpreter {
         self.invalidate_fn_resolution_changing_keys(changed);
     }
 
-    /// Drop the whole index, completeness included.
-    // Cost: O(b), b = indexed base names.
-    pub(crate) fn clear_fn_keys_index(&mut self) {
-        self.dispatch.fn_keys_by_base.clear();
-        self.dispatch.fn_keys_index = FnKeysIndexState::default();
-    }
 
-    /// Set the base-name key index aside and leave an empty one, for a swap of
-    /// the whole routine tables (`runtime::routine_context`): the index
-    /// describes the functions map it was filled from.
-    // Cost: O(1).
-    pub(crate) fn take_fn_keys_index(&mut self) -> SavedFnKeysIndex {
-        SavedFnKeysIndex {
-            by_base: std::mem::take(&mut self.dispatch.fn_keys_by_base),
-            state: std::mem::take(&mut self.dispatch.fn_keys_index),
-        }
-    }
 
-    /// Put back an index [`Self::take_fn_keys_index`] set aside, once the
-    /// tables it describes are installed again.
-    // Cost: O(1) (the dropped index is freed in O(b), b = its base names).
-    pub(crate) fn restore_fn_keys_index(&mut self, saved: SavedFnKeysIndex) {
-        self.dispatch.fn_keys_by_base = saved.by_base;
-        self.dispatch.fn_keys_index = saved.state;
-    }
 
     /// Answer a miss on `base` (not in `fn_keys_by_base`) and index the answer.
     // Cost: O(1) on a complete index for a base name nobody evicted; otherwise
@@ -248,7 +198,7 @@ impl Interpreter {
         if !self.dispatch.fn_keys_index.complete {
             self.dispatch.fn_keys_index.cold_misses += 1;
             if self.dispatch.fn_keys_index.cold_misses < 2 {
-                let keys = self.collect_fn_keys_for_base(base);
+                let keys = self.types.collect_fn_keys_for_base(base);
                 self.dispatch.fn_keys_by_base.insert(base_sym, keys.clone());
                 return keys;
             }
@@ -263,7 +213,7 @@ impl Interpreter {
             if dirty.len() == 1 {
                 // The per-call `my sub` re-install cycle (#8314) dirties one
                 // name at a time: a plain comparing scan, as cheap as before.
-                let keys = self.collect_fn_keys_for_base(base);
+                let keys = self.types.collect_fn_keys_for_base(base);
                 self.dispatch.fn_keys_by_base.insert(base_sym, keys.clone());
                 return keys;
             }
@@ -312,7 +262,7 @@ impl Interpreter {
         if !crate::qualified_tail_index::lists_every_name_ending_in(base) {
             return None;
         }
-        let registry = self.routines();
+        let registry = self.types.routines();
         // The tail index's first read folds in every symbol interned so far,
         // which costs more than the one registry pass the caller falls back
         // to; a module load is usually that first reader (#12026).
@@ -353,7 +303,7 @@ impl Interpreter {
             }
         }
         {
-            let registry = self.routines();
+            let registry = self.types.routines();
             crate::vm::vm_stats::record_fn_keys_base_scan(registry.functions.len_materialized());
             for key in registry.functions.keys_materialized() {
                 let base_sym = function_key_base_sym(*key);
@@ -381,6 +331,66 @@ impl Interpreter {
         self.dispatch.fn_keys_index.complete = true;
         self.dispatch.fn_keys_index.unqualified_by_base = unqualified;
         self.dispatch.fn_keys_index.dirty.clear();
+    }
+}
+
+
+impl crate::runtime::dispatch_state::DispatchState {
+    /// Drop `key`'s base-name entry from the index; on a complete index, mark
+    /// the base name dirty so its next lookup refills it.
+    // Cost: O(1) on a memo hit (base symbol and two hash probes); O(m) on
+    // the first ask for this key, m = key bytes.
+    pub(crate) fn evict_fn_keys_base(&mut self, key: Symbol) -> bool {
+        let base_sym = function_key_base_sym(key);
+        let base = base_sym.as_str();
+        self.fn_family_gens.bump(base_sym);
+        let evicted = self.fn_keys_by_base.remove(&base_sym).is_some();
+        if self.fn_keys_index.complete {
+            self.fn_keys_index.dirty.insert(base);
+            if !crate::qualified::is_qualified(key) {
+                self
+                    .fn_keys_index
+                    .unqualified_by_base
+                    .entry(base)
+                    .or_default()
+                    .insert(key);
+            }
+        }
+        evicted
+    }
+
+    /// Drop the whole index, completeness included.
+    // Cost: O(b), b = indexed base names.
+    pub(crate) fn clear_fn_keys_index(&mut self) {
+        self.fn_keys_by_base.clear();
+        self.fn_keys_index = FnKeysIndexState::default();
+    }
+
+    /// Set the base-name key index aside and leave an empty one, for a swap of
+    /// the whole routine tables (`runtime::routine_context`): the index
+    /// describes the functions map it was filled from.
+    // Cost: O(1).
+    pub(crate) fn take_fn_keys_index(&mut self) -> SavedFnKeysIndex {
+        SavedFnKeysIndex {
+            by_base: std::mem::take(&mut self.fn_keys_by_base),
+            state: std::mem::take(&mut self.fn_keys_index),
+        }
+    }
+
+    /// Put back an index [`Self::take_fn_keys_index`] set aside, once the
+    /// tables it describes are installed again.
+    // Cost: O(1) (the dropped index is freed in O(b), b = its base names).
+    pub(crate) fn restore_fn_keys_index(&mut self, saved: SavedFnKeysIndex) {
+        self.fn_keys_by_base = saved.by_base;
+        self.fn_keys_index = saved.state;
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// The functions map's keys now, for [`crate::runtime::Interpreter::invalidate_fn_resolution_since`].
+    // Cost: O(r), r = registered functions.
+    pub(crate) fn fn_key_snapshot(&self) -> std::collections::HashSet<Symbol> {
+        self.routines().functions.keys_materialized().copied().collect()
     }
 }
 

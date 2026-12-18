@@ -66,15 +66,19 @@ impl Interpreter {
                 return false;
             }
         }
-        if self.pending_call_arg_sources().is_some_and(|sources| {
-            sources.len() == args.len() && sources.iter().any(Option::is_some)
-        }) {
+        if self
+            .dispatch
+            .pending_call_arg_sources()
+            .is_some_and(|sources| {
+                sources.len() == args.len() && sources.iter().any(Option::is_some)
+            })
+        {
             return false;
         }
 
         // The one-shot channels the general binder consumes on every call
         // (see `closure_light_bind`).
-        self.discard_pending_call_arg_sources();
+        self.dispatch.discard_pending_call_arg_sources();
         self.dispatch.call_arg_source_slots.clear();
 
         // The real path publishes every positional argument as `@_` (the
@@ -109,7 +113,8 @@ impl Interpreter {
                 self.env_mut()
                     .remove_sym(Self::type_meta_key_for_sym(param.sym()));
             }
-            self.mark_readonly_sym_with(param.sym(), param.readonly());
+            self.lexicals
+                .mark_readonly_sym_with(param.sym(), param.readonly());
         }
         true
     }

@@ -152,8 +152,8 @@ impl Interpreter {
         let mixin_overrides = match self.place_env_get(place, &var_name).cloned() {
             Some(value) => match value.view() {
                 ValueView::Mixin(inner, overrides)
-                    if !self.mixin_role_has_method(&value, "DELETE-KEY")
-                        && !self.mixin_role_has_method(&value, "DELETE-POS") =>
+                    if !self.types.mixin_role_has_method(&value, "DELETE-KEY")
+                        && !self.types.mixin_role_has_method(&value, "DELETE-POS") =>
                 {
                     let inner = inner.as_ref().clone();
                     let overrides = overrides.as_ref().clone();

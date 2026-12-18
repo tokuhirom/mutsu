@@ -314,13 +314,13 @@ impl Interpreter {
         };
         if !registers {
             for role in Self::slang_handle_roles(grammar) {
-                for over in self.slang_role_rule_names(&role, SlangRoleKind::Grammar)? {
+                for over in self.types.slang_role_rule_names(&role, SlangRoleKind::Grammar)? {
                     if let Some(keyword) = declarator_keyword(&over.name)
                         && delegates_to_package_def(over.body.as_deref())
                     {
                         let decl =
-                            self.slang_declarator_from_candidate(keyword, over.body.as_deref());
-                        self.record_slang_declarator(decl);
+                            self.regex_state.slang_declarator_from_candidate(keyword, over.body.as_deref());
+                        self.regex_state.record_slang_declarator(decl);
                     }
                 }
             }
@@ -354,7 +354,7 @@ impl Interpreter {
                     SlangRoleKind::Grammar => self.regex_state.slang_grammar_roles.push(role.clone()),
                     SlangRoleKind::Actions => self.regex_state.slang_action_roles.push(role.clone()),
                 }
-                for over in self.slang_role_rule_names(&role, kind)? {
+                for over in self.types.slang_role_rule_names(&role, kind)? {
                     match kind {
                         SlangRoleKind::Grammar => {
                             slang_productions.insert(over.name.clone());
@@ -404,7 +404,7 @@ impl Interpreter {
                             rules.push(over);
                         } else if kind == SlangRoleKind::Grammar {
                             declarators.push(
-                                self.slang_declarator_from_candidate(keyword, over.body.as_deref()),
+                                self.regex_state.slang_declarator_from_candidate(keyword, over.body.as_deref()),
                             );
                         }
                         continue;
@@ -419,7 +419,7 @@ impl Interpreter {
         // compunits registers its declarators again each time; keep one entry
         // per keyword rather than growing the list without bound.
         for decl in declarators {
-            self.record_slang_declarator(decl);
+            self.regex_state.record_slang_declarator(decl);
         }
         Ok(Value::NIL)
     }

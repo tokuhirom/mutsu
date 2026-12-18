@@ -30,7 +30,7 @@ impl Interpreter {
             && let Some(&(unit, depth_at_push)) = self.module.module_loading_unit_stack.last()
             && self.routine_stack.len() == depth_at_push
         {
-            self.registry_mut().monkey_eval_units.insert(unit);
+            self.types.registry_mut().monkey_eval_units.insert(unit);
         }
         self.env_mut().insert_sym(
             MetaNs::Pragma.key_for_str(PRAGMA),
@@ -76,9 +76,9 @@ impl Interpreter {
                     .iter()
                     .rev()
                     .find_map(|frame| frame.def_file)
-                    .map(|file| self.unit_of_source_sym(Some(file)))
+                    .map(|file| self.io.unit_of_source_sym(Some(file)))
                     .unwrap_or_else(|| self.executing_unit_sym());
-                self.registry().monkey_eval_units.contains(&unit)
+                self.types.registry().monkey_eval_units.contains(&unit)
             }
         }
     }

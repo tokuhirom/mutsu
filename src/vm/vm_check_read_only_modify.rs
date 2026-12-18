@@ -65,7 +65,7 @@ impl Interpreter {
                     [slot] => self.locals.get(*slot as usize).cloned(),
                     _ => self.env().get(name).cloned(),
                 };
-                (self.readonly_kind_sym(sym), value)
+                (self.lexicals.readonly_kind_sym(sym), value)
             }
         };
         if !matches!(

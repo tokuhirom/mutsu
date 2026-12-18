@@ -222,7 +222,7 @@ impl Interpreter {
         // Distinguish X::Multi::NoMatch (method exists but no candidate
         // matched) from X::Method::NotFound (method does not exist at all,
         // e.g. submethod on ancestor only).
-        if self.has_visible_user_method(receiver_class_name, method_name) {
+        if self.types.has_visible_user_method(receiver_class_name, method_name) {
             // `self.new(:named)` on a concrete invocant whose class declares
             // user multi `new` candidates that don't match: Mu.new(*%attrinit)
             // is always available as a fallback multi candidate, exactly as
@@ -283,12 +283,12 @@ impl Interpreter {
             // are all `:D` (`multi method Bool(::?CLASS:D:)` on `C.Bool` is
             // `Mu.Bool`, False).
             if !matches!(inv_value.view(), ValueView::Mixin(..))
-                && !self.native_base_bypass_hit(&inv_value, Symbol::intern(method_name))
+                && !self.dispatch.native_base_bypass_hit(&inv_value, Symbol::intern(method_name))
                 && self
                     .lookup_proto_method(receiver_class_name, method_name)
                     .is_none()
             {
-                let mro = self.class_mro(receiver_class_name);
+                let mro = self.types.class_mro(receiver_class_name);
                 if Self::builtin_method_level(&mro, method_name).is_some() {
                     let v = self.run_core_type_builtin(inv_value, method_name, args)?;
                     return Ok((v, None));
@@ -332,27 +332,6 @@ impl Interpreter {
         )
     }
 
-    /// Whether `receiver_class_name` sees a user-declared, public `method_name`
-    /// candidate anywhere in its MRO (a `my` method only on the class itself).
-    /// It is what tells a failed dispatch apart as X::Multi::NoMatch (the
-    /// method exists, no candidate took the arguments) rather than
-    /// X::Method::NotFound.
-    // Cost: O(m * c), m = MRO length, c = `method_name` candidates per class.
-    pub(crate) fn has_visible_user_method(
-        &self,
-        receiver_class_name: &str,
-        method_name: &str,
-    ) -> bool {
-        self.class_mro(receiver_class_name).iter().any(|cn| {
-            self.registry()
-                .user_method_overloads(cn.as_str(), method_name)
-                .is_some_and(|ovs| {
-                    let is_ancestor = cn.as_str() != receiver_class_name;
-                    ovs.iter()
-                        .any(|d| !d.is_private && (!d.is_my || !is_ancestor))
-                })
-        })
-    }
 
     /// The `resolved == Some((owner_class, method_def))` leg of
     /// [`Self::run_instance_method_celled`], extracted (ADR-0019 E9c-2) so a
@@ -421,7 +400,7 @@ impl Interpreter {
         // A wrapped multi DISPATCHER (`runtime::dispatcher_wrap`) takes
         // precedence: its chain runs once, before candidate selection, and
         // ends in a re-dispatch of the whole multi instead of this winner.
-        if self.has_any_wrap_chains()
+        if self.types.has_any_wrap_chains()
             && let Some(outermost) = self.enter_method_wrap_chain(
                 receiver_class_name,
                 method_name,
@@ -433,9 +412,9 @@ impl Interpreter {
         {
             let mut call_args = vec![inv_value.clone()];
             call_args.extend(args);
-            self.shift_arg_sources_for_wrap_invocant();
+            self.dispatch.shift_arg_sources_for_wrap_invocant();
             let result = self.call_sub_value(outermost, call_args);
-            self.pop_method_samewith_context();
+            self.dispatch.pop_method_samewith_context();
             self.dispatch.method_dispatch_stack.pop();
             // The wrapped call mutated attributes (if any) through the live
             // cell; there is no `:=` reconcile on this path.
@@ -516,7 +495,7 @@ impl Interpreter {
             args,
             invocant,
         );
-        self.pop_method_samewith_context();
+        self.dispatch.pop_method_samewith_context();
         if pushed_dispatch {
             self.dispatch.pop_method_dispatch_frame_with_token(pushed_token);
         }
@@ -872,5 +851,29 @@ impl Interpreter {
             "internal error: forward_resolved_delegation reached for a non-delegation method on '{}' (should have been compiled on-demand)",
             receiver_class_name
         )))
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Whether `receiver_class_name` sees a user-declared, public `method_name`
+    /// candidate anywhere in its MRO (a `my` method only on the class itself).
+    /// It is what tells a failed dispatch apart as X::Multi::NoMatch (the
+    /// method exists, no candidate took the arguments) rather than
+    /// X::Method::NotFound.
+    // Cost: O(m * c), m = MRO length, c = `method_name` candidates per class.
+    pub(crate) fn has_visible_user_method(
+        &self,
+        receiver_class_name: &str,
+        method_name: &str,
+    ) -> bool {
+        self.class_mro(receiver_class_name).iter().any(|cn| {
+            self.registry()
+                .user_method_overloads(cn.as_str(), method_name)
+                .is_some_and(|ovs| {
+                    let is_ancestor = cn.as_str() != receiver_class_name;
+                    ovs.iter()
+                        .any(|d| !d.is_private && (!d.is_my || !is_ancestor))
+                })
+        })
     }
 }

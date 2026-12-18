@@ -47,7 +47,7 @@ impl Interpreter {
             false,
         );
         let saved_unit = def_file.map(|file| {
-            let unit = self.unit_of_source_sym(Some(file));
+            let unit = self.io.unit_of_source_sym(Some(file));
             std::mem::replace(&mut self.current_unit, unit)
         });
         // The body's call sites adopt their own lines (`TrInnerCall::line`);

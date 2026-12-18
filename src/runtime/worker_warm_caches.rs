@@ -107,8 +107,8 @@ impl Interpreter {
         let warm = untouched.then(|| WarmCaches {
             registry,
             routines,
-            registry_write_gen: self.registry_write_generation(),
-            registry_decl_gen: self.registry_decl_generation(),
+            registry_write_gen: self.types.registry_write_generation(),
+            registry_decl_gen: self.types.registry_decl_generation(),
             caches: std::mem::take(&mut self.caches),
             attr_type_constraint_cache: std::mem::take(&mut self.types.attr_type_constraint_cache),
             class_does_role_memo: std::mem::take(&mut self.types.class_does_role_memo),

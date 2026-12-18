@@ -31,7 +31,7 @@ impl Interpreter {
         // `Date.today`, `Date.new-from-daycount` and `DateTime.now` are rows of
         // the method table, found by their owner for the type object of the
         // class or a subclass (ADR-11276 §9.123).
-        if let Some(owners) = self.temporal_class_owners(&target)
+        if let Some(owners) = self.types.temporal_class_owners(&target)
             && let Some(result) = crate::builtins::method_table::invoke_owner(
                 self,
                 owners,
@@ -575,7 +575,7 @@ impl Interpreter {
                 Some(Ok(Value::seq(keys)))
             }
             ValueView::Hash(map) => {
-                if let Some(info) = self.container_type_metadata(&target)
+                if let Some(info) = self.types.container_type_metadata(&target)
                     && info.key_type.is_some()
                 {
                     // Object hash: use the original key objects embedded in the

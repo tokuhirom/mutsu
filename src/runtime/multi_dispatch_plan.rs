@@ -194,7 +194,7 @@ impl Interpreter {
         arg_keys: Option<&[Symbol]>,
         site: &CallSite,
     ) -> Option<BareMultiPlanKey> {
-        let units = self.is_unit_scoped_routine_name(name).then(|| {
+        let units = self.module.is_unit_scoped_routine_name(name).then(|| {
             (
                 self.current_unit,
                 self.executing_unit_sym(),
@@ -222,8 +222,8 @@ impl Interpreter {
                 .routine_stack()
                 .last()
                 .and_then(|frame| frame.lexical_package),
-            proto_generation: self.routines().proto_generation(),
-            subsets: self.registry().subsets.len(),
+            proto_generation: self.types.routines().proto_generation(),
+            subsets: self.types.registry().subsets.len(),
             visibility,
             units,
             captured: None,
@@ -254,7 +254,7 @@ impl Interpreter {
             .collect();
         let base_keys = self.fn_keys_for_base(name);
         let mut candidates: Vec<(String, Arc<FunctionDef>)> = {
-            let registry = self.routines();
+            let registry = self.types.routines();
             base_keys
                 .iter()
                 .filter_map(|key| registry.functions.get(key).map(|def| (key, def)))
@@ -444,8 +444,8 @@ impl Interpreter {
                     .last()
                     .and_then(|frame| frame.lexical_package)
             && {
-                let registry = self.registry();
-                let routines = self.routines();
+                let registry = self.types.registry();
+                let routines = self.types.routines();
                 key.proto_generation == routines.proto_generation()
                     && key.subsets == registry.subsets.len()
             }

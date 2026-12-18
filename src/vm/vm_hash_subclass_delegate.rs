@@ -138,6 +138,7 @@ impl Interpreter {
     // Cost: O(d), d = ancestors.
     fn instance_mro_has_associative_base(&self, class_name: &str) -> bool {
         if self
+            .types
             .mro_readonly(class_name)
             .iter()
             .any(|n| Self::is_associative_base(n))
@@ -146,7 +147,7 @@ impl Interpreter {
         }
         // A parameterized name (`TypedHash[Int]`) keeps its own handling.
         !class_name.contains('[')
-            && !self.registry().classes.contains_key(class_name)
+            && !self.types.registry().classes.contains_key(class_name)
             && crate::builtin_types::catalog::builtin_type_mro_syms(class_name)
                 .is_some_and(|mro| mro.iter().any(|n| Self::is_associative_base(&n.resolve())))
     }
@@ -176,7 +177,7 @@ impl Interpreter {
         let cn = inst_class.resolve();
         if honor_user_override
             && (self.has_user_method(&cn, method)
-                || (self.registry().role_associative_base(&cn).is_some()
+                || (self.types.registry().role_associative_base(&cn).is_some()
                     && self.has_user_method_including_role(&cn, method)))
         {
             return None;
@@ -185,7 +186,7 @@ impl Interpreter {
             return None;
         }
         if !self.instance_mro_has_associative_base(&cn)
-            && !self.registry().role_associative_base(&cn).is_some()
+            && !self.types.registry().role_associative_base(&cn).is_some()
         {
             return None;
         }
@@ -261,6 +262,7 @@ impl Interpreter {
             // out a container as rakudo does (PDF::COS::Tie::Hash); only a value
             // that names no variable stays a read-only cell.
             let from_variable = self
+                .dispatch
                 .pending_call_arg_sources()
                 .and_then(|sources| sources.get(1))
                 .is_some_and(|name| name.is_some());
@@ -393,7 +395,7 @@ impl Interpreter {
         }
         let cn = inst_class.resolve();
         if self.has_user_method(&cn, method)
-            || (self.registry().role_associative_base(&cn).is_some()
+            || (self.types.registry().role_associative_base(&cn).is_some()
                 && self.has_user_method_including_role(&cn, method))
         {
             return None;
@@ -402,7 +404,7 @@ impl Interpreter {
             return None;
         }
         if !self.instance_mro_has_associative_base(&cn)
-            && !self.registry().role_associative_base(&cn).is_some()
+            && !self.types.registry().role_associative_base(&cn).is_some()
         {
             return None;
         }

@@ -105,7 +105,7 @@ impl Interpreter {
     }
 
     fn hash_contains(&mut self, hash: &ValueMap, needle: &Value, whole: &Value) -> bool {
-        if let Some(info) = self.container_type_metadata(whole)
+        if let Some(info) = self.types.container_type_metadata(whole)
             && let Some(key_type) = info.key_type
         {
             if key_type != "Any" && key_type != "Mu" && !self.type_matches_value(&key_type, needle)

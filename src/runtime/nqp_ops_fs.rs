@@ -255,7 +255,7 @@ impl Interpreter {
                         ))
                     })
             }
-            _ => return self.call_nqp_op_decoder(op, args),
+            _ => return self.types.call_nqp_op_decoder(op, args),
         })
     }
 }

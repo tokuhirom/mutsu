@@ -54,7 +54,7 @@ impl Interpreter {
         };
         let serves = |this: &mut Self, method: &str| {
             this.has_user_method(&cn, method)
-                || (mixed && this.mixin_composes_method(target, method))
+                || (mixed && this.types.mixin_composes_method(target, method))
         };
         if serves(self, primary) {
             Some(primary)

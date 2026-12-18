@@ -152,7 +152,7 @@ impl Interpreter {
         // is `[Buf]` in raku too), and the declared type
         // was then rebuilt from that wrapper.
         let is_type = matches!(sigil, '@' | '%')
-            .then(|| self.attribute_is_type_in_mro(class_key, key))
+            .then(|| self.types.attribute_is_type_in_mro(class_key, key))
             .flatten();
         let coerced = if let Some(type_name) = is_type {
             self.coerce_value_to_is_type(&type_name, sigil, value)?

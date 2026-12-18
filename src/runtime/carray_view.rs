@@ -155,8 +155,8 @@ impl Interpreter {
         // `is repr('CArray')` boxes an unmanaged CArray, its element type
         // coming from `.^array_type` (a CStruct field of such a class reads
         // back this way, `cstruct_layout`).
-        let is_carray = self.is_carray_repr_class(class.as_str());
-        if !is_carray && !self.registry().cpointer_classes.contains(class.as_str()) {
+        let is_carray = self.types.is_carray_repr_class(class.as_str());
+        if !is_carray && !self.types.registry().cpointer_classes.contains(class.as_str()) {
             return None;
         }
         let instance = self.create_instance(class);
@@ -172,7 +172,7 @@ impl Interpreter {
                         "nativecast: a CArray type without an element type cannot view C memory",
                     )));
                 };
-                let Some((width, kind)) = self.native_elem_encoding(&elem) else {
+                let Some((width, kind)) = self.types.native_elem_encoding(&elem) else {
                     // A reference element (`CArray[Str]`, `CArray[Pointer]`,
                     // a CStruct class): the C memory is an array of
                     // addresses, read and written through `carray_ref`'s

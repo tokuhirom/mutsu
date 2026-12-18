@@ -81,7 +81,7 @@ impl Interpreter {
             let tables = self.module.lexical_imports.read();
             chain.retain(|id| tables.trait_sets.contains(id));
         }
-        match self.lexical_import_binding(&chain, name)? {
+        match self.module.lexical_import_binding(&chain, name)? {
             crate::runtime::lexical_imports::LexicalImport::Code(value) => Some(value),
             crate::runtime::lexical_imports::LexicalImport::Routine(_) => None,
         }

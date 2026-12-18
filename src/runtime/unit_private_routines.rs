@@ -152,7 +152,7 @@ impl Interpreter {
         module: Option<&str>,
     ) {
         let candidates: Vec<(Symbol, String)> = self
-            .routines()
+            .types.routines()
             .functions
             .keys_materialized()
             .filter_map(|k| {
@@ -299,13 +299,13 @@ impl Interpreter {
             })
             // Only package-less `GLOBAL::` keys, which never defer
             // (ADR-21203 §2.2): the materialized entries are all of them.
-            .filter(|(key, _)| self.routines().functions.materialized_contains(*key))
+            .filter(|(key, _)| self.types.routines().functions.materialized_contains(*key))
             .collect();
         if candidates.is_empty() {
             return;
         }
         let multi_names: std::collections::HashSet<String> = self
-            .routines()
+            .types.routines()
             .functions
             .keys_materialized()
             .filter_map(|k| {
@@ -332,7 +332,7 @@ impl Interpreter {
             // other scope the load happened to run inside) left the importer's
             // bodies with "Unknown function" (#10232).
             let def = if self.module.world.module_registered_functions.read().contains(&key) {
-                let Some(def) = self.routines().functions.get_materialized(key).cloned() else {
+                let Some(def) = self.types.routines().functions.get_materialized(key).cloned() else {
                     continue;
                 };
                 def
@@ -488,27 +488,6 @@ impl Interpreter {
     }
 
 
-    /// True when `name` resolves differently depending on which compilation
-    /// unit is asking, and therefore must not be answered from (or written to)
-    /// the name-keyed resolution caches, which are not keyed by unit.
-    #[inline]
-    pub(crate) fn is_unit_scoped_routine_name(&self, name: &str) -> bool {
-        if self.module.world.unit_private_names.read().is_empty()
-            && self
-                .module
-                .world.module_visibility.read()
-                .module_routine_providers
-                .is_empty()
-            && self
-                .module
-                .world.module_visibility.read()
-                .main_shadowing_routines
-                .is_empty()
-        {
-            return false;
-        }
-        Symbol::lookup(name).is_some_and(|s| self.module.is_unit_scoped_routine_sym(s))
-    }
 
 }
 
@@ -579,7 +558,7 @@ impl crate::runtime::module_state::ModuleState {
         None
     }
 
-    /// [`Interpreter::is_unit_scoped_routine_name`] for an already-interned name. A
+    /// [`crate::runtime::module_state::ModuleState::is_unit_scoped_routine_name`] for an already-interned name. A
     /// module's own `our sub` counts too: whether it resolves depends on where
     /// the module is merged (ADR-11136).
     #[inline]
@@ -599,5 +578,27 @@ impl crate::runtime::module_state::ModuleState {
         }
         let private = self.world.unit_private_names.read();
         !private.is_empty() && private.contains(&name)
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// True when `name` resolves differently depending on which compilation
+    /// unit is asking, and therefore must not be answered from (or written to)
+    /// the name-keyed resolution caches, which are not keyed by unit.
+    #[inline]
+    pub(crate) fn is_unit_scoped_routine_name(&self, name: &str) -> bool {
+        if self.world.unit_private_names.read().is_empty()
+            && self
+                .world.module_visibility.read()
+                .module_routine_providers
+                .is_empty()
+            && self
+                .world.module_visibility.read()
+                .main_shadowing_routines
+                .is_empty()
+        {
+            return false;
+        }
+        Symbol::lookup(name).is_some_and(|s| self.is_unit_scoped_routine_sym(s))
     }
 }

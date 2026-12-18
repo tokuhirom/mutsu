@@ -28,7 +28,7 @@ impl Interpreter {
     if cx.is_hoisted_shell != super::registration_class::HoistedShell::Forward {
         let compose_key = format!("class:{}:{resolved_parent_name}", cx.name);
         if self
-            .registry_mut()
+            .types.registry_mut()
             .composed_role_bodies
             .insert(compose_key.clone())
         {
@@ -64,7 +64,7 @@ impl Interpreter {
                 )
             })();
             if run.is_err() {
-                self.registry_mut()
+                self.types.registry_mut()
                     .composed_role_bodies
                     .remove(&compose_key);
             }
@@ -93,7 +93,7 @@ impl Interpreter {
             // The role's methods are already in the class, but the body runs
             // before Rakudo adds them: `::?CLASS.^find_method` in the body
             // finds a parent's method, not the role's own (#11628).
-            let hidden = self.hide_role_methods_of(name, &body.base_role_name);
+            let hidden = self.types.hide_role_methods_of(name, &body.base_role_name);
             let result = self.run_role_bodies_of_composition(
                 cx,
                 &body.base_role_name,
@@ -103,7 +103,7 @@ impl Interpreter {
                 &body.role_arg_values,
             );
             {
-                let mut registry = self.registry_mut();
+                let mut registry = self.types.registry_mut();
                 for (method, defs) in hidden {
                     registry.set_user_methods(owner, method, defs);
                 }
@@ -112,7 +112,7 @@ impl Interpreter {
             // What the body filed for the composed methods' captures, and
             // the types its `use` brought in, apply now that it has run.
             self.reapply_composed_nested_method_captures(&body.base_role_name, name);
-            for ancestor in self.role_ancestor_names(&body.base_role_name) {
+            for ancestor in self.types.role_ancestor_names(&body.base_role_name) {
                 self.reapply_composed_nested_method_captures(&ancestor, name);
             }
             self.revalidate_pending_role_param_type_checks(&body.role.pending_param_type_checks)?;
@@ -122,7 +122,7 @@ impl Interpreter {
         // through these bindings.
         let bindings = std::mem::take(&mut cx.out.class_role_param_bindings);
         if !bindings.is_empty() {
-            self.registry_mut()
+            self.types.registry_mut()
                 .class_role_param_bindings
                 .entry(name.to_string())
                 .or_default()
@@ -131,6 +131,9 @@ impl Interpreter {
         Ok(())
     }
 
+}
+
+impl crate::runtime::type_state::TypeState {
     /// Take the candidates `role` composed into `class` out of its method
     /// table, returning every touched name's full candidate list so the
     /// caller can put the table back exactly as it was.

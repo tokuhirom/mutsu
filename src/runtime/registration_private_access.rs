@@ -41,13 +41,13 @@ impl Interpreter {
         &self,
         class_name: &str,
     ) -> Result<(), RuntimeError> {
-        if !self.registry().classes.contains_key(class_name) {
+        if !self.types.registry().classes.contains_key(class_name) {
             return Ok(());
         }
         // ADR-0019 F4c-1: enumerate via the canonical reverse index instead
         // of `class_def.methods.values()` (zero-mismatch shadow-checked
         // across the full local `t/` suite before this cutover).
-        let registry = self.registry();
+        let registry = self.types.registry();
         for method_name in registry.owner_method_names(class_name) {
             let method_name = method_name.resolve();
             let Some(overloads) = registry.user_method_overloads(class_name, &method_name) else {
@@ -83,7 +83,7 @@ impl Interpreter {
             Some(ValueView::Instance { class_name, .. }) => class_name.resolve(),
             _ => return Ok(()),
         };
-        if !self.registry().classes.contains_key(&class_name) {
+        if !self.types.registry().classes.contains_key(&class_name) {
             return Ok(());
         }
         self.check_private_calls_exist(&class_name, stmts)
@@ -205,7 +205,7 @@ impl<'ast> Visit<'ast> for PrivateAccess<'_> {
                     // the run-time check decides once it is complete (#21511).
                     let owner_stubbed = || {
                         self.interp
-                            .registry()
+                            .types.registry()
                             .class_stubs
                             .contains(canonical_owner.as_str())
                     };
@@ -307,7 +307,7 @@ impl<'ast> Visit<'ast> for PrivateCallsExist<'_> {
             }
             let has_method = self
                 .interp
-                .registry()
+                .types.registry()
                 .user_method_overloads(self.class_name, &method_name)
                 .is_some_and(|overloads| overloads.iter().any(|md| md.is_private));
             if !has_method {

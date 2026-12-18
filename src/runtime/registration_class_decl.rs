@@ -101,7 +101,7 @@ impl Interpreter {
         modifiers: ClassDeclModifiers<'_>,
     ) -> Result<Vec<String>, RuntimeError> {
         self.caches.clear_private_zeroarg_method_cache();
-        self.clear_class_site_stamp(name);
+        self.types.clear_class_site_stamp(name);
         self.publish_same_named_outer_package(name);
         // Mark this as a user-declared class so its collected attribute list is
         // authoritative for accessor resolution (undeclared `.name` -> NotFound).
@@ -110,8 +110,8 @@ impl Interpreter {
         // Loading a child module can vivify this namespace before the class
         // is declared. The class uses its own HOW from here on, including for
         // the `$*PACKAGE.HOW` its method traits see while the body registers.
-        if self.registry().package_kinds.get(name) == Some(&crate::ast::PackageKind::Package) {
-            self.registry_mut().package_kinds.remove(name);
+        if self.types.registry().package_kinds.get(name) == Some(&crate::ast::PackageKind::Package) {
+            self.types.registry_mut().package_kinds.remove(name);
         }
         let ClassDeclModifiers {
             is_grammar,
@@ -174,7 +174,7 @@ impl Interpreter {
         // names no role, still does them. A role with pre-evaluated bracket
         // arguments keeps composing at the stub.
         let (parents, does_parents, parent_pre_args) =
-            self.carry_stub_class_does(name, is_stub_body, parents, does_parents, parent_pre_args);
+            self.types.carry_stub_class_does(name, is_stub_body, parents, does_parents, parent_pre_args);
         let parent_pre_args = parent_pre_args.as_ref();
         // A declared class (not an `augment`) that shadows a built-in type's
         // name and names no parent class is an ordinary class: it inherits
@@ -185,7 +185,7 @@ impl Interpreter {
             .is_some()
             && !parents.iter().any(|p| {
                 let base = p.split_once('[').map(|(b, _)| b).unwrap_or(p);
-                !self.registry().roles.contains_key(base)
+                !self.types.registry().roles.contains_key(base)
             }) {
             parents.iter().cloned().chain(["Any".to_string()]).collect()
         } else {
@@ -204,24 +204,24 @@ impl Interpreter {
         // can be rolled back if the new body fails.
         let snapshot = ClassRegSnapshot::capture(self, name);
         // Clear `is Type` trait entries for this class (they'll be re-populated from the body).
-        self.registry_mut()
+        self.types.registry_mut()
             .class_attribute_is_types
             .retain(|(cn, _), _| cn != name);
 
-        self.check_class_role_redeclaration(name, is_lexical, is_stub_body)?;
+        self.types.check_class_role_redeclaration(name, is_lexical, is_stub_body)?;
 
         // If this is a stub registration but the class already exists and is
         // NOT a stub (i.e., it was already filled in by a hoisted real
         // declaration), skip the stub registration to avoid overwriting the
         // real class definition.
         if is_stub_body
-            && self.registry().classes.contains_key(name)
-            && !self.registry().class_stubs.contains(name)
+            && self.types.registry().classes.contains_key(name)
+            && !self.types.registry().class_stubs.contains(name)
         {
             return Ok(Vec::new());
         }
         if !is_stub_body {
-            self.registry_mut().composed_classes.remove(name);
+            self.types.registry_mut().composed_classes.remove(name);
         }
 
         // `Metamodel::AttributeContainer`'s `rw` flag: `class C is rw` is
@@ -249,12 +249,12 @@ impl Interpreter {
         // class apart from a lexical one that is only still present because
         // mutsu has no scope-exit cleanup for `registry().classes`.
         if is_lexical {
-            self.registry_mut().lexical_classes.insert(name.to_string());
+            self.types.registry_mut().lexical_classes.insert(name.to_string());
         } else {
-            self.registry_mut().lexical_classes.remove(name);
+            self.types.registry_mut().lexical_classes.remove(name);
         }
         if crate::runtime::method_type_decls::methods_declare_types(method_decls) {
-            self.registry_mut()
+            self.types.registry_mut()
                 .classes_with_method_type_decls
                 .insert(name.to_string());
         }
@@ -299,7 +299,7 @@ impl Interpreter {
             };
             (held_parents.as_slice(), held_pre_args.as_slice())
         };
-        let mut class_def = self.begin_class_def(
+        let mut class_def = self.types.begin_class_def(
             name,
             parents,
             &non_inheritance_parents,
@@ -331,7 +331,7 @@ impl Interpreter {
         // restore from `snapshot` so the attempt does not leave the
         // still-valid previous class (whose `ClassDef` in `registry.
         // classes` is untouched at this point either way) methodless.
-        self.registry_mut()
+        self.types.registry_mut()
             .clear_user_methods_for_owner(crate::symbol::Symbol::intern(name));
         // The metaobject a `use`d module's EXPORTHOW mapping supplies exists
         // before roles compose: a composed role's attribute trait reaches
@@ -340,7 +340,7 @@ impl Interpreter {
         // default HOW; what is still a bare mixin after that is stale.
         self.install_class_exporthow(name, parents)?;
         if !traits_ran_in_shell {
-            self.clear_stale_how_mixin(name);
+            self.types.clear_stale_how_mixin(name);
         }
         // Compose roles listed in the parents (from "does Role" or "is Role" in class header)
         let RoleCompositionOutcome {
@@ -371,14 +371,14 @@ impl Interpreter {
             cx.out
         };
         if class_role_param_bindings.is_empty() {
-            self.registry_mut().class_role_param_bindings.remove(name);
+            self.types.registry_mut().class_role_param_bindings.remove(name);
         } else {
-            self.registry_mut()
+            self.types.registry_mut()
                 .class_role_param_bindings
                 .insert(name.to_string(), class_role_param_bindings);
         }
-        self.install_role_puns(&punned_roles, &hidden_punned_role_bases);
-        self.record_class_composed_roles(
+        self.types.install_role_puns(&punned_roles, &hidden_punned_role_bases);
+        self.types.record_class_composed_roles(
             name,
             &mut class_def,
             &composed_roles_list,
@@ -405,7 +405,7 @@ impl Interpreter {
                     .map_or(*t, |(_, target)| Symbol::intern(target))
             })
             .collect();
-        if self.publish_class_shell(
+        if self.types.publish_class_shell(
             name,
             &trusts,
             &class_def,
@@ -519,10 +519,10 @@ impl Interpreter {
         // execute after this declaration, often from another compunit. Keep
         // the declaring unit so those evaluations can still see this file's
         // private top-level routines.
-        let declaring_unit = self.unit_of_declaring_file(self.current_source_file().as_deref());
+        let declaring_unit = self.io.unit_of_declaring_file(self.current_source_file().as_deref());
         crate::runtime::cow_table_mut(&mut self.module.world.class_declaring_units.write_guard())
             .insert(name.to_string(), declaring_unit);
-        if !deferred_body_parents.is_empty() && !self.registry().class_how_values.contains_key(name)
+        if !deferred_body_parents.is_empty() && !self.types.registry().class_how_values.contains_key(name)
         {
             // An `also is Grammar` of the body makes the class a grammar only now.
             self.install_class_exporthow(name, &final_parents)?;
@@ -539,7 +539,7 @@ type CarriedParents<'a> = (
     std::borrow::Cow<'a, [Option<&'a [crate::opcode::DeclTraitArg]>]>,
 );
 
-impl Interpreter {
+impl crate::runtime::type_state::TypeState {
     /// Hold a class stub's `does` roles until the real declaration, and give
     /// them back to it (#21790). rakudo only adds a stub's roles to the type;
     /// they compose with the real body. The stub's `is` parents are given to

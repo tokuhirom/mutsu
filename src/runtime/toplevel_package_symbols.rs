@@ -91,32 +91,10 @@ impl Interpreter {
     /// record is what answers for it.
     // Cost: O(1) avg, a few hash probes.
     pub(crate) fn has_type_or_package_kind(&self, name: &str) -> bool {
-        self.has_type_direct(name) || self.is_qualified_package_decl(name)
+        self.has_type_direct(name) || self.types.is_qualified_package_decl(name)
     }
 
-    /// Whether a non-`my` `package`/`module`/`grammar` was declared under the
-    /// qualified name `name`. Such a declaration a module's mainline makes is
-    /// not bound in the frame env (ADR-0084 §7.6); its kind record
-    /// (`Registry::package_kinds`) is the persistent answer.
-    // Cost: O(|name|) to classify, plus O(1) avg hash probes.
-    pub(crate) fn is_qualified_package_decl(&self, name: &str) -> bool {
-        crate::qualified::is_qualified_str(name)
-            && self.registry().package_kinds.contains_key(name)
-            && !self.types.is_my_scoped_package_item(name)
-    }
 
-    /// Whether the bare `name` is a `package`/`module` the program declared at
-    /// its top level (not `my`-scoped): an indirect `::($name)` from any
-    /// compunit finds it, as it is a GLOBAL member in rakudo. Such a bare
-    /// declaration is not bound in the frame env of another compunit's
-    /// routine.
-    // Cost: O(|name|) to classify, plus O(1) avg hash probes.
-    pub(crate) fn is_bare_package_decl(&self, name: &str) -> bool {
-        !crate::qualified::is_qualified_str(name)
-            && !name.starts_with(['$', '@', '%', '&'])
-            && self.registry().package_kinds.contains_key(name)
-            && !self.types.is_my_scoped_package_item(name)
-    }
 
     /// Bind the package-qualified symbol `name` to `value`: in
     /// [`ModuleToplevel::package_symbols`](super::toplevel_callable_ids::ModuleToplevel::package_symbols) when a module's mainline makes the
@@ -210,5 +188,31 @@ impl crate::runtime::module_state::ModuleState {
             return None;
         }
         self.module_toplevel.package_symbols.get(&sym)
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Whether a non-`my` `package`/`module`/`grammar` was declared under the
+    /// qualified name `name`. Such a declaration a module's mainline makes is
+    /// not bound in the frame env (ADR-0084 §7.6); its kind record
+    /// (`Registry::package_kinds`) is the persistent answer.
+    // Cost: O(|name|) to classify, plus O(1) avg hash probes.
+    pub(crate) fn is_qualified_package_decl(&self, name: &str) -> bool {
+        crate::qualified::is_qualified_str(name)
+            && self.registry().package_kinds.contains_key(name)
+            && !self.is_my_scoped_package_item(name)
+    }
+
+    /// Whether the bare `name` is a `package`/`module` the program declared at
+    /// its top level (not `my`-scoped): an indirect `::($name)` from any
+    /// compunit finds it, as it is a GLOBAL member in rakudo. Such a bare
+    /// declaration is not bound in the frame env of another compunit's
+    /// routine.
+    // Cost: O(|name|) to classify, plus O(1) avg hash probes.
+    pub(crate) fn is_bare_package_decl(&self, name: &str) -> bool {
+        !crate::qualified::is_qualified_str(name)
+            && !name.starts_with(['$', '@', '%', '&'])
+            && self.registry().package_kinds.contains_key(name)
+            && !self.is_my_scoped_package_item(name)
     }
 }

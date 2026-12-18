@@ -12,7 +12,7 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         match method {
             "create_type" => self.types.mp_create_type(args),
-            "configure_type_checking" => self.mp_configure_type_checking(args),
+            "configure_type_checking" => self.types.mp_configure_type_checking(args),
             "compose_type" => self.types.mp_compose_type(args),
             "rebless" => self.types.mp_rebless(args),
             "is_type" => self.mp_is_type(args),
@@ -28,64 +28,6 @@ impl Interpreter {
     }
 
 
-    /// Metamodel::Primitives.configure_type_checking($type, @cache, :$authoritative, :$call_accepts)
-    fn mp_configure_type_checking(&mut self, args: Vec<Value>) -> Result<Value, RuntimeError> {
-        let type_val = args
-            .first()
-            .cloned()
-            .ok_or_else(|| RuntimeError::new("configure_type_checking requires a type argument"))?;
-
-        // Second arg is the type check cache (array of types)
-        let cache = if let Some(cache_val) = args.get(1) {
-            match cache_val.view() {
-                ValueView::Array(items, _) => Some(items.to_vec()),
-                _ => None,
-            }
-        } else {
-            None
-        };
-
-        let mut authoritative = false;
-        let mut call_accepts = false;
-
-        for arg in args.iter().skip(2) {
-            if let ValueView::Pair(k, v) = arg.view() {
-                match k.as_str() {
-                    "authoritative" => authoritative = v.truthy(),
-                    "call_accepts" => call_accepts = v.truthy(),
-                    _ => {}
-                }
-            }
-        }
-
-        let id = match type_val.view() {
-            ValueView::CustomType(c) => c.id,
-            // A class declared with `class` (JSONHound's `Either`).
-            ValueView::Package(name) if self.registry().classes.contains_key(name.as_str()) => {
-                self.configure_class_type_checking(
-                    name.resolve(),
-                    super::class_type_check::ClassTypeCheck {
-                        cache,
-                        authoritative,
-                        call_accepts,
-                    },
-                );
-                return Ok(type_val);
-            }
-            _ => {
-                return Err(RuntimeError::new(
-                    "configure_type_checking: first argument must be a custom type or a class",
-                ));
-            }
-        };
-        if let Some(data) = self.types.custom_type_data.get_mut(&id) {
-            data.type_check_cache = cache;
-            data.authoritative = authoritative;
-            data.call_accepts = call_accepts;
-        }
-
-        Ok(type_val)
-    }
 
 
     fn custom_type_id(type_val: &Value, op: &str) -> Result<u64, RuntimeError> {
@@ -198,11 +140,6 @@ impl Interpreter {
         Ok(result)
     }
 
-    /// `nqp::setparameterizer($type, $code)`.
-    // Cost: O(1).
-    pub(crate) fn nqp_set_parameterizer(&mut self, args: Vec<Value>) -> Result<Value, RuntimeError> {
-        self.types.mp_set_parameterizer(args)
-    }
 
     /// `nqp::parameterizetype($type, $params)`.
     // Cost: O(p * a) per lookup, as `Metamodel::Primitives.parameterize_type`.
@@ -395,18 +332,18 @@ impl Interpreter {
         };
         // The HOW type must be a user-declared class (a stale/foreign stash
         // entry is ignored rather than failing the grammar declaration).
-        if !self.registry().classes.contains_key(&how_class) {
+        if !self.types.registry().classes.contains_key(&how_class) {
             return Ok(());
         }
         let instance = self.call_method_with_values(how_type, "new", Vec::new())?;
         // `class_mro` computes and caches the MRO on demand — `ClassDef::mro`
         // itself is lazily filled and still empty right after a module load.
-        let has_user_find_method = self.class_mro(&how_class).iter().any(|c| {
-            self.registry()
+        let has_user_find_method = self.types.class_mro(&how_class).iter().any(|c| {
+            self.types.registry()
                 .user_method_overloads(c.as_str(), "find_method")
                 .is_some()
         });
-        let mut reg = self.registry_mut();
+        let mut reg = self.types.registry_mut();
         reg.class_how_values
             .insert(grammar_name.to_string(), instance.clone());
         if has_user_find_method {
@@ -433,7 +370,7 @@ impl Interpreter {
         // is H`): it is punned into a class that inherits the HOW it names,
         // so its `.new` is the metaobject.
         let role_how = !matches!(how_type.view(), ValueView::Package(sym)
-            if self.registry().classes.contains_key(&sym.resolve()))
+            if self.types.registry().classes.contains_key(&sym.resolve()))
             && self.is_role_application(&how_type);
         let how_class = match how_type.view() {
             _ if role_how => String::new(),
@@ -442,14 +379,14 @@ impl Interpreter {
         };
         // The HOW type must be a user-declared class (a stale/foreign stash
         // entry is ignored rather than failing the class declaration).
-        if !role_how && !self.registry().classes.contains_key(&how_class) {
+        if !role_how && !self.types.registry().classes.contains_key(&how_class) {
             return Ok(false);
         }
         // `class_mro` computes and caches the MRO on demand — `ClassDef::mro`
         // itself is lazily filled and still empty right after a module load.
         let mut has_user_compose = !role_how
-            && self.class_mro(&how_class).iter().any(|c| {
-                self.registry()
+            && self.types.class_mro(&how_class).iter().any(|c| {
+                self.types.registry()
                     .user_method_overloads(c.as_str(), "compose")
                     .is_some()
             });
@@ -458,13 +395,13 @@ impl Interpreter {
         // mixed into it (`$class.HOW does R[Arg]`, role arguments included) is
         // the metaobject now, and re-deriving it from the mixin's role names
         // below would lose the arguments.
-        if keep_shell_how && self.registry().class_how_values.contains_key(class_name) {
+        if keep_shell_how && self.types.registry().class_how_values.contains_key(class_name) {
             return Ok(has_user_compose);
         }
         if role_how
             && let Some((role_name, _, _)) = self.extract_role_application(&how_type)
         {
-            has_user_compose = self.role_has_method(&role_name, "compose");
+            has_user_compose = self.types.role_has_method(&role_name, "compose");
         }
         let mut instance = self.call_method_with_values(how_type, "new", Vec::new())?;
         // A hoisted forward declaration composed the class's roles (and ran
@@ -472,7 +409,7 @@ impl Interpreter {
         // module's EXPORTHOW mapping was imported: the roles its traits mixed
         // into that HOW belong to the superseding one too.
         let earlier_mixins: Vec<String> = match self
-            .registry()
+            .types.registry()
             .class_how_values
             .get(class_name)
             .map(Value::view)
@@ -492,59 +429,24 @@ impl Interpreter {
             attributes.insert("__mutsu_how_target", Value::str(class_name.to_string()));
         }
         if !role_how {
-            self.note_user_find_method_how(&how_class, class_name, &instance);
+            self.types.note_user_find_method_how(&how_class, class_name, &instance);
         }
-        self.registry_mut()
+        self.types.registry_mut()
             .class_how_values
             .insert(class_name.to_string(), instance);
         Ok(has_user_compose)
     }
 
-    /// Record `instance` as `class_name`'s method-lookup hook when its HOW class
-    /// (or an ancestor) declares a user `find_method`.
-    // Cost: O(m), m = the HOW class's MRO length.
-    pub(crate) fn note_user_find_method_how(
-        &mut self,
-        how_class: &str,
-        class_name: &str,
-        instance: &Value,
-    ) {
-        let has_user_find_method = self.class_mro(how_class).iter().any(|c| {
-            self.registry()
-                .user_method_overloads(c.as_str(), "find_method")
-                .is_some()
-        });
-        if has_user_find_method {
-            crate::runtime::find_method_intercept::note_user_find_method();
-            self.registry_mut()
-                .class_find_method_how
-                .insert(class_name.to_string(), instance.clone());
-        }
-    }
 
     /// Whether `class_name`'s HOW is a `does`-mixin carrying a user `compose`
     /// hook (a role mixed in by a class trait: `$class.HOW does SomeRole`).
     pub(crate) fn class_how_compose_hook(&self, class_name: &str) -> bool {
-        self.registry()
+        self.types.registry()
             .class_how_values
             .get(class_name)
             .is_some_and(|how| self.mixin_has_compose_hook(how))
     }
 
-    /// Whether `role_name` declares an attribute with a custom trait: the
-    /// trait handler may mix a meta-role (with a `specialize`) into the role's HOW.
-    // Cost: O(p), p = recorded attribute-trait entries.
-    pub(crate) fn role_has_attribute_trait_hooks(&self, role_name: &str) -> bool {
-        let registry = self.registry();
-        registry
-            .role_attribute_pending_traits
-            .keys()
-            .any(|(role, _)| role == role_name)
-            || registry
-                .class_attribute_trait_objects
-                .keys()
-                .any(|(role, _)| role == role_name)
-    }
 
     /// Compose a synthesized mixin type (`C+{R}`) whose HOW a role's `specialize`
     /// hook mixed a meta-role into, as the class declaration op does for a
@@ -553,7 +455,7 @@ impl Interpreter {
     /// such a HOW.
     // Cost: O(1) without a HOW mixin; else the hooks' own cost.
     pub(crate) fn compose_mixin_class_how(&mut self, class_name: &str) -> Result<(), RuntimeError> {
-        let Some(how) = self.registry().class_how_values.get(class_name).cloned() else {
+        let Some(how) = self.types.registry().class_how_values.get(class_name).cloned() else {
             return Ok(());
         };
         if !Self::is_how_with_role_mixed_in(&how) {
@@ -562,7 +464,7 @@ impl Interpreter {
         if self.class_how_compose_hook(class_name) {
             let type_obj = Value::package(Symbol::intern(class_name));
             self.call_method_with_values(how, "compose", vec![type_obj])?;
-        } else if !self.registry().composed_classes.contains(class_name) {
+        } else if !self.types.registry().composed_classes.contains(class_name) {
             self.mop_compose(vec![Value::package(Symbol::intern(class_name))])?;
         }
         self.run_how_compose_overrides(class_name)
@@ -578,11 +480,11 @@ impl Interpreter {
         class_name: &str,
     ) -> Result<(), RuntimeError> {
         let (mine, rest): (Vec<_>, Vec<_>) = std::mem::take(
-            &mut self.registry_mut().pending_role_specialize,
+            &mut self.types.registry_mut().pending_role_specialize,
         )
         .into_iter()
         .partition(|(class, _, _)| class == class_name);
-        self.registry_mut().pending_role_specialize = rest;
+        self.types.registry_mut().pending_role_specialize = rest;
         for (_, key, role_name) in mine {
             // The individual role's HOW, or the group's, whichever carries a
             // user `specialize` (see `queue_role_how_specialize`).
@@ -620,7 +522,7 @@ impl Interpreter {
         if had_hook_before || !self.class_how_compose_hook(class_name) {
             return;
         }
-        let mut reg = self.registry_mut();
+        let mut reg = self.types.registry_mut();
         // An attribute trait that mixed the hook in already ran it once.
         if reg.attr_trait_composed.remove(class_name) {
             return;
@@ -630,22 +532,6 @@ impl Interpreter {
         }
     }
 
-    /// Whether the (user) class of the installed HOW instance for `class_name`
-    /// defines `method_name` anywhere in its MRO.
-    fn declare_how_has_user_method(&mut self, how_val: &Value, method_name: &str) -> bool {
-        let ValueView::Instance {
-            class_name: how_class,
-            ..
-        } = how_val.view()
-        else {
-            return false;
-        };
-        self.class_mro(&how_class.resolve()).iter().any(|c| {
-            self.registry()
-                .user_method_overloads(c.as_str(), method_name)
-                .is_some()
-        })
-    }
 
     /// Rakudo builds the `has` attributes of a package declared with the
     /// `EXPORTHOW::DECLARE` declarator `kw` as instances of the declarator's
@@ -663,13 +549,13 @@ impl Interpreter {
         };
         let attr_class_name = attr_class_name.resolve();
         let has_method = |this: &Self, method: &str| {
-            this.class_mro(&attr_class_name).iter().any(|c| {
-                this.registry()
+            this.types.class_mro(&attr_class_name).iter().any(|c| {
+                this.types.registry()
                     .user_method_overloads(c.as_str(), method)
                     .is_some()
             })
         };
-        self.registry_mut()
+        self.types.registry_mut()
             .declare_attribute_classes
             .insert(class_name.to_string(), attr_class_name.to_string());
         let has_compose = has_method(self, "compose");
@@ -679,7 +565,7 @@ impl Interpreter {
         }
         let type_obj = Value::package(Symbol::intern(class_name));
         let attrs: Vec<super::ClassAttributeDef> = self
-            .registry()
+            .types.registry()
             .classes
             .get(class_name)
             .map(|class_def| class_def.attributes.to_vec())
@@ -706,7 +592,7 @@ impl Interpreter {
                         ValueView::Instance { class_name, .. } => class_name.resolve().to_string(),
                         _ => crate::runtime::utils::value_type_name(&sample).to_string(),
                     };
-                    self.registry_mut()
+                    self.types.registry_mut()
                         .class_attribute_is_types
                         .insert((class_name.to_string(), attr.name.clone()), type_name);
                 }
@@ -730,16 +616,16 @@ impl Interpreter {
         class_name: &str,
         is_rw: bool,
     ) -> Result<(), RuntimeError> {
-        let Some(how_val) = self.registry().class_how_values.get(class_name).cloned() else {
+        let Some(how_val) = self.types.registry().class_how_values.get(class_name).cloned() else {
             return Ok(());
         };
         let type_obj = Value::package(Symbol::intern(class_name));
         // `is rw` on the declaration reaches the HOW's `set_rw` (ValueClass's
         // HOW dies there: "value-class Bla can't be rw").
-        if is_rw && self.declare_how_has_user_method(&how_val, "set_rw") {
+        if is_rw && self.types.declare_how_has_user_method(&how_val, "set_rw") {
             self.call_method_with_values(how_val.clone(), "set_rw", vec![type_obj.clone()])?;
         }
-        if self.declare_how_has_user_method(&how_val, "new_type") {
+        if self.types.declare_how_has_user_method(&how_val, "new_type") {
             self.types.pending_declare_new_type = Some(type_obj.clone());
             let result = self.call_method_with_values(
                 how_val.clone(),
@@ -752,7 +638,7 @@ impl Interpreter {
             self.types.pending_declare_new_type = None;
             result?;
         }
-        if self.declare_how_has_user_method(&how_val, "add_method") {
+        if self.types.declare_how_has_user_method(&how_val, "add_method") {
             // The declared (public, non-multi) methods, sorted for a
             // deterministic protocol order. Each is passed as a Method object
             // carrying its owner markers so a `.wrap` inside the user
@@ -761,7 +647,7 @@ impl Interpreter {
             // instead of `class_def.methods.keys()` (the enumeration site
             // F4b deferred here; zero-mismatch shadow-checked across the
             // full local `t/` suite before this cutover).
-            let registry = self.registry();
+            let registry = self.types.registry();
             let mut method_names: Vec<String> = registry
                 .owner_method_names(class_name)
                 .into_iter()
@@ -789,7 +675,7 @@ impl Interpreter {
                 // over too let the HOW's re-add replace the name's whole
                 // candidate list, and `self!stop` stopped resolving.
                 let Some(overloads) = self
-                    .registry()
+                    .types.registry()
                     .user_method_overloads(class_name, &method_name)
                     .map(|defs| {
                         defs.into_iter()
@@ -821,13 +707,13 @@ impl Interpreter {
                 )?;
             }
         }
-        if self.declare_how_has_user_method(&how_val, "add_meta_method") {
+        if self.types.declare_how_has_user_method(&how_val, "add_meta_method") {
             // Each metamethod (`method ^name`) reaches the HOW's
             // `add_meta_method(type, name, method)`, as rakudo's World passes
             // it; a `.wrap` there lands in the type's `^name` wrap chain
             // (Red keeps a custom `^populate` and wraps it to accept fixture
             // rows).
-            let registry = self.registry();
+            let registry = self.types.registry();
             let mut meta_names: Vec<String> = registry
                 .owner_method_names(class_name)
                 .into_iter()
@@ -838,7 +724,7 @@ impl Interpreter {
             meta_names.sort();
             for meta_name in meta_names {
                 let Some(overloads) = self
-                    .registry()
+                    .types.registry()
                     .user_method_overloads(class_name, &meta_name)
                     .map(|defs| defs.into_iter().collect::<Vec<_>>())
                 else {
@@ -985,5 +871,126 @@ impl crate::runtime::type_state::TypeState {
             }
             _ => Ok(args[0].clone()),
         }
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Metamodel::Primitives.configure_type_checking($type, @cache, :$authoritative, :$call_accepts)
+    fn mp_configure_type_checking(&mut self, args: Vec<Value>) -> Result<Value, RuntimeError> {
+        let type_val = args
+            .first()
+            .cloned()
+            .ok_or_else(|| RuntimeError::new("configure_type_checking requires a type argument"))?;
+
+        // Second arg is the type check cache (array of types)
+        let cache = if let Some(cache_val) = args.get(1) {
+            match cache_val.view() {
+                ValueView::Array(items, _) => Some(items.to_vec()),
+                _ => None,
+            }
+        } else {
+            None
+        };
+
+        let mut authoritative = false;
+        let mut call_accepts = false;
+
+        for arg in args.iter().skip(2) {
+            if let ValueView::Pair(k, v) = arg.view() {
+                match k.as_str() {
+                    "authoritative" => authoritative = v.truthy(),
+                    "call_accepts" => call_accepts = v.truthy(),
+                    _ => {}
+                }
+            }
+        }
+
+        let id = match type_val.view() {
+            ValueView::CustomType(c) => c.id,
+            // A class declared with `class` (JSONHound's `Either`).
+            ValueView::Package(name) if self.registry().classes.contains_key(name.as_str()) => {
+                self.configure_class_type_checking(
+                    name.resolve(),
+                    super::class_type_check::ClassTypeCheck {
+                        cache,
+                        authoritative,
+                        call_accepts,
+                    },
+                );
+                return Ok(type_val);
+            }
+            _ => {
+                return Err(RuntimeError::new(
+                    "configure_type_checking: first argument must be a custom type or a class",
+                ));
+            }
+        };
+        if let Some(data) = self.custom_type_data.get_mut(&id) {
+            data.type_check_cache = cache;
+            data.authoritative = authoritative;
+            data.call_accepts = call_accepts;
+        }
+
+        Ok(type_val)
+    }
+
+    /// `nqp::setparameterizer($type, $code)`.
+    // Cost: O(1).
+    pub(crate) fn nqp_set_parameterizer(&mut self, args: Vec<Value>) -> Result<Value, RuntimeError> {
+        self.mp_set_parameterizer(args)
+    }
+
+    /// Record `instance` as `class_name`'s method-lookup hook when its HOW class
+    /// (or an ancestor) declares a user `find_method`.
+    // Cost: O(m), m = the HOW class's MRO length.
+    pub(crate) fn note_user_find_method_how(
+        &mut self,
+        how_class: &str,
+        class_name: &str,
+        instance: &Value,
+    ) {
+        let has_user_find_method = self.class_mro(how_class).iter().any(|c| {
+            self.registry()
+                .user_method_overloads(c.as_str(), "find_method")
+                .is_some()
+        });
+        if has_user_find_method {
+            crate::runtime::find_method_intercept::note_user_find_method();
+            self.registry_mut()
+                .class_find_method_how
+                .insert(class_name.to_string(), instance.clone());
+        }
+    }
+
+    /// Whether `role_name` declares an attribute with a custom trait: the
+    /// trait handler may mix a meta-role (with a `specialize`) into the role's HOW.
+    // Cost: O(p), p = recorded attribute-trait entries.
+    pub(crate) fn role_has_attribute_trait_hooks(&self, role_name: &str) -> bool {
+        let registry = self.registry();
+        registry
+            .role_attribute_pending_traits
+            .keys()
+            .any(|(role, _)| role == role_name)
+            || registry
+                .class_attribute_trait_objects
+                .keys()
+                .any(|(role, _)| role == role_name)
+    }
+
+    /// Whether the (user) class of the installed HOW instance for `class_name`
+    /// defines `method_name` anywhere in its MRO.
+    fn declare_how_has_user_method(&mut self, how_val: &Value, method_name: &str) -> bool {
+        let ValueView::Instance {
+            class_name: how_class,
+            ..
+        } = how_val.view()
+        else {
+            return false;
+        };
+        self.class_mro(&how_class.resolve()).iter().any(|c| {
+            self.registry()
+                .user_method_overloads(c.as_str(), method_name)
+                .is_some()
+        })
     }
 }

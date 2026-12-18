@@ -320,7 +320,7 @@ fn name_for_repository(i: &mut Interpreter, _t: &Value, args: &[Value], _n: Name
 /// `CompUnit::RepositoryRegistry.register-name($name, $repo)`.
 // Cost: O(1) amortized.
 fn register_name(i: &mut Interpreter, _t: &Value, args: &[Value], _n: Named<'_>) -> Answer {
-    Some(Ok(i.repo_registry_register_name(
+    Some(Ok(i.module.repo_registry_register_name(
         &args[0].to_string_value(),
         args[1].clone(),
     )))
@@ -342,7 +342,7 @@ fn run_script(i: &mut Interpreter, _t: &Value, args: &[Value], _n: Named<'_>) ->
 /// `Encoding::Registry.find($name)`.
 // Cost: O(e), e = registered encodings.
 fn encoding_find(i: &mut Interpreter, _t: &Value, args: &[Value], named: Named<'_>) -> Answer {
-    Some(i.dispatch_encoding_registry_find(&all_args(args, named)))
+    Some(i.io.dispatch_encoding_registry_find(&all_args(args, named)))
 }
 
 /// `Encoding::Registry.register($encoding)`.

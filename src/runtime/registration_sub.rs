@@ -215,32 +215,19 @@ fn registration_identity(def: &FunctionDef) -> u64 {
 }
 
 impl Interpreter {
-    /// `def`, or, when a run-time `.wrap` left a chain on it, a copy with a
-    /// fresh cell: each execution of a routine's declaration makes a new
-    /// clone of it (rakudo's closure clone per scope entry), and a run-time wrap
-    /// stays on the clone it was made on (ADR-20889 W1).
-    // Cost: O(1) when unwrapped; one `FunctionDef` clone otherwise.
-    fn unwrapped_clone_of(&self, def: std::sync::Arc<FunctionDef>) -> std::sync::Arc<FunctionDef> {
-        if !def.routine_cell().has_wrappers() {
-            return def;
-        }
-        let mut fresh = (*def).clone();
-        fresh.set_routine_cell(self.dispatch.fresh_clone_cell(def.routine_cell()));
-        std::sync::Arc::new(fresh)
-    }
 
     /// Re-register the routine at `fq_sym` as a new clone when a run-time
-    /// wrap is on the current one ([`Self::unwrapped_clone_of`]).
+    /// wrap is on the current one ([`crate::runtime::dispatch_state::DispatchState::unwrapped_clone_of`]).
     // Cost: O(1) when unwrapped; one `FunctionDef` clone and an install
     // otherwise.
     fn reclone_wrapped_registration(&mut self, fq_sym: Symbol) {
-        let Some(current) = self.routines().functions.get(&fq_sym).cloned() else {
+        let Some(current) = self.types.routines().functions.get(&fq_sym).cloned() else {
             return;
         };
         if !current.routine_cell().has_wrappers() {
             return;
         }
-        let fresh = self.unwrapped_clone_of(current);
+        let fresh = self.dispatch.unwrapped_clone_of(current);
         if let Some(entry) = self.dispatch.registered_fn_fingerprints.get_mut(&fq_sym) {
             entry.1 = fresh.clone();
         }
@@ -273,12 +260,12 @@ impl Interpreter {
     /// routine, so it cannot see its callers' scopes), take out of the
     /// registries the ones registered by its dynamic callers: the subs come
     /// back with the caller's `restore_routine_registry_eval`, the subsets are
-    /// returned for [`Self::restore_hidden_local_subsets`] (#16099).
+    /// returned for [`crate::runtime::type_state::TypeState::restore_hidden_local_subsets`] (#16099).
     // Cost: O(s), s = routine-local subs and subsets registered (usually 0).
     pub(super) fn hide_dynamic_callers_local_subs(&mut self) -> Vec<(String, Arc<SubsetDef>)> {
         let none = Vec::new();
         {
-            let registry = self.routines();
+            let registry = self.types.routines();
             if registry.routine_local_subs.is_empty() && registry.routine_local_subsets.is_empty()
             {
                 return none;
@@ -288,8 +275,8 @@ impl Interpreter {
             return none;
         };
         let (hidden, hidden_subsets): (Vec<Symbol>, Vec<String>) = {
-            let registry = self.registry();
-            let routines = self.routines();
+            let registry = self.types.registry();
+            let routines = self.types.routines();
             (
                 routines
                     .routine_local_subs
@@ -320,7 +307,7 @@ impl Interpreter {
         if hidden.is_empty() && hidden_subsets.is_empty() {
             return none;
         }
-        let mut registry = self.registry_mut();
+        let mut registry = self.types.registry_mut();
         let mut routines = self.types.routines_mut();
         for key in hidden {
             routines.functions_mut().remove(&key);
@@ -331,18 +318,6 @@ impl Interpreter {
             .collect()
     }
 
-    /// Put back the subsets [`Self::hide_dynamic_callers_local_subs`] took out,
-    /// unless the `EVAL` unit declared one of the same name meanwhile.
-    // Cost: O(h), h = hidden subsets.
-    pub(super) fn restore_hidden_local_subsets(&mut self, hidden: Vec<(String, Arc<SubsetDef>)>) {
-        if hidden.is_empty() {
-            return;
-        }
-        let mut registry = self.registry_mut();
-        for (name, def) in hidden {
-            registry.subsets.entry(name).or_insert(def);
-        }
-    }
 
     /// Whether the running code is inside blocks only (no routine) of an `EVAL`
     /// unit that is nested below the unit's own top level -- a bare block (a block
@@ -644,7 +619,7 @@ impl Interpreter {
                 attrs.insert("message".to_string(), Value::str(msg));
                 return Err(RuntimeError::typed("X::Parameter::BadType", attrs));
             }
-            let mut suggestions = self.suggest_type_names(tc);
+            let mut suggestions = self.types.suggest_type_names(tc);
             // Also suggest type/enum-value names declared in this same
             // compilation unit; they are not yet registered at this pre-pass
             // stage, so `suggest_type_names` (which reads the runtime registry)
@@ -748,7 +723,7 @@ impl Interpreter {
         {
             return Ok(());
         }
-        let suggestions = self.suggest_type_names(rt);
+        let suggestions = self.types.suggest_type_names(rt);
         let mut message = format!("Type '{}' is not declared", rt);
         if suggestions.len() == 1 {
             message.push_str(&format!(". Did you mean '{}'?", suggestions[0]));
@@ -1034,7 +1009,7 @@ impl Interpreter {
             // Every compunit that uses NativeCall carries its own copy of the
             // declaration, and they are identical by construction, so the first
             // one wins and the rest are no-ops rather than redeclarations.
-            if !multi && self.routines().functions.contains_key(&global_key) {
+            if !multi && self.types.routines().functions.contains_key(&global_key) {
                 return Ok(SubRegisterOutcome::Unchanged);
             }
             if !self.current_package_is_global_name() {
@@ -1100,7 +1075,7 @@ impl Interpreter {
             && self
                 .bare_name_packages()
                 .iter()
-                .any(|pkg| self.imported_routine_alias(pkg, name));
+                .any(|pkg| self.module.imported_routine_alias(pkg, name));
         // `constant &infix:<alias> := &infix:<target>` installs a routine
         // value in the lexical environment, but Rakudo permits later `multi`
         // candidates on that alias and makes them visible through both names.
@@ -1128,7 +1103,7 @@ impl Interpreter {
         // it rather than declaring it a second time.
         if !restarting_unit && !multi && !self.dispatch.parse_installed_subs.is_empty() {
             let fq_sym = Symbol::intern(self.current_package_qualified(name));
-            if self.routines().functions.contains_key(&fq_sym)
+            if self.types.routines().functions.contains_key(&fq_sym)
                 && self.dispatch.parse_installed_subs.remove(&fq_sym)
             {
                 self.note_registration_callable_id(&self.current_package(), name);
@@ -1162,7 +1137,7 @@ impl Interpreter {
                 .is_some_and(|(fp, installed)| {
                     *fp == site_fp
                         && self
-                            .routines()
+                            .types.routines()
                             .functions
                             .get(&fq_sym)
                             .is_some_and(|current| std::sync::Arc::ptr_eq(current, installed))
@@ -1218,7 +1193,7 @@ impl Interpreter {
                 .iter()
                 .any(|k| k.as_str().starts_with(&multi_prefix));
             if !shadows_outer_multi
-                && !self.routines().functions.contains_key(&fq_sym)
+                && !self.types.routines().functions.contains_key(&fq_sym)
                 && let Some(cached) = self
                     .dispatch
                     .prepared_fn_defs
@@ -1231,7 +1206,7 @@ impl Interpreter {
                 // installed, so the map lands in a state it has already been in
                 // and the version stamp should say so rather than name a new one
                 // (#8314, `runtime::function_table`).
-                let cached = self.unwrapped_clone_of(cached);
+                let cached = self.dispatch.unwrapped_clone_of(cached);
                 self.dispatch
                     .prepared_fn_defs
                     .insert(fq_sym, (site_fp, cached.clone()));
@@ -1407,7 +1382,7 @@ impl Interpreter {
         // Array comparisons and its `infix:<*>` can intercept Array math.
         let raw_param_defs_for_key_check = effective_param_defs.clone();
         let current_package = self.current_package();
-        let is_class_scoped = self.registry().classes.contains_key(&current_package);
+        let is_class_scoped = self.types.registry().classes.contains_key(&current_package);
         for index in 0..effective_param_defs.len() {
             if let Some(tc) = effective_param_defs[index].type_constraint.clone() {
                 let resolved = if is_class_scoped {
@@ -1479,7 +1454,7 @@ impl Interpreter {
             // present. (`lexical_hoist` only marks block-scope hoists; the
             // mainline hoist sets `hoisted` instead.)
             let is_hoisted = is_lexical_hoist || pass.hoisted;
-            if is_our_scoped && !is_hoisted && !self.routines().proto_subs_contains(&single_key) {
+            if is_our_scoped && !is_hoisted && !self.types.routines().proto_subs_contains(&single_key) {
                 let mut attrs = ValueMap::default();
                 attrs.insert("scope".to_string(), Value::str("our".to_string()));
                 attrs.insert(
@@ -1557,7 +1532,7 @@ impl Interpreter {
             },
             // The declaring frame's readonly marks, for a code value of this
             // routine (#11070; see `sub_value_for_routine`).
-            captured_readonly_host: crate::value::captured_readonly_slot(self.capture_declaring_readonly_state()),
+            captured_readonly_host: crate::value::captured_readonly_slot(self.lexicals.capture_declaring_readonly_state()),
             // Seed the OTF-gate body facts eagerly from the plan (ADR-0019
             // C6e): same reason as above. A metadata-less caller (the prelude /
             // forward-declaration walkers) keeps the lazy fill.
@@ -1615,7 +1590,7 @@ impl Interpreter {
         }
         let single_key = self.current_package_qualified(name).to_string();
         let single_key_sym = Symbol::intern(&single_key);
-        let has_single = self.routines().functions.contains_key(&single_key_sym);
+        let has_single = self.types.routines().functions.contains_key(&single_key_sym);
         // `method foo is export` installs a synthetic, arity-qualified
         // function candidate so `import Class` can expose `foo($obj)`.  It is
         // not a package-level multi declaration, and Raku permits a later
@@ -1623,25 +1598,25 @@ impl Interpreter {
         // export bridge trigger the ordinary sub-vs-multi redeclaration rule;
         // real multi candidates remain part of the check.
         let has_multi = {
-            let functions = &self.routines().functions;
+            let functions = &self.types.routines().functions;
             // A `MAIN` family another compunit exported into a lexical scope
             // (`{ use App::Stouch; }` ahead of the script's own `BEGIN sub
             // MAIN(|) { }`, as App::Stouch's tests do) is lexical to that
             // scope, so it is no redeclaration of this compunit's `MAIN`.
             let this_unit =
-                self.unit_of_source_sym(new_def.source_file.as_deref().map(Symbol::intern));
+                self.io.unit_of_source_sym(new_def.source_file.as_deref().map(Symbol::intern));
             let foreign_main = name == "MAIN";
             functions.family_keys(single_key_sym.as_str()).iter().any(|k| {
                 functions.get(k).is_some_and(|def| {
                     def.declarator != crate::ast::RoutineDeclarator::Method
                         && !(foreign_main
-                            && self.unit_of_source_sym(
+                            && self.io.unit_of_source_sym(
                                 def.source_file.as_deref().map(Symbol::intern),
                             ) != this_unit)
                 })
             })
         };
-        let has_proto = self.routines().proto_subs_contains(&single_key);
+        let has_proto = self.types.routines().proto_subs_contains(&single_key);
         let allow_lexical_shadow = (self.block_scope_depth > 0
             || in_nested_scope
             || self.in_inlined_block_frame())
@@ -1712,7 +1687,7 @@ impl Interpreter {
         let has_user_custom_traits = custom_traits.iter().any(|(t, _)| !t.starts_with("__"));
         // Clone the existing def out so the guard drops before mutating self.env
         // (registration cold path, so the FunctionDef clone is cheap enough).
-        let existing = self.routines().functions.get(&single_key_sym).cloned();
+        let existing = self.types.routines().functions.get(&single_key_sym).cloned();
         let mut redeclares_hoisted_twin = false;
         if let Some(existing) = existing {
             // The same declaration is one compilation unit's: an identical
@@ -1805,7 +1780,7 @@ impl Interpreter {
             }
         }
         let existing_is_stub = self
-            .routines()
+            .types.routines()
             .functions
             .get(&single_key_sym)
             .is_some_and(|existing| existing.is_stub);
@@ -1822,7 +1797,7 @@ impl Interpreter {
         let shadows_outer_eval_single = is_in_eval && is_outer_routine_key(single_key_sym);
         let shadows_outer_eval_multi = is_in_eval
             && self
-                .routines()
+                .types.routines()
                 .functions
                 .family_keys(single_key_sym.as_str())
                 .into_iter()
@@ -2098,7 +2073,7 @@ impl Interpreter {
             let prefix = format!("GLOBAL::{}/", name);
             let unit = self.declaring_unit_sym();
             let keys: Vec<Symbol> = self
-                .routines()
+                .types.routines()
                 .functions
                 .keys_materialized()
                 .filter(|k| k.as_str().starts_with(&prefix))
@@ -2119,11 +2094,11 @@ impl Interpreter {
             let fq = self.current_package_qualified(name).to_string();
             // Share the `Arc` already held in `functions` (read->write on the
             // same lock would deadlock, so clone the handle out first).
-            let f = self.routines().functions.get(&Symbol::intern(&fq)).cloned();
+            let f = self.types.routines().functions.get(&Symbol::intern(&fq)).cloned();
             if let Some(f) = f {
                 // Also published to the package stash every thread shares
                 // (ADR-17216 slice 4b).
-                self.publish_our_routine(Symbol::intern(&fq), f.clone());
+                self.lexicals.publish_our_routine(Symbol::intern(&fq), f.clone());
                 std::sync::Arc::make_mut(&mut self.types.routines_mut().our_scoped_functions)
                     .insert(Symbol::intern(&fq), f);
             }
@@ -2146,7 +2121,7 @@ impl Interpreter {
             // C6e-3). Falls back to the raw declaration shape on a lookup
             // miss (e.g. a multi keyed under `name/arity`).
             let installed = self
-                .routines()
+                .types.routines()
                 .functions
                 .get(&Symbol::intern(self.current_package_qualified(name)))
                 .cloned();
@@ -2221,7 +2196,7 @@ impl Interpreter {
         let role_trait_key = has_trait_mod
             .then(|| {
                 let def = self
-                    .routines()
+                    .types.routines()
                     .functions
                     .get(&Symbol::intern(self.current_package_qualified(name)))
                     .cloned()?;
@@ -2237,7 +2212,7 @@ impl Interpreter {
             && custom_traits.iter().any(|(t, _)| is_user_routine_trait(t)))
         .then(|| {
             let def = self
-                .routines()
+                .types.routines()
                 .functions
                 .get(&Symbol::intern(self.current_package_qualified(name)))
                 .cloned()?;
@@ -2317,7 +2292,7 @@ impl Interpreter {
                 // C6e-3) can only run through `compiled_routine`. A multi
                 // candidate (keyed under `name/arity`) keeps the plain build.
                 let installed_def = self
-                    .routines()
+                    .types.routines()
                     .functions
                     .get(&Symbol::intern(self.current_package_qualified(name)))
                     .cloned();
@@ -2477,10 +2452,10 @@ impl Interpreter {
     /// Resolve a name to a type object (Package value) if the name refers to a known class or role.
     pub(crate) fn resolve_type_object(&self, name: &str) -> Option<Value> {
         let fq_name = self.current_package_qualified(name).to_string();
-        if self.registry().classes.contains_key(name)
-            || self.registry().classes.contains_key(fq_name.as_str())
-            || self.registry().roles.contains_key(name)
-            || self.registry().roles.contains_key(fq_name.as_str())
+        if self.types.registry().classes.contains_key(name)
+            || self.types.registry().classes.contains_key(fq_name.as_str())
+            || self.types.registry().roles.contains_key(name)
+            || self.types.registry().roles.contains_key(fq_name.as_str())
         {
             Some(Value::package(Symbol::intern(name)))
         } else if let Some(val) = self.env.get(name) {
@@ -2692,13 +2667,13 @@ impl Interpreter {
         }
         if !allow_lexical_shadow && !is_prepass_reregistration {
             if self
-                .routines()
+                .types.routines()
                 .functions
                 .contains_key(&Symbol::intern(&key))
             {
                 return Err(RuntimeError::redeclaration_routine(name));
             }
-            if self.routines().proto_subs_contains(&key) {
+            if self.types.routines().proto_subs_contains(&key) {
                 return Err(RuntimeError::redeclaration_routine(name));
             }
         }
@@ -2801,7 +2776,7 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let key = format!("GLOBAL::{}", name);
         if self
-            .routines()
+            .types.routines()
             .functions
             .contains_key(&Symbol::intern(&key))
         {
@@ -2816,7 +2791,7 @@ impl Interpreter {
                 return Err(RuntimeError::redeclaration_routine(name));
             }
         }
-        if self.routines().proto_subs_contains(&key) {
+        if self.types.routines().proto_subs_contains(&key) {
             // A proto with this name is already visible in GLOBAL. This happens
             // when `is export` on a GLOBAL proto hits both local/global paths,
             // or when an outer (mainline) `proto sub` of the same name already
@@ -2931,11 +2906,11 @@ impl Interpreter {
         // metaobject replaces the one cached for it.
         // Probed through the shared registry first: a write copies it on a
         // thread clone (`tests/my_enum_thread_registry_cow.rs`).
-        if self.registry().package_kinds.contains_key(name) {
-            self.registry_mut().package_kinds.remove(name);
+        if self.types.registry().package_kinds.contains_key(name) {
+            self.types.registry_mut().package_kinds.remove(name);
         }
-        if self.registry().class_how_values.contains_key(name) {
-            self.registry_mut().class_how_values.remove(name);
+        if self.types.registry().class_how_values.contains_key(name) {
+            self.types.registry_mut().class_how_values.remove(name);
         }
         // Handle dynamic enum body: `enum Stuff (@variable)`
         let expanded;
@@ -3073,8 +3048,8 @@ impl Interpreter {
         // the shared registry alone then: the write copied the whole registry
         // on a thread clone that still shared it, and the clone kept the copy
         // (#12981).
-        if self.registry().enum_types.get(enum_type_name) != Some(&enum_variants) {
-            self.registry_mut()
+        if self.types.registry().enum_types.get(enum_type_name) != Some(&enum_variants) {
+            self.types.registry_mut()
                 .enum_types
                 .insert(enum_type_name.to_string(), enum_variants.clone());
         }
@@ -3109,7 +3084,7 @@ impl Interpreter {
                 // `resolve_suppressed_type`, exactly like a nested class.
                 let owner = self.current_package();
                 if !crate::qualified::is_qualified(Symbol::intern(name))
-                    && (self.has_class(&owner) || self.is_role(&owner))
+                    && (self.types.has_class(&owner) || self.types.is_role(&owner))
                 {
                     self.types.register_class_scoped_short_name(name);
                 }
@@ -3199,5 +3174,36 @@ impl Interpreter {
     // Cost: O(1).
     fn in_inlined_block_frame(&self) -> bool {
         self.routine_stack.last().is_some_and(|f| f.is_inlined_block)
+    }
+}
+
+impl crate::runtime::dispatch_state::DispatchState {
+    /// `def`, or, when a run-time `.wrap` left a chain on it, a copy with a
+    /// fresh cell: each execution of a routine's declaration makes a new
+    /// clone of it (rakudo's closure clone per scope entry), and a run-time wrap
+    /// stays on the clone it was made on (ADR-20889 W1).
+    // Cost: O(1) when unwrapped; one `FunctionDef` clone otherwise.
+    fn unwrapped_clone_of(&self, def: std::sync::Arc<FunctionDef>) -> std::sync::Arc<FunctionDef> {
+        if !def.routine_cell().has_wrappers() {
+            return def;
+        }
+        let mut fresh = (*def).clone();
+        fresh.set_routine_cell(self.fresh_clone_cell(def.routine_cell()));
+        std::sync::Arc::new(fresh)
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Put back the subsets [`crate::runtime::Interpreter::hide_dynamic_callers_local_subs`] took out,
+    /// unless the `EVAL` unit declared one of the same name meanwhile.
+    // Cost: O(h), h = hidden subsets.
+    pub(super) fn restore_hidden_local_subsets(&mut self, hidden: Vec<(String, Arc<SubsetDef>)>) {
+        if hidden.is_empty() {
+            return;
+        }
+        let mut registry = self.registry_mut();
+        for (name, def) in hidden {
+            registry.subsets.entry(name).or_insert(def);
+        }
     }
 }

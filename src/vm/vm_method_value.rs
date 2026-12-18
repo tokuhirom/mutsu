@@ -9,7 +9,8 @@ impl Interpreter {
         site: Option<Symbol>,
     ) -> Result<Option<std::sync::Arc<crate::value::RoutinePrototype>>, RuntimeError> {
         let Some(site) = site else { return Ok(None) };
-        self.registry()
+        self.types
+            .registry()
             .method_value_prototypes
             .get(&self.current_package_sym())
             .and_then(|prototypes| prototypes.get(&site))

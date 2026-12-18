@@ -32,7 +32,7 @@ pub(super) unsafe extern "C" fn set_var_dynamic_step(
             return super::vm_jit_helpers::panic_boundary(|| {
                 vm.exec_set_var_dynamic_op(chunk, op);
                 vm.current_code = chunk as *const CompiledCode as usize;
-                if vm.is_halted() {
+                if vm.control.is_halted() {
                     JIT_STATUS_HALT
                 } else {
                     JIT_STATUS_OK

@@ -84,7 +84,7 @@ impl Interpreter {
         increment: bool,
         return_new: bool,
     ) -> bool {
-        if self.is_thread_clone()
+        if self.io.is_thread_clone()
             || crate::runtime::shared_store::atomic_lane_entries_exist()
             || crate::value::container_lock::multi_mutator_threads_live()
             || self.threads.shared_vars_active

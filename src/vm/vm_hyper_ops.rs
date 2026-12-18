@@ -32,10 +32,10 @@ impl Interpreter {
                 target.view(),
                 ValueView::Mixin(_, overrides) if overrides.contains_key("__mutsu_topic_ro__")
             );
-            if mixin_ro || self.is_readonly("_") {
+            if mixin_ro || self.lexicals.is_readonly("_") {
                 if !mixin_ro
                     && matches!(
-                        self.readonly_kind("_"),
+                        self.lexicals.readonly_kind("_"),
                         Some(crate::ast::ReadonlyKind::Alias)
                     )
                 {
@@ -339,14 +339,14 @@ impl Interpreter {
             )
         };
         let left = if matches!(left.view(), ValueView::Mixin(..))
-            && self.mixin_composes_method(&left, "iterator")
+            && self.types.mixin_composes_method(&left, "iterator")
         {
             Value::array(self.drive_user_iterator_items(&left)?)
         } else {
             left
         };
         let right = if matches!(right.view(), ValueView::Mixin(..))
-            && self.mixin_composes_method(&right, "iterator")
+            && self.types.mixin_composes_method(&right, "iterator")
         {
             Value::array(self.drive_user_iterator_items(&right)?)
         } else {

@@ -220,7 +220,7 @@ impl Interpreter {
             .env
             .get(container)
             .cloned()
-            .or_else(|| self.get_shared_var(container));
+            .or_else(|| self.threads.get_shared_var(container));
         let Some(base) = base else {
             return Verdict::Unknown;
         };

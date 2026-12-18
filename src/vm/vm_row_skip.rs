@@ -95,7 +95,7 @@ impl Interpreter {
         let cn = class_name.as_str();
         let base = cn.split_once('[').map_or(cn, |(base, _)| base);
         let is_pun = {
-            let registry = self.registry();
+            let registry = self.types.registry();
             (registry.role_parents.contains_key(cn) || registry.role_parents.contains_key(base))
                 && registry.role_associative_base(cn).is_some()
         };

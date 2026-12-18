@@ -52,7 +52,7 @@ impl Interpreter {
         let Some((layout_id, slot)) = code.attr_sites.cached(code.attr_site_words(), idx) else {
             return false;
         };
-        if self.method_class_top_is_role() {
+        if self.types.method_class_top_is_role() {
             return false;
         }
         let Some(self_val) = self.attr_access_self(code) else {
@@ -63,14 +63,14 @@ impl Interpreter {
         };
         // A user `subset` can redirect a constraint's name (`subset Int of ...`),
         // which the layout's kind cannot see.
-        let allow_typed = self.registry().subsets.is_empty();
+        let allow_typed = self.types.registry().subsets.is_empty();
         let Some(v) = self.stack.pop() else {
             return false;
         };
         let local = v.clone();
         match attributes.store_slot_checked(layout_id, slot, v, allow_typed) {
             Ok(key) => {
-                self.record_build_attr_write(&attributes, key);
+                self.types.record_build_attr_write(&attributes, key);
                 self.locals[idx] = local;
                 true
             }

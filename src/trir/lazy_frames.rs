@@ -247,9 +247,9 @@ impl Interpreter {
             .iter()
             .rev()
             .find_map(|e| e.def_file)
-            .map(|file| self.unit_of_source_sym(Some(file)))
+            .map(|file| self.io.unit_of_source_sym(Some(file)))
             .unwrap_or(self.current_unit);
-        Some(self.lexical_package_in_unit(unit))
+        Some(self.module.lexical_package_in_unit(unit))
     }
 
     /// Drop the innermost recorded entry, popping it off the routine stack
@@ -292,7 +292,7 @@ impl Interpreter {
                 package, name, line, file, def_file, hidden, 0, false,
             );
             let saved = def_file.map(|file| {
-                let unit = self.unit_of_source_sym(Some(file));
+                let unit = self.io.unit_of_source_sym(Some(file));
                 std::mem::replace(&mut self.current_unit, unit)
             });
             self.trir.lazy.entries[i].saved_unit = saved;

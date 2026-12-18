@@ -60,7 +60,7 @@ impl Interpreter {
             && (core
                 || (crate::runtime::utils::is_known_type_constraint(constraint)
                     && crate::builtin_types::catalog::builtin_type_info(constraint).is_some()))
-            && !self.is_subset_type_name(constraint)
+            && !self.types.is_subset_type_name(constraint)
             && !self.types.package_type_aliases.contains_name(constraint)
     }
 }

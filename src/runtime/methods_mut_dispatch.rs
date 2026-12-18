@@ -353,7 +353,7 @@ impl Interpreter {
             // `.of` is `Callable` (#21610).
             let code_var = target_var.starts_with('&');
             if code_var
-                && (!self.env.contains_key(target_var) || self.readonly_kind(target_var).is_some())
+                && (!self.env.contains_key(target_var) || self.lexicals.readonly_kind(target_var).is_some())
             {
                 return Ok(target);
             }
@@ -472,7 +472,7 @@ impl Interpreter {
         if method == "of"
             && args.is_empty()
             && (target_var.starts_with('@') || target_var.starts_with('%'))
-            && !self.mixin_composes_method(&target, "of")
+            && !self.types.mixin_composes_method(&target, "of")
         {
             crate::vm::vm_stats::record_dispatch_entry_intercept("callmethodmutwithvalues", "of");
             // `%`/`@` variables route their method calls through this mutable
@@ -492,7 +492,7 @@ impl Interpreter {
             // correct when a recursive call clobbers the name-keyed constraint
             // store (`my @ret := Array[T].new` re-bound in an inner frame).
             let type_name = self
-                .container_type_metadata(&target)
+                .types.container_type_metadata(&target)
                 .map(|info| info.value_type)
                 .filter(|t| !t.is_empty())
                 .or_else(|| self.var_type_constraint(target_var))
@@ -545,7 +545,7 @@ impl Interpreter {
                 ValueView::Instance { class_name, .. } => {
                     self.has_user_method_including_role(&class_name.resolve(), "map")
                 }
-                ValueView::Mixin(..) => self.mixin_composes_method(&target, "map"),
+                ValueView::Mixin(..) => self.types.mixin_composes_method(&target, "map"),
                 _ => false,
             };
         if method == "map"

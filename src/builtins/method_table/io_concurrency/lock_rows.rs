@@ -184,7 +184,7 @@ fn lock(interp: &mut Interpreter, target: &Value, _: &[Value], _: Named<'_>) -> 
 
 // Cost: O(1).
 fn unlock(interp: &mut Interpreter, target: &Value, _: &[Value], _: Named<'_>) -> Answer {
-    Some(interp.lock_unlock(&attrs(target)?))
+    Some(interp.threads.lock_unlock(&attrs(target)?))
 }
 
 // Cost: O(1).

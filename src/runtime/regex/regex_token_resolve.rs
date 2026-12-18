@@ -432,7 +432,7 @@ impl Interpreter {
             }
             return out;
         }
-        self.resolve_unqualified_token_defs_in_pkg(name, pkg)
+        self.types.resolve_unqualified_token_defs_in_pkg(name, pkg)
     }
 
     /// The `<Pkg::rule>` half of [`Self::resolve_token_defs_in_pkg`]: every
@@ -442,11 +442,11 @@ impl Interpreter {
         let name_sym = self.qualified_token_identity(name_sym);
         let name = name_sym.as_str();
         let mut out = Vec::new();
-        if let Some(defs) = self.routines().token_defs.get(&name_sym) {
+        if let Some(defs) = self.types.routines().token_defs.get(&name_sym) {
             out.extend(defs.clone());
         }
-        for &key in self.proto_variant_keys_sorted(name).iter() {
-            if let Some(defs) = self.routines().token_defs.get(&key) {
+        for &key in self.types.proto_variant_keys_sorted(name).iter() {
+            if let Some(defs) = self.types.routines().token_defs.get(&key) {
                 out.extend(defs.clone());
             }
         }
@@ -458,67 +458,16 @@ impl Interpreter {
                 .iter()
                 .map(|d| Self::token_def_identity(&d.name.resolve(), token_name))
                 .collect();
-            for ancestor in self.mro_readonly(qual_pkg) {
+            for ancestor in self.types.mro_readonly(qual_pkg) {
                 if ancestor == qual_pkg {
                     continue;
                 }
-                self.collect_token_defs_for_scope_dedup(&ancestor, token_name, &mut out, &mut seen);
+                self.types.collect_token_defs_for_scope_dedup(&ancestor, token_name, &mut out, &mut seen);
             }
         }
         out
     }
 
-    fn resolve_unqualified_token_defs_in_pkg(
-        &self,
-        name: &str,
-        pkg: Symbol,
-    ) -> Vec<Arc<FunctionDef>> {
-        let mut out = Vec::new();
-        if !pkg.is_empty() {
-            // Walk the MRO of pkg, merging proto candidates from every class:
-            // a derived grammar adding `rule statement:sym<repeat>` keeps the
-            // base grammar's candidates (advent2009-day24).
-            // A scope's body-lexical rule (`my token name`) comes before its
-            // own rules of that name (`crate::runtime::lexical_tokens`).
-            let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
-            // Only the package's own lexical is in scope here; see
-            // `resolve_unqualified_token_patterns_in_pkg`.
-            for scope in self.mro_readonly(pkg.as_str()) {
-                if scope.as_str() == pkg.as_str()
-                    && crate::runtime::lexical_tokens::lexical_is_packages_own(&scope, name)
-                {
-                    self.collect_lexical_token_defs(&scope, name, &mut out, &mut seen);
-                }
-                self.collect_token_defs_for_scope_dedup(&scope, name, &mut out, &mut seen);
-            }
-            if !out.is_empty() {
-                return out;
-            }
-            let lexical_ancestors = if crate::runtime::lexical_tokens::lexical_tokens_exist() {
-                self.mro_readonly(pkg.as_str())
-            } else {
-                Vec::new()
-            };
-            for scope in lexical_ancestors.iter().skip(1) {
-                self.collect_lexical_token_defs(scope, name, &mut out, &mut seen);
-                if !out.is_empty() {
-                    return out;
-                }
-            }
-            // Namespace nesting is lexical visibility, but it is not
-            // represented in a role/class MRO. A method in `X::RR` must be
-            // able to resolve the `my regex nr` registered under `X`.
-            for scope in crate::qualified::package_ancestors(pkg).skip(1) {
-                self.collect_lexical_token_defs(scope.as_str(), name, &mut out, &mut seen);
-                self.collect_token_defs_for_scope_dedup(scope.as_str(), name, &mut out, &mut seen);
-                if !out.is_empty() {
-                    return out;
-                }
-            }
-        }
-        self.collect_token_defs_for_scope("GLOBAL", name, &mut out);
-        out
-    }
 
     pub(super) fn resolve_token_patterns_with_args_in_pkg(
         &mut self,
@@ -624,7 +573,7 @@ impl Interpreter {
                     for entry in candidates.iter_mut() {
                         if entry.1 != pkg
                             && self
-                                .mro_readonly(pkg.as_str())
+                                .types.mro_readonly(pkg.as_str())
                                 .iter()
                                 .any(|scope| scope.as_str() == entry.1.as_str())
                         {
@@ -842,5 +791,59 @@ impl Interpreter {
             ValueView::Nil => "Nil".to_string(),
             _ => value.to_string_value(),
         }
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    fn resolve_unqualified_token_defs_in_pkg(
+        &self,
+        name: &str,
+        pkg: Symbol,
+    ) -> Vec<Arc<FunctionDef>> {
+        let mut out = Vec::new();
+        if !pkg.is_empty() {
+            // Walk the MRO of pkg, merging proto candidates from every class:
+            // a derived grammar adding `rule statement:sym<repeat>` keeps the
+            // base grammar's candidates (advent2009-day24).
+            // A scope's body-lexical rule (`my token name`) comes before its
+            // own rules of that name (`crate::runtime::lexical_tokens`).
+            let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+            // Only the package's own lexical is in scope here; see
+            // `resolve_unqualified_token_patterns_in_pkg`.
+            for scope in self.mro_readonly(pkg.as_str()) {
+                if scope.as_str() == pkg.as_str()
+                    && crate::runtime::lexical_tokens::lexical_is_packages_own(&scope, name)
+                {
+                    self.collect_lexical_token_defs(&scope, name, &mut out, &mut seen);
+                }
+                self.collect_token_defs_for_scope_dedup(&scope, name, &mut out, &mut seen);
+            }
+            if !out.is_empty() {
+                return out;
+            }
+            let lexical_ancestors = if crate::runtime::lexical_tokens::lexical_tokens_exist() {
+                self.mro_readonly(pkg.as_str())
+            } else {
+                Vec::new()
+            };
+            for scope in lexical_ancestors.iter().skip(1) {
+                self.collect_lexical_token_defs(scope, name, &mut out, &mut seen);
+                if !out.is_empty() {
+                    return out;
+                }
+            }
+            // Namespace nesting is lexical visibility, but it is not
+            // represented in a role/class MRO. A method in `X::RR` must be
+            // able to resolve the `my regex nr` registered under `X`.
+            for scope in crate::qualified::package_ancestors(pkg).skip(1) {
+                self.collect_lexical_token_defs(scope.as_str(), name, &mut out, &mut seen);
+                self.collect_token_defs_for_scope_dedup(scope.as_str(), name, &mut out, &mut seen);
+                if !out.is_empty() {
+                    return out;
+                }
+            }
+        }
+        self.collect_token_defs_for_scope("GLOBAL", name, &mut out);
+        out
     }
 }

@@ -69,51 +69,7 @@ impl Interpreter {
         }
     }
 
-    /// The class in `class_name`'s MRO (most-derived first) that *locally*
-    /// declares `attr`. For a same-named attribute redeclared in a child, this is
-    /// the child; the instance's bare attribute key mirrors this class's value
-    /// (what a public `$.attr` accessor reads). Returns `None` if undeclared.
-    fn most_derived_attr_declarer(&mut self, class_name: &str, attr: &str) -> Option<String> {
-        let mro = self.class_mro(class_name);
-        for cn in mro.iter() {
-            if let Some(cd) = self.registry().classes.get(cn.as_str())
-                && cd.attributes.iter().any(|a| a.name == attr)
-            {
-                return Some(cn.resolve());
-            }
-        }
-        None
-    }
 
-    /// Write `value` for a class-qualified attribute assignment (`$o.C::attr = …`).
-    /// When `attr` is stored per-class (a same-named attribute redeclared across
-    /// the hierarchy, so the instance carries `"C\0attr"` keys), target the
-    /// qualifier's own key so sibling classes' copies are untouched, and keep the
-    /// bare key in sync only when `qualifier` is the most-derived declarer (the
-    /// bare key is what the public `$.attr` accessor reads). Otherwise (the common
-    /// single-class case, no qualified key) fall back to the bare key as before.
-    pub(crate) fn store_qualified_attr(
-        &mut self,
-        updated: &mut AttrMap,
-        instance_class: &str,
-        qualifier: &str,
-        attr: &str,
-        value: Value,
-    ) {
-        let qualified_key = format!("{}\0{}", qualifier, attr);
-        if updated.contains_key(&qualified_key) {
-            updated.insert(qualified_key, value.clone());
-            if self
-                .most_derived_attr_declarer(instance_class, attr)
-                .as_deref()
-                == Some(qualifier)
-            {
-                updated.insert(attr.to_string(), value);
-            }
-        } else {
-            updated.insert(attr.to_string(), value);
-        }
-    }
 
     pub(crate) fn normalize_rw_accessor_assignment(
         current: Option<Value>,
@@ -638,5 +594,53 @@ impl Interpreter {
                 }
             }
         });
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// The class in `class_name`'s MRO (most-derived first) that *locally*
+    /// declares `attr`. For a same-named attribute redeclared in a child, this is
+    /// the child; the instance's bare attribute key mirrors this class's value
+    /// (what a public `$.attr` accessor reads). Returns `None` if undeclared.
+    fn most_derived_attr_declarer(&mut self, class_name: &str, attr: &str) -> Option<String> {
+        let mro = self.class_mro(class_name);
+        for cn in mro.iter() {
+            if let Some(cd) = self.registry().classes.get(cn.as_str())
+                && cd.attributes.iter().any(|a| a.name == attr)
+            {
+                return Some(cn.resolve());
+            }
+        }
+        None
+    }
+
+    /// Write `value` for a class-qualified attribute assignment (`$o.C::attr = …`).
+    /// When `attr` is stored per-class (a same-named attribute redeclared across
+    /// the hierarchy, so the instance carries `"C\0attr"` keys), target the
+    /// qualifier's own key so sibling classes' copies are untouched, and keep the
+    /// bare key in sync only when `qualifier` is the most-derived declarer (the
+    /// bare key is what the public `$.attr` accessor reads). Otherwise (the common
+    /// single-class case, no qualified key) fall back to the bare key as before.
+    pub(crate) fn store_qualified_attr(
+        &mut self,
+        updated: &mut AttrMap,
+        instance_class: &str,
+        qualifier: &str,
+        attr: &str,
+        value: Value,
+    ) {
+        let qualified_key = format!("{}\0{}", qualifier, attr);
+        if updated.contains_key(&qualified_key) {
+            updated.insert(qualified_key, value.clone());
+            if self
+                .most_derived_attr_declarer(instance_class, attr)
+                .as_deref()
+                == Some(qualifier)
+            {
+                updated.insert(attr.to_string(), value);
+            }
+        } else {
+            updated.insert(attr.to_string(), value);
+        }
     }
 }

@@ -338,7 +338,7 @@ impl Interpreter {
             .env()
             .get_sym(name_sym)
             .cloned()
-            .and_then(|v| self.container_type_metadata(&v))
+            .and_then(|v| self.types.container_type_metadata(&v))
             .and_then(|info| info.declared_type);
         let _target_is_mixhash_incdec = declared_type_incdec
             .as_deref()
@@ -593,7 +593,7 @@ impl Interpreter {
         // for an attribute or a parameter.
         let element_constraint_incdec: Option<String> = container
             .as_ref()
-            .and_then(|c| self.container_type_metadata(c))
+            .and_then(|c| self.types.container_type_metadata(c))
             .map(|info| info.value_type)
             .filter(|t| !t.is_empty() && t != "Any" && t != "Mu")
             .or_else(|| {

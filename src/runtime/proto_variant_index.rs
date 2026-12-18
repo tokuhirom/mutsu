@@ -1,7 +1,7 @@
 //! The `:sym<…>` proto variants of every `token_defs` prefix, indexed once
 //! per token-definition generation (#17640).
 //!
-//! [`Interpreter::proto_variant_keys_sorted`] answers "which registered keys
+//! [`crate::runtime::type_state::TypeState::proto_variant_keys_sorted`] answers "which registered keys
 //! spell a proto variant of `prefix`" once per `<subrule>` resolution. It used
 //! to scan the whole key set for each distinct prefix it was asked about: a
 //! grammar's first parse asks about one prefix per rule per scope of its MRO,
@@ -11,12 +11,11 @@
 //! that leaves a proto-variant suffix files the key under the text before it,
 //! which is exactly the set the per-prefix scan selected.
 
-use super::*;
 use crate::symbol::Symbol;
 use std::sync::Arc;
 
 /// prefix -> its proto-variant keys, sorted (see
-/// [`Interpreter::proto_variant_keys_sorted`]).
+/// [`crate::runtime::type_state::TypeState::proto_variant_keys_sorted`]).
 type VariantIndex = rustc_hash::FxHashMap<&'static str, Arc<Vec<Symbol>>>;
 
 thread_local! {
@@ -53,7 +52,9 @@ pub(crate) fn is_proto_variant_suffix(rest: &str) -> bool {
         || after.starts_with(|c: char| c.is_alphabetic() || c == '_')
 }
 
-impl Interpreter {
+
+
+impl crate::runtime::type_state::TypeState {
     /// Every `token_defs` key that spells a `:sym<…>` proto variant of
     /// `prefix`, sorted by declaration order (Rakudo's LTM tie-break) and
     /// falling back to alphabetical order for keys that share a declaration

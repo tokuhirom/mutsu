@@ -140,7 +140,8 @@ impl Interpreter {
             && (!outer_is_unit
                 || (self.env().is_empty_unit_frame()
                     && cf.code.unit_hidden_lexicals.is_none()
-                    && self.env().outer_is_foreign_unit() == self.code_is_foreign_unit(&cf.code)))
+                    && self.env().outer_is_foreign_unit()
+                        == self.module.code_is_foreign_unit(&cf.code)))
             && (!owns_state || self.env().owns_routine_state())
         {
             None
@@ -675,7 +676,7 @@ impl Interpreter {
         // from the caller's topic (see vm_call_light.rs for the full rationale);
         // the param loop below re-marks `_` for an explicit `$_` param.
         if cf.code.is_routine {
-            self.unmark_readonly_topic();
+            self.lexicals.unmark_readonly_topic();
         }
         // Raku: a routine gets its own `$_` = `(Any)`, not the caller's topic.
         // The frame root answers it (see vm_call_light); only a local slot
@@ -694,7 +695,7 @@ impl Interpreter {
                 && npb.rename
             {
                 for (_, _, alias_sym, _) in &npb.alias_binds {
-                    self.mark_readonly_sym(*alias_sym);
+                    self.lexicals.mark_readonly_sym(*alias_sym);
                 }
                 continue;
             }
@@ -707,8 +708,8 @@ impl Interpreter {
                 // back to interning for a chunk that never precomputed it.
                 let kind = self.compiled_param_readonly_kind(cf, i);
                 match cf.param_name_syms.get(i) {
-                    Some(sym) => self.mark_readonly_sym_with(*sym, kind),
-                    None => self.mark_readonly_with(&pd.name, kind),
+                    Some(sym) => self.lexicals.mark_readonly_sym_with(*sym, kind),
+                    None => self.lexicals.mark_readonly_with(&pd.name, kind),
                 }
             }
         }
@@ -761,7 +762,7 @@ impl Interpreter {
         }
 
         let saved_stack_depth = self.stack.len();
-        let let_mark = self.let_saves_len();
+        let let_mark = self.control.let_saves_len();
         // Frame-less path: roll back the line the body's ops advanced to manually.
         let saved_line = self.cur_source_line;
         // Run the body under the routine's declaring package (set after the
@@ -918,13 +919,13 @@ impl Interpreter {
                         break;
                     }
                 }
-                if self.is_halted() {
+                if self.control.is_halted() {
                     break;
                 }
             }
             self.current_code = frame_caller_code;
             if task_frame {
-                self.leave_task_frame(&result);
+                self.async_state.leave_task_frame(&result);
             }
             (result, explicit_return, fail_bypass, explicit_origin)
         }));

@@ -35,12 +35,12 @@ impl Interpreter {
         let Some(first) = installed.first() else {
             return;
         };
-        let Some(new_def) = self.routines().functions.get(first).cloned() else {
+        let Some(new_def) = self.types.routines().functions.get(first).cloned() else {
             return;
         };
         let keys = self.fn_keys_for_base(name);
         let stale: Vec<Symbol> = {
-            let routines = self.routines();
+            let routines = self.types.routines();
             keys.iter()
                 .filter(|key| !installed.contains(key))
                 .filter(|key| {

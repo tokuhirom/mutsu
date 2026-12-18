@@ -56,7 +56,7 @@ impl Interpreter {
         if !matches!(value.view(), ValueView::Instance { .. }) {
             // A role mixin over an object whose class (or whose role) defines
             // `Numeric` numifies through it, like the bare object does.
-            if self.mixin_role_has_method(&value, "Numeric")
+            if self.types.mixin_role_has_method(&value, "Numeric")
                 || self.mixin_inner_instance_has_user_method(&value, "Numeric")
             {
                 return self

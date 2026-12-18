@@ -95,7 +95,7 @@ impl Interpreter {
             super::vm_method_site_ic::site_key(body, ctor.call_ip as usize),
             class,
             &ctor.keys,
-            self.registry_write_generation(),
+            self.types.registry_write_generation(),
             spec_epoch,
         )?;
         if !memo.lazy_ok {

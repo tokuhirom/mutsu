@@ -145,7 +145,7 @@ impl Interpreter {
             if installing_package != throw_package {
                 self.set_current_package_sym(installing_package);
             }
-            let readonly = self.enter_handler_readonly_state(installing_readonly_journal);
+            let readonly = self.lexicals.enter_handler_readonly_state(installing_readonly_journal);
             let parked = self.enter_nesting_level(level);
             let outcome = self.run_catch_handler_inline(
                 &code,

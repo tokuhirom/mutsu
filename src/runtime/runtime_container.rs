@@ -357,17 +357,7 @@ impl Interpreter {
         value
     }
 
-    pub(crate) fn container_type_metadata(&self, value: &Value) -> Option<ContainerTypeInfo> {
-        container_type_metadata_with(value, &self.types.instance_type_metadata)
-    }
 
-    /// Whether [`Self::container_type_metadata`] would answer `Some`, without
-    /// cloning the type names it carries: the presence check a hot accessor or
-    /// element-store path makes before deciding to tag a container.
-    // Cost: O(1), no allocation.
-    pub(crate) fn has_container_type_metadata(&self, value: &Value) -> bool {
-        has_container_type_metadata_with(value, &self.types.instance_type_metadata)
-    }
 
     // Object-hash original keys are embedded in `HashData.original_keys`
     // (see `runtime::utils::set_hash_original_keys` / `hash_original_keys_snapshot`),
@@ -478,7 +468,7 @@ impl Interpreter {
     /// sub), and it is the only source that can answer for a differently-named
     /// bound alias (ADR-0042 §3).
     pub(crate) fn element_constraint_for(&self, var_name: &str, value: &Value) -> Option<String> {
-        if let Some(info) = self.container_type_metadata(value) {
+        if let Some(info) = self.types.container_type_metadata(value) {
             if info.value_type.is_empty() {
                 return None;
             }
@@ -527,7 +517,7 @@ impl Interpreter {
         values: &[Value],
         name: &str,
     ) -> Result<(), RuntimeError> {
-        if let Some(info) = self.container_type_metadata(target) {
+        if let Some(info) = self.types.container_type_metadata(target) {
             let constraint = &info.value_type;
             if !constraint.is_empty() && constraint != "Mu" && constraint != "Any" {
                 for val in values {
@@ -779,5 +769,19 @@ impl crate::runtime::lexical_state::LexicalState {
     pub(crate) fn var_dynamic_flags_is_empty(&self) -> bool {
         self.var_dynamic_flags.is_empty()
             && !crate::runtime::var_dynamic_scope::plain_var_dynamic_possible()
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    pub(crate) fn container_type_metadata(&self, value: &Value) -> Option<ContainerTypeInfo> {
+        container_type_metadata_with(value, &self.instance_type_metadata)
+    }
+
+    /// Whether [`Self::container_type_metadata`] would answer `Some`, without
+    /// cloning the type names it carries: the presence check a hot accessor or
+    /// element-store path makes before deciding to tag a container.
+    // Cost: O(1), no allocation.
+    pub(crate) fn has_container_type_metadata(&self, value: &Value) -> bool {
+        has_container_type_metadata_with(value, &self.instance_type_metadata)
     }
 }

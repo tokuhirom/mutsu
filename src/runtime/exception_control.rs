@@ -45,7 +45,7 @@ impl Interpreter {
             return None;
         }
         let class = class.resolve();
-        let mro = self.class_mro(&class);
+        let mro = self.types.class_mro(&class);
         // Some built-in `X::`/`CX::` classes have catalog MROs (such as
         // `CX::Take`) that do not list Exception.
         let builtin_exception = class.starts_with("X::") || class.starts_with("CX::");
@@ -118,7 +118,7 @@ impl Interpreter {
         let is_exception = class == "Exception"
             || class.starts_with("X::")
             || class.starts_with("CX::")
-            || self.class_mro(class).iter().any(|p| *p == crate::sym!("Exception"));
+            || self.types.class_mro(class).iter().any(|p| *p == crate::sym!("Exception"));
         (is_exception && !self.has_user_method(class, method)).then_some(refusal)
     }
 
@@ -202,7 +202,7 @@ impl Interpreter {
                 class_name,
                 attributes,
                 id,
-            } if !backtrace.is_nil() && self.value_is_exception_instance(target) => {
+            } if !backtrace.is_nil() && self.types.value_is_exception_instance(target) => {
                 let mut attrs = attributes.as_map().clone();
                 attrs.insert("backtrace".to_string(), backtrace.clone());
                 Value::write_back_sharing(&attributes, class_name, attrs, id)
@@ -253,7 +253,7 @@ impl Interpreter {
         // role is found by a role check, not by name in the MRO.
         let does_x_control = cn == "X::Control"
             || self
-                .class_mro(&cn)
+                .types.class_mro(&cn)
                 .iter()
                 .any(|p| *p == crate::sym!("X::Control") || *p == crate::sym!("CX::Warn"))
             || (!cn.is_empty() && self.class_does_role(&cn, "X::Control"));
@@ -291,11 +291,11 @@ impl Interpreter {
         // A control exception of a user-declared class runs the active CONTROL
         // handlers at the throw site, so a handler's `.resume` continues after
         // the `.throw` (the built-in `CX::*` signals unwind as before).
-        let warn_subclass = cn != "CX::Warn" && self.class_mro(&cn).iter().any(|p| *p == crate::sym!("CX::Warn"));
+        let warn_subclass = cn != "CX::Warn" && self.types.class_mro(&cn).iter().any(|p| *p == crate::sym!("CX::Warn"));
         if does_x_control
             && method == "throw"
             && !self.control.control_handlers.is_empty()
-            && self.registry().classes.contains_key(&cn)
+            && self.types.registry().classes.contains_key(&cn)
         {
             let outcome = self.try_control_inline_signal(err);
             // Every handler declined a thrown `CX::Warn` subclass: the default
@@ -352,23 +352,6 @@ impl Interpreter {
         Some(Err(err))
     }
 
-    /// `die $exception` throws it as `.throw` does, stamping it with this
-    /// throw site's frames: forget the backtrace an earlier throw left, so the
-    /// `die` site attaches its own (#20191). A `Failure` keeps its origin.
-    // Cost: O(d), d = the class's MRO length.
-    pub(crate) fn forget_earlier_throw_site(&mut self, value: &Value) {
-        if !self.value_is_exception_instance(value) {
-            return;
-        }
-        if let ValueView::Instance { class_name, attributes, .. } = value.view()
-            && !crate::value::failure_class::is_failure_class(class_name)
-            && attributes.contains_key("backtrace")
-        {
-            attributes.with_map_mut(|map| {
-                map.remove("backtrace");
-            });
-        }
-    }
 
     /// A built-in exception raised by a method call carries the frames of the
     /// call site, written into the exception itself (Rakudo's `throw` sets
@@ -380,7 +363,7 @@ impl Interpreter {
         // By the MRO, not the spelling: a user `class E is Exception`, or an
         // `X::...` class declared inside a package (`Mod::X::Denied`), is an
         // exception too (#19244, Rakuish's `X::Rakuish::*`).
-        if !self.value_is_exception_instance(target) {
+        if !self.types.value_is_exception_instance(target) {
             return target.clone();
         }
         let ValueView::Instance {
@@ -410,6 +393,27 @@ impl Interpreter {
                 .or_insert_with(|| Value::str_from(&file));
         }
         Value::write_back_sharing(&attributes, class_name, attrs, id)
+    }
+}
+
+
+impl crate::runtime::type_state::TypeState {
+    /// `die $exception` throws it as `.throw` does, stamping it with this
+    /// throw site's frames: forget the backtrace an earlier throw left, so the
+    /// `die` site attaches its own (#20191). A `Failure` keeps its origin.
+    // Cost: O(d), d = the class's MRO length.
+    pub(crate) fn forget_earlier_throw_site(&mut self, value: &Value) {
+        if !self.value_is_exception_instance(value) {
+            return;
+        }
+        if let ValueView::Instance { class_name, attributes, .. } = value.view()
+            && !crate::value::failure_class::is_failure_class(class_name)
+            && attributes.contains_key("backtrace")
+        {
+            attributes.with_map_mut(|map| {
+                map.remove("backtrace");
+            });
+        }
     }
 }
 

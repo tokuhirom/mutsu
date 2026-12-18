@@ -25,13 +25,13 @@ impl Interpreter {
         // signatures matches" where rakudo says "Could not find symbol '&f' in
         // 'M'" -- refusing for the wrong reason, and leaking the candidate
         // signatures of a routine the caller cannot see.
-        if self.qualified_name_hidden_here(name) {
+        if self.types.qualified_name_hidden_here(name) {
             return false;
         }
         let packages = self.bare_name_packages_syms();
         packages
             .iter()
-            .any(|pkg| self.routines().has_proto(pkg.as_str(), name))
+            .any(|pkg| self.types.routines().has_proto(pkg.as_str(), name))
             && (!self.module.operator_has_import_scope(name) || self.scoped_proto_visible(&packages, name))
     }
 
@@ -59,7 +59,7 @@ impl Interpreter {
                 let keys = self.fn_keys_for_base(name);
                 let packages = self.bare_name_packages_syms();
                 let found = self
-                    .routines()
+                    .types.routines()
                     .has_multi_candidates(Some(&keys), &packages, name);
                 self.caches.multi_candidates_cache.insert(
                     generation,
@@ -104,7 +104,7 @@ impl Interpreter {
         let base_keys = self.peek_fn_keys_for_base(name);
         let base_keys = base_keys.as_deref();
         let in_registry = memo.unwrap_or_else(|| {
-            self.routines()
+            self.types.routines()
                 .has_multi_candidates(base_keys, &packages, name)
         });
         in_registry
@@ -150,18 +150,18 @@ impl Interpreter {
             // (`qualified_name_hidden_here`). This lookup previously skipped
             // that gate entirely, so `Pkg::protoName(...)` wrongly succeeded
             // from outside the module even without `our`.
-            if self.qualified_name_hidden_here(name) {
+            if self.types.qualified_name_hidden_here(name) {
                 return None;
             }
             return self
-                .routines()
+                .types.routines()
                 .proto_functions
                 .get(&Symbol::intern(name))
                 .cloned();
         }
         for pkg in self.bare_name_packages_syms().iter() {
             if let Some(def) = dispatch_key::qualified_lookup(pkg.as_str(), name)
-                .and_then(|key| self.routines().proto_functions.get(&key).cloned())
+                .and_then(|key| self.types.routines().proto_functions.get(&key).cloned())
                 .and_then(|def| self.visible_operator_def(name, def))
             {
                 return Some(def);
@@ -316,7 +316,7 @@ impl Interpreter {
         };
         self.record_profile_routine_frame(&frame);
         self.routine_stack.push(frame);
-        self.push_proto_dispatch_frame(
+        self.dispatch.push_proto_dispatch_frame(
             proto_name.to_string(),
             args.to_vec(),
             None,
@@ -373,7 +373,7 @@ impl Interpreter {
                 .any(|pd| pd.traits.iter().any(|t| t == "rw" || t == "raw"))
         {
             let call_arg_sources = self.dispatch.take_pending_call_arg_sources();
-            self.push_proto_dispatch_frame(
+            self.dispatch.push_proto_dispatch_frame(
                 method_name.to_string(),
                 args,
                 Some(ProtoMethodCtx {
@@ -429,7 +429,7 @@ impl Interpreter {
             is_submethod: false,
             is_hidden_from_backtrace: only_star
                 || self
-                    .registry()
+                    .types.registry()
                     .method_entry_proto_hidden(owner_class, method_name),
             captured_env: None,
             capture_cell: None,
@@ -448,14 +448,14 @@ impl Interpreter {
         // every single call rather than once. Reuse a prior compile of this
         // exact `(owner_class, method_name)` proto if one exists; otherwise
         // compile once here and cache it for every later call.
-        if let Some((cc, fns)) = self.registry().get_proto_compiled(owner_class, method_name) {
+        if let Some((cc, fns)) = self.types.registry().get_proto_compiled(owner_class, method_name) {
             method_def.compiled_code = Some(cc);
             method_def.compiled_fns = fns;
         } else {
             let dist = self.module.resolve_package_distribution(owner_class);
             Self::compile_method_def_in_place_with_dist(&mut method_def, owner_class, dist);
             if let Some(cc) = method_def.compiled_code.clone() {
-                self.registry_mut().set_proto_compiled(
+                self.types.registry_mut().set_proto_compiled(
                     owner_class,
                     method_name,
                     (cc, method_def.compiled_fns.clone()),
@@ -466,8 +466,8 @@ impl Interpreter {
             ValueView::Instance { attributes, .. } => attributes.as_map().clone(),
             _ => crate::value::AttrMap::new(),
         };
-        let call_arg_sources = self.pending_call_arg_sources().cloned();
-        self.push_proto_dispatch_frame(
+        let call_arg_sources = self.dispatch.pending_call_arg_sources().cloned();
+        self.dispatch.push_proto_dispatch_frame(
             method_name.to_string(),
             args.clone(),
             Some(ProtoMethodCtx {
@@ -489,7 +489,7 @@ impl Interpreter {
             args,
             Some(invocant),
         );
-        self.pop_method_samewith_context();
+        self.dispatch.pop_method_samewith_context();
         self.dispatch.pop_proto_dispatch_frame();
         result.map(|(v, _)| v)
     }
@@ -516,7 +516,7 @@ impl Interpreter {
     /// program without a proto method (`Registry::has_proto_methods`).
     // Cost: O(1) without proto methods; otherwise one MRO walk (`lookup_proto_method`).
     pub(crate) fn proto_method_declared_for(&mut self, target: &Value, method: &str) -> bool {
-        if !self.registry().has_proto_methods {
+        if !self.types.registry().has_proto_methods {
             return false;
         }
         let cn = match target.view() {

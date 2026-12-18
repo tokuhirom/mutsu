@@ -9,7 +9,7 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         // Standard handles ($*IN, $*OUT, $*ERR) must not be closed by DESTROY
         let is_std = if let Some(id) = Self::handle_id_from_value(target_val) {
-            self.io_handles()
+            self.io.io_handles()
                 .with(id, |s| {
                     matches!(
                         s.target,
@@ -35,7 +35,7 @@ impl Interpreter {
         let target = Self::io_handle_attrs(target_val);
         // For standard handles ($*IN, $*OUT, $*ERR), return IO::Special
         if let Some(id) = Self::handle_id_from_value(target_val)
-            && let Some(state_target) = self.io_handles().with(id, |state| state.target)
+            && let Some(state_target) = self.io.io_handles().with(id, |state| state.target)
         {
             let special_name = match state_target {
                 IoHandleTarget::Stdout => Some("STDOUT"),

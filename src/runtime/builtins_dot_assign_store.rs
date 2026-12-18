@@ -20,7 +20,7 @@ impl Interpreter {
         };
         let custom = match value.view() {
             _ if value.is_proxy_value() => true,
-            ValueView::Mixin(..) => self.mixin_composes_method(value, "STORE"),
+            ValueView::Mixin(..) => self.types.mixin_composes_method(value, "STORE"),
             ValueView::Instance { class_name, .. } => {
                 self.has_user_method_including_role(&class_name.resolve(), "STORE")
             }

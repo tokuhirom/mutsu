@@ -40,7 +40,7 @@ impl Interpreter {
     pub(crate) fn invalidate_fn_resolution(&mut self) {
         self.caches.clear_fn_resolution_memos();
         crate::vm::vm_stats::record_fn_keys_base_invalidation(self.dispatch.fn_keys_by_base.len());
-        self.clear_fn_keys_index();
+        self.dispatch.clear_fn_keys_index();
         self.renew_fn_resolution_version();
     }
 
@@ -58,7 +58,7 @@ impl Interpreter {
         self.caches.clear_fn_resolution_memos();
         let mut evicted = 0usize;
         for key in keys {
-            if self.evict_fn_keys_base(key) {
+            if self.dispatch.evict_fn_keys_base(key) {
                 evicted += 1;
             }
         }
@@ -110,7 +110,7 @@ impl Interpreter {
     ) {
         let mut evicted = 0usize;
         for key in keys {
-            if self.evict_fn_keys_base(key) {
+            if self.dispatch.evict_fn_keys_base(key) {
                 evicted += 1;
             }
         }
@@ -134,7 +134,7 @@ impl Interpreter {
     /// which already invalidated on whichever install path it took).
     #[track_caller]
     pub(crate) fn sync_fn_resolve_gen(&mut self) {
-        let version = self.routines().functions_version();
+        let version = self.types.routines().functions_version();
         if self.caches.fn_resolve_gen == version {
             return;
         }
@@ -191,8 +191,8 @@ impl Interpreter {
     pub(crate) fn private_calling_package(&self) -> Option<String> {
         let is_type = |package: &Symbol| {
             let package = package.as_str();
-            self.registry().classes.contains_key(package)
-                || self.registry().roles.contains_key(package)
+            self.types.registry().classes.contains_key(package)
+                || self.types.registry().roles.contains_key(package)
         };
         if let Some(frame) = self.types.method_class_stack.last()
             && frame.authorizes_private
@@ -586,7 +586,7 @@ impl Interpreter {
         // a function of `def_file` alone, except for a frame with no file, which
         // starts from the running unit.
         let start = def_file
-            .map(|file| self.unit_of_source_sym(Some(file)))
+            .map(|file| self.io.unit_of_source_sym(Some(file)))
             .unwrap_or(self.current_unit);
         let package = self.module.lexical_package_walk(def_file, start);
         self.module.lexical_package_memo.set([
@@ -601,19 +601,6 @@ impl Interpreter {
         package
     }
 
-    /// [`Self::lexical_package_for_frame`] of a frame with no file, as if
-    /// `unit` were the running unit: what that frame's push would record once
-    /// the frames below it have switched to `unit` (ADR-8673 D1's deferred
-    /// TRIR entries).
-    // Cost: O(u), u = EVAL unit parents between `unit` and a module unit.
-    pub(crate) fn lexical_package_in_unit(&self, unit: Symbol) -> Option<Symbol> {
-        if self.module.world.unit_module_packages.read().is_empty()
-            && self.module.world.module_source_packages.read().is_empty()
-        {
-            return None;
-        }
-        self.module.lexical_package_walk(None, unit)
-    }
 
 
     /// The fixture record of the innermost routine frame that has one: the
@@ -915,10 +902,10 @@ impl Interpreter {
             return None;
         }
         let name = package.as_str();
-        if self.is_role(name) {
+        if self.types.is_role(name) {
             is_role_decl.then(|| Value::package(package))
         } else {
-            (is_class_decl && self.has_class(name)).then(|| Value::package(package))
+            (is_class_decl && self.types.has_class(name)).then(|| Value::package(package))
         }
     }
 
@@ -1016,13 +1003,13 @@ impl Interpreter {
         if len >= 2 {
             for frame in self.routine_stack[..len - 1].iter().rev() {
                 match frame.def_file {
-                    Some(file) => return self.unit_of_source_sym(Some(file)),
+                    Some(file) => return self.io.unit_of_source_sym(Some(file)),
                     None if frame.is_block => continue,
                     None => break,
                 }
             }
         }
-        self.unit_of_source_sym(self.current_source_file_sym())
+        self.io.unit_of_source_sym(self.current_source_file_sym())
     }
 
     /// The file the code currently executing was *defined* in — the module path
@@ -1249,8 +1236,8 @@ impl Interpreter {
         // `Template::Nest::Fast` failing its `can-ok` sweep on six of seven
         // names.
         if let ValueView::Instance { class_name, .. } = value.view()
-            && (self.class_has_method(&class_name.resolve(), method)
-                || self.has_public_accessor(&class_name.resolve(), method))
+            && (self.types.class_has_method(&class_name.resolve(), method)
+                || self.types.has_public_accessor(&class_name.resolve(), method))
         {
             return true;
         }
@@ -1276,8 +1263,8 @@ impl Interpreter {
         // ...`), resolve methods against the named class's MRO too — a type
         // object can do any of its class's methods, not just the universal set.
         if let ValueView::Package(class_name) = value.view()
-            && (self.class_has_method(&class_name.resolve(), method)
-                || self.has_public_accessor(&class_name.resolve(), method))
+            && (self.types.class_has_method(&class_name.resolve(), method)
+                || self.types.has_public_accessor(&class_name.resolve(), method))
         {
             return true;
         }
@@ -1886,6 +1873,23 @@ impl crate::runtime::module_state::ModuleState {
             unit = parent;
         }
         def_file.and_then(|file| self.world.module_source_packages.read().get(&file).copied())
+    }
+}
+
+
+impl crate::runtime::module_state::ModuleState {
+    /// [`crate::runtime::Interpreter::lexical_package_for_frame`] of a frame with no file, as if
+    /// `unit` were the running unit: what that frame's push would record once
+    /// the frames below it have switched to `unit` (ADR-8673 D1's deferred
+    /// TRIR entries).
+    // Cost: O(u), u = EVAL unit parents between `unit` and a module unit.
+    pub(crate) fn lexical_package_in_unit(&self, unit: Symbol) -> Option<Symbol> {
+        if self.world.unit_module_packages.read().is_empty()
+            && self.world.module_source_packages.read().is_empty()
+        {
+            return None;
+        }
+        self.lexical_package_walk(None, unit)
     }
 }
 

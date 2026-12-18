@@ -22,7 +22,7 @@ impl Interpreter {
             "postcircumfix:<{ }>" => crate::sym!("postcircumfix:<{ }>"),
             _ => Symbol::intern(op_name),
         };
-        let version = self.routines().functions_version();
+        let version = self.types.routines().functions_version();
         if let Some(&(built, answer)) = self.caches.assign_form_postcircumfix.get(&op_sym)
             && built == version
         {
@@ -30,7 +30,7 @@ impl Interpreter {
         }
         let keys = self.fn_keys_for_base(op_name);
         let answer = {
-            let routines = self.routines();
+            let routines = self.types.routines();
             keys.iter().any(|key| {
                 routines
                     .function_def(*key)

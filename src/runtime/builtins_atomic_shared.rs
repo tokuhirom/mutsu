@@ -51,7 +51,7 @@ impl Interpreter {
             .env
             .get(name)
             .cloned()
-            .or_else(|| self.get_shared_var(name));
+            .or_else(|| self.threads.get_shared_var(name));
         // A captured `@a` / `%h` is bound through its shared cell (ADR-0039).
         let base = base.map(|b| b.deref_container());
         let celled = match base.as_ref().map(Value::view) {
@@ -330,7 +330,7 @@ impl Interpreter {
         f: impl FnOnce(&mut crate::value::ArrayData, &mut crate::value::ArrayKind) -> R,
     ) -> (R, Value) {
         let atomic_key = atomic_lane_str_key(arr_name, false);
-        let is_thread_clone = self.is_thread_clone();
+        let is_thread_clone = self.io.is_thread_clone();
         if is_thread_clone {
             // Drop this thread's env copy so the atomic entry's Gc stays
             // uniquely referenced and `make_mut` below mutates in place

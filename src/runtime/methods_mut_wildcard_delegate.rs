@@ -16,7 +16,7 @@ impl Interpreter {
         let ValueView::Instance { attributes, .. } = target.view() else {
             return None;
         };
-        for attr_var in self.collect_wildcard_handles(class_name) {
+        for attr_var in self.types.collect_wildcard_handles(class_name) {
             if attr_var.contains(":regex:") || attr_var.starts_with('&') {
                 continue;
             }

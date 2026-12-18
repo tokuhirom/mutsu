@@ -61,41 +61,7 @@ impl Interpreter {
         self.env.insert_sym(key, value);
     }
 
-    /// Whether method dispatch's attribute-default registration for
-    /// `(owner_class, receiver_class)` is still in effect: nothing has
-    /// changed `attr_var_defaults` or the class tables since it last ran. The
-    /// registration re-derives the same values on every call otherwise —
-    /// two table probes per attribute plus the six-name check per defaulted
-    /// one, on each of the dozens of calls a Text::CSV field makes (#9494).
-    // Cost: O(1) expected.
-    pub(crate) fn attr_var_defaults_are_current(
-        &self,
-        owner_class: Symbol,
-        receiver_class: Symbol,
-    ) -> bool {
-        let key = (owner_class, receiver_class);
-        self.types.attr_var_defaults_current.get(&key)
-            == Some(&(
-                self.types.attr_var_defaults_epoch,
-                self.registry().method_generation,
-            ))
-    }
 
-    /// Record that `(owner_class, receiver_class)`'s attribute defaults were
-    /// just registered (see [`Self::attr_var_defaults_are_current`]).
-    // Cost: O(1) expected.
-    pub(crate) fn note_attr_var_defaults_current(
-        &mut self,
-        owner_class: Symbol,
-        receiver_class: Symbol,
-    ) {
-        let key = (owner_class, receiver_class);
-        let stamp = (
-            self.types.attr_var_defaults_epoch,
-            self.registry().method_generation,
-        );
-        self.types.attr_var_defaults_current.insert(key, stamp);
-    }
 
 
 
@@ -211,5 +177,43 @@ impl crate::runtime::type_state::TypeState {
     pub(crate) fn has_var_defaults(&self) -> bool {
         VAR_DEFAULT_SEEN.load(std::sync::atomic::Ordering::Relaxed)
             || !self.attr_var_defaults.is_empty()
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Whether method dispatch's attribute-default registration for
+    /// `(owner_class, receiver_class)` is still in effect: nothing has
+    /// changed `attr_var_defaults` or the class tables since it last ran. The
+    /// registration re-derives the same values on every call otherwise —
+    /// two table probes per attribute plus the six-name check per defaulted
+    /// one, on each of the dozens of calls a Text::CSV field makes (#9494).
+    // Cost: O(1) expected.
+    pub(crate) fn attr_var_defaults_are_current(
+        &self,
+        owner_class: Symbol,
+        receiver_class: Symbol,
+    ) -> bool {
+        let key = (owner_class, receiver_class);
+        self.attr_var_defaults_current.get(&key)
+            == Some(&(
+                self.attr_var_defaults_epoch,
+                self.registry().method_generation,
+            ))
+    }
+
+    /// Record that `(owner_class, receiver_class)`'s attribute defaults were
+    /// just registered (see [`Self::attr_var_defaults_are_current`]).
+    // Cost: O(1) expected.
+    pub(crate) fn note_attr_var_defaults_current(
+        &mut self,
+        owner_class: Symbol,
+        receiver_class: Symbol,
+    ) {
+        let key = (owner_class, receiver_class);
+        let stamp = (
+            self.attr_var_defaults_epoch,
+            self.registry().method_generation,
+        );
+        self.attr_var_defaults_current.insert(key, stamp);
     }
 }

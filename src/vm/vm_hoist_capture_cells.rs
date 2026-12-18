@@ -177,7 +177,7 @@ impl Interpreter {
         // the seeded entry so the in-sequence registration captures that
         // binding as it did before (#9911 covers assignment declarations).
         if is_bind {
-            self.set_hoist_store_entry(&pending, None);
+            self.lexicals.set_hoist_store_entry(&pending, None);
             return;
         }
         let new = self.locals[slot].clone();
@@ -202,7 +202,7 @@ impl Interpreter {
             } else {
                 // The store already boxed the variable itself: the store entry
                 // follows that cell.
-                self.set_hoist_store_entry(&pending, Some(new));
+                self.lexicals.set_hoist_store_entry(&pending, Some(new));
             }
             return;
         }
@@ -210,7 +210,7 @@ impl Interpreter {
         // `type_constrained_unboxable`); drop the seeded entry so the sub keeps
         // the in-sequence capture's (skip) behavior rather than a stale `Any`.
         if self.type_constrained_unboxable_at(code, slot, &pending.name) {
-            self.set_hoist_store_entry(&pending, None);
+            self.lexicals.set_hoist_store_entry(&pending, None);
             return;
         }
         Value::store_through_cell(&pending.cell, &new);
@@ -224,21 +224,6 @@ impl Interpreter {
         self.mark_fresh_held_slot_cell_declared_untyped(code, slot, &boxed, &pending.name);
         self.locals[slot] = boxed.clone();
         self.env_mut().insert(pending.name, boxed);
-    }
-
-    fn set_hoist_store_entry(&mut self, pending: &HoistPendingCell, value: Option<Value>) {
-        self.lexicals.unit_lexicals_write(|table| {
-            if let Some(bucket) = table.get_mut(&pending.unit_key) {
-                match value {
-                    Some(v) => {
-                        bucket.insert(pending.name.clone(), v);
-                    }
-                    None => {
-                        bucket.remove(&pending.name);
-                    }
-                }
-            }
-        });
     }
 
     /// Before a mainline declaration's store into `slot`: the cell a mainline
@@ -381,5 +366,22 @@ impl crate::runtime::lexical_state::LexicalState {
         self.hoist_pending_cells
             .iter()
             .any(|p| Gc::ptr_eq(&p.cell, cell))
+    }
+}
+
+impl crate::runtime::lexical_state::LexicalState {
+    fn set_hoist_store_entry(&mut self, pending: &HoistPendingCell, value: Option<Value>) {
+        self.unit_lexicals_write(|table| {
+            if let Some(bucket) = table.get_mut(&pending.unit_key) {
+                match value {
+                    Some(v) => {
+                        bucket.insert(pending.name.clone(), v);
+                    }
+                    None => {
+                        bucket.remove(&pending.name);
+                    }
+                }
+            }
+        });
     }
 }

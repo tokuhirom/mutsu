@@ -1399,7 +1399,7 @@ impl Interpreter {
             .env()
             .get(var_name)
             .cloned()
-            .and_then(|v| self.container_type_metadata(&v));
+            .and_then(|v| self.types.container_type_metadata(&v));
 
         let container_cell = match self.env().get(var_name).map(Value::view) {
             Some(ValueView::ContainerRef(cell)) => Some(cell.clone()),

@@ -245,15 +245,6 @@ impl Interpreter {
         self.park_frame(Self::code_key(method_code), run_code, ip);
     }
 
-    /// A frame [`Self::claim_task_root`] or [`Self::claim_routine_frame`]
-    /// put on the chain (parkable or a barrier) is leaving with `result`.
-    // Cost: O(1).
-    #[inline]
-    pub(super) fn leave_task_frame<T>(&mut self, result: &Result<T, RuntimeError>) {
-        self.async_state
-            .leave_task_root(result.as_ref().is_err_and(Self::is_await_park));
-    }
-
     // Cost: O(l), l = the frame's locals.
     fn park_frame(&mut self, key: FrameKey, code: &CompiledCode, ip: usize) {
         // The call op recorded where a resumable control signal would
@@ -390,5 +381,19 @@ impl crate::runtime::async_state::AsyncState {
     #[inline]
     pub(super) fn leave_task_range(&mut self) {
         self.task_park.ranges -= 1;
+    }
+}
+
+impl crate::runtime::async_state::AsyncState {
+    /// A frame [`crate::runtime::Interpreter::claim_task_root`] or [`crate::runtime::Interpreter::claim_routine_frame`]
+    /// put on the chain (parkable or a barrier) is leaving with `result`.
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn leave_task_frame<T>(&mut self, result: &Result<T, RuntimeError>) {
+        self.leave_task_root(
+            result
+                .as_ref()
+                .is_err_and(crate::runtime::Interpreter::is_await_park),
+        );
     }
 }

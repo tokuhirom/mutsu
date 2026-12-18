@@ -27,7 +27,7 @@ impl Interpreter {
                     .keys()
                     .filter_map(|key| key.strip_prefix("__mutsu_role__"))
                 {
-                    let Some(role) = self.role_def_for_mixin_role(mixins, role_name) else {
+                    let Some(role) = self.types.role_def_for_mixin_role(mixins, role_name) else {
                         continue;
                     };
                     if role.methods.get(method).is_some_and(|defs| {
@@ -73,108 +73,25 @@ impl Interpreter {
         Ok(())
     }
 
-    pub(crate) fn role_def_for_mixin_role(
-        &self,
-        mixins: &crate::value::MixinOverrides,
-        role_name: &str,
-    ) -> Option<RoleDef> {
-        let role_id = mixins
-            .get(MetaNs::RoleId.str_key_for_str(role_name))
-            .and_then(|value| match value.view() {
-                ValueView::Int(id) if id != 0 => Some(id as u64),
-                _ => None,
-            });
-        if let Some(role_id) = role_id
-            && let Some(candidate) =
-                self.registry()
-                    .role_candidates
-                    .get(role_name)
-                    .and_then(|candidates| {
-                        candidates
-                            .iter()
-                            .find(|candidate| candidate.role_def.role_id == role_id)
-                    })
-        {
-            return Some(candidate.role_def.clone());
-        }
-        self.registry().roles.get(role_name).map(|r| RoleDef::clone(r))
-    }
 
-    /// Whether the role `role_name` composed into `mixins` declares the
-    /// attribute `attr` (bare name, no twigil), looked up as
-    /// [`Self::role_def_for_mixin_role`] does but without cloning the def.
-    // Cost: O(c + a), c = candidates of the role name, a = its attributes.
-    pub(crate) fn mixin_role_declares_attr(
-        &self,
-        mixins: &crate::value::MixinOverrides,
-        role_name: &str,
-        attr: &str,
-    ) -> bool {
-        self.mixin_role_satisfies(mixins, role_name, |role| {
-            role.attributes.iter().any(|a| a.name == attr)
-        })
-    }
 
-    /// Whether `test` holds for the `RoleDef` of the role `role_name`
-    /// composed into `mixins`: the candidate the mixin recorded (a role
-    /// group's parametric `R[...]` rather than its plain `R`), else the role
-    /// registered under the name. Looked up as
-    /// [`Self::role_def_for_mixin_role`] does, without cloning the def.
-    // Cost: O(c) plus `test`'s, c = candidates of the role name.
-    pub(crate) fn mixin_role_satisfies(
-        &self,
-        mixins: &crate::value::MixinOverrides,
-        role_name: &str,
-        test: impl Fn(&RoleDef) -> bool,
-    ) -> bool {
-        self.with_mixin_role_def(mixins, role_name, test)
-            .unwrap_or(false)
-    }
 
-    /// Run `f` on the `RoleDef` of `role_name` composed into `mixins`, looked
-    /// up as [`Self::role_def_for_mixin_role`] does, but borrowed: that lookup
-    /// cloned the whole def (every method) on each call, ~19k Ir per CArray
-    /// element store (#16215). `None` when the role is not registered.
-    // Cost: O(c) plus `f`'s, c = candidates of the role name.
-    pub(crate) fn with_mixin_role_def<R>(
-        &self,
-        mixins: &crate::value::MixinOverrides,
-        role_name: &str,
-        f: impl FnOnce(&RoleDef) -> R,
-    ) -> Option<R> {
-        let role_id = mixins
-            .get(MetaNs::RoleId.str_key_for_str(role_name))
-            .and_then(|value| match value.view() {
-                ValueView::Int(id) if id != 0 => Some(id as u64),
-                _ => None,
-            });
-        let registry = self.registry();
-        if let Some(role_id) = role_id
-            && let Some(candidate) = registry.role_candidates.get(role_name).and_then(|cs| {
-                cs.iter()
-                    .find(|candidate| candidate.role_def.role_id == role_id)
-            })
-        {
-            return Some(f(&candidate.role_def));
-        }
-        registry.roles.get(role_name).map(|r| f(r))
-    }
 
     pub(crate) fn resolve_parametric_role_runtime(
         &mut self,
         base_name: &str,
         type_args: &[Value],
     ) -> Option<(RoleDef, Vec<String>)> {
-        let mut selected_role = self.registry().roles.get(base_name).map(|r| RoleDef::clone(r));
+        let mut selected_role = self.types.registry().roles.get(base_name).map(|r| RoleDef::clone(r));
         let mut selected_param_names = self
-            .registry()
+            .types.registry()
             .role_type_params
             .get(base_name)
             .cloned()
             .unwrap_or_default();
         // Hoist clone to a `let` so the guard drops before the filter_map closure
         // re-enters (an if-let scrutinee guard otherwise lives through the block).
-        let candidates = self.registry().role_candidates.get(base_name).cloned();
+        let candidates = self.types.registry().role_candidates.get(base_name).cloned();
         if let Some(candidates) = candidates {
             let mut matching: Vec<(crate::runtime::RoleCandidateDef, i32, usize)> = candidates
                 .into_iter()
@@ -262,70 +179,7 @@ impl Interpreter {
         selected_role.map(|role| (role, selected_param_names))
     }
 
-    pub(crate) fn delegated_role_attr_key_from_mixins(
-        &self,
-        mixins: &crate::value::MixinOverrides,
-        method_name: &str,
-    ) -> Option<String> {
-        for role_name in mixins
-            .keys()
-            .filter_map(|key| key.strip_prefix("__mutsu_role__"))
-        {
-            let found = self.with_mixin_role_def(mixins, role_name, |role| {
-                role.methods.get(method_name).and_then(|method_defs| {
-                    method_defs.iter().find_map(|method_def| {
-                        let (attr_var_name, target_method) = method_def.delegation.as_ref()?;
-                        (!attr_var_name.starts_with('&') && target_method == method_name)
-                            .then(|| attr_var_name.trim_start_matches(['.', '!']).to_string())
-                    })
-                })
-            });
-            if let Some(Some(attr_name)) = found {
-                return Some(MetaNs::Attr.owned_key_for_str(&attr_name));
-            }
-        }
-        None
-    }
 
-    /// Return the live role attribute used by a `handles` delegation method.
-    /// The `__mutsu_attr__*` entry is only a construction seed; reads must use
-    /// the owner-qualified role cell so a delegated container mutation remains
-    /// visible through every alias of the Mixin.
-    pub(crate) fn delegated_role_attr_value_from_mixins(
-        &self,
-        mixins: &crate::value::MixinOverrides,
-        method_name: &str,
-    ) -> Option<Value> {
-        for role_name in mixins
-            .keys()
-            .filter_map(|key| key.strip_prefix("__mutsu_role__"))
-        {
-            let attr_name = self
-                .with_mixin_role_def(mixins, role_name, |role| {
-                    role.methods.get(method_name).and_then(|method_defs| {
-                        method_defs.iter().find_map(|method_def| {
-                            let (attr_var_name, target_method) =
-                                method_def.delegation.as_ref()?;
-                            if attr_var_name.starts_with('&') || target_method != method_name {
-                                return None;
-                            }
-                            let attr_name = attr_var_name.trim_start_matches(['.', '!']);
-                            mixins
-                                .contains_key(&MetaNs::Attr.owned_key_for_str(attr_name))
-                                .then(|| attr_name.to_string())
-                        })
-                    })
-                })
-                .flatten();
-            if let Some(attr_name) = attr_name {
-                let marker = MetaNs::Attr.owned_key_for_str(&attr_name);
-                return mixins
-                    .role_attribute(role_name, &attr_name)
-                    .or_else(|| mixins.get(&marker).cloned());
-            }
-        }
-        None
-    }
 
     /// The mutating form used by the `does` operator: on a real object the role
     /// is composed into *the object* (Rakudo reblesses it into `C+{R}`), so every
@@ -336,7 +190,7 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<Value, RuntimeError> {
-        if let Some(cell) = self.method_object_cell(&left) {
+        if let Some(cell) = self.types.method_object_cell(&left) {
             return self.does_on_method_object(&cell, left, |this, view| {
                 this.eval_does_values(view, right)
             });
@@ -366,7 +220,7 @@ impl Interpreter {
         left: Value,
         roles: &[Value],
     ) -> Result<Value, RuntimeError> {
-        if let Some(cell) = self.method_object_cell(&left) {
+        if let Some(cell) = self.types.method_object_cell(&left) {
             return self.does_on_method_object(&cell, left, |this, view| {
                 this.eval_does_values_list(view, roles)
             });
@@ -411,7 +265,7 @@ impl Interpreter {
             // Persist HOW mixin: if the left is a HOW meta-object, store the
             // composed result so future `.HOW` calls return the mixed-in value.
             if let Some(how_target) = Self::how_target_from_value(&left) {
-                self.registry_mut()
+                self.types.registry_mut()
                     .class_how_values
                     .insert(how_target, result.clone());
             }
@@ -516,7 +370,7 @@ impl Interpreter {
         // alongside a registered one (`compose_role_on_value` already tolerates
         // a body-less builtin role name).
         let is_role = |n: &str| {
-            self.registry().roles.contains_key(n) || super::type_registry::is_builtin_role_name(n)
+            self.types.registry().roles.contains_key(n) || super::type_registry::is_builtin_role_name(n)
         };
         match rhs.view() {
             ValueView::ParametricRole {
@@ -555,8 +409,8 @@ impl Interpreter {
             // An INDIVIDUAL parametric role (what a `role` declaration
             // expression evaluates to) applies as its group: composition is
             // group-keyed throughout. See `types/role_candidate.rs`.
-            ValueView::Package(name) if self.role_candidate_group(&name.resolve()).is_some() => {
-                Some((self.role_group_name(&name.resolve()), Vec::new(), false))
+            ValueView::Package(name) if self.types.role_candidate_group(&name.resolve()).is_some() => {
+                Some((self.types.role_group_name(&name.resolve()), Vec::new(), false))
             }
             ValueView::Str(name) if is_role(name.as_str()) => {
                 Some((name.to_string(), Vec::new(), false))
@@ -582,12 +436,12 @@ impl Interpreter {
         if !crate::qualified::is_qualified(name_sym) {
             let qualified =
                 crate::qualified::qualified(self.current_package_sym(), name_sym).as_str();
-            if self.registry().roles.contains_key(qualified) {
+            if self.types.registry().roles.contains_key(qualified) {
                 return Some((qualified.to_string(), Vec::new(), false));
             }
         }
         let resolved = self.resolve_declared_type_name(name);
-        self.registry()
+        self.types.registry()
             .roles
             .contains_key(&resolved)
             .then(|| (resolved, Vec::new(), false))
@@ -612,7 +466,7 @@ impl Interpreter {
         &mut self,
         role_name: &str,
     ) -> Result<Vec<(String, Value)>, RuntimeError> {
-        let Some(candidates) = self.registry().role_candidates.get(role_name).cloned() else {
+        let Some(candidates) = self.types.registry().role_candidates.get(role_name).cloned() else {
             return Ok(Vec::new());
         };
         let Some(candidate) = candidates.into_iter().find(|candidate| {
@@ -741,7 +595,7 @@ impl Interpreter {
         let resolved_type_arg_values = resolved.as_ref().map(|(_, _, values)| values.clone());
         let role = match &resolved {
             Some((role_def, _, _)) => Some(role_def.clone()),
-            None => self.registry().roles.get(role_name).map(|r| RoleDef::clone(r)),
+            None => self.types.registry().roles.get(role_name).map(|r| RoleDef::clone(r)),
         };
         // Role type-parameter keys used for composition are normalized
         // (sigil-less), but a declaration expression still reads the spelling
@@ -749,7 +603,7 @@ impl Interpreter {
         // This matters for role attributes such as `has &.code = &code`, whose
         // default runs while a role is mixed into an Attribute by a trait.
         let role_type_param_defs = role.as_ref().and_then(|role_def| {
-            self.registry()
+            self.types.registry()
                 .role_candidates
                 .get(role_name)
                 .and_then(|candidates| {
@@ -780,7 +634,7 @@ impl Interpreter {
         if role.is_some() {
             if !role_args.is_empty()
                 && self
-                    .registry()
+                    .types.registry()
                     .role_type_params
                     .get(role_name)
                     .is_some_and(|params| !params.is_empty())
@@ -815,8 +669,8 @@ impl Interpreter {
                 // write publishes a new version (copying it while another
                 // thread holds a snapshot), so `1 but R` in a loop must not
                 // write once the body has run (ADR-17216 slice 2b).
-                if !self.registry().composed_role_bodies.contains(&body_key)
-                    && self.registry_mut().composed_role_bodies.insert(body_key)
+                if !self.types.registry().composed_role_bodies.contains(&body_key)
+                    && self.types.registry_mut().composed_role_bodies.insert(body_key)
                 {
                     let (ops, decl_file) = role
                         .as_ref()
@@ -831,8 +685,8 @@ impl Interpreter {
                     // every later call of a mixed-in method reads it empty.
                     let mut declared: HashSet<String> = HashSet::new();
                     Self::collect_role_body_declared_names(&ops, &mut declared);
-                    for ancestor in self.role_ancestor_names(role_name) {
-                        if let Some(parent) = self.registry().roles.get(&ancestor).cloned() {
+                    for ancestor in self.types.role_ancestor_names(role_name) {
+                        if let Some(parent) = self.types.registry().roles.get(&ancestor).cloned() {
                             Self::collect_role_body_declared_names(
                                 &parent.deferred_body,
                                 &mut declared,
@@ -916,7 +770,7 @@ impl Interpreter {
             // constraints (e.g. `method hi(vartype $foo)`) can resolve the type
             // variables during dispatch.
             let param_names = candidate_type_params.clone().unwrap_or_else(|| {
-                self.registry()
+                self.types.registry()
                     .role_type_params
                     .get(role_name)
                     .cloned()
@@ -954,7 +808,7 @@ impl Interpreter {
             // U's parametric attribute default (#9834) -- `class D does Kg {}`
             // has the analogous fix in `compose_role_into_class`.
             if let Some(inherited) = self
-                .registry()
+                .types.registry()
                 .class_role_param_bindings
                 .get(role_name)
                 .cloned()
@@ -1181,7 +1035,7 @@ impl Interpreter {
         target: Value,
         role_name: &str,
     ) -> Result<Value, RuntimeError> {
-        let role = match self.registry().roles.get(role_name).cloned() {
+        let role = match self.types.registry().roles.get(role_name).cloned() {
             Some(r) => r,
             None => return Ok(target),
         };
@@ -1264,7 +1118,7 @@ impl Interpreter {
         // plain, non-Instance value). See
         // todo/tickets/role-submethod-runtime-does-parameterized-value.md.
         let role_param_names = self
-            .registry()
+            .types.registry()
             .role_type_params
             .get(role_name)
             .cloned()
@@ -1429,5 +1283,159 @@ impl crate::runtime::type_state::TypeState {
     /// one. Called by the ordinary single-role `but`/`does` op.
     pub(crate) fn close_role_application_group(&mut self) {
         self.open_role_group = None;
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    pub(crate) fn role_def_for_mixin_role(
+        &self,
+        mixins: &crate::value::MixinOverrides,
+        role_name: &str,
+    ) -> Option<RoleDef> {
+        let role_id = mixins
+            .get(MetaNs::RoleId.str_key_for_str(role_name))
+            .and_then(|value| match value.view() {
+                ValueView::Int(id) if id != 0 => Some(id as u64),
+                _ => None,
+            });
+        if let Some(role_id) = role_id
+            && let Some(candidate) =
+                self.registry()
+                    .role_candidates
+                    .get(role_name)
+                    .and_then(|candidates| {
+                        candidates
+                            .iter()
+                            .find(|candidate| candidate.role_def.role_id == role_id)
+                    })
+        {
+            return Some(candidate.role_def.clone());
+        }
+        self.registry().roles.get(role_name).map(|r| RoleDef::clone(r))
+    }
+
+    /// Whether the role `role_name` composed into `mixins` declares the
+    /// attribute `attr` (bare name, no twigil), looked up as
+    /// [`Self::role_def_for_mixin_role`] does but without cloning the def.
+    // Cost: O(c + a), c = candidates of the role name, a = its attributes.
+    pub(crate) fn mixin_role_declares_attr(
+        &self,
+        mixins: &crate::value::MixinOverrides,
+        role_name: &str,
+        attr: &str,
+    ) -> bool {
+        self.mixin_role_satisfies(mixins, role_name, |role| {
+            role.attributes.iter().any(|a| a.name == attr)
+        })
+    }
+
+    /// Whether `test` holds for the `RoleDef` of the role `role_name`
+    /// composed into `mixins`: the candidate the mixin recorded (a role
+    /// group's parametric `R[...]` rather than its plain `R`), else the role
+    /// registered under the name. Looked up as
+    /// [`Self::role_def_for_mixin_role`] does, without cloning the def.
+    // Cost: O(c) plus `test`'s, c = candidates of the role name.
+    pub(crate) fn mixin_role_satisfies(
+        &self,
+        mixins: &crate::value::MixinOverrides,
+        role_name: &str,
+        test: impl Fn(&RoleDef) -> bool,
+    ) -> bool {
+        self.with_mixin_role_def(mixins, role_name, test)
+            .unwrap_or(false)
+    }
+
+    /// Run `f` on the `RoleDef` of `role_name` composed into `mixins`, looked
+    /// up as [`Self::role_def_for_mixin_role`] does, but borrowed: that lookup
+    /// cloned the whole def (every method) on each call, ~19k Ir per CArray
+    /// element store (#16215). `None` when the role is not registered.
+    // Cost: O(c) plus `f`'s, c = candidates of the role name.
+    pub(crate) fn with_mixin_role_def<R>(
+        &self,
+        mixins: &crate::value::MixinOverrides,
+        role_name: &str,
+        f: impl FnOnce(&RoleDef) -> R,
+    ) -> Option<R> {
+        let role_id = mixins
+            .get(MetaNs::RoleId.str_key_for_str(role_name))
+            .and_then(|value| match value.view() {
+                ValueView::Int(id) if id != 0 => Some(id as u64),
+                _ => None,
+            });
+        let registry = self.registry();
+        if let Some(role_id) = role_id
+            && let Some(candidate) = registry.role_candidates.get(role_name).and_then(|cs| {
+                cs.iter()
+                    .find(|candidate| candidate.role_def.role_id == role_id)
+            })
+        {
+            return Some(f(&candidate.role_def));
+        }
+        registry.roles.get(role_name).map(|r| f(r))
+    }
+
+    pub(crate) fn delegated_role_attr_key_from_mixins(
+        &self,
+        mixins: &crate::value::MixinOverrides,
+        method_name: &str,
+    ) -> Option<String> {
+        for role_name in mixins
+            .keys()
+            .filter_map(|key| key.strip_prefix("__mutsu_role__"))
+        {
+            let found = self.with_mixin_role_def(mixins, role_name, |role| {
+                role.methods.get(method_name).and_then(|method_defs| {
+                    method_defs.iter().find_map(|method_def| {
+                        let (attr_var_name, target_method) = method_def.delegation.as_ref()?;
+                        (!attr_var_name.starts_with('&') && target_method == method_name)
+                            .then(|| attr_var_name.trim_start_matches(['.', '!']).to_string())
+                    })
+                })
+            });
+            if let Some(Some(attr_name)) = found {
+                return Some(MetaNs::Attr.owned_key_for_str(&attr_name));
+            }
+        }
+        None
+    }
+
+    /// Return the live role attribute used by a `handles` delegation method.
+    /// The `__mutsu_attr__*` entry is only a construction seed; reads must use
+    /// the owner-qualified role cell so a delegated container mutation remains
+    /// visible through every alias of the Mixin.
+    pub(crate) fn delegated_role_attr_value_from_mixins(
+        &self,
+        mixins: &crate::value::MixinOverrides,
+        method_name: &str,
+    ) -> Option<Value> {
+        for role_name in mixins
+            .keys()
+            .filter_map(|key| key.strip_prefix("__mutsu_role__"))
+        {
+            let attr_name = self
+                .with_mixin_role_def(mixins, role_name, |role| {
+                    role.methods.get(method_name).and_then(|method_defs| {
+                        method_defs.iter().find_map(|method_def| {
+                            let (attr_var_name, target_method) =
+                                method_def.delegation.as_ref()?;
+                            if attr_var_name.starts_with('&') || target_method != method_name {
+                                return None;
+                            }
+                            let attr_name = attr_var_name.trim_start_matches(['.', '!']);
+                            mixins
+                                .contains_key(&MetaNs::Attr.owned_key_for_str(attr_name))
+                                .then(|| attr_name.to_string())
+                        })
+                    })
+                })
+                .flatten();
+            if let Some(attr_name) = attr_name {
+                let marker = MetaNs::Attr.owned_key_for_str(&attr_name);
+                return mixins
+                    .role_attribute(role_name, &attr_name)
+                    .or_else(|| mixins.get(&marker).cloned());
+            }
+        }
+        None
     }
 }

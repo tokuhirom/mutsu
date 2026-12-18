@@ -177,7 +177,7 @@ impl Interpreter {
         // thread must be flushed to real stdout before we return, so it
         // interleaves in the same order Rakudo produces (callback output
         // appears while the main thread is blocked in `.result`).
-        self.drain_shared_thread_output();
+        self.io.drain_shared_thread_output();
         let status = shared.status();
         if status == "Broken" {
             // .result on a Broken promise re-throws the cause. A plain Str

@@ -613,7 +613,7 @@ impl Interpreter {
         if body.is_empty() && precompiled.is_none() {
             return Ok(Value::NIL);
         }
-        let let_mark = self.let_saves_len();
+        let let_mark = self.control.let_saves_len();
         // All five snapshots are refcount bumps, not copies: every one of these
         // tables is a copy-on-write `Arc` (`Registry::functions`,
         // `Registry::proto_functions`, `Registry::proto_subs`, and the two
@@ -623,9 +623,9 @@ impl Interpreter {
         // which cost 3% of a grammar-action workload's instructions in
         // `RawTable::clone` alone, all of it thrown away unused by the
         // declaration-free block the guarded restore below describes (#7887).
-        let mut saved_functions = self.routines().functions.clone();
-        let saved_proto_subs = self.routines().proto_subs_snapshot();
-        let saved_proto_functions = self.routines().proto_functions.clone();
+        let mut saved_functions = self.types.routines().functions.clone();
+        let saved_proto_subs = self.types.routines().proto_subs_snapshot();
+        let saved_proto_functions = self.types.routines().proto_functions.clone();
         let saved_operator_assoc = self.dispatch.operator_assoc.clone();
         let saved_user_declared_infix_ops = self.dispatch.user_declared_infix_ops.clone();
         // Sub/proto/operator declarations in block scope are lexical, so the
@@ -836,7 +836,7 @@ impl Interpreter {
             // So do the EXPORT stash aliases an EVAL unit declared (#17944).
             if is_eval_unit {
                 let kept = super::our_scoped_restore::export_stash_entries(
-                    &self.routines().functions,
+                    &self.types.routines().functions,
                     &saved_functions,
                 );
                 if !kept.is_empty() {
@@ -935,7 +935,7 @@ impl Interpreter {
             if let Some(name) = code.locals.get(*slot)
                 && let Some(val) = self.env().get(name).cloned()
             {
-                let scoped_key = self.scoped_state_key(*key);
+                let scoped_key = self.lexicals.scoped_state_key(*key);
                 self.sync_state_var(scoped_key, val);
             }
         }
@@ -1183,7 +1183,7 @@ impl Interpreter {
             if let Some(name) = code.locals.get(*slot)
                 && let Some(val) = self.env().get(name).cloned()
             {
-                let scoped_key = self.scoped_state_key(*key);
+                let scoped_key = self.lexicals.scoped_state_key(*key);
                 self.sync_state_var(scoped_key, val);
             }
         }

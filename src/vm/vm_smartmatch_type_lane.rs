@@ -68,7 +68,7 @@ impl Interpreter {
             }
         }
         // The conditions `exec_get_bare_word_op` serves its memo under.
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         let (value, context) =
             code.bareword_sites
                 .cached(code.constants.len(), name_idx as usize, generation)?;

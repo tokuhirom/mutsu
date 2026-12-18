@@ -112,50 +112,6 @@ impl Interpreter {
         Ok(resolved)
     }
 
-    /// Clean up stale registry entries for this role name before
-    /// re-registration, returning the previous parents when registering a
-    /// parametric variant over an existing non-parametric role (so the role
-    /// group can restore them afterwards).
-    pub(super) fn reset_role_registration_state(
-        &mut self,
-        name: &str,
-        type_params: &[String],
-    ) -> Option<Vec<String>> {
-        // Clean up stale punned class entry for this role name. Asked first
-        // because the class table is shared copy-on-write: a removal of an
-        // absent name would still copy it.
-        if self.registry().classes.contains_key(name) {
-            self.registry_mut().classes.remove(name);
-        }
-        // ADR-0019 F4c-8(e): explicit mutator calls, matching
-        // `__MUTSU_UNREGISTER_CLASS__`'s own F4c-8(e) fix -- this
-        // `classes.remove` called no sync at all, leaving permanently stale
-        // `method_entries` rows behind from the withdrawn pun.
-        let owner = crate::symbol::Symbol::intern(name);
-        self.registry_mut().clear_user_methods_for_owner(owner);
-        self.registry_mut().sync_accessor_entries(owner);
-        self.registry_mut().hidden_classes.remove(name);
-        if self.registry().class_composed_roles.contains_key(name) {
-            self.registry_mut().class_composed_roles.remove(name);
-        }
-        // When registering a parametric variant of an existing non-parametric role
-        // (forming a role group), save the non-parametric role's parents so we can
-        // restore them after the parametric variant adds its own parents.
-        let prev_parents = if !type_params.is_empty()
-            && self
-                .registry()
-                .roles
-                .get(name)
-                .is_some_and(|existing| !existing.is_stub_role)
-        {
-            self.registry().role_parents.get(name).cloned()
-        } else {
-            None
-        };
-        self.registry_mut().role_parents.remove(name);
-        self.registry_mut().role_hides.remove(name);
-        prev_parents
-    }
 
     /// Walk the role body, dispatching each op through the per-statement
     /// arms. Declared attributes, used modules, and body-declared types are
@@ -281,7 +237,7 @@ impl Interpreter {
         // Capture the parents that were added during this registration
         // (these are the parents specific to this candidate).
         let candidate_parents = self
-            .registry()
+            .types.registry()
             .role_parents
             .get(name)
             .cloned()
@@ -299,7 +255,7 @@ impl Interpreter {
             language_version: language_version.to_string(),
         };
         let replaced_first_candidate = {
-            let mut registry = self.registry_mut();
+            let mut registry = self.types.registry_mut();
             let cands = registry
                 .role_candidates
                 .entry(name.to_string())
@@ -328,7 +284,7 @@ impl Interpreter {
         // shell's (#10470).
         if replaced_first_candidate
             || self
-                .registry()
+                .types.registry()
                 .roles
                 .get(name)
                 .is_none_or(|existing| existing.is_stub_role || type_params.is_empty())
@@ -353,16 +309,16 @@ impl Interpreter {
             // them (`method m(\SELF:)`) must still arm ADR-0067's arrival
             // channel, whose gate reads the flag the table's writers raise.
             for (method_name, defs) in role_def.methods.iter() {
-                self.registry_mut()
+                self.types.registry_mut()
                     .note_raw_invocant_methods(Symbol::intern(method_name), defs);
             }
-            self.registry_mut().roles.insert(name.to_string(), role_def.into());
-            self.registry_mut()
+            self.types.registry_mut().roles.insert(name.to_string(), role_def.into());
+            self.types.registry_mut()
                 .user_declared_roles
                 .insert(name.to_string());
         }
-        if !type_params.is_empty() && !self.registry().role_type_params.contains_key(name) {
-            self.registry_mut()
+        if !type_params.is_empty() && !self.types.registry().role_type_params.contains_key(name) {
+            self.types.registry_mut()
                 .role_type_params
                 .insert(name.to_string(), type_params.to_vec());
         }
@@ -370,7 +326,7 @@ impl Interpreter {
         // role (forming a role group), merge the previous parents back into
         // role_parents so that role_parent_args_for can find all candidates' parents.
         if let Some(prev) = prev_parents {
-            let mut registry = self.registry_mut();
+            let mut registry = self.types.registry_mut();
             let current = registry.role_parents.entry(name.to_string()).or_default();
             for p in prev {
                 if !current.contains(&p) {
@@ -381,7 +337,102 @@ impl Interpreter {
     }
 }
 
+
 impl Interpreter {
+    /// Run a role body's `use`/`need` statements when the role is declared.
+    ///
+    /// `use` is a BEGIN-time statement: in `role R { use A::B; also does
+    /// A::B; has $.x is entry }` the module is loaded and its exports (the
+    /// `A::B` role, the `trait_mod:<is>` handler for `is entry`) are in scope
+    /// before the rest of the body is compiled. mutsu defers every
+    /// non-declaration statement of a role body to composition, so without
+    /// this the `also does` parent walk reported `Unknown role: A::B`, a
+    /// nested `my role` doing it failed the same way, and a role that is
+    /// never composed itself (PDF::Destination, whose nested `DestDict` is
+    /// what consumers compose) never imported its trait handler at all.
+    /// The imports land in the role's own package scope exactly as at
+    /// composition (`run_composed_role_deferred_body`), whose re-run of the
+    /// same `use` then finds the module loaded.
+    ///
+    /// Cost: O(u + L), u = statements in the role body, L = the used
+    /// modules' load cost (paid once per process).
+    pub(crate) fn run_role_body_uses_at_declaration(
+        &mut self,
+        role_name: &str,
+        deferred_body_ops: &[crate::opcode::DeferredBodyOp],
+    ) -> Result<(), RuntimeError> {
+        for op in deferred_body_ops {
+            if op.kind != crate::opcode::DeferredBodyOpKind::Plain
+                || !matches!(op.raw, Stmt::Use { .. } | Stmt::Need { .. })
+            {
+                continue;
+            }
+            let saved_package = self.current_package();
+            self.set_current_package(role_name.to_string());
+            let saved_target = self
+                .module
+                .import_target_package
+                .replace(role_name.to_string());
+            let mark = self.module.deferred_body_import_mark();
+            let result = self.run_role_deferred_use_stmt(|this| match &op.chunk {
+                Some(chunk) => this.run_compiled_block_raw(&chunk.code, &chunk.fns),
+                None => this.run_block_raw(std::slice::from_ref(&op.raw)),
+            });
+            self.module.import_target_package = saved_target;
+            self.set_current_package(saved_package);
+            result?;
+            self.module.record_deferred_body_imports(role_name, mark);
+        }
+        Ok(())
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Clean up stale registry entries for this role name before
+    /// re-registration, returning the previous parents when registering a
+    /// parametric variant over an existing non-parametric role (so the role
+    /// group can restore them afterwards).
+    pub(super) fn reset_role_registration_state(
+        &mut self,
+        name: &str,
+        type_params: &[String],
+    ) -> Option<Vec<String>> {
+        // Clean up stale punned class entry for this role name. Asked first
+        // because the class table is shared copy-on-write: a removal of an
+        // absent name would still copy it.
+        if self.registry().classes.contains_key(name) {
+            self.registry_mut().classes.remove(name);
+        }
+        // ADR-0019 F4c-8(e): explicit mutator calls, matching
+        // `__MUTSU_UNREGISTER_CLASS__`'s own F4c-8(e) fix -- this
+        // `classes.remove` called no sync at all, leaving permanently stale
+        // `method_entries` rows behind from the withdrawn pun.
+        let owner = crate::symbol::Symbol::intern(name);
+        self.registry_mut().clear_user_methods_for_owner(owner);
+        self.registry_mut().sync_accessor_entries(owner);
+        self.registry_mut().hidden_classes.remove(name);
+        if self.registry().class_composed_roles.contains_key(name) {
+            self.registry_mut().class_composed_roles.remove(name);
+        }
+        // When registering a parametric variant of an existing non-parametric role
+        // (forming a role group), save the non-parametric role's parents so we can
+        // restore them after the parametric variant adds its own parents.
+        let prev_parents = if !type_params.is_empty()
+            && self
+                .registry()
+                .roles
+                .get(name)
+                .is_some_and(|existing| !existing.is_stub_role)
+        {
+            self.registry().role_parents.get(name).cloned()
+        } else {
+            None
+        };
+        self.registry_mut().role_parents.remove(name);
+        self.registry_mut().role_hides.remove(name);
+        prev_parents
+    }
+
     /// Record a role attribute's custom traits (`has $.x is entry(...)`) for
     /// `apply_pending_role_attribute_traits` to run at the role's first
     /// composition. Rakudo applies them once to the role's own attribute at
@@ -434,54 +485,5 @@ impl Interpreter {
                 .role_attribute_pending_traits
                 .insert(key, decl.clone());
         }
-    }
-}
-
-impl Interpreter {
-    /// Run a role body's `use`/`need` statements when the role is declared.
-    ///
-    /// `use` is a BEGIN-time statement: in `role R { use A::B; also does
-    /// A::B; has $.x is entry }` the module is loaded and its exports (the
-    /// `A::B` role, the `trait_mod:<is>` handler for `is entry`) are in scope
-    /// before the rest of the body is compiled. mutsu defers every
-    /// non-declaration statement of a role body to composition, so without
-    /// this the `also does` parent walk reported `Unknown role: A::B`, a
-    /// nested `my role` doing it failed the same way, and a role that is
-    /// never composed itself (PDF::Destination, whose nested `DestDict` is
-    /// what consumers compose) never imported its trait handler at all.
-    /// The imports land in the role's own package scope exactly as at
-    /// composition (`run_composed_role_deferred_body`), whose re-run of the
-    /// same `use` then finds the module loaded.
-    ///
-    /// Cost: O(u + L), u = statements in the role body, L = the used
-    /// modules' load cost (paid once per process).
-    pub(crate) fn run_role_body_uses_at_declaration(
-        &mut self,
-        role_name: &str,
-        deferred_body_ops: &[crate::opcode::DeferredBodyOp],
-    ) -> Result<(), RuntimeError> {
-        for op in deferred_body_ops {
-            if op.kind != crate::opcode::DeferredBodyOpKind::Plain
-                || !matches!(op.raw, Stmt::Use { .. } | Stmt::Need { .. })
-            {
-                continue;
-            }
-            let saved_package = self.current_package();
-            self.set_current_package(role_name.to_string());
-            let saved_target = self
-                .module
-                .import_target_package
-                .replace(role_name.to_string());
-            let mark = self.module.deferred_body_import_mark();
-            let result = self.run_role_deferred_use_stmt(|this| match &op.chunk {
-                Some(chunk) => this.run_compiled_block_raw(&chunk.code, &chunk.fns),
-                None => this.run_block_raw(std::slice::from_ref(&op.raw)),
-            });
-            self.module.import_target_package = saved_target;
-            self.set_current_package(saved_package);
-            result?;
-            self.module.record_deferred_body_imports(role_name, mark);
-        }
-        Ok(())
     }
 }

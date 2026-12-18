@@ -28,7 +28,7 @@ impl Interpreter {
         // frame's (see take_readonly_state).
         let saved_readonly = self.lexicals.take_readonly_state();
         // See `force_lazy_list_vm`: the body's `samewith` is lexical.
-        let pushed_samewith = self.push_captured_samewith_context(&list.env);
+        let pushed_samewith = self.dispatch.push_captured_samewith_context(&list.env);
         let saved_unit = list
             .origin
             .map(|origin| std::mem::replace(&mut self.current_unit, origin.unit));
@@ -45,7 +45,7 @@ impl Interpreter {
         if let Some(unit) = saved_unit {
             self.current_unit = unit;
         }
-        self.pop_captured_samewith_context(pushed_samewith);
+        self.dispatch.pop_captured_samewith_context(pushed_samewith);
         self.lexicals.restore_readonly_state(saved_readonly);
         self.reconcile_caller_after_lazy_force(caller_code);
         // Fewer elements than asked for: the source ended (#17908).

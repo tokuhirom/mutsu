@@ -161,11 +161,14 @@ impl Interpreter {
     // registry builds an enum member, v = the enum's members.
     pub(super) fn lexical_package_member(&self, real: &str) -> Option<Value> {
         let base = crate::runtime::types::strip_type_smiley(real).0;
-        if self.has_type(base) || self.is_known_package(base) {
+        if self.has_type(base) || self.types.is_known_package(base) {
             return Some(Value::package(Symbol::intern(real)));
         }
         let (enum_name, variant) = crate::qualified::split_qualified(Symbol::intern(real))?;
-        if self.has_enum_variant(enum_name.as_str(), variant.as_str()) {
+        if self
+            .types
+            .has_enum_variant(enum_name.as_str(), variant.as_str())
+        {
             // Once the package's scope is gone neither store holds the
             // member: build it from the registry (#17720).
             return self
@@ -173,7 +176,10 @@ impl Interpreter {
                 .get(real)
                 .cloned()
                 .or_else(|| self.get_our_var(real))
-                .or_else(|| self.enum_variant_value(enum_name.as_str(), variant.as_str()));
+                .or_else(|| {
+                    self.types
+                        .enum_variant_value(enum_name.as_str(), variant.as_str())
+                });
         }
         // An `our constant` of the package: a package symbol (#17720).
         self.toplevel_package_symbol(real)
@@ -296,12 +302,15 @@ impl Interpreter {
         ));
         let name: &'static str = name_sym.as_str();
         if self
+            .types
             .registry()
             .compound_identity_bindings
             .contains_key(&name_sym)
             && let Some((package, member)) = crate::qualified::split_qualified(name_sym)
         {
-            return Err(self.no_such_qualified_symbol(package.as_str(), member.as_str()));
+            return Err(self
+                .types
+                .no_such_qualified_symbol(package.as_str(), member.as_str()));
         }
         // A lexical `my class foo` is bound under its own `env` key space
         // (`lexical_type_key`) as well as the bare name a same-named `$foo`
@@ -342,13 +351,13 @@ impl Interpreter {
             name,
             "buf8" | "buf16" | "buf32" | "buf64" | "blob8" | "blob16" | "blob32" | "blob64"
         ) && !over_scalar
-            && !self.registry().classes.contains_key(name)
+            && !self.types.registry().classes.contains_key(name)
         {
             let canonical = crate::runtime::utils::normalize_buf_type_name(name);
             self.stack.push(Value::package(Symbol::intern(&canonical)));
             return Ok(());
         }
-        let over_scalar = over_scalar && !self.registry().has_lexical_type_key_for(name);
+        let over_scalar = over_scalar && !self.types.registry().has_lexical_type_key_for(name);
         let mut preferred_module_bareword = None;
         // `Pkg::tail` split once per symbol; `None` for an unqualified name.
         let name_split = crate::qualified::split_qualified(name_sym);
@@ -413,8 +422,8 @@ impl Interpreter {
         // A program's own `role REPL` (the REPL distribution declares one) is
         // that name already: registering the core class too would redeclare it.
         if matches!(name, "REPL" | "Perl6::Compiler")
-            && !self.has_class(name)
-            && !self.registry().roles.contains_key(name)
+            && !self.types.has_class(name)
+            && !self.types.registry().roles.contains_key(name)
         {
             self.ensure_repl_compiler_prelude()?;
         }
@@ -436,7 +445,7 @@ impl Interpreter {
         // name decides whether it is in scope.
         let visibility_name = crate::runtime::types::strip_type_smiley(name).0;
         if name_is_qualified
-            && if self.is_my_scoped_type_name(visibility_name) {
+            && if self.types.is_my_scoped_type_name(visibility_name) {
                 !self.my_scoped_type_visible_here(visibility_name)
             } else {
                 !self.qualified_name_visible_here(visibility_name)
@@ -450,7 +459,13 @@ impl Interpreter {
         // A nested class declared under a name that already denoted a class
         // (`unit class Foo::Bar; class Foo::Bar { }`) took that name over.
         let name_override = name_is_qualified
-            .then(|| self.registry().compound_name_overrides.get(name).cloned())
+            .then(|| {
+                self.types
+                    .registry()
+                    .compound_name_overrides
+                    .get(name)
+                    .cloned()
+            })
             .flatten();
         if let Some(target) = name_override {
             self.stack.push(Value::package(Symbol::intern(&target)));
@@ -465,14 +480,15 @@ impl Interpreter {
             // `Plugin`) is that class when the head's package has no such
             // member: the rewrite would only produce "Could not find symbol".
             if !self.has_type(&real)
-                && !self.is_known_package(&real)
+                && !self.types.is_known_package(&real)
                 && crate::qualified::is_qualified(name_sym)
             {
                 let in_current_package =
                     crate::qualified::qualified(Symbol::intern(&self.current_package()), name_sym);
-                let declared = if self.registry().classes.contains_key(name) {
+                let declared = if self.types.registry().classes.contains_key(name) {
                     Some(name_sym)
                 } else if self
+                    .types
                     .registry()
                     .classes
                     .contains_key(in_current_package.as_str())
@@ -487,7 +503,7 @@ impl Interpreter {
                     // (`P2::Plugin::Registry` exported as `Plugin::Registry`).
                     self.env().get(name).and_then(|v| match v.view() {
                         ValueView::Package(target)
-                            if self.registry().classes.contains_key(target.as_str()) =>
+                            if self.types.registry().classes.contains_key(target.as_str()) =>
                         {
                             Some(target)
                         }
@@ -654,7 +670,7 @@ impl Interpreter {
             {
                 let qualified = self.resolve_declared_type_name(name);
                 let qualified_base = qualified.split('[').next().unwrap_or(&qualified);
-                if qualified_base != base && self.is_role(qualified_base) {
+                if qualified_base != base && self.types.is_role(qualified_base) {
                     let args = &name[open + 1..name.len() - 1];
                     if !args.is_empty()
                         && !args.contains(['[', ']'])
@@ -780,7 +796,7 @@ impl Interpreter {
             // it. Ordered where the old `env[name]` Enum hit was reached: ahead of
             // the type branch below, which the enum entry used to mask by sitting
             // in the very env slot that branch probes.
-            self.poisoned_enum_alias_check(name)?;
+            self.types.poisoned_enum_alias_check(name)?;
             enum_val
         } else if let Some(v) = self
             .env()
@@ -948,7 +964,7 @@ impl Interpreter {
             if matches!(v.view(), ValueView::Enum { .. } | ValueView::Nil) {
                 // Check for poisoned enum aliases
                 if matches!(v.view(), ValueView::Enum { .. }) {
-                    self.poisoned_enum_alias_check(name)?;
+                    self.types.poisoned_enum_alias_check(name)?;
                 }
                 v
             } else if matches!(v.view(), ValueView::Package(pkg) if pkg.as_str() != name) {
@@ -1095,7 +1111,7 @@ impl Interpreter {
             // bare binding is in the loading scope's env, which a loaded
             // module's routine does not see (ADR-12529).
             Value::package(name_sym)
-        } else if self.is_bare_package_decl(name) {
+        } else if self.types.is_bare_package_decl(name) {
             // A top-level `package`/`module` declared on another thread: its
             // GLOBAL entry is world state (ADR-17216), but the env binding the
             // declaration made is that thread's own.
@@ -1164,7 +1180,7 @@ impl Interpreter {
             let (pkg, sym) = (pkg_sym.as_str(), last_sym.as_str());
             let (pkg_prefix, last_seg) = (pkg, sym);
             // Check if this is an access to a non-existent enum variant
-            if self.has_enum_type(pkg) && !self.has_enum_variant(pkg, sym) {
+            if self.types.has_enum_type(pkg) && !self.types.has_enum_variant(pkg, sym) {
                 return Err(RuntimeError::new(format!(
                     "Could not find symbol '&{}' in '{}'",
                     sym, pkg,
@@ -1260,7 +1276,7 @@ impl Interpreter {
                         || self.package_namespace_exists(bare))
                 {
                     Value::package(Symbol::intern(self.resolve_core_type_alias(bare)))
-                } else if self.is_known_package(name)
+                } else if self.types.is_known_package(name)
                     || self.has_type(name)
                     || self.export_namespace_exists(name)
                     || Self::is_builtin_type(name)
@@ -1315,7 +1331,7 @@ impl Interpreter {
                 } else if self.package_namespace_exists(bare) {
                     Value::package(Symbol::intern(bare))
                 } else {
-                    return Err(self.no_such_qualified_symbol(pkg, sym));
+                    return Err(self.types.no_such_qualified_symbol(pkg, sym));
                 }
             }
         } else if name.chars().count() == 1 && !self.types.is_name_suppressed(name) {
@@ -1395,7 +1411,7 @@ impl Interpreter {
             // `GLOBAL::<Name> := Name` published the symbol to every scope,
             // including code that never imported the module declaring it.
             global_val
-        } else if let Some(head) = self.module_vivified_head_package(name) {
+        } else if let Some(head) = self.module.module_vivified_head_package(name) {
             // `Aa` after `use Aa::V`: the head package of a compound name a
             // loaded module declared (#21601).
             head
@@ -1699,7 +1715,7 @@ impl Interpreter {
         if pkg == prefix {
             return None;
         }
-        if !self.has_enum_variant(pkg, variant) {
+        if !self.types.has_enum_variant(pkg, variant) {
             return None;
         }
         // The enum registration stores variants under `{enum_type}::{variant}`.

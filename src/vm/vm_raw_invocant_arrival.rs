@@ -40,7 +40,7 @@ pub(crate) struct PendingRawInvocant {
 impl Interpreter {
     /// Arm the arrival channel for `target.method(args)` when the callee binds
     /// its invocant raw. Returns whether anything was armed, which the caller
-    /// passes back to [`Self::disarm_raw_invocant_arrival`].
+    /// passes back to [`crate::runtime::dispatch_state::DispatchState::disarm_raw_invocant_arrival`].
     ///
     /// The first test is the registry's set-only pre-filter, against a
     /// *borrowed* method name and before any allocation: this runs on every
@@ -142,7 +142,7 @@ impl Interpreter {
         let armed = self.arm_raw_invocant_arrival(code, target_name, &target, method_sym, &args);
         let result =
             self.try_compiled_method_mut_or_interpret_sym(target_name, target, method_sym, args);
-        self.disarm_raw_invocant_arrival(armed);
+        self.dispatch.disarm_raw_invocant_arrival(armed);
         result
     }
 
@@ -163,7 +163,7 @@ impl Interpreter {
         {
             return false;
         }
-        let Some(method) = self.found_method_raw_invocant_name(found) else {
+        let Some(method) = self.types.found_method_raw_invocant_name(found) else {
             return false;
         };
         let cell = if target.is_container_ref() {
@@ -181,31 +181,6 @@ impl Interpreter {
             implicit_self: false,
         }));
         true
-    }
-
-    /// Disarm the channel after the dispatch returns. Unconditional on the
-    /// `armed` path so a callee that never reached a compiled binder (a native
-    /// fallback, an error) cannot leave the cell visible to the next call.
-    #[inline]
-    pub(super) fn disarm_raw_invocant_arrival(&mut self, armed: bool) {
-        if armed {
-            self.dispatch.raw_invocant_arrival = None;
-        }
-    }
-
-    /// [`crate::runtime::dispatch_state::DispatchState::take_implicit_self_invocant_arrival`] for a caller holding the
-    /// method's symbol: the name is resolved only when an arrival is pending,
-    /// so the common no-arrival call does no symbol-to-string work.
-    // Cost: O(1), plus one name compare when an arrival is pending.
-    #[inline]
-    pub(crate) fn take_implicit_self_invocant_arrival_sym(
-        &mut self,
-        method_sym: crate::symbol::Symbol,
-        pd: Option<&crate::ast::ParamDef>,
-    ) -> Option<Value> {
-        self.dispatch.raw_invocant_arrival.as_ref()?;
-        self.dispatch
-            .take_implicit_self_invocant_arrival(method_sym.as_str(), pd)
     }
 }
 
@@ -261,7 +236,7 @@ impl Interpreter {
         method_sym: crate::symbol::Symbol,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        if target_name.is_empty() || !self.has_any_wrap_chains() {
+        if target_name.is_empty() || !self.types.has_any_wrap_chains() {
             return None;
         }
         let (class_name, chain) = self.builtin_value_wrap_chain(target, method_sym)?;
@@ -326,5 +301,31 @@ impl crate::runtime::dispatch_state::DispatchState {
             return None;
         }
         self.raw_invocant_arrival.take().map(|p| p.cell)
+    }
+}
+
+impl crate::runtime::dispatch_state::DispatchState {
+    /// Disarm the channel after the dispatch returns. Unconditional on the
+    /// `armed` path so a callee that never reached a compiled binder (a native
+    /// fallback, an error) cannot leave the cell visible to the next call.
+    #[inline]
+    pub(super) fn disarm_raw_invocant_arrival(&mut self, armed: bool) {
+        if armed {
+            self.raw_invocant_arrival = None;
+        }
+    }
+
+    /// [`crate::runtime::dispatch_state::DispatchState::take_implicit_self_invocant_arrival`] for a caller holding the
+    /// method's symbol: the name is resolved only when an arrival is pending,
+    /// so the common no-arrival call does no symbol-to-string work.
+    // Cost: O(1), plus one name compare when an arrival is pending.
+    #[inline]
+    pub(crate) fn take_implicit_self_invocant_arrival_sym(
+        &mut self,
+        method_sym: crate::symbol::Symbol,
+        pd: Option<&crate::ast::ParamDef>,
+    ) -> Option<Value> {
+        self.raw_invocant_arrival.as_ref()?;
+        self.take_implicit_self_invocant_arrival(method_sym.as_str(), pd)
     }
 }

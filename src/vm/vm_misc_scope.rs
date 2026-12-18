@@ -31,7 +31,8 @@ impl Interpreter {
                 .get(slot)
                 .is_some_and(|name| crate::runtime::term_names::term_spelling(name).is_some())
             {
-                self.our_table_mark_term(Symbol::intern(qualified_name), true);
+                self.lexicals
+                    .our_table_mark_term(Symbol::intern(qualified_name), true);
             }
         }
         if !self.our_link_owner_in_scope(qualified_name) {
@@ -260,11 +261,13 @@ impl Interpreter {
         if qualified != code.locals[idx]
             && crate::runtime::term_names::term_spelling(&code.locals[idx]).is_some()
         {
-            self.our_table_mark_term(Symbol::intern(&qualified), true);
+            self.lexicals
+                .our_table_mark_term(Symbol::intern(&qualified), true);
         } else if qualified != code.locals[idx] && !code.locals[idx].starts_with(['@', '%', '&']) {
             // A `$` scalar's store key carries no sigil either; record it so
             // an uppercase-leading `our $Baz` lists as `$Baz` (#17364).
-            self.our_table_mark_term(Symbol::intern(&qualified), false);
+            self.lexicals
+                .our_table_mark_term(Symbol::intern(&qualified), false);
         }
         // Persist under the qualified key too, matching what every other
         // `our`/package-qualified store already does (stash introspection,
@@ -355,7 +358,7 @@ impl Interpreter {
         base_key: crate::symbol::Symbol,
     ) -> Result<(), RuntimeError> {
         let init_val = self.stack.pop().unwrap_or(Value::NIL);
-        let scoped_key = self.scoped_state_key(base_key);
+        let scoped_key = self.lexicals.scoped_state_key(base_key);
         let slot_idx = slot as usize;
         let name = &code.locals[slot_idx];
         // The slot's interned name, so the steady state below probes the env by
@@ -376,7 +379,7 @@ impl Interpreter {
         // `SetLocal` declaration; `state` needs it on every call, since the
         // guard skips its initializer after the first. The unmark is journaled
         // per frame, so the caller's own mark comes back on return.
-        self.unmark_readonly_sym(name_sym);
+        self.lexicals.unmark_readonly_sym(name_sym);
         // A lean anonymous `state $` in its steady state: re-installing the
         // cell the slot already holds only cloned and released it (#7573).
         if self
@@ -529,7 +532,7 @@ impl Interpreter {
                 // container tagging below, which this arm does not reach.
                 // The slot's own type is the seed's base (ADR-21148).
                 let tc = tc.clone();
-                if !self.constraint_is_user_subset(&tc)
+                if !self.types.constraint_is_user_subset(&tc)
                     && let Some(native) = Self::native_nil_seed_value(&tc)
                 {
                     native
@@ -1328,7 +1331,7 @@ impl Interpreter {
         // the now-gone binding (`my %h := SetHash.new(...)` inside a block
         // must not leave `%h` readonly in the outer scope).
         for sym in &block_declared {
-            self.unmark_readonly_sym(*sym);
+            self.lexicals.unmark_readonly_sym(*sym);
         }
         // Note: `our`-scoped variables persist in our_vars and are accessible
         // via package-qualified names (e.g., $Pkg::var) after block exit.

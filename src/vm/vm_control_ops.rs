@@ -204,7 +204,7 @@ impl Interpreter {
         if let Some(declared) = self.topic_state.loop_local_vars.last() {
             let declared: Vec<Symbol> = declared.readonly_free.iter().copied().collect();
             for sym in declared {
-                self.unmark_readonly_sym(sym);
+                self.lexicals.unmark_readonly_sym(sym);
             }
         }
         self.topic_state.loop_local_vars.pop();
@@ -707,7 +707,7 @@ impl Interpreter {
                 match self.drive_while(&mut driver, code, ranges, frame, tally, compiled_fns) {
                     Driven::Interpreted => {}
                     Driven::Done => break 'while_loop,
-                    Driven::Yield if self.is_halted() => break 'while_loop,
+                    Driven::Yield if self.control.is_halted() => break 'while_loop,
                     Driven::Yield => continue 'while_loop,
                     Driven::Cond(r) => driven_cond = Some(r),
                     // A `while` has no step.
@@ -880,7 +880,7 @@ impl Interpreter {
                 }
             }
             self.release_loop_body_slots(release.as_deref());
-            if self.is_halted() {
+            if self.control.is_halted() {
                 break;
             }
         }

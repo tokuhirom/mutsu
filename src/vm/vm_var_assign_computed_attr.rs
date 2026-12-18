@@ -289,7 +289,7 @@ impl Interpreter {
         Option<crate::gc::Gc<crate::value::InstanceAttrs>>,
         Option<crate::gc::Gc<crate::value::InstanceAttrs>>,
     ) {
-        Self::method_attr_cells_for(val, owner, self.is_role(owner))
+        Self::method_attr_cells_for(val, owner, self.types.is_role(owner))
     }
 
     /// [`Self::method_attr_cells`] for a caller that already knows whether
@@ -543,7 +543,10 @@ impl Interpreter {
                     let mut declaring: Vec<&str> = mixins
                         .keys()
                         .filter_map(|key| key.strip_prefix(MetaNs::Role.prefix()))
-                        .filter(|role| self.mixin_role_declares_attr(mixins, role, bare.as_str()))
+                        .filter(|role| {
+                            self.types
+                                .mixin_role_declares_attr(mixins, role, bare.as_str())
+                        })
                         .filter(|role| {
                             cell.as_map()
                                 .contains_key(mixins.role_attribute_key(role, bare.as_str()))
@@ -607,7 +610,7 @@ impl Interpreter {
         {
             return found;
         }
-        self.read_class_level_attr_cell(bare, is_private)
+        self.types.read_class_level_attr_cell(bare, is_private)
     }
 
     /// The raw word `self`'s scalar attribute at local slot `idx` holds -- the
@@ -626,29 +629,6 @@ impl Interpreter {
             |_, map, key| map.get_vivify(key).cloned(),
         )
         .flatten()
-    }
-
-    /// Fall back to a class-level attribute (`my $.x` / `our $.x`) when the
-    /// instance-cell lookup above found nothing — either because `self` is a
-    /// type object (`Foo.imm`, no instance at all) or because the bare name is
-    /// simply not one of `self`'s per-instance attributes. A class-level
-    /// attribute is never stored in any instance's cell; it lives in exactly
-    /// one place, `ClassDef::class_level_attrs` on the declaring class, which
-    /// `get_class_level_attr` reads directly through the shared registry (no
-    /// per-call env mirror — see ADR-0013/ADR-0039's "one canonical cell"
-    /// discipline). Only public (`.`-twigil) attributes ever reach
-    /// `class_level_attrs` — a `!`-twigil is a parse error on `my`/`our` — so a
-    /// private lookup can never legitimately land here.
-    fn read_class_level_attr_cell(
-        &self,
-        bare: crate::symbol::Symbol,
-        is_private: bool,
-    ) -> Option<Value> {
-        if is_private {
-            return None;
-        }
-        let owner = self.method_class_stack_top_str()?;
-        self.get_class_level_attr(owner, bare.as_str())
     }
 
     /// The instance class `Symbol` and shared attribute cell for a `self` value,
@@ -691,7 +671,7 @@ impl Interpreter {
         {
             let map = attributes.as_map();
             if Self::attr_key_in_map(
-                self.method_class_stack_top_sym(),
+                self.types.method_class_stack_top_sym(),
                 crate::symbol::Symbol::intern(bare),
                 true,
                 sigil,
@@ -703,10 +683,11 @@ impl Interpreter {
             }
         }
         let class_name = class_sym.as_str();
-        if self.class_declares_attribute(class_name, bare) {
+        if self.types.class_declares_attribute(class_name, bare) {
             return None;
         }
         let owner = self
+            .types
             .method_class_stack_top_str()
             .unwrap_or(class_name)
             .to_string();
@@ -874,7 +855,7 @@ impl Interpreter {
                 },
             )
         {
-            self.record_build_attr_write(&attributes, key);
+            self.types.record_build_attr_write(&attributes, key);
             if owns_body {
                 // An `is repr('CStruct')` object that owns a native body keeps
                 // the field in C memory too (ADR-11209).
@@ -898,10 +879,10 @@ impl Interpreter {
         if is_private {
             return;
         }
-        let Some(owner) = self.method_class_stack_top_str() else {
+        let Some(owner) = self.types.method_class_stack_top_str() else {
             return;
         };
-        self.set_class_level_attr(owner, bare.as_str(), val);
+        self.types.set_class_level_attr(owner, bare.as_str(), val);
     }
 
     /// `$!x ~= <Str>` appended in place: `lhs` is the value moved out of the
@@ -953,30 +934,10 @@ impl Interpreter {
             .flatten();
         match appended {
             Some(new_val) => {
-                self.record_build_attr_write(&attributes, key);
+                self.types.record_build_attr_write(&attributes, key);
                 Ok(new_val)
             }
             None => Err(held.unwrap_or(Value::NIL)),
-        }
-    }
-
-    /// Note that `key` was assigned on `attributes` while that instance's BUILD
-    /// phase is running, so the post-BUILD default pass knows to leave it alone
-    /// (raku applies a `has $.x = <default>` only to attributes BUILD did not
-    /// set — an explicit `$!x = Any` counts as set). Costs one `RefCell` borrow
-    /// of an empty `Vec` outside construction.
-    pub(crate) fn record_build_attr_write(
-        &self,
-        attributes: &crate::gc::Gc<crate::value::InstanceAttrs>,
-        key: crate::symbol::Symbol,
-    ) {
-        let mut frames = self.types.build_attr_writes.borrow_mut();
-        if frames.is_empty() {
-            return;
-        }
-        let addr = crate::gc::Gc::as_ptr(attributes) as usize;
-        if let Some(frame) = frames.iter_mut().rev().find(|f| f.cell_addr == addr) {
-            frame.written.insert(key);
         }
     }
 
@@ -1211,7 +1172,7 @@ impl Interpreter {
         let name = name.to_string();
         let env_val = self
             .get_env_with_main_alias(&name)
-            .or_else(|| self.get_shared_var(&name));
+            .or_else(|| self.threads.get_shared_var(&name));
         // `:=` bindings / slot refs keep their legacy env handling.
         if env_val
             .as_ref()
@@ -1301,7 +1262,7 @@ impl Interpreter {
         // The mutating ops write the new container into env (or shared_vars).
         let val = self
             .get_env_with_main_alias(&name)
-            .or_else(|| self.get_shared_var(&name));
+            .or_else(|| self.threads.get_shared_var(&name));
         let Some(val) = val else {
             return;
         };
@@ -1351,6 +1312,51 @@ impl Interpreter {
         }
         if let Some(slot) = self.find_local_slot(code, name) {
             self.mirror_attr_local_to_cell(code, slot);
+        }
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Fall back to a class-level attribute (`my $.x` / `our $.x`) when the
+    /// instance-cell lookup above found nothing — either because `self` is a
+    /// type object (`Foo.imm`, no instance at all) or because the bare name is
+    /// simply not one of `self`'s per-instance attributes. A class-level
+    /// attribute is never stored in any instance's cell; it lives in exactly
+    /// one place, `ClassDef::class_level_attrs` on the declaring class, which
+    /// `get_class_level_attr` reads directly through the shared registry (no
+    /// per-call env mirror — see ADR-0013/ADR-0039's "one canonical cell"
+    /// discipline). Only public (`.`-twigil) attributes ever reach
+    /// `class_level_attrs` — a `!`-twigil is a parse error on `my`/`our` — so a
+    /// private lookup can never legitimately land here.
+    fn read_class_level_attr_cell(
+        &self,
+        bare: crate::symbol::Symbol,
+        is_private: bool,
+    ) -> Option<Value> {
+        if is_private {
+            return None;
+        }
+        let owner = self.method_class_stack_top_str()?;
+        self.get_class_level_attr(owner, bare.as_str())
+    }
+
+    /// Note that `key` was assigned on `attributes` while that instance's BUILD
+    /// phase is running, so the post-BUILD default pass knows to leave it alone
+    /// (raku applies a `has $.x = <default>` only to attributes BUILD did not
+    /// set — an explicit `$!x = Any` counts as set). Costs one `RefCell` borrow
+    /// of an empty `Vec` outside construction.
+    pub(crate) fn record_build_attr_write(
+        &self,
+        attributes: &crate::gc::Gc<crate::value::InstanceAttrs>,
+        key: crate::symbol::Symbol,
+    ) {
+        let mut frames = self.build_attr_writes.borrow_mut();
+        if frames.is_empty() {
+            return;
+        }
+        let addr = crate::gc::Gc::as_ptr(attributes) as usize;
+        if let Some(frame) = frames.iter_mut().rev().find(|f| f.cell_addr == addr) {
+            frame.written.insert(key);
         }
     }
 }

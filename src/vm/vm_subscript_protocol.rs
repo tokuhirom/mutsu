@@ -28,8 +28,11 @@ impl Interpreter {
         let object = object.descalarize();
         let dispatches = match object.view() {
             ValueView::Mixin(_, mixins) => {
-                self.mixin_composes_method(object, method)
-                    && self.delegated_mixin_attr_key(mixins, method).is_none()
+                self.types.mixin_composes_method(object, method)
+                    && self
+                        .types
+                        .delegated_mixin_attr_key(mixins, method)
+                        .is_none()
             }
             ValueView::Instance { class_name, .. } => {
                 self.has_user_method(class_name.as_str(), method)

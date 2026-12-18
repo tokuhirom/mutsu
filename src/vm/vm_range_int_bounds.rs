@@ -31,7 +31,11 @@ impl Interpreter {
         let Some((from, to)) = crate::builtins::range_bounds_int::range_int_bounds(target) else {
             return Ok(Value::FALSE);
         };
-        let sources = self.pending_call_arg_sources().cloned().unwrap_or_default();
+        let sources = self
+            .dispatch
+            .pending_call_arg_sources()
+            .cloned()
+            .unwrap_or_default();
         for (idx, value) in [from, to].into_iter().enumerate() {
             if let Some(arg) = args.get(idx)
                 && let Some(

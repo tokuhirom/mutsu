@@ -53,7 +53,7 @@ impl Interpreter {
                 key_type: None,
             })
         } else {
-            self.container_type_metadata(old)
+            self.types.container_type_metadata(old)
         };
         if let Some(info) = info {
             // Coerce elements to the inherited element type (a bound
@@ -115,7 +115,7 @@ impl Interpreter {
                 key_type: self.decl_hash_key_constraint(decl, name),
             })
         } else {
-            self.container_type_metadata(old)
+            self.types.container_type_metadata(old)
         };
         if let Some(info) = info {
             val = self.tag_container_metadata(val, info);
@@ -1059,7 +1059,7 @@ impl Interpreter {
         }
         if matches!(val.view(), ValueView::Instance { .. })
             || self.mixin_inner_instance_has_user_method(val, "succ")
-            || self.mixin_role_has_method(val, "succ")
+            || self.types.mixin_role_has_method(val, "succ")
         {
             return self.try_compiled_method_or_interpret(val.clone(), "succ", Vec::new());
         }
@@ -1226,7 +1226,7 @@ impl Interpreter {
         }
         if matches!(val.view(), ValueView::Instance { .. })
             || self.mixin_inner_instance_has_user_method(val, "pred")
-            || self.mixin_role_has_method(val, "pred")
+            || self.types.mixin_role_has_method(val, "pred")
         {
             return self.try_compiled_method_or_interpret(val.clone(), "pred", Vec::new());
         }
@@ -1275,7 +1275,7 @@ impl Interpreter {
     ) {
         // Fast path: no sigilless-parameter alias has ever been registered, so the
         // chain is empty — skip the `format!` + env lookup entirely.
-        if !self.sigilless_alias_seen() {
+        if !self.lexicals.sigilless_alias_seen() {
             return;
         }
         let alias_key = match slot.and_then(|s| code.alias_sym(s)) {

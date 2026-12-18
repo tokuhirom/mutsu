@@ -121,6 +121,127 @@ pub(super) fn array_element_type_name(type_name: &str) -> &str {
 }
 
 impl Interpreter {
+
+
+    /// `Type.^meta(args)` where `Type.HOW` is one of the builtin metaclasses
+    /// and nobody can have put a method of their own in front of its
+    /// metamethod: answer through `dispatch_classhow_method` directly instead
+    /// of re-entering the general method-call chain on the HOW instance
+    /// (~28k instructions per `.^find_method`, ~4k here). `how_args` is the
+    /// argument list `Type.HOW.meta(...)` receives, type object first.
+    /// `None` leaves the call to the general path.
+    // Cost: O(1) to decide; `dispatch_classhow_method`'s own cost.
+    pub(crate) fn try_builtin_how_meta_lane(
+        &mut self,
+        how: &Value,
+        meta_method: &str,
+        how_args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        if !Self::is_classhow_method(meta_method)
+            || self.types.has_any_wrap_chains()
+            || crate::runtime::find_method_intercept::any_user_find_method()
+        {
+            return None;
+        }
+        // A role mixed into the metaobject (`$*PACKAGE.HOW does R`, as
+        // AttrX::Mooish does for every class it touches) is consulted before
+        // the metaobject's own methods: answer only when no mixed-in role
+        // provides the metamethod, as a method, a public attribute or a
+        // mixed-in value, and then from the metaobject the roles wrap.
+        let inner = match how.view() {
+            ValueView::Mixin(inner, mixins) => {
+                if mixins.get(meta_method).is_some() || self.types.mixin_role_has_method(how, meta_method)
+                {
+                    return None;
+                }
+                Value::clone(inner)
+            }
+            _ => how.clone(),
+        };
+        let ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } = inner.view()
+        else {
+            return None;
+        };
+        // A builtin metaclass, or a user subclass of one
+        // (`class CustomClassHOW is Metamodel::ClassHOW {}`) that declares no
+        // method of this name anywhere on its MRO: either way the answer is
+        // the builtin metamethod's.
+        let builtin_how = Self::is_metamodel_how(&class_name)
+            || self.is_metamodel_how_class(class_name.as_str());
+        if !builtin_how || self.has_user_method(class_name.as_str(), meta_method) {
+            return None;
+        }
+        let how_args = self.how_dispatch_args(&attributes, meta_method, how_args);
+        Some(self.dispatch_classhow_method(meta_method, how_args))
+    }
+
+    /// Answer a direct call of `new_type` on a standalone HOW instance.
+    // Cost: O(a), a = arguments, plus the existing HOW constructor.
+    pub(crate) fn try_direct_how_new_type(
+        &mut self,
+        how: &Value,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        let ValueView::Instance { class_name, .. } = how.view() else {
+            return None;
+        };
+        if !Self::is_metamodel_class_name(class_name.as_str())
+            || Self::how_target_from_value(how).is_some()
+            || self.types.has_any_wrap_chains()
+            || crate::runtime::find_method_intercept::any_user_find_method()
+            || self.has_user_method_of(class_name, crate::sym!("new_type"))
+            || args.iter().any(|arg| {
+                arg.is_junction_value()
+                    || (arg.is_string_pair_value()
+                        && matches!(arg.view(), ValueView::Pair(_, v) if v.is_junction_value()))
+            })
+        {
+            return None;
+        }
+        Some(self.metamodel_new_type(class_name.as_str(), args))
+    }
+
+    pub(super) fn dispatch_classhow_method(
+        &mut self,
+        method: &str,
+        args: Vec<Value>,
+    ) -> Result<Value, RuntimeError> {
+        // `Metamodel::DefiniteHOW`'s own two metamethods (ADR-0069).
+        if let Some(result) = self.dispatch_definitehow_method(method, &args) {
+            return result;
+        }
+        // `Metamodel::EnumHOW`'s own metamethods, rows of their owner (§9.140).
+        if let Some(result) = crate::builtins::method_table::invoke_owner_raw(
+            self,
+            crate::builtins::method_table::ENUM_HOW_OWNERS,
+            method,
+            &args,
+        ) {
+            return result;
+        }
+        // The metamethods are rows of the `Metamodel::*HOW` owners (ADR-11276
+        // slice 3G); the args carry the type object first, then the call's own.
+        if let Some(result) = crate::builtins::method_table::invoke_owner_raw(
+            self,
+            crate::builtins::method_table::MOP_OWNERS,
+            method,
+            &args,
+        ) {
+            return result;
+        }
+        let type_name = args
+            .first()
+            .map(|a| self.mop_receiver_owner(a))
+            .unwrap_or_default();
+        Err(RuntimeError::meta_method_not_found(method, &type_name))
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
     /// Whether `value` is a genuine role reference: a role's own type object
     /// (`ValueView::Package` whose name is a role, not a class — including a
     /// role that happens to ALSO have been punned to a class of the same
@@ -177,122 +298,5 @@ impl Interpreter {
             }
             return current;
         }
-    }
-
-    /// `Type.^meta(args)` where `Type.HOW` is one of the builtin metaclasses
-    /// and nobody can have put a method of their own in front of its
-    /// metamethod: answer through `dispatch_classhow_method` directly instead
-    /// of re-entering the general method-call chain on the HOW instance
-    /// (~28k instructions per `.^find_method`, ~4k here). `how_args` is the
-    /// argument list `Type.HOW.meta(...)` receives, type object first.
-    /// `None` leaves the call to the general path.
-    // Cost: O(1) to decide; `dispatch_classhow_method`'s own cost.
-    pub(crate) fn try_builtin_how_meta_lane(
-        &mut self,
-        how: &Value,
-        meta_method: &str,
-        how_args: &[Value],
-    ) -> Option<Result<Value, RuntimeError>> {
-        if !Self::is_classhow_method(meta_method)
-            || self.has_any_wrap_chains()
-            || crate::runtime::find_method_intercept::any_user_find_method()
-        {
-            return None;
-        }
-        // A role mixed into the metaobject (`$*PACKAGE.HOW does R`, as
-        // AttrX::Mooish does for every class it touches) is consulted before
-        // the metaobject's own methods: answer only when no mixed-in role
-        // provides the metamethod, as a method, a public attribute or a
-        // mixed-in value, and then from the metaobject the roles wrap.
-        let inner = match how.view() {
-            ValueView::Mixin(inner, mixins) => {
-                if mixins.get(meta_method).is_some() || self.mixin_role_has_method(how, meta_method)
-                {
-                    return None;
-                }
-                Value::clone(inner)
-            }
-            _ => how.clone(),
-        };
-        let ValueView::Instance {
-            class_name,
-            attributes,
-            ..
-        } = inner.view()
-        else {
-            return None;
-        };
-        // A builtin metaclass, or a user subclass of one
-        // (`class CustomClassHOW is Metamodel::ClassHOW {}`) that declares no
-        // method of this name anywhere on its MRO: either way the answer is
-        // the builtin metamethod's.
-        let builtin_how = Self::is_metamodel_how(&class_name)
-            || self.is_metamodel_how_class(class_name.as_str());
-        if !builtin_how || self.has_user_method(class_name.as_str(), meta_method) {
-            return None;
-        }
-        let how_args = self.how_dispatch_args(&attributes, meta_method, how_args);
-        Some(self.dispatch_classhow_method(meta_method, how_args))
-    }
-
-    /// Answer a direct call of `new_type` on a standalone HOW instance.
-    // Cost: O(a), a = arguments, plus the existing HOW constructor.
-    pub(crate) fn try_direct_how_new_type(
-        &mut self,
-        how: &Value,
-        args: &[Value],
-    ) -> Option<Result<Value, RuntimeError>> {
-        let ValueView::Instance { class_name, .. } = how.view() else {
-            return None;
-        };
-        if !Self::is_metamodel_class_name(class_name.as_str())
-            || Self::how_target_from_value(how).is_some()
-            || self.has_any_wrap_chains()
-            || crate::runtime::find_method_intercept::any_user_find_method()
-            || self.has_user_method_of(class_name, crate::sym!("new_type"))
-            || args.iter().any(|arg| {
-                arg.is_junction_value()
-                    || (arg.is_string_pair_value()
-                        && matches!(arg.view(), ValueView::Pair(_, v) if v.is_junction_value()))
-            })
-        {
-            return None;
-        }
-        Some(self.metamodel_new_type(class_name.as_str(), args))
-    }
-
-    pub(super) fn dispatch_classhow_method(
-        &mut self,
-        method: &str,
-        args: Vec<Value>,
-    ) -> Result<Value, RuntimeError> {
-        // `Metamodel::DefiniteHOW`'s own two metamethods (ADR-0069).
-        if let Some(result) = self.dispatch_definitehow_method(method, &args) {
-            return result;
-        }
-        // `Metamodel::EnumHOW`'s own metamethods, rows of their owner (§9.140).
-        if let Some(result) = crate::builtins::method_table::invoke_owner_raw(
-            self,
-            crate::builtins::method_table::ENUM_HOW_OWNERS,
-            method,
-            &args,
-        ) {
-            return result;
-        }
-        // The metamethods are rows of the `Metamodel::*HOW` owners (ADR-11276
-        // slice 3G); the args carry the type object first, then the call's own.
-        if let Some(result) = crate::builtins::method_table::invoke_owner_raw(
-            self,
-            crate::builtins::method_table::MOP_OWNERS,
-            method,
-            &args,
-        ) {
-            return result;
-        }
-        let type_name = args
-            .first()
-            .map(|a| self.mop_receiver_owner(a))
-            .unwrap_or_default();
-        Err(RuntimeError::meta_method_not_found(method, &type_name))
     }
 }

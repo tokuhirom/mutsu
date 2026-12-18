@@ -54,7 +54,7 @@ impl Interpreter {
     pub(crate) fn actions_answer_method_of(&mut self, class: Symbol, method: Symbol) -> bool {
         self.has_user_method_of(class, method) || self.has_user_method_of(class, fallback_sym())
             || (!self.types.method_fallbacks.is_empty()
-                && self.class_mro(class.as_str()).iter().any(|owner| {
+                && self.types.class_mro(class.as_str()).iter().any(|owner| {
                     self.types.method_fallbacks.contains_key(owner.as_str())
                 }))
     }
@@ -390,7 +390,7 @@ impl Interpreter {
         method: Symbol,
     ) -> Option<(Symbol, std::sync::Arc<crate::runtime::MethodDef>)> {
         let class = Self::actions_class_sym(actions)?;
-        if self.has_any_wrap_chains() {
+        if self.types.has_any_wrap_chains() {
             return None;
         }
         let args = std::slice::from_ref(match_obj);

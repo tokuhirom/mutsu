@@ -83,7 +83,7 @@ pub(crate) fn process_line(
         return (LineResult::Done, None);
     }
 
-    interpreter.clear_output();
+    interpreter.io.clear_output();
     // Drop any value left over from the previous line. `run` reports a line's
     // value as "top of stack, else the last topic set" (`run_inner`), and both
     // survive between REPL lines — so a statement that pushes nothing and sets
@@ -99,8 +99,8 @@ pub(crate) fn process_line(
     // sink context"; rakudo's REPL just answers 7.
     let display = match interpreter.run_value_tail(accumulated) {
         Ok(_) => {
-            let output = interpreter.output();
-            let had_output = interpreter.has_output_emitted();
+            let output = interpreter.io.output();
+            let had_output = interpreter.io.has_output_emitted();
             let display = if !output.is_empty() {
                 Some(output)
             } else if !had_output
@@ -118,7 +118,7 @@ pub(crate) fn process_line(
             } else {
                 None
             };
-            interpreter.clear_output();
+            interpreter.io.clear_output();
             display
         }
         Err(err) => {
@@ -258,7 +258,7 @@ mod tests {
     fn repl_session_immediate(lines: &[&str]) -> Vec<String> {
         let mut interpreter = Interpreter::new();
         interpreter.set_program_path("<repl-test>");
-        interpreter.set_immediate_stdout(true);
+        interpreter.io.set_immediate_stdout(true);
         let mut accumulated = String::new();
         let mut outputs = Vec::new();
 

@@ -353,7 +353,7 @@ impl Interpreter {
         let var_sym = code.const_sym(name_idx);
         // `is default(...)` and `:=`-bound-container readonly are both cheap
         // (an empty-map short-circuit and one interned-symbol probe).
-        if self.var_default(var_name).is_some() || self.is_readonly_sym(var_sym) {
+        if self.var_default(var_name).is_some() || self.lexicals.is_readonly_sym(var_sym) {
             return None;
         }
         // The target, read from env. `@` containers are not subject to the

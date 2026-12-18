@@ -469,7 +469,7 @@ impl Interpreter {
                     // A lean-topic body marks nothing, so it opens no scope.
                     let _readonly_guard = (!lean_topic).then(|| {
                         let guard = crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(vm);
-                        vm.mark_placeholder_params_readonly(&data.params);
+                        vm.lexicals.mark_placeholder_params_readonly(&data.params);
                         super::resolution_map_grep::set_loop_topic_readonly(
                             vm,
                             immutable_topic,

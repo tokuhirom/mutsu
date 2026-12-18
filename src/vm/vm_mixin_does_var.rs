@@ -18,7 +18,8 @@ impl Interpreter {
         let composition_left = attr_trait
             .as_ref()
             .and_then(|key| {
-                self.registry()
+                self.types
+                    .registry()
                     .class_attribute_trait_objects
                     .get(key)
                     .cloned()
@@ -28,7 +29,8 @@ impl Interpreter {
         if let Some((owner, attr_name)) = attr_trait
             && crate::value::attribute_class::is_composed_meta_object(&updated)
         {
-            self.registry_mut()
+            self.types
+                .registry_mut()
                 .class_attribute_trait_objects
                 .insert((owner, attr_name), updated.clone());
         }

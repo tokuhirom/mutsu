@@ -37,20 +37,6 @@
 use super::*;
 
 impl Interpreter {
-    /// The overloads `class_name` declares directly for `method_name` (not inherited) —
-    /// identical read to [`Self::resolve_all_methods_with_owner`]'s per-level lookup (class
-    /// table, falling back to the role table for an MRO entry that is a punned role rather than
-    /// a class): [`crate::runtime::registry::Registry::get_method_overloads_with_role_fallback`].
-    /// Deliberately NOT the bare `user_method_overloads`/`get_method_overloads`: that table has
-    /// a known gap for a role that was never punned (see `resolution_sequence.rs`'s module doc)
-    /// which `resolve_all_methods_with_owner` does not share, and this function must not
-    /// regress it.
-    // Cost: O(1) probe + O(overload count) copy; both names arrive interned (ADR-15737 D2b).
-    fn own_overloads_at_level(&mut self, owner: Symbol, method: Symbol) -> Option<Vec<MethodDef>> {
-        self.registry()
-            .get_method_overloads_with_role_fallback_sym(owner, method)
-            .map(|overloads| overloads.to_vec())
-    }
 
     /// Nominal (argument-independent) narrowness of `def`'s positional, non-slurpy parameter
     /// types: the sum of each type constraint's own MRO depth (an `Int` constraint scores
@@ -81,8 +67,8 @@ impl Interpreter {
                 total += 1;
                 continue;
             }
-            let resolved = if self.registry().subsets.contains_key(base) {
-                self.resolve_subset_base_type(base)
+            let resolved = if self.types.registry().subsets.contains_key(base) {
+                self.types.resolve_subset_base_type(base)
             } else {
                 base.to_string()
             };
@@ -94,7 +80,7 @@ impl Interpreter {
             // without flattening `Pod::Block::Named` and `Pod::Block:D` into one
             // score, which sent Pod::TreeWalker's `callsame` from the `Named`
             // candidate to the role's generic `Pod::Block:D` one.
-            let mro = self.class_mro(&resolved);
+            let mro = self.types.class_mro(&resolved);
             let tail = match mro.last().map(|s| s.resolve()) {
                 Some(last) if last == "Mu" => 0,
                 Some(last) if last == "Any" => 1,
@@ -149,7 +135,7 @@ impl Interpreter {
         method_name: &str,
     ) -> super::resolution_caches::SharedDeferralExpansion {
         let key = (Symbol::intern(class_name), Symbol::intern(method_name));
-        if self.caches.deferral_expansion_stamp == self.registry().type_stamp()
+        if self.caches.deferral_expansion_stamp == self.types.registry().type_stamp()
             && let Some(hit) = self.caches.deferral_expansion_shared.get(&key)
         {
             return std::sync::Arc::clone(hit);
@@ -165,7 +151,7 @@ impl Interpreter {
         );
         // The build may itself have touched the registry (an MRO memo): file
         // the entry under the stamp it is valid for now.
-        let stamp = self.registry().type_stamp();
+        let stamp = self.types.registry().type_stamp();
         if self.caches.deferral_expansion_stamp != stamp {
             self.caches.deferral_expansion_shared.clear();
             self.caches.deferral_expansion_stamp = stamp;
@@ -181,7 +167,7 @@ impl Interpreter {
         class_name: &str,
         method_name: &str,
     ) -> Vec<(Symbol, MethodDef)> {
-        let mro = self.class_mro(class_name);
+        let mro = self.types.class_mro(class_name);
         // Interned once here, not once per MRO level and pass (ADR-15737 D2b).
         let method_sym = Symbol::intern(method_name);
         let mro_depth: HashMap<Symbol, usize> =
@@ -192,13 +178,13 @@ impl Interpreter {
         for (idx, owner) in mro.iter().enumerate().rev() {
             let is_ancestor = idx > 0;
             let own_multis: Vec<MethodDef> = self
-                .own_overloads_at_level(*owner, method_sym)
+                .types.own_overloads_at_level(*owner, method_sym)
                 .into_iter()
                 .flatten()
                 .filter(|d| d.is_multi && !d.is_private && !(d.is_my && is_ancestor))
                 .collect();
             let explicit_proto = self
-                .registry()
+                .types.registry()
                 .method_entry_proto_sym(*owner, method_sym)
                 .is_some();
             if own_multis.is_empty() && !explicit_proto {
@@ -218,7 +204,7 @@ impl Interpreter {
         let mut expansion = Vec::new();
         for (idx, owner) in mro.iter().enumerate() {
             let is_ancestor = idx > 0;
-            let Some(overloads) = self.own_overloads_at_level(*owner, method_sym) else {
+            let Some(overloads) = self.types.own_overloads_at_level(*owner, method_sym) else {
                 continue;
             };
             if overloads.iter().any(|d| d.is_multi) {
@@ -236,5 +222,22 @@ impl Interpreter {
         }
         self.drop_flattened_role_duplicates(&mut expansion);
         expansion
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// The overloads `class_name` declares directly for `method_name` (not inherited) —
+    /// identical read to [`crate::runtime::Interpreter::resolve_all_methods_with_owner`]'s per-level lookup (class
+    /// table, falling back to the role table for an MRO entry that is a punned role rather than
+    /// a class): [`crate::runtime::registry::Registry::get_method_overloads_with_role_fallback`].
+    /// Deliberately NOT the bare `user_method_overloads`/`get_method_overloads`: that table has
+    /// a known gap for a role that was never punned (see `resolution_sequence.rs`'s module doc)
+    /// which `resolve_all_methods_with_owner` does not share, and this function must not
+    /// regress it.
+    // Cost: O(1) probe + O(overload count) copy; both names arrive interned (ADR-15737 D2b).
+    fn own_overloads_at_level(&mut self, owner: Symbol, method: Symbol) -> Option<Vec<MethodDef>> {
+        self.registry()
+            .get_method_overloads_with_role_fallback_sym(owner, method)
+            .map(|overloads| overloads.to_vec())
     }
 }

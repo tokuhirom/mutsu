@@ -70,9 +70,12 @@ impl Interpreter {
             .get_or_init(|| LightClosureShape::of(cc));
         let shape = shape.as_ref()?;
         let param_syms = data.param_name_syms();
-        let sources_any = self.pending_call_arg_sources().is_some_and(|sources| {
-            sources.len() == args.len() && sources.iter().any(Option::is_some)
-        });
+        let sources_any = self
+            .dispatch
+            .pending_call_arg_sources()
+            .is_some_and(|sources| {
+                sources.len() == args.len() && sources.iter().any(Option::is_some)
+            });
         let bind = self.closure_light_admits(data, cc, shape, param_syms, args, sources_any)?;
         let base = self.bind_closure_light(bind, args.len(), |_, i| args[i].clone())?;
         Some(self.run_closure_light(data, cc, shape, base, compiled_fns))
@@ -178,7 +181,7 @@ impl Interpreter {
         self.stack.truncate(start - 1);
         // The closure entry's own unit switch (`call_compiled_closure_with_topic`)
         // and `use fatal` scope (`call_compiled_closure_at`).
-        let unit = self.unit_of_source_sym(data.source_file_sym());
+        let unit = self.io.unit_of_source_sym(data.source_file_sym());
         let saved_unit = std::mem::replace(&mut self.current_unit, unit);
         let mut guard = crate::vm::vm_call_state_guard::PragmaGuard::new(self);
         guard.module.fatal_mode = data.captured_fatal_mode;
@@ -378,7 +381,7 @@ impl Interpreter {
     // Cost: O(r), r = the body's frame-lexical callees (one hashed probe each,
     // plus the wrap table's read lock while any routine is wrapped).
     fn light_lexical_calls_resolve(&self, shape: &LightClosureShape) -> bool {
-        let wrapped = self.any_routine_wrapped();
+        let wrapped = self.dispatch.any_routine_wrapped();
         shape.lexical_calls.iter().all(|r| {
             // A routine that reads or writes a free variable resolves it
             // through the env of the frame calling it, and the light frame
@@ -440,7 +443,7 @@ impl Interpreter {
         // What the binders consume on every call, so a later writeback in the
         // caller's frame cannot pick this call's sources up.
         self.coherence.pending_rw_writeback_sources.clear();
-        self.discard_pending_call_arg_sources();
+        self.dispatch.discard_pending_call_arg_sources();
         self.dispatch.call_arg_source_slots.clear();
 
         let saved_line = self.cur_source_line;
@@ -481,7 +484,7 @@ impl Interpreter {
                     self.exec_one_ladder_polled(cc, &mut ip, compiled_fns, polls, entry_given_depth)
                 };
                 step?;
-                if self.is_halted() {
+                if self.control.is_halted() {
                     break;
                 }
             }

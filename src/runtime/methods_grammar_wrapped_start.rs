@@ -76,7 +76,7 @@ impl Interpreter {
         pos: usize,
     ) -> Option<Result<Value, RuntimeError>> {
         let how = self
-            .registry()
+            .types.registry()
             .grammar_custom_how
             .get(package_name)
             .cloned()?;

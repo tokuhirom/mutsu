@@ -46,7 +46,7 @@ pub(crate) fn role_closure_segments_reversed(
     out
 }
 
-impl Interpreter {
+impl crate::runtime::type_state::TypeState {
     /// Record the composed-role lists on the registry and propagate role
     /// parent classes and `hides` declarations (recursively through
     /// sub-roles) onto the class.

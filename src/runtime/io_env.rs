@@ -172,7 +172,7 @@ impl Interpreter {
             return false;
         };
         match Self::handle_id_from_value(v) {
-            Some(id) => self.io_handles().contains(id),
+            Some(id) => self.io.io_handles().contains(id),
             None => !v.is_nil(),
         }
     }
@@ -580,7 +580,7 @@ impl Interpreter {
             if name == "$*ERR" {
                 self.io.output_sink_mut().stderr_output.push_str(&payload);
             }
-            self.emit_output(&payload);
+            self.io.emit_output(&payload);
             return Ok(());
         }
         let payload = if newline {
@@ -591,7 +591,7 @@ impl Interpreter {
         if name == "$*ERR" {
             self.io.output_sink_mut().stderr_output.push_str(&payload);
         }
-        self.emit_output(&payload);
+        self.io.emit_output(&payload);
         Ok(())
     }
 

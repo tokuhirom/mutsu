@@ -45,7 +45,7 @@ impl Interpreter {
         {
             return false;
         }
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         let Some(key) =
             crate::value::TypeDeclSiteCaches::user_key(generation, self.current_package_sym().id())
         else {
@@ -57,7 +57,7 @@ impl Interpreter {
             if !self.user_type_constraint_resolves_to_itself(constraint) {
                 return false;
             }
-            if self.registry_write_generation() == generation {
+            if self.types.registry_write_generation() == generation {
                 code.type_decl_sites.remember_user(sites, idx, key);
             }
         }
@@ -105,7 +105,7 @@ impl Interpreter {
             return false;
         }
         {
-            let reg = self.registry();
+            let reg = self.types.registry();
             if !(reg.classes.contains_key(constraint) || reg.roles.contains_key(constraint))
                 || reg.subsets.contains_key(constraint)
                 || reg.enum_types.contains_key(constraint)
@@ -256,7 +256,7 @@ impl Interpreter {
     /// constraints for Nil→type-object conversion (a `= Nil` parameter default
     /// must stay Nil), so the stored value itself must carry the type object.
     pub(crate) fn typed_scalar_nil_seed_value(&mut self, name: &str, constraint: &str) -> Value {
-        if !self.constraint_is_user_subset(constraint)
+        if !self.types.constraint_is_user_subset(constraint)
             && let Some(native) = Self::native_nil_seed_value(constraint)
         {
             return native;
@@ -271,7 +271,7 @@ impl Interpreter {
     /// native type shadows it (#12359).
     // Cost: O(1).
     pub(super) fn unshadowed_native_nil_seed(&self, constraint: &str) -> Option<Value> {
-        if self.constraint_is_user_subset(constraint) {
+        if self.types.constraint_is_user_subset(constraint) {
             None
         } else {
             Self::native_nil_seed_value(constraint)
@@ -308,7 +308,7 @@ impl Interpreter {
         base: Option<&str>,
     ) -> Value {
         // A user subset spelled like a native type shadows it (#12359).
-        if !self.constraint_is_user_subset(constraint)
+        if !self.types.constraint_is_user_subset(constraint)
             && let Some(native) = Self::native_nil_seed_value(constraint)
         {
             native

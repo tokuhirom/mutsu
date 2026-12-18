@@ -187,7 +187,7 @@ impl Interpreter {
         method: &str,
         method_args: &[Value],
     ) -> bool {
-        if self.mixin_role_method_defs_any(target, method, |def| {
+        if self.types.mixin_role_method_defs_any(target, method, |def| {
             Self::method_is_rw_capable(def) && method_def_has_raw_invocant(def)
         }) == Some(true)
         {
@@ -259,7 +259,7 @@ impl Interpreter {
         method: &str,
         method_args: &[Value],
     ) -> bool {
-        if self.mixin_role_method_defs_any(target, method, method_def_has_raw_invocant)
+        if self.types.mixin_role_method_defs_any(target, method, method_def_has_raw_invocant)
             == Some(true)
         {
             return true;
@@ -273,39 +273,6 @@ impl Interpreter {
             .is_some_and(method_def_has_raw_invocant)
     }
 
-    /// Whether `pred` holds for any candidate a `but`-mixed value's composed
-    /// roles declare for `method` (the first role that declares it answers):
-    /// a `Mixin` (`"abc" but R`) has no class of its own to resolve
-    /// against, its method is a role's (the dispatch
-    /// `dispatch_mixin_method_call` runs). `None` when `target` is no `Mixin`
-    /// or no composed role declares the method. Borrowed: no `MethodDef` is cloned.
-    // Cost: O(r + m), r = roles composed onto the value (a registry lookup each),
-    // m = candidates of the first role declaring the method.
-    fn mixin_role_method_defs_any(
-        &self,
-        target: &Value,
-        method: &str,
-        pred: impl Fn(&crate::runtime::decl_types::MethodDef) -> bool,
-    ) -> Option<bool> {
-        let ValueView::Mixin(_, mixins) = target.view() else {
-            return None;
-        };
-        let lookup = method.strip_prefix('!').unwrap_or(method);
-        // Borrowed: this runs on every call of a mixin's method (a CArray
-        // `AT-POS`), and cloning the role's whole method table cost ~18k Ir
-        // each time (#16215).
-        mixins
-            .keys()
-            .filter_map(|k| k.strip_prefix("__mutsu_role__"))
-            .find_map(|role_name| {
-                self.with_mixin_role_def(mixins, role_name, |role| {
-                    role.methods
-                        .get(lookup)
-                        .map(|defs| defs.iter().any(&pred))
-                })
-                .flatten()
-            })
-    }
 
     /// The class name a method is resolved against for an lvalue invocant.
     /// Unlike `lvalue_invocant_class_name` (which only serves the
@@ -396,7 +363,7 @@ impl Interpreter {
         // dispatch, which takes the container from the arrival channel (the
         // generic entry does not look through a boxed `Mixin`).
         let role_raw = matches!(inner.view(), ValueView::Mixin(..))
-            && self.mixin_role_method_defs_any(&inner, method, method_def_has_raw_invocant)
+            && self.types.mixin_role_method_defs_any(&inner, method, method_def_has_raw_invocant)
                 == Some(true);
         let result = if role_raw {
             let previous = self.dispatch.raw_invocant_arrival.replace(Box::new(
@@ -413,12 +380,48 @@ impl Interpreter {
         } else {
             self.call_method_with_values(target.clone(), method, method_args.to_vec())
         };
-        self.set_pending_call_arg_sources(saved_sources);
+        self.dispatch.set_pending_call_arg_sources(saved_sources);
         self.in_lvalue_assignment = was_lvalue;
         let result = result?;
         match self.assign_lvalue_container(&result, value.clone()) {
             Some(assigned) => assigned.map(Some),
             None => Ok(None),
         }
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Whether `pred` holds for any candidate a `but`-mixed value's composed
+    /// roles declare for `method` (the first role that declares it answers):
+    /// a `Mixin` (`"abc" but R`) has no class of its own to resolve
+    /// against, its method is a role's (the dispatch
+    /// `dispatch_mixin_method_call` runs). `None` when `target` is no `Mixin`
+    /// or no composed role declares the method. Borrowed: no `MethodDef` is cloned.
+    // Cost: O(r + m), r = roles composed onto the value (a registry lookup each),
+    // m = candidates of the first role declaring the method.
+    fn mixin_role_method_defs_any(
+        &self,
+        target: &Value,
+        method: &str,
+        pred: impl Fn(&crate::runtime::decl_types::MethodDef) -> bool,
+    ) -> Option<bool> {
+        let ValueView::Mixin(_, mixins) = target.view() else {
+            return None;
+        };
+        let lookup = method.strip_prefix('!').unwrap_or(method);
+        // Borrowed: this runs on every call of a mixin's method (a CArray
+        // `AT-POS`), and cloning the role's whole method table cost ~18k Ir
+        // each time (#16215).
+        mixins
+            .keys()
+            .filter_map(|k| k.strip_prefix("__mutsu_role__"))
+            .find_map(|role_name| {
+                self.with_mixin_role_def(mixins, role_name, |role| {
+                    role.methods
+                        .get(lookup)
+                        .map(|defs| defs.iter().any(&pred))
+                })
+                .flatten()
+            })
     }
 }

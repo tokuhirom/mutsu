@@ -7,6 +7,29 @@
 use super::*;
 
 impl Interpreter {
+
+
+
+    /// Call the body block `set_body_block` installed on `role_name`, if any,
+    /// with the consuming type as its only argument — Rakudo's
+    /// `ParametricRoleHOW.specialize` runs `$!body_block(|@pos_args)` with the
+    /// target type first. Only a MOP-built role has one; a declared role's
+    /// body is its `deferred_body`, run by the composition sites themselves.
+    // Cost: O(1) plus the block's own run time.
+    pub(crate) fn run_role_body_block(
+        &mut self,
+        role_name: &str,
+        target: Value,
+    ) -> Result<(), RuntimeError> {
+        let Some(block) = self.types.registry().role_body_blocks.get(role_name).cloned() else {
+            return Ok(());
+        };
+        self.call_sub_value(block, vec![target])?;
+        Ok(())
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
     /// Register an empty role named `name`, the type a
     /// `Metamodel::ParametricRoleHOW.new_type` call mints. Composition reads a
     /// role's methods and attributes from its `RoleDef`, so a MOP-built role
@@ -49,23 +72,5 @@ impl Interpreter {
             .role_body_blocks
             .insert(role_name.to_string(), block);
         Value::NIL
-    }
-
-    /// Call the body block `set_body_block` installed on `role_name`, if any,
-    /// with the consuming type as its only argument — Rakudo's
-    /// `ParametricRoleHOW.specialize` runs `$!body_block(|@pos_args)` with the
-    /// target type first. Only a MOP-built role has one; a declared role's
-    /// body is its `deferred_body`, run by the composition sites themselves.
-    // Cost: O(1) plus the block's own run time.
-    pub(crate) fn run_role_body_block(
-        &mut self,
-        role_name: &str,
-        target: Value,
-    ) -> Result<(), RuntimeError> {
-        let Some(block) = self.registry().role_body_blocks.get(role_name).cloned() else {
-            return Ok(());
-        };
-        self.call_sub_value(block, vec![target])?;
-        Ok(())
     }
 }

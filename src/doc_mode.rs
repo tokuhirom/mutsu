@@ -377,15 +377,15 @@ fn run_doc_init_blocks(source: &str) -> Result<(String, i64, bool), RuntimeError
             && let Stmt::Phaser { body, .. } = phaser.as_ref()
         {
             interpreter.eval_block_value(body)?;
-            if interpreter.is_halted() {
+            if interpreter.control.is_halted() {
                 break;
             }
         }
     }
     Ok((
-        interpreter.output(),
-        interpreter.exit_code(),
-        interpreter.is_halted(),
+        interpreter.io.output(),
+        interpreter.control.exit_code(),
+        interpreter.control.is_halted(),
     ))
 }
 

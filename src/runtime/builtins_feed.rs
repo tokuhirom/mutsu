@@ -213,7 +213,7 @@ impl Interpreter {
             ),
             ValueView::Instance { class_name, .. } => {
                 let cn = class_name.resolve();
-                self.class_has_method(&cn, "CALL-ME")
+                self.types.class_has_method(&cn, "CALL-ME")
             }
             _ => false,
         };

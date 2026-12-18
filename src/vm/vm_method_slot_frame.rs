@@ -474,7 +474,7 @@ impl Interpreter {
             // cross-thread dirty copy or a container request first, so any
             // of those keeps the lean frame.
             && !self.rw_return_context
-            && !self.shared_vars_dirty_any()
+            && !self.threads.shared_vars_dirty_any()
     }
 
     /// `GetLocal` of a scalar attribute in a slot frame (`slot_attr_read`):
@@ -521,7 +521,7 @@ impl Interpreter {
         args: Vec<Value>,
         base: Value,
     ) -> Result<(Value, Option<AttrMap>), RuntimeError> {
-        let unit = self.unit_of_source_sym(call.cc.source_file);
+        let unit = self.io.unit_of_source_sym(call.cc.source_file);
         let saved_unit = std::mem::replace(&mut self.current_unit, unit);
         let result = self.call_compiled_method_slot_in_unit(call, args, base);
         self.current_unit = saved_unit;
@@ -555,11 +555,11 @@ impl Interpreter {
         let entry_env = self.env().clone();
         self.push_slot_call_frame();
         let saved_stack_depth = self.stack.len();
-        self.push_method_class_sym(owner_sym, Some(false));
+        self.types.push_method_class_sym(owner_sym, Some(false));
 
         // Bind into slots: the invocant, then each positional argument.
         let class_val = Value::package(owner_sym);
-        self.discard_pending_call_arg_sources();
+        self.dispatch.discard_pending_call_arg_sources();
         self.locals.refill_slots(cc.locals.len());
         {
             // Lean parameters are the plain invocant, positional `$`
@@ -567,8 +567,10 @@ impl Interpreter {
             let inv_pd = method_def.param_defs.iter().find(|pd| pd.is_invocant);
             // An arrival from the raw-invocant channel, else the receiver
             // itself, borrowed: each slot it seeds takes its own copy.
-            let arrival = inv_pd
-                .and_then(|pd| self.take_implicit_self_invocant_arrival_sym(method_sym, Some(pd)));
+            let arrival = inv_pd.and_then(|pd| {
+                self.dispatch
+                    .take_implicit_self_invocant_arrival_sym(method_sym, Some(pd))
+            });
             let invocant: &Value = arrival.as_ref().unwrap_or(&base);
             // A plain named parameter (`lean_plain_named_ok`) is bound by the
             // fast binders' shared named arm, before the positional
@@ -668,7 +670,7 @@ impl Interpreter {
         );
         let saved_lexical_fatal_mode =
             std::mem::replace(&mut self.module.lexical_fatal_mode, cc.method_fatal_pragma);
-        let let_mark = self.let_saves_len();
+        let let_mark = self.control.let_saves_len();
         let super::vm_method_body_run::MethodBodyOutcome {
             result,
             explicit_return,
@@ -697,7 +699,7 @@ impl Interpreter {
         };
         self.stack.truncate(saved_stack_depth);
         self.pop_routine();
-        self.pop_method_class();
+        self.types.pop_method_class();
         self.dispatch.method_dispatch_pure = true;
         // The env handle was never replaced, so there is nothing to restore.
         let _frame = self.pop_call_frame();

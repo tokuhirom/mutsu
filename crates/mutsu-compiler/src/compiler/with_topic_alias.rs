@@ -20,11 +20,23 @@
 //! observe whether `$_` is the source container. The topic test reads the
 //! value before any branch runs.
 //!
-//! The proof is an allow-list, as `for_topic_alias.rs`'s is: the branches may
-//! only return, die or break out of a loop with literals, type names and plain
-//! variable and element reads, combined by plain operators. Anything else (a
-//! call, which could reach `$_` through `CALLER::`, a regex that matches
-//! against `$_`, a block, a `when`) keeps the tag.
+//! The block forms (`with $x { ... }`, `without $x { ... }`) wrap the block in
+//! a `Given` of kind `BlockTopic` inside an `if` that already tested the
+//! topic, so there the body itself is scanned.
+//!
+//! The proof is an allow-list, as `for_topic_alias.rs`'s is: the body may only
+//! return, die, break out of a loop or evaluate literals, type names, plain
+//! variable and element reads combined by plain operators, method calls on
+//! such values, calls of named routines with arguments, and assignments and
+//! increments of variables other than the topic. Anything else (a
+//! regex that matches against `$_`, a block, a `when`, a declaration) keeps
+//! the tag.
+//!
+//! A called routine cannot reach the block's `$_`: raku refuses
+//! `CALLER::<$_>` and `$CALLER::_` ("not declared as dynamic"), and
+//! `DYNAMIC::<$_>` does not see it either. Two calls are exceptions and keep
+//! the tag: `EVAL`/`EVALFILE`, whose code runs in this scope, and a call with
+//! no arguments, which may be a builtin that defaults to `$_`.
 
 use crate::ast::{Expr, Stmt};
 use crate::ast_visit::{Visit, walk_expr, walk_stmt};
@@ -33,7 +45,20 @@ use crate::token_kind::TokenKind;
 /// Whether `body`, the body of a `with` / `without` (`Stmt::Given` with a
 /// `with_kind`), cannot observe that its `$_` aliases the topic's container.
 // Cost: O(n), n = AST nodes of the body.
-pub fn with_topic_alias_unobservable(body: &[Stmt]) -> bool {
+pub fn with_topic_alias_unobservable(body: &[Stmt], with_kind: crate::ast::GivenWithKind) -> bool {
+    if with_kind == crate::ast::GivenWithKind::BlockTopic {
+        let mut scan = BranchScan { ok: true };
+        for stmt in body {
+            scan.visit_stmt(stmt);
+            if !scan.ok {
+                return false;
+            }
+        }
+        return true;
+    }
+    if with_kind == crate::ast::GivenWithKind::BlockTopicPointy {
+        return false;
+    }
     let mut stmts = body.iter().filter(|s| !matches!(s, Stmt::SetLine(..)));
     let (
         Some(Stmt::If {
@@ -78,6 +103,12 @@ fn is_topic_defined_test(cond: &Expr) -> bool {
             && name.with_str(|n| n == "defined"))
 }
 
+/// Whether a call of the named routine `name` with `arity` arguments cannot
+/// reach the calling block's `$_` (see the module comment).
+fn call_keeps_topic_private(name: crate::symbol::Symbol, arity: usize) -> bool {
+    arity > 0 && name.with_str(|n| !matches!(n, "EVAL" | "EVALFILE"))
+}
+
 struct BranchScan {
     ok: bool,
 }
@@ -101,7 +132,8 @@ impl<'ast> Visit<'ast> for BranchScan {
                 | Stmt::Next(_)
                 | Stmt::Last(_)
                 | Stmt::Expr(_)
-        );
+        ) || matches!(stmt, Stmt::Call { name, args, .. } if call_keeps_topic_private(*name, args.len()))
+            || matches!(stmt, Stmt::Assign { name, op: crate::ast::AssignOp::Assign, .. } if plain_var(name));
         if allowed {
             walk_stmt(self, stmt);
         } else {
@@ -137,7 +169,32 @@ impl<'ast> Visit<'ast> for BranchScan {
                     | TokenKind::OrOr
                     | TokenKind::SlashSlash
             ),
-            Expr::Unary { op, .. } => matches!(op, TokenKind::Minus | TokenKind::Bang),
+            Expr::Unary { op, .. } => matches!(
+                op,
+                TokenKind::Minus
+                    | TokenKind::Bang
+                    | TokenKind::PlusPlus
+                    | TokenKind::MinusMinus
+                    // The identity a compound assignment's expansion starts
+                    // from (`$y += 2` is `$y = (+$y) + 2`).
+                    | TokenKind::MetaAssignIdentity(_)
+            ),
+            // A write to a variable that is not the topic (`$hits++`,
+            // `$s ~= $x`, `$n = 0`): its target is scanned below.
+            Expr::PostfixOp { op, .. } => matches!(op, TokenKind::PlusPlus | TokenKind::MinusMinus),
+            Expr::AssignExpr {
+                name,
+                is_bind: false,
+                ..
+            } => plain_var(name),
+            Expr::CompoundAssign { op, .. } => matches!(
+                op.as_str(),
+                "+=" | "-=" | "*=" | "~=" | "//=" | "||=" | "&&="
+            ),
+            // The target and the arguments are scanned below, so `$_.m` and
+            // `.m` (whose target is `$_`) are refused there.
+            Expr::MethodCall { modifier: None, .. } => true,
+            Expr::Call { name, args, .. } => call_keeps_topic_private(*name, args.len()),
             _ => false,
         };
         if allowed {

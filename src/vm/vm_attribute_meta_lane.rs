@@ -56,7 +56,7 @@ impl Interpreter {
         if !lane_method(method)
             || !plain_call
             || self.accessor_ref().get()
-            || self.registry().method_name_ever_wrapped(method)
+            || self.types.registry().method_name_ever_wrapped(method)
             || crate::runtime::find_method_intercept::any_user_find_method()
         {
             return None;
@@ -99,7 +99,7 @@ impl Interpreter {
         )?;
         self.stack.truncate(target_idx);
         self.dispatch.call_arg_source_slots.clear();
-        self.set_pending_call_arg_sources(None);
+        self.dispatch.set_pending_call_arg_sources(None);
         crate::vm::vm_stats::record_dispatch_entry_outcome("callmethod", "attribute-lane");
         Some(answer)
     }

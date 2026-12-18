@@ -230,7 +230,7 @@ impl Interpreter {
         }
         // A declaration sharing a deferred routine's base name registers after
         // it, as in source order (ADR-21203: a write materializes first).
-        if self.routines().functions.has_pending()
+        if self.types.routines().functions.has_pending()
             && let Some(plan) = code.sub_decl_plans.get(idx as usize)
         {
             self.materialize_pending_base(crate::runtime::function_table_pending::pending_base_of(
@@ -908,7 +908,7 @@ impl Interpreter {
             // sub gets its own `UNIT<block ...>` bucket.
             let capture_bucket: Option<String> = if self.at_eval_unit_top_level()
                 && !self.module.module_load_active()
-                && !self.is_thread_clone()
+                && !self.io.is_thread_clone()
                 && let Some(key) = self.module.eval_unit_capture_key.clone()
             {
                 // An EVAL unit's own top level is a scope of its own: its
@@ -925,7 +925,7 @@ impl Interpreter {
                 || self.in_block_of_eval_unit())
                 && self.current_package_sym() == crate::symbol::wk::global_package()
                 && !self.module.module_load_active()
-                && !self.is_thread_clone()
+                && !self.io.is_thread_clone()
             {
                 if self.block_scope_depth() == 0 && self.routine_stack().is_empty() {
                     Some(crate::runtime::MAINLINE_UNIT_KEY.to_string())
@@ -1286,6 +1286,7 @@ impl Interpreter {
                 // signature-adapted compiled body; fall back to the raw plan
                 // shape when the lookup misses.
                 let installed = self
+                    .types
                     .routines()
                     .functions
                     .get(&crate::qualified::qualified(
@@ -1310,7 +1311,7 @@ impl Interpreter {
                     // every call and the next type lookup rebuilt them from
                     // every class key (ParaSeq's `BlockMapper.run`, #17337).
                     // An unchanged entry is not rewritten at all.
-                    if self.routines().routine_local_subs.get(&key)
+                    if self.types.routines().routine_local_subs.get(&key)
                         != Some(&(def.decl_order, depth))
                     {
                         self.types
@@ -1405,6 +1406,7 @@ impl Interpreter {
             // signature's resolved alias since #11555) marshals as the core
             // native with its layout.
             if let Some(core) = self
+                .types
                 .native_decl(&current)
                 .and_then(|decl| decl.core_native_name())
             {
@@ -1528,7 +1530,7 @@ impl Interpreter {
             Symbol::intern(name)
         };
         let key = crate::qualified::qualified(self.current_package_sym(), member);
-        let defs = self.routines().token_defs.get(&key).cloned();
+        let defs = self.types.routines().token_defs.get(&key).cloned();
         if let Some(defs) = defs {
             self.module.record_exported_token_defs(name, defs);
         }

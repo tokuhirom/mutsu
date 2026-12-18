@@ -100,7 +100,7 @@ impl Interpreter {
         // here — a plain positional `$` parameter is a readonly item binding
         // with no caller container behind it — so the fold itself has nothing
         // to record.
-        self.discard_pending_call_arg_sources();
+        self.dispatch.discard_pending_call_arg_sources();
         self.dispatch.call_arg_source_slots.clear();
 
         // `@_` holds the positionals the signature did NOT consume, which at

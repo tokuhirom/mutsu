@@ -203,7 +203,7 @@ impl Interpreter {
         };
         // Inside a BUILD phase the bind counts as "BUILD set it", as the
         // general bind records (`bind_named_param_fast`).
-        self.record_build_attr_write(cell, key);
+        self.types.record_build_attr_write(cell, key);
         Some(stored)
     }
 

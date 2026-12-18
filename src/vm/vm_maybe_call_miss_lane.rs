@@ -44,7 +44,7 @@ impl Interpreter {
         let Some(class) = self.stack.last().and_then(Self::maybe_miss_class) else {
             return false;
         };
-        let generation = self.registry().method_generation;
+        let generation = self.types.registry().method_generation;
         if self.caches.maybe_call_misses_generation != generation {
             self.caches.maybe_call_misses.clear();
             self.caches.maybe_call_misses_generation = generation;
@@ -102,7 +102,7 @@ impl Interpreter {
         if !names_this_type {
             return;
         }
-        let generation = self.registry().method_generation;
+        let generation = self.types.registry().method_generation;
         if self.caches.maybe_call_misses_generation != generation {
             self.caches.maybe_call_misses.clear();
             self.caches.maybe_call_misses_generation = generation;

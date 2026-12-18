@@ -299,7 +299,7 @@ impl Interpreter {
             p
         };
         let mut rows: Vec<_> = self
-            .routines()
+            .types.routines()
             .functions
             .iter_materialized()
             .filter(|(key, _)| {
@@ -678,7 +678,7 @@ impl Interpreter {
             let first = parsed.as_ref().and_then(|p| p.positional.first());
             let usage = self.generate_usage(usage_candidates, first);
             if help_requested {
-                self.emit_output(&format!("{usage}\n"));
+                self.io.emit_output(&format!("{usage}\n"));
             } else {
                 self.emit_stderr(&format!("{usage}\n"));
             }
@@ -693,8 +693,8 @@ impl Interpreter {
             .insert("$*USAGE".to_string(), Value::str(usage.to_string()));
         self.env
             .insert("*USAGE".to_string(), Value::str(usage.to_string()));
-        self.mark_readonly("$*USAGE");
-        self.mark_readonly("*USAGE");
+        self.lexicals.mark_readonly("$*USAGE");
+        self.lexicals.mark_readonly("*USAGE");
     }
 
     /// Auto-convert an untyped CLI argument string to an enum value when the
@@ -713,14 +713,14 @@ impl Interpreter {
             _ => {}
         }
         let matching: Vec<String> = self
-            .registry()
+            .types.registry()
             .enum_types
             .iter()
             .filter(|(_, variants)| variants.iter().any(|(k, _)| k == &name))
             .map(|(enum_name, _)| enum_name.clone())
             .collect();
         if matching.len() == 1 {
-            let variants = self.registry().enum_types.get(&matching[0]).cloned();
+            let variants = self.types.registry().enum_types.get(&matching[0]).cloned();
             if let Some(variants) = variants
                 && let Some(enum_val) = Self::enum_variant_by_name(&matching[0], &variants, &name)
             {
@@ -759,7 +759,7 @@ impl Interpreter {
                 let enum_key = self.resolve_enum_type_key(tc);
                 let variants = enum_key
                     .as_deref()
-                    .and_then(|key| self.registry().enum_types.get(key).cloned());
+                    .and_then(|key| self.types.registry().enum_types.get(key).cloned());
                 if let (Some(key), Some(variants)) = (enum_key.as_deref(), variants)
                     && let Some(enum_val) = Self::enum_variant_by_name(key, &variants, &s)
                 {

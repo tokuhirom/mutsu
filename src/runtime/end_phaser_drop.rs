@@ -1,37 +1,6 @@
 //! Remove the original unit's END phasers before a CHECK-rewritten restart.
 
-use crate::runtime::Interpreter;
 
-impl Interpreter {
-    /// The main program's original tree gives way to its CHECK-rewritten tree.
-    // Cost: O(e log e), e = registered END phasers.
-    pub(crate) fn drop_main_end_phasers(&mut self) {
-        let indices: Vec<u32> = self
-            .control
-            .main_end_slots
-            .iter()
-            .filter_map(|(index, slot)| {
-                (self.control.end_phasers[*slot].order < super::super::end_order::RUNTIME)
-                    .then_some(*index)
-            })
-            .collect();
-        self.control.drop_end_phaser_indices(&indices);
-    }
-
-    /// Remove only the original ENDs of the EVAL compunit being rewritten.
-    /// An END installed by a nested EVAL in its CHECK phase remains live.
-    // Cost: O(e log e), e = registered END phasers.
-    pub(crate) fn drop_current_compunit_end_phasers(&mut self) {
-        let indices = self
-            .control
-            .compunit_leave_frames
-            .last_mut()
-            .map(|frame| std::mem::take(&mut frame.end_indices))
-            .unwrap_or_default();
-        self.control.drop_end_phaser_indices(&indices);
-    }
-
-}
 
 impl crate::runtime::control_state::ControlState {
     /// Remove preinstalled slots, then remap every surviving source index.
@@ -54,5 +23,33 @@ impl crate::runtime::control_state::ControlState {
             index += 1;
             keep
         });
+    }
+}
+
+impl crate::runtime::control_state::ControlState {
+    /// The main program's original tree gives way to its CHECK-rewritten tree.
+    // Cost: O(e log e), e = registered END phasers.
+    pub(crate) fn drop_main_end_phasers(&mut self) {
+        let indices: Vec<u32> = self
+            .main_end_slots
+            .iter()
+            .filter_map(|(index, slot)| {
+                (self.end_phasers[*slot].order < super::super::end_order::RUNTIME)
+                    .then_some(*index)
+            })
+            .collect();
+        self.drop_end_phaser_indices(&indices);
+    }
+
+    /// Remove only the original ENDs of the EVAL compunit being rewritten.
+    /// An END installed by a nested EVAL in its CHECK phase remains live.
+    // Cost: O(e log e), e = registered END phasers.
+    pub(crate) fn drop_current_compunit_end_phasers(&mut self) {
+        let indices = self
+            .compunit_leave_frames
+            .last_mut()
+            .map(|frame| std::mem::take(&mut frame.end_indices))
+            .unwrap_or_default();
+        self.drop_end_phaser_indices(&indices);
     }
 }

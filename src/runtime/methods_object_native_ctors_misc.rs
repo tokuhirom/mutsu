@@ -172,7 +172,7 @@ impl Interpreter {
         if !self.types.user_declared_classes.contains(&name)
             || self.has_user_method(&name, "new")
             || !self
-                .class_mro(&name)
+                .types.class_mro(&name)
                 .iter()
                 .any(|parent| crate::sym_in!(*parent, "ObjAt" | "ValueObjAt"))
         {
@@ -219,7 +219,7 @@ impl Interpreter {
                 if let ValueView::Seq(items) = seq.view() {
                     // Store off the scoped env so the association
                     // survives sub/block returns (see field docs).
-                    self.record_predictive_seq_iter(&items, iterator.clone());
+                    self.types.record_predictive_seq_iter(&items, iterator.clone());
                 }
                 return seq;
             }
@@ -293,7 +293,7 @@ impl Interpreter {
             !raw_exception.is_match_instance()
                 && (raw_exception.instance_is_exception_by_name()
                     || self
-                        .mro_readonly(&cn)
+                        .types.mro_readonly(&cn)
                         .iter()
                         .any(|p| p == "Exception" || p.starts_with("X::") || p.starts_with("CX::")))
         } else {

@@ -77,9 +77,10 @@ impl Interpreter {
         // The default is registered under the class that declares the
         // attribute, which may be a base of the invocant's class.
         let def = self
+            .types
             .class_mro(class.as_str())
             .iter()
-            .find_map(|cn| self.class_attribute_default(cn.as_str(), bare));
+            .find_map(|cn| self.types.class_attribute_default(cn.as_str(), bare));
         let val = match def {
             Some(def) => self.tag_container_default(val, def),
             None => val,
@@ -142,6 +143,7 @@ impl Interpreter {
         // declared type when it lands in a same-typed attribute: `nqp::atpos_s`
         // and friends accept only a native array (DirHandle/P5opendir).
         let declared_type = self
+            .types
             .container_type_metadata(&val)
             .filter(|info| info.value_type == value_type)
             .and_then(|info| info.declared_type)
@@ -213,6 +215,7 @@ impl Interpreter {
         };
         let class_name = class_name.resolve();
         let is_readonly_public_scalar = self
+            .types
             .collect_class_attributes(&class_name)
             .iter()
             .find(|a| a.name == attr)
@@ -223,8 +226,9 @@ impl Interpreter {
         // An explicit `method x is rw` replaces the generated read-only accessor
         // (`has $.x; method x is rw { Proxy.new(...) }`): the assignment goes
         // through that method, not to the attribute.
-        if self.class_mro(&class_name).iter().any(|owner| {
-            self.registry()
+        if self.types.class_mro(&class_name).iter().any(|owner| {
+            self.types
+                .registry()
                 .get_method_overloads(owner.as_str(), attr)
                 .is_some_and(|defs| defs.iter().any(|d| d.is_rw && !d.is_private))
         }) {
@@ -585,7 +589,7 @@ impl Interpreter {
                     crate::runtime::utils::mark_shaped_array(&assigned, Some(shape));
                     // Preserve container type metadata from old array
                     if let Some(cv) = current_val.as_ref().map(Value::deref_container)
-                        && let Some(info) = self.container_type_metadata(&cv)
+                        && let Some(info) = self.types.container_type_metadata(&cv)
                     {
                         assigned = self.tag_container_metadata(assigned, info);
                     }
@@ -603,7 +607,9 @@ impl Interpreter {
                 && !name.starts_with("@!")
                 && !name.starts_with("@.")
                 && let Some(old) = self.get_env_with_main_alias(&name)
-                && self.has_container_type_metadata(&old.deref_container())
+                && self
+                    .types
+                    .has_container_type_metadata(&old.deref_container())
             {
                 assigned = self.array_container_writethrough_value(None, &name, assigned, &old)?;
             }
@@ -751,7 +757,7 @@ impl Interpreter {
             );
             self.env_mut()
                 .insert_sym_noting(MetaNs::SigillessReadonly.key(name_sym), Value::FALSE);
-            self.mark_sigilless_alias_seen();
+            self.lexicals.mark_sigilless_alias_seen();
         }
         // If the current value is a Proxy (in locals or env), invoke STORE instead of overwriting
         {

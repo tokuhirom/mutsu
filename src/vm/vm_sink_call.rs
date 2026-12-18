@@ -39,7 +39,7 @@ impl Interpreter {
                 self.has_user_method(class_name.as_str(), "sink")
                     || self.user_find_method_declares(&value)
             }
-            _ => value.is_mixin_value() && self.mixin_composes_method(&value, "sink"),
+            _ => value.is_mixin_value() && self.types.mixin_composes_method(&value, "sink"),
         };
         if !has_user_sink {
             return false;
@@ -59,8 +59,9 @@ impl Interpreter {
         if let Some(crate::opcode::OpCode::LexImportCall { chain_idx }) =
             ip.checked_sub(2).and_then(|at| code.ops.get(at))
             && let Some(chain) = code.lexical_import_chains.get(*chain_idx as usize)
-            && let Some(binding) =
-                self.lexical_import_binding(chain, crate::symbol::Symbol::intern(&name))
+            && let Some(binding) = self
+                .module
+                .lexical_import_binding(chain, crate::symbol::Symbol::intern(&name))
         {
             return match binding {
                 crate::runtime::lexical_imports::LexicalImport::Code(callable) => {
@@ -149,9 +150,19 @@ impl Interpreter {
             None => true,
             Some(name_idx) => {
                 self.module.lexical_fatal_mode
-                    || !self.sunk_call_result_is_block_container(code, name_idx)
+                    || (!Self::sunk_require_is_quiet(code, name_idx)
+                        && !self.sunk_call_result_is_block_container(code, name_idx))
             }
         }
+    }
+
+    /// Whether the sunk call is a `require` statement, whose `Failure` (a
+    /// computed `require ::($n)` of a module that declares no `$n`) stays
+    /// quiet in sink context as rakudo's does: only using the value, or a
+    /// `try` (`use fatal`), throws `No such symbol` (#22572).
+    // Cost: O(1), one constant read.
+    fn sunk_require_is_quiet(code: &CompiledCode, name_idx: u32) -> bool {
+        code.constants[name_idx as usize].to_string_value() == "require"
     }
 
     /// Whether a sunk statement call to the code variable `&name` hands back

@@ -28,7 +28,7 @@ impl Interpreter {
         let cu = crate::unit_values::compile_time_cu(
             &|routine| self.unit_routine_imported(routine),
             &|name| {
-                self.has_class(name)
+                self.types.has_class(name)
                     || self.slang_minted_type(name)
                     || self.main_unit_imports_type(name)
             },
@@ -642,7 +642,7 @@ impl Interpreter {
         {
             Vec::new()
         } else {
-            self.mro_readonly(cur.as_str())
+            self.types.mro_readonly(cur.as_str())
         };
         for mro_pkg in mro {
             for pkg in crate::qualified::package_ancestors(crate::symbol::Symbol::intern(&mro_pkg))
@@ -977,7 +977,7 @@ impl Interpreter {
         let key = self.module.eval_unit_capture_key.as_ref()?;
         (self.at_eval_unit_top_level()
             && !self.module.module_load_active()
-            && !self.is_thread_clone())
+            && !self.io.is_thread_clone())
         .then(|| key.clone())
     }
 
@@ -1244,7 +1244,7 @@ impl Interpreter {
         [
             self.candidate_scope_lexical_package()
                 .or_else(|| frame.and_then(|f| f.lexical_package)),
-            self.method_class_stack_top_sym(),
+            self.types.method_class_stack_top_sym(),
             frame.map(|f| f.package),
             Some(cur),
         ]
@@ -1532,7 +1532,7 @@ impl Interpreter {
         // nothing to write back, so skip the `current_package()` RwLock read +
         // `String` clone entirely. This is the dominant cost of the inc-dec
         // write-back path once the type-constraint check is gated away.
-        if self.our_vars_is_empty() && self.lexicals.package_lexicals.read().is_empty() {
+        if self.lexicals.our_vars_is_empty() && self.lexicals.package_lexicals.read().is_empty() {
             return false;
         }
         // The symbol mirror, not `current_package()`: that takes the `RwLock`
@@ -1793,7 +1793,7 @@ impl Interpreter {
         // does below: a closure running on the same worker pushes into the
         // lane, where the alias cell is not reachable from its frame, so the
         // cell alone read stale (#11238, Cro::WebSocket's message serializer).
-        if self.is_thread_clone()
+        if self.io.is_thread_clone()
             && name.starts_with(['@', '%'])
             && self.lexsub_alias_slot(name).is_some()
             && let Some(v) = self.atomic_lane_value(name)
@@ -1891,7 +1891,7 @@ impl Interpreter {
         }
         let is_hash = name.starts_with('%');
         let atomic_key = crate::runtime::shared_store::atomic_lane_key(name, is_hash);
-        self.get_shared_var(atomic_key.as_str())
+        self.threads.get_shared_var(atomic_key.as_str())
     }
 
     fn get_env_with_main_alias_inner(&self, name: &str, sym: Symbol) -> Option<Value> {
@@ -1920,12 +1920,12 @@ impl Interpreter {
             // fall through to the env read below
         } else if name.starts_with('@') {
             let atomic_key = crate::runtime::shared_store::atomic_lane_key(name, false);
-            if let Some(v) = self.get_shared_var(atomic_key.as_str()) {
+            if let Some(v) = self.threads.get_shared_var(atomic_key.as_str()) {
                 return Some(v);
             }
         } else if name.starts_with('%') {
             let atomic_key = crate::runtime::shared_store::atomic_lane_key(name, true);
-            if let Some(v) = self.get_shared_var(atomic_key.as_str()) {
+            if let Some(v) = self.threads.get_shared_var(atomic_key.as_str()) {
                 return Some(v);
             }
         }
@@ -1933,9 +1933,9 @@ impl Interpreter {
         // env snapshots can lag behind sibling mutations even when Lock::Async
         // serializes the writes through shared_vars.
         if !redeclared
-            && self.is_thread_clone()
+            && self.io.is_thread_clone()
             && (name.starts_with('@') || name.starts_with('%'))
-            && let Some(v) = self.get_shared_var(name)
+            && let Some(v) = self.threads.get_shared_var(name)
         {
             return Some(v);
         }
@@ -1979,11 +1979,11 @@ impl Interpreter {
         }
         // Fall back to shared_vars for cross-thread visibility of variables
         // that were explicitly updated by other threads.
-        if let Some(v) = self.get_shared_var(name) {
+        if let Some(v) = self.threads.get_shared_var(name) {
             return Some(v);
         }
         // Follow binding aliases ($CALLER::target := $source)
-        if let Some(resolved) = self.resolve_binding(name)
+        if let Some(resolved) = self.lexicals.resolve_binding(name)
             && let Some(val) = self.env().get(resolved)
         {
             return Some(val.clone());
@@ -2050,7 +2050,7 @@ impl Interpreter {
             if let Some(val) = self.env().get_sym(placeholder) {
                 return Some(val.clone());
             }
-            if let Some(val) = self.get_shared_var(placeholder.as_str()) {
+            if let Some(val) = self.threads.get_shared_var(placeholder.as_str()) {
                 return Some(val);
             }
         }
@@ -2682,7 +2682,7 @@ impl Interpreter {
         // slot is an uninitialised stale value here. The live binding lives
         // in `env` (params are env-authoritative), so pushing the stale
         // slot would overwrite the param with Nil. Skip it.
-        if self.is_readonly(name) {
+        if self.lexicals.is_readonly(name) {
             return;
         }
         if !self.lexicals.dynamic_local_slot_is_live(code, i, name) {

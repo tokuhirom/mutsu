@@ -78,6 +78,7 @@ pub(super) static ROWS: &[MethodRow] = &[
         1,
         false,
         |interp, _target, args, _named| interp
+            .types
             .mop_rw_applies(args)
             .then(|| interp.mop_rw(args.to_vec()))
     ),
@@ -297,8 +298,9 @@ pub(super) static ROWS: &[MethodRow] = &[
         2,
         true,
         |interp, _target, args, _named| interp
+            .types
             .mop_set_body_block_applies(args)
-            .then(|| interp.mop_set_body_block(args.to_vec()))
+            .then(|| interp.types.mop_set_body_block(args.to_vec()))
     ),
     row!(
         "Metamodel::ClassHOW",
@@ -333,7 +335,7 @@ pub(super) static ROWS: &[MethodRow] = &[
         "add_fallback",
         3,
         true,
-        |interp, _target, args, _named| Some(interp.mop_add_fallback(args.to_vec()))
+        |interp, _target, args, _named| Some(interp.types.mop_add_fallback(args.to_vec()))
     ),
     row!(
         "Metamodel::ClassHOW",
@@ -432,8 +434,9 @@ pub(super) static ROWS: &[MethodRow] = &[
         1,
         true,
         |interp, _target, args, _named| interp
+            .types
             .mop_candidates_applies(args)
-            .then(|| interp.mop_candidates(args.to_vec()))
+            .then(|| interp.types.mop_candidates(args.to_vec()))
     ),
     row!(
         "Metamodel::ParametricRoleGroupHOW",

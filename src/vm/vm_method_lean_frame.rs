@@ -137,12 +137,12 @@ pub(crate) fn lean_frame_eligible_with(
         // composition binding (`::?CLASS` of a mixin, a parametric role's
         // type parameters) and one the body observes keep the full binder.
         && def.role_param_bindings.is_none()
-        && !interp.is_role(owner_name)
-        && !interp.method_has_role_bindings(def, owner_name, receiver.as_str())
+        && !interp.types.is_role(owner_name)
+        && !interp.types.method_has_role_bindings(def, owner_name, receiver.as_str())
         // A planned call registers attribute defaults on entry
         // (`vm_method_attr_defaults`); a phase step's entry does not.
         && (shapes == LeanShapes::Method
-            || interp.attr_default_classes(owner_name, receiver.as_str()) == (false, false))
+            || interp.types.attr_default_classes(owner_name, receiver.as_str()) == (false, false))
         && def.param_defs.iter().enumerate().all(|(idx, pd)| {
             (lean_param_ok(pd)
                 || (shapes == LeanShapes::PhaseStep && lean_attributive_named_ok(pd))
@@ -154,7 +154,7 @@ pub(crate) fn lean_frame_eligible_with(
                     matches!(
                         interp.resolved_param_constraint_cow(pd, tc),
                         std::borrow::Cow::Borrowed(_)
-                    ) && (lean_type_ok(tc) || interp.is_lean_nominal_class(tc))
+                    ) && (lean_type_ok(tc) || interp.types.is_lean_nominal_class(tc))
                 })
         })
 }
@@ -271,7 +271,7 @@ impl Interpreter {
         args: Vec<Value>,
         base: Value,
     ) -> Result<(Value, Option<AttrMap>), RuntimeError> {
-        let unit = self.unit_of_source_sym(call.cc.source_file);
+        let unit = self.io.unit_of_source_sym(call.cc.source_file);
         let saved_unit = std::mem::replace(&mut self.current_unit, unit);
         let result = self.call_compiled_method_lean_in_unit(call, args, base);
         self.current_unit = saved_unit;
@@ -317,7 +317,7 @@ impl Interpreter {
         self.push_light_call_frame();
         let end_phaser_mark_before = self.control.end_phaser_capture_mark();
         let saved_stack_depth = self.call_frames.last().unwrap().saved_stack_depth;
-        self.unmark_readonly_topic();
+        self.lexicals.unmark_readonly_topic();
         let links_frame = cc.links_frame_to_unit();
         {
             let parent = self.env().clone();
@@ -334,7 +334,7 @@ impl Interpreter {
             self.env_mut().set_callable_id(method_callable_id as i64);
         }
         let saved_var_bindings = self.lexicals.take_var_bindings();
-        self.push_method_class_sym(owner_sym, Some(false));
+        self.types.push_method_class_sym(owner_sym, Some(false));
         let body_package = match body_package {
             Some(package) => package,
             None => self.method_body_package(owner_class, owner_sym, method_def),
@@ -358,6 +358,7 @@ impl Interpreter {
             let pd = method_def.param_defs.get(idx);
             if pd.is_some_and(|pd| pd.is_invocant) {
                 let invocant = self
+                    .dispatch
                     .take_implicit_self_invocant_arrival_sym(method_sym, pd)
                     .unwrap_or_else(|| base.clone());
                 param_values.push((param_name.as_str(), param_syms[idx], invocant));
@@ -393,7 +394,7 @@ impl Interpreter {
                 let val = if pd.is_some_and(|pd| {
                     crate::opcode::FastParamCheck::light_aggregate_sigil(pd).is_some()
                 }) {
-                    self.light_aggregate_param_value(
+                    self.dispatch.light_aggregate_param_value(
                         val.clone(),
                         arg_idx,
                         param_values.len(),
@@ -415,14 +416,14 @@ impl Interpreter {
             cc.static_name_lookup || cc.needs_reflective_capture,
         );
         self.finish_light_aggregate_binds(&param_values, &light_aggregate_binds);
-        self.discard_pending_call_arg_sources();
+        self.dispatch.discard_pending_call_arg_sources();
         self.install_method_capture_fast(cc, method_def);
         self.mark_fast_method_params_readonly(method_def);
 
         // Seed the slots from the frame plan, as the general binder does.
         let marked_frame = links_frame && self.env().is_frame_root();
         if marked_frame {
-            if self.code_is_foreign_unit(cc) {
+            if self.module.code_is_foreign_unit(cc) {
                 self.env_mut().mark_outer_is_foreign_unit();
             } else {
                 self.env_mut().mark_outer_is_unit();
@@ -493,7 +494,7 @@ impl Interpreter {
         let saved_state_scope = self.lexicals.state_scope_id.take();
         self.lexicals
             .scope_method_state_sym(method_sym, receiver_class, owner_sym);
-        self.reconcile_captured_readonly_ex(
+        self.lexicals.reconcile_captured_readonly_ex(
             method_def.captured_readonly.as_ref(),
             cc,
             method_def.is_rw,
@@ -516,7 +517,7 @@ impl Interpreter {
             false,
         );
 
-        let let_mark = self.let_saves_len();
+        let let_mark = self.control.let_saves_len();
         let saved_when_matched = self.topic_state.when_matched();
         let saved_lexical_fatal_mode =
             std::mem::replace(&mut self.module.lexical_fatal_mode, cc.method_fatal_pragma);
@@ -569,7 +570,7 @@ impl Interpreter {
         self.lexicals.restore_var_bindings(restored_bindings);
 
         self.pop_routine();
-        self.pop_method_class();
+        self.types.pop_method_class();
         if let Some(pkg) = saved_package {
             self.set_current_package_sym(pkg);
         }
@@ -642,7 +643,9 @@ impl Interpreter {
         };
         final_result.map(|v| (Self::method_frame_result_sharing(&base, v), None))
     }
+}
 
+impl crate::runtime::type_state::TypeState {
     /// Whether `name` is a registered class that is not a role, subset or
     /// enum: a type a value passes exactly when its class is it or inherits
     /// it.

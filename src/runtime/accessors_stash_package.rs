@@ -24,7 +24,7 @@ impl Interpreter {
     // Cost: as `package_stash_value`.
     pub(crate) fn package_stash_value_ref(&self, package: &str) -> Value {
         debug_assert!(
-            !self.routines().functions.has_pending_under(package),
+            !self.types.routines().functions.has_pending_under(package),
             "a `&self` stash read of {package:?} while its routines are deferred (ADR-21203)"
         );
         self.package_stash_value_with(package, false)
@@ -45,7 +45,7 @@ impl Interpreter {
     // Cost: as `package_stash_value`.
     pub(crate) fn globalish_stash_value(&self) -> Value {
         debug_assert!(
-            !self.routines().functions.has_pending(),
+            !self.types.routines().functions.has_pending(),
             "the merged GLOBAL stash read while registrations are deferred (ADR-21203)"
         );
         self.package_stash_value_with("GLOBAL", true)
@@ -436,7 +436,7 @@ impl Interpreter {
         // and package bindings. Reconstruct the enum's members here so an
         // indirect package lookup such as `EnumBits::{"OPEN_READONLY"}` can
         // traverse a type object captured through a parametric role.
-        if let Some(variants) = self.registry().enum_types.get(&package_name) {
+        if let Some(variants) = self.types.registry().enum_types.get(&package_name) {
             for (index, (key, value)) in variants.iter().enumerate() {
                 symbols.entry(key.clone()).or_insert_with(|| {
                     Value::enum_parts(
@@ -450,7 +450,7 @@ impl Interpreter {
         }
 
         let mut registered_routines = std::collections::HashSet::new();
-        let registry = self.routines();
+        let registry = self.types.routines();
         let functions: Vec<(Symbol, Arc<FunctionDef>)> = match &candidates {
             Some(names) => names
                 .iter()
@@ -493,7 +493,7 @@ impl Interpreter {
                 continue;
             };
             if let Some(units) = &module_units
-                && self.routine_declared_in_units(def, units)
+                && self.io.routine_declared_in_units(def, units)
             {
                 continue;
             }
@@ -538,7 +538,7 @@ impl Interpreter {
 
         // An `our token` is a stash member like an `our sub`; its value is
         // the Regex `&G::t` names.
-        let our_tokens = std::sync::Arc::clone(&self.routines().our_tokens);
+        let our_tokens = std::sync::Arc::clone(&self.types.routines().our_tokens);
         for key in our_tokens.iter() {
             let key_s = key.resolve();
             let Some(base) = self.routine_stash_member(&key_s, &package_name, true) else {
@@ -608,7 +608,7 @@ impl Interpreter {
         // empty stash and `::('M::&f')` was a Failure. Its candidates are not
         // stash members in Rakudo either (a bare `multi` is lexical); the proto
         // is the one visible name, and it is visible exactly when it is `our`.
-        let registry = self.routines();
+        let registry = self.types.routines();
         let proto_functions: Vec<(Symbol, Arc<FunctionDef>)> = match &candidates {
             Some(names) => names
                 .iter()
@@ -641,7 +641,7 @@ impl Interpreter {
             );
         }
 
-        for class_name in self.registry().classes.keys() {
+        for class_name in self.types.registry().classes.keys() {
             let class_short = crate::qualified::last_segment(Symbol::intern(class_name)).as_str();
             if (package_name == "MY" || pkg_is_global)
                 && (self.module.world.need_hidden_classes.read().contains(class_name)
@@ -683,7 +683,7 @@ impl Interpreter {
             // own): neither it nor the packages its name implies are members, so
             // a fresh `A` stub's stash is empty (Grammar::BNF's `modern-install`).
             if !self.types.user_declared_classes.contains(class_name)
-                && (self.registry().minted_type_names.contains(class_name)
+                && (self.types.registry().minted_type_names.contains(class_name)
                     || super::metamodel_new_type::is_minted_type_name(class_name))
             {
                 continue;
@@ -719,7 +719,7 @@ impl Interpreter {
                 )))
             });
         }
-        for role_name in self.registry().roles.keys() {
+        for role_name in self.types.registry().roles.keys() {
             // Skip roles hidden from package stash lookups (transitive deps)
             if package_name != "MY"
                 && !pkg_is_global
@@ -730,7 +730,7 @@ impl Interpreter {
             // GLOBAL is the root package: same reasoning as the classes loop
             // above -- only a role the user actually declared is a genuine
             // GLOBAL member, not every built-in role (`Positional`, `Iterable`, ...).
-            if pkg_is_global && !self.registry().user_declared_roles.contains(role_name) {
+            if pkg_is_global && !self.types.registry().user_declared_roles.contains(role_name) {
                 continue;
             }
             // A `my role` is lexical: like a `my class` (classes loop above) it
@@ -764,7 +764,7 @@ impl Interpreter {
         // A qualified `package`/`module` a module's mainline declared is not
         // bound in the frame env (ADR-0084 §7.6), so the env scan above misses
         // it; its kind record is the persistent one.
-        for package_decl in self.registry().package_kinds.keys() {
+        for package_decl in self.types.registry().package_kinds.keys() {
             if !crate::qualified::is_qualified_str(package_decl) {
                 continue;
             }
@@ -892,7 +892,7 @@ impl Interpreter {
         );
         let name_sym = Symbol::intern(name);
         let exact = self
-            .routines()
+            .types.routines()
             .functions
             .get(&qualified(pkg, name_sym))
             .cloned();
@@ -903,7 +903,7 @@ impl Interpreter {
             // Only keys of `name`'s base name match, which the stash read
             // materialized (ADR-21203).
             None => self
-                .routines()
+                .types.routines()
                 .functions
                 .iter_materialized()
                 .filter(|(key, _)| {
@@ -930,7 +930,7 @@ impl Interpreter {
         // body binds the row-security context before `{*}`): the exported
         // `&name` dispatches through it, as a direct import of the family
         // does.
-        let proto = self.declared_family_proto(&candidates[0].1, name_sym);
+        let proto = self.types.declared_family_proto(&candidates[0].1, name_sym);
         candidates.extend(imported);
         let dispatcher = self.sub_value_from_multi_candidates(
             name,
@@ -942,6 +942,9 @@ impl Interpreter {
         }
     }
 
+}
+
+impl crate::runtime::type_state::TypeState {
     /// The `proto` declared for `name` in the package and source file
     /// `candidate` was declared in, if any.
     // Cost: O(1), one registry probe.

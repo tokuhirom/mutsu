@@ -431,9 +431,9 @@ impl Interpreter {
     /// the MRO walk is off every ordinary dispatch, and over-approximating a
     /// multi whose candidates disagree about `is rw` costs nothing there.
     pub(crate) fn class_method_is_rw_capable(&mut self, class_name: &str, method: &str) -> bool {
-        let mro = self.class_mro(class_name);
+        let mro = self.types.class_mro(class_name);
         mro.iter().any(|cn| {
-            self.registry()
+            self.types.registry()
                 .user_method_overloads(cn.as_str(), method)
                 .is_some_and(|defs| {
                     defs.iter()
@@ -923,7 +923,7 @@ impl Interpreter {
             } if crate::sym_in!(class_name, "Method" | "Submethod") && !call_args.is_empty() => {
                 let mut call_args = call_args;
                 let invocant = call_args.remove(0);
-                let method = match self.bound_method_object_name(&callable, &invocant) {
+                let method = match self.types.bound_method_object_name(&callable, &invocant) {
                     Some(qualified) => qualified.as_str().to_string(),
                     None => attributes
                         .as_map()
@@ -1010,7 +1010,7 @@ impl Interpreter {
     /// `VarHasContainer` opcode the compiler emits for it.
     // Cost: O(d), d = env tiers walked by the two read-only probes.
     pub(crate) fn var_has_container(&self, name: &str) -> bool {
-        if let Some(kind) = self.readonly_kind(name) {
+        if let Some(kind) = self.lexicals.readonly_kind(name) {
             return kind == crate::ast::ReadonlyKind::Alias;
         }
         if crate::env::sigilless_readonly_keys_possible() {

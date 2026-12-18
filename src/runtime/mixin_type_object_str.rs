@@ -34,8 +34,8 @@ impl Interpreter {
             || crate::value::types::allomorph_type_name(inner.as_ref(), mixins).is_some()
             || mixins.added_method("Str").is_some()
             || mixins.added_method("Stringy").is_some()
-            || self.mixin_composes_method(value, "Str")
-            || self.mixin_composes_method(value, "Stringy")
+            || self.types.mixin_composes_method(value, "Str")
+            || self.types.mixin_composes_method(value, "Stringy")
         {
             return None;
         }

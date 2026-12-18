@@ -14,45 +14,6 @@ use super::*;
 use crate::value::shaped_array::{encode_jagged_shape, jagged_array_shape};
 
 impl Interpreter {
-    /// The shape of a `.new(:shape(...))` call when it is jagged: two or more
-    /// dimensions, at least one of them `*`. `None` for any other shape.
-    // Cost: O(a + d), a = arguments, d = dimensions.
-    pub(super) fn jagged_dims_from_new_args(
-        &self,
-        args: &[Value],
-    ) -> Result<Option<Vec<Option<usize>>>, RuntimeError> {
-        let Some(shape) = args.iter().find_map(|arg| match arg.view() {
-            ValueView::Pair(name, value) if name == "shape" => Some(value.deref_container()),
-            _ => None,
-        }) else {
-            return Ok(None);
-        };
-        let Some(items) = shape.as_list_items() else {
-            return Ok(None);
-        };
-        if items.len() < 2
-            || !items
-                .iter()
-                .any(|d| matches!(d.deref_container().view(), ValueView::Whatever))
-        {
-            return Ok(None);
-        }
-        let mut dims = Vec::with_capacity(items.len());
-        for dim in items.iter() {
-            let dim = dim.deref_container();
-            if matches!(dim.view(), ValueView::Whatever) {
-                dims.push(None);
-                continue;
-            }
-            // A dimension of set length is validated as any shape's is.
-            let one = [Value::pair("shape".to_string(), dim)];
-            match self.shaped_dims_from_new_args(&one)?.as_deref() {
-                Some([n]) => dims.push(Some(*n)),
-                _ => return Ok(None),
-            }
-        }
-        Ok(Some(dims))
-    }
 
     /// A new jagged array of `shape`, its rows filled from `data`'s items
     /// (each row's own list), with elements of type `of` when given.
@@ -325,5 +286,47 @@ fn row_items(value: &Value) -> Vec<Value> {
     match value.view() {
         ValueView::Array(items, _) => items.to_vec(),
         _ => value_to_list(&value),
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// The shape of a `.new(:shape(...))` call when it is jagged: two or more
+    /// dimensions, at least one of them `*`. `None` for any other shape.
+    // Cost: O(a + d), a = arguments, d = dimensions.
+    pub(super) fn jagged_dims_from_new_args(
+        &self,
+        args: &[Value],
+    ) -> Result<Option<Vec<Option<usize>>>, RuntimeError> {
+        let Some(shape) = args.iter().find_map(|arg| match arg.view() {
+            ValueView::Pair(name, value) if name == "shape" => Some(value.deref_container()),
+            _ => None,
+        }) else {
+            return Ok(None);
+        };
+        let Some(items) = shape.as_list_items() else {
+            return Ok(None);
+        };
+        if items.len() < 2
+            || !items
+                .iter()
+                .any(|d| matches!(d.deref_container().view(), ValueView::Whatever))
+        {
+            return Ok(None);
+        }
+        let mut dims = Vec::with_capacity(items.len());
+        for dim in items.iter() {
+            let dim = dim.deref_container();
+            if matches!(dim.view(), ValueView::Whatever) {
+                dims.push(None);
+                continue;
+            }
+            // A dimension of set length is validated as any shape's is.
+            let one = [Value::pair("shape".to_string(), dim)];
+            match self.shaped_dims_from_new_args(&one)?.as_deref() {
+                Some([n]) => dims.push(Some(*n)),
+                _ => return Ok(None),
+            }
+        }
+        Ok(Some(dims))
     }
 }

@@ -40,7 +40,7 @@ impl Interpreter {
             // or only the load of the very module imported), or a module
             // mainline the cache served, whose registrations defer too
             // (ADR-21203 amendment A2.1).
-            || !(self.import_is_programs(ctx.module)
+            || !(self.module.import_is_programs(ctx.module)
                 || self.module.registration_deferral.is_some())
             || !self.module.import_scope_stack.is_empty()
             || self.module.lexical_import_capture.is_some()
@@ -54,7 +54,7 @@ impl Interpreter {
         let base = pending_base_of(source_key);
         let target_key = crate::qualified::qualified_text(target_pkg, name);
         {
-            let routines = self.routines();
+            let routines = self.types.routines();
             let functions = &routines.functions;
             if !functions.has_pending_registration_base(base) {
                 return false;
@@ -107,7 +107,7 @@ impl Interpreter {
         {
             return false;
         }
-        let Some(multi) = self.pending_family_is_multi(base, source_key) else {
+        let Some(multi) = self.types.pending_family_is_multi(base, source_key) else {
             return false;
         };
         let import = shared
@@ -119,7 +119,7 @@ impl Interpreter {
                     package: self.current_package_sym(),
                     unit: self.current_unit,
                     module_load_stack: self.module.module_load_stack.clone(),
-                    in_module_load: !self.import_is_programs(ctx.module),
+                    in_module_load: !self.module.import_is_programs(ctx.module),
                 })
             })
             .clone();
@@ -137,38 +137,13 @@ impl Interpreter {
         true
     }
 
-    /// Whether an import running now is the program's own: no load is
-    /// running, or only the load of the module being imported.
-    // Cost: O(1).
-    fn import_is_programs(&self, module: &str) -> bool {
-        match self.module.module_load_stack.as_slice() {
-            [] => true,
-            [loading] => loading == module,
-            _ => false,
-        }
-    }
-
-    /// Whether the registrations pending under `base` for `key` are all
-    /// `multi` candidates (`Some(true)`), a plain routine (`Some(false)`), or
-    /// none is pending for `key` (`None`).
-    // Cost: O(e), e = registrations pending under `base`.
-    fn pending_family_is_multi(&self, base: Symbol, key: Symbol) -> Option<bool> {
-        let routines = self.routines();
-        let entries = routines.functions.pending_registrations_for(base, key);
-        if entries.is_empty() {
-            return None;
-        }
-        let multi = entries.iter().all(|multi| *multi);
-        (multi || entries.len() == 1).then_some(multi)
-    }
-
     /// Run a pending import: register the source family, then run the import
     /// step in the context the import was recorded in.
     // Cost: the family's registration plus its import step.
     pub(crate) fn replay_import_alias(&mut self, alias: PendingImportAlias) {
         let base = pending_base_of(alias.target_key);
         self.materialize_pending_base(base);
-        let before = self.alias_installed_keys(alias.target_key);
+        let before = self.types.alias_installed_keys(alias.target_key);
         let saved_package = self.current_package_sym();
         let saved_unit = self.current_unit;
         self.set_current_package_sym(alias.import.package);
@@ -205,6 +180,7 @@ impl Interpreter {
         // A scope restore must not revert what the import installed: it is
         // the importing program's, not the scope's (ADR-21203).
         let installed: Vec<Symbol> = self
+            .types
             .alias_installed_keys(alias.target_key)
             .into_iter()
             .filter(|key| !before.contains(key))
@@ -224,6 +200,35 @@ impl Interpreter {
                 .or_default()
                 .extend(installed);
         }
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// Whether an import running now is the program's own: no load is
+    /// running, or only the load of the module being imported.
+    // Cost: O(1).
+    fn import_is_programs(&self, module: &str) -> bool {
+        match self.module_load_stack.as_slice() {
+            [] => true,
+            [loading] => loading == module,
+            _ => false,
+        }
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Whether the registrations pending under `base` for `key` are all
+    /// `multi` candidates (`Some(true)`), a plain routine (`Some(false)`), or
+    /// none is pending for `key` (`None`).
+    // Cost: O(e), e = registrations pending under `base`.
+    fn pending_family_is_multi(&self, base: Symbol, key: Symbol) -> Option<bool> {
+        let routines = self.routines();
+        let entries = routines.functions.pending_registrations_for(base, key);
+        if entries.is_empty() {
+            return None;
+        }
+        let multi = entries.iter().all(|multi| *multi);
+        (multi || entries.len() == 1).then_some(multi)
     }
 
     /// The materialized importer keys of `target_key`: the key itself and

@@ -79,32 +79,9 @@ impl Interpreter {
     /// Whether `def` is a bind-check candidate: tied with another, the one
     /// declared first that binds wins instead of the call being ambiguous.
     pub(super) fn candidate_uses_order_sensitive_dispatch(&self, def: &FunctionDef) -> bool {
-        self.params_use_order_sensitive_dispatch(Self::dispatch_visible_params(def))
+        self.types.params_use_order_sensitive_dispatch(Self::dispatch_visible_params(def))
     }
 
-    /// The per-parameter half of
-    /// [`Interpreter::candidate_uses_order_sensitive_dispatch`], shared with
-    /// method dispatch: a literal, a `where` clause, a subset type, or a
-    /// destructuring sub-signature (`@ ($x)`, whatever it nests -- rakudo
-    /// trial-binds it, #11027). A named parameter's rename parens
-    /// (`:key($k)`) are not a destructure.
-    // Cost: O(p), p = parameters; one registry lookup per typed parameter.
-    pub(crate) fn params_use_order_sensitive_dispatch<'a>(
-        &self,
-        params: impl IntoIterator<Item = &'a ParamDef>,
-    ) -> bool {
-        params.into_iter().any(|p| {
-            p.literal_value.is_some()
-                || p.where_constraint.is_some()
-                || (p.sub_signature.is_some()
-                    && !crate::runtime::types::is_named_rename_sub_signature(p))
-                || p.type_constraint
-                    .as_deref()
-                    .map(Self::constraint_base_name)
-                    .map(|base| self.registry().subsets.contains_key(base))
-                    .unwrap_or(false)
-        })
-    }
 
     /// Whether two tied candidates' shapes differ only in declared types that are
     /// user-defined and incomparable (neither conforms to the other), such as a
@@ -125,7 +102,7 @@ impl Interpreter {
                 let (Some(tx), Some(ty)) = (&x.0, &y.0) else {
                     return false;
                 };
-                let user_defined = |t: &str| self.has_class(t) || self.has_role(t);
+                let user_defined = |t: &str| self.types.has_class(t) || self.types.has_role(t);
                 x.1 == y.1
                     && x.2 == y.2
                     && x.3 == y.3
@@ -562,5 +539,31 @@ impl Interpreter {
             Self::remember_rendered_token_pattern(source, pattern);
         }
         rendered
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// The per-parameter half of
+    /// [`Interpreter::candidate_uses_order_sensitive_dispatch`], shared with
+    /// method dispatch: a literal, a `where` clause, a subset type, or a
+    /// destructuring sub-signature (`@ ($x)`, whatever it nests -- rakudo
+    /// trial-binds it, #11027). A named parameter's rename parens
+    /// (`:key($k)`) are not a destructure.
+    // Cost: O(p), p = parameters; one registry lookup per typed parameter.
+    pub(crate) fn params_use_order_sensitive_dispatch<'a>(
+        &self,
+        params: impl IntoIterator<Item = &'a ParamDef>,
+    ) -> bool {
+        params.into_iter().any(|p| {
+            p.literal_value.is_some()
+                || p.where_constraint.is_some()
+                || (p.sub_signature.is_some()
+                    && !crate::runtime::types::is_named_rename_sub_signature(p))
+                || p.type_constraint
+                    .as_deref()
+                    .map(crate::runtime::Interpreter::constraint_base_name)
+                    .map(|base| self.registry().subsets.contains_key(base))
+                    .unwrap_or(false)
+        })
     }
 }

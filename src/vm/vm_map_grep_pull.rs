@@ -427,7 +427,7 @@ impl Interpreter {
             // nested `.map` in a lazy `.map`'s block) may record no file of
             // its own; it is in the enclosing callback's unit.
             Some(ValueView::Sub(data)) if data.source_file_sym().is_some() => {
-                let unit = self.unit_of_source_sym(data.source_file_sym());
+                let unit = self.io.unit_of_source_sym(data.source_file_sym());
                 let depth = self.routine_stack().len();
                 let saved_scope = self.lexicals.candidate_scope_unit.replace((unit, depth));
                 Some((std::mem::replace(&mut self.current_unit, unit), saved_scope))

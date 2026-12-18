@@ -393,7 +393,7 @@ impl Interpreter {
         let val = self.stack.pop().unwrap();
         // `?(True but R)` is the value itself, as `.Bool` of a Bool is.
         if crate::value::mixin_identity::prefix_coercion_keeps_mixin(&val, "Bool")
-            && !self.mixin_composes_method(&val, "Bool")
+            && !self.types.mixin_composes_method(&val, "Bool")
         {
             self.stack.push(val);
             return Ok(());

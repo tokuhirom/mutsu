@@ -30,13 +30,18 @@ impl Interpreter {
         // role's sub first and the class's package next (#14177).
         if let Some(role) = method_def.role_origin.as_deref()
             && role != owner_class
-            && !self.registry().role_composition_scopes.is_empty()
+            && !self.types.registry().role_composition_scopes.is_empty()
         {
             let scope = crate::runtime::registration_role_composition_scope::role_composition_scope(
                 owner_sym,
                 Symbol::intern(role),
             );
-            if self.registry().role_composition_scopes.contains(&scope) {
+            if self
+                .types
+                .registry()
+                .role_composition_scopes
+                .contains(&scope)
+            {
                 return Some(scope);
             }
         }
@@ -55,7 +60,7 @@ impl Interpreter {
         // (#8646 shape 1) -- either way, bare-name lookup walks outwards from
         // the owner (`bare_name_packages`).
         (self.has_class_scoped_subs(owner_class)
-            || self.class_has_method_type_decls(owner_class)
+            || self.types.class_has_method_type_decls(owner_class)
             || self.lexicals.class_has_package_lexicals(owner_class)
             || crate::qualified::is_qualified(owner_sym)
             || self.module.package_has_deferred_use_imports(owner_class))

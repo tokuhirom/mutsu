@@ -57,17 +57,17 @@ impl ReplSession {
     // Cost: the program's parse and run.
     pub fn eval_block(&mut self, code: &str) -> String {
         self.accumulated.clear();
-        self.interpreter.clear_output();
+        self.interpreter.io.clear_output();
         match self.interpreter.run(code) {
             Ok(_) => {
-                let output = self.interpreter.output().to_string();
-                self.interpreter.clear_output();
+                let output = self.interpreter.io.output().to_string();
+                self.interpreter.io.clear_output();
                 self.interpreter.eval.last_value.take();
                 output
             }
             Err(err) => {
-                let partial = self.interpreter.output().to_string();
-                self.interpreter.clear_output();
+                let partial = self.interpreter.io.output().to_string();
+                self.interpreter.io.clear_output();
                 format!("{}Error: {}\n", partial, err.message)
             }
         }

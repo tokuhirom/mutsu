@@ -230,7 +230,7 @@ impl Interpreter {
                 skipped_chosen = true;
                 continue;
             }
-            if self.should_skip_defer_method_candidate(receiver_class, owner.as_str()) {
+            if self.types.should_skip_defer_method_candidate(receiver_class, owner.as_str()) {
                 continue;
             }
             remaining.push((owner, def));

@@ -2,72 +2,6 @@ use super::*;
 use crate::value::ValueView;
 
 impl Interpreter {
-    // Cost: O(h + a), h = host-name length, a = resolved addresses; excludes network waits.
-    pub(in crate::runtime) fn dispatch_socket_connect(
-        &mut self,
-        args: &[Value],
-    ) -> Result<Value, RuntimeError> {
-        let host = args
-            .first()
-            .map(|v| v.to_string_value())
-            .unwrap_or_default();
-        let port = args
-            .get(1)
-            .map(|v| match v.view() {
-                ValueView::Int(i) => i as u16,
-                ValueView::Num(f) => f as u16,
-                _ => v.to_string_value().parse::<u16>().unwrap_or(0),
-            })
-            .unwrap_or(0);
-        let addr = format!("{}:{}", host, port);
-        let stream = std::net::TcpStream::connect_timeout(
-            &addr
-                .to_socket_addrs()
-                .map_err(|e| RuntimeError::new(format!("Failed to resolve '{}': {}", addr, e)))?
-                .next()
-                .ok_or_else(|| RuntimeError::new(format!("No addresses found for '{}'", addr)))?,
-            Duration::from_secs(10),
-        )
-        .map_err(|e| {
-            RuntimeError::new(format!(
-                "Could not connect to socket: {}",
-                crate::runtime::native_io::fs_errors::strerror_text(&e)
-            ))
-        })?;
-        let state = IoHandleState {
-            target: IoHandleTarget::Socket,
-            mode: IoHandleMode::ReadWrite,
-            path: None,
-            line_separators: self.io.default_line_separators(),
-            line_chomp: true,
-            encoding: "utf-8".to_string(),
-            file: None,
-            socket: Some(SocketStream::Tcp(stream)),
-            listener: None,
-            closed: false,
-            out_buffer_capacity: None,
-            out_buffer_pending: Vec::new(),
-            bin: false,
-            nl_out: "\n".to_string(),
-            bytes_written: 0,
-            read_attempted: false,
-            stream_hit_eof: false,
-            utf16_bom_written: false,
-            utf16_detected_be: None,
-            pending_words: std::collections::VecDeque::new(),
-            close_on_exhaust: false,
-            seq_reader: None,
-        };
-        let id = self.io.insert_handle_state(state);
-        let mut attrs = HashMap::new();
-        attrs.insert("handle".to_string(), Value::int(id as i64));
-        attrs.insert("host".to_string(), Value::str(host));
-        attrs.insert("port".to_string(), Value::int(port as i64));
-        Ok(Value::make_instance(
-            Symbol::intern("IO::Socket::INET"),
-            attrs,
-        ))
-    }
 
     /// IO::Socket::INET.listen($host, $port, family => ...)
     pub(crate) fn dispatch_socket_inet_listen(
@@ -158,7 +92,7 @@ impl Interpreter {
         }
 
         // TCP connect — delegate to existing dispatch_socket_connect
-        self.dispatch_socket_connect(&positional)
+        self.io.dispatch_socket_connect(&positional)
     }
 
     pub(crate) fn dispatch_socket_async_listen(
@@ -357,6 +291,75 @@ impl Interpreter {
         attrs.insert("is-udp-sender".to_string(), Value::TRUE);
         Ok(Value::make_instance(
             Symbol::intern("IO::Socket::Async"),
+            attrs,
+        ))
+    }
+}
+
+impl crate::runtime::io_state::IoState {
+    // Cost: O(h + a), h = host-name length, a = resolved addresses; excludes network waits.
+    pub(in crate::runtime) fn dispatch_socket_connect(
+        &mut self,
+        args: &[Value],
+    ) -> Result<Value, RuntimeError> {
+        let host = args
+            .first()
+            .map(|v| v.to_string_value())
+            .unwrap_or_default();
+        let port = args
+            .get(1)
+            .map(|v| match v.view() {
+                ValueView::Int(i) => i as u16,
+                ValueView::Num(f) => f as u16,
+                _ => v.to_string_value().parse::<u16>().unwrap_or(0),
+            })
+            .unwrap_or(0);
+        let addr = format!("{}:{}", host, port);
+        let stream = std::net::TcpStream::connect_timeout(
+            &addr
+                .to_socket_addrs()
+                .map_err(|e| RuntimeError::new(format!("Failed to resolve '{}': {}", addr, e)))?
+                .next()
+                .ok_or_else(|| RuntimeError::new(format!("No addresses found for '{}'", addr)))?,
+            Duration::from_secs(10),
+        )
+        .map_err(|e| {
+            RuntimeError::new(format!(
+                "Could not connect to socket: {}",
+                crate::runtime::native_io::fs_errors::strerror_text(&e)
+            ))
+        })?;
+        let state = IoHandleState {
+            target: IoHandleTarget::Socket,
+            mode: IoHandleMode::ReadWrite,
+            path: None,
+            line_separators: self.default_line_separators(),
+            line_chomp: true,
+            encoding: "utf-8".to_string(),
+            file: None,
+            socket: Some(SocketStream::Tcp(stream)),
+            listener: None,
+            closed: false,
+            out_buffer_capacity: None,
+            out_buffer_pending: Vec::new(),
+            bin: false,
+            nl_out: "\n".to_string(),
+            bytes_written: 0,
+            read_attempted: false,
+            stream_hit_eof: false,
+            utf16_bom_written: false,
+            utf16_detected_be: None,
+            pending_words: std::collections::VecDeque::new(),
+            close_on_exhaust: false,
+            seq_reader: None,
+        };
+        let id = self.insert_handle_state(state);
+        let mut attrs = HashMap::new();
+        attrs.insert("handle".to_string(), Value::int(id as i64));
+        attrs.insert("host".to_string(), Value::str(host));
+        attrs.insert("port".to_string(), Value::int(port as i64));
+        Ok(Value::make_instance(
+            Symbol::intern("IO::Socket::INET"),
             attrs,
         ))
     }

@@ -41,8 +41,8 @@ impl Interpreter {
         let key = plain
             .then(|| self.dispatch_owner_name(target))
             .filter(|owner| {
-                !self.registry().classes.contains_key(owner)
-                    && self.registry().hidden_classes.is_empty()
+                !self.types.registry().classes.contains_key(owner)
+                    && self.types.registry().hidden_classes.is_empty()
             });
         if let Some(owner) = key
             && let Some(hit) = BUILTIN_OWNERS.with(|m| m.borrow().get(owner).cloned())
@@ -69,7 +69,7 @@ impl Interpreter {
         let mut owners = Vec::with_capacity(mro.len() + 4);
         for (m, class) in mro.iter().enumerate() {
             owners.push(class.clone());
-            if m == 0 && self.is_enum_receiver(target) {
+            if m == 0 && self.types.is_enum_receiver(target) {
                 owners.push("Enumeration".to_string());
             }
             let Some(info) = crate::builtin_types::catalog::builtin_type_info(class) else {
@@ -87,6 +87,9 @@ impl Interpreter {
         owners
     }
 
+}
+
+impl crate::runtime::type_state::TypeState {
     /// Whether `target` is an enum's type object or one of its values.
     // Cost: O(1) (one registry probe).
     fn is_enum_receiver(&self, target: &Value) -> bool {

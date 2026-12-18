@@ -119,7 +119,8 @@ impl Interpreter {
         let source_readonly_kind = container_binding.as_deref().and_then(|source| {
             self.name_is_readonly_binding_for(source, crate::symbol::Symbol::lookup(source))
                 .then(|| {
-                    self.readonly_kind(source)
+                    self.lexicals
+                        .readonly_kind(source)
                         .unwrap_or(crate::ast::ReadonlyKind::Alias)
                 })
         });
@@ -128,8 +129,9 @@ impl Interpreter {
             source_readonly || (topic_readonly && !(sigilless_source && alias_cell.is_some()));
         let clears_inherited_topic_readonly = !topic_readonly && pointy_param.is_none();
         let saved_topic_readonly = clears_inherited_topic_readonly.then(|| {
-            let saved = self.readonly_kind_sym(crate::symbol::wk::topic());
-            self.unmark_readonly_sym(crate::symbol::wk::topic());
+            let saved = self.lexicals.readonly_kind_sym(crate::symbol::wk::topic());
+            self.lexicals
+                .unmark_readonly_sym(crate::symbol::wk::topic());
             saved
         });
         // A sigilless source's captured cell IS the topic: every write through
@@ -232,11 +234,11 @@ impl Interpreter {
         // assignment.
         let mark_ro = topic_readonly
             && pointy_param.is_none()
-            && !self.is_readonly_sym(crate::symbol::wk::topic());
+            && !self.lexicals.is_readonly_sym(crate::symbol::wk::topic());
         if mark_ro {
             // `given 42 { $_ = 1 }`: the topic aliases the value itself, with no
             // container behind it.
-            self.mark_readonly_sym_with(
+            self.lexicals.mark_readonly_sym_with(
                 crate::symbol::wk::topic(),
                 source_readonly_kind.unwrap_or(crate::ast::ReadonlyKind::Immutable),
             );
@@ -295,10 +297,11 @@ impl Interpreter {
                 .given_pointy_topic_values
                 .truncate(given_pointy_topic_value_depth);
             if mark_ro {
-                this.unmark_readonly_sym(crate::symbol::wk::topic());
+                this.lexicals
+                    .unmark_readonly_sym(crate::symbol::wk::topic());
             }
             if let Some(saved) = saved_topic_readonly {
-                this.restore_topic_readonly(saved);
+                this.lexicals.restore_topic_readonly(saved);
             }
             if write_back {
                 if let Some(src) = &element_source {
@@ -347,7 +350,7 @@ impl Interpreter {
                     .remove_sym(crate::runtime::sigilless_alias_key(p));
                 this.env_mut()
                     .remove_sym(crate::runtime::sigilless_readonly_key(p));
-                this.unmark_readonly(p);
+                this.lexicals.unmark_readonly(p);
                 // A pointy param (`-> @p`) is block-scoped: its aliased container
                 // value must NOT linger in `@p`'s env/local slot past the block.
                 // If it does, a later block reusing the name — especially an
@@ -433,7 +436,7 @@ impl Interpreter {
                 restore(self, false);
                 return Err(e);
             }
-            if self.topic_state.when_matched() || self.is_halted() {
+            if self.topic_state.when_matched() || self.control.is_halted() {
                 break;
             }
         }

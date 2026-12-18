@@ -176,7 +176,7 @@ impl Interpreter {
             // Keys and Pair records remain ordinary values.
             let producer_seq =
                 matches!(c.view(), ValueView::Seq(body) if body.has_element_containers());
-            if !self.container_elements_are_containers(c, source_name)
+            if !self.types.container_elements_are_containers(c, source_name)
                 || (producer_seq && !matches!(element.view(), ValueView::ContainerRef(_)))
             {
                 // A List has no element containers of its own, but an element
@@ -272,7 +272,7 @@ impl Interpreter {
         attributes.insert("default".to_string(), default_val);
         let of_type = container
             .as_ref()
-            .and_then(|c| self.container_type_metadata(c))
+            .and_then(|c| self.types.container_type_metadata(c))
             .map(|info| info.value_type)
             .filter(|t| !t.is_empty())
             .or_else(|| self.var_type_constraint(source_name))
@@ -334,6 +334,10 @@ impl Interpreter {
         }
     }
 
+
+}
+
+impl crate::runtime::type_state::TypeState {
     /// [`Value::elements_are_containers`] plus the two distinctions a bare
     /// `Value` cannot make.
     ///
@@ -371,5 +375,4 @@ impl Interpreter {
             _ => container.elements_are_containers(),
         }
     }
-
 }

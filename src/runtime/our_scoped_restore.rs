@@ -48,7 +48,7 @@ impl Interpreter {
         snapshot: &Arc<OurTable>,
     ) -> Arc<[(Symbol, Arc<FunctionDef>)]> {
         let package = self.current_package_sym();
-        let registry = self.routines();
+        let registry = self.types.routines();
         let table = &registry.our_scoped_functions;
         let untouched = Arc::ptr_eq(snapshot, table);
         if untouched {

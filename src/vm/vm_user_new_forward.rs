@@ -216,7 +216,7 @@ impl Interpreter {
         // The bless lane's proof that `Class.bless` reaches the native
         // `bless` (`vm_bless_lane`), and the guards its early form asks.
         if !self.bless_lane_hit(class_sym)
-            || self.registry().method_name_ever_wrapped("bless")
+            || self.types.registry().method_name_ever_wrapped("bless")
             || !self.native_bless_applies(target)
         {
             return Err(args);
@@ -263,7 +263,7 @@ impl Interpreter {
         }
         // The sources the call site published describe the `new` call's own
         // arguments, not this `bless` call's.
-        self.set_pending_call_arg_sources_shared(None);
+        self.dispatch.set_pending_call_arg_sources_shared(None);
         let result = loan_env!(self, dispatch_bless(target, args));
         crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "bless-lane");
         Ok(result.map(Value::into_deref))

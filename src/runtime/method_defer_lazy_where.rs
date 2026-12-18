@@ -17,17 +17,6 @@
 use super::*;
 
 impl Interpreter {
-    /// Whether matching the method candidate `def` runs a predicate (a `where`
-    /// clause or a subset's), so the deferral chain matches it only when it
-    /// reaches it.
-    // Cost: O(p), p = the candidate's parameters.
-    pub(super) fn deferral_match_runs_predicate(&self, def: &MethodDef) -> bool {
-        def.is_multi
-            && def
-                .param_defs
-                .iter()
-                .any(|pd| self.param_runs_constraint_predicate(pd))
-    }
 
     /// Whether the deferred multi candidate `def` binds `args` on `invocant`:
     /// the match the frame build left for the chain to make (see the module
@@ -42,7 +31,7 @@ impl Interpreter {
         args: &[Value],
         invocant: &Value,
     ) -> Result<bool, RuntimeError> {
-        let role_bindings = self.registry().get_role_param_bindings(receiver_class);
+        let role_bindings = self.types.registry().get_role_param_bindings(receiver_class);
         let binds = self.method_args_match_for_invocant(
             receiver_class,
             def,
@@ -51,5 +40,19 @@ impl Interpreter {
             Some(invocant),
         )?;
         Ok(binds)
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Whether matching the method candidate `def` runs a predicate (a `where`
+    /// clause or a subset's), so the deferral chain matches it only when it
+    /// reaches it.
+    // Cost: O(p), p = the candidate's parameters.
+    pub(super) fn deferral_match_runs_predicate(&self, def: &MethodDef) -> bool {
+        def.is_multi
+            && def
+                .param_defs
+                .iter()
+                .any(|pd| self.param_runs_constraint_predicate(pd))
     }
 }

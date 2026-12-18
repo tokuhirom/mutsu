@@ -294,7 +294,7 @@ impl Interpreter {
             // constructor.
             self.try_compiled_method_or_interpret(target.clone(), method, method_args.to_vec())
         };
-        self.set_pending_call_arg_sources(saved_sources);
+        self.dispatch.set_pending_call_arg_sources(saved_sources);
         self.in_lvalue_assignment = was_lvalue;
         // A method that fails when called is not necessarily a failed
         // assignment: the legacy attribute/setter conventions below may still
@@ -358,7 +358,7 @@ impl Interpreter {
             return None;
         }
         let owner = self.attribute_accessor_owner(&class_name, method)?;
-        let chain = self.get_method_wrap_chain(owner.resolve().as_str(), method, 0)?;
+        let chain = self.types.get_method_wrap_chain(owner.resolve().as_str(), method, 0)?;
         let saved_sources = self.dispatch.take_pending_call_arg_sources();
         let result = self.dispatch_wrapped_attribute_accessor(
             target.clone(),
@@ -371,7 +371,7 @@ impl Interpreter {
                 want_container: true,
             },
         );
-        self.set_pending_call_arg_sources(saved_sources);
+        self.dispatch.set_pending_call_arg_sources(saved_sources);
         Some(result)
     }
 
@@ -441,7 +441,7 @@ impl Interpreter {
         // names describe the enclosing `__mutsu_assign_method_lvalue` call.
         let saved_sources = self.dispatch.take_pending_call_arg_sources();
         let result = self.call_method_with_values(target, method, method_args.to_vec());
-        self.set_pending_call_arg_sources(saved_sources);
+        self.dispatch.set_pending_call_arg_sources(saved_sources);
         self.in_lvalue_assignment = was_lvalue;
         self.assign_through_rw_result(result?, value.clone())
             .map(Some)
@@ -500,7 +500,7 @@ impl Interpreter {
         // supplies values.
         let saved_sources = self.dispatch.take_pending_call_arg_sources();
         let result = self.call_method_with_values(target.clone(), method, method_args.to_vec());
-        self.set_pending_call_arg_sources(saved_sources);
+        self.dispatch.set_pending_call_arg_sources(saved_sources);
         self.in_lvalue_assignment = was_lvalue;
         // A method that throws when called is not a failed *assignment*: leave
         // the existing chain to produce the diagnostic, exactly as the rw path
@@ -561,7 +561,7 @@ impl Interpreter {
         // names describe the enclosing `__mutsu_assign_method_lvalue` call.
         let saved_sources = self.dispatch.take_pending_call_arg_sources();
         let result = self.call_method_with_values(target, method, method_args.to_vec());
-        self.set_pending_call_arg_sources(saved_sources);
+        self.dispatch.set_pending_call_arg_sources(saved_sources);
         self.in_lvalue_assignment = was_lvalue;
         let result = result?;
         // A bare `@!attr`/`%!attr` method exposes the aggregate container,

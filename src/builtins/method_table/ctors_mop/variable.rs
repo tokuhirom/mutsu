@@ -39,7 +39,7 @@ fn block(
     _args: &[Value],
     _named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
-    Some(Ok(interp.variable_block_handle()))
+    Some(Ok(interp.control.variable_block_handle()))
 }
 
 /// `Variable.var`: the variable's container (`Interpreter::variable_var`).

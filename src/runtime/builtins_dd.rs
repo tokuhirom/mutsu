@@ -132,7 +132,7 @@ impl Interpreter {
             // `$self` variable would have.
             _ if source != "self"
                 && Self::dd_is_scalar_key(source)
-                && !self.is_readonly(source) =>
+                && !self.lexicals.is_readonly(source) =>
             {
                 // An element alias (`my $y := @a[1]`) is named after its owner.
                 let name = self

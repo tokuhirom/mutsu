@@ -27,7 +27,7 @@ impl Interpreter {
                         crate::runtime::utils::is_buf_or_blob_class(&cn)
                     } =>
                 {
-                    bytes.extend(self.supply_chunk_to_bytes(arg, "utf-8"));
+                    bytes.extend(self.io.supply_chunk_to_bytes(arg, "utf-8"));
                 }
                 _ => bytes.extend(self.render_str_value(arg).into_bytes()),
             }
@@ -62,7 +62,7 @@ impl Interpreter {
                 None,
             ));
         }
-        let bytes = self.supply_chunk_to_bytes(buf, "utf-8");
+        let bytes = self.io.supply_chunk_to_bytes(buf, "utf-8");
         self.write_bytes_to_handle_value(target_val, &bytes)?;
         Ok(Value::TRUE)
     }

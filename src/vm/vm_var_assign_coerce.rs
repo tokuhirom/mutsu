@@ -97,6 +97,7 @@ impl Interpreter {
         }
         // The bound container's element type (defaults to Mu when untyped).
         let rhs_value_type = self
+            .types
             .container_type_metadata(value)
             .map(|info| info.value_type)
             .filter(|vt| !vt.is_empty())
@@ -189,41 +190,43 @@ impl Interpreter {
             });
             candidate = inner.as_ref().clone();
         }
-        let is_associative = mixin_composes_associative
-            || match candidate.view() {
-                ValueView::Hash(..)
-                | ValueView::Pair(..)
-                | ValueView::ValuePair(..)
-                | ValueView::Set(..)
-                | ValueView::Bag(..)
-                | ValueView::Mix(..) => true,
-                ValueView::Package(name) => {
-                    let name = name.resolve();
-                    let base = name.split('[').next().unwrap_or(&name);
-                    matches!(base, "Associative" | "Hash" | "Map" | "Set" | "Bag" | "Mix")
-                        || (self.registry().classes.contains_key(base)
-                            || self.registry().roles.contains_key(base))
-                            && (self.class_does_role(base, "Associative")
-                                || self
-                                    .class_mro(base)
-                                    .iter()
-                                    .any(|n| *n == crate::sym!("Hash") || *n == crate::sym!("Map")))
-                }
-                ValueView::Instance { class_name, .. } => {
-                    let class_name = class_name.resolve();
-                    matches!(class_name.as_str(), "Hash" | "Map" | "Set" | "Bag" | "Mix")
-                        || self
-                            .class_composed_roles(&class_name)
-                            .is_some_and(|roles| roles.iter().any(|role| role == "Associative"))
-                        || self
-                            .class_mro(&class_name)
-                            .iter()
-                            .any(|n| *n == crate::sym!("Hash") || *n == crate::sym!("Map"))
-                        || self.has_user_method_including_role(&class_name, "STORE")
-                        || self.has_user_method_including_role(&class_name, "AT-KEY")
-                }
-                _ => false,
-            };
+        let is_associative =
+            mixin_composes_associative
+                || match candidate.view() {
+                    ValueView::Hash(..)
+                    | ValueView::Pair(..)
+                    | ValueView::ValuePair(..)
+                    | ValueView::Set(..)
+                    | ValueView::Bag(..)
+                    | ValueView::Mix(..) => true,
+                    ValueView::Package(name) => {
+                        let name = name.resolve();
+                        let base = name.split('[').next().unwrap_or(&name);
+                        matches!(base, "Associative" | "Hash" | "Map" | "Set" | "Bag" | "Mix")
+                            || (self.types.registry().classes.contains_key(base)
+                                || self.types.registry().roles.contains_key(base))
+                                && (self.class_does_role(base, "Associative")
+                                    || self.types.class_mro(base).iter().any(|n| {
+                                        *n == crate::sym!("Hash") || *n == crate::sym!("Map")
+                                    }))
+                    }
+                    ValueView::Instance { class_name, .. } => {
+                        let class_name = class_name.resolve();
+                        matches!(class_name.as_str(), "Hash" | "Map" | "Set" | "Bag" | "Mix")
+                            || self
+                                .types
+                                .class_composed_roles(&class_name)
+                                .is_some_and(|roles| roles.iter().any(|role| role == "Associative"))
+                            || self
+                                .types
+                                .class_mro(&class_name)
+                                .iter()
+                                .any(|n| *n == crate::sym!("Hash") || *n == crate::sym!("Map"))
+                            || self.has_user_method_including_role(&class_name, "STORE")
+                            || self.has_user_method_including_role(&class_name, "AT-KEY")
+                    }
+                    _ => false,
+                };
         if is_associative {
             return Ok(());
         }
@@ -445,7 +448,7 @@ impl Interpreter {
             .or_else(|| {
                 current
                     .as_ref()
-                    .and_then(|v| self.container_type_metadata(v))
+                    .and_then(|v| self.types.container_type_metadata(v))
                     .and_then(|i| i.declared_type)
             })
             && let Some(trait_name) = Self::quant_hash_trait_from_constraint(&constraint)
@@ -672,6 +675,7 @@ impl Interpreter {
                         | "BagHash"
                         | "MixHash"
                 ) || self
+                    .types
                     .class_composed_roles(&cn)
                     .is_some_and(|roles| roles.iter().any(|r| r == "Associative"));
                 if does_associative {

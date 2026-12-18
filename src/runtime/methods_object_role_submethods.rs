@@ -23,7 +23,7 @@ impl Interpreter {
         // its own inverse, so re-applying it to the recorded list -- with the
         // recorded (also reversed) direct list as its markers -- hands back the
         // declaration order composition used.
-        let registry = self.registry();
+        let registry = self.types.registry();
         let composed = match registry.class_composed_roles.get(class_name) {
             Some(roles) => {
                 crate::runtime::registration_class_compose_record::role_closure_segments_reversed(
@@ -78,7 +78,7 @@ impl Interpreter {
         // table and attribute) to read one entry was the bulk of a YAMLish
         // `.new` (#12917).
         let mut result = Vec::new();
-        let registry = self.registry();
+        let registry = self.types.registry();
         for role_name in &ordered {
             let role_def = if parameterized_bases.contains(role_name.as_str()) {
                 registry.role_candidate_of_shape(role_name, true)
@@ -114,7 +114,7 @@ impl Interpreter {
         // that distinction matters to the versioned role-constructor roast.
         let has_parameterized_role_parent = composed.iter().any(|role| {
             let base = role.split_once('[').map_or(role.as_str(), |(base, _)| base);
-            self.registry()
+            self.types.registry()
                 .role_parents
                 .get(base)
                 .is_some_and(|parents| !parents.is_empty())
@@ -140,13 +140,13 @@ impl Interpreter {
             return;
         }
         // First, expand parent roles
-        if let Some(parents) = self.registry().role_parents.get(role_name) {
+        if let Some(parents) = self.types.registry().role_parents.get(role_name) {
             for parent in parents {
                 let parent_base = parent
                     .split_once('[')
                     .map(|(b, _)| b)
                     .unwrap_or(parent.as_str());
-                if self.registry().roles.contains_key(parent_base) {
+                if self.types.registry().roles.contains_key(parent_base) {
                     self.expand_role_depth_first(parent_base, ordered, seen);
                 }
             }

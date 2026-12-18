@@ -86,18 +86,6 @@ impl Interpreter {
         Ok(Value::NIL)
     }
 
-    /// `Lock.unlock`.
-    // Cost: O(1).
-    pub(crate) fn lock_unlock(&mut self, attributes: &AttrMap) -> Result<Value, RuntimeError> {
-        let (_, lock) = lock_of(attributes, "unlock")?;
-        if is_async(attributes) {
-            async_release_lock(&lock)?;
-        } else {
-            self.threads.leave_critical_section();
-            release_lock(&lock, current_thread_id())?;
-        }
-        Ok(Value::NIL)
-    }
 
     /// `Lock.condition`: a new condition variable of the lock.
     // Cost: O(1).
@@ -469,5 +457,20 @@ impl Interpreter {
             "No method '{}' on Thread",
             method
         )))
+    }
+}
+
+impl crate::runtime::thread_sharing::ThreadSharing {
+    /// `Lock.unlock`.
+    // Cost: O(1).
+    pub(crate) fn lock_unlock(&mut self, attributes: &AttrMap) -> Result<Value, RuntimeError> {
+        let (_, lock) = lock_of(attributes, "unlock")?;
+        if is_async(attributes) {
+            async_release_lock(&lock)?;
+        } else {
+            self.leave_critical_section();
+            release_lock(&lock, current_thread_id())?;
+        }
+        Ok(Value::NIL)
     }
 }

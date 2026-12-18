@@ -10,6 +10,56 @@ use super::*;
 use crate::symbol::Symbol;
 
 impl Interpreter {
+    /// Bind the source-facing names of a lexical role (`R`, and `Owner::R`
+    /// inside a package) to its storage name for the rest of the declaring
+    /// scope. `register_lexical_class` enrolls each binding in the block-exit
+    /// restore, like a `my` variable.
+    // Cost: O(n), n = name length.
+    pub(super) fn bind_lexical_role_names(&mut self, storage: &str, qualified: &str, name: &str) {
+        let short = crate::qualified::unqualified_part(Symbol::intern(qualified))
+            .as_str()
+            .to_string();
+        let value = Value::package(Symbol::intern(storage));
+        self.bind_lexical_type_keys(storage, &[qualified, name, short.as_str()]);
+        for bound in [qualified, name, short.as_str()] {
+            // Hand an enclosing same-named binding back when a branch/loop body
+            // that declared this role exits (#10594).
+            self.save_lexical_type_binding_for_scope_exit(bound);
+            self.env_mut().insert(bound.to_string(), value.clone());
+        }
+        self.register_lexical_class(short.clone());
+        if qualified != short {
+            self.register_lexical_class(qualified.to_string());
+        }
+        if name != short && name != qualified {
+            self.register_lexical_class(name.to_string());
+        }
+        self.types.mark_my_scoped_package_item(storage.to_string());
+    }
+
+    /// Bind the lexical type stored as `storage` under each of `names` in the
+    /// type-only key space (`lexical_type_key`), scoped like the bare binding.
+    // Cost: O(k), k = names.
+    pub(super) fn bind_lexical_type_keys(&mut self, storage: &str, names: &[&str]) {
+        let value = Value::package(Symbol::intern(storage));
+        for name in names {
+            // A package-qualified key would pass for a package symbol and
+            // escape the declaring block (`Sto::Client` outside `module Sto`),
+            // so only unqualified spellings get a type-only key.
+            if crate::qualified::is_qualified_str(name) {
+                continue;
+            }
+            let key = crate::term_names::lexical_type_key(name);
+            self.save_lexical_type_binding_for_scope_exit(&key);
+            if let Some(set) = self.lexicals.block_declared_vars.last_mut() {
+                set.insert(Symbol::intern(&key));
+            }
+            self.env_mut().insert(key, value.clone());
+        }
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
     /// The registry key a role declaration registers under, and whether it is
     /// a mangled lexical storage name.
     ///
@@ -60,56 +110,7 @@ impl Interpreter {
             return (qualified.to_string(), false);
         }
         let storage = format!("{qualified}\u{0}{decl_id}");
-        self.types
-            .record_lexical_class_pending(qualified.to_string(), storage.clone());
+        self.record_lexical_class_pending(qualified.to_string(), storage.clone());
         (storage, true)
-    }
-
-    /// Bind the source-facing names of a lexical role (`R`, and `Owner::R`
-    /// inside a package) to its storage name for the rest of the declaring
-    /// scope. `register_lexical_class` enrolls each binding in the block-exit
-    /// restore, like a `my` variable.
-    // Cost: O(n), n = name length.
-    pub(super) fn bind_lexical_role_names(&mut self, storage: &str, qualified: &str, name: &str) {
-        let short = crate::qualified::unqualified_part(Symbol::intern(qualified))
-            .as_str()
-            .to_string();
-        let value = Value::package(Symbol::intern(storage));
-        self.bind_lexical_type_keys(storage, &[qualified, name, short.as_str()]);
-        for bound in [qualified, name, short.as_str()] {
-            // Hand an enclosing same-named binding back when a branch/loop body
-            // that declared this role exits (#10594).
-            self.save_lexical_type_binding_for_scope_exit(bound);
-            self.env_mut().insert(bound.to_string(), value.clone());
-        }
-        self.register_lexical_class(short.clone());
-        if qualified != short {
-            self.register_lexical_class(qualified.to_string());
-        }
-        if name != short && name != qualified {
-            self.register_lexical_class(name.to_string());
-        }
-        self.types.mark_my_scoped_package_item(storage.to_string());
-    }
-
-    /// Bind the lexical type stored as `storage` under each of `names` in the
-    /// type-only key space (`lexical_type_key`), scoped like the bare binding.
-    // Cost: O(k), k = names.
-    pub(super) fn bind_lexical_type_keys(&mut self, storage: &str, names: &[&str]) {
-        let value = Value::package(Symbol::intern(storage));
-        for name in names {
-            // A package-qualified key would pass for a package symbol and
-            // escape the declaring block (`Sto::Client` outside `module Sto`),
-            // so only unqualified spellings get a type-only key.
-            if crate::qualified::is_qualified_str(name) {
-                continue;
-            }
-            let key = crate::term_names::lexical_type_key(name);
-            self.save_lexical_type_binding_for_scope_exit(&key);
-            if let Some(set) = self.lexicals.block_declared_vars.last_mut() {
-                set.insert(Symbol::intern(&key));
-            }
-            self.env_mut().insert(key, value.clone());
-        }
     }
 }

@@ -35,7 +35,7 @@ impl crate::runtime::Interpreter {
         compiled_fns: &crate::opcode::CompiledFns,
     ) -> Result<crate::value::Value, crate::value::RuntimeError> {
         use crate::value::{Value, ValueView};
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         if let Some(sym) = site.cached(generation)
             && self.class_operand_unbound(site)
         {

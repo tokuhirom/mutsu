@@ -220,7 +220,7 @@ impl Interpreter {
             // Check if any mixed-in role provides CALL-ME
             for key in mixins.keys() {
                 if let Some(role_name) = key.strip_prefix("__mutsu_role__")
-                    && self.role_has_method(role_name, "CALL-ME")
+                    && self.types.role_has_method(role_name, "CALL-ME")
                 {
                     return self.call_method_with_values(target_val, "CALL-ME", args);
                 }
@@ -1073,7 +1073,7 @@ impl Interpreter {
             .unwrap_or(crate::rakuast::Item::from(Value::NIL))).to_value()),
             // Cost: O(1) plus the MAIN call.
             "__mutsu_dispatch_main" => {
-                if !self.is_halted() {
+                if !self.control.is_halted() {
                     self.dispatch_main(&crate::opcode::CompiledFns::default())?;
                 }
                 Ok(Value::NIL)

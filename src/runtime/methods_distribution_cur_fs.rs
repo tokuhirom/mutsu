@@ -78,7 +78,7 @@ impl Interpreter {
                             return false;
                         };
                         crate::qualified::package_parent(*name)
-                            .is_some_and(|parent| self.is_known_package(parent.as_str()))
+                            .is_some_and(|parent| self.types.is_known_package(parent.as_str()))
                     })
                 }) {
                     self.load_module_from_path(&short_name_str, source_path.clone())?;

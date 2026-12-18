@@ -15,14 +15,14 @@ impl Interpreter {
         let enum_type_name: Option<String> = match target.view() {
             ValueView::Package(type_name) => Some(type_name.resolve()),
             ValueView::Str(type_name)
-                if self.registry().enum_types.contains_key(type_name.as_str()) =>
+                if self.types.registry().enum_types.contains_key(type_name.as_str()) =>
             {
                 Some(type_name.to_string())
             }
             ValueView::Mixin(_, mixins) => mixins.values().find_map(|v| match v.view() {
                 ValueView::Enum { enum_type, .. }
                     if self
-                        .registry()
+                        .types.registry()
                         .enum_types
                         .contains_key(&enum_type.resolve()) =>
                 {
@@ -36,7 +36,7 @@ impl Interpreter {
         let pool: Option<Vec<Value>> = if type_name == "Bool" {
             Some(vec![Value::FALSE, Value::TRUE])
         } else {
-            self.registry().enum_types.get(&type_name).map(|variants| {
+            self.types.registry().enum_types.get(&type_name).map(|variants| {
                 variants
                     .iter()
                     .enumerate()

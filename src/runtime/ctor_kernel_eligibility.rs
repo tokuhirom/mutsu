@@ -42,10 +42,10 @@ impl Interpreter {
             return false;
         }
         if !self.plain_method_lane_class_eligible(class_name)
-            || self.uninstantiable_error(cn).is_some()
-            || self.is_carray_repr_class(cn)
-            || self.buildplan_replaced_in_mro(class_name)
-            || self.registry().roles.contains_key(cn)
+            || self.types.uninstantiable_error(cn).is_some()
+            || self.types.is_carray_repr_class(cn)
+            || self.types.buildplan_replaced_in_mro(class_name)
+            || self.types.registry().roles.contains_key(cn)
         {
             return false;
         }
@@ -54,9 +54,9 @@ impl Interpreter {
         // class whose MRO is its own declarations plus the roots has none.
         // A role the program declared and the class composes carries no
         // builtin payload either.
-        let mro = self.class_mro(cn);
+        let mro = self.types.class_mro(cn);
         let user_declared = &self.types.user_declared_classes;
-        let registry = self.registry();
+        let registry = self.types.registry();
         mro.iter().all(|c| {
             *c == crate::sym!("Any")
                 || *c == crate::sym!("Mu")
