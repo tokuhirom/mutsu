@@ -1221,6 +1221,11 @@ impl Value {
     /// bound to a `%` name has no itemization to strip and passes through
     /// untouched, keeping its type.
     pub fn deitemize_for_sigil_bind(self) -> Value {
+        // Scalar leaves and plain instances carry no item flag (the `_` arm):
+        // answer from the tag (ADR-22594).
+        if self.is_scalar_leaf() || self.0.is_instance() {
+            return self;
+        }
         match self.view() {
             ValueView::Scalar(inner) => inner.clone().deitemize_for_sigil_bind(),
             ValueView::ContainerRef(cell) => cell

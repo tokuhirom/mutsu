@@ -48,6 +48,11 @@ impl Value {
         if let Some(b) = self.0.as_bool() {
             return b;
         }
+        // An Array/List takes its arm below through the typed peek.
+        if let Some((items, _)) = self.as_array() {
+            let _structure = super::container_lock::ContainerStructGuard::acquire_for(None, self);
+            return !items.is_empty() || items.is_lazy();
+        }
         match self.view() {
             // A `VarRef` is a transient binder wrapper: it is as true as the
             // variable's value.

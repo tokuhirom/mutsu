@@ -279,6 +279,7 @@ pub(super) fn apply_scalar_param_bind(mode: ScalarParamBind, val: Value) -> Valu
             crate::runtime::Interpreter::itemize_scalar_store_value(val)
         }
         ScalarParamBind::Keep => val,
+        ScalarParamBind::Decont if !val.is_container_ref() => val.deitemize_for_sigil_bind(),
         ScalarParamBind::Decont => match val.view() {
             // The `@`-sourced container share (`binding_signature.rs`)
             // boxes the argument in an itemized cell so in-body mutation

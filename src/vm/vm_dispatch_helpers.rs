@@ -553,6 +553,10 @@ impl Interpreter {
         if let Some(b) = val.as_bool() {
             return b;
         }
+        // A plain instance reads its class from the header (its arm below).
+        if let Some(class_name) = val.plain_instance_class() {
+            return self.instance_truthy(val, class_name, error);
+        }
         match val.view() {
             ValueView::Package(name) => {
                 let class_name = name.as_str();
