@@ -185,7 +185,8 @@ impl Interpreter {
         {
             return None;
         }
-        if super::vm_jit::USER_INFIX_DECLS.load(Relaxed) != 0 || self.dispatch.any_routine_rewrapped()
+        if super::vm_jit::USER_INFIX_DECLS.load(Relaxed) != 0
+            || self.dispatch.any_routine_rewrapped()
         {
             return None;
         }

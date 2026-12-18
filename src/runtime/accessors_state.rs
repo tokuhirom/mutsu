@@ -308,9 +308,9 @@ impl Interpreter {
         // Only `$!do` rebinds so far (NativeCall's `is native` routines): a
         // name none of them has carries no chain (#22598).
         if !crate::value::RoutineCell::any_rewrapped() {
-            let short = name.rsplit("::").next().unwrap_or(name);
+            let short = crate::qualified::last_segment(Symbol::intern(name));
             let wraps = self.dispatch.wraps.read();
-            if !wraps.do_bound_names.contains(short) && !wraps.wrapped_family_names.contains(name)
+            if !wraps.do_bound_names.contains(&short) && !wraps.wrapped_family_names.contains(name)
             {
                 return None;
             }
