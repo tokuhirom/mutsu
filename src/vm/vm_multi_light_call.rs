@@ -173,8 +173,14 @@ impl Interpreter {
                     )
                 );
                 self.dispatch.push_samewith_context(name, None, None);
-                let result =
-                    self.call_compiled_function_light(cf, &args, compiled_fns, name, name_sym, site);
+                let result = self.call_compiled_function_light(
+                    cf,
+                    &args,
+                    compiled_fns,
+                    name,
+                    name_sym,
+                    site,
+                );
                 self.dispatch.pop_samewith_context();
                 if pushed_dispatch {
                     self.dispatch.pop_multi_dispatch();
