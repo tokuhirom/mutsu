@@ -273,6 +273,12 @@ pub(crate) struct ResolutionCaches {
     /// `resolve_function_with_types` (#9081); see `plain_fn_resolve_memo.rs`.
     pub(crate) plain_fn_resolve_memo:
         GenCache<plain_fn_resolve_memo::PlainFnResolveKey, Arc<FunctionDef>>,
+    /// The routine a bare-name call reaches, as `resolve_function` answered
+    /// the wrap probe (`Interpreter::wrapped_sub_for_call_mut`), under the
+    /// same key as `plain_fn_resolve_memo` and only when that key decides the
+    /// answer (#22667).
+    pub(crate) wrap_probe_def_memo:
+        GenCache<plain_fn_resolve_memo::PlainFnResolveKey, Arc<FunctionDef>>,
     /// The version stamp of the registry functions map every generation-tagged
     /// memo above is read and written under: a mirror of
     /// `Registry::functions_version()`, refreshed by

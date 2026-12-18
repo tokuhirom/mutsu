@@ -305,6 +305,18 @@ impl Interpreter {
         if !self.wrap_probe_reaches_routine(name) {
             return None;
         }
+        self.wrapped_sub_for_call_with(name, |interp| interp.resolve_function(name))
+    }
+
+    /// [`Self::wrapped_sub_for_call`] past its gate, with `resolve` standing
+    /// in for `resolve_function(name)`.
+    // Cost: as [`Self::wrapped_sub_for_call`], with `resolve`'s cost for the
+    // function resolution.
+    fn wrapped_sub_for_call_with(
+        &self,
+        name: &str,
+        resolve: impl FnOnce(&Self) -> Option<Arc<FunctionDef>>,
+    ) -> Option<Value> {
         // The registered routine `name` resolves to is the one the call
         // reaches; a lexical `&name` binding only when nothing is registered
         // (`my &f = ...`, a code parameter). A closure clone of a scope
@@ -315,7 +327,7 @@ impl Interpreter {
         {
             return Some(kept.clone());
         }
-        if let Some(def) = self.resolve_function(name) {
+        if let Some(def) = resolve(self) {
             return def
                 .routine_cell()
                 .has_wrappers()
@@ -395,10 +407,41 @@ impl Interpreter {
         if !self.wrap_probe_reaches_routine(name) {
             return None;
         }
-        if !crate::qualified::is_qualified_str(name) {
-            self.has_multi_candidates(name);
+        if crate::qualified::is_qualified_str(name) || self.has_multi_candidates(name) {
+            return self.wrapped_sub_for_call_with(name, |interp| interp.resolve_function(name));
         }
-        self.wrapped_sub_for_call(name)
+        let def = self.wrap_probe_resolve_memoized(name);
+        self.wrapped_sub_for_call_with(name, |_| def)
+    }
+
+    /// `resolve_function(name)` for a bare name with no `multi` candidate in
+    /// scope, memoized under the plain-routine key when that key decides the
+    /// answer: no compunit-private routine of the name, no owned export
+    /// (whose lookup reads the frame's invocant), and a package routine
+    /// whose visibility does not rest on the frame env -- the conditions
+    /// `plain_fn_resolve_memo` records under. A `$!do`-bound native routine
+    /// reached this resolution on every call, twice (#22667).
+    // Cost: O(1) expected on a memo hit; `resolve_function` otherwise.
+    fn wrap_probe_resolve_memoized(&mut self, name: &str) -> Option<Arc<FunctionDef>> {
+        let key = self
+            .plain_fn_resolve_key(name)
+            .filter(|key| key.5.is_none());
+        if let Some(key) = &key
+            && let Some(def) = self.caches.wrap_probe_def_memo.get(self.caches.fn_resolve_gen, key)
+        {
+            return Some(def.clone());
+        }
+        let def = self.resolve_function(name)?;
+        if let Some(key) = key
+            && self.module.world.module_owned_exports.read().is_empty()
+            && self.own_package_routine_over_unit_private(name, key.0).is_none()
+            && self.unit_private_routine(name).is_none()
+            && self.module_routine_visible_statically(crate::qualified::qualified(def.package, key.0))
+        {
+            let generation = self.caches.fn_resolve_gen;
+            self.caches.wrap_probe_def_memo.insert(generation, key, def.clone());
+        }
+        Some(def)
     }
 
     /// [`Self::routine_is_wrapped`] through [`Self::wrapped_sub_for_call_mut`].
