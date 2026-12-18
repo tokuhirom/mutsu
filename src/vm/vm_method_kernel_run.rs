@@ -1,35 +1,11 @@
 //! Running a method kernel (`vm_method_kernel`): the per-entry gates, the
 //! straight-line evaluation, and the reads and self-calls it makes.
 
-use super::vm_method_kernel::{KERNEL_STACK, KOp, MAX_BAIL_STREAK, MAX_KERNEL_STORES, MethodKernel};
+use super::vm_method_kernel::{KERNEL_STACK, KOp, MAX_BAIL_STREAK, MethodKernel};
+use super::vm_method_kernel_object::StoreBuf;
 use super::vm_method_kernel_value::{self as kv, KV};
 use super::*;
 use std::sync::atomic::Ordering::Relaxed;
-
-/// The attribute stores a phase-step kernel has buffered (ADR-22710 D2), in
-/// body order: `(local slot, value)`.
-pub(super) struct StoreBuf {
-    pub(super) len: usize,
-    pub(super) items: [(u32, KV); MAX_KERNEL_STORES],
-}
-
-impl StoreBuf {
-    pub(super) fn new() -> Self {
-        Self {
-            len: 0,
-            items: std::array::from_fn(|_| (u32::MAX, KV::I(0))),
-        }
-    }
-
-    /// The value buffered for local slot `idx`, if the body stored it.
-    // Cost: O(s), s = stores so far (at most `MAX_KERNEL_STORES`).
-    fn get(&self, idx: u32) -> Option<&KV> {
-        self.items[..self.len]
-            .iter()
-            .find(|(slot, _)| *slot == idx)
-            .map(|(_, v)| v)
-    }
-}
 
 /// How deep a kernel may run the kernels of its receiver's leaf methods
 /// (`full-info` → `describe` is one level).
@@ -337,66 +313,6 @@ impl Interpreter {
             }
         }
         Some(std::mem::replace(&mut stack[0], KV::I(0)))
-    }
-
-    /// A kernel value's truth as `eval_truthy` answers it: a built-in
-    /// value's own ([`KV::truthy`]), and a plain object's through
-    /// [`Self::kernel_object_answer`]. A class's `defined` does not decide its
-    /// truth (rakudo's instances boolify through `Bool` alone).
-    // Cost: O(1); an object adds one memoized probe.
-    fn kernel_truthy(&mut self, v: &KV) -> Option<bool> {
-        match v {
-            KV::O(object) => self.kernel_object_answer(object, crate::symbol::wk::bool_method()),
-            _ => v.truthy(),
-        }
-    }
-
-    /// `object.Bool` or `object.defined` (`method`) for a plain object whose
-    /// class cannot resolve `method` to a method of its own: no level of its
-    /// MRO declares it and no composed built-in role answers it
-    /// (`class_may_declare_method`, the probe `instance_truthy` skips its
-    /// resolution on). Then both are `Mu`'s: the object's raw truth, as
-    /// `instance_truthy` answers it there, and `True`. `None` (a bail) for a
-    /// class that may declare it, and for a `Failure`, whose answers are its
-    /// own.
-    // Cost: O(1) on the probe memo's hit.
-    fn kernel_object_answer(&mut self, object: &Value, method: Symbol) -> Option<bool> {
-        let Some(class) = object.plain_instance_class() else {
-            return self.kernel_type_object_answer(object, method);
-        };
-        if crate::value::failure_class::is_failure_class(class) {
-            return None;
-        }
-        // A mixin type composed on another thread is registered first, as
-        // `instance_truthy` does before its probe.
-        self.adopt_published_mixin(class.as_str());
-        if self.class_may_declare_method(class, method) {
-            return None;
-        }
-        Some(method == crate::sym!("defined") || object.truthy())
-    }
-
-    /// [`Self::kernel_object_answer`] for a user type object: undefined and
-    /// false unless its class can resolve `method` to a method of its own (a
-    /// role's type object boolifies through `Mu` whatever the role declares,
-    /// as `eval_truthy` answers it).
-    // Cost: O(1) on the probe memo's hit.
-    fn kernel_type_object_answer(&mut self, object: &Value, method: Symbol) -> Option<bool> {
-        let ValueView::Package(name) = object.view() else {
-            return None;
-        };
-        if name.with_str(|s| s.contains("+{")) {
-            return None;
-        }
-        let is_role = self.types.registry().roles.contains_key(name.as_str());
-        if is_role && method != crate::sym!("defined") {
-            return Some(false);
-        }
-        self.adopt_published_mixin(name.as_str());
-        if self.class_may_declare_method(name, method) {
-            return None;
-        }
-        Some(false)
     }
 
     /// What the `~` operator's plain-operand path requires besides plain

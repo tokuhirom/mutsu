@@ -38,7 +38,8 @@
 //! `MUTSU_PHASE_KERNEL=off` turns phase-step kernels off (ADR-22710 D6).
 
 use super::vm_method_kernel::{KERNEL_STACK, MAX_BAIL_STREAK, MethodKernel};
-use super::vm_method_kernel_run::{StoreBuf, kernels_on};
+use super::vm_method_kernel_object::StoreBuf;
+use super::vm_method_kernel_run::kernels_on;
 use super::*;
 use std::sync::atomic::Ordering::Relaxed;
 
@@ -108,7 +109,9 @@ impl Interpreter {
             return false;
         }
         let mut buf = StoreBuf::new();
-        let ran = self.run_phase_kernel_body(kernel, &pk.code, inv, &mut buf).is_some()
+        let ran = self
+            .run_phase_kernel_body(kernel, &pk.code, inv, &mut buf)
+            .is_some()
             && self.commit_phase_stores(&pk.code, inv, buf);
         if ran {
             kernel.bail_streak.store(0, Relaxed);
