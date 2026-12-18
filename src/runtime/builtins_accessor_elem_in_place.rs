@@ -203,7 +203,7 @@ impl Interpreter {
         {
             return None;
         }
-        if let Some(info) = self.container_type_metadata(&current) {
+        if let Some(info) = self.types.container_type_metadata(&current) {
             let constraint = info.value_type.as_str();
             if !constraint.is_empty()
                 && !matches!(constraint, "Mu" | "Any")
@@ -232,7 +232,7 @@ impl Interpreter {
         class: crate::symbol::Symbol,
         method: crate::symbol::Symbol,
     ) -> Option<Option<String>> {
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         let aliases = self.types.package_type_aliases.len();
         if let Some((g, a, answer)) = self.caches.accessor_elem_constraint.get(&(class, method))
             && *g == generation
@@ -240,7 +240,7 @@ impl Interpreter {
         {
             return answer.clone();
         }
-        let answer = match self.find_public_class_attribute(class.as_str(), method.as_str()) {
+        let answer = match self.types.find_public_class_attribute(class.as_str(), method.as_str()) {
             Some(attr) if attr.sigil == '%' => {
                 match self.get_attr_type_constraint(class.as_str(), method.as_str()) {
                     None => Some(None),
