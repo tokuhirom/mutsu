@@ -75,6 +75,13 @@ impl Interpreter {
         {
             return None;
         }
+        // The proto's gate runs before the program, whose `where` checks are
+        // user code that must run once per call.
+        if let Some(guard) = &entry.proto
+            && !self.proto_guard_holds(name, guard, args)
+        {
+            return None;
+        }
         let argc = Self::positional_light_argc(args);
         let admitted = entry.winners.iter().all(|w| {
             match &w.body {
@@ -170,6 +177,7 @@ impl Interpreter {
                 plan_key,
                 plan,
                 winners,
+                proto: None,
             }),
         );
     }
@@ -246,6 +254,7 @@ impl Interpreter {
         (name, name_sym): (&str, Symbol),
         args: &[Value],
         winner: &Arc<crate::ast::FunctionDef>,
+        proto: Option<Arc<crate::runtime::resolution_caches::ProtoGuard>>,
         site: &crate::runtime::CallSite,
     ) {
         let generation = self.caches.fn_resolve_gen;
@@ -283,6 +292,7 @@ impl Interpreter {
                 plan_key,
                 plan,
                 winners,
+                proto,
             }),
         );
     }
