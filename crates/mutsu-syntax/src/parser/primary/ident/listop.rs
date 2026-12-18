@@ -169,6 +169,7 @@ pub fn parse_expr_listop_args(input: &str, name: String) -> PResult<'_, Expr> {
                 || r2.starts_with(';')
                 || r2.starts_with('}')
                 || r2.starts_with(')')
+                || r2.starts_with(']')
                 || is_stmt_modifier_ahead(r2)
             {
                 break;
@@ -247,6 +248,7 @@ pub fn parse_expr_listop_args(input: &str, name: String) -> PResult<'_, Expr> {
             || r2.starts_with(';')
             || r2.starts_with('}')
             || r2.starts_with(')')
+            || r2.starts_with(']')
             || is_stmt_modifier_ahead(r2)
         {
             r = r2;
@@ -500,6 +502,7 @@ pub fn make_call_expr_from_listop_args<'a>(
             || r2.starts_with(';')
             || r2.starts_with('}')
             || r2.starts_with(')')
+            || r2.starts_with(']')
             || is_stmt_modifier_ahead(r2)
         {
             r = r2;

@@ -72,6 +72,14 @@ pub fn anon_enum_decl(input: &str) -> PResult<'_, Stmt> {
     let (rest, _) = ws1(rest)?;
     let rest = keyword("enum", rest).ok_or_else(|| PError::expected("enum after anon"))?;
     let (rest, _) = ws1(rest)?;
+    // `anon enum RGB <R G B>`: the name is installed nowhere, and the
+    // declaration's value is the same `Map` the nameless form gives.
+    let rest = match crate::parser::parse_result::take_while1(rest, |c: char| {
+        c.is_alphanumeric() || c == '_' || c == '-' || c == ':'
+    }) {
+        Ok((after, _name)) => ws(after)?.0,
+        Err(_) => rest,
+    };
     parse_anon_enum_body(rest)
 }
 

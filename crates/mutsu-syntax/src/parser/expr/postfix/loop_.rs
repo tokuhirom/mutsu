@@ -173,6 +173,15 @@ fn binds_tighter_than_power(level: i32) -> bool {
 }
 
 pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
+    // A loose `not`/`so` as the operand of a tighter infix keeps its own loose
+    // operand, as in rakudo: `" not" xx not b(1)` is `" not" xx (not b(1))`,
+    // and `3 + not 0 + 1` is `3 + (not (0 + 1))`.
+    if crate::parser::expr::precedence::is_loose_not_or_so_prefix(input) {
+        return crate::parser::expr::precedence::not_expr_mode(
+            input,
+            crate::parser::expr::operators::ExprMode::Full,
+        );
+    }
     // `^`, `~` and `?` are each both a prefix operator AND the first half of an
     // infix (`^^`/`~~`/`??`), so a doubled one in *term* position is ambiguous
     // and rakudo refuses it by name: `X::Syntax::DuplicatedPrefix`, carrying the
@@ -2643,6 +2652,15 @@ fn postfix_expr_loop_from<'a>(
                     quoted: false,
                 };
                 rest = r;
+                continue;
+            }
+            // A zen angle slice `»<>` / `».<>`, like `»{}`, is a no-op
+            // subscript over each element.
+            if let Some(after) = after_hyper
+                .strip_prefix(".<>")
+                .or_else(|| after_hyper.strip_prefix("<>"))
+            {
+                rest = after;
                 continue;
             }
             // Hyper associative indexing: expr»{key} / expr».{key} (or >> forms)

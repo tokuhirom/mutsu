@@ -1370,6 +1370,34 @@ pub(in crate::parser::primary) fn topic_method_call(input: &str) -> PResult<'_, 
                 ),
             ));
         }
+        // `.&?ROUTINE` / `.&*dyn`: a twigilled code variable as the callee.
+        if r.starts_with(['?', '*'])
+            && r[1..].starts_with(crate::parser::helpers::is_raku_identifier_start)
+        {
+            let (rest, callee) = crate::parser::primary::primary(&input[1..])?;
+            let mut args = vec![Expr::Var("_".to_string())];
+            let rest = if rest.starts_with('(') {
+                let (rest, _) = parse_char(rest, '(')?;
+                let (rest, _) = ws(rest)?;
+                let (rest, call_args) = parse_call_arg_list(rest)?;
+                args.extend(call_args);
+                let (rest, _) = ws(rest)?;
+                let (rest, _) = parse_char(rest, ')')?;
+                rest
+            } else {
+                rest
+            };
+            return Ok((
+                rest,
+                Expr::spelled(
+                    Expr::CallOn {
+                        target: Box::new(callee),
+                        args,
+                    },
+                    || crate::ast::spelled::Spelling::TopicPostfix,
+                ),
+            ));
+        }
         // The callee's name follows the identifier rules, apostrophe joints
         // included (`.&lit'r`).
         let (rest, name) = crate::parser::primary::var::parse_ident_with_hyphens(r)?;

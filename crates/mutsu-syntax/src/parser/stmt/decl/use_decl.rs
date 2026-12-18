@@ -150,6 +150,7 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
     let mut use_tags: Vec<String> = Vec::new();
     let mut condition: Option<Box<Expr>> = None;
     let mut dist_selectors = String::new();
+    let mut from_language: Option<&str> = None;
     loop {
         if rest.starts_with(':') && !rest.starts_with("::") {
             let r = &rest[1..];
@@ -264,6 +265,20 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
                     continue;
                 }
                 use_tags.push(tag_name.to_string());
+                // `:from<Perl5>`: the language the compunit comes from. Its
+                // value stands as the `use`'s argument unless one follows
+                // (`use lib:from<Perl5> 't/lib'`).
+                if tag_name == "from"
+                    && let Some(inner) = r.strip_prefix('<')
+                    && let Some(end) = inner.find('>')
+                {
+                    from_language = Some(inner[..end].trim());
+                    let (after, _) = ws(&inner[end + 1..])?;
+                    let after = after.strip_prefix(',').unwrap_or(after);
+                    let (after, _) = ws(after)?;
+                    rest = after;
+                    continue;
+                }
                 // :name(expr)
                 let r = skip_balanced_parens(r);
                 let (r, _) = ws(r)?;
@@ -325,6 +340,17 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
             };
             (r, arg, inline_proto)
         };
+    let arg = match (from_language, arg) {
+        (Some(language), None) => Some(Expr::Literal(crate::ast::Literal::str(
+            language.to_string(),
+        ))),
+        // A foreign language's library path (`use lib:from<Perl5> 't/lib'`)
+        // is not a Raku repository: nothing to add to `$*REPO`.
+        (Some(language), Some(_)) if module == "lib" && !matches!(language, "Raku" | "Perl6") => {
+            None
+        }
+        (_, arg) => arg,
+    };
     let (rest, _) = ws(rest)?;
     let (rest, _) = opt_char(rest, ';');
     // `use experimental :macros` (removed in Rakudo 2026.09) or any other

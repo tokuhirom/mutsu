@@ -152,8 +152,26 @@ pub fn prefix_operand_statement(input: &str, expr: Expr) -> PResult<'_, Result<S
     if !same_line {
         return Ok((input, Err(expr)));
     }
-    let (rest, stmt) = parse_statement_modifier(input, Stmt::Expr(expr))?;
+    let outer = BLOCK_MAY_FOLLOW_MODIFIER.with(|c| c.replace(true));
+    let parsed = parse_statement_modifier(input, Stmt::Expr(expr));
+    BLOCK_MAY_FOLLOW_MODIFIER.with(|c| c.set(outer));
+    let (rest, stmt) = parsed?;
     Ok((rest, Ok(stmt)))
+}
+
+thread_local! {
+    /// Set while a statement prefix's operand takes its modifier: the operand
+    /// is part of an expression, so a `{` after a `for` modifier's list is
+    /// the enclosing construct's block (`given gather take 1 for @r { .say }`),
+    /// not the start of a `for` loop header.
+    static BLOCK_MAY_FOLLOW_MODIFIER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether a `{` may follow a `for` modifier's list (see
+/// [`BLOCK_MAY_FOLLOW_MODIFIER`]).
+// Cost: O(1).
+fn block_may_follow_modifier() -> bool {
+    BLOCK_MAY_FOLLOW_MODIFIER.with(std::cell::Cell::get)
 }
 
 /// [`prefix_operand_statement`] as an expression: the modified statement as

@@ -355,6 +355,12 @@ pub fn is_listop(name: &str) -> bool {
             | "unival"
             | "univals"
             | "lines"
+            // `get -> 'x' { ... }` (Cro's router `get`, before its `use`
+            // resolves) passes the block, as for any listop.
+            | "get"
+            | "words"
+            | "val"
+            | "prompt"
             | "repl"
             | "slurp"
             | "spurt"

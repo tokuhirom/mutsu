@@ -126,3 +126,32 @@ pub(super) fn scope(is_my: bool, is_our: bool) -> Result<Option<&'static str>, P
         )),
     }
 }
+
+/// A literal value's node without the object model (the parser used as a
+/// library): `regex { }` / `token { }` / `rule { }` as a term, whose
+/// declarator's tree is on the literal the parser built. Any other literal is
+/// unsupported there.
+// Cost: O(n), n = size of the regex tree.
+pub(super) fn anon_term(
+    names: &NameScope,
+    lit: &crate::ast::Literal,
+) -> Result<RakuAstNode, ParseFailure> {
+    use crate::ast::regex_lit::RegexLitKind;
+    use crate::regex_tree::RegexDeclKind;
+    let unsupported = || super::view::unsupported("literal value");
+    let regex = lit.as_regex().ok_or_else(unsupported)?;
+    let RegexLitKind::Code { signature } = regex.kind() else {
+        return Err(unsupported());
+    };
+    let tree = regex.source_tree().ok_or_else(unsupported)?;
+    let class = match tree.declaration_kind.ok_or_else(unsupported)? {
+        RegexDeclKind::Token => RakuAstClass::TokenDeclaration,
+        RegexDeclKind::Rule => RakuAstClass::RuleDeclaration,
+        _ => RakuAstClass::RegexDeclaration,
+    };
+    let params = signature.as_deref().cloned().unwrap_or_default();
+    let body = regex_node(names, &tree.body)?;
+    let mut declaration = with_body(names, class, None, (None, None), &params, body, Vec::new())?;
+    retain_value_source(&mut declaration, &Item::Lit(lit.clone()));
+    Ok(declaration)
+}

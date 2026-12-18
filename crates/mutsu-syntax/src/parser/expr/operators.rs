@@ -186,6 +186,11 @@ impl MultiplicativeOp {
 
 /// Parse only the pure concatenation operator (~), not x/xx/o.
 pub(super) fn parse_pure_concat_op(r: &str) -> Option<(ConcatOp, usize)> {
+    parse_pure_concat_op_plain(r)
+        .or_else(|| crate::parser::expr::operators::sequential_meta(r, parse_pure_concat_op_plain))
+}
+
+fn parse_pure_concat_op_plain(r: &str) -> Option<(ConcatOp, usize)> {
     // A block's `}` ending the previous line ended the statement: an
     // operator spelled here starts a new one (`parser::stmt_ending_brace`).
     if crate::parser::stmt_ending_brace::infix_barred_by_stmt_ending_brace(r) {
@@ -216,6 +221,11 @@ fn word_infix_ends(rest: &str) -> bool {
 
 /// Parse replication operators (x, xx, o) — higher precedence than ~.
 pub(super) fn parse_replication_op(r: &str) -> Option<(ConcatOp, usize)> {
+    parse_replication_op_plain(r)
+        .or_else(|| crate::parser::expr::operators::sequential_meta(r, parse_replication_op_plain))
+}
+
+fn parse_replication_op_plain(r: &str) -> Option<(ConcatOp, usize)> {
     // A block's `}` ending the previous line ended the statement: an
     // operator spelled here starts a new one (`parser::stmt_ending_brace`).
     if crate::parser::stmt_ending_brace::infix_barred_by_stmt_ending_brace(r) {
@@ -258,6 +268,11 @@ fn infix_followed_by_prefix(r: &str) -> bool {
 }
 
 pub(super) fn parse_additive_op(r: &str) -> Option<(AdditiveOp, usize)> {
+    parse_additive_op_plain(r)
+        .or_else(|| crate::parser::expr::operators::sequential_meta(r, parse_additive_op_plain))
+}
+
+fn parse_additive_op_plain(r: &str) -> Option<(AdditiveOp, usize)> {
     // A block's `}` ending the previous line ended the statement: an
     // operator spelled here starts a new one (`parser::stmt_ending_brace`).
     if crate::parser::stmt_ending_brace::infix_barred_by_stmt_ending_brace(r) {
@@ -315,6 +330,12 @@ fn word_infix_at(r: &str, kw: &str) -> bool {
 }
 
 pub(super) fn parse_multiplicative_op(r: &str) -> Option<(MultiplicativeOp, usize)> {
+    parse_multiplicative_op_plain(r).or_else(|| {
+        crate::parser::expr::operators::sequential_meta(r, parse_multiplicative_op_plain)
+    })
+}
+
+fn parse_multiplicative_op_plain(r: &str) -> Option<(MultiplicativeOp, usize)> {
     // A block's `}` ending the previous line ended the statement: an
     // operator spelled here starts a new one (`parser::stmt_ending_brace`).
     if crate::parser::stmt_ending_brace::infix_barred_by_stmt_ending_brace(r) {
@@ -676,6 +697,11 @@ pub(super) fn parse_postfix_update_op(input: &str) -> Option<(PostfixUpdateOp, u
 }
 
 pub(super) fn parse_junctive_op(input: &str) -> Option<(JunctiveOp, usize)> {
+    parse_junctive_op_plain(input)
+        .or_else(|| crate::parser::expr::operators::sequential_meta(input, parse_junctive_op_plain))
+}
+
+fn parse_junctive_op_plain(input: &str) -> Option<(JunctiveOp, usize)> {
     // A block's `}` ending the previous line ended the statement: an
     // operator spelled here starts a new one (`parser::stmt_ending_brace`).
     if crate::parser::stmt_ending_brace::infix_barred_by_stmt_ending_brace(input) {
@@ -784,6 +810,11 @@ fn starts_with_caret_flipflop(input: &str) -> bool {
 }
 
 pub(super) fn parse_or_or_op(input: &str) -> Option<(LogicalOp, usize)> {
+    parse_or_or_op_plain(input)
+        .or_else(|| crate::parser::expr::operators::sequential_meta(input, parse_or_or_op_plain))
+}
+
+fn parse_or_or_op_plain(input: &str) -> Option<(LogicalOp, usize)> {
     // A block's `}` ending the previous line ended the statement: an
     // operator spelled here starts a new one (`parser::stmt_ending_brace`).
     if crate::parser::stmt_ending_brace::infix_barred_by_stmt_ending_brace(input) {
@@ -821,6 +852,11 @@ pub(super) fn parse_or_or_op(input: &str) -> Option<(LogicalOp, usize)> {
 }
 
 pub(super) fn parse_and_and_op(input: &str) -> Option<(LogicalOp, usize)> {
+    parse_and_and_op_plain(input)
+        .or_else(|| crate::parser::expr::operators::sequential_meta(input, parse_and_and_op_plain))
+}
+
+fn parse_and_and_op_plain(input: &str) -> Option<(LogicalOp, usize)> {
     // A block's `}` ending the previous line ended the statement: an
     // operator spelled here starts a new one (`parser::stmt_ending_brace`).
     if crate::parser::stmt_ending_brace::infix_barred_by_stmt_ending_brace(input) {
@@ -855,6 +891,12 @@ pub(super) fn parse_negated_logical_op(input: &str) -> Option<(LogicalOp, usize)
 }
 
 pub(in crate::parser) fn parse_word_logical_op(input: &str) -> Option<(LogicalOp, usize)> {
+    parse_word_logical_op_plain(input).or_else(|| {
+        crate::parser::expr::operators::sequential_meta(input, parse_word_logical_op_plain)
+    })
+}
+
+fn parse_word_logical_op_plain(input: &str) -> Option<(LogicalOp, usize)> {
     // A block's `}` ending the previous line ended the statement: an
     // operator spelled here starts a new one (`parser::stmt_ending_brace`).
     if crate::parser::stmt_ending_brace::infix_barred_by_stmt_ending_brace(input) {
@@ -919,6 +961,37 @@ pub(super) fn enrich_expected_error(
         messages: merge_expected_messages(context, &err.messages),
         remaining_len: err.remaining_len.or(Some(remaining_len_fallback)),
         exception: None,
+    }
+}
+
+/// rakudo's `S` (sequential) metaoperator: `S` glued to an infix (`S%%`,
+/// `S..`, `Sorelse`) is that infix, evaluated without the parallelism a
+/// junction or hyper operator could give it. mutsu never runs an infix in
+/// parallel, so the metaoperator only has to be accepted: `parse_op` reads the
+/// base operator after the `S`, and the returned length covers the `S` too.
+// Cost: O(parse_op).
+pub(in crate::parser) fn sequential_meta<T>(
+    r: &str,
+    parse_op: impl Fn(&str) -> Option<(T, usize)>,
+) -> Option<(T, usize)> {
+    let inner = r.strip_prefix('S')?;
+    if inner.starts_with(|c: char| c.is_whitespace() || c == 'S')
+        || crate::parser::stmt_ending_brace::infix_barred_by_stmt_ending_brace(r)
+    {
+        return None;
+    }
+    parse_op(inner).map(|(op, len)| (op, len + 1))
+}
+
+/// The [`crate::ast::BinaryForm`] of a word-logical infix spelled at `r`:
+/// `Sequential` under the `S` metaoperator (`Sorelse`), whose operands are not
+/// thunks of their own when a `*` primes (`(Any Sorelse *.succ)(41)` is 42).
+// Cost: O(1).
+pub(in crate::parser) fn sequential_form(r: &str) -> crate::ast::BinaryForm {
+    if r.starts_with('S') {
+        crate::ast::BinaryForm::Sequential
+    } else {
+        crate::ast::BinaryForm::Infix
     }
 }
 

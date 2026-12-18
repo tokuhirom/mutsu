@@ -33,6 +33,9 @@ pub enum MetaLayer {
     Zip,
     /// `>>op<<`, `>>op>>`, `<<op<<`, `<<op>>` and their Unicode spellings.
     Hyper { dwim_left: bool, dwim_right: bool },
+    /// `!op` under another metaoperator (`X!~~`, `Z!eq`): the inner
+    /// operator's result, negated.
+    Negate,
 }
 
 /// An infix spelling decoded into [`MetaLayer`]s around a leaf.
@@ -82,6 +85,17 @@ impl<'a> InfixShape<'a> {
                 && !inner.is_empty()
             {
                 layers.push(MetaLayer::Zip);
+                rest = inner;
+                continue;
+            }
+            // `!=` is an operator of its own; `!==` and `!=:=` negate `==`
+            // and `=:=`.
+            if let Some(inner) = rest.strip_prefix('!')
+                && !inner.is_empty()
+                && (!inner.starts_with('=') || inner.starts_with("==") || inner.starts_with("=:="))
+                && rest != "!=:="
+            {
+                layers.push(MetaLayer::Negate);
                 rest = inner;
                 continue;
             }

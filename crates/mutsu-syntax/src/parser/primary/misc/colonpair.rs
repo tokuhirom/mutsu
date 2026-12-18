@@ -478,19 +478,8 @@ pub fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
         .unwrap_or_else(|| parsed_name.to_string());
     // No `?` / `!` suffix is consumed: `%h<a>:exists??1!!0` is `:exists`
     // followed by the `??` operator, and raku has no `:name?` colonpair.
-    // Don't parse statement-modifier keywords as bare colonpairs (`:when`),
-    // but allow them when followed by a value (`:when<now>`, `:if(True)`, etc.)
-    if matches!(
-        name.as_str(),
-        "if" | "unless" | "for" | "while" | "until" | "given" | "when"
-    ) && !rest.starts_with('(')
-        && !rest.starts_with('[')
-        && !rest.starts_with('{')
-        && !rest.starts_with('<')
-        && !rest.starts_with('\u{00AB}')
-    {
-        return Err(PError::expected("colonpair name"));
-    }
+    // A bare `:for` / `:if` is the pair `for => True` like any other name
+    // (`C.new(:for)`).
     // Consume unspace between colonpair name and value: :foo\ ("bar")
     let rest = crate::parser::helpers::consume_unspace(rest);
     if let Some(after_paren) = rest.strip_prefix('(') {

@@ -15,11 +15,33 @@ use super::predicates::{
     is_literal_expr, is_pseudo_package, starts_with_postfix_ambiguous_term, starts_with_term_token,
 };
 use crate::rakuast::{callable_lvalue_assign_expr, indirect_symbol_bind};
+/// Whether the `.=method` at the start of a statement is the whole
+/// statement (up to a modifier); an infix after it (`.=new andthen .=new`)
+/// leaves it to the expression parser, whose topic-method term has the form.
+// Cost: O(n), n = length of the call.
+fn topic_dotty_assign_is_statement(after_op: &str) -> bool {
+    let Ok((r, _)) = ws(after_op) else {
+        return true;
+    };
+    let Ok((r, _)) = take_while1(r, |c: char| c.is_alphanumeric() || c == '_' || c == '-') else {
+        return true;
+    };
+    if r.starts_with(['(', ':']) {
+        return true;
+    }
+    let Ok((r, _)) = ws(r) else {
+        return true;
+    };
+    crate::parser::expr::parse_word_logical_op(r).is_none()
+}
+
 /// Parse an expression statement (fallback).
 pub fn expr_stmt(input: &str) -> PResult<'_, Stmt> {
     // Topic mutating method call: .=method(args)
     // This assigns the result back to $_, equivalent to $_ = $_.method(args)
-    if let Some(stripped) = input.strip_prefix(".=") {
+    if let Some(stripped) = input.strip_prefix(".=")
+        && topic_dotty_assign_is_statement(stripped)
+    {
         let (rest, _) = ws(stripped)?;
         let (rest, method_name) =
             take_while1(rest, |c: char| c.is_alphanumeric() || c == '_' || c == '-')?;

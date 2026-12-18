@@ -36,15 +36,24 @@ pub(super) fn view_node(
     } else {
         (form.name.as_str(), None)
     };
+    // `my %h{Int} .= new(...)`: the key type is the declaration's shape.
+    let keyed = super::keyed_hash::split(&form.name, form.type_constraint.as_deref(), &form.marks);
+    let type_name = match keyed {
+        Some((value, _)) => value,
+        None => form.type_constraint.as_deref(),
+    };
     let mut decl = var_declaration(
         names,
         name,
         Some(Initializer::CallAssign(form)),
         scope,
-        (form.type_constraint.as_deref(), twigil),
+        (type_name, twigil),
         None,
         form.anonymous,
     )?;
+    if let Some((_, key)) = keyed {
+        super::keyed_hash::insert_shape(names, &mut decl, key)?;
+    }
     decl_traits::insert(
         &mut decl,
         decl_traits::view_node(names, &form.custom_traits)?,
