@@ -176,6 +176,27 @@ pub fn source_may_read_compunit(source: &str) -> bool {
             .any(|word| COMPILE_TIME_WORDS.contains(&word))
 }
 
+/// Whether `source` spells no name at all: no identifier, so no bare word,
+/// type, routine, sigilless term or named variable. Only ASCII is allowed, no
+/// `_`, and the only letters are the `e`/`E` of a numeric exponent (`4e0`,
+/// `5E-3`). An `EVAL` of such a string (`"3!+45e0/6"`) looks up none of the
+/// calling scope's routine, type or term names while it parses (#22586).
+// Cost: O(n), n = source length.
+pub fn source_names_nothing(source: &str) -> bool {
+    let bytes = source.as_bytes();
+    bytes.iter().enumerate().all(|(i, &b)| match b {
+        b'e' | b'E' => {
+            let after_digit = i > 0 && bytes[i - 1].is_ascii_digit();
+            let exponent = match bytes.get(i + 1) {
+                Some(b'+' | b'-') => bytes.get(i + 2).is_some_and(u8::is_ascii_digit),
+                next => next.is_some_and(u8::is_ascii_digit),
+            };
+            after_digit && exponent
+        }
+        _ => b.is_ascii() && !b.is_ascii_alphabetic() && b != b'_',
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::{source_may_read_compunit, syntax_unchanged_by_parse_time_effects};
@@ -225,6 +246,19 @@ mod tests {
         assert!(super::capturing_unit_syntax(source));
         drop(parse);
         assert!(!super::capturing_unit_syntax(source));
+    }
+
+    #[test]
+    fn only_name_free_sources_name_nothing() {
+        use super::source_names_nothing as nameless;
+        assert!(nameless("3!+45e0/6!-7e0**89"));
+        assert!(nameless("(1 + 2) * 3.5e-2; -4"));
+        assert!(!nameless("3 + x"));
+        assert!(!nameless("$_ + 1"));
+        assert!(!nameless("e + 1"));
+        assert!(!nameless("1e"));
+        assert!(!nameless("0x1F"));
+        assert!(!nameless("3 \u{d7} 4"));
     }
 
     #[test]
