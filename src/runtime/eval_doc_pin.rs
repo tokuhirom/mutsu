@@ -14,10 +14,14 @@ impl Interpreter {
     // Cost: O(d), d = documented declarations of the unit.
     pub(super) fn pin_eval_routine_docs(
         &mut self,
-        before: &HashMap<String, DocComment>,
+        before: &std::sync::Arc<HashMap<String, DocComment>>,
         result: &Result<Value, RuntimeError>,
     ) -> Vec<(u64, Value)> {
         let mut pinned = Vec::new();
+        // The unit kept the caller's table: it added no doc.
+        if std::sync::Arc::ptr_eq(before, &self.declarator_docs.doc_comments) {
+            return pinned;
+        }
         let fresh: Vec<(String, DocComment)> = self
             .declarator_docs
             .doc_comments

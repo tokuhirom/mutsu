@@ -104,6 +104,14 @@ pub(super) fn is_rationalish(v: &Value) -> bool {
 /// Check if a value is NaN (for numeric comparison semantics).
 /// In Raku, Rat(0,0) and FatRat(0,0) behave like NaN.
 pub(super) fn is_nan_value(v: &Value) -> bool {
+    if let Some(n) = v.as_num() {
+        return n.is_nan();
+    }
+    // Only a rational can be NaN besides a Num: every other kind answers from
+    // its tag (ADR-22594).
+    if !v.is_rational_value() {
+        return false;
+    }
     match v.view() {
         ValueView::Num(n) => n.is_nan(),
         ValueView::Rat(0, 0) | ValueView::FatRat(0, 0) => true,
@@ -136,6 +144,9 @@ pub(super) fn is_neg_inf(v: &Value) -> bool {
 
 /// Extract range components (start, end, excl_start, excl_end) from a range value.
 pub(super) fn extract_range_parts(v: &Value) -> Option<(Value, Value, bool, bool)> {
+    if !v.is_range() {
+        return None;
+    }
     match v.view() {
         ValueView::Range(a, b) => Some((Value::int(a), Value::int(b), false, false)),
         ValueView::RangeExcl(a, b) => Some((Value::int(a), Value::int(b), false, true)),
