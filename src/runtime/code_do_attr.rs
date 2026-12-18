@@ -38,7 +38,7 @@ use crate::value::SubData;
 
 /// The wrap-chain handle id of a bound `$!do` body. `.wrap` handles count up
 /// from 1, so 0 never names a user wrapper.
-pub(crate) const DO_BODY_HANDLE: u64 = 0;
+pub(crate) const DO_BODY_HANDLE: u64 = crate::value::routine_cell::DO_BODY_HANDLE;
 
 /// The routine an nqp attribute op addresses as `$!do`, when it does: the
 /// attribute name is `$!do` and `obj` is a code object (a `Sub`, or a `Sub`
@@ -310,6 +310,9 @@ impl Interpreter {
             chain.retain(|(h, _)| *h != DO_BODY_HANDLE);
             chain.insert(0, (DO_BODY_HANDLE, body));
         });
+        let name = data.name.resolve();
+        let short = name.rsplit("::").next().unwrap_or(&name).to_string();
+        self.dispatch.write_wraps(|wraps| wraps.do_bound_names.insert(short));
         Ok(())
     }
 
