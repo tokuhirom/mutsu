@@ -111,6 +111,7 @@ pub mod nqp_pure;
 pub mod op_frame_class;
 #[doc(hidden)]
 pub mod op_scan_index;
+#[doc(hidden)]
 pub mod op_scan_routine_state;
 #[doc(hidden)]
 pub mod opcode;
