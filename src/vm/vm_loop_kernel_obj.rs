@@ -153,9 +153,8 @@ impl Interpreter {
                 {
                     return None;
                 }
-                let (kernel, body) = crate::vm::vm_method_site_ic_kernel::method_site_ic_kernel_of(
-                    arity, &arg_keys, &plan,
-                )?;
+                let (kernel, body) =
+                    crate::runtime::Interpreter::method_site_ic_kernel_of(arity, &arg_keys, &plan)?;
                 let (target, args) = operands.split_first()?;
                 // A numeric kernel, or one that joins `Str`s (ADR-22513 D3),
                 // whose result the program checks below.

@@ -75,7 +75,79 @@ impl WherePlan {
     }
 }
 
-type PlanKey = (Symbol, Symbol, Vec<Symbol>);
+pub(crate) type PlanKey = (Symbol, Symbol, Vec<Symbol>);
+
+/// The checks of one recorded path that led to a winner, each with the
+/// outcome it had: a call whose checks all come out the same way reaches the
+/// same winner (`vm_method_call_plan_where`).
+pub(crate) type WhereGuard = Arc<[(Arc<MethodDef>, bool)]>;
+
+impl WherePlan {
+    /// The path these arguments take to `winner`, when every check on it is
+    /// answered by [`where_step_answer`]: the guard a plan for `winner` may
+    /// be replayed under.
+    // Cost: O(p * d * q), p = recorded paths, d = their depth, q = the
+    // checked candidates' parameters (all tiny).
+    pub(crate) fn guard_for(&self, args: &[Value], winner: &MethodDef) -> Option<WhereGuard> {
+        let mut decided: Vec<bool> = Vec::new();
+        let mut steps: Vec<(Arc<MethodDef>, bool)> = Vec::new();
+        loop {
+            match self.next(&decided) {
+                Next::Check(def) => {
+                    let bound = where_step_answer(&def, args)?;
+                    decided.push(bound);
+                    steps.push((def, bound));
+                }
+                Next::Done(Some((_, def)))
+                    if Arc::ptr_eq(&def.param_defs, &winner.param_defs)
+                        && Arc::ptr_eq(&def.body, &winner.body) =>
+                {
+                    return Some(steps.into());
+                }
+                Next::Done(_) | Next::Unknown => return None,
+            }
+        }
+    }
+}
+
+/// The outcome of one recorded `where` check of `def` for `args`, answered
+/// without running code: every `where` clause of `def` is a comparison
+/// `where_int_predicate` answers. The nominal half of the check needs no
+/// asking: a step is recorded only for a nominally matched candidate, and the
+/// nominal match is a function of the argument type keys the plan is keyed
+/// on. `None` when a clause or the parameter shape is outside that.
+// Cost: O(q), q = `def`'s parameters.
+pub(crate) fn where_step_answer(def: &MethodDef, args: &[Value]) -> Option<bool> {
+    // The invocant is not among `args`; a named argument (a `Pair`) is not
+    // matched positionally.
+    let mut params = def.param_defs.iter().filter(|pd| !pd.is_invocant);
+    let mut ok = true;
+    for arg in args {
+        if arg.is_string_pair_value() {
+            return None;
+        }
+        let pd = params.next()?;
+        if pd.named
+            || pd.slurpy
+            || pd.double_slurpy
+            || pd.sub_signature.is_some()
+            || pd.code_signature.is_some()
+            || pd.literal_value.is_some()
+            || pd.type_capture.is_some()
+        {
+            return None;
+        }
+        if let Some(where_expr) = &pd.where_constraint {
+            ok &= super::types::where_int_predicate::answer(where_expr, arg)?;
+        }
+    }
+    // What is left takes no positional argument and checks no clause: a
+    // method's implicit `*%_`, an unpassed named parameter.
+    if params.any(|pd| !(pd.named || pd.slurpy) || pd.where_constraint.is_some()) {
+        return None;
+    }
+    Some(ok)
+}
 
 /// What [`Interpreter::method_candidate_shape_split`] finds over a method's
 /// candidates in a class's MRO.

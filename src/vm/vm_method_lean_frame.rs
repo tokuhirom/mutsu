@@ -30,7 +30,7 @@
 //! general binder untouched.
 
 pub(crate) use super::vm_method_lean_shapes::lean_attributive_named_ok;
-use super::vm_method_lean_shapes::{lean_param_ok, lean_plain_named_ok};
+use super::vm_method_lean_shapes::{lean_param_ok_where, lean_plain_named_ok};
 pub(super) use super::vm_method_lean_shapes::{lean_type_ok, plain_class_name};
 use super::*;
 use crate::vm::vm_method_frame_plan::LocalInit;
@@ -47,6 +47,7 @@ pub(super) fn lean_frame_eligible(
     owner: Symbol,
     receiver: Symbol,
     can_skip_merge: bool,
+    guarded: bool,
 ) -> bool {
     lean_frame_eligible_with(
         interp,
@@ -55,7 +56,11 @@ pub(super) fn lean_frame_eligible(
         owner,
         receiver,
         can_skip_merge,
-        LeanShapes::Method,
+        if guarded {
+            LeanShapes::GuardedMethod
+        } else {
+            LeanShapes::Method
+        },
     )
 }
 
@@ -76,6 +81,9 @@ pub(crate) enum LeanShapes {
     /// A planned method call (`vm_method_call_plan`): positional parameters
     /// only, and a body that creates no closure.
     Method,
+    /// [`Self::Method`] for a guarded plan (`vm_method_call_plan_where`),
+    /// whose guard decides the parameters' `where` clauses.
+    GuardedMethod,
     /// A construction phase step (`BUILD`/`TWEAK`, `ctor_phase_plan`): also
     /// optional, untyped, default-less attributive named parameters
     /// (`:$!x`, `:@!x`, `:%!x`), bound by the fast binders' shared named arm
@@ -115,7 +123,7 @@ pub(crate) fn lean_frame_eligible_with(
         // mainline or a routine) is installed into the frame env as the fast
         // binder does (`install_method_capture_fast`). A class-how added
         // method's capture (marker `2`) and a phase step keep the full binder.
-        && (!def.has_capture() || (shapes == LeanShapes::Method && lean_capture_ok(def)))
+        && (!def.has_capture() || (shapes != LeanShapes::PhaseStep && lean_capture_ok(def)))
         // A literal definite return (`--> Nil`) names a value, so its
         // finalize reads no capture or owner scope (#18267). Nor does a
         // builtin value type nothing in the owner's scope renames (`--> Str`):
@@ -141,10 +149,10 @@ pub(crate) fn lean_frame_eligible_with(
         && !interp.types.method_has_role_bindings(def, owner_name, receiver.as_str())
         // A planned call registers attribute defaults on entry
         // (`vm_method_attr_defaults`); a phase step's entry does not.
-        && (shapes == LeanShapes::Method
+        && (shapes != LeanShapes::PhaseStep
             || interp.types.attr_default_classes(owner_name, receiver.as_str()) == (false, false))
         && def.param_defs.iter().enumerate().all(|(idx, pd)| {
-            (lean_param_ok(pd)
+            (lean_param_ok_where(pd, shapes == LeanShapes::GuardedMethod)
                 || (shapes == LeanShapes::PhaseStep && lean_attributive_named_ok(pd))
                 || (shapes == LeanShapes::Method && lean_plain_named_ok(def, idx, pd)))
                 && pd.type_constraint.as_deref().is_none_or(|tc| {
@@ -358,7 +366,7 @@ impl Interpreter {
 
         // Bind: the invocant, then each positional argument in order (every
         // parameter is a plain positional `$` scalar or a plain `@`/`%`
-        // aggregate, `lean_param_ok`). The gate admitted only arities that
+        // aggregate, `lean_param_ok_where`). The gate admitted only arities that
         // match.
         let mut param_values = super::vm_param_values::ParamValues::new();
         let param_syms = method_def.param_syms();

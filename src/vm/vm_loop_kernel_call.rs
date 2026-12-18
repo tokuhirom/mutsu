@@ -168,9 +168,8 @@ impl Interpreter {
                 {
                     return None;
                 }
-                let (kernel, body) = crate::vm::vm_method_site_ic_kernel::method_site_ic_kernel_of(
-                    arity, &arg_keys, &plan,
-                )?;
+                let (kernel, body) =
+                    crate::runtime::Interpreter::method_site_ic_kernel_of(arity, &arg_keys, &plan)?;
                 if kernel.disabled.load(std::sync::atomic::Ordering::Relaxed)
                     || !super::vm_method_kernel_run::kernels_on()
                     || self.dispatch.any_routine_wrapped()

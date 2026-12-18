@@ -549,6 +549,7 @@ pub(crate) mod vm_method_body_run;
 pub(crate) mod vm_method_call_attrs;
 pub(crate) mod vm_method_call_plan;
 mod vm_method_call_plan_run;
+pub(crate) mod vm_method_call_plan_where;
 pub(crate) mod vm_method_container_params;
 pub(crate) mod vm_method_default_prologue;
 pub(crate) mod vm_method_dispatch;
