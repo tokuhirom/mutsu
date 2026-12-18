@@ -33,6 +33,7 @@
 
 use super::*;
 use crate::vm::vm_method_frame_plan::LocalInit;
+use mutsu_core::op_frame_class::FrameOpClass;
 
 /// Whether the body of `def` (compiled as `cc`) can run in a slot frame:
 /// see the module docs. Decided once per plan.
@@ -75,6 +76,21 @@ pub(super) fn slot_frame_flags_ok(def: &crate::runtime::MethodDef, cc: &Compiled
 /// The op-list half of [`slot_frame_body_ok`].
 // Cost: O(n + l), n = ops, l = local slots.
 fn slot_frame_ops_ok(def: &crate::runtime::MethodDef, cc: &CompiledCode, owner: Symbol) -> bool {
+    slot_frame_ops_ok_reporting(def, cc, owner, None)
+}
+
+/// A sink for the ops [`slot_frame_ops_ok_reporting`] refuses.
+type RefusalReport<'a> = dyn FnMut(&OpCode, FrameOpClass) + 'a;
+
+/// [`slot_frame_ops_ok`], telling `report` each op it refuses (all of them,
+/// not only the first) when one is given.
+// Cost: O(n + l), n = ops, l = local slots.
+fn slot_frame_ops_ok_reporting(
+    def: &crate::runtime::MethodDef,
+    cc: &CompiledCode,
+    owner: Symbol,
+    report: Option<&mut RefusalReport<'_>>,
+) -> bool {
     let plan = def.frame_plan(owner, cc);
     // A parameter or the invocant: both are readonly bindings nothing may
     // rebind, so a call on one never needs the by-name rebinding machinery.
@@ -86,43 +102,11 @@ fn slot_frame_ops_ok(def: &crate::runtime::MethodDef, cc: &CompiledCode, owner: 
             Some(LocalInit::Param(_) | LocalInit::Invocant)
         )
     };
-    let ops_ok = cc.ops.iter().all(|op| match op {
-        OpCode::LoadConst(_)
-        | OpCode::LoadNil
-        | OpCode::LoadTrue
-        | OpCode::LoadFalse
-        | OpCode::Add
-        | OpCode::Sub
-        | OpCode::Mul
-        // A quotient (`$b * $h / 2`), a power (`$d ** 2`), a modulus and the
-        // numeric and string comparisons: like the other arithmetic ops they
-        // read and write no name; a user candidate of the operator builds its
-        // own frame over the unchanged caller env.
-        | OpCode::Div
-        | OpCode::Pow
-        | OpCode::Mod
-        | OpCode::IntDiv
-        | OpCode::Negate
-        | OpCode::NumEq
-        | OpCode::NumNe
-        | OpCode::NumLt
-        | OpCode::NumLe
-        | OpCode::NumGt
-        | OpCode::NumGe
-        | OpCode::StrEq
-        | OpCode::StrNe
-        // `~`: a `.Str`/`.Stringy` coercion of an object operand is a call
-        // that builds its own frame, as for the arithmetic ops.
-        | OpCode::Concat
-        // Item-wraps the value on the stack.
-        | OpCode::Itemize
-        // `return EXPR`: the return signal the shared body loop
-        // (`run_compiled_method_body`) catches for this frame's callable id.
-        // Its one by-name read, a lexically rebound `&return`, is refused per
-        // call (`slot_frame_entry_ok`).
-        | OpCode::Return
-        // Unwraps the value on the stack; reads and writes no name.
-        | OpCode::DerefContainer => true,
+    // A local read or a method call, under these conditions.
+    let slot_body_op_ok = |op: &OpCode| match op {
+        OpCode::GetLocal(idx) => {
+            cc.local_read_plain(*idx as usize) || slot_attr_read(cc, *idx as usize)
+        }
         // A method call on a stack value with no arguments (`($r * 4).Int`):
         // like an arithmetic op on an object, it may run user code, which
         // builds its own frame over the unchanged caller env. With no
@@ -136,9 +120,6 @@ fn slot_frame_ops_ok(def: &crate::runtime::MethodDef, cc: &CompiledCode, owner: 
             arg_sources_idx: None,
             ..
         } => true,
-        // Marks a positional Pair argument as a value, not a named argument;
-        // reads and writes no name.
-        OpCode::ContainerizePair => true,
         // The same call on one of this method's parameters (`$s.chars`) or
         // on the invocant (`self.describe()`).
         // `CallMethodMut` treats its receiver as a variable it may rebind,
@@ -166,22 +147,42 @@ fn slot_frame_ops_ok(def: &crate::runtime::MethodDef, cc: &CompiledCode, owner: 
                 // nothing to do; any other name keeps the lean frame.
                 || (slot_attr_read(cc, *slot as usize) && attr_query_name(name))
         }
-        // `!`/`not`: a truth test, which may call a user `Bool` like an
-        // arithmetic op may call a user operator candidate.
-        OpCode::Not => true,
-        // The short-circuit operators and the ternary: `a && b` is
-        // `a Dup JumpIfFalse(t) Pop b`, `a || b` is `a JumpIfTrue(t) Pop b`,
-        // `c ?? x !! y` is `c JumpIfFalse(e) x Jump(t) e: y t:`. A truth
-        // test reads no name, and a jump only moves within the body: each
-        // must land forward inside it (`forward_target`), which keeps the
-        // stack model of `call_args_are_temporaries` a single pass.
-        OpCode::Dup | OpCode::Pop => true,
-        OpCode::JumpIfFalse(_) | OpCode::JumpIfTrue(_) | OpCode::Jump(_) => true,
-        OpCode::GetLocal(idx) => {
-            cc.local_read_plain(*idx as usize) || slot_attr_read(cc, *idx as usize)
-        }
         _ => false,
-    });
+    };
+    // The op classes a slot body admits (ADR-22636 D1). `Pure` ops read and
+    // write no name and no slot; an arithmetic op, a comparison, `~` or a
+    // truth test on an object may still call user code (an `infix:<+>`
+    // candidate, a `.Numeric`/`.Str`/`.Bool`), which builds its own frame
+    // over the unchanged caller env. Their jumps must land forward inside
+    // the body (`forward_target`), which keeps the stack model of
+    // `call_args_are_temporaries` a single pass. `return` is caught by the
+    // shared body loop for this frame's callable id; its one by-name read, a
+    // lexically rebound `&return`, is refused per call
+    // (`slot_frame_entry_ok`). Every other class keeps the lean frame.
+    let op_ok = |op: &OpCode| match op.frame_class() {
+        FrameOpClass::Pure => true,
+        FrameOpClass::LocalRead | FrameOpClass::MethodCall => slot_body_op_ok(op),
+        FrameOpClass::LocalWrite
+        | FrameOpClass::NameRead
+        | FrameOpClass::Decl
+        | FrameOpClass::NameWrite
+        | FrameOpClass::Closure
+        | FrameOpClass::RoutineState
+        | FrameOpClass::Dispatch
+        | FrameOpClass::Reflective
+        | FrameOpClass::Phaser
+        | FrameOpClass::Unsupported => false,
+    };
+    let ops_ok = match report {
+        None => cc.ops.iter().all(op_ok),
+        Some(report) => cc.ops.iter().fold(true, |all, op| {
+            let ok = op_ok(op);
+            if !ok {
+                report(op, op.frame_class());
+            }
+            all && ok
+        }),
+    };
     // Each parameter seeds one slot: the slot frame moves its argument in.
     let mut seeded: u64 = 0;
     let params_unique = plan.locals.iter().all(|init| match init {
@@ -771,5 +772,67 @@ impl Interpreter {
             slot: true,
         };
         self.call_frames.push(frame);
+    }
+}
+
+/// Whether `MUTSU_DIRECT_FRAME=off` has switched the slot and direct frames
+/// off for this process (ADR-22636 D8): every planned call then takes the
+/// lean frame, so a parity run can compare both.
+// Cost: O(1) after the first call.
+pub(super) fn direct_frame_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        !matches!(
+            std::env::var("MUTSU_DIRECT_FRAME").as_deref(),
+            Ok("off") | Ok("0") | Ok("false")
+        )
+    })
+}
+
+/// Whether `MUTSU_DIRECT_FRAME=why` asks for [`report_slot_frame_refusal`].
+// Cost: O(1) after the first call.
+pub(super) fn direct_frame_why() -> bool {
+    static WHY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *WHY.get_or_init(|| std::env::var("MUTSU_DIRECT_FRAME").as_deref() == Ok("why"))
+}
+
+/// Print to stderr why a lean plan of `owner.method` is not a slot frame:
+/// the per-plan flags that refuse it, and every op the admission refuses
+/// with its [`FrameOpClass`]. A development aid for widening the admission
+/// (ADR-22636), asked for by `MUTSU_DIRECT_FRAME=why`.
+// Cost: O(n + l), n = ops, l = local slots.
+pub(super) fn report_slot_frame_refusal(
+    def: &crate::runtime::MethodDef,
+    cc: &CompiledCode,
+    owner: Symbol,
+    method: Symbol,
+    merge_ok: bool,
+) {
+    let who = format!("{} {}", owner.as_str(), method.as_str());
+    if !merge_ok {
+        eprintln!("direct-frame {who}: the frame merges names out");
+    }
+    if !slot_frame_flags_ok(def, cc) {
+        eprintln!(
+            "direct-frame {who}: flags: return={:?} rw={} free-writes={} static-lookup={} \
+             reflective={} topic={}/{} routine-state={}/{}",
+            def.return_type,
+            def.is_rw,
+            !cc.free_var_writes.is_empty()
+                || !cc.free_var_container_writes.is_empty()
+                || !cc.nested_sub_written_free.is_empty(),
+            cc.static_name_lookup,
+            cc.needs_reflective_capture,
+            cc.reads_topic,
+            cc.writes_topic,
+            cc.uses_routine_state,
+            cc.sets_routine_state,
+        );
+    }
+    let mut report = |op: &OpCode, class: FrameOpClass| {
+        eprintln!("direct-frame {who}: {class:?}: {op:?}");
+    };
+    if !slot_frame_ops_ok_reporting(def, cc, owner, Some(&mut report)) {
+        eprintln!("direct-frame {who}: refused");
     }
 }
