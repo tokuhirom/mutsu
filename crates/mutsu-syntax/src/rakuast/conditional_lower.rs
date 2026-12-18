@@ -97,12 +97,9 @@ pub fn lower_parsed(
         ParsedStmt::InlineProtoUse { proto, use_stmt } => {
             Ok(Stmt::SyntheticBlock(vec![*proto, *use_stmt]))
         }
-        ParsedStmt::TypeArgDecl { decls, decl } => Ok(Stmt::SyntheticBlock(
-            decls
-                .into_iter()
-                .map(|(_, stmt)| stmt)
-                .chain(std::iter::once(*decl))
-                .collect(),
+        ParsedStmt::TypeArgDecl { decls, decl } => Ok(crate::ast::type_arg_decl::declare_ahead(
+            decls.into_iter().map(|(_, stmt)| stmt),
+            *decl,
         )),
         // `done VALUE` is `emit VALUE; done`.
         ParsedStmt::DoneValue(value) => Ok(Stmt::SyntheticBlock(vec![

@@ -264,12 +264,15 @@ pub(super) fn lower_stmt(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, 
             if expression.class == RakuAstClass::VarDeclarationSimple
                 && let Some((declaration, packages)) = super::type_arg_decl::hoist(expression)
             {
-                let mut stmts = packages
+                let packages = packages
                     .iter()
                     .map(|package| lower_stmt_inner(names, package))
                     .collect::<Result<Vec<_>, _>>()?;
-                stmts.push(lower_modified(names, node, &declaration, false)?);
-                return Ok(Stmt::SyntheticBlock(stmts));
+                let declaration = lower_modified(names, node, &declaration, false)?;
+                return Ok(crate::ast::type_arg_decl::declare_ahead(
+                    packages,
+                    declaration,
+                ));
             }
             lower_modified(names, node, expression, false)
         }

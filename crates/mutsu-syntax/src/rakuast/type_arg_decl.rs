@@ -55,7 +55,10 @@ pub(super) fn view(
     };
     let mut args = args.clone();
     for (index, package) in decls {
-        let slot = args.fields.get_mut(*index).ok_or_else(|| unsupported(OWNER))?;
+        let slot = args
+            .fields
+            .get_mut(*index)
+            .ok_or_else(|| unsupported(OWNER))?;
         *slot = node_field(None, declaration_expression(names, package)?);
     }
     *args_field = node_field(Some("args"), args);
