@@ -95,6 +95,10 @@ pub(crate) struct MethodFramePlan {
     /// parameter (the implicit `*%_`, which the fast binder leaves in the
     /// env). Never itself a `Param`.
     pub(crate) unbound_param: Box<[LocalInit]>,
+    /// Per slot, whether it is the last slot planned as its parameter
+    /// (`LocalInit::Param`): the frame may move the bound value into it
+    /// rather than clone it, as no later slot reads that value.
+    pub(crate) param_last: Box<[bool]>,
 }
 
 impl MethodFramePlan {
@@ -110,9 +114,10 @@ impl MethodFramePlan {
     /// `binding_names` are the bound parameters' names in parameter order --
     /// exactly the names the fast binder pushes, so `LocalInit::Param(i)`
     /// indexes the binder's output when it bound one value per parameter.
-    // Cost: O(l * p), l = local slots, p = parameters; run once per def.
+    // Cost: O(l * (p + l) + l * n), l = local slots, p = parameters, n = ops;
+    // run once per def.
     pub(crate) fn build(owner: Symbol, cc: &CompiledCode, binding_names: &[&str]) -> Self {
-        let locals = cc
+        let locals: Box<[LocalInit]> = cc
             .locals
             .iter()
             .enumerate()
@@ -128,11 +133,20 @@ impl MethodFramePlan {
             .iter()
             .map(|local_name| Self::plan_local(owner, local_name, &[]))
             .collect();
+        let param_last = (0..locals.len())
+            .map(|slot| match locals[slot] {
+                LocalInit::Param(idx) => !locals[slot + 1..]
+                    .iter()
+                    .any(|later| matches!(later, LocalInit::Param(i) if *i == idx)),
+                _ => false,
+            })
+            .collect();
         Self {
             owner,
             code_addr: cc as *const CompiledCode as usize,
             locals,
             unbound_param,
+            param_last,
         }
     }
 

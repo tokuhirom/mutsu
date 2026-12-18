@@ -40,6 +40,24 @@ impl<'a> ParamValues<'a> {
         self.len += 1;
     }
 
+    /// Move entry `i`'s value out, leaving `Nil` in its place.
+    // Cost: O(1).
+    pub(super) fn take_value(&mut self, i: usize) -> Value {
+        assert!(
+            i < self.len,
+            "ParamValues index {i} out of range {}",
+            self.len
+        );
+        let entry = match i.checked_sub(INLINE) {
+            None => self.inline[i].as_mut(),
+            Some(rest) => self.spill.get_mut(rest),
+        };
+        // An index below `len` is always filled; an empty one reads as Nil.
+        entry.map_or(Value::NIL, |entry| {
+            std::mem::replace(&mut entry.2, Value::NIL)
+        })
+    }
+
     pub(super) fn len(&self) -> usize {
         self.len
     }
