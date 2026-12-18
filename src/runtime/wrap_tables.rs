@@ -15,34 +15,34 @@ use super::*;
 static WRAP_PROBE_NAME_FILTER: [std::sync::atomic::AtomicU64; 16] =
     [const { std::sync::atomic::AtomicU64::new(0) }; 16];
 
-/// The text after the last `:` of `name` (all of it when it has none). A
-/// `::` short name is a suffix of its qualified name right after a `:`, so
-/// the two share this tail, which is what lets the filter take either.
-// Cost: O(|name|), one reverse `memchr`.
-fn colon_tail(name: &str) -> &[u8] {
+/// The last eight bytes of `name` as a word, the last byte highest, with
+/// every byte from the last `:` down cleared. A `::` short name is a suffix
+/// of its qualified name right after a `:`, so the two share this word,
+/// which is what lets the filter take either.
+// Cost: O(1).
+fn colon_tail_word(name: &str) -> u64 {
+    const COLONS: u64 = 0x3A3A_3A3A_3A3A_3A3A;
+    const LOW7: u64 = 0x7F7F_7F7F_7F7F_7F7F;
     let bytes = name.as_bytes();
-    memchr::memrchr(b':', bytes)
-        .and_then(|at| bytes.get(at + 1..))
-        .unwrap_or(bytes)
+    let word = match bytes.len().checked_sub(8).and_then(|at| bytes.get(at..)) {
+        Some(last8) => last8.try_into().map_or(0, u64::from_le_bytes),
+        None => bytes.iter().fold(0u64, |word, &byte| word >> 8 | (byte as u64) << 56),
+    };
+    // The high bit of each byte that is `:` (exact: no carries cross bytes).
+    let diff = word ^ COLONS;
+    let colons = !((diff & LOW7).wrapping_add(LOW7) | diff | LOW7);
+    if colons == 0 {
+        return word;
+    }
+    let keep_from = 64 - colons.leading_zeros();
+    if keep_from >= 64 { 0 } else { word & (u64::MAX << keep_from) }
 }
 
-/// The two filter bits of `name`: (word, mask) pairs. The hash reads the
-/// tail's length and its first and last eight bytes: names that share all
-/// three only share bits, which a filter allows.
-// Cost: O(1) after the `memchr`.
+/// The two filter bits of `name`: (word, mask) pairs. Names that end in the
+/// same eight bytes only share bits, which a filter allows.
+// Cost: O(1).
 fn wrap_probe_name_bits(name: &str) -> [(usize, u64); 2] {
-    let tail = colon_tail(name);
-    let word_at = |at: usize| {
-        let mut word = [0u8; 8];
-        if let Some(chunk) = tail.get(at..(at + 8).min(tail.len())) {
-            word[..chunk.len()].copy_from_slice(chunk);
-        }
-        u64::from_le_bytes(word)
-    };
-    let head = word_at(0);
-    let last = word_at(tail.len().saturating_sub(8));
-    let hash = (head ^ last.rotate_left(29) ^ (tail.len() as u64))
-        .wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    let hash = colon_tail_word(name).wrapping_mul(0x9E37_79B9_7F4A_7C15);
     let bit = |h: u64| ((h >> 58) as usize & 15, 1u64 << (h >> 52 & 63));
     [bit(hash), bit(hash << 12)]
 }
@@ -337,8 +337,26 @@ impl crate::runtime::dispatch_state::DispatchState {
 
 #[cfg(test)]
 mod tests {
-    use super::{note_wrap_probe_name, wrap_probe_name_may_match};
+    use super::{colon_tail_word, note_wrap_probe_name, wrap_probe_name_may_match};
     use crate::symbol::Symbol;
+
+    #[test]
+    fn the_tail_word_is_the_text_after_the_last_colon() {
+        let word = |text: &[u8]| {
+            let mut bytes = [0u8; 8];
+            bytes[8 - text.len()..].copy_from_slice(text);
+            u64::from_le_bytes(bytes)
+        };
+        assert_eq!(colon_tail_word("f"), word(b"f"));
+        assert_eq!(colon_tail_word("A::f"), word(b"f"));
+        assert_eq!(colon_tail_word("Some::Long::Package::f"), word(b"f"));
+        assert_eq!(colon_tail_word("abc:"), 0);
+        assert_eq!(colon_tail_word("copy-to-carray"), word(b"o-carray"));
+        assert_eq!(colon_tail_word("X::euclidean-distance"), word(b"distance"));
+        assert_eq!(colon_tail_word("infix:<+>"), word(b"<+>"));
+        assert_eq!(colon_tail_word("Q::infix:<+>"), word(b"<+>"));
+        assert_ne!(colon_tail_word("copy-to-carray"), colon_tail_word("EditDistanceArray"));
+    }
 
     #[test]
     fn a_noted_short_name_passes_the_filter_for_its_qualified_names() {
