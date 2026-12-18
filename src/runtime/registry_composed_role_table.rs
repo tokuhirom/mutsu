@@ -292,6 +292,18 @@ impl ComposedRoleTable {
         }
     }
 
+    /// Whether `self` and `other` are the same, unwritten snapshot.
+    // Cost: O(1).
+    pub(crate) fn shares_with(&self, other: &Self) -> bool {
+        self.overlay.shares_with(&other.overlay)
+            && self.catalogue == other.catalogue
+            && match (&self.hidden, &other.hidden) {
+                (None, None) => true,
+                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                _ => false,
+            }
+    }
+
     /// Restore every entry of `snapshot` that `self` no longer has, keeping
     /// the ones it still has (an EVAL rollback).
     // Cost: O(s + R), s = the snapshot's overlay entries.

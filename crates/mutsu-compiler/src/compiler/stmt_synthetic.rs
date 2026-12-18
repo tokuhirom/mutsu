@@ -6,6 +6,11 @@ use crate::ast::var_marks::TermMark;
 impl Compiler {
     /// `destructure`: `stmts` are a [`Stmt::DestructureGroup`]'s.
     pub(super) fn compile_synthetic_stmt(&mut self, stmts: &[Stmt], destructure: bool) {
+        // `my ($a, $b) = ($x, $y)`: assign the items directly (#22591).
+        let direct = destructure
+            .then(|| Self::direct_destructure(stmts))
+            .flatten();
+        let stmts = direct.as_deref().unwrap_or(stmts);
         // Detect `:=` bind context via a bound declaration: the parser wraps `my @a :=
         // expr` (and the `%`/`$` forms) in a SyntheticBlock that starts with
         // it. The VarDecl compilation reads the mark and emits

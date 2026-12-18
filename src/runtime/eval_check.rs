@@ -457,9 +457,9 @@ impl Interpreter {
         op_assoc: &HashMap<String, String>,
     ) -> Result<Value, RuntimeError> {
         let user_sub_names = self.collect_eval_user_sub_names();
-        let user_type_names = self.types.collect_eval_user_type_names();
+        let (user_type_names, world_names) = self.eval_world_names();
         let user_value_term_names = self.collect_eval_user_value_term_names();
-        let caller_names = (self.eval_caller_type_names(), self.eval_caller_enum_value_names());
+        let scope_type_names = self.eval_caller_scope_type_names();
         match crate::parser::parse_program_with_operators_and_user_subs(
             src,
             op_names,
@@ -469,10 +469,14 @@ impl Interpreter {
             &user_value_term_names,
         ) {
             Ok((stmts, _)) => {
-                let (types, terms) = caller_names;
                 let stmts = crate::rakuast::frontend::finish_eval_unit(
                     &stmts,
-                    crate::rakuast::frontend::eval_scope(types, terms, op_names),
+                    crate::rakuast::frontend::eval_scope(
+                        world_names,
+                        scope_type_names,
+                        user_value_term_names.clone(),
+                        op_names,
+                    ),
                 )?;
                 self.check_eval_class_redeclarations(&stmts)?;
                 self.check_eval_undeclared_trusts(&stmts)?;
