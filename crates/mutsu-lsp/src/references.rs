@@ -114,7 +114,7 @@ fn name_of(node: &RakuAstNode, chars: &[char]) -> Option<((usize, usize), Target
             let range = node.source_range()?;
             let declaration = node.resolution()?;
             is_variable_declaration(declaration)
-                .then(|| (range, Target::Variable(declaration as *const _)))
+                .then_some((range, Target::Variable(declaration as *const _)))
         }
         C::VarDeclarationSimple | C::ParameterTargetVar => {
             let range = variable_name_range(node, chars)?;
@@ -215,7 +215,9 @@ fn routine_name_range(node: &RakuAstNode) -> Option<(usize, usize)> {
     node.fields.iter().find_map(|field| match &field.value {
         mutsu_syntax::RakuAstFieldValue::Node(item) => {
             let child = item.node_of()?;
-            (child.class == C::Name).then(|| child.source_range()).flatten()
+            (child.class == C::Name)
+                .then(|| child.source_range())
+                .flatten()
         }
         _ => None,
     })
@@ -274,8 +276,9 @@ mod tests {
             .map(|r| {
                 assert_eq!(r.start.line, r.end.line);
                 let line: Vec<u16> = lines[r.start.line as usize].encode_utf16().collect();
-                let s = String::from_utf16(&line[r.start.character as usize..r.end.character as usize])
-                    .unwrap();
+                let s =
+                    String::from_utf16(&line[r.start.character as usize..r.end.character as usize])
+                        .unwrap();
                 format!("{}:{} {s}", r.start.line, r.start.character)
             })
             .collect()
@@ -291,7 +294,8 @@ mod tests {
         })
     }
 
-    const SRC: &str = "my $x = 1;\nsay $x + foo($x); # $x in a comment\nsub foo($y) { my $x = $y; \"$x\"; $x }\n";
+    const SRC: &str =
+        "my $x = 1;\nsay $x + foo($x); # $x in a comment\nsub foo($y) { my $x = $y; \"$x\"; $x }\n";
 
     #[test]
     fn a_variable_use_finds_the_uses_of_its_declaration_only() {
@@ -304,7 +308,10 @@ mod tests {
         assert_eq!(refs(SRC, at(0, 4), true), ["0:3 $x", "1:4 $x", "1:13 $x"]);
         // The inner `my $x`: its uses in the sub body (the one interpolated
         // in a string included), not the outer ones.
-        assert_eq!(refs(SRC, at(2, 18), true), ["2:17 $x", "2:27 $x", "2:32 $x"]);
+        assert_eq!(
+            refs(SRC, at(2, 18), true),
+            ["2:17 $x", "2:27 $x", "2:32 $x"]
+        );
     }
 
     #[test]
