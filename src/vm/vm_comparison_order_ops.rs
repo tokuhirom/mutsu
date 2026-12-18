@@ -724,24 +724,21 @@ fn buf_cmp_bytes(l: &Value, r: &Value) -> std::cmp::Ordering {
 
 pub(super) fn spaceship_ordering(left: &Value, right: &Value) -> std::cmp::Ordering {
     // Unwrap Mixin for comparison
-    let left = match left.view() {
-        ValueView::Mixin(inner, _) => inner.as_ref(),
+    // The Mixin and Bool probes read the tag only (ADR-22594).
+    let left = match left.is_mixin_value().then(|| left.view()) {
+        Some(ValueView::Mixin(inner, _)) => inner.as_ref(),
         _ => left,
     };
-    let right = match right.view() {
-        ValueView::Mixin(inner, _) => inner.as_ref(),
+    let right = match right.is_mixin_value().then(|| right.view()) {
+        Some(ValueView::Mixin(inner, _)) => inner.as_ref(),
         _ => right,
     };
     // A Bool numifies (False → 0, True → 1) in ordered comparison, so
     // `0 cmp False` / `0 <=> False` / `False before 0` all treat it as its
     // Int value, matching Rakudo. Without this it hits the string-comparison
     // fallback below ("0" vs "False") and mis-orders.
-    let normalize_bool = |v: &Value| -> Option<Value> {
-        match v.view() {
-            ValueView::Bool(flag) => Some(Value::int(if flag { 1 } else { 0 })),
-            _ => None,
-        }
-    };
+    let normalize_bool =
+        |v: &Value| -> Option<Value> { v.as_bool().map(|flag| Value::int(i64::from(flag))) };
     let left_norm = normalize_bool(left);
     let right_norm = normalize_bool(right);
     let left = left_norm.as_ref().unwrap_or(left);

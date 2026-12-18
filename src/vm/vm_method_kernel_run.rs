@@ -28,7 +28,7 @@ impl Interpreter {
         if kernel.disabled.load(Relaxed)
             || !kernels_on()
             || super::vm_jit::USER_INFIX_DECLS.load(Relaxed) != 0
-            || self.dispatch.any_routine_wrapped()
+            || self.dispatch.any_routine_rewrapped()
         {
             return None;
         }

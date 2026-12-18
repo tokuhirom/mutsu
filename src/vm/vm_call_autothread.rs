@@ -1053,7 +1053,7 @@ pub(super) fn unwrap_junction_value(
     }
     // Tag-probed: a leaf or a lazy Match (whose `view()` would
     // materialize it) is no Junction.
-    if val.is_scalar_leaf() || val.is_lazy_match_value() {
+    if !(val.is_junction_value() || val.is_scalar_item_value()) {
         return None;
     }
     match val.view() {

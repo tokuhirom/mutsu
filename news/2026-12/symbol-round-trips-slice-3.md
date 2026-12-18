@@ -18,9 +18,14 @@ calls that remained on Anton's application benchmarks:
 - Checks that can only succeed for a qualified name (`Foo::bar`) test for a
   `:` before looking the name up, and the readonly set answers an empty set
   without a lookup.
-- A text method on a plain built-in value walks the catalog's interned MRO.
+- A text method or a list method (`.all`, `.unique`, ...) on a plain built-in
+  value, an unconsumed `Seq` included, walks the catalog's interned MRO
+  instead of rebuilding the MRO as strings per call.
 - About 300 `attributes.as_map().get("literal")` reads use a `sym!` constant.
 
-On a 70x70 Grid-graph shortest-path run, the share of
-`Symbol::{intern, lookup, resolve, as_str}` fell from about 1.7% to 0.65% of
-all instructions.
+Measured with callgrind against a build of the same `main` commit:
+
+| run | all instructions | `Symbol::*` share |
+|---|---|---|
+| Grid-graph shortest path, 70x70 | 16.37G -> 16.24G (-0.8%) | 1.77% -> 0.60% |
+| 1D-integrals (full) | 40.76G -> 39.52G (-3.0%) | 4.83% -> 1.74% |

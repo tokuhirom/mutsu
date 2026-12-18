@@ -150,7 +150,7 @@ fn mark_expr_after_plant(expr: &mut Expr) {
         Expr::MethodCall {
             target, name, args, ..
         } => {
-            if is_noncurrying_pseudo_method(name.resolve().as_str()) {
+            if name.with_str(is_noncurrying_pseudo_method) {
                 mark_value_leaf(target);
             } else {
                 mark_target(target);

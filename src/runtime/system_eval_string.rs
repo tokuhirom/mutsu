@@ -105,8 +105,9 @@ impl Interpreter {
         // program's implicit command-line entry point.  Remember the pre-EVAL
         // routine keys so the restore below can remove only newly introduced
         // GLOBAL::MAIN candidates.
-        let eval_function_keys: rustc_hash::FxHashSet<Symbol> =
-            routine_snapshot.0.keys_materialized().copied().collect();
+        // The snapshot's own table answers "was this key there before": no
+        // copy of the key set per `EVAL` (#22586).
+        let functions_before = std::sync::Arc::clone(&routine_snapshot.0);
         let type_snapshot = self.snapshot_eval_types();
         let env_snapshot = self.env.clone();
         let saved_failed_classes = std::mem::take(&mut self.module.eval_failed_classes);
@@ -249,7 +250,7 @@ impl Interpreter {
                 .types.routines()
                 .functions
                 .keys_materialized()
-                .filter(|key| !eval_function_keys.contains(key))
+                .filter(|key| !functions_before.materialized_contains(**key))
                 .filter(|key| crate::qualified::is_qualified_str(key.as_str()))
                 .copied()
                 .collect();
@@ -261,17 +262,27 @@ impl Interpreter {
         }
         self.restore_routine_registry_eval(routine_snapshot);
         self.types.restore_hidden_local_subsets(hidden_local_subsets);
-        let eval_main_keys: Vec<Symbol> = self
-            .types.routines()
-            .functions
-            .keys_materialized()
-            .filter(|key| {
-                let name = key.resolve();
-                (name == "GLOBAL::MAIN" || name.starts_with("GLOBAL::MAIN/"))
-                    && !eval_function_keys.contains(key)
-            })
-            .copied()
-            .collect();
+        // A unit that registered no routine left the snapshot's table in
+        // place, and so added no MAIN.
+        let eval_main_keys: Vec<Symbol> = if std::sync::Arc::ptr_eq(
+            &self.types.routines().functions,
+            &functions_before,
+        ) {
+            Vec::new()
+        } else {
+            self.types
+                .routines()
+                .functions
+                .keys_materialized()
+                .filter(|key| {
+                    !functions_before.materialized_contains(**key)
+                        && key.with_str(|name| {
+                            name == "GLOBAL::MAIN" || name.starts_with("GLOBAL::MAIN/")
+                        })
+                })
+                .copied()
+                .collect()
+        };
         if !eval_main_keys.is_empty() {
             let mut registry = self.types.routines_mut();
             for key in &eval_main_keys {

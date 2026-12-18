@@ -549,6 +549,10 @@ impl Interpreter {
         // for a later read. Tag-probed, so every other value pays one relaxed
         // check.
         let _ = self.reify_map_grep_prefix(val, 1);
+        // A Bool answers from its tag, without the general view (ADR-22594).
+        if let Some(b) = val.as_bool() {
+            return b;
+        }
         match val.view() {
             ValueView::Package(name) => {
                 let class_name = name.as_str();
@@ -938,7 +942,9 @@ impl Interpreter {
         site: TopicArgSite,
     ) -> Result<Value, RuntimeError> {
         // Upgrade WeakSub to Sub transparently
-        let target = if let ValueView::WeakSub(weak) = target.view() {
+        let target = if target.is_weak_sub_value()
+            && let ValueView::WeakSub(weak) = target.view()
+        {
             match weak.upgrade() {
                 Some(strong) => Value::sub_value(strong),
                 None => return Err(RuntimeError::new("Callable has been freed")),
@@ -948,7 +954,7 @@ impl Interpreter {
         };
         // Invoking a container invokes what it holds: a `&`-attribute bound
         // with `:=` (`&!v := sub () { ... }`) is read as the cell it shares.
-        let target = if matches!(target.view(), ValueView::ContainerRef(_)) {
+        let target = if target.is_container_ref() {
             target.into_deref()
         } else {
             target
@@ -1033,8 +1039,9 @@ impl Interpreter {
 
         // A WalkList is invoked (`$x.WALK(...)()`) by calling each candidate on
         // the original invocant, forwarding any arguments.
-        if let ValueView::Instance { class_name, .. } = target.view()
-            && class_name.as_str() == "WalkList"
+        if target
+            .plain_instance_class()
+            .is_some_and(|class_name| class_name.as_str() == "WalkList")
         {
             return self.walk_list_invoke_direct(&target, args);
         }

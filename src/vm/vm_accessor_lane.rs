@@ -104,9 +104,7 @@ impl Interpreter {
         layout_id: u32,
         entry: u32,
     ) -> Option<Value> {
-        let ValueView::Instance { attributes, .. } = target.view() else {
-            return None;
-        };
+        let crate::value::InstancePeek { attributes, .. } = target.as_instance()?;
         let map = attributes.as_map();
         if map.has_undeclared() || map.layout()?.id() != layout_id {
             return None;
@@ -115,14 +113,11 @@ impl Interpreter {
             .slot_vivify((entry & LANE_SLOT_MASK) as usize)?
             .deref_container();
         drop(map);
-        if matches!(
-            value.view(),
-            ValueView::Array(..) | ValueView::Hash(_) | ValueView::Seq(_)
-        ) {
+        if value.is_array_view_value() || value.is_hash_view_value() || value.is_seq_value() {
             // Decontainerize an Array/Hash/Seq unless the accessor is `is rw`.
             // An aggregate lacking its declared element type still uses the
             // full path, which attaches that metadata.
-            if matches!(value.view(), ValueView::Array(..) | ValueView::Hash(_))
+            if (value.is_array_view_value() || value.is_hash_view_value())
                 && entry & LANE_NEEDS_META != 0
                 && !self.types.has_container_type_metadata(&value)
             {
@@ -221,9 +216,7 @@ impl crate::runtime::resolution_caches::ResolutionCaches {
         method_sym: crate::symbol::Symbol,
         target: &Value,
     ) -> Option<(u32, u32)> {
-        let ValueView::Instance { attributes, .. } = target.view() else {
-            return None;
-        };
+        let crate::value::InstancePeek { attributes, .. } = target.as_instance()?;
         let layout_id = attributes.as_map().layout()?.id();
         let entry = *self.accessor_lane.get(&(layout_id, method_sym))?;
         Some((layout_id, entry))

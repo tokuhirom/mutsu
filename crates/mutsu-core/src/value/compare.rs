@@ -38,9 +38,8 @@ pub fn compare_values(a: &Value, b: &Value) -> i32 {
     // First-class element containers (`ContainerRef`, e.g. a `:=`-bound array
     // slot or a `.grep` rw alias) compare by their inner value — `.sort`/min/max
     // over a grepped/bound array must order the values, not the cells.
-    if matches!(a.view(), ValueView::ContainerRef(_))
-        || matches!(b.view(), ValueView::ContainerRef(_))
-    {
+    // Tag probes (ADR-22594): neither test needs the general view.
+    if a.is_container_ref() || b.is_container_ref() {
         return compare_values(&a.deref_container(), &b.deref_container());
     }
     // A Bool numifies (False → 0, True → 1) when compared against a number or
@@ -50,7 +49,7 @@ pub fn compare_values(a: &Value, b: &Value) -> i32 {
     // (`min False, 0` must keep the first argument). Normalize a Bool operand to
     // its Int value; recursion terminates because neither operand is a Bool after
     // normalization.
-    if matches!(a.view(), ValueView::Bool(_)) || matches!(b.view(), ValueView::Bool(_)) {
+    if a.as_bool().is_some() || b.as_bool().is_some() {
         let normalize = |v: &Value| match v.view() {
             ValueView::Bool(flag) => Value::int(if flag { 1 } else { 0 }),
             _ => v.clone(),

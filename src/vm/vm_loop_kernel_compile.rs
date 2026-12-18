@@ -360,6 +360,7 @@ fn build(
     // Snapshots of the counter and the carried slots at the iteration start.
     let snap_counter = b.declare_var(types::I64);
     let snaps: Vec<Variable> = carried.iter().map(|(_, k)| b.declare_var(ty(*k))).collect();
+    let cmp_memo = super::vm_loop_kernel_strv_cmp::cmp_memo(&mut b, code, shape, &typed.strv);
     let header = b.create_block();
     let bail = b.create_block();
     let exit = b.create_block();
@@ -406,6 +407,7 @@ fn build(
         temps: Default::default(),
         rat_sig,
         strv: typed.strv.clone(),
+        cmp_memo,
     };
     // Each iteration starts from the `Str` value slots' current values
     // (ADR-22513 D4).

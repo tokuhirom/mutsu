@@ -87,7 +87,9 @@ impl Interpreter {
         // A lazy Match is no aggregate, and viewing it would build the
         // attribute map it defers (a `$0` sunk or passed along in an action
         // method paid ~3.7k instructions for that).
-        if value.is_lazy_match_value() {
+        // Only an Array, a Hash or a Mixin over one can carry a composition:
+        // answer every other kind from the tag (ADR-22594).
+        if !(value.is_array_view_value() || value.is_hash_view_value() || value.is_mixin_value()) {
             return None;
         }
         match value.view() {

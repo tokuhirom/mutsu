@@ -29,6 +29,11 @@ pub fn value_type_name(value: &Value) -> &'static str {
     if value.is_iteration_buffer_view() {
         return "IterationBuffer";
     }
+    // A plain instance answers from its tag (its arm below), without the
+    // general view (ADR-22594).
+    if value.plain_instance_class().is_some() {
+        return "Any";
+    }
     match value.view() {
         // A `VarRef` is a transient binder wrapper, not a type: report the type
         // of the variable's value.

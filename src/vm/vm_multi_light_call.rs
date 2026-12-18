@@ -28,6 +28,18 @@ impl Interpreter {
     /// the light bind does not admit for these arguments.
     // Cost: O(a + p), a = arguments (the type keys and one hash probe),
     // p = the winner's parameters (the light bind's admissions), plus the call.
+    /// Whether a named argument carries an Array or Hash: the light named
+    /// bind would bind a detached copy where Raku shares the container.
+    // Cost: one view check per argument.
+    fn passes_container_by_name(args: &[Value]) -> bool {
+        args.iter().any(|arg| {
+            matches!(
+                arg.unwrap_varref().view(),
+                ValueView::Pair(_, val) if matches!(val.view(), ValueView::Array(..) | ValueView::Hash(..))
+            )
+        })
+    }
+
     pub(super) fn try_multi_light_call(
         &mut self,
         code: &CompiledCode,
@@ -107,6 +119,7 @@ impl Interpreter {
         // table); it runs light only inside the caller's own compilation unit,
         // as `compile_and_call_function_def_named`'s light branch requires.
         let owned = hit.body.as_ref();
+        let caller_fns = compiled_fns;
         let Some(cf) = (match owned {
             Some(body) => (self.io.unit_of_source_sym(body.source_file_sym()) == self.current_unit)
                 .then_some(body),
@@ -120,6 +133,11 @@ impl Interpreter {
             Some(body) => body.compiled_fns.as_deref().unwrap_or(compiled_fns),
             None => compiled_fns,
         };
+        if loan_env!(self, routine_is_test_assertion_by_name(name, &args))
+            || self.routine_is_wrapped(name)
+        {
+            return Ok(false);
+        }
         if !self.is_positional_light_call_eligible_where(
             cf,
             name,
@@ -127,10 +145,71 @@ impl Interpreter {
             &args,
             Some(code),
             trust,
-        ) || loan_env!(self, routine_is_test_assertion_by_name(name, &args))
-            || self.routine_is_wrapped(name)
-        {
-            return Ok(false);
+        ) {
+            // A registry-resolved winner the light bind does not take (a
+            // named parameter, a default, `is copy`) still skips the
+            // resolution: it enters through the by-definition call the
+            // generic path would make with it (#22600).
+            if owned.is_none() || !Self::def_binds_without_arg_sources(&hit.def) {
+                return Ok(false);
+            }
+            self.stack.truncate(start);
+            loan_env!(self, set_pending_callsite_line(cl));
+            // Named parameters with fast types and constant defaults bind
+            // through the named light bind, as an `only` sub's do. Without
+            // the arg-source table, an `@`/`%` passed by name could be one
+            // that must share its container, so such a call stays general.
+            if super::vm_call_eligibility::is_light_call_eligible(cf, name)
+                && !Self::passes_container_by_name(&args)
+            {
+                let pushed_dispatch = loan_env!(
+                    self,
+                    push_multi_dispatch_frame_with_winner_sym(
+                        name,
+                        name_sym,
+                        &args,
+                        Some(&hit.def),
+                        site
+                    )
+                );
+                self.dispatch.push_samewith_context(name, None, None);
+                let result = self.call_compiled_function_light(
+                    cf,
+                    &args,
+                    compiled_fns,
+                    name,
+                    name_sym,
+                    site,
+                );
+                self.dispatch.pop_samewith_context();
+                if pushed_dispatch {
+                    self.dispatch.pop_multi_dispatch();
+                }
+                let result = match result {
+                    Ok(v) => loan_env!(self, maybe_fetch_rw_proxy(v, cf.fetches_returned_proxy()))?,
+                    Err(e) => {
+                        self.apply_pending_rw_writeback(code);
+                        return Err(e);
+                    }
+                };
+                self.stack.push(result);
+                self.drain_and_reconcile_after_cached_call(code);
+                return Ok(true);
+            }
+            let fetches_proxy = Self::def_fetches_returned_proxy(&hit.def);
+            let result = self.compile_and_call_function_def_named(
+                &hit.def, args, caller_fns, None, name_sym, site,
+            );
+            let result = match result {
+                Ok(v) => loan_env!(self, maybe_fetch_rw_proxy(v, fetches_proxy))?,
+                Err(e) => {
+                    self.apply_pending_rw_writeback(code);
+                    return Err(e);
+                }
+            };
+            self.stack.push(result);
+            self.drain_and_reconcile_after_cached_call(code);
+            return Ok(true);
         }
         self.stack.truncate(start);
         loan_env!(self, set_pending_callsite_line(cl));
@@ -291,14 +370,14 @@ impl Interpreter {
             None => self.otf_compile_function_def(def),
         };
         if self.io.unit_of_source_sym(cf.source_file_sym()) != self.current_unit
-            || !self.is_positional_light_call_eligible_where(
+            || !(self.is_positional_light_call_eligible_where(
                 &cf,
                 name,
                 Self::positional_light_argc(args),
                 args,
                 Some(code),
                 super::vm_call_eligibility::LightBindTrust::None,
-            )
+            ) || Self::def_binds_without_arg_sources(def))
             || loan_env!(self, routine_is_test_assertion_by_name(name, args))
             || self.routine_is_wrapped(name)
         {
@@ -318,6 +397,16 @@ impl Interpreter {
             key,
             Some(entry),
         );
+    }
+
+    /// Whether `def`'s binder never reads the call site's argument sources
+    /// (which only the generic path hands over): no `is raw`/`is rw`
+    /// parameter and no sigilless one, which bind the caller's variable.
+    // Cost: O(p), p = parameters.
+    fn def_binds_without_arg_sources(def: &crate::ast::FunctionDef) -> bool {
+        def.param_defs
+            .iter()
+            .all(|pd| !pd.sigilless && !pd.traits.iter().any(|t| t == "raw" || t == "rw"))
     }
 
     /// Whether a cached winner's `{*}` proto still stands for this call: it is

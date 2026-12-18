@@ -68,7 +68,7 @@ impl Interpreter {
                 .env()
                 .get_sym(dispatch_key::amp_sym(name_sym))
                 .is_some()
-            || self.dispatch.any_routine_wrapped()
+            || self.dispatch.any_routine_rewrapped()
             || self.module.export_amp_override_names.contains(&name_sym)
             || self.class_lexical_method_callable(code, name_sym).is_some()
         {

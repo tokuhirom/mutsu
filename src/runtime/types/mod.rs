@@ -180,6 +180,11 @@ pub(crate) fn split_object_hash_constraint(constraint: &str) -> (&str, Option<&s
 /// both) even though `.defined` is False for them.
 // Cost: O(1) (a mixin wrapper recurses once per layer).
 pub(crate) fn value_is_concrete(value: &Value) -> bool {
+    // A plain instance answers from its header (ADR-22594): a Failure is
+    // concrete, any other instance is defined.
+    if let Some(class) = value.plain_instance_class() {
+        return crate::value::failure_class::is_failure_class(class) || value_is_defined(value);
+    }
     match value.view() {
         ValueView::Slip(items) if items.is_empty() => true,
         ValueView::Instance { class_name, .. } if crate::value::failure_class::is_failure_class(class_name) => true,
@@ -189,6 +194,15 @@ pub(crate) fn value_is_concrete(value: &Value) -> bool {
 }
 
 pub(crate) fn value_is_defined(value: &Value) -> bool {
+    // The common kinds answer from the tag or the instance header, without
+    // the general view (ADR-22594). Int, Num, Str and Bool are defined; Nil
+    // and a type object are not.
+    if value.is_scalar_leaf() {
+        return !(value.is_nil() || value.is_package_value());
+    }
+    if let Some(class) = value.plain_instance_class() {
+        return !crate::value::failure_class::is_failure_class(class);
+    }
     match value.view() {
         ValueView::Nil | ValueView::Package(_) | ValueView::ParametricRole { .. } => false,
         ValueView::Slip(items) if items.is_empty() => false,
