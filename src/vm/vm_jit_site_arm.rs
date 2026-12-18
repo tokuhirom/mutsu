@@ -400,4 +400,3 @@ pub(super) unsafe extern "C" fn call_method_arm(
         super::vm_jit_helpers::call_site_status(interp, code, r)
     })
 }
-
