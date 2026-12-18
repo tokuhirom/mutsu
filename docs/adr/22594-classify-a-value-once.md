@@ -1,6 +1,6 @@
 # ADR-22594: A value is classified once per operation, not once per layer
 
-- **Status**: Proposed (2026-12-18)
+- **Status**: Accepted (2026-12-18)
 - **Date**: 2026-12-18
 - **Deciders**: tokuhirom, Claude
 - **Issue**: [#22594](https://github.com/tokuhirom/mutsu/issues/22594)
