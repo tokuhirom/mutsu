@@ -1,6 +1,6 @@
 # ADR-22704: Share LTM NFAs between mixins of the same grammar
 
-- **Status**: Proposed (2026-12-19)
+- **Status**: Accepted (2026-12-19)
 - **Date**: 2026-12-19
 - **Deciders**: tokuhirom, Claude
 - **Issue**: [#22704](https://github.com/tokuhirom/mutsu/issues/22704)
