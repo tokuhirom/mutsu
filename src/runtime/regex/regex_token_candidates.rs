@@ -10,12 +10,14 @@
 //! with arguments, a rule redefined) starts without one.
 
 use super::regex_ltm_nfa::LtmNfa;
+use super::regex_ltm_nfa_deps::NfaDep;
 use super::regex_token_resolve::ParsedTokenCandidate;
 use std::ops::Deref;
 use std::sync::{Arc, Mutex};
 
-/// The NFA of a proto and the `TOKEN_DEFS_GEN` it was built under.
-type ProtoNfaSlot = (u64, Arc<LtmNfa>);
+/// The NFA of a proto, the `TOKEN_DEFS_GEN` it was last known valid under,
+/// and the answers its build read (`regex_ltm_nfa_deps`).
+type ProtoNfaSlot = (u64, Arc<LtmNfa>, Arc<Vec<NfaDep>>);
 
 /// A resolved list of subrule candidates, in declaration order.
 pub(in crate::runtime::regex) struct TokenCandidates {
@@ -54,20 +56,25 @@ impl TokenCandidates {
         self.dispatch_failed
     }
 
-    /// The proto NFA built under `generation`, if there is one.
+    /// The proto NFA kept with the list: the generation it was last known
+    /// valid under, the NFA and what its build read.
     // Cost: O(1).
-    pub(super) fn cached_proto_nfa(&self, generation: u64) -> Option<Arc<LtmNfa>> {
+    pub(super) fn cached_proto_nfa(&self) -> Option<(u64, Arc<LtmNfa>, Arc<Vec<NfaDep>>)> {
         let slot = self.proto_nfa.lock().ok()?;
         slot.as_ref()
-            .filter(|(built, _)| *built == generation)
-            .map(|(_, nfa)| Arc::clone(nfa))
+            .map(|(generation, nfa, deps)| (*generation, Arc::clone(nfa), Arc::clone(deps)))
     }
 
-    /// Keep `nfa`, built under `generation`, for the next ranking.
+    /// Keep `nfa`, valid under `generation`, for the next ranking.
     // Cost: O(1).
-    pub(super) fn store_proto_nfa(&self, generation: u64, nfa: &Arc<LtmNfa>) {
+    pub(super) fn store_proto_nfa(
+        &self,
+        generation: u64,
+        nfa: &Arc<LtmNfa>,
+        deps: Arc<Vec<NfaDep>>,
+    ) {
         if let Ok(mut slot) = self.proto_nfa.lock() {
-            *slot = Some((generation, Arc::clone(nfa)));
+            *slot = Some((generation, Arc::clone(nfa), deps));
         }
     }
 }

@@ -23,6 +23,7 @@ use super::super::*;
 use super::regex_helpers::{bounded_declarative_max, named_lookup_is_ws};
 use super::regex_ltm_litend::{open_after_token, open_at_pattern_start, token_keeps_open};
 use super::regex_ltm_nfa::{LeafKind, LtmNfa, NfaNode, NfaRoot, SubKind};
+use super::regex_ltm_nfa_deps::{NfaDep, record};
 use super::regex_ltm_rank::{LtmAtomMode, ltm_atom_mode};
 use super::regex_token_resolve::ParsedTokenCandidate;
 use rustc_hash::FxHashMap as HashMap;
@@ -471,10 +472,11 @@ impl<'a> NfaBuilder<'a> {
         }
         // A body whose parse depends on runtime values is re-parsed per call,
         // so it is resolved when the measurement reaches it.
-        if !self
+        let stable = self
             .interp
-            .rule_body_edges_are_generation_stable(&spec.lookup_name, pkg)
-        {
+            .rule_body_edges_are_generation_stable(&spec.lookup_name, pkg);
+        record(NfaDep::BodyStable(spec.lookup_name.clone(), pkg, stable));
+        if !stable {
             return self.push(NfaNode::DynCall {
                 atom: Box::new(atom.clone()),
                 pkg,
@@ -482,7 +484,13 @@ impl<'a> NfaBuilder<'a> {
                 next,
             });
         }
-        let Some(candidates) = self.interp.resolve_parsed_spec_candidates_in_pkg(&spec, pkg) else {
+        let candidates = self.interp.resolve_parsed_spec_candidates_in_pkg(&spec, pkg);
+        record(NfaDep::Candidates(
+            spec.clone(),
+            pkg,
+            candidates.as_ref().map(Arc::downgrade),
+        ));
+        let Some(candidates) = candidates else {
             return self.push(NfaNode::DynCall {
                 atom: Box::new(atom.clone()),
                 pkg,
@@ -494,12 +502,13 @@ impl<'a> NfaBuilder<'a> {
             // A plain method of the grammar is user code with no NFA: a fate,
             // as in Rakudo. Anything else is a builtin assertion (`<ident>`,
             // `<alpha>`, ...) the plural matcher answers at simulation time.
-            if self
+            let overloads = self
                 .interp
                 .types.registry()
                 .user_method_overloads(pkg.as_str(), &spec.lookup_name)
-                .is_some()
-            {
+                .is_some();
+            record(NfaDep::MethodOverload(pkg, spec.lookup_name.clone(), overloads));
+            if overloads {
                 return self.fate();
             }
             return self.push(NfaNode::Leaf {
