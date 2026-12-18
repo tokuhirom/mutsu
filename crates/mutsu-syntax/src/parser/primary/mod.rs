@@ -16,6 +16,7 @@ pub use misc::{
 pub(in crate::parser) mod fragment_attempts;
 mod hexfloat;
 mod number;
+mod plain_number;
 pub use number::{decimal_literal_value, numeric_literal_value};
 pub(in crate::parser) mod quote_adverbs;
 pub mod regex;
@@ -1041,6 +1042,9 @@ fn primary_term<'a>(input: &'a str, fresh: &mut bool) -> PResult<'a, Expr> {
             };
         }
 
+        if let Some(plain) = plain_number::plain_literal(input) {
+            return numish_slang(input, Ok(plain));
+        }
         try_primary!(numish_slang(input, number::dot_decimal(input)));
         try_primary!(hexfloat::hex_float(input));
         try_primary!(numish_slang(input, number::decimal(input)));

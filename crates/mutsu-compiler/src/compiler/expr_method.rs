@@ -410,7 +410,8 @@ impl Compiler {
         }
         self.emit_deferred_slips(&deferred_slips);
         let name_idx = self.code.add_constant(Value::str(name.resolve()));
-        let modifier_idx = modifier.map(|m| self.code.add_constant(Value::str(m.to_string())));
+        let modifier_idx =
+            modifier.map(|m| self.code.add_unshared_constant(Value::str(m.to_string())));
         // Use CallMethod (non-mut) for read-only special variables like $!
         // so they benefit from the Nil dispatch path in CallMethod. `$/` is
         // the same: a method call on it (`$/.subst(...)`) must not write the
@@ -478,7 +479,8 @@ impl Compiler {
             let target_slot = self.local_map.get(&var_name).copied();
             let name_resolved = name.resolve();
             let arity = args.len() as u32;
-            let modifier_idx = modifier.map(|m| self.code.add_constant(Value::str(m.to_string())));
+            let modifier_idx =
+                modifier.map(|m| self.code.add_unshared_constant(Value::str(m.to_string())));
             let var_name_idx = self.code.add_constant(Value::str(var_name));
             self.compile_expr(idx_target);
             self.compile_expr(idx_key);
@@ -1082,7 +1084,8 @@ impl Compiler {
             return;
         }
         let name_idx = self.code.add_constant(Value::str(name.resolve()));
-        let modifier_idx = modifier.map(|m| self.code.add_constant(Value::str(m.to_string())));
+        let modifier_idx =
+            modifier.map(|m| self.code.add_unshared_constant(Value::str(m.to_string())));
         self.code.emit(OpCode::CallMethod {
             name_idx,
             arity,
@@ -1216,7 +1219,8 @@ impl Compiler {
         for arg in args {
             self.compile_method_arg(arg);
         }
-        let modifier_idx = modifier.map(|m| self.code.add_constant(Value::str(m.to_string())));
+        let modifier_idx =
+            modifier.map(|m| self.code.add_unshared_constant(Value::str(m.to_string())));
         if let Some(var_name) = target_var_name {
             let target_slot = self.local_map.get(&var_name).copied();
             let target_name_idx = self.code.add_constant(Value::str(var_name));
@@ -1290,7 +1294,8 @@ impl Compiler {
             self.compile_method_arg(arg);
         }
         let name_idx = self.code.add_constant(Value::str(name.resolve()));
-        let modifier_idx = modifier.map(|m| self.code.add_constant(Value::str(m.to_string())));
+        let modifier_idx =
+            modifier.map(|m| self.code.add_unshared_constant(Value::str(m.to_string())));
         // For a plain `@`/`%` variable target, record its name so a mutating
         // hyper (`@a>>++`) writes back precisely to that binding rather than to
         // every Arc-identity-sharing binding (which corrupts COW copies like
@@ -1332,7 +1337,8 @@ impl Compiler {
         for arg in args {
             self.compile_method_arg(arg);
         }
-        let modifier_idx = modifier.map(|m| self.code.add_constant(Value::str(m.to_string())));
+        let modifier_idx =
+            modifier.map(|m| self.code.add_unshared_constant(Value::str(m.to_string())));
         self.code.emit(OpCode::HyperMethodCallDynamic {
             arity,
             modifier_idx,
