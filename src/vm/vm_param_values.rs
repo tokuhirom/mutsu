@@ -49,12 +49,13 @@ impl<'a> ParamValues<'a> {
             self.len
         );
         let entry = match i.checked_sub(INLINE) {
-            None => self.inline[i]
-                .as_mut()
-                .expect("an index below `len` and `INLINE` is filled"),
-            Some(rest) => &mut self.spill[rest],
+            None => self.inline[i].as_mut(),
+            Some(rest) => self.spill.get_mut(rest),
         };
-        std::mem::replace(&mut entry.2, Value::NIL)
+        // An index below `len` is always filled; an empty one reads as Nil.
+        entry.map_or(Value::NIL, |entry| {
+            std::mem::replace(&mut entry.2, Value::NIL)
+        })
     }
 
     pub(super) fn len(&self) -> usize {
