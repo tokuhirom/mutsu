@@ -155,7 +155,7 @@ impl Interpreter {
             }
             // A token changed somewhere since: the NFA still stands when
             // every answer its build read is the same (#22704).
-            if self.nfa_deps_hold(&deps) {
+            if self.nfa_deps_hold(&deps, nfa.root_pkg, nfa.root_pkg) {
                 #[cfg(debug_assertions)]
                 {
                     let fresh = NfaBuilder::new(self, 0).build_proto(candidates, proto_root_pkg(candidates));
@@ -168,7 +168,8 @@ impl Interpreter {
                 return nfa;
             }
         }
-        let (nfa, deps) = super::regex_ltm_nfa_deps::recording(|| {
+        let root = proto_root_pkg(candidates);
+        let (nfa, deps) = super::regex_ltm_nfa_deps::recording(root, || {
             NfaBuilder::new(self, 0).build_proto(candidates, proto_root_pkg(candidates))
         });
         let nfa = Arc::new(nfa);

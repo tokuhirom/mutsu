@@ -27,6 +27,10 @@ pub(in crate::runtime::regex) struct TokenCandidates {
     /// (`regex_multi_dispatch`). `list` is then every candidate, for an
     /// analysis to read; the call that runs raises the error.
     dispatch_failed: bool,
+    /// The raw candidates the list was parsed from, one per entry, when the
+    /// list came from the argument-less memo: what an NFA compares a
+    /// sibling package's resolution by (ADR-22704 D2).
+    raw: Option<Arc<Vec<super::regex_token_resolve::RawTokenCandidate>>>,
 }
 
 impl TokenCandidates {
@@ -36,7 +40,28 @@ impl TokenCandidates {
             list,
             proto_nfa: Mutex::new(None),
             dispatch_failed: false,
+            raw: None,
         }
+    }
+
+    /// `list` with the raw candidates it was parsed from, one per entry.
+    // Cost: O(1).
+    pub(in crate::runtime::regex) fn with_raw(
+        list: Vec<ParsedTokenCandidate>,
+        raw: Arc<Vec<super::regex_token_resolve::RawTokenCandidate>>,
+    ) -> Self {
+        TokenCandidates {
+            raw: Some(raw),
+            ..Self::new(list)
+        }
+    }
+
+    /// The raw candidates, when known (see [`Self::raw`]'s field).
+    // Cost: O(1).
+    pub(in crate::runtime::regex) fn raw(
+        &self,
+    ) -> Option<&Arc<Vec<super::regex_token_resolve::RawTokenCandidate>>> {
+        self.raw.as_ref()
     }
 
     /// The candidates of a call whose multi dispatch died; see

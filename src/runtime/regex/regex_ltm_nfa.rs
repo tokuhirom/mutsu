@@ -341,12 +341,29 @@ impl Interpreter {
         if let Some(nfa) = cached_ltm_nfa(&pattern.engine().ltm_nfa, pkg, ignore_case, generation) {
             return nfa;
         }
-        let nfa = Arc::new(super::regex_ltm_nfa_build::NfaBuilder::new(self, 0).build(
-            pattern,
-            pkg,
-            ignore_case,
-        ));
+        // Another package's build of the same syntax, when every question its
+        // build asked gets the same answer here (ADR-22704 D3).
+        let key = super::regex_ltm_nfa_share::share_enabled()
+            .then(|| super::regex_ltm_nfa_share::syntax_key(pattern, ignore_case))
+            .flatten();
+        if let Some(key) = &key
+            && let Some(nfa) = self.shared_ltm_nfa(key, pkg, pattern)
+        {
+            store_ltm_nfa(&pattern.engine().ltm_nfa, pkg, ignore_case, generation, &nfa);
+            return nfa;
+        }
+        let (nfa, deps) = super::regex_ltm_nfa_deps::recording(pkg, || {
+            super::regex_ltm_nfa_build::NfaBuilder::new(self, 0).build(pattern, pkg, ignore_case)
+        });
+        let nfa = Arc::new(nfa);
         store_ltm_nfa(&pattern.engine().ltm_nfa, pkg, ignore_case, generation, &nfa);
+        // Shared only when no token changed while it was built: its answers
+        // are then all of one generation.
+        if let Some(key) = key
+            && token_generation() == generation
+        {
+            super::regex_ltm_nfa_share::share(key, &nfa, deps);
+        }
         nfa
     }
 }
