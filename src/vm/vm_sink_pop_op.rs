@@ -162,7 +162,7 @@ impl Interpreter {
                 // recorded for this frame is drained here as an ordinary
                 // method call drains it (same as CallDefined).
                 let _ =
-                    self.vm_run_instance_method(&cn, attrs, "sink", Vec::new(), Some(val.clone()));
+                    self.vm_run_instance_method(cn, attrs, "sink", Vec::new(), Some(val.clone()));
                 self.apply_pending_caller_var_writeback(code);
                 *ip += 1;
                 return Ok(());
