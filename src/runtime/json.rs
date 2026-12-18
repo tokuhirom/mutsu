@@ -171,7 +171,7 @@ fn jsonify(
                 jsonify(&value.to_value(), opts, level, depth + 1, out)?;
             } else {
                 out.push('"');
-                escape_str(&key.resolve(), out);
+                escape_str(key.as_str(), out);
                 out.push('"');
             }
         }
@@ -181,7 +181,7 @@ fn jsonify(
             class_name,
             attributes,
             ..
-        } if class_name.resolve() == "Instant" => {
+        } if class_name.as_str() == "Instant" => {
             use crate::builtins::methods_0arg::temporal;
             let tai = attributes
                 .as_map()
@@ -214,7 +214,7 @@ fn jsonify(
             class_name,
             attributes,
             ..
-        } if rational_pun_class(&class_name.resolve()) => {
+        } if rational_pun_class(class_name.as_str()) => {
             let attrs = attributes.as_map();
             match (attrs.get("numerator"), attrs.get("denominator")) {
                 (Some(n), Some(d)) => {
@@ -229,7 +229,7 @@ fn jsonify(
             class_name,
             attributes,
             ..
-        } if class_name.resolve() == "Duration" => {
+        } if class_name.as_str() == "Duration" => {
             let num = attributes
                 .as_map()
                 .get("value")

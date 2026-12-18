@@ -137,7 +137,7 @@ impl Interpreter {
             Err(err) => {
                 // rakudo's message renders the `IO::Path` itself with `.raku`,
                 // followed by the reason the walk stopped.
-                let raku = self.io_path_raku(&class_name.resolve(), attributes);
+                let raku = self.io_path_raku(class_name.as_str(), attributes);
                 let reason = err.message.to_string();
                 return Ok(self.make_io_resolve_failure(
                     Value::make_instance(class_name, attributes.clone()),

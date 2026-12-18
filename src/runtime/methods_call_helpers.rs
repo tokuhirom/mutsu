@@ -447,7 +447,7 @@ impl Interpreter {
                     class_name,
                     attributes,
                     ..
-                } if crate::runtime::utils::is_buf_or_blob_class(&class_name.resolve()) => {
+                } if crate::runtime::utils::is_buf_or_blob_class(class_name.as_str()) => {
                     // Extract bytes from Buf/Blob instance and cycle them
                     let pattern: Vec<Value> =
                         crate::value::value_buf::buf_elems_or_empty(&attributes);

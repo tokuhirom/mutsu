@@ -311,7 +311,7 @@ impl Interpreter {
             // bare subclass instance, as before, rather than dying.
             let rakuast_parent = mro
                 .iter()
-                .any(|n| crate::rakuast::is_registered_type_object(&n.resolve()));
+                .any(|n| crate::rakuast::is_registered_type_object(n.as_str()));
             if !rakuast_parent
                 && !self.types.class_does_baggy_or_setty(&class_name)
                 && !super::methods_object_dispatch_new::default_new_accepts_positionals(
@@ -458,7 +458,7 @@ impl Interpreter {
         // An `is List` subclass reads through its storage as an `is Array`
         // one does; only an `Array` writes to it.
         let (is_array, is_list) = {
-            let mro = self.types.mro_readonly(&class_name.resolve());
+            let mro = self.types.mro_readonly(class_name.as_str());
             (
                 mro.iter().any(|n| n == "Array"),
                 mro.iter().any(|n| n == "List"),
@@ -554,12 +554,12 @@ impl Interpreter {
         };
         if !InstanceBacking::Hash.is_in(&attributes)
             || !self
-                .types.mro_readonly(&class_name.resolve())
+                .types.mro_readonly(class_name.as_str())
                 .iter()
                 .any(|n| Self::is_associative_base(n))
                 && self
                     .types.registry()
-                    .role_associative_base(&class_name.resolve())
+                    .role_associative_base(class_name.as_str())
                     .is_none()
         {
             return None;
@@ -1077,7 +1077,7 @@ impl Interpreter {
                         ValueView::Instance { class_name, .. }
                             if want_container && args.is_empty() =>
                         {
-                            self.rw_accessor_container(&invocant, &class_name.resolve(), &name)
+                            self.rw_accessor_container(&invocant, class_name.as_str(), &name)
                         }
                         _ => None,
                     };

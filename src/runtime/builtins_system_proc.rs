@@ -328,7 +328,7 @@ fn extract_in_option(value: &Value, opts: &mut ProcOptions) {
         attributes,
         ..
     } = value.view()
-        && class_name.resolve() == "IO::Handle"
+        && class_name.as_str() == "IO::Handle"
         && let Some(id) = attributes.as_map().get("handle").and_then(|v| v.as_int())
     {
         opts.in_handle_id = Some(id as usize);
@@ -339,7 +339,7 @@ fn extract_in_option(value: &Value, opts: &mut ProcOptions) {
         attributes,
         ..
     } = value.view()
-        && class_name.resolve() == "IO::Pipe"
+        && class_name.as_str() == "IO::Pipe"
     {
         opts.capture_in = true;
         if let Some(pid) = attributes.as_map().get("live-pid").and_then(|v| v.as_int()) {
@@ -390,7 +390,7 @@ fn extract_err_option(value: &Value, opts: &mut ProcOptions) {
         attributes,
         ..
     } = value.view()
-        && class_name.resolve() == "IO::Handle"
+        && class_name.as_str() == "IO::Handle"
         && let Some(id) = attributes.as_map().get("handle").and_then(|v| v.as_int())
     {
         opts.err_handle_id = Some(id as usize);
@@ -418,7 +418,7 @@ fn extract_out_option(value: &Value, opts: &mut ProcOptions) {
         attributes,
         ..
     } = value.view()
-        && class_name.resolve() == "IO::Handle"
+        && class_name.as_str() == "IO::Handle"
         && let Some(id) = attributes.as_map().get("handle").and_then(|v| v.as_int())
     {
         opts.out_handle_id = Some(id as usize);

@@ -39,7 +39,7 @@ impl Interpreter {
         {
             return *file;
         }
-        let file = self.rule_def_file_sym(pkg, &rule.resolve());
+        let file = self.rule_def_file_sym(pkg, rule.as_str());
         self.caches
             .rule_def_file_cache
             .insert((pkg, rule), (generation, file));

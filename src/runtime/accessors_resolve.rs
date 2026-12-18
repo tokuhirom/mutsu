@@ -119,7 +119,7 @@ impl Interpreter {
         let writes_free_vars = compiled_body.get::<crate::compiled_lazy::RoutineBody>().map(|body| body.get()).is_none_or(|cf| {
             !cf.code.free_var_writes.is_empty() || !cf.code.free_var_container_writes.is_empty()
         });
-        let stable_id = self.registration_clone_id(&def.package.resolve(), &def.name.resolve());
+        let stable_id = self.registration_clone_id(def.package.as_str(), def.name.as_str());
         // The routine's own bytecode rides along, so calling this code object runs
         // compiled code instead of re-compiling the AST body copied below
         // (ADR-0019 C6c).
@@ -1267,7 +1267,7 @@ impl crate::runtime::type_state::TypeState {
         registry.classes.get(class_name)?;
         for method_name in registry.owner_method_names(class_name) {
             let Some(overloads) =
-                registry.user_method_overloads(class_name, &method_name.resolve())
+                registry.user_method_overloads(class_name, method_name.as_str())
             else {
                 continue;
             };

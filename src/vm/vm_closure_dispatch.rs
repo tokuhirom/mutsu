@@ -924,7 +924,7 @@ impl Interpreter {
                         e,
                         &crate::runtime::call_site::CallSite::none(),
                         data.package,
-                        &data.name.resolve(),
+                        data.name.as_str(),
                         &data.param_defs,
                         &args,
                     ));
@@ -1834,7 +1834,7 @@ impl Interpreter {
                 ValueView::Str(s) => Some(s.to_string()),
                 _ => None,
             })
-            .map(|spec| self.resolve_return_spec_in(&data.package.resolve(), &spec));
+            .map(|spec| self.resolve_return_spec_in(data.package.as_str(), &spec));
 
         // Environment writeback: merge changes back to caller
         let frame = self.pop_call_frame();

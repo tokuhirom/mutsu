@@ -273,7 +273,7 @@ impl Interpreter {
                 let (pkg, token_name) = (pkg.as_str(), token_name.as_str());
                 let mut seen: std::collections::HashSet<String> = defs
                     .iter()
-                    .map(|d| token_def_identity(&d.name.resolve(), token_name))
+                    .map(|d| token_def_identity(d.name.as_str(), token_name))
                     .collect();
                 for ancestor in self.types.mro_readonly(pkg) {
                     if ancestor == pkg {

@@ -352,7 +352,7 @@ pub(super) fn order_to_int(result: &Value) -> i32 {
         }
         ValueView::Enum {
             enum_type, value, ..
-        } if enum_type.resolve() == "Order" => match value {
+        } if enum_type.as_str() == "Order" => match value {
             crate::value::EnumValue::Int(n) => (*n as i32).signum(),
             _ => 0,
         },

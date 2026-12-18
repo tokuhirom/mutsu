@@ -83,7 +83,7 @@ impl Interpreter {
                 class_name,
                 attributes,
                 ..
-            } if class_name.resolve() == "CompUnit::DependencySpecification" => {
+            } if class_name.as_str() == "CompUnit::DependencySpecification" => {
                 let sn = attributes
                     .as_map()
                     .get("short-name")

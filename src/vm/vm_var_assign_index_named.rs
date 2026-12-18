@@ -1400,7 +1400,7 @@ impl Interpreter {
         let is_shadowing_user_class = matches!(
             self.place_env_get_sym(place, var_sym).map(Value::view),
             Some(ValueView::Instance { class_name, .. })
-                if self.is_container_subclass(&class_name.resolve())
+                if self.is_container_subclass(class_name.as_str())
         );
         if declared_type.as_deref().is_some_and(|t| t == "Map") && !is_shadowing_user_class {
             let is_ro_constant_hash = var_name.starts_with('%')
@@ -2240,11 +2240,10 @@ impl Interpreter {
                     // each key's element object as the single-key store does.
                     if let Some(ValueView::Package(sym)) =
                         self.place_env_get_sym(place, var_sym).map(Value::view)
-                        && matches!(sym.resolve().as_str(), "MixHash" | "BagHash" | "SetHash")
+                        && matches!(sym.as_str(), "MixHash" | "BagHash" | "SetHash")
                     {
-                        let empty = crate::vm::vm_quanthash_autoviv::empty_mutable_quanthash(
-                            &sym.resolve(),
-                        );
+                        let empty =
+                            crate::vm::vm_quanthash_autoviv::empty_mutable_quanthash(sym.as_str());
                         self.place_env_insert(place, &var_name, empty);
                     }
                     let (is_set, is_bag, is_mix, is_mut) =
@@ -2570,7 +2569,7 @@ impl Interpreter {
                     index_target_deref.as_ref().map(Value::view),
                     Some(ValueView::Package(sym))
                         if matches!(
-                            sym.resolve().as_str(),
+                            sym.as_str(),
                             "Set" | "SetHash" | "Bag" | "BagHash" | "Mix" | "MixHash"
                         )
                 ) || self
@@ -2901,7 +2900,7 @@ impl Interpreter {
                     attributes,
                     ..
                 }) = self.place_env_get_sym(place, var_sym).map(Value::view)
-                    && self.is_container_subclass(&class_name.resolve())
+                    && self.is_container_subclass(class_name.as_str())
                 {
                     let cn = class_name.resolve();
                     if self.class_inherits_from_immutable_setty(&cn) {
@@ -3236,13 +3235,13 @@ impl Interpreter {
                         }
                         self.mark_initialized_index(place, &var_name, encoded_idx.clone());
                     } else if let ValueView::Package(sym) = container.view()
-                        && matches!(sym.resolve().as_str(), "MixHash" | "BagHash" | "SetHash")
+                        && matches!(sym.as_str(), "MixHash" | "BagHash" | "SetHash")
                     {
                         // Autovivify typed containers: MixHash, BagHash, SetHash
                         // (the store key is the `.WHICH` string; record the key
                         // object so `.keys` reports it).
                         *container = crate::vm::vm_quanthash_autoviv::autoviv_quanthash_with_key(
-                            &sym.resolve(),
+                            sym.as_str(),
                             &key,
                             &idx,
                             &val,
@@ -7147,14 +7146,14 @@ fn write_buf_element_if_buf_instance(
     else {
         return Ok(false);
     };
-    if !crate::runtime::utils::is_native_elems_class(&class_name.resolve())
+    if !crate::runtime::utils::is_native_elems_class(class_name.as_str())
         || !crate::value::value_buf::has_buf_elems(&attributes)
     {
         return Ok(false);
     }
     // A Blob is immutable however it is reached (`$m<k>[0] = 9` on a Map
     // of Blobs), as the direct `$blob[0] = 9` store refuses it.
-    if crate::runtime::utils::is_blob_like_class(&class_name.resolve()) {
+    if crate::runtime::utils::is_blob_like_class(class_name.as_str()) {
         return Err(RuntimeError::assignment_ro(Some("Blob")));
     }
     let Ok(pos) = pos.parse::<usize>() else {
@@ -7571,6 +7570,6 @@ impl crate::runtime::type_state::TypeState {
         !self
             .class_mro(class_name)
             .iter()
-            .any(|parent| CONTAINER_BASES.contains(&parent.resolve().as_str()))
+            .any(|parent| CONTAINER_BASES.contains(&parent.as_str()))
     }
 }

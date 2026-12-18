@@ -251,7 +251,7 @@ impl Interpreter {
         for def in defs {
             // `:sym<x>`, `:<x>` and bare `:x` candidates all name their variant, so
             // the start-rule action dispatch finds `method rule:x` for each.
-            let sym = Self::extract_variant_ident(&def.name.resolve());
+            let sym = Self::extract_variant_ident(def.name.as_str());
             let evaluated = match self.eval_token_def(&def, arg_values) {
                 Ok(evaluated) => evaluated,
                 Err(err) if multi => {

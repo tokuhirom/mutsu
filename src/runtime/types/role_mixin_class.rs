@@ -690,7 +690,7 @@ impl Interpreter {
             Some(":U") if !is_type_object => return Some(false),
             _ => {}
         }
-        if !self.type_matches_value(&base.resolve(), value) {
+        if !self.type_matches_value(base.as_str(), value) {
             return Some(false);
         }
         Some(

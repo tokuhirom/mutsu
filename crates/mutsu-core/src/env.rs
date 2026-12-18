@@ -3313,7 +3313,7 @@ impl Env {
         }
         if let Some(tomb) = &self.tombstones {
             for k in tomb.iter() {
-                out.remove(&k.resolve());
+                out.remove(k.as_str());
             }
         }
         for (k, v) in self.inner.iter() {

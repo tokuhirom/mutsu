@@ -25,7 +25,7 @@ impl Interpreter {
         else {
             return None;
         };
-        if !Self::is_io_path_lexical_class(&class_name.resolve()) {
+        if !Self::is_io_path_lexical_class(class_name.as_str()) {
             return None;
         }
         let rest: Vec<Value> = args

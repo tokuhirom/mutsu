@@ -214,7 +214,11 @@ impl Interpreter {
             code.and_then(|c| self.locals_get_by_name(c, ampname))
                 // The declaration-scoped binding beats a caller's same-named
                 // `my &name` in env, as for a `&name` read.
-                .or_else(|| code.and_then(|c| self.declared_scope_amp_var_for(c, name)))
+                .or_else(|| {
+                    code.and_then(|c| {
+                        self.declared_scope_amp_var_for(c, name, Symbol::intern(name))
+                    })
+                })
                 .or_else(|| self.env().get(ampname).cloned())
                 // An imported CODE variable (`our &f is export`, or a sub
                 // generated into a module's `EXPORT::` stash) is a lexical of
@@ -1131,7 +1135,7 @@ impl Interpreter {
                     // cell, a sigilless alias, a captured outer) and nothing
                     // is written back by name (ADR-19693 D1).
                     if let Some((sym, _, None)) = arg.as_varref()
-                        && !sym.resolve().contains("\u{0}idx\u{0}")
+                        && !sym.as_str().contains("\u{0}idx\u{0}")
                     {
                         let name = sym.resolve();
                         let slot = self.find_local_slot(code, &name).map(|s| s as u32);
@@ -2244,9 +2248,9 @@ impl Interpreter {
         };
         let mut target = match captured.or(own_private_attr) {
             Some(v) => v,
-            None => match self.declared_scope_amp_var_for(code, &name) {
+            None => match self.declared_scope_amp_var_for(code, &name, name_sym) {
                 Some(v) => v,
-                None => self.resolve_amp_var_for(code, &name),
+                None => self.resolve_amp_var_for(code, &name, name_sym),
             },
         };
         // A `&`-sigil binding may live only in this frame's LOCAL SLOT, never in
@@ -3933,7 +3937,7 @@ impl Interpreter {
         let pushed_samewith = shared.code.uses_samewith;
         if pushed_samewith {
             self.dispatch
-                .push_samewith_context(&name.resolve(), None, None);
+                .push_samewith_context(name.as_str(), None, None);
         }
         let result = self.call_compiled_function_named(shared, args, fns, pkg, name, site);
         if pushed_samewith {
@@ -3985,9 +3989,7 @@ unsafe fn ic_target(
 /// around a same-named inner import calls that import, not itself.
 pub(super) fn callable_declared_in_unit_of(callable: &Value, code: &CompiledCode) -> bool {
     match (callable.view(), code.source_file) {
-        (ValueView::Sub(sub), Some(file)) => {
-            sub.source_file.as_deref() == Some(file.resolve().as_str())
-        }
+        (ValueView::Sub(sub), Some(file)) => sub.source_file.as_deref() == Some(file.as_str()),
         _ => false,
     }
 }

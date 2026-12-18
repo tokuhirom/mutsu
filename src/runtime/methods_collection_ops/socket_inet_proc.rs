@@ -516,7 +516,7 @@ impl crate::runtime::type_state::TypeState {
                 if name == crate::sym!("Promise") {
                     Some("Promise".to_string())
                 } else if self
-                    .class_mro(&name.resolve())
+                    .class_mro(name.as_str())
                     .contains(&crate::sym!("Promise"))
                 {
                     // Keep the raw (possibly ADR-0047-mangled, e.g.

@@ -65,7 +65,7 @@ impl Interpreter {
                     .map(|(_, args)| (!args.is_empty()).then(|| args.clone()))
                     .collect();
                 let mixin_class =
-                    self.ensure_mixin_class_with_args(&base.resolve(), &role_names, &role_args)?;
+                    self.ensure_mixin_class_with_args(base.as_str(), &role_names, &role_args)?;
                 self.record_carray_mixin_array_type(&mixin_class, &applications)?;
             }
         }
@@ -84,7 +84,7 @@ impl Interpreter {
                 && crate::runtime::slang_activation::is_slang_handle_class(class_name.as_str())
             {
                 return Ok(crate::runtime::slang_activation::slang_handle_mixin(
-                    &class_name.resolve(),
+                    class_name.as_str(),
                     &attributes.as_map(),
                     &args[1..],
                 ));
@@ -388,26 +388,26 @@ impl Interpreter {
                 ValueView::Package(name) => self
                     .types
                     .type_metadata
-                    .get(&name.resolve())
+                    .get(name.as_str())
                     .and_then(|m| m.get("__set_name__"))
                     .map(Value::to_string_value)
                     .unwrap_or_else(|| {
-                        crate::value::user_facing_type_name(&name.resolve()).to_string()
+                        crate::value::user_facing_type_name(name.as_str()).to_string()
                     }),
                 ValueView::Instance { class_name, .. } => self
                     .types
                     .type_metadata
-                    .get(&class_name.resolve())
+                    .get(class_name.as_str())
                     .and_then(|m| m.get("__set_name__"))
                     .map(Value::to_string_value)
                     .unwrap_or_else(|| {
-                        crate::value::user_facing_type_name(&class_name.resolve()).to_string()
+                        crate::value::user_facing_type_name(class_name.as_str()).to_string()
                     }),
                 ValueView::ParametricRole {
                     base_name,
                     type_args,
                 } => {
-                    crate::value::parametric_role_display_name(&base_name.resolve(), type_args)
+                    crate::value::parametric_role_display_name(base_name.as_str(), type_args)
                 }
                 // A concrete builtin value (`5`, `"x"`, `%h`, ...): honor
                 // a process-wide rename of its type via

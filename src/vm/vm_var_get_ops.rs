@@ -51,7 +51,7 @@ impl Interpreter {
             .or_else(|| self.resolve_type_in_current_package(name))
             .or_else(
                 || match self.module.package_symbol_alias(name).map(Value::view) {
-                    Some(ValueView::Package(target)) if self.has_type_direct(&target.resolve()) => {
+                    Some(ValueView::Package(target)) if self.has_type_direct(target.as_str()) => {
                         Some(target.resolve())
                     }
                     _ => None,
@@ -1619,7 +1619,7 @@ impl Interpreter {
         let env_entry_is_placeholder = match self.env().get(name).map(Value::view) {
             None => true,
             Some(ValueView::Nil) => true,
-            Some(ValueView::Package(pkg)) => pkg.resolve() == "Any" && name != "Any",
+            Some(ValueView::Package(pkg)) => pkg.as_str() == "Any" && name != "Any",
             Some(_) => false,
         };
         if !env_entry_is_placeholder {

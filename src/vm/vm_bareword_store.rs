@@ -147,8 +147,8 @@ impl Interpreter {
                 && name == key.resolve()
             {
                 return Err(RuntimeError::assignment_ro_typename(
-                    &enum_type.resolve(),
-                    &key.resolve(),
+                    enum_type.as_str(),
+                    key.as_str(),
                 ));
             }
         }

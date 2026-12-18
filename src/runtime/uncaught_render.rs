@@ -66,7 +66,7 @@ impl Interpreter {
         let crate::value::ValueView::Instance { class_name, .. } = exc.view() else {
             return None;
         };
-        if !self.has_user_method(&class_name.resolve(), "message") {
+        if !self.has_user_method(class_name.as_str(), "message") {
             return None;
         }
         Some(self.exception_message_or_died_with(exc))

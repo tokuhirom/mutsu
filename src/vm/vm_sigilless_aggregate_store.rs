@@ -47,7 +47,7 @@ impl Interpreter {
     fn sigilless_nil_reset_value(&mut self, name: Symbol, bound: Option<&Value>) -> Option<Value> {
         if self
             .env()
-            .get_sym(crate::runtime::sigilless_alias_key(&name.resolve()))
+            .get_sym(crate::runtime::sigilless_alias_key(name.as_str()))
             .is_some_and(|v| matches!(v.view(), ValueView::Str(_)))
         {
             return None;

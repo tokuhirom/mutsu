@@ -28,7 +28,7 @@ impl Interpreter {
         else {
             return None;
         };
-        if !self.types.is_method_object_class(&class_name.resolve()) {
+        if !self.types.is_method_object_class(class_name.as_str()) {
             return None;
         }
         // A `Method`'s `candidates`/`dispatchees` are its dispatcher's own
@@ -36,14 +36,14 @@ impl Interpreter {
         // a `does` mixed into it since (#19955).
         if op.lists_candidates()
             && args.is_empty()
-            && matches!(class_name.resolve().as_str(), "Method" | "Submethod")
+            && matches!(class_name.as_str(), "Method" | "Submethod")
         {
             let (items, _) = attributes.as_map().get("candidates").cloned()?.into_array()?;
             return Some(Ok(Value::array(items.to_vec())));
         }
         if op == CodeOp::Assuming
             && matches!(
-                class_name.resolve().as_str(),
+                class_name.as_str(),
                 "Method" | "Submethod" | "Regex"
             )
             && let Some(callable) = attributes.as_map().get("__mutsu_method_callable")
@@ -71,7 +71,7 @@ impl Interpreter {
         }
         if op == CodeOp::Cando
             && args.len() == 1
-            && matches!(class_name.resolve().as_str(), "Method" | "Submethod")
+            && matches!(class_name.as_str(), "Method" | "Submethod")
         {
             return Some(self.method_object_cando(&target, &args[0]));
         }
@@ -80,7 +80,7 @@ impl Interpreter {
         // invocant by reusing the existing captured multi-dispatch call
         // path rather than re-entering named method lookup on every call.
         if op == CodeOp::Assuming
-            && matches!(class_name.resolve().as_str(), "Method" | "Submethod")
+            && matches!(class_name.as_str(), "Method" | "Submethod")
             && attributes
                 .as_map()
                 .get("is_dispatcher")
@@ -150,7 +150,7 @@ impl Interpreter {
                         attributes,
                         ..
                     } = target.view()
-                    && self.types.is_method_object_class(&class_name.resolve())
+                    && self.types.is_method_object_class(class_name.as_str())
                 {
                     // The read guard must be gone before `insert` below takes
                     // the write lock.
@@ -180,7 +180,7 @@ impl Interpreter {
                         attributes,
                         ..
                     } = target.view()
-                    && self.types.is_method_object_class(&class_name.resolve())
+                    && self.types.is_method_object_class(class_name.as_str())
                     && let Some(wrapper) = args.first().cloned()
                 {
                     let am = attributes.as_map();
@@ -211,7 +211,7 @@ impl Interpreter {
                         attributes,
                         ..
                     } = target.view()
-                    && self.types.is_method_object_class(&class_name.resolve())
+                    && self.types.is_method_object_class(class_name.as_str())
                 {
                     let am = attributes.as_map();
                     let wrapped = match (
@@ -242,7 +242,7 @@ impl Interpreter {
                         attributes,
                         ..
                     } = target.view()
-                    && self.types.is_method_object_class(&class_name.resolve())
+                    && self.types.is_method_object_class(class_name.as_str())
                     && let am = attributes.as_map()
                     && let (Some(ValueView::Str(cls)), Some(ValueView::Str(meth)), Some(idx)) = (
                         am.get("__mutsu_lookup_class").map(Value::view),

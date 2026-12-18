@@ -398,7 +398,7 @@ impl Interpreter {
                         "nqp::nextfiledir: expected a directory handle",
                     )));
                 };
-                if class_name.resolve() != "__NQPDirHandle" {
+                if class_name.as_str() != "__NQPDirHandle" {
                     return Some(Err(RuntimeError::new(
                         "nqp::nextfiledir: expected a directory handle",
                     )));

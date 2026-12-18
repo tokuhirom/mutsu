@@ -230,7 +230,7 @@ impl Interpreter {
                     class_name,
                     attributes,
                     ..
-                } if crate::runtime::utils::is_native_elems_class(&class_name.resolve()) => {
+                } if crate::runtime::utils::is_native_elems_class(class_name.as_str()) => {
                     crate::value::value_buf::buf_elems_as_array(
                         &attributes.as_map(),
                         crate::value::ArrayKind::List,

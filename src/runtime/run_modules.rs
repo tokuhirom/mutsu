@@ -628,7 +628,7 @@ impl Interpreter {
                     .module_name_providers
                     .iter()
                     .any(|(name, provider)| {
-                        *provider == module && self.types.is_known_package(&name.resolve())
+                        *provider == module && self.types.is_known_package(name.as_str())
                     })
             })
     }
@@ -1552,7 +1552,7 @@ impl Interpreter {
                     continue;
                 };
                 let bound_to_type = self.env.get(short).is_some_and(
-                    |v| matches!(v.view(), ValueView::Package(p) if p.resolve() == registered),
+                    |v| matches!(v.view(), ValueView::Package(p) if p.as_str() == registered),
                 );
                 if !bound_to_type {
                     self.env
@@ -1608,8 +1608,8 @@ impl Interpreter {
                         let ValueView::Package(target) = value.view() else {
                             return None;
                         };
-                        (package_is_owned_by(&target.resolve(), module)
-                            && self.types.is_my_scoped_package_item(&target.resolve()))
+                        (package_is_owned_by(target.as_str(), module)
+                            && self.types.is_my_scoped_package_item(target.as_str()))
                         .then(|| {
                             (
                                 crate::runtime::term_names::lexical_type_key(name),
@@ -1834,7 +1834,7 @@ impl Interpreter {
                 if key.is_dynamic_var_env_key()
                     && !module_own_dynamic_names
                         .iter()
-                        .any(|n| dynamic_var_names_match(n, &key.resolve()))
+                        .any(|n| dynamic_var_names_match(n, key.as_str()))
                 {
                     continue;
                 }
@@ -1859,7 +1859,7 @@ impl Interpreter {
                     key.is_dynamic_var_env_key()
                         && module_own_dynamic_names
                             .iter()
-                            .any(|n| dynamic_var_names_match(n, &key.resolve()))
+                            .any(|n| dynamic_var_names_match(n, key.as_str()))
                         && !saved_plain_env.contains_key(key)
                 })
                 .copied()
@@ -2824,7 +2824,7 @@ pub(super) fn collect_unit_package_scope_names(stmts: &[crate::ast::Stmt]) -> Ve
                 if *is_export {
                     continue;
                 }
-                push(&name.resolve());
+                push(name.as_str());
                 for (variant, _) in variants {
                     push(variant);
                 }

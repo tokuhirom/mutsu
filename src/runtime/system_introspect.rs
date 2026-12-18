@@ -166,7 +166,7 @@ impl Interpreter {
         f.code != 0
             && f.name == l.name
             && std::sync::Arc::as_ptr(&l.cf.code) as usize != f.code
-            && self.has_multi_candidates_unindexed(&l.name.resolve())
+            && self.has_multi_candidates_unindexed(l.name.as_str())
     }
 
     /// `callframe_stack` with each light-call stub (ADR-7565) rebuilt into the
@@ -255,7 +255,7 @@ impl Interpreter {
         // A frame of a multi, told apart by the code it ran: the proto's own
         // frame is the dispatcher, a candidate's frame is that candidate.
         if let Some(Some(f)) = entry.routine.map(|f| (f.code != 0).then_some(f))
-            && self.has_multi_candidates_unindexed(&name.resolve())
+            && self.has_multi_candidates_unindexed(name.as_str())
         {
             let short = name.resolve();
             let ran = |def: &crate::ast::FunctionDef| {

@@ -222,6 +222,13 @@ thread_local! {
     static INTERN_CACHE: RefCell<FxHashMap<&'static str, Symbol>> =
         const { RefCell::new(FxHashMap::with_hasher(rustc_hash::FxBuildHasher)) };
 
+    /// Per-thread memo for [`Symbol::intern_static`], keyed by the text's
+    /// address and length. Sound because `'static` text is never freed or
+    /// rewritten: an address and length name the same bytes for the life of
+    /// the process.
+    static STATIC_INTERN_CACHE: RefCell<FxHashMap<(usize, usize), Symbol>> =
+        const { RefCell::new(FxHashMap::with_hasher(rustc_hash::FxBuildHasher)) };
+
     /// How many times this thread has called [`Symbol::intern`].
     ///
     /// Not a leak gauge (that is [`interned_count`], which counts *distinct*
@@ -1479,6 +1486,24 @@ impl Symbol {
         }
         let (sym, key) = Self::intern_global(s);
         INTERN_CACHE.with(|c| {
+            c.borrow_mut().insert(key, sym);
+        });
+        sym
+    }
+
+    /// [`Symbol::intern`] for text that lives for the whole process (a string
+    /// literal a table returns, such as a built-in type name): memoized by
+    /// the text's address, so a repeat costs one integer hash instead of
+    /// hashing and comparing the bytes (#22593).
+    // Cost: O(1) on a memo hit; O(n) once per distinct address, n = text length.
+    #[inline]
+    pub fn intern_static(s: &'static str) -> Symbol {
+        let key = (s.as_ptr() as usize, s.len());
+        if let Some(sym) = STATIC_INTERN_CACHE.with(|c| c.borrow().get(&key).copied()) {
+            return sym;
+        }
+        let sym = Symbol::intern(s);
+        STATIC_INTERN_CACHE.with(|c| {
             c.borrow_mut().insert(key, sym);
         });
         sym

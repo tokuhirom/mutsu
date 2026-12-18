@@ -64,7 +64,7 @@ impl Interpreter {
                     custom_traits,
                     ..
                 } if custom_traits.is_empty()
-                    || (traited && self.role_body_sub_reclosable(role_name, &name.resolve())) =>
+                    || (traited && self.role_body_sub_reclosable(role_name, name.as_str())) =>
                 {
                     Some((op, *name))
                 }

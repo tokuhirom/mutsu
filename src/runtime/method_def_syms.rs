@@ -24,6 +24,8 @@ pub(crate) struct MethodDefSyms {
     param_def_names: OnceLock<Box<[Symbol]>>,
     /// Memo of [`super::MethodDef::param_binds`].
     param_binds: OnceLock<Box<[crate::vm::ScalarParamBind]>>,
+    /// Memo of [`super::MethodDef::param_nominal_syms`].
+    param_nominals: OnceLock<Box<[Option<Symbol>]>>,
     source_file: OnceLock<Option<Symbol>>,
     named_fast: OnceLock<Box<[Option<NamedFast>]>>,
     /// Each parameter's attribute base name, interned, for an attributive
@@ -124,6 +126,26 @@ impl super::MethodDef {
             self.param_defs
                 .iter()
                 .map(crate::vm::vm_scalar_param_bind::scalar_param_bind)
+                .collect()
+        })
+    }
+
+    /// For each parameter whose [`Self::param_binds`] mode is
+    /// `ScalarParamBind::Nominal`, its nominal type name interned; `None` for
+    /// every other parameter. Lets the binder ask the registry by symbol
+    /// instead of looking the type's text up on every call (#22593).
+    // Cost: O(1) after the first call; O(p) interns once, p = parameters.
+    pub(crate) fn param_nominal_syms(&self) -> &[Option<Symbol>] {
+        self.syms.param_nominals.get_or_init(|| {
+            self.param_defs
+                .iter()
+                .zip(self.param_binds())
+                .map(|(pd, bind)| {
+                    (*bind == crate::vm::ScalarParamBind::Nominal)
+                        .then_some(pd.type_constraint.as_deref())
+                        .flatten()
+                        .map(|tc| Symbol::intern(crate::vm::vm_scalar_param_bind::nominal_base(tc)))
+                })
                 .collect()
         })
     }

@@ -412,7 +412,7 @@ impl<'ast> Visit<'ast> for EndWalker<'_> {
             Stmt::Package { name, body, .. }
             | Stmt::ClassDecl { name, body, .. }
             | Stmt::RoleDecl { name, body, .. }
-            | Stmt::AugmentClass { name, body, .. } => self.in_package(&name.resolve(), body),
+            | Stmt::AugmentClass { name, body, .. } => self.in_package(name.as_str(), body),
             Stmt::If {
                 cond,
                 then_branch,

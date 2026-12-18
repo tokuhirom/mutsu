@@ -224,7 +224,7 @@ impl Interpreter {
         if let Some(class_name) = new_on_package
             // Augmented `multi method new` candidates must reach dispatch_new
             // (see the non-mut twin).
-            && !self.has_user_method(&class_name.resolve(), "new")
+            && !self.has_user_method(class_name.as_str(), "new")
             && let Some(result) =
                 self.try_native_builtin_construct(class_name, &args)
         {
@@ -236,7 +236,7 @@ impl Interpreter {
             && !self
                 .types
                 .user_declared_classes
-                .contains(&class_name.resolve())
+                .contains(class_name.as_str())
             && let Some(result) = self.try_native_quanthash_construct_for_package(class_name, &args)
         {
             self.dispatch.method_dispatch_pure = true;
@@ -247,7 +247,7 @@ impl Interpreter {
             && !self
                 .types
                 .user_declared_classes
-                .contains(&class_name.resolve())
+                .contains(class_name.as_str())
             && let Some(result) = self.try_native_aggregate_construct_for_package(class_name, &args)
         {
             self.dispatch.method_dispatch_pure = true;

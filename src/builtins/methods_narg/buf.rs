@@ -56,7 +56,7 @@ pub(crate) fn buf_get_bytes(target: &Value) -> Option<Vec<u8>> {
         attributes,
         ..
     } = target.view()
-        && crate::runtime::utils::is_buf_or_blob_class(&class_name.resolve())
+        && crate::runtime::utils::is_buf_or_blob_class(class_name.as_str())
     {
         return buf_bytes(&attributes);
     }

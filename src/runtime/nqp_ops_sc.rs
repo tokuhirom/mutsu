@@ -174,7 +174,7 @@ fn sc_handle(op: &str, sc: &Value) -> Result<String, RuntimeError> {
         attributes,
         ..
     } = sc.view()
-        && class_name.resolve() == SC_CLASS
+        && class_name.as_str() == SC_CLASS
         && let Some(handle) = attributes.as_map().get(HANDLE)
     {
         return Ok(handle.to_string_value());

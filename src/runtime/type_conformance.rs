@@ -293,7 +293,7 @@ impl Interpreter {
         }
         let sub_facts = names.get_or_default(sub)?;
         if sub_facts.sub_serial != serial {
-            sub_facts.sub_ok = !self.is_int_enum_type_name(&sub.resolve());
+            sub_facts.sub_ok = !self.is_int_enum_type_name(sub.as_str());
             sub_facts.sub_serial = serial;
         }
         let sub_ok = sub_facts.sub_ok;
@@ -572,7 +572,7 @@ impl Interpreter {
         deps.stamp == self.types.registry().type_stamp()
             && deps.facts.iter().all(|&(name, is_sub, ok)| {
                 if is_sub {
-                    !self.is_int_enum_type_name(&name.resolve()) == ok
+                    !self.is_int_enum_type_name(name.as_str()) == ok
                 } else {
                     self.compute_conformance_sup_is_plain(name) == ok
                 }

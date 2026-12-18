@@ -184,7 +184,7 @@ impl Interpreter {
             .parse_time_import_overlay
             .iter()
             .rev()
-            .find(|(key, _)| key.resolve() == name)
+            .find(|(key, _)| key.as_str() == name)
         {
             return Some(value.clone());
         }
@@ -232,7 +232,7 @@ fn hook_map_value(map: &Value, key: &str) -> Option<Value> {
             class_name,
             attributes,
             ..
-        } if crate::value::types::is_stash_class_name(&class_name.resolve()) => attributes
+        } if crate::value::types::is_stash_class_name(class_name.as_str()) => attributes
             .as_map()
             .get("symbols")
             .and_then(|symbols| hook_map_value(symbols, key)),
@@ -267,7 +267,7 @@ fn raw_hook_map_keys(map: &Value, out: &mut Vec<String>) {
             class_name,
             attributes,
             ..
-        } if crate::value::types::is_stash_class_name(&class_name.resolve()) => {
+        } if crate::value::types::is_stash_class_name(class_name.as_str()) => {
             if let Some(symbols) = attributes.as_map().get("symbols") {
                 raw_hook_map_keys(symbols, out);
             }

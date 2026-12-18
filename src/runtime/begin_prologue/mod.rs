@@ -659,7 +659,7 @@ impl DeferredTraitParents {
                 Stmt::SubDecl {
                     name, param_defs, ..
                 } => {
-                    if name.resolve().starts_with("trait_mod:<is>") {
+                    if name.as_str().starts_with("trait_mod:<is>") {
                         has_is_trait_mod = true;
                         trait_names.extend(
                             param_defs

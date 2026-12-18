@@ -57,7 +57,7 @@ fn buf_len(target: &Value) -> Option<Value> {
             class_name,
             attributes,
             ..
-        } if crate::runtime::utils::is_buf_or_blob_class(&class_name.resolve()) => {
+        } if crate::runtime::utils::is_buf_or_blob_class(class_name.as_str()) => {
             Some(Value::int(buf_len_or_zero(&attributes) as i64))
         }
         _ => None,
@@ -113,7 +113,7 @@ fn int(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
         ValueView::Instance { class_name, .. } if target.dispatch_shape().is_some() => {
             return Some(Err(crate::runtime::mu_coercion_no_match_error(
                 "Int",
-                &class_name.resolve(),
+                class_name.as_str(),
             )));
         }
         // A Sub/Block/Method and a Whatever declare no `Int`: `Mu` has only the
@@ -186,7 +186,7 @@ fn numeric(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError
         ValueView::Instance { class_name, .. } if target.dispatch_shape().is_some() => {
             return Some(Err(crate::runtime::mu_coercion_no_match_error(
                 "Numeric",
-                &class_name.resolve(),
+                class_name.as_str(),
             )));
         }
         // A Sub/Block/Method and a Whatever declare no `Numeric`: `Mu` has only the

@@ -485,7 +485,7 @@ impl Interpreter {
                     class_name,
                     attributes,
                     ..
-                } if crate::runtime::utils::is_buf_or_blob_class(&class_name.resolve()) => {
+                } if crate::runtime::utils::is_buf_or_blob_class(class_name.as_str()) => {
                     // Buf argument: decode as UTF-8
                     if let Some(bytes) = crate::value::value_buf::buf_bytes(&attributes) {
                         let code = String::from_utf8_lossy(&bytes).to_string();
@@ -643,7 +643,7 @@ impl Interpreter {
                     });
                 let mut selected = std::collections::HashMap::new();
                 for (name, value) in frame.env.flattened_static_view().iter() {
-                    if !crate::env::is_eval_context_lexical(&name.resolve()) {
+                    if !crate::env::is_eval_context_lexical(name.as_str()) {
                         continue;
                     }
                     if source_code.is_none_or(|code| {
@@ -892,7 +892,7 @@ impl Interpreter {
         match live_frame {
             Some(frame) => {
                 let target_id =
-                    self.registration_clone_id(&frame.package.resolve(), &frame.name.resolve());
+                    self.registration_clone_id(frame.package.as_str(), frame.name.as_str());
                 EvalContextRoutineState::Live(target_id)
             }
             None => EvalContextRoutineState::Dead,

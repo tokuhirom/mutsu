@@ -212,7 +212,7 @@ fn refuse_opaque(target: &Value, what: &str) -> Option<RuntimeError> {
     }
     Some(RuntimeError::new(format!(
         "This type ({}) does not support {what}",
-        crate::value::user_facing_type_name(&class_name.resolve())
+        crate::value::user_facing_type_name(class_name.as_str())
     )))
 }
 

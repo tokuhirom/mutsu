@@ -89,7 +89,7 @@ impl Interpreter {
         let ValueView::Instance { class_name, .. } = target.view() else {
             return None;
         };
-        let registered = self.cstruct_class_name(&class_name.resolve())?;
+        let registered = self.cstruct_class_name(class_name.as_str())?;
         let layout = self.cstruct_layout(&registered)?;
         let field = layout.iter().find(|f| f.name == name)?;
         let type_name = ref_type_name(field.ty)?;

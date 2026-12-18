@@ -193,7 +193,7 @@ impl Interpreter {
             .find(|owner| crate::builtins::method_table::owner_declares(owner, method_sym));
         if matches!(first, Some(&"Cool" | &"Any"))
             && let ValueView::Instance { class_name, .. } = target.view()
-            && self.has_user_method(&class_name.resolve(), "Str")
+            && self.has_user_method(class_name.as_str(), "Str")
         {
             let text = match self.call_method_with_values(target, "Str", Vec::new()) {
                 Ok(text) => text,
@@ -285,7 +285,7 @@ impl Interpreter {
         // A `Systemic` object is matched as its name (`$*KERNEL.match(/l/)`).
         let target = match target.view() {
             ValueView::Instance { class_name, .. }
-                if Self::is_systemic_class(&class_name.resolve()) =>
+                if Self::is_systemic_class(class_name.as_str()) =>
             {
                 self.call_method_with_values(target.clone(), "Str", vec![])?
             }

@@ -68,7 +68,7 @@ fn raku(interp: &mut Interpreter, target: &Value, _: &[Value], _: Named<'_>) -> 
 fn render(interp: &mut Interpreter, target: &Value, method: &str) -> Answer {
     match target.view() {
         ValueView::Routine { name, package, .. } => {
-            interp.routine_handle_render(target, &name.resolve(), &package.resolve(), method)
+            interp.routine_handle_render(target, name.as_str(), package.as_str(), method)
         }
         ValueView::Sub(data) => interp.sub_render(target, &data, method),
         _ => None,

@@ -505,7 +505,7 @@ impl Interpreter {
                         }
                         let reached_endpoint = state.endpoint.as_ref().is_some_and(|endpoint| {
                             if let crate::value::ValueView::Package(type_name) = endpoint.view() {
-                                Self::seq_type_matches(&item, &type_name.resolve())
+                                Self::seq_type_matches(&item, type_name.as_str())
                             } else {
                                 Self::seq_values_equal(&item, endpoint)
                             }

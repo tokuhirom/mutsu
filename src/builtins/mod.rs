@@ -393,7 +393,7 @@ fn decode_buf_target_bytes(target: &Value, encoding_name: &str) -> Option<Vec<u8
         return None;
     };
 
-    if !crate::runtime::utils::is_buf_or_blob_class(&class_name.resolve()) {
+    if !crate::runtime::utils::is_buf_or_blob_class(class_name.as_str()) {
         return None;
     }
 
@@ -455,7 +455,7 @@ pub(crate) fn decode_encoded_string(target: &Value) -> Option<Result<Value, Runt
     let ValueView::Instance { class_name, .. } = target.view() else {
         return None;
     };
-    let encoding = match class_name.resolve().as_str() {
+    let encoding = match class_name.as_str() {
         "utf8" => "utf-8",
         "utf16" => "utf-16",
         _ => return None,
@@ -470,7 +470,7 @@ pub(crate) fn decode_buf_method(
     let ValueView::Instance { class_name, .. } = target.view() else {
         return None;
     };
-    if !crate::runtime::utils::is_buf_or_blob_class(&class_name.resolve()) {
+    if !crate::runtime::utils::is_buf_or_blob_class(class_name.as_str()) {
         return None;
     }
 

@@ -76,7 +76,7 @@ impl<'ast> Visit<'ast> for CodeUses {
             }
             Expr::MethodCall { name, modifier, .. } => {
                 self.harmless_target =
-                    modifier.is_none() && READ_ONLY_METHODS.contains(&name.resolve().as_str());
+                    modifier.is_none() && READ_ONLY_METHODS.contains(&name.as_str());
             }
             // `&p(...)`, `&p.(...)`: a call through the routine.
             Expr::CallOn { .. } => self.harmless_target = true,

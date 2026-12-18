@@ -550,7 +550,7 @@ impl Interpreter {
             container.as_ref().map(Value::view),
             Some(ValueView::Package(sym))
                 if matches!(
-                    sym.resolve().as_str(),
+                    sym.as_str(),
                     "Set" | "SetHash" | "Bag" | "BagHash" | "Mix" | "MixHash"
                 )
         ) || matches!(
@@ -740,7 +740,7 @@ impl Interpreter {
         // Proxy object itself was stored as the element's new weight.
         if let Some(cont) = container.clone()
             && let ValueView::Instance { class_name, .. } = cont.view()
-            && self.has_user_method_including_role(&class_name.resolve(), "AT-KEY")
+            && self.has_user_method_including_role(class_name.as_str(), "AT-KEY")
         {
             let key_arg = Value::str(key.clone());
             let element = self.try_compiled_method_or_interpret(cont, "AT-KEY", vec![key_arg])?;
@@ -1036,7 +1036,7 @@ impl Interpreter {
             Some(ValueView::Set(..))
         ) || matches!(
             container.as_ref().map(Value::view),
-            Some(ValueView::Package(sym)) if sym.resolve() == "SetHash"
+            Some(ValueView::Package(sym)) if sym.as_str() == "SetHash"
         ) || declared_type_incdec.as_deref() == Some("SetHash")
             || declared_constraint_incdec.as_deref() == Some("SetHash");
         let (effective, new_val) = if target_is_set {
@@ -1086,7 +1086,7 @@ impl Interpreter {
             Some(ValueView::Bag(..))
         ) || matches!(
             container.as_ref().map(Value::view),
-            Some(ValueView::Package(sym)) if sym.resolve() == "BagHash"
+            Some(ValueView::Package(sym)) if sym.as_str() == "BagHash"
         ) || declared_type_incdec.as_deref() == Some("BagHash")
             || declared_constraint_incdec.as_deref() == Some("BagHash");
         let new_val = if target_is_bag {

@@ -104,10 +104,7 @@ fn pair(target: &Value, _args: &[Value]) -> Answer {
 fn raku(target: &Value, _args: &[Value]) -> Answer {
     let (enum_type, key, _, _) = parts(target)?;
     Some(Ok(Value::str(
-        crate::builtins::methods_0arg::raku_repr::enum_raku_repr(
-            &enum_type.resolve(),
-            &key.resolve(),
-        ),
+        crate::builtins::methods_0arg::raku_repr::enum_raku_repr(enum_type.as_str(), key.as_str()),
     )))
 }
 
@@ -131,7 +128,7 @@ fn neighbour(interp: &Interpreter, target: &Value, offset: isize) -> Answer {
     let neighbour = index
         .checked_add_signed(offset)
         .and_then(|i| {
-            let variants = registry.enum_types.get(&enum_type.resolve())?;
+            let variants = registry.enum_types.get(enum_type.as_str())?;
             let (key, value) = variants.get(i)?;
             Some(Value::enum_parts(
                 enum_type,

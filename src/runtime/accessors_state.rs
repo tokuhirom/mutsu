@@ -13,13 +13,13 @@ impl Interpreter {
             // this accessor hands back an owned, caller-mutable pair.
             ValueView::Sub(data) => (data.params.to_vec(), data.param_defs.to_vec()),
             ValueView::Routine { name, .. } => {
-                if let Some(def) = self.resolve_function(&name.resolve()) {
+                if let Some(def) = self.resolve_function(name.as_str()) {
                     return (def.params.as_ref().clone(), def.param_defs.as_ref().clone());
                 }
-                if let Some(def) = self.resolve_proto_function(&name.resolve()) {
+                if let Some(def) = self.resolve_proto_function(name.as_str()) {
                     return (def.params.as_ref().clone(), def.param_defs.as_ref().clone());
                 }
-                if let Some(arity) = crate::runtime::accessors::inferred_operator_arity(&name.resolve()) {
+                if let Some(arity) = crate::runtime::accessors::inferred_operator_arity(name.as_str()) {
                     let params = (0..arity).map(|i| format!("arg{}", i)).collect();
                     return (params, Vec::new());
                 }

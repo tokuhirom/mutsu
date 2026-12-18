@@ -239,7 +239,7 @@ impl Interpreter {
                 // (ADR-12529 phase 3); the package is what the cell holds.
                 .and_then(|v| match v.deref_container().view() {
                     ValueView::Package(sym) => Some(
-                        self.resolve_type_in_current_package(&sym.resolve())
+                        self.resolve_type_in_current_package(sym.as_str())
                             .unwrap_or_else(|| sym.resolve()),
                     ),
                     _ => None,

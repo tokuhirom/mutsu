@@ -79,7 +79,7 @@ macro_rules! blob_handler {
             Some(Err(
                 crate::runtime::methods_signature_errors::make_multi_no_match_error_detailed(
                     $method,
-                    &class_name.resolve(),
+                    class_name.as_str(),
                     true,
                     &profile,
                     &[],
@@ -191,7 +191,7 @@ fn by_value(target: &Value, op: BufOp, args: &[Value]) -> Option<Result<Value, R
         // buffer's storage is shared by every alias of it (the named path above
         // extends the same cell), so grow it in place. A `Blob` is immutable and
         // keeps the copy.
-        if !crate::runtime::utils::is_blob_like_class(&class_name.resolve()) {
+        if !crate::runtime::utils::is_blob_like_class(class_name.as_str()) {
             crate::value::value_buf::extend_buf_elems(&attributes, class_name, &new_items, end);
             return Some(Ok(Value::instance_sharing_cell(
                 &attributes,
@@ -228,7 +228,7 @@ fn by_value(target: &Value, op: BufOp, args: &[Value]) -> Option<Result<Value, R
         // an accessor's `Buf`): the removed elements are the answer, and a mutable
         // `Buf` loses them through its shared storage, as `append` above does. A
         // `Blob` is immutable and has no `splice`.
-        BufOp::Splice if !crate::runtime::utils::is_blob_like_class(&class_name.resolve()) => {
+        BufOp::Splice if !crate::runtime::utils::is_blob_like_class(class_name.as_str()) => {
             let mut bytes = buf_elems_or_empty(&attributes);
             let removed = Interpreter::splice_buf_bytes(&mut bytes, args);
             Value::write_back_sharing(

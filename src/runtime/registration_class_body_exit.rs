@@ -91,7 +91,7 @@ impl Interpreter {
             .map(|(k, _)| *k)
             .collect();
         for sym in stale_nested {
-            self.env.remove(&sym.resolve());
+            self.env.remove(sym.as_str());
         }
         let mut body_lexicals: Vec<(String, Value)> = self
             .env
