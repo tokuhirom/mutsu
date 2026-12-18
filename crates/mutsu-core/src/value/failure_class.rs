@@ -78,6 +78,7 @@ pub fn note_failure_derived(class: Symbol) {
 // Cost: O(1), see [`is_failure_class`].
 pub fn is_failure_value(value: &crate::value::Value) -> bool {
     // Tag-probed: `view()` of a lazy Match would materialize it (#12917).
-    !value.is_lazy_match_value()
-        && matches!(value.view(), crate::value::ValueView::Instance { class_name, .. } if is_failure_class(class_name))
+    // A plain Instance's class is read from its header, without the general
+    // view (ADR-22594); a lazy Match is never a Failure.
+    value.plain_instance_class().is_some_and(is_failure_class)
 }

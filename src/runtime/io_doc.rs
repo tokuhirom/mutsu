@@ -18,7 +18,7 @@ impl Interpreter {
         // opcodes, but Pod::To::Text needs both `.WHY` identity and the
         // routine's real signature at that point.
         let mut declarator_entries: Vec<(usize, Value)> = Vec::new();
-        for dc in &self.declarator_docs.doc_comment_list {
+        for dc in self.declarator_docs.doc_comment_list.iter() {
             // The key first: it is what distinguishes the candidates of a
             // multi (`&mm/multi.0` vs `&mm/multi.1`) and one routine's `$a`
             // from another's. `wherefore_name` is the fallback for a
@@ -118,11 +118,12 @@ impl crate::runtime::declarator_docs::DeclaratorDocs {
             .into_iter()
             .filter(|dc| dc.kind != DocDeclKind::Variable)
             .collect();
-        self.doc_comments = docs
-            .iter()
-            .filter(|dc| !dc.is_anonymous)
-            .map(|dc| (dc.key.clone(), dc.clone()))
-            .collect();
-        self.doc_comment_list = docs;
+        self.doc_comments = std::sync::Arc::new(
+            docs.iter()
+                .filter(|dc| !dc.is_anonymous)
+                .map(|dc| (dc.key.clone(), dc.clone()))
+                .collect(),
+        );
+        self.doc_comment_list = std::sync::Arc::new(docs);
     }
 }

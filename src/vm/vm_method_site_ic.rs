@@ -439,15 +439,16 @@ impl Interpreter {
                 return None;
             }
             args = self.stack.split_off(target_idx + 1);
-            // A plain instance argument keys as exactly its class
+            // A plain instance argument keys as exactly its class, and an
+            // `Int`/`Num`/`Str`/`Bool` as exactly its type
             // (`multi_arg_type_keys_impl`: no container, `VarRef`, native or
             // definedness marker applies to one), so a call whose arguments
-            // are all such instances compares the classes directly.
+            // are all such values compares the types directly.
             let same = if arg_keys.len() == args.len()
                 && args
                     .iter()
                     .zip(arg_keys)
-                    .all(|(arg, key)| arg.plain_instance_class() == Some(*key))
+                    .all(|(arg, key)| site_ic_simple_arg_key(arg) == Some(*key))
             {
                 true
             } else {
@@ -501,5 +502,25 @@ impl Interpreter {
         self.apply_pending_rw_writeback(code);
         self.drain_pending_local_updates_after_call(code);
         Some(Ok(()))
+    }
+}
+
+/// The key `multi_arg_type_keys_impl` gives an argument that is a plain
+/// class instance (its class) or an `Int`, `Num`, `Str` or `Bool` (the
+/// well-known type symbol, with no marker after it), read from the tag
+/// alone; `None` for anything else, which the full keying decides.
+// Cost: O(1).
+#[inline]
+fn site_ic_simple_arg_key(arg: &Value) -> Option<Symbol> {
+    if let Some(class) = arg.plain_instance_class() {
+        return Some(class);
+    }
+    let wk = crate::type_id::well_known_types();
+    match arg.view() {
+        ValueView::Int(_) | ValueView::BigInt(_) => Some(wk.int.symbol()),
+        ValueView::Num(_) => Some(wk.num.symbol()),
+        ValueView::Str(_) => Some(wk.str_.symbol()),
+        ValueView::Bool(_) => Some(wk.bool_.symbol()),
+        _ => None,
     }
 }

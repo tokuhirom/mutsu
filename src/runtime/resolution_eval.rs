@@ -780,30 +780,43 @@ impl Interpreter {
             .load(std::sync::atomic::Ordering::Relaxed)
             != registry_gen_before
         {
-            // A `use` inside this block registered the module's own routines;
-            // they outlive the block (`loaded_modules` does), so put them back
-            // before the snapshot lands. See `reinstate_module_functions`.
-            self.reinstate_module_functions(&mut saved_functions, is_eval_unit);
-            // So do the EXPORT stash aliases an EVAL unit declared (#17944).
-            if is_eval_unit {
-                let kept = super::our_scoped_restore::export_stash_entries(
-                    &self.types.routines().functions,
-                    &saved_functions,
-                );
-                if !kept.is_empty() {
-                    crate::runtime::cow_table_mut(&mut saved_functions)
-                        .map_mut()
-                        .extend(kept);
+            // A registry write elsewhere (a class table, a cache a call fills)
+            // leaves the three routine tables the very `Arc`s saved above:
+            // there is nothing to put back, and dropping every name-keyed
+            // resolution would make each later call re-resolve in full, which
+            // an `EVAL` calling its caller's sub paid on every run (#22586).
+            let routines_unchanged = {
+                let reg = self.types.routines();
+                std::sync::Arc::ptr_eq(&reg.functions, &saved_functions)
+                    && std::sync::Arc::ptr_eq(&reg.proto_subs_snapshot(), &saved_proto_subs)
+                    && std::sync::Arc::ptr_eq(&reg.proto_functions, &saved_proto_functions)
+            };
+            if !routines_unchanged {
+                // A `use` inside this block registered the module's own routines;
+                // they outlive the block (`loaded_modules` does), so put them back
+                // before the snapshot lands. See `reinstate_module_functions`.
+                self.reinstate_module_functions(&mut saved_functions, is_eval_unit);
+                // So do the EXPORT stash aliases an EVAL unit declared (#17944).
+                if is_eval_unit {
+                    let kept = super::our_scoped_restore::export_stash_entries(
+                        &self.types.routines().functions,
+                        &saved_functions,
+                    );
+                    if !kept.is_empty() {
+                        crate::runtime::cow_table_mut(&mut saved_functions)
+                            .map_mut()
+                            .extend(kept);
+                    }
                 }
+                {
+                    let mut reg = self.types.routines_mut();
+                    reg.functions = saved_functions;
+                    reg.proto_subs_restore(saved_proto_subs);
+                    reg.proto_functions = saved_proto_functions;
+                }
+                // Invalidate name-keyed resolution caches.
+                self.invalidate_fn_resolution();
             }
-            {
-                let mut reg = self.types.routines_mut();
-                reg.functions = saved_functions;
-                reg.proto_subs_restore(saved_proto_subs);
-                reg.proto_functions = saved_proto_functions;
-            }
-            // Invalidate name-keyed resolution caches.
-            self.invalidate_fn_resolution();
             self.dispatch.operator_assoc = saved_operator_assoc;
             self.dispatch.user_declared_infix_ops = saved_user_declared_infix_ops;
         }

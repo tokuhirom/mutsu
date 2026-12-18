@@ -337,6 +337,11 @@ impl Interpreter {
     // Cost: O(1) for an instance; O(k log k) for a mixin, k = its markers
     // (sorted and interned into one key).
     fn memo_receiver_key(&self, left: &Value) -> Option<Symbol> {
+        // A plain instance, the common receiver, reads its class from the
+        // header (ADR-22594); a lazy Match keys nothing.
+        if let Some(class_name) = left.plain_instance_class() {
+            return self.memo_receiver_class(left, class_name).then_some(class_name);
+        }
         if left.is_lazy_match_value() {
             return None;
         }
@@ -394,8 +399,8 @@ impl Interpreter {
         }
         // A Match (by class or by its cursor marker) and a `BOOTSTRAPATTR`
         // are told apart by the attributes: one read of the map answers both.
-        match left.view() {
-            ValueView::Instance { class_name, attributes, .. } => {
+        match left.as_instance() {
+            Some(crate::value::InstancePeek { class_name, attributes, .. }) => {
                 if class_name == crate::sym!("Match") {
                     return false;
                 }

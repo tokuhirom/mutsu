@@ -123,22 +123,12 @@ impl Interpreter {
         // circumfix, postcircumfix) so the EVAL parser can recognize them.
         for key in self.types.routines().functions.keys_materialized() {
             let name = crate::qualified::last_segment(*key).as_str();
-            if name.starts_with("circumfix:")
-                || name.starts_with("postcircumfix:")
-                || name.starts_with("infix:")
-                || name.starts_with("prefix:")
-                || name.starts_with("postfix:")
-            {
+            if is_operator_routine_name(name) {
                 seen.insert(name.to_string());
             }
         }
         for key in self.env.keys() {
-            if key.starts_with("circumfix:")
-                || key.starts_with("postcircumfix:")
-                || key.starts_with("infix:")
-                || key.starts_with("prefix:")
-                || key.starts_with("postfix:")
-            {
+            if key.with_str(is_operator_routine_name) {
                 seen.insert(key.resolve());
             }
         }
@@ -327,5 +317,20 @@ impl crate::runtime::type_state::TypeState {
             .chain(registry.subsets.keys())
             .cloned()
             .collect()
+    }
+}
+
+/// Whether `name` is an operator routine's name (`infix:<+>`, `postfix:<!>`,
+/// ...), which the parser of an `EVAL` must know. The first byte settles most
+/// names without comparing a category.
+// Cost: O(1).
+fn is_operator_routine_name(name: &str) -> bool {
+    match name.as_bytes().first() {
+        Some(b'i') => name.starts_with("infix:"),
+        Some(b'p') => {
+            name.starts_with("prefix:") || name.starts_with("postfix:") || name.starts_with("postcircumfix:")
+        }
+        Some(b'c') => name.starts_with("circumfix:"),
+        _ => false,
     }
 }

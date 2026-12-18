@@ -78,8 +78,9 @@ fn lean_capture_ok(def: &crate::runtime::MethodDef) -> bool {
 /// Which parameter and body shapes [`lean_frame_eligible_with`] admits.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum LeanShapes {
-    /// A planned method call (`vm_method_call_plan`): positional parameters
-    /// only, and a body that creates no closure.
+    /// A planned method call (`vm_method_call_plan`): positional and plain
+    /// named parameters. Its body may create closures, for the reason
+    /// [`Self::PhaseStep`] gives (#18267).
     Method,
     /// [`Self::Method`] for a guarded plan (`vm_method_call_plan_where`),
     /// whose guard decides the parameters' `where` clauses.
@@ -87,7 +88,8 @@ pub(crate) enum LeanShapes {
     /// A construction phase step (`BUILD`/`TWEAK`, `ctor_phase_plan`): also
     /// optional, untyped, default-less attributive named parameters
     /// (`:$!x`, `:@!x`, `:%!x`), bound by the fast binders' shared named arm
-    /// (`bind_named_param_fast`), and a body that creates closures. A closure
+    /// (`bind_named_param_fast`). Like every lean shape, a body that creates
+    /// closures is admitted. A closure
     /// captures the frame's env as it stands when it is built
     /// (`capture_closure_env`), so the frame's exit dropping or carrying its
     /// overlay does not reach it; the one thing the general binder does for
@@ -110,7 +112,6 @@ pub(crate) fn lean_frame_eligible_with(
 ) -> bool {
     let owner_name = owner.as_str();
     can_skip_merge
-        && (shapes == LeanShapes::PhaseStep || cc.closure_compiled_codes.is_empty())
         && def.deprecated_message.is_none()
         && !cc.uses_callframe
         && !cc.uses_dispatcher

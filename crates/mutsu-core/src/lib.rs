@@ -108,6 +108,8 @@ pub mod nqp_op_ids;
 #[doc(hidden)]
 pub mod nqp_pure;
 #[doc(hidden)]
+pub mod op_frame_class;
+#[doc(hidden)]
 pub mod op_scan_index;
 #[doc(hidden)]
 pub mod op_scan_routine_state;
