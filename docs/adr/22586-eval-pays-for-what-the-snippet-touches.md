@@ -227,14 +227,14 @@ Each step lands as its own PR with the slope numbers, and runs the gate includin
 and the `EVAL`-heavy roast directories (S04, S12, S32-exceptions), plus a sample of the
 `rakuast-frontend.sh eval-check` files that CI runs.
 
-## Amendment 1 (2026-12-18, Proposed): a dedicated front end for name-free arithmetic units
+## Amendment 1 (2026-12-18, Proposed): lean compile for pure units, a faster parser, and a revised goal
 
 ### Where D1-D5 left it
 
 D1-D3 and the D5 slices so far (#22605 … #22678) took the arithmetic `EVAL` from 3.53M to
-about 385k Ir, and Brute-force from 775k to 579k Ir per candidate (wall ~120-160 µs per `EVAL`;
-rakudo ~5 ms, Raku++ ~32 µs). What is left of one `EVAL` of `"3!+45e0/6!-7e0**89"`
-(callgrind slope, profiling build, inclusive):
+about 385k Ir, and Brute-force from 775k to 579k Ir per candidate. In wall time that is about
+120-160 µs per `EVAL`, against ~5 ms for rakudo and ~32 µs for Raku++. What is left of one `EVAL`
+of `"3!+45e0/6!-7e0**89"` (callgrind slope, profiling build, inclusive):
 
 | part | Ir |
 |---|---:|
@@ -244,39 +244,16 @@ rakudo ~5 ms, Raku++ ~32 µs). What is left of one `EVAL` of `"3!+45e0/6!-7e0**8
 | run (the `!` calls and the arithmetic) | ~77k |
 | everything else (isolation, environment drop, preludes, method entry) | ~65k |
 
-No single function is above ~4% of this. Each slice since #22658 bought 1-6%. The parse and
-the compile are general machinery paying fixed costs per unit: the 17-level descent, the
-memo tables, the statement and unit passes, and the compiler's pre-scans for declarations,
-captures and `use`. A unit made only of numbers and operators needs none of that work. At this
-rate the D5 goal (about 110k Ir per `EVAL`) is out of reach.
+No single function is above ~4% of this. Each slice since #22658 bought 1-6%. Reaching Raku++'s
+~110k would take a front end dedicated to arithmetic strings: a second parser for a grammar
+subset. That would be an optimization for one benchmark shape, and its maintenance cost does not
+pay for itself. This amendment rejects it (see *Alternatives*). It works on parts that every
+program uses instead, and it revises D5's goal to match.
 
-### D6. A name-free arithmetic unit gets its own parser
-
-A source that `source_names_nothing` accepts (#22678: ASCII, no `_`, no letter except a numeric
-exponent's `e`) and that uses only:
-
-- decimal integer and `e`-exponent literals,
-- the built-in infix `+ - * / % **`, prefix `-` and `+`, and parentheses,
-- prefix and postfix operators the calling scope declares with no precedence trait,
-
-is parsed by a small precedence-climbing parser over Raku's precedence table for those operators.
-That parser builds the same `Expr` tree the full parser builds after `finish_eval_unit`. Anything
-else, including a source the small parser does not accept, takes the full path. That covers a
-user infix, a user operator with an `is tighter`/`is looser`/`is equiv` trait, a declared
-override of a built-in operator (`infix:<+>`), `:` adverbs, `..` and quotes. The small parser
-declines; it never reports an error, so every error message still comes from the full parser.
-
-Correctness: debug builds also run the full parse and finalization for every unit the small
-parser accepts, and assert that the two trees are equal (compared by their `Debug` rendering,
-without the counter-generated names, which such a unit has none of). The gate's debug runs
-then compare both parsers on every arithmetic `EVAL` in `t/` and roast. A switch
-(`MUTSU_EVAL_FULL_PARSE=1`) turns the small parser off, the way `MUTSU_EVAL_FULL_RESTORE`
-does for D1.
-
-### D7. A pure-expression unit compiles without the declaration machinery
+### D6. A pure-expression unit compiles without the declaration machinery
 
 A unit that is a pure expression (`is_pure_expression_unit`) declares no variable, routine,
-type or phaser and holds no block. For it the compile skips:
+type or phaser, and it holds no block. For such a unit the compile skips:
 
 - the pre-scans that look for those things (rebound scalars, retry, outer writes, `use lib`
   paths, typed `my` hoisting),
@@ -284,42 +261,61 @@ type or phaser and holds no block. For it the compile skips:
   free names are the operator routines it calls,
 - the flattened static view of the caller's environment.
 
-The emitted code is the same as today's for such a unit. Debug builds compile both ways and
-assert that the op sequences are equal.
+The emitted code is the same as today's. Debug builds compile both ways and assert that the op
+sequences are equal. This applies to every pure-expression `EVAL`, including the ones from
+`throws-like`, `is EVAL(...)` and REPL-style use, not only to arithmetic strings.
+
+### D7. The parser's per-position cost goes down for every program
+
+The parse is the largest single part (~113k Ir), and it is the same parser every program and
+module load runs. The remaining work here is:
+
+- **ADR-19807 stage 2**: the precedence-climbing loop that replaces the 17-level descent for
+  every operand. #22670 already removed the second descent that a ternary-free expression paid.
+- **Per-unit parser setup**: memo table resets, unit passes, the statement memo and the sink
+  walk. These are paid once per parse, so a short `EVAL` and a small module both pay them
+  in full.
+
+Each step is measured on Brute-force and on the parse-heavy rows of the bench set
+(`bench-threads-serial` Ir/byte, module load times), and lands as its own PR.
+
+### D5 revised: the goal
+
+#22586 closes when:
+
+1. Brute-force on mutsu is faster than on rakudo (it already is, by about 40x), and
+2. an arithmetic `EVAL` such as `"3!+45e0/6!-7e0**89"` costs at most **250k Ir** (from 3.53M),
+   measured as the callgrind slope on a profiling build, and
+3. D6 and ADR-19807 stage 2 have landed.
+
+The Raku++ gap that remains then, about 2x on Brute-force's `EVAL` and mostly the cost of
+running user `postfix:<!>` calls, is tracked as general call-path and parser work (#18267,
+#22600, #19807), not as a goal of this issue.
 
 ### Expected effect
 
-Measured estimates on the profile above (not yet prototyped):
+These are estimates from the profile above; neither part has been prototyped yet.
 
-- D6 replaces ~144k Ir (parse and finish) with an estimated 5-15k.
-- D7 cuts the compile from ~99k to an estimated 30-40k.
+- D6 cuts the compile from ~99k to an estimated 30-40k.
+- ADR-19807 stage 2 and the parser setup work take an estimated 30-50k off the parse.
 
-That leaves an `EVAL` at roughly 170-200k Ir, about 2x Raku++. The rest is the run, chiefly the
-user `postfix:<!>` calls at ~20k each, which is general sub-call cost that the call-path work
-(#18267, #22600) is driving down, plus the isolation and method-entry overhead. Further slices
-follow the same pattern as before.
+Together they bring an `EVAL` to roughly 230-270k Ir.
 
 ### Costs and risks
 
-- **A second parser for a subset of the grammar.** It must agree with the full parser on
-  precedence, associativity and literal values: `-2**2` is `-(2**2)`, `**` is right-associative,
-  `2e0` is a `Num`, `45` is an `Int`, and a big integer is a `BigInt`. The debug equivalence
-  assertion makes every arithmetic `EVAL` in the test suites a check, and the subset is
-  deliberately small: about 300 lines.
-- **Narrow benefit.** Only `EVAL`s of arithmetic strings gain: Brute-force, calculators, and test
-  suites that `EVAL` numeric expressions. Every other `EVAL` and every program is unchanged.
-  D7 applies to every pure-expression unit.
-- **Maintenance.** A new built-in operator or a change to the precedence of these operators has
-  to be mirrored. The assertion catches a missed change at the first debug run that meets it.
+- D6 adds a second compile entry for a subset of units. The debug equivalence assertion checks
+  every pure-expression `EVAL` the test suites run, and the gate runs those suites in debug
+  builds.
+- ADR-19807 stage 2 carries the risks that ADR already lists, chiefly byte-identical error
+  messages, and the differential test it prescribes.
 
 ### Alternatives considered
 
-- **Keep slicing the general path.** Recent slices gave 1-6% each. Reaching ~110k this way would
-  take a redesign of the parser's entry (ADR-19807 stage 2 removes the level descent, ~15-20k
-  here) and of the compiler's per-unit setup anyway.
+- **A dedicated parser for name-free arithmetic sources.** This was the first draft of this
+  amendment. It would reach about 170-200k Ir per `EVAL`, but only for arithmetic strings, at the
+  cost of a second parser for a grammar subset. It is rejected as a single-benchmark
+  optimization.
 - **A parse/compile cache keyed on the source** (listed in D5): Brute-force's candidates are
-  unique after `.unique`, so it buys nothing there.
-- **Evaluate the arithmetic directly, without compiling.** This is faster still, but it would
-  duplicate the VM's operator semantics (`Rat` vs `Num` results, overflow to `BigInt`,
-  `Failure` on division by zero). D6 and D7 duplicate nothing the debug assertion cannot
-  check.
+  unique after `.unique`, so it buys nothing there. It may still pay for test suites.
+- **Evaluate pure expressions directly, without compiling**: it would duplicate the VM's operator
+  semantics, so it is rejected for the same reason.
