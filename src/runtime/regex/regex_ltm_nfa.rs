@@ -166,9 +166,14 @@ impl LtmNfa {
     pub(super) fn gated_ranking(&self, chars: &[char], pos: usize) -> Option<Option<usize>> {
         let gates = self.root_gates.as_deref()?;
         let mut viable = None;
+        // Every gate asks about the same position: the grapheme-cluster
+        // question is answered once for all of them.
+        let mut cluster = None;
         for (idx, gate) in gates.iter().enumerate() {
             let rejected = match gate {
-                Some(gate) => pos >= chars.len() || !gate.admits_at(chars, pos),
+                Some(gate) => {
+                    pos >= chars.len() || !gate.admits_at_sharing(chars, pos, &mut cluster)
+                }
                 None => false,
             };
             if !rejected {
