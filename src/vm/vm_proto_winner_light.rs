@@ -54,7 +54,7 @@ impl Interpreter {
                 Some(code),
             )
             || loan_env!(self, routine_is_test_assertion_by_name(name, args))
-            || self.routine_is_wrapped(name)
+            || self.routine_is_wrapped_mut(name)
         {
             return None;
         }

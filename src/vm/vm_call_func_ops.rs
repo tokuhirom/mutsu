@@ -1535,7 +1535,7 @@ impl Interpreter {
             );
             let use_cache = !self.has_multi_candidates_cached_sym(name_sym);
             if use_cache
-                && !self.routine_is_wrapped(name_str)
+                && !self.routine_is_wrapped_mut(name_str)
                 && !loan_env!(self, routine_is_test_assertion_by_name(name_str, &[]))
                 && let Some((cached_key, cached_fp, _)) = self
                     .caches
@@ -1753,7 +1753,7 @@ impl Interpreter {
         }
 
         // Check wrap chain for named function calls
-        if let Some(sub_val) = self.wrapped_sub_for_call(&name) {
+        if let Some(sub_val) = self.wrapped_sub_for_call_mut(&name) {
             let mut args = args;
             self.box_rw_args_for_callable(code, &sub_val, &mut args, &arg_sources);
             let result = self.vm_call_sub_value(sub_val, args)?;
@@ -2573,7 +2573,7 @@ impl Interpreter {
                     )
                     && !self.has_multi_candidates_cached_sym(name_sym)
                     && !loan_env!(self, routine_is_test_assertion_by_name(name, &args))
-                    && !self.routine_is_wrapped(name);
+                    && !self.routine_is_wrapped_mut(name);
                 if positional_light {
                     let cur_pkg_sym = self.current_package_sym();
                     if self
@@ -2654,7 +2654,7 @@ impl Interpreter {
                         arg_sources.as_deref().map(Vec::as_slice),
                     )
                     && !loan_env!(self, routine_is_test_assertion_by_name(name, &args))
-                    && !self.routine_is_wrapped(name)
+                    && !self.routine_is_wrapped_mut(name)
                 {
                     // Populate light-call cache so subsequent calls skip resolution
                     let cur_pkg_sym = self.current_package_sym();
@@ -2718,7 +2718,7 @@ impl Interpreter {
                         },
                     )
                     && !loan_env!(self, routine_is_test_assertion_by_name(name, &args))
-                    && !self.routine_is_wrapped(name)
+                    && !self.routine_is_wrapped_mut(name)
                 {
                     self.note_multi_light_call(
                         (name, name_sym),

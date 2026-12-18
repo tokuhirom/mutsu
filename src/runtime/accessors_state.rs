@@ -302,18 +302,8 @@ impl Interpreter {
     // Cost: O(1) when nothing was wrapped; one env probe and one function
     // resolution otherwise.
     pub(crate) fn wrapped_sub_for_call(&self, name: &str) -> Option<Value> {
-        if !crate::value::RoutineCell::any_wrapped() {
+        if !self.wrap_probe_reaches_routine(name) {
             return None;
-        }
-        // Only `$!do` rebinds so far (NativeCall's `is native` routines): a
-        // name none of them has carries no chain (#22598).
-        if !crate::value::RoutineCell::any_rewrapped() {
-            let short = crate::qualified::last_segment(Symbol::intern(name));
-            let wraps = self.dispatch.wraps.read();
-            if !wraps.do_bound_names.contains(&short) && !wraps.wrapped_family_names.contains(name)
-            {
-                return None;
-            }
         }
         // The registered routine `name` resolves to is the one the call
         // reaches; a lexical `&name` binding only when nothing is registered
@@ -363,6 +353,49 @@ impl Interpreter {
     // Cost: as [`Self::wrapped_sub_for_call`].
     pub(crate) fn routine_is_wrapped(&self, name: &str) -> bool {
         self.wrapped_sub_for_call(name).is_some()
+    }
+
+    /// Whether [`Self::wrapped_sub_for_call`] has to find the routine `name`
+    /// reaches: something was wrapped, and either a real wrapper exists
+    /// somewhere or `name` is one a `$!do` rebind or a family wrap named.
+    // Cost: O(1) expected: two relaxed loads, then one intern and two set
+    // probes while only `$!do` rebinds exist.
+    fn wrap_probe_reaches_routine(&self, name: &str) -> bool {
+        if !crate::value::RoutineCell::any_wrapped() {
+            return false;
+        }
+        // Only `$!do` rebinds so far (NativeCall's `is native` routines): a
+        // name none of them has carries no chain (#22598).
+        if crate::value::RoutineCell::any_rewrapped() {
+            return true;
+        }
+        let short = crate::qualified::last_segment(Symbol::intern(name));
+        let wraps = self.dispatch.wraps.read();
+        wraps.do_bound_names.contains(&short) || wraps.wrapped_family_names.contains(name)
+    }
+
+    /// [`Self::wrapped_sub_for_call`] for a caller holding `&mut self`: when
+    /// the probe has to resolve `name`, it first fills the multi-candidate
+    /// memo for the name, which the `&self` resolution only reads. Without
+    /// it a call of a `$!do`-bound native routine re-walked the family on
+    /// every call, twice per call through the TRIR door and the general
+    /// path (#22667).
+    // Cost: as [`Self::wrapped_sub_for_call`], with the candidate walk paid
+    // once per functions-map generation instead of once per call.
+    pub(crate) fn wrapped_sub_for_call_mut(&mut self, name: &str) -> Option<Value> {
+        if !self.wrap_probe_reaches_routine(name) {
+            return None;
+        }
+        if !crate::qualified::is_qualified_str(name) {
+            self.has_multi_candidates(name);
+        }
+        self.wrapped_sub_for_call(name)
+    }
+
+    /// [`Self::routine_is_wrapped`] through [`Self::wrapped_sub_for_call_mut`].
+    // Cost: as [`Self::wrapped_sub_for_call_mut`].
+    pub(crate) fn routine_is_wrapped_mut(&mut self, name: &str) -> bool {
+        self.wrapped_sub_for_call_mut(name).is_some()
     }
 
     /// A package variable by its qualified key. A key of a package not

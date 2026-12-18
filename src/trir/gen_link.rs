@@ -251,7 +251,7 @@ impl Interpreter {
         frame_lexical: bool,
     ) -> Result<GenOutcome, RuntimeError> {
         if callee.params.len() != call.args.len()
-            || (self.dispatch.any_routine_wrapped() && self.routine_is_wrapped(call.name.as_str()))
+            || (self.dispatch.any_routine_wrapped() && self.routine_is_wrapped_mut(call.name.as_str()))
         {
             return Ok(GenOutcome::NotLinked);
         }
