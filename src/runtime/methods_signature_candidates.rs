@@ -82,7 +82,7 @@ impl Interpreter {
             ValueView::Instance { attributes, .. } => {
                 match attributes
                     .as_map()
-                    .get("__mutsu_var_target")
+                    .get(crate::sym!("__mutsu_var_target"))
                     .map(Value::view)
                 {
                     Some(ValueView::Str(name)) => Some(name.to_string()),
@@ -135,7 +135,7 @@ impl Interpreter {
             // rakudo.
             let callable = match candidate.view() {
                 ValueView::Instance { attributes, .. } => {
-                    attributes.as_map().get("__mutsu_method_callable").cloned()
+                    attributes.as_map().get(crate::sym!("__mutsu_method_callable")).cloned()
                 }
                 ValueView::Sub(_) => Some(candidate.clone()),
                 _ => None,

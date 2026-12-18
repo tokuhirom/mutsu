@@ -737,6 +737,19 @@ impl Interpreter {
         value: &Value,
         why: &mut Option<Box<RuntimeError>>,
     ) -> bool {
+        self.type_matches_value_why_for(constraint, None, value, why)
+    }
+
+    /// [`Self::type_matches_value_why`] for a caller that may already hold
+    /// `constraint`'s symbol (`Symbol::intern(constraint)`).
+    // Cost: as `type_matches_value`.
+    pub(crate) fn type_matches_value_why_for(
+        &mut self,
+        constraint: &str,
+        constraint_sym: Option<Symbol>,
+        value: &Value,
+        why: &mut Option<Box<RuntimeError>>,
+    ) -> bool {
         // `Mu` admits every value -- an instance, a type object, `Nil`, a
         // Junction -- so the answer needs neither the instance memo (whose key
         // costs a scope lookup of the name) nor the full check. Only a class
@@ -767,7 +780,7 @@ impl Interpreter {
         }
         // A plain built-in List/Array/Hash against a nominal type: answered
         // per (container kind, type) while the registry is unchanged.
-        if let Some(key) = self.container_matches_memo_key(value, constraint) {
+        if let Some(key) = self.container_matches_memo_key(value, constraint, constraint_sym) {
             return self.memoized_instance_type_check(key, |vm| {
                 vm.type_matches_value_why_uncached(constraint, value, why)
             });

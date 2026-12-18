@@ -86,20 +86,20 @@ impl Interpreter {
             } if class_name.as_str() == "CompUnit::DependencySpecification" => {
                 let sn = attributes
                     .as_map()
-                    .get("short-name")
+                    .get(crate::sym!("short-name"))
                     .map(|v| v.to_string_value())
                     .unwrap_or_default();
                 let auth = attributes
                     .as_map()
-                    .get("auth-matcher")
+                    .get(crate::sym!("auth-matcher"))
                     .map(|v| v.to_string_value());
                 let ver = attributes
                     .as_map()
-                    .get("version-matcher")
+                    .get(crate::sym!("version-matcher"))
                     .map(|v| v.to_string_value());
                 let api = attributes
                     .as_map()
-                    .get("api-matcher")
+                    .get(crate::sym!("api-matcher"))
                     .map(|v| v.to_string_value());
                 (sn, auth, ver, api)
             }
@@ -337,7 +337,7 @@ impl Interpreter {
             && let Some(core) = self.bundled_core_distribution()
         {
             let core_meta = match core.view() {
-                ValueView::Instance { attributes, .. } => attributes.as_map().get("meta").cloned(),
+                ValueView::Instance { attributes, .. } => attributes.as_map().get(crate::sym!("meta")).cloned(),
                 _ => None,
             };
             if let Some(meta) = core_meta

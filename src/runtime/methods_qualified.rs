@@ -41,6 +41,11 @@ fn extended_name_adverb_start(method: &str) -> usize {
 /// [`extended_name_adverb_start`]).
 pub(super) fn split_method_qualifier_last(method: &str) -> Option<(&str, &str)> {
     let cut = extended_name_adverb_start(method);
+    // A name with no `:` at all has no qualifier: skip the symbol lookup
+    // the split below needs (nearly every method call asks this).
+    if !method.as_bytes()[..cut].contains(&b':') {
+        return None;
+    }
     let (head, _) =
         crate::qualified::split_qualified(crate::qualified::known_symbol(&method[..cut]))?;
     // The adverb (from `cut` on) stays on the method half.

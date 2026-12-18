@@ -80,7 +80,7 @@ impl Interpreter {
         let proc_value = self.builtin_shell(&shell_args)?;
 
         if let ValueView::Instance { attributes, .. } = proc_value.view() {
-            if let Some(err_pipe) = attributes.as_map().get("err") {
+            if let Some(err_pipe) = attributes.as_map().get(crate::sym!("err")) {
                 let stderr = self.call_method_with_values(err_pipe.clone(), "slurp", vec![])?;
                 let stderr_text = stderr.to_string_value();
                 if !stderr_text.is_empty() {
@@ -88,7 +88,7 @@ impl Interpreter {
                     let _ = std::io::Write::flush(&mut std::io::stderr());
                 }
             }
-            if let Some(out_pipe) = attributes.as_map().get("out") {
+            if let Some(out_pipe) = attributes.as_map().get(crate::sym!("out")) {
                 return self.call_method_with_values(out_pipe.clone(), "slurp", vec![]);
             }
         }
@@ -138,7 +138,7 @@ pub(super) fn make_proc_instance_bin(
     if let Some(err_content) = captured_err {
         let pipe = make_io_pipe_bin(err_content, bin);
         if let ValueView::Instance { attributes: a, .. } = pipe.view()
-            && let Some(id) = a.as_map().get("pipe-id").and_then(|v| v.as_int())
+            && let Some(id) = a.as_map().get(crate::sym!("pipe-id")).and_then(|v| v.as_int())
         {
             pipe_ids.push(id);
         }
@@ -147,7 +147,7 @@ pub(super) fn make_proc_instance_bin(
     if let Some(out_content) = captured_out {
         let pipe = make_io_pipe_bin(out_content, bin);
         if let ValueView::Instance { attributes: a, .. } = pipe.view()
-            && let Some(id) = a.as_map().get("pipe-id").and_then(|v| v.as_int())
+            && let Some(id) = a.as_map().get(crate::sym!("pipe-id")).and_then(|v| v.as_int())
         {
             pipe_ids.push(id);
         }
@@ -329,7 +329,7 @@ fn extract_in_option(value: &Value, opts: &mut ProcOptions) {
         ..
     } = value.view()
         && class_name.as_str() == "IO::Handle"
-        && let Some(id) = attributes.as_map().get("handle").and_then(|v| v.as_int())
+        && let Some(id) = attributes.as_map().get(crate::sym!("handle")).and_then(|v| v.as_int())
     {
         opts.in_handle_id = Some(id as usize);
         return;
@@ -342,16 +342,16 @@ fn extract_in_option(value: &Value, opts: &mut ProcOptions) {
         && class_name.as_str() == "IO::Pipe"
     {
         opts.capture_in = true;
-        if let Some(pid) = attributes.as_map().get("live-pid").and_then(|v| v.as_int()) {
+        if let Some(pid) = attributes.as_map().get(crate::sym!("live-pid")).and_then(|v| v.as_int()) {
             opts.in_pipe_pid = Some(pid);
             return;
         }
-        if let Some(pid) = attributes.as_map().get("proc-pid").and_then(|v| v.as_int()) {
+        if let Some(pid) = attributes.as_map().get(crate::sym!("proc-pid")).and_then(|v| v.as_int()) {
             opts.in_pipe_pid = Some(pid);
             return;
         }
         let content = if let Some(id) =
-            attributes.as_map().get("pipe-id").and_then(|v| v.as_int())
+            attributes.as_map().get(crate::sym!("pipe-id")).and_then(|v| v.as_int())
             && let Ok(mut map) = io_pipe_state_map().lock()
             && let Some(state) = map.get_mut(&id)
         {
@@ -361,7 +361,7 @@ fn extract_in_option(value: &Value, opts: &mut ProcOptions) {
         } else {
             attributes
                 .as_map()
-                .get("content")
+                .get(crate::sym!("content"))
                 .map(|v| v.to_string_value())
                 .unwrap_or_default()
         };
@@ -391,7 +391,7 @@ fn extract_err_option(value: &Value, opts: &mut ProcOptions) {
         ..
     } = value.view()
         && class_name.as_str() == "IO::Handle"
-        && let Some(id) = attributes.as_map().get("handle").and_then(|v| v.as_int())
+        && let Some(id) = attributes.as_map().get(crate::sym!("handle")).and_then(|v| v.as_int())
     {
         opts.err_handle_id = Some(id as usize);
         return;
@@ -419,7 +419,7 @@ fn extract_out_option(value: &Value, opts: &mut ProcOptions) {
         ..
     } = value.view()
         && class_name.as_str() == "IO::Handle"
-        && let Some(id) = attributes.as_map().get("handle").and_then(|v| v.as_int())
+        && let Some(id) = attributes.as_map().get(crate::sym!("handle")).and_then(|v| v.as_int())
     {
         opts.out_handle_id = Some(id as usize);
         return;

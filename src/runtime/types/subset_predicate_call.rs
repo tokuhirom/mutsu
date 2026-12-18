@@ -45,8 +45,20 @@ impl Interpreter {
         constraint: &str,
         value: &Value,
     ) -> Result<bool, RuntimeError> {
+        self.type_matches_value_checked_for(constraint, None, value)
+    }
+
+    /// [`Self::type_matches_value_checked`] for a caller that may already
+    /// hold `constraint`'s symbol.
+    // Cost: as `type_matches_value_checked`.
+    pub(crate) fn type_matches_value_checked_for(
+        &mut self,
+        constraint: &str,
+        constraint_sym: Option<crate::symbol::Symbol>,
+        value: &Value,
+    ) -> Result<bool, RuntimeError> {
         let mut why = None;
-        let matched = self.type_matches_value_why(constraint, value, &mut why);
+        let matched = self.type_matches_value_why_for(constraint, constraint_sym, value, &mut why);
         match why {
             Some(e) if !matched => Err(*e),
             _ => Ok(matched),

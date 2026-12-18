@@ -169,7 +169,7 @@ fn mixin_attr_backtrace_text(target: &Value, attr: &str) -> Option<String> {
     let ValueView::Instance { attributes, .. } = bt.view() else {
         return None;
     };
-    let text = attributes.as_map().get("text")?.to_string_value();
+    let text = attributes.as_map().get(crate::sym!("text"))?.to_string_value();
     (!text.is_empty()).then_some(text)
 }
 

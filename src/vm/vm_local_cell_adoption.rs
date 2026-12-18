@@ -55,14 +55,12 @@ impl Interpreter {
             // A lazy Match counts as an Instance here — probed by tag so this
             // per-GetLocal check cannot materialize it.
             || slot.is_lazy_match_value()
-            || matches!(
-                slot.view(),
-                ValueView::Package(_)
-                    | ValueView::Array(..)
-                    | ValueView::Hash(..)
-                    | ValueView::Sub(..)
-                    | ValueView::Instance { .. }
-            )
+            // Tag probes (ADR-22594): the same five views, no decode.
+            || slot.is_package_value()
+            || slot.is_array_view_value()
+            || slot.is_hash_view_value()
+            || slot.is_sub_value()
+            || slot.is_instance_view_value()
         {
             return None;
         }
@@ -73,6 +71,9 @@ impl Interpreter {
             None => Symbol::intern(code.locals.get(idx).map(|s| s.as_str()).unwrap_or("")),
         };
         let env_hit = self.env().overlay_get_sym(sym)?;
+        if !(env_hit.is_container_ref() || env_hit.is_proxy_value()) {
+            return None;
+        }
         match env_hit.view() {
             ValueView::ContainerRef(arc) => Some(Value::container_ref(arc.clone())),
             ValueView::Proxy { .. } => Some(env_hit.clone()),

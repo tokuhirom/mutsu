@@ -336,7 +336,7 @@ impl Interpreter {
         let kind = match target.view() {
             ValueView::Instance { attributes, .. } => attributes
                 .as_map()
-                .get("kind")
+                .get(crate::sym!("kind"))
                 .map(Value::to_string_value)
                 .unwrap_or_default(),
             _ => String::new(),
@@ -418,7 +418,7 @@ impl Interpreter {
         let own_cell = || match target.view() {
             ValueView::Instance { attributes, .. } => attributes
                 .as_map()
-                .get("__mutsu_var_value")
+                .get(crate::sym!("__mutsu_var_value"))
                 .filter(|v| v.is_container_ref())
                 .cloned(),
             _ => None,
@@ -434,7 +434,7 @@ impl Interpreter {
             .or_else(|| self.get_env_with_main_alias(&source_name))
             .or_else(|| match target.view() {
                 ValueView::Instance { attributes, .. } => {
-                    attributes.as_map().get("__mutsu_var_value").cloned()
+                    attributes.as_map().get(crate::sym!("__mutsu_var_value")).cloned()
                 }
                 _ => None,
             })

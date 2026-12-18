@@ -441,7 +441,9 @@ impl Interpreter {
         // `X::f(...)` where `X` is a lexical class (`my class X { our sub f }`)
         // names the sub registered under the class's mangled storage name
         // (#16653).
-        if let Some((pkg, short)) = crate::qualified::split_qualified(crate::qualified::known_symbol(name))
+        if name.as_bytes().contains(&b':')
+            && let Some((pkg, short)) =
+                crate::qualified::split_qualified(crate::qualified::known_symbol(name))
             && let Some(storage) = self.resolve_lexical_type_key(pkg.as_str())
             && storage != pkg.as_str()
         {

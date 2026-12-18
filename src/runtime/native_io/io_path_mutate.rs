@@ -20,7 +20,7 @@ impl Interpreter {
     // Cost: O(p), p = the destination path length.
     fn io_path_destination(&self, arg: Option<&Value>, text: &str) -> PathBuf {
         if let Some(ValueView::Instance { attributes, .. }) = arg.map(Value::view)
-            && attributes.as_map().get("path").is_some()
+            && attributes.as_map().get(crate::sym!("path")).is_some()
         {
             return self.resolve_io_path_buf(&attributes.as_map(), text);
         }

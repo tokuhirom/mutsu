@@ -462,7 +462,7 @@ impl Interpreter {
             let whole = self.package_stash_value_ref(package);
             let expected = match whole.view() {
                 ValueView::Instance { attributes, .. } => {
-                    attributes.as_map().get("symbols").and_then(|sym| match sym.view() {
+                    attributes.as_map().get(crate::sym!("symbols")).and_then(|sym| match sym.view() {
                         ValueView::Hash(map) => map.get(key).cloned(),
                         _ => None,
                     })

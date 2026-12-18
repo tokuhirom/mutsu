@@ -10,7 +10,7 @@ fn failure_exception(value: &Value) -> Option<Value> {
             attributes,
             ..
         } if crate::value::failure_class::is_failure_class(class_name) => {
-            attributes.as_map().get("exception").cloned()
+            attributes.as_map().get(crate::sym!("exception")).cloned()
         }
         ValueView::Mixin(inner, mixins) => {
             if let Some(mixed) = mixins.get("Failure")

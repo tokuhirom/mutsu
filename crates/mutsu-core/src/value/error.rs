@@ -673,7 +673,7 @@ impl RuntimeError {
         }
         if let Some(ref ex) = self.exception
             && let ValueView::Instance { attributes, .. } = ex.view()
-            && let Some(m) = attributes.as_map().get("method")
+            && let Some(m) = attributes.as_map().get(crate::sym!("method"))
         {
             return m.to_string_value() == name;
         }
@@ -694,7 +694,7 @@ impl RuntimeError {
         };
         attributes
             .as_map()
-            .get("typename")
+            .get(crate::sym!("typename"))
             .map(Value::to_string_value)
     }
 
@@ -733,7 +733,7 @@ impl RuntimeError {
                 // holds.
                 ValueView::Instance { attributes, .. } => attributes
                     .as_map()
-                    .get("__mutsu_var_value")
+                    .get(crate::sym!("__mutsu_var_value"))
                     .map(|value| value.clone().into_deref())
                     .unwrap_or_else(|| held.clone()),
                 _ => held,
@@ -761,7 +761,7 @@ impl RuntimeError {
         let msg = if let ValueView::Instance { attributes, .. } = ex.view() {
             attributes
                 .as_map()
-                .get("message")
+                .get(crate::sym!("message"))
                 .map(|v| v.to_string_value())
                 .unwrap_or_else(|| ex.to_string_value())
         } else {

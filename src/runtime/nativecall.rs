@@ -761,7 +761,7 @@ pub(crate) fn pointer_display_suffix(target: &Value) -> Option<String> {
     if crate::qualified::last_segment(class_name) != crate::sym!("Pointer") {
         return None;
     }
-    let of = attributes.as_map().get("of").map(|v| match v.view() {
+    let of = attributes.as_map().get(crate::sym!("of")).map(|v| match v.view() {
         ValueView::Package(n) => n.resolve(),
         _ => v.to_string_value(),
     })?;
@@ -795,7 +795,7 @@ pub(crate) fn value_c_address(v: &Value) -> usize {
             attributes,
             class_name,
             ..
-        } => match attributes.as_map().get("address").map(Value::view) {
+        } => match attributes.as_map().get(crate::sym!("address")).map(Value::view) {
             Some(ValueView::Int(i)) => i as usize,
             // A native-backed `CArray[T]` carries no `address` attribute: it
             // *owns* its storage, and the pointer C gets is that storage

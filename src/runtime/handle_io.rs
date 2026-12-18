@@ -261,7 +261,7 @@ pub(crate) fn handle_id_from_value(value: &Value) -> Option<usize> {
         ..
     } = value.view()
         && (class_name == crate::sym!("IO::Handle") || class_name == crate::sym!("IO::Socket::INET"))
-        && let Some(ValueView::Int(id)) = attributes.as_map().get("handle").map(Value::view)
+        && let Some(ValueView::Int(id)) = attributes.as_map().get(crate::sym!("handle")).map(Value::view)
         && id >= 0
     {
         return Some(id as usize);

@@ -149,7 +149,7 @@ impl Interpreter {
             // Check for per-candidate language revision embedded as an
             // attribute (set by ^candidates for role candidate instances).
             if let ValueView::Instance { attributes, .. } = args[0].view()
-                && let Some(rev) = attributes.as_map().get("__mutsu_language_revision")
+                && let Some(rev) = attributes.as_map().get(crate::sym!("__mutsu_language_revision"))
             {
                 return Ok(rev.clone());
             }

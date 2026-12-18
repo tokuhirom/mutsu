@@ -352,6 +352,15 @@ impl Interpreter {
             // composed view, as it dispatches, never as the plain kind.
             let composed: Option<Value> = crate::runtime::Interpreter::aggregate_current_view(a);
             let a: &Value = composed.as_ref().unwrap_or(a);
+            // A plain instance, the common argument, keys by its class read
+            // from the header (the `Instance` arm below) and is always
+            // concrete: no general view (ADR-22594).
+            if native_array_key.is_none()
+                && let Some(class_name) = a.plain_instance_class()
+            {
+                keys.push(class_name);
+                continue;
+            }
             let key = match a.view() {
                 _ if let Some(native) = native_array_key => native,
                 ValueView::Instance { class_name, .. } => class_name,

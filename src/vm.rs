@@ -287,6 +287,7 @@ mod vm_scalar_row_front;
 mod vm_seq_count_only;
 mod vm_str_coercion_lane;
 mod vm_str_eq_local_const;
+mod vm_str_eval_method;
 mod vm_string_concat_user;
 mod vm_take_method_lane;
 mod vm_task_park;

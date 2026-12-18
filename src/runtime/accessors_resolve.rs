@@ -1223,6 +1223,10 @@ fn leading_pseudo_packages(name: &str) -> (usize, Option<&'static str>) {
         "SETTING", "CALLER", "CALLERS", "OUTER", "OUTERS", "CORE", "GLOBAL", "LEXICAL", "MY",
         "OUR", "DYNAMIC", "UNIT",
     ];
+    // A name with no `:` is one segment: no leading pseudo-package.
+    if !name.as_bytes().contains(&b':') {
+        return (0, None);
+    }
     let segments = crate::qualified::segments(crate::qualified::known_symbol(name));
     let mut len = 0;
     let mut last = None;

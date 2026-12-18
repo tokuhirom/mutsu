@@ -39,11 +39,11 @@ impl Interpreter {
                     return Ok(seq);
                 }
                 let values =
-                    if attributes.as_map().contains_key("on_demand_callback") {
+                    if attributes.as_map().contains_key(crate::sym!("on_demand_callback")) {
                         // The same path `.list` takes: it taps the supply, so a
                         // `whenever` in the body is subscribed and drained.
                         self.supply_get_values(&attributes.as_map())?
-                    } else if attributes.as_map().get("values").is_some() {
+                    } else if attributes.as_map().get(crate::sym!("values")).is_some() {
                         // The same path `.list` takes, so a channel-backed or
                         // derived live Supply (`Supply.interval(..).head(3)`)
                         // is tapped and drained instead of read as `values`.

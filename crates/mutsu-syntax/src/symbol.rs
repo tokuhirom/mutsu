@@ -240,6 +240,80 @@ thread_local! {
     /// contend or perturb what it measures.
     static INTERN_CALLS: Cell<u64> = const { Cell::new(0) };
 
+    /// A small direct-mapped memo in front of [`INTERN_CACHE`], keyed by the
+    /// asked text's address and length ([`addr_memo_get`]).
+    static ADDR_MEMO: [Cell<AddrMemoEntry>; ADDR_MEMO_LEN] =
+        const { [const { Cell::new(AddrMemoEntry::EMPTY) }; ADDR_MEMO_LEN] };
+
+}
+
+/// Slots of [`ADDR_MEMO`] (a power of two).
+const ADDR_MEMO_LEN: usize = 1024;
+
+/// One [`ADDR_MEMO`] slot: the address and length a name was last asked
+/// with, its symbol, and the address of the interner's own copy of the text.
+#[derive(Clone, Copy)]
+struct AddrMemoEntry {
+    ptr: usize,
+    len: usize,
+    text: *const u8,
+    sym: u32,
+}
+
+impl AddrMemoEntry {
+    const EMPTY: AddrMemoEntry = AddrMemoEntry {
+        ptr: 0,
+        len: 0,
+        text: std::ptr::null(),
+        sym: u32::MAX,
+    };
+}
+
+#[inline]
+fn addr_memo_slot(ptr: usize, len: usize) -> usize {
+    ((ptr >> 3) ^ (ptr >> 11) ^ len) & (ADDR_MEMO_LEN - 1)
+}
+
+/// The symbol of `s` when this thread last interned or looked up text at the
+/// same address and length *and* that text still reads the same.
+///
+/// Most names reach the interner from storage that outlives the call (a
+/// chunk's local names, a parameter's name, a constant, or the interner's own
+/// text handed back by [`Symbol::as_str`]), so the address repeats and the
+/// string hash and table probe can be skipped. An address is only a hint:
+/// heap text can be freed and the address reused for other bytes, so a hit is
+/// confirmed by comparing the bytes with the symbol's own text -- or by the
+/// address being that text itself, which nothing can rewrite.
+// Cost: O(1) when the address names the interner's text; else O(n) for the
+// byte compare, n = `s.len()`.
+#[inline]
+fn addr_memo_get(s: &str) -> Option<Symbol> {
+    let (ptr, len) = (s.as_ptr() as usize, s.len());
+    let entry = ADDR_MEMO.with(|memo| memo[addr_memo_slot(ptr, len)].get());
+    if entry.ptr != ptr || entry.len != len || entry.sym == u32::MAX {
+        return None;
+    }
+    // SAFETY: `entry.text` is the start of the interner's leaked copy of the
+    // symbol's text (`AddrMemoEntry` is only ever filled by `addr_memo_put`
+    // from a `&'static str`), which is `entry.len` bytes long and never freed.
+    let text = unsafe { std::slice::from_raw_parts(entry.text, entry.len) };
+    (entry.text as usize == ptr || text == s.as_bytes()).then_some(Symbol(entry.sym))
+}
+
+/// Record that `s` (as asked, at its own address) is the symbol `sym`, whose
+/// interned text is `text`.
+#[inline]
+fn addr_memo_put(s: &str, sym: Symbol, text: &'static str) {
+    debug_assert_eq!(s, text);
+    let (ptr, len) = (s.as_ptr() as usize, s.len());
+    ADDR_MEMO.with(|memo| {
+        memo[addr_memo_slot(ptr, len)].set(AddrMemoEntry {
+            ptr,
+            len,
+            text: text.as_ptr(),
+            sym: sym.0,
+        })
+    });
 }
 
 /// Pure, string-derived properties of a symbol, computed once per symbol.
@@ -1481,13 +1555,20 @@ impl Symbol {
         // read-contends across worker threads and serializes CPU-bound `start`
         // blocks (profiled: `Symbol::intern` was 90% of an 8-thread run, 43% of
         // it in `RwLock::read_contended`).
-        if let Some(sym) = INTERN_CACHE.with(|c| c.borrow().get(s).copied()) {
+        if let Some(sym) = addr_memo_get(s) {
+            return sym;
+        }
+        if let Some((key, sym)) =
+            INTERN_CACHE.with(|c| c.borrow().get_key_value(s).map(|(k, v)| (*k, *v)))
+        {
+            addr_memo_put(s, sym, key);
             return sym;
         }
         let (sym, key) = Self::intern_global(s);
         INTERN_CACHE.with(|c| {
             c.borrow_mut().insert(key, sym);
         });
+        addr_memo_put(s, sym, key);
         sym
     }
 
@@ -1516,7 +1597,13 @@ impl Symbol {
     /// not grow the (append-only, leaked) symbol table with a name nothing else
     /// uses.
     pub fn lookup(s: &str) -> Option<Symbol> {
-        if let Some(sym) = INTERN_CACHE.with(|c| c.borrow().get(s).copied()) {
+        if let Some(sym) = addr_memo_get(s) {
+            return Some(sym);
+        }
+        if let Some((key, sym)) =
+            INTERN_CACHE.with(|c| c.borrow().get_key_value(s).map(|(k, v)| (*k, *v)))
+        {
+            addr_memo_put(s, sym, key);
             return Some(sym);
         }
         let (key, sym) = {
@@ -1526,6 +1613,7 @@ impl Symbol {
         INTERN_CACHE.with(|c| {
             c.borrow_mut().insert(key, sym);
         });
+        addr_memo_put(s, sym, key);
         Some(sym)
     }
 
@@ -2025,6 +2113,26 @@ pub mod well_known {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn addr_memo_rechecks_reused_heap_text() {
+        // The same buffer, rewritten in place, must not answer with the
+        // symbol its old bytes named.
+        let mut buf = String::from("addr_memo_probe_aaaa");
+        let first = Symbol::intern(&buf);
+        assert_eq!(Symbol::intern(&buf), first);
+        buf.replace_range(16.., "bbbb");
+        let second = Symbol::intern(&buf);
+        assert_ne!(first, second);
+        assert_eq!(second.as_str(), "addr_memo_probe_bbbb");
+        assert_eq!(Symbol::lookup(&buf), Some(second));
+        // The interner's own text is answered by address.
+        assert_eq!(Symbol::intern(first.as_str()), first);
+        assert_eq!(Symbol::lookup(first.as_str()), Some(first));
+        // A lookup of text never interned stays a miss.
+        buf.replace_range(16.., "cccc");
+        assert_eq!(Symbol::lookup(&buf), None);
+    }
 
     /// `SymbolSymMemo::get_opt` keeps "no symbol" apart from "not computed"
     /// and from every real id, and answers the memoized value afterwards

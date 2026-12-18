@@ -60,6 +60,13 @@ impl Interpreter {
     /// `locals` is never redirected. That check is what keeps this a
     /// resolution *preference* rather than a hijack in the other direction.
     pub(crate) fn our_package_container_key(&self, name: &str) -> Option<String> {
+        self.our_package_container_key_for(name, None)
+    }
+
+    /// [`Self::our_package_container_key`] for a caller that may already hold
+    /// the name's symbol.
+    // Cost: as `our_package_container_key`, without the intern when `sym` is given.
+    fn our_package_container_key_for(&self, name: &str, sym: Option<Symbol>) -> Option<String> {
         // Cheap gates first: this runs on every container read.
         if self.lexicals.our_vars_is_empty() {
             return None;
@@ -67,7 +74,7 @@ impl Interpreter {
         if !(name.starts_with('@') || name.starts_with('%')) {
             return None;
         }
-        self.our_package_var_key(name)
+        self.our_package_var_key_for(name, sym)
     }
 
     /// Sigil-agnostic core of [`Self::our_package_container_key`]: reconstruct
@@ -75,7 +82,9 @@ impl Interpreter {
     /// running routine. Callers own the sigil gate, because the two sigil
     /// families reach this from different chokepoints with different
     /// pre-filters (see [`Self::our_package_scalar_cell`]).
-    fn our_package_var_key(&self, name: &str) -> Option<String> {
+    /// `sym` is the name's symbol when the caller already holds it.
+    // Cost: O(d) as `our_package_var_key_in`, plus one intern when `sym` is None.
+    fn our_package_var_key_for(&self, name: &str, sym: Option<Symbol>) -> Option<String> {
         // Anonymous containers are never package variables.
         if crate::runtime::utils::has_anon_marker(name) {
             return None;
@@ -85,7 +94,7 @@ impl Interpreter {
         // under any of the packages below, so the walk is skipped outright. The
         // name can still be in the unqualified index: `SetGlobal` mirrors every
         // global write, an attribute's included, into `our_vars`.
-        let name_sym = Symbol::intern(name);
+        let name_sym = sym.unwrap_or_else(|| Symbol::intern(name));
         if !crate::vm::vm_env_helpers::name_has_package_candidates(name_sym) {
             return None;
         }
@@ -96,7 +105,7 @@ impl Interpreter {
         // spelling, so a name no stored `our` variable carries under ANY package
         // cannot match one — skip the whole chain walk (#7571). The index is
         // append-only alongside `our_vars`, so a `false` here is authoritative.
-        if !self.lexicals.our_var_unqualified_exists(name) {
+        if !self.lexicals.our_var_unqualified_exists_sym(name_sym) {
             return None;
         }
         // The package off the interned mirror, not a `current_package()`
@@ -182,6 +191,17 @@ impl Interpreter {
         &self,
         name: &str,
     ) -> Option<(String, crate::gc::Gc<crate::value::ContainerCell>)> {
+        self.our_package_scalar_cell_for(name, None)
+    }
+
+    /// [`Self::our_package_scalar_cell`] for a caller that may already hold
+    /// the name's symbol.
+    // Cost: as `our_package_scalar_cell`, without the intern when `sym` is given.
+    fn our_package_scalar_cell_for(
+        &self,
+        name: &str,
+        sym: Option<Symbol>,
+    ) -> Option<(String, crate::gc::Gc<crate::value::ContainerCell>)> {
         // Cheap pre-gate: empty for any program with no package `our` scalar,
         // so an ordinary variable read pays one hash-set check. It also keeps
         // the `current_package()` lock read and the `locals` scan below off the
@@ -191,7 +211,7 @@ impl Interpreter {
         {
             return None;
         }
-        let key = self.our_package_var_key(name)?;
+        let key = self.our_package_var_key_for(name, sym)?;
         match self.get_our_var(&key).as_ref().map(Value::view) {
             Some(ValueView::ContainerRef(cell)) => Some((key, cell.clone())),
             _ => None,
@@ -221,7 +241,19 @@ impl Interpreter {
     /// exactly, one store over: same "resolve to the cell, write through it,
     /// report handled" contract.
     pub(crate) fn our_package_scalar_write(&mut self, name: &str, val: &Value) -> bool {
-        let Some((key, cell)) = self.our_package_scalar_cell(name) else {
+        self.our_package_scalar_write_for(name, None, val)
+    }
+
+    /// [`Self::our_package_scalar_write`] for a caller that may already hold
+    /// the name's symbol.
+    // Cost: as `our_package_scalar_write`.
+    pub(crate) fn our_package_scalar_write_for(
+        &mut self,
+        name: &str,
+        sym: Option<Symbol>,
+        val: &Value,
+    ) -> bool {
+        let Some((key, cell)) = self.our_package_scalar_cell_for(name, sym) else {
             return self.package_alias_scalar_write(name, val);
         };
         crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity(&key, &cell, val);
@@ -355,8 +387,14 @@ impl Interpreter {
     /// current value, dereferenced. A container's `Gc` is shared with the
     /// stored mirror, so mutating what this returns in place mutates the
     /// package's own container.
-    pub(crate) fn our_package_container(&self, name: &str) -> Option<Value> {
-        let key = self.our_package_container_key(name)?;
+    /// `sym` is the name's symbol when the caller already holds it.
+    // Cost: O(1) gates, then as `our_package_var_key_for`.
+    pub(crate) fn our_package_container_for(
+        &self,
+        name: &str,
+        sym: Option<Symbol>,
+    ) -> Option<Value> {
+        let key = self.our_package_container_key_for(name, sym)?;
         self.get_our_var(&key).map(Value::into_deref)
     }
 

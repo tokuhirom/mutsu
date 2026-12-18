@@ -601,7 +601,7 @@ fn failure_to_error(exception: &Value) -> RuntimeError {
     let message = if let ValueView::Instance { attributes, .. } = exception.view() {
         attributes
             .as_map()
-            .get("message")
+            .get(crate::sym!("message"))
             .map(|v| v.to_string_value())
             .unwrap_or_else(|| "Died".to_string())
     } else {
@@ -637,7 +637,7 @@ pub(super) fn throw_if_failure(value: &Value) -> Result<(), RuntimeError> {
             attributes,
             ..
         } if crate::value::failure_class::is_failure_class(class_name) => {
-            if let Some(ex) = attributes.as_map().get("exception") {
+            if let Some(ex) = attributes.as_map().get(crate::sym!("exception")) {
                 return Err(failure_to_error(ex));
             }
         }

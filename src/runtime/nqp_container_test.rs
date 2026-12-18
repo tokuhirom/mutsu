@@ -118,7 +118,7 @@ impl Interpreter {
                 attributes,
                 ..
             } => {
-                if attributes.as_map().contains_key("__mutsu_var_target")
+                if attributes.as_map().contains_key(crate::sym!("__mutsu_var_target"))
                     || self.has_user_method_of(class_name, crate::sym!("VAR"))
                 {
                     return None;

@@ -355,6 +355,10 @@ impl Interpreter {
 // otherwise `what_type_name`'s.
 pub(crate) fn raw_invocant_class_name(target: &Value) -> std::borrow::Cow<'static, str> {
     use std::borrow::Cow;
+    // A plain instance's class comes from its header (its arm below).
+    if let Some(class_name) = target.plain_instance_class() {
+        return Cow::Borrowed(class_name.as_str());
+    }
     match target.view() {
         // Borrowed from the symbol table: no allocation per call (#22593).
         ValueView::Instance { class_name, .. } => Cow::Borrowed(class_name.as_str()),

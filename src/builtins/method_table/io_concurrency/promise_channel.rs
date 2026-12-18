@@ -119,7 +119,7 @@ fn vowed(target: &Value) -> Option<SharedPromise> {
     let ValueView::Instance { attributes, .. } = target.view() else {
         return None;
     };
-    let promise = attributes.as_map().get("promise")?.clone();
+    let promise = attributes.as_map().get(crate::sym!("promise"))?.clone();
     let ValueView::Promise(shared) = promise.view() else {
         return None;
     };

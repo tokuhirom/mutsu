@@ -108,6 +108,32 @@ impl Interpreter {
         if self.any_list_method_declines(target, method, args) {
             return None;
         }
+        // A plain built-in value walks its catalog row's interned MRO, as
+        // `any_list_method_of_builtin_value` does, instead of the by-name MRO
+        // rebuilt as `String`s and interned per call. A `Seq` reaches here
+        // unconsumed (`%h.values.all`); its catalog MRO is the one `.^mro`
+        // reports, so it takes the same walk.
+        if !matches!(
+            target.view(),
+            ValueView::Instance { .. }
+                | ValueView::Package(_)
+                | ValueView::Mixin(..)
+                | ValueView::Enum { .. }
+                | ValueView::RakuAst(_)
+                | ValueView::LazyList(_)
+        ) && !target.is_lazy_match_value()
+            && let Some(owners) = crate::builtin_types::catalog::builtin_type_mro_syms(
+                crate::value::type_name::value_type_name(target),
+            )
+        {
+            return crate::builtins::method_table::invoke_mro_syms(
+                self,
+                &owners,
+                Symbol::intern(method),
+                args,
+                target,
+            );
+        }
         let mro = self.classhow_mro_unhidden_names(target);
         let owners: Vec<&str> = mro.iter().map(String::as_str).collect();
         crate::builtins::method_table::invoke_mro(self, &owners, method, args, target)

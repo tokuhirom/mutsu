@@ -419,9 +419,9 @@ impl Interpreter {
                 && !frame.capture_only
                 && frame.owner.is_some()
                 && let ValueView::Instance { attributes, .. } = supply_val.view()
-                && !attributes.as_map().contains_key("preserving")
+                && !attributes.as_map().contains_key(crate::sym!("preserving"))
                 && let Some(ValueView::Int(sid)) =
-                    attributes.as_map().get("supplier_id").map(Value::view)
+                    attributes.as_map().get(crate::sym!("supplier_id")).map(Value::view)
                 && sid > 0
             {
                 super::supply_whenever_prebuffer::start(whenever_id, sid as u64);
@@ -432,10 +432,10 @@ impl Interpreter {
                 if last.is_react
                     && let ValueView::Instance { attributes, .. } = supply_val.view()
                     && let Some(ValueView::Int(sid)) =
-                        attributes.as_map().get("supplier_id").map(Value::view)
+                        attributes.as_map().get(crate::sym!("supplier_id")).map(Value::view)
                     && sid > 0
                 {
-                    let preserving = attributes.as_map().contains_key("preserving");
+                    let preserving = attributes.as_map().contains_key(crate::sym!("preserving"));
                     super::react_setup::ReactSetup::hold(
                         &mut last.react_setup,
                         sid as u64,
@@ -463,7 +463,7 @@ impl Interpreter {
                 && crate::value::supply_class::is_supply_class(class_name)
             {
                 if let Some(ValueView::Int(sid)) =
-                    attributes.as_map().get("supply_id").map(Value::view)
+                    attributes.as_map().get(crate::sym!("supply_id")).map(Value::view)
                 {
                     crate::runtime::native_methods::note_whenever_source_registered(sid as u64);
                     crate::runtime::native_methods::register_supply_tap(
@@ -473,7 +473,7 @@ impl Interpreter {
                 }
                 // Also register on parent for lines supplies
                 if let Some(ValueView::Int(pid)) =
-                    attributes.as_map().get("parent_supply_id").map(Value::view)
+                    attributes.as_map().get(crate::sym!("parent_supply_id")).map(Value::view)
                 {
                     crate::runtime::native_methods::register_supply_tap(
                         pid as u64,

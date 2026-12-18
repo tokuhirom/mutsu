@@ -34,6 +34,13 @@ pub fn value_type_name(value: &Value) -> &'static str {
     if value.plain_instance_class().is_some() {
         return "Any";
     }
+    if let Some((_, kind)) = value.as_array() {
+        return if kind.is_real_array() {
+            "Array"
+        } else {
+            "List"
+        };
+    }
     match value.view() {
         // A `VarRef` is a transient binder wrapper, not a type: report the type
         // of the variable's value.

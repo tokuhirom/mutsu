@@ -43,7 +43,7 @@ pub(super) fn slot_frame_body_ok(
     cc: &CompiledCode,
     owner: Symbol,
 ) -> bool {
-    if !slot_frame_flags_ok(def, cc) {
+    if !slot_frame_flags_ok_but_return(def, cc) {
         return false;
     }
     slot_frame_ops_ok(def, cc, owner)
@@ -55,10 +55,18 @@ pub(super) fn slot_frame_body_ok(
 /// (`vm_method_kernel_ctor`), which runs without any frame, asks it too.
 // Cost: O(1).
 pub(super) fn slot_frame_flags_ok(def: &crate::runtime::MethodDef, cc: &CompiledCode) -> bool {
+    // A construction kernel finalizes without a return spec.
+    def.return_type.is_none() && slot_frame_flags_ok_but_return(def, cc)
+}
+
+/// [`slot_frame_flags_ok`] without its return-spec half: a slot frame checks
+/// the return specs [`Interpreter::slot_return_guard`] admits.
+// Cost: O(1).
+pub(super) fn slot_frame_flags_ok_but_return(
+    def: &crate::runtime::MethodDef,
+    cc: &CompiledCode,
+) -> bool {
     !(def.is_rw
-        // The slot frame finalizes without a return spec; a lean method's
-        // definite return (`--> Nil`) keeps the lean frame.
-        || def.return_type.is_some()
         // `reconcile_captured_readonly_ex` has work only for a code that
         // writes a free variable or an `is rw` method; the op list below
         // admits no write at all.
@@ -451,6 +459,51 @@ pub(super) fn slot_frame_body_code(cc: &CompiledCode) -> CompiledCode {
 }
 
 impl Interpreter {
+    /// For a method with a return spec, the type name whose binding the slot
+    /// frame's check of that spec depends on, when the plan may run it in a
+    /// slot frame (`Some(Some(name))`); `Some(None)` for a method with no
+    /// spec; `None` when the spec keeps the lean frame.
+    ///
+    /// Admitted: a user class (`--> Node`, `--> Node:D`) and a plain core
+    /// type that names itself for `owner` (`--> Int`): the checks the lean
+    /// frame runs without reading the frame (`finalize_planned_return`).
+    /// When a value fails the fast answer, the general check resolves the
+    /// name through the env the slot frame shares with its caller, where the
+    /// lean frame's root resolves it through the method's unit: per call,
+    /// [`slot_return_guard_ok`] holds both to the global type (ADR-22636 D3's
+    /// latches). Anything else (a definite value, a subset, a coercion, a
+    /// parameterized type) keeps the lean frame.
+    // Cost: O(k) in the spec's length plus a few registry probes, once per
+    // plan.
+    pub(super) fn slot_return_guard(
+        &mut self,
+        def: &crate::runtime::MethodDef,
+        owner: Symbol,
+    ) -> Option<Option<Symbol>> {
+        let Some(spec) = def.return_type.as_deref() else {
+            return Some(None);
+        };
+        let base = spec.strip_suffix(":D").unwrap_or(spec);
+        let admitted = crate::vm::vm_method_lean_return::lean_user_class_return(self, spec)
+            || (base.len() == spec.len()
+                && def
+                    .return_type_sym()
+                    .and_then(|sym| self.method_return_fast(owner, sym))
+                    .is_some());
+        admitted.then(|| Some(Symbol::intern(base)))
+    }
+}
+
+/// The per-call half of [`Interpreter::slot_return_guard`]: no frame anywhere
+/// holds a lexical `name` and no env binds it to anything but its own type
+/// object, so every chain resolves it as the method's unit does.
+// Cost: O(1).
+#[inline]
+pub(super) fn slot_return_guard_ok(name: Symbol) -> bool {
+    !crate::symbol::may_have_lexical_storage(name) && !crate::symbol::may_bind_foreign(name)
+}
+
+impl Interpreter {
     /// The per-call half of the slot frame's admission (module docs).
     // Cost: O(1).
     #[inline]
@@ -675,8 +728,7 @@ impl Interpreter {
         let super::vm_method_body_run::MethodBodyOutcome {
             result,
             explicit_return,
-            // A slot frame has no return spec to read it (finalized with none).
-            explicit_origin: _,
+            explicit_origin,
             fail_bypass,
         } = self.run_compiled_method_body(
             // The slot frame's own copy of the body (`slot_frame_body_code`).
@@ -716,14 +768,32 @@ impl Interpreter {
             "slot frame: the env handle changed under a slot frame (missing ADR-18393 D2 refusal)"
         );
 
-        let final_result = match result {
-            Ok(()) => Ok(explicit_return.unwrap_or(ret_val)),
-            Err(e) => Err(e),
-        };
-        let final_result = if fail_bypass {
-            final_result
+        let final_result = if method_def.return_type.is_some() {
+            // A return spec the plan admitted (`slot_return_guard`), checked
+            // as the lean frame checks it.
+            let final_result = self.method_body_result(
+                result,
+                explicit_return,
+                explicit_origin,
+                ret_val,
+                method_def,
+                true,
+            );
+            if fail_bypass {
+                final_result
+            } else {
+                self.finalize_planned_return(cc, method_def, owner_sym, final_result)
+            }
         } else {
-            self.finalize_method_result_fast(cc, final_result, None, None, None)
+            let final_result = match result {
+                Ok(()) => Ok(explicit_return.unwrap_or(ret_val)),
+                Err(e) => Err(e),
+            };
+            if fail_bypass {
+                final_result
+            } else {
+                self.finalize_method_result_fast(cc, final_result, None, None, None)
+            }
         };
         final_result.map(|v| {
             (
@@ -812,7 +882,7 @@ pub(super) fn report_slot_frame_refusal(
     if !merge_ok {
         eprintln!("direct-frame {who}: the frame merges names out");
     }
-    if !slot_frame_flags_ok(def, cc) {
+    if !slot_frame_flags_ok_but_return(def, cc) {
         eprintln!(
             "direct-frame {who}: flags: return={:?} rw={} free-writes={} static-lookup={} \
              reflective={} topic={}/{} routine-state={}/{}",

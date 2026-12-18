@@ -601,7 +601,7 @@ impl Interpreter {
                 attributes,
                 ..
             } if crate::sym_in!(class_name, "Method" | "Submethod") => {
-                attributes.as_map().get("__mutsu_method_callable").cloned()
+                attributes.as_map().get(crate::sym!("__mutsu_method_callable")).cloned()
             }
             _ => None,
         };

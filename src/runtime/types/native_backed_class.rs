@@ -68,13 +68,13 @@ impl Interpreter {
         // backing scalar is only the implementation target for ordinary
         // unqualified methods; delegating `self.Rat::new(...)` here would lose
         // the subclass and bypass qualified-constructor dispatch.
-        if method.starts_with('!')
-            || crate::symbol::Symbol::lookup(method).is_some_and(crate::qualified::is_qualified)
-            || Self::is_type_identity_method(method)
-            // A lazy Match has no backing scalar, and viewing it would force
-            // its materialization.
-            || target.is_lazy_match_value()
-        {
+        //
+        // Only an instance carrying a backing scalar can delegate at all, so
+        // that is asked first: the method-name probes below cost a symbol
+        // lookup each, and almost every call reaching here has no backing.
+        // A lazy Match has no backing scalar, and viewing it would force its
+        // materialization.
+        if target.is_lazy_match_value() {
             return None;
         }
         let ValueView::Instance {
@@ -85,7 +85,16 @@ impl Interpreter {
         else {
             return None;
         };
-        let backing = attributes.as_map().get(NATIVE_BACKING_ATTR).cloned()?;
+        let backing = attributes
+            .as_map()
+            .get(crate::sym!(NATIVE_BACKING_ATTR))
+            .cloned()?;
+        if method.starts_with('!')
+            || crate::symbol::Symbol::lookup(method).is_some_and(crate::qualified::is_qualified)
+            || Self::is_type_identity_method(method)
+        {
+            return None;
+        }
         if self.has_user_method(class_name.as_str(), method) {
             return None;
         }
@@ -118,7 +127,10 @@ pub(crate) fn native_backing_value(target: &Value) -> Option<Value> {
     let ValueView::Instance { attributes, .. } = target.view() else {
         return None;
     };
-    attributes.as_map().get(NATIVE_BACKING_ATTR).cloned()
+    attributes
+        .as_map()
+        .get(crate::sym!(NATIVE_BACKING_ATTR))
+        .cloned()
 }
 
 /// Box a coerced built-in `payload` into a native-scalar-backed `instance`.

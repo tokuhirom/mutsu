@@ -109,7 +109,7 @@ impl Interpreter {
             let ValueView::Instance { attributes, .. } = cursor.view() else {
                 return Some(cursor);
             };
-            let next = attributes.as_map().get("next-repo").cloned();
+            let next = attributes.as_map().get(crate::sym!("next-repo")).cloned();
             match next {
                 Some(next)
                     if next.truthy() && matches!(next.view(), ValueView::Instance { .. }) =>

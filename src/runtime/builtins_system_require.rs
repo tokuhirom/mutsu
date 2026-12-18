@@ -1017,7 +1017,7 @@ fn missing_symbol_name_from_failure(value: &Value) -> Option<String> {
     else {
         return None;
     };
-    let message = ex_attrs.as_map().get("message")?.to_string_value();
+    let message = ex_attrs.as_map().get(crate::sym!("message"))?.to_string_value();
     let prefix = "No such symbol '";
     let rest = message.strip_prefix(prefix)?;
     let symbol = rest.strip_suffix('\'')?;
