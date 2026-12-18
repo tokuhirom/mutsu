@@ -493,7 +493,7 @@ impl Interpreter {
                     LocalInit::Invocant => base.clone(),
                     LocalInit::Class => class_val.clone(),
                     LocalInit::Role => role_context.map_or(Value::NIL, Value::package),
-                    LocalInit::Nil | LocalInit::Param(_) => Value::NIL,
+                    LocalInit::Nil | LocalInit::Declared | LocalInit::Param(_) => Value::NIL,
                     LocalInit::Topic => Value::package(crate::symbol::wk::any()),
                     LocalInit::AttrPrivate { qualified, bare } => attr_get(qualified)
                         .or_else(|| attr_get(bare))
