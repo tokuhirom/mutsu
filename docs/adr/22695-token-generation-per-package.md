@@ -94,6 +94,19 @@ scope or another package by name stays on `ANY`.
 is part of the compile-input fingerprint like the other `MUTSU_*` switches that change cached
 results.
 
+### D5. A debug check against the global generation
+
+In a debug build, each package-keyed cache also records the `ANY` value its entry was stored
+under. A hit that the global scheme would have rejected (the entry's `ANY` is older than the
+current one, while its package generation still matches) recomputes the answer uncached and
+`debug_assert!`s that it equals the cached one. The comparison uses each cache's own equality: the
+candidate list (keys and declaration orders), the call target, the stable-edge verdict, the rule
+params, the parse tree. For the caches whose entries have no cheap equality (an LTM NFA, a
+prefilter), it compares a summary instead (an NFA's node count and the ends it reaches on the
+subject being measured; a prefilter's first-set). So any test that composes a mixin type between
+two parses checks every reuse that D2 allows. Release builds pay nothing. This follows the
+stored-rule-plan check (`verify_stored_rule_plan`), which also recomputes in debug builds.
+
 ### Measurement and close condition
 
 Armenian-number-parsing, median of 3 callgrind runs, both binaries warmed right before each run:
@@ -109,8 +122,9 @@ kernels are checked for a regression above noise.
 2. `token_generation(pkg)` and `ANY` with every read site on `ANY` and every bump on `GLOBAL`: no
    behavior change, a unit test that the sums move together.
 3. D2's composition guard and the kill switch, and the package-keyed sites moved to
-   `token_generation(pkg)` one file at a time, each with a test that composes a mixin type between
-   two parses of another grammar and checks both parse as before.
+   `token_generation(pkg)` one file at a time, each with D5's debug check for that cache and a
+   test that composes a mixin type between two parses of another grammar and checks both parse as
+   before.
 
 ## 3. Consequences
 
@@ -122,7 +136,8 @@ kernels are checked for a regression above noise.
 - The rule "any token change invalidates everything" gets one exception whose soundness rests on
   §1's argument. A read site misclassified as package-keyed would return a stale answer for a
   lookup that can see the new type's tokens. The classification is reviewed per site in slice 3,
-  and the kill switch turns the exception off.
+  D5's debug check catches a stale reuse in any test that exercises it, and the kill switch turns
+  the exception off.
 
 ## 4. Alternatives considered
 
