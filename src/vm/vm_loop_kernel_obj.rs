@@ -161,7 +161,7 @@ impl Interpreter {
                 if !(kernel.numeric || kernel.concats)
                     || kernel.disabled.load(std::sync::atomic::Ordering::Relaxed)
                     || !super::vm_method_kernel_run::kernels_on()
-                    || self.dispatch.any_routine_wrapped()
+                    || self.dispatch.any_routine_rewrapped()
                     || !args
                         .iter()
                         .zip(arg_keys.iter())
