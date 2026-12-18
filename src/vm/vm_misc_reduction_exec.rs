@@ -207,7 +207,11 @@ impl Interpreter {
             && op_callable.is_none()
             && !list.is_empty()
         {
-            let op = if base_op.ends_with('^') { "...^" } else { "..." };
+            let op = if base_op.ends_with('^') {
+                "...^"
+            } else {
+                "..."
+            };
             let value = self.call_infix_routine(op, &list)?;
             self.stack.push(value);
             return Ok(());

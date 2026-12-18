@@ -56,9 +56,8 @@ pub fn wrap_smartmatch_rhs(right: Expr) -> Expr {
 
 /// Extract a comparison operator from the start of the input, returning the op and its length.
 pub(in crate::parser::expr) fn parse_comparison_op(r: &str) -> Option<(ComparisonOp, usize)> {
-    parse_comparison_op_plain(r).or_else(|| {
-        crate::parser::expr::operators::sequential_meta(r, parse_comparison_op_plain)
-    })
+    parse_comparison_op_plain(r)
+        .or_else(|| crate::parser::expr::operators::sequential_meta(r, parse_comparison_op_plain))
 }
 
 fn parse_comparison_op_plain(r: &str) -> Option<(ComparisonOp, usize)> {

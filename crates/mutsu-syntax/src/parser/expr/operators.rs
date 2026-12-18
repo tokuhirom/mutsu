@@ -186,9 +186,8 @@ impl MultiplicativeOp {
 
 /// Parse only the pure concatenation operator (~), not x/xx/o.
 pub(super) fn parse_pure_concat_op(r: &str) -> Option<(ConcatOp, usize)> {
-    parse_pure_concat_op_plain(r).or_else(|| {
-        crate::parser::expr::operators::sequential_meta(r, parse_pure_concat_op_plain)
-    })
+    parse_pure_concat_op_plain(r)
+        .or_else(|| crate::parser::expr::operators::sequential_meta(r, parse_pure_concat_op_plain))
 }
 
 fn parse_pure_concat_op_plain(r: &str) -> Option<(ConcatOp, usize)> {
@@ -222,9 +221,8 @@ fn word_infix_ends(rest: &str) -> bool {
 
 /// Parse replication operators (x, xx, o) — higher precedence than ~.
 pub(super) fn parse_replication_op(r: &str) -> Option<(ConcatOp, usize)> {
-    parse_replication_op_plain(r).or_else(|| {
-        crate::parser::expr::operators::sequential_meta(r, parse_replication_op_plain)
-    })
+    parse_replication_op_plain(r)
+        .or_else(|| crate::parser::expr::operators::sequential_meta(r, parse_replication_op_plain))
 }
 
 fn parse_replication_op_plain(r: &str) -> Option<(ConcatOp, usize)> {
@@ -270,9 +268,8 @@ fn infix_followed_by_prefix(r: &str) -> bool {
 }
 
 pub(super) fn parse_additive_op(r: &str) -> Option<(AdditiveOp, usize)> {
-    parse_additive_op_plain(r).or_else(|| {
-        crate::parser::expr::operators::sequential_meta(r, parse_additive_op_plain)
-    })
+    parse_additive_op_plain(r)
+        .or_else(|| crate::parser::expr::operators::sequential_meta(r, parse_additive_op_plain))
 }
 
 fn parse_additive_op_plain(r: &str) -> Option<(AdditiveOp, usize)> {
@@ -700,9 +697,8 @@ pub(super) fn parse_postfix_update_op(input: &str) -> Option<(PostfixUpdateOp, u
 }
 
 pub(super) fn parse_junctive_op(input: &str) -> Option<(JunctiveOp, usize)> {
-    parse_junctive_op_plain(input).or_else(|| {
-        crate::parser::expr::operators::sequential_meta(input, parse_junctive_op_plain)
-    })
+    parse_junctive_op_plain(input)
+        .or_else(|| crate::parser::expr::operators::sequential_meta(input, parse_junctive_op_plain))
 }
 
 fn parse_junctive_op_plain(input: &str) -> Option<(JunctiveOp, usize)> {
@@ -814,9 +810,8 @@ fn starts_with_caret_flipflop(input: &str) -> bool {
 }
 
 pub(super) fn parse_or_or_op(input: &str) -> Option<(LogicalOp, usize)> {
-    parse_or_or_op_plain(input).or_else(|| {
-        crate::parser::expr::operators::sequential_meta(input, parse_or_or_op_plain)
-    })
+    parse_or_or_op_plain(input)
+        .or_else(|| crate::parser::expr::operators::sequential_meta(input, parse_or_or_op_plain))
 }
 
 fn parse_or_or_op_plain(input: &str) -> Option<(LogicalOp, usize)> {
@@ -857,9 +852,8 @@ fn parse_or_or_op_plain(input: &str) -> Option<(LogicalOp, usize)> {
 }
 
 pub(super) fn parse_and_and_op(input: &str) -> Option<(LogicalOp, usize)> {
-    parse_and_and_op_plain(input).or_else(|| {
-        crate::parser::expr::operators::sequential_meta(input, parse_and_and_op_plain)
-    })
+    parse_and_and_op_plain(input)
+        .or_else(|| crate::parser::expr::operators::sequential_meta(input, parse_and_and_op_plain))
 }
 
 fn parse_and_and_op_plain(input: &str) -> Option<(LogicalOp, usize)> {
