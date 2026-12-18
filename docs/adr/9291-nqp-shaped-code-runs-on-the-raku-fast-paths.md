@@ -1,6 +1,6 @@
 # ADR-9291: nqp-shaped code runs on the same fast paths as the equivalent Raku
 
-- **Status**: Proposed
+- **Status**: Accepted (2026-12-19, tokuhirom)
 - **Deciders**: tokuhirom, Claude
 - **Issue**: [#9291](https://github.com/tokuhirom/mutsu/issues/9291)
 - **Related**:
