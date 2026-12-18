@@ -563,7 +563,7 @@ impl Interpreter {
         self.locals.refill_slots(cc.locals.len());
         {
             // Lean parameters are the plain invocant, positional `$`
-            // scalars in order, and the implicit `*%_` (`lean_param_ok`).
+            // scalars in order, and the implicit `*%_` (`lean_param_ok_where`).
             let inv_pd = method_def.param_defs.iter().find(|pd| pd.is_invocant);
             // An arrival from the raw-invocant channel, else the receiver
             // itself, borrowed: each slot it seeds takes its own copy.

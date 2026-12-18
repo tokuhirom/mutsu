@@ -51,7 +51,11 @@ impl Interpreter {
     ) -> Option<()> {
         // Refuse before lending the stack out: a site whose plan has no kernel
         // to run, or a process with kernels off, costs only these reads.
-        let (kernel, _) = Self::method_site_ic_kernel_of(arity, arg_keys, plan)?;
+        let picked = super::vm_method_call_plan_where::pick_guarded_ref(
+            plan,
+            self.stack.get(self.stack.len().checked_sub(arity)?..)?,
+        )?;
+        let (kernel, _) = Self::method_site_ic_kernel_of_any(arity, arg_keys, picked)?;
         if kernel.disabled.load(std::sync::atomic::Ordering::Relaxed)
             || !super::vm_method_kernel_run::kernels_on()
         {
@@ -63,7 +67,7 @@ impl Interpreter {
         // op neither pushes nor pops: it reads attribute cells and the
         // accessor lane) and put back before anything else runs.
         let stack = std::mem::take(&mut self.stack);
-        let value = self.method_site_ic_kernel_value(arity, arg_keys, plan, &stack[target_idx..]);
+        let value = self.method_site_ic_kernel_value(arity, arg_keys, picked, &stack[target_idx..]);
         self.stack = stack;
         let value = value?;
         self.finish_method_site_ic_kernel(code, ip, target_idx, value);
@@ -76,6 +80,24 @@ impl Interpreter {
     // Cost: O(1).
     #[inline]
     pub(super) fn method_site_ic_kernel_of<'p>(
+        arity: usize,
+        arg_keys: &[Symbol],
+        plan: &'p super::vm_method_call_plan::MethodCallPlan,
+    ) -> Option<(&'p super::vm_method_kernel::MethodKernel, &'p CompiledCode)> {
+        // A guarded plan (`vm_method_call_plan_where`) is replayed only past
+        // its guard, which a caller running the kernel on the type keys alone
+        // (a loop or JIT arm) does not ask.
+        if plan.where_guard.is_some() {
+            return None;
+        }
+        Self::method_site_ic_kernel_of_any(arity, arg_keys, plan)
+    }
+
+    /// [`Self::method_site_ic_kernel_of`] for a plan whose guard, if any, the
+    /// caller has already found holding.
+    // Cost: O(1).
+    #[inline]
+    fn method_site_ic_kernel_of_any<'p>(
         arity: usize,
         arg_keys: &[Symbol],
         plan: &'p super::vm_method_call_plan::MethodCallPlan,
@@ -107,10 +129,12 @@ impl Interpreter {
         plan: &super::vm_method_call_plan::MethodCallPlan,
         operands: &[Value],
     ) -> Option<Value> {
-        let (kernel, body) = Self::method_site_ic_kernel_of(arity, arg_keys, plan)?;
         if operands.len() != arity + 1 {
             return None;
         }
+        // A guarded plan's chain answers with the plan whose guard holds.
+        let plan = super::vm_method_call_plan_where::pick_guarded_ref(plan, &operands[1..])?;
+        let (kernel, body) = Self::method_site_ic_kernel_of_any(arity, arg_keys, plan)?;
         self.method_site_ic_kernel_on(kernel, body, plan, operands, arg_keys)
     }
 

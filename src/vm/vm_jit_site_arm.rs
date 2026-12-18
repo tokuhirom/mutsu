@@ -212,6 +212,8 @@ impl Interpreter {
         let plan = &site.plan;
         plan.kernel.is_some()
             && plan.kernel_body.is_some()
+            // A guarded plan replays only past its guard.
+            && plan.where_guard.is_none()
             && plan.lean
             && !plan.private
             && !plan.container_params

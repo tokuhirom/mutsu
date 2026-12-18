@@ -462,6 +462,12 @@ impl Interpreter {
         } else if !arg_keys.is_empty() {
             return None;
         }
+        // A `where` multi's plans hold under guards; none: the full path.
+        let Some(plan) = Self::pick_method_call_plan(plan, &args) else {
+            self.stack.extend(args);
+            return None;
+        };
+        let plan = &plan;
         self.sync_source_line(code, ip);
         let Some(target) = self.stack.pop() else {
             self.stack.extend(args);

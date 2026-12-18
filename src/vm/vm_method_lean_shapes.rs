@@ -35,8 +35,14 @@ pub(super) fn plain_class_name(tc: &str) -> bool {
 
 /// A parameter the lean binder binds: the plain invocant, the implicit
 /// `*%_`, or an untyped, trait-less, required positional `$` scalar.
+///
+/// With `where_trusted`, a `where` clause is admitted too:
+/// a guarded plan's guard decides it before every replay
+/// (`vm_method_call_plan_where`), as the multi dispatch does before the full
+/// binder trusts it. A regex match keeps the full binder: its `$/` is the
+/// body's.
 // Cost: O(1).
-pub(super) fn lean_param_ok(pd: &crate::ast::ParamDef) -> bool {
+pub(super) fn lean_param_ok_where(pd: &crate::ast::ParamDef, where_trusted: bool) -> bool {
     if pd.is_invocant {
         return pd.implicit_invocant
             && pd.type_constraint.is_none()
@@ -77,7 +83,7 @@ pub(super) fn lean_param_ok(pd: &crate::ast::ParamDef) -> bool {
         && pd.sub_signature.is_none()
         && pd.outer_sub_signature.is_none()
         && pd.code_signature.is_none()
-        && pd.where_constraint.is_none()
+        && (pd.where_constraint.is_none() || (where_trusted && !pd.where_is_regex_match()))
         && pd.shape_constraints.is_none()
         && pd.traits.is_empty()
         && pd.trait_args.is_empty()

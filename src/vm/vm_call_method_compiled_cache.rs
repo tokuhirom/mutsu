@@ -895,19 +895,10 @@ impl Interpreter {
         }
         // 3b. A multi that is type-deterministic but for the `where` clauses
         // of its multi candidates: replay the recorded `where` walk (#22467).
-        if let Some(mut arg_keys) = self.multi_arg_type_keys_with_named(args)
-            && self.multi_dispatch_where_plan_cacheable(class_sym, method_sym, cn, method)
+        if self.multi_dispatch_where_plan_cacheable(class_sym, method_sym, cn, method)
+            && let Some(mkey) = self.where_plan_key(class_sym, method_sym, args, target)
         {
-            if !crate::runtime::types::value_is_concrete(target) {
-                arg_keys.insert(0, key_syms::undefined_arg());
-            }
-            return self.resolve_via_where_plan(
-                cn,
-                method_sym,
-                (class_sym, method_sym, arg_keys),
-                args,
-                target,
-            );
+            return self.resolve_via_where_plan(cn, method_sym, mkey, args, target);
         }
         // 4. Resolve fresh; cache the result when it is non-multi.
         // ADR-0019 E3: resolve via the cached candidate sequence instead of a
@@ -931,6 +922,25 @@ impl Interpreter {
             }
         }
         Ok(resolved_arc)
+    }
+
+    /// The `where` plan key (`where_plan_cache`) of a call of `method_sym`
+    /// on `target` with `args`: the receiver class, the method, the
+    /// argument type keys and the receiver's definedness, as for
+    /// `multi_resolve_cache`.
+    // Cost: O(a), a = arguments.
+    pub(crate) fn where_plan_key(
+        &mut self,
+        class_sym: crate::symbol::Symbol,
+        method_sym: crate::symbol::Symbol,
+        args: &[Value],
+        target: &Value,
+    ) -> Option<crate::runtime::where_plan_cache::PlanKey> {
+        let mut arg_keys = self.multi_arg_type_keys_with_named(args)?;
+        if !crate::runtime::types::value_is_concrete(target) {
+            arg_keys.insert(0, key_syms::undefined_arg());
+        }
+        Some((class_sym, method_sym, arg_keys))
     }
 
     /// [`Self::resolve_method_within_boundary`] for a `proto method`'s `{*}`
