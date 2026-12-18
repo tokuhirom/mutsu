@@ -8,28 +8,33 @@ pub fn given_stmt(input: &str) -> PResult<'_, Stmt> {
     let (rest, _) = ws(rest)?;
     // Check for pointy block: given EXPR -> $param { ... }
     let start = rest;
+    let (rest, params) = pointy_topic_params(rest)?;
+    let (rest, block) = super::parsed_block::parsed_block(start, rest, params)?;
+    let stmt = super::parsed_block::finish(crate::ast::parsed::ParsedStmt::Given { topic, block })
+        .map_err(PError::from_runtime)?;
+    Ok((rest, stmt))
+}
+
+/// The `-> $param` / `<-> $param` of a topic block (`given EXPR -> $v { }`,
+/// `when EXPR -> $v { }`), or no parameters.
+fn pointy_topic_params(rest: &str) -> PResult<'_, crate::ast::parsed::BlockParams> {
     // `<->` makes the parameter `is rw` (#20643).
     let (rw_block, arrow) = match rest.strip_prefix("<->") {
         Some(r) => (true, Some(r)),
         None => (false, rest.strip_prefix("->")),
     };
-    let (rest, params) = if let Some(r) = arrow {
-        let (r, _) = ws(r)?;
-        let (r, pd) = parse_pointy_param(r)?;
-        let pd = super::conditionals::rw_block_param(pd, rw_block);
-        let (r, _) = ws(r)?;
-        let params = crate::ast::parsed::BlockParams::Topic {
-            name: Some(pd.name.clone()),
-            def: Some(Box::new(pd)),
-        };
-        (r, params)
-    } else {
-        (rest, crate::ast::parsed::BlockParams::None)
+    let Some(r) = arrow else {
+        return Ok((rest, crate::ast::parsed::BlockParams::None));
     };
-    let (rest, block) = super::parsed_block::parsed_block(start, rest, params)?;
-    let stmt = super::parsed_block::finish(crate::ast::parsed::ParsedStmt::Given { topic, block })
-        .map_err(PError::from_runtime)?;
-    Ok((rest, stmt))
+    let (r, _) = ws(r)?;
+    let (r, pd) = parse_pointy_param(r)?;
+    let pd = super::conditionals::rw_block_param(pd, rw_block);
+    let (r, _) = ws(r)?;
+    let params = crate::ast::parsed::BlockParams::Topic {
+        name: Some(pd.name.clone()),
+        def: Some(Box::new(pd)),
+    };
+    Ok((r, params))
 }
 
 pub fn when_stmt(input: &str) -> PResult<'_, Stmt> {
@@ -67,8 +72,28 @@ pub fn when_stmt(input: &str) -> PResult<'_, Stmt> {
     {
         return Err(gobbled_block_error(name, rest.len()));
     }
-    let (rest, block) =
-        super::parsed_block::parsed_block(rest, rest, crate::ast::parsed::BlockParams::None)?;
+    // `when Int -> $v { }`: rakudo calls a pointy `when` block with no
+    // arguments, so a required parameter fails to bind at run time ("Too few
+    // positionals passed"). The block is that pointy block, called.
+    let (rest, block) = if rest.starts_with("->") || rest.starts_with("<->") {
+        let start = rest;
+        let (rest, pointy) = crate::parser::primary::primary(start)?;
+        let body = vec![Stmt::Expr(Expr::CallOn {
+            target: Box::new(pointy),
+            args: Vec::new(),
+        })];
+        let spans = super::parsed_block::block_spans(start, start, rest, &body);
+        let block = crate::ast::parsed::ParsedBlock {
+            span: spans.span,
+            list: spans.list,
+            blockoid: spans.blockoid,
+            params: crate::ast::parsed::BlockParams::None,
+            body,
+        };
+        (rest, block)
+    } else {
+        super::parsed_block::parsed_block(rest, rest, crate::ast::parsed::BlockParams::None)?
+    };
     let stmt = super::parsed_block::finish(crate::ast::parsed::ParsedStmt::When {
         condition: cond,
         block,
