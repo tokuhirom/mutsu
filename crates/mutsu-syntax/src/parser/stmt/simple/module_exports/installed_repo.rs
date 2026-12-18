@@ -22,7 +22,10 @@ pub(super) fn find_in_installed_repo(prefix: &str, module: &str) -> Option<Strin
         if !source.is_file() {
             continue;
         }
-        if best.as_ref().is_none_or(|(b, _)| provider.version.as_slice() > *b) {
+        if best
+            .as_ref()
+            .is_none_or(|(b, _)| provider.version.as_slice() > *b)
+        {
             best = Some((&provider.version, source));
         }
     }

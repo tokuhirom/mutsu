@@ -60,9 +60,9 @@ pub mod grapheme_break_data;
 #[doc(hidden)]
 pub mod grapheme_index;
 #[doc(hidden)]
-pub mod known_compound_types;
-#[doc(hidden)]
 pub mod installed_repo_index;
+#[doc(hidden)]
+pub mod known_compound_types;
 #[doc(hidden)]
 pub mod known_types;
 #[doc(hidden)]
