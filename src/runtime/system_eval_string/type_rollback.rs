@@ -287,8 +287,9 @@ impl Interpreter {
     /// deleted. The full restore re-sets every type name's entry; for a name
     /// the unit did not delete that writes back the value it already reads.
     // Cost: O(r + w), r = the caller's user-declared roles, w = environment
-    // entries the unit's own tier wrote or deleted (O(T) for an env read
-    // through a capture fallback, T = registry types).
+    // entries the unit's own tier wrote or deleted. A deletion of a name some
+    // lower tier (parent chain, base, capture fallback) still holds leaves a
+    // tombstone, so the overlay and the tombstones see every deletion.
     fn restore_unwritten_eval_types(
         &mut self,
         snap: EvalTypeSnapshot,
@@ -302,14 +303,6 @@ impl Interpreter {
             && current_env.tombstoned_keys().next().is_none()
         {
             Vec::new()
-        } else if current_env.has_capture_fallback() {
-            let reg = self.types.registry();
-            reg.classes
-                .keys()
-                .chain(reg.roles.keys())
-                .map(|name| Symbol::intern(name))
-                .filter(|key| current_env.get_sym(*key).is_none())
-                .collect()
         } else {
             let reg = self.types.registry();
             let is_type = |key: &Symbol| {
