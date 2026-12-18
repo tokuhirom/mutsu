@@ -301,6 +301,9 @@ impl Interpreter {
             }
         };
         self.arm_rw_param_rebinds(&cf.code, &rw_bindings);
+        // The binder resolved the parameter types in this frame's scope: keep
+        // that resolution for the light path's later calls (ADR-22584 §2.4).
+        self.warm_light_nominal_params(cf);
         self.finish_call_capture(&args);
         // The binding is done: the call site's `static_arg_types` must not
         // reach a call the body makes through a route that publishes none.

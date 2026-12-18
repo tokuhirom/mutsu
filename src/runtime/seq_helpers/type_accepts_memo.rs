@@ -146,6 +146,29 @@ impl Interpreter {
             .insert((kind, type_name, MemoCheck::ScalarSmartmatch), hit);
     }
 
+    /// What [`Self::type_matches_keyed`] would answer for `value` from the
+    /// memo alone, or `None` when it would run any other row first (a
+    /// `Mu`/`Any` constraint, a non-instance against an instance-only key, a
+    /// class with a configured type check) or the memo holds no answer. Reads
+    /// no scope and writes nothing, so a caller running outside the scope the
+    /// key was resolved in may trust it (ADR-22584 §2.4).
+    // Cost: O(1) expected: the receiver key and one memo probe.
+    pub(crate) fn remembered_keyed_match(
+        &self,
+        constraint: &str,
+        value: &Value,
+        (ty, instance_only): (Symbol, bool),
+    ) -> Option<bool> {
+        if matches!(constraint, "Mu" | "Any")
+            || (instance_only && !matches!(value.view(), ValueView::Instance { .. }))
+            || !self.types.class_type_checks.is_empty()
+        {
+            return None;
+        }
+        let class = self.memo_receiver_key(value)?;
+        self.remembered_type_check(&(class, ty, MemoCheck::Matches))
+    }
+
     /// The memo's answer for `key` under the current registry generation.
     // Cost: O(1) expected.
     pub(crate) fn remembered_type_check(&self, key: &(Symbol, Symbol, MemoCheck)) -> Option<bool> {

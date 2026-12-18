@@ -61,7 +61,8 @@ impl NamedFast {
         pd.default.is_none()
             && match self.check {
                 FastParamCheck::Unconstrained | FastParamCheck::RequiresAny => true,
-                FastParamCheck::ImplicitCallable => false,
+                // `of_param` never plans one; refuse in the safe direction.
+                FastParamCheck::ImplicitCallable | FastParamCheck::Nominal { .. } => false,
                 FastParamCheck::Fast { kind, smiley, .. } => {
                     smiley.is_none() && !matches!(kind, FastParamType::UInt)
                 }
@@ -129,7 +130,8 @@ impl NamedFast {
             // A `Mu`-only argument to an untyped parameter is refused by the
             // caller's `named_mu_only_arg` gate.
             FastParamCheck::Unconstrained | FastParamCheck::RequiresAny => true,
-            FastParamCheck::ImplicitCallable => false,
+            // `of_param` never plans a `Nominal`; refuse in the safe direction.
+            FastParamCheck::ImplicitCallable | FastParamCheck::Nominal { .. } => false,
             FastParamCheck::Fast {
                 kind,
                 name_sym,

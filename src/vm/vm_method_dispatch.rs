@@ -1874,7 +1874,7 @@ impl Interpreter {
         let param_storage = method_def.param_storage_names();
         // ADR-21102 for parameters: each typed parameter's resolved
         // constraint and memo key, read once per generation and owner.
-        let param_type_keys = self.method_param_type_keys(cc, owner_sym, method_def);
+        let param_type_keys = self.routine_param_type_keys(cc, owner_sym, &method_def.param_defs);
         for (idx, param_name) in param_storage.iter().enumerate() {
             let pd = method_def.param_defs.get(idx);
             let (binding_name, binding_sym) = if pd.is_some_and(|pd| pd.declares_self_lexical()) {

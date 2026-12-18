@@ -194,6 +194,7 @@ pub(crate) use vm_method_role_bindings::MethodRoleBindingsMemo;
 pub(crate) use vm_mixin_type_new::MixinDefaultNewVerdict;
 pub(crate) use vm_upvalue_unit_memo::UnitReadMemo;
 mod vm_call_light_typed;
+mod vm_call_light_nominal;
 mod vm_call_light_uint;
 mod vm_call_method_compiled;
 mod vm_call_method_compiled_cache;
