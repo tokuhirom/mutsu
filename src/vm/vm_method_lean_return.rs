@@ -46,7 +46,6 @@ pub(super) fn lean_return_passes_user_class(
         && !matches!(spec, "Nil" | "True" | "False" | "Empty")
         && !v.is_container_ref()
         && !v.is_proxy_value()
-        && v
-            .as_instance()
+        && v.as_instance()
             .is_some_and(|instance| instance.class_name.as_str() == user_class_return_base(spec))
 }

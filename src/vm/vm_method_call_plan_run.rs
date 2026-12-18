@@ -60,7 +60,9 @@ impl Interpreter {
             }) => (class_name, Some(attributes.clone()), Some(id)),
             None => match target.view() {
                 ValueView::Package(name) => (name, None, None),
-                _ => unreachable!("a method-call plan is only looked up for a class receiver"),
+                // A plan is only looked up for a class receiver; anything
+                // else declines to the general path rather than panicking.
+                _ => return PlanReplay::Declined(target, args),
             },
         };
         let mut args = args;

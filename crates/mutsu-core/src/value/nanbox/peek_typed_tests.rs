@@ -205,7 +205,10 @@ fn kind_set_probes_agree_with_view() {
 fn hash_and_pair_peeks_agree_with_view() {
     let mut values = samples();
     values.push(Value::pair("k".to_string(), Value::int(1)));
-    values.push(Value::value_pair(Value::str("s".to_string()), Value::int(2)));
+    values.push(Value::value_pair(
+        Value::str("s".to_string()),
+        Value::int(2),
+    ));
     values.push(Value::value_pair(Value::int(3), Value::int(4)));
     for v in values {
         let what = format!("{v:?}");
