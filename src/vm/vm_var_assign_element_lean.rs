@@ -70,6 +70,10 @@ impl LeanStoreNode {
 struct LeanStoreOperands {
     value_at: usize,
     index_at: usize,
+    /// The variable's element constraint, when it has one the lane can
+    /// check ([`Interpreter::lean_store_variable_constraint`]); the container
+    /// must then carry the same element type (ADR-22584 slice 3).
+    constraint: Option<Symbol>,
 }
 
 impl Interpreter {
@@ -146,8 +150,13 @@ impl Interpreter {
             return false;
         };
         // A jagged array's element store makes a row (#19282).
-        if items.has_type_meta()
-            || items.has_native_backing()
+        if !lean_container_type_agrees(
+            ops.constraint,
+            items.value_type.as_deref(),
+            items.key_type.is_some(),
+            items.declared_type.as_deref(),
+            &self.stack[ops.value_at],
+        ) || items.has_native_backing()
             || items.default.is_some()
             || items.shape.is_some()
         {
@@ -195,13 +204,13 @@ impl Interpreter {
             let view = self.stack[ops.index_at].view();
             match &view {
                 ValueView::Str(key) => (
-                    self.lean_hash_store_target(code, slot, name_idx, key.as_str()),
+                    self.lean_hash_store_target(code, slot, name_idx, &ops, key.as_str()),
                     None,
                 ),
                 ValueView::Int(n) => {
                     let key = super::vm_decimal_key::DecimalKey::of(*n);
                     (
-                        self.lean_hash_store_target(code, slot, name_idx, key.as_str()),
+                        self.lean_hash_store_target(code, slot, name_idx, &ops, key.as_str()),
                         Some(key),
                     )
                 }
@@ -242,13 +251,19 @@ impl Interpreter {
         code: &CompiledCode,
         slot: usize,
         name_idx: u32,
+        ops: &LeanStoreOperands,
         key: &str,
     ) -> Option<(crate::gc::Gc<crate::value::HashData>, bool)> {
         let Some((LeanStoreNode::Hash(hash), slot_cell)) = self.lean_store_slot_node(slot) else {
             return None;
         };
-        if hash.has_type_meta()
-            || hash.has_typed_keys()
+        if !lean_container_type_agrees(
+            ops.constraint,
+            hash.value_type.as_deref(),
+            hash.key_type.is_some(),
+            hash.declared_type.as_deref(),
+            &self.stack[ops.value_at],
+        ) || hash.has_typed_keys()
             || hash.default.is_some()
             || hash.bare_values
             || hash.storage_cells
@@ -306,22 +321,60 @@ impl Interpreter {
         }
         // `index_first` emits the index below the value; the general store
         // swaps them before it starts.
-        let ops = if index_first {
-            LeanStoreOperands {
-                value_at: n - 1,
-                index_at: n - 2,
-            }
-        } else {
-            LeanStoreOperands {
-                value_at: n - 2,
-                index_at: n - 1,
-            }
-        };
-        if !lean_store_value_is_plain(&self.stack[ops.value_at]) {
+        let (value_at, index_at) = if index_first { (n - 1, n - 2) } else { (n - 2, n - 1) };
+        let value = &self.stack[value_at];
+        if !(lean_store_value_is_plain(value) || lean_store_value_is_object(value)) {
             return None;
         }
-        self.lean_store_variable_ok(code, slot, name_idx)
-            .then_some(ops)
+        let constraint = self.lean_store_variable_constraint(code, slot, name_idx)?;
+        Some(LeanStoreOperands {
+            value_at,
+            index_at,
+            constraint,
+        })
+    }
+
+    /// [`Self::lean_store_variable_ok`] for the element-store lanes, which
+    /// also take a typed variable (ADR-22584 slice 3): `Some(None)` for an
+    /// untyped one, `Some(Some(t))` for one whose by-name element constraint
+    /// is `t` (the container is then checked to carry `t` too, and the value
+    /// to plainly be a `t`), `None` = decline.
+    // Cost: O(1) expected (a few symbol-keyed probes, one intern of the
+    // constraint text for a typed variable).
+    #[inline(always)]
+    fn lean_store_variable_constraint(
+        &self,
+        code: &CompiledCode,
+        slot: usize,
+        name_idx: u32,
+    ) -> Option<Option<Symbol>> {
+        if self.lean_store_variable_ok(code, slot, name_idx) {
+            return Some(None);
+        }
+        if !crate::vm::vm_call_light_nominal::type_site_cache_enabled()
+            || !matches!(
+                code.declared_constraint(slot),
+                crate::binding_desc::DeclaredConstraint::Unrecorded
+            )
+        {
+            return None;
+        }
+        let var_sym = code.const_sym(name_idx);
+        if (!self.local_bind_pairs.is_empty()
+            && self.bind_pair_names_container(code, var_sym.as_str()))
+            || self.lexicals.is_readonly_sym(var_sym)
+            || (crate::runtime::runtime_var_default::var_default_possible()
+                && self.var_default(var_sym.as_str()).is_some())
+        {
+            return None;
+        }
+        let record = self.own_var_type_constraint_value_sym(var_sym)?;
+        // A `:=` rebind override records a pair; only a plain declaration's
+        // own text is taken.
+        let ValueView::Str(tc) = record.view() else {
+            return None;
+        };
+        Some(Some(Symbol::intern(tc.as_str())))
     }
 
     /// The variable half of [`Self::lean_store_preamble`]: the conditions a
@@ -515,4 +568,45 @@ pub(super) fn lean_store_value_is_plain(val: &Value) -> bool {
             | ValueView::Enum { .. }
             | ValueView::Version { .. }
     )
+}
+
+/// A user object the element lanes store as is: a plain instance (not a
+/// mixin, a container or a Proxy, which have tags of their own), other than
+/// a raw BOOT scalar box, which an element store turns into its high-level
+/// value (#12881). An element store keeps the object itself, itemized as any
+/// scalar value.
+// Cost: O(1) (a tag probe and up to three symbol compares).
+pub(super) fn lean_store_value_is_object(val: &Value) -> bool {
+    matches!(val.view(), ValueView::Instance { .. }) && !val.is_boot_scalar_box()
+}
+
+/// Whether the container's element type and the variable's constraint let
+/// the lane store `value` (ADR-22584 slice 3): an untyped variable needs a
+/// container with no type meta; a typed one needs a container whose only
+/// type meta is that same element type, and a value that plainly is one --
+/// an `Int`/`Str`/`Num` value for that builtin, or an instance of exactly
+/// that class. Anything else (a subclass, a role, a subset, a smiley, a
+/// coercion) is left to the general store, which stays the authority.
+// Cost: O(t), t = the constraint text's length.
+#[inline(always)]
+fn lean_container_type_agrees(
+    constraint: Option<Symbol>,
+    value_type: Option<&str>,
+    has_key_type: bool,
+    declared_type: Option<&str>,
+    value: &Value,
+) -> bool {
+    let Some(constraint) = constraint else {
+        return value_type.is_none() && !has_key_type && declared_type.is_none();
+    };
+    if has_key_type || declared_type.is_some() || value_type != Some(constraint.as_str()) {
+        return false;
+    }
+    match (constraint.as_str(), value.view()) {
+        ("Int", ValueView::Int(_) | ValueView::BigInt(_))
+        | ("Str", ValueView::Str(_))
+        | ("Num", ValueView::Num(_)) => true,
+        (_, ValueView::Instance { class_name, .. }) => class_name == constraint,
+        _ => false,
+    }
 }
