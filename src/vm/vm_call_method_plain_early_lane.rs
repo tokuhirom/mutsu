@@ -151,6 +151,7 @@ impl Interpreter {
         self.refresh_method_caches_for_generation();
         let mut arg_keys = std::mem::take(&mut self.caches.plain_method_lane_scratch);
         let mut plan = None;
+        let mut plan_head = None;
         let hit = self.plain_lane_arg_keys_into(&args, &mut arg_keys) && {
             if want_ref {
                 arg_keys.push(super::vm_method_call_plan::want_ref_marker());
@@ -162,6 +163,11 @@ impl Interpreter {
             let hit = self.caches.plain_method_lane.contains(&key);
             if hit {
                 plan = self.method_call_plan_for_hit(&key);
+                // A `where` multi's plans hold under guards
+                // (`vm_method_call_plan_where`): none holding takes the full
+                // path, which plans the winner it reaches.
+                plan_head = plan.clone();
+                plan = self.pick_or_rearm_method_call_plan(plan, &key, &args);
             }
             arg_keys = key.2;
             hit
@@ -192,7 +198,7 @@ impl Interpreter {
                         args.len(),
                         super::vm_method_site_ic::MethodSiteIcAction::Plan {
                             arg_keys: arg_keys.into(),
-                            plan: std::sync::Arc::clone(&plan),
+                            plan: plan_head.unwrap_or_else(|| std::sync::Arc::clone(&plan)),
                         },
                     );
                 }

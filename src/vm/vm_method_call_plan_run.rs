@@ -251,7 +251,8 @@ impl Interpreter {
                 MethodFastHints {
                     can_skip_merge: plan.can_skip_merge,
                     facts: plan.facts,
-                    skip_constraint_recheck: false,
+                    // A guarded plan's guard ran the winner's `where` clauses.
+                    skip_constraint_recheck: plan.where_guard.is_some(),
                 },
             )
         }
