@@ -151,6 +151,7 @@ impl Interpreter {
         handle_value: &Value,
         count: Option<usize>,
     ) -> Result<String, RuntimeError> {
+        let table = std::sync::Arc::clone(&self.io.io_handles);
         self.with_handle_mut(handle_value, |state| {
             if state.closed {
                 return Err(RuntimeError::io_closed("handle operation"));
@@ -176,8 +177,7 @@ impl Interpreter {
                 IoHandleTarget::Stdout | IoHandleTarget::Stderr => {
                     Err(RuntimeError::new("Handle not readable"))
                 }
-                IoHandleTarget::Stdin => {
-                    let mut stdin = super::exit_aware_read::StdinReader::lock();
+                IoHandleTarget::Stdin => table.with_stdin(|mut stdin| {
                     if let Some(limit) = count {
                         if limit == 0 {
                             return Ok(String::new());
@@ -200,7 +200,7 @@ impl Interpreter {
                         state.stream_hit_eof = true;
                         crate::builtins::decode_utf8_handle_text(&bytes)
                     }
-                }
+                }),
                 IoHandleTarget::File => {
                     let file = state
                         .file

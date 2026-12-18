@@ -19,14 +19,20 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use crate::runtime::Interpreter;
 use crate::value::{RuntimeError, Value, ValueView};
 
+/// The callback of [`RakuBuilder::output`]: called with each piece of text
+/// the program writes, and whether it went to `$*ERR`.
+type OutputFn = Arc<Mutex<dyn FnMut(&str, bool) + Send>>;
+
 /// Builds a [`Raku`].
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct RakuBuilder {
     stream_output: bool,
+    output: Option<OutputFn>,
     args: Vec<String>,
     program_name: Option<String>,
     lib_paths: Vec<String>,
@@ -35,11 +41,37 @@ pub struct RakuBuilder {
     thread_stack_size: Option<usize>,
 }
 
+impl std::fmt::Debug for RakuBuilder {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RakuBuilder")
+            .field("stream_output", &self.stream_output)
+            .field("output", &self.output.as_ref().map(|_| "<callback>"))
+            .field("args", &self.args)
+            .field("program_name", &self.program_name)
+            .field("lib_paths", &self.lib_paths)
+            .field("bundle_dir", &self.bundle_dir)
+            .field("precomp", &self.precomp)
+            .field("thread_stack_size", &self.thread_stack_size)
+            .finish()
+    }
+}
+
 impl RakuBuilder {
     /// Write the program's output to the process's stdout and stderr as it is
     /// produced, instead of collecting it into [`Output`].
     pub fn stream_output(mut self, on: bool) -> Self {
         self.stream_output = on;
+        self
+    }
+
+    /// Hand everything the program writes to `callback` as it is written:
+    /// the text, and `true` when it went to `$*ERR`. The callback runs on the
+    /// thread that drives the interpreter; output of Raku threads (`start`)
+    /// reaches it when the main program collects their results. With a
+    /// callback, [`Output`]'s `stdout` and `stderr` stay empty, and
+    /// [`RakuBuilder::stream_output`] has no effect.
+    pub fn output(mut self, callback: impl FnMut(&str, bool) + Send + 'static) -> Self {
+        self.output = Some(Arc::new(Mutex::new(callback)));
         self
     }
 
@@ -108,7 +140,11 @@ impl RakuBuilder {
         interpreter
             .module
             .pin_bundled_lib_paths(bundle_search_paths(self.bundle_dir.as_deref()));
-        interpreter.set_immediate_stdout(self.stream_output);
+        let collects_output = self.output.is_none() && !self.stream_output;
+        interpreter.set_immediate_stdout(self.output.is_none() && self.stream_output);
+        if let Some(callback) = self.output {
+            interpreter.set_output_callback(Some(callback));
+        }
         interpreter.set_precomp_enabled(self.precomp);
         for path in self.lib_paths {
             interpreter.add_lib_path(path);
@@ -117,7 +153,7 @@ impl RakuBuilder {
         interpreter.set_args(self.args.into_iter().map(Value::str).collect());
         Raku {
             interpreter,
-            stream_output: self.stream_output,
+            collects_output,
         }
     }
 }
@@ -157,7 +193,9 @@ fn bundle_search_paths(dir: Option<&Path>) -> Vec<String> {
 /// from one thread at a time.
 pub struct Raku {
     interpreter: Interpreter,
-    stream_output: bool,
+    /// Whether output is collected into [`Output`] (neither streamed nor
+    /// handed to an output callback).
+    collects_output: bool,
 }
 
 impl std::fmt::Debug for Raku {
@@ -322,6 +360,63 @@ impl Raku {
         }
     }
 
+    /// Evaluate `source` in the interpreter's mainline scope, as the REPL
+    /// does, and return the value of its last statement. Declarations persist
+    /// into later evaluations, runs and calls: after `my $x = 41`, evaluating
+    /// `$x + 1` gives 42. A source whose last statement has no value (a
+    /// declaration of a routine or a class) gives [`RakuValue::Nil`].
+    ///
+    /// What the code prints is collected, streamed or handed to the output
+    /// callback as for [`Raku::run`]; collected output that is not returned
+    /// here is dropped at the next call.
+    // Cost: the source's parse and run, plus O(n) to convert the result.
+    pub fn eval(&mut self, source: &str) -> Result<RakuValue, Error> {
+        self.begin_run();
+        // `run` reports a source's value as "top of stack, else the last topic
+        // set", and both survive between runs: drop the previous one's.
+        self.interpreter.clear_last_value();
+        match self.interpreter.run_value_tail(source) {
+            Ok(_) => {
+                let value = self.interpreter.take_last_value();
+                Ok(match value {
+                    Some(value) => self.value_out(&value),
+                    None => RakuValue::Nil,
+                })
+            }
+            Err(err) => Err(self.error_of(&err)),
+        }
+    }
+
+    /// Make `$*IN` read `text` and then reach end of file, instead of the
+    /// process's standard input. Each call replaces what is left of the last
+    /// one.
+    // Cost: O(n) to copy `text`.
+    pub fn set_input(&mut self, text: impl Into<String>) {
+        self.interpreter
+            .set_stdin_input(Some(text.into().into_bytes()));
+    }
+
+    /// Set `$*PROGRAM-NAME` (and `$?FILE` of later code) for the runs and
+    /// evaluations that follow.
+    // Cost: O(1).
+    pub fn set_program_name(&mut self, name: impl AsRef<str>) {
+        self.interpreter.set_program_path(name.as_ref());
+    }
+
+    /// The `.raku` of `value`, as the interpreter renders it.
+    // Cost: O(n) to convert `value`, plus the `.raku` call.
+    pub fn raku(&mut self, value: &RakuValue) -> Result<String, Error> {
+        self.begin_run();
+        let value = to_value(value)?;
+        match self
+            .interpreter
+            .call_method_with_values(value, "raku", Vec::new())
+        {
+            Ok(text) => Ok(text.to_string_value()),
+            Err(err) => Err(self.error_of(&err)),
+        }
+    }
+
     fn begin_run(&mut self) {
         self.interpreter.clear_output();
         let _ = self.interpreter.take_stderr_output();
@@ -335,14 +430,14 @@ impl Raku {
         } else {
             0
         };
-        let (stdout, stderr) = if self.stream_output {
-            self.interpreter.flush_stderr_buffer();
-            (String::new(), String::new())
-        } else {
+        let (stdout, stderr) = if self.collects_output {
             (
                 self.interpreter.take_output(),
                 self.interpreter.take_stderr_output(),
             )
+        } else {
+            self.interpreter.flush_stderr_buffer();
+            (String::new(), String::new())
         };
         Output {
             stdout,
