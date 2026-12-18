@@ -112,6 +112,17 @@ pub fn match_user_declared_prefix_op(input: &str) -> Option<(String, usize)> {
 pub fn match_user_declared_postfix_op(input: &str) -> Option<(String, usize)> {
     SCOPES.with(|s| {
         let scopes = s.borrow();
+        fn op_of(name: &str) -> Option<&str> {
+            name.strip_prefix("postfix:<")?.strip_suffix('>')
+        }
+        // No declared postfix starts here (the common case, once per term):
+        // answer without building the candidate list (#22586).
+        if !scopes.iter().any(|scope| {
+            (scope.postfix_operator_subs.iter())
+                .any(|name| op_of(name).is_some_and(|op| input.starts_with(op)))
+        }) {
+            return None;
+        }
         let ops: Vec<(&String, &str)> = scopes
             .iter()
             .rev()
