@@ -5495,48 +5495,8 @@ pub fn view_literal(
     }
     match super::model_hooks::hooks() {
         Some(hooks) => (hooks.view_value_literal)(names, lit),
-        // Without the object model (the parser used as a library), the
-        // literals the parser builds itself still have their nodes.
-        None => match anon_regex_declaration(names, lit) {
-            Some(node) => node,
-            None => Err(unsupported("literal value")),
-        },
+        None => super::regex_declaration::anon_term(names, lit),
     }
-}
-
-/// `regex { }` / `token { }` / `rule { }` as a term: the declarator's tree is
-/// on the literal the parser built. `None` for any other literal.
-// Cost: O(n), n = size of the regex tree.
-fn anon_regex_declaration(
-    names: &NameScope,
-    lit: &crate::ast::Literal,
-) -> Option<Result<RakuAstNode, ParseFailure>> {
-    use crate::ast::regex_lit::RegexLitKind;
-    use crate::regex_tree::RegexDeclKind;
-    let regex = lit.as_regex()?;
-    let RegexLitKind::Code { signature } = regex.kind() else {
-        return None;
-    };
-    let tree = regex.source_tree()?;
-    let class = match tree.declaration_kind? {
-        RegexDeclKind::Token => RakuAstClass::TokenDeclaration,
-        RegexDeclKind::Rule => RakuAstClass::RuleDeclaration,
-        _ => RakuAstClass::RegexDeclaration,
-    };
-    let params = signature.as_deref().cloned().unwrap_or_default();
-    Some((|| {
-        let mut declaration = regex_declaration_with_body(
-            names,
-            class,
-            None,
-            (None, None),
-            &params,
-            regex_node(names, &tree.body)?,
-            Vec::new(),
-        )?;
-        super::regex_declaration::retain_value_source(&mut declaration, &Item::Lit(lit.clone()));
-        Ok(declaration)
-    })())
 }
 
 /// `<word>` -> `QuotedString(processors => <words val>, segments => (word,))`.
@@ -5902,9 +5862,7 @@ pub(super) fn colonpair_spelling(
         BinaryForm::ColonPairBracketed => colonpair_value_node(names, expr, false),
         BinaryForm::ColonPairNumber => colonpair_number_expr(names, expr),
         BinaryForm::Infix | BinaryForm::QuotedKey | BinaryForm::CaretPrefix => return None,
-        BinaryForm::DoesDeclInit | BinaryForm::MixinValue | BinaryForm::Sequential => {
-            return None;
-        }
+        BinaryForm::DoesDeclInit | BinaryForm::MixinValue | BinaryForm::Sequential => return None,
     }
     .ok()
 }
