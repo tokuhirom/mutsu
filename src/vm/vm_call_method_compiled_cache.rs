@@ -361,6 +361,26 @@ impl Interpreter {
                 keys.push(class_name);
                 continue;
             }
+            // So does a plain Int / Num / Str / Bool (the scalar arm below;
+            // always concrete).
+            if !crate::vm::vm_stats::enabled() {
+                let wk = crate::type_id::well_known_types();
+                let scalar = if a.as_int().is_some() {
+                    Some(wk.int.symbol())
+                } else if a.as_num().is_some() {
+                    Some(wk.num.symbol())
+                } else if a.is_str_value() {
+                    Some(wk.str_.symbol())
+                } else if a.as_bool().is_some() {
+                    Some(wk.bool_.symbol())
+                } else {
+                    None
+                };
+                if let Some(sym) = scalar {
+                    keys.push(sym);
+                    continue;
+                }
+            }
             let key = match a.view() {
                 _ if let Some(native) = native_array_key => native,
                 ValueView::Instance { class_name, .. } => class_name,

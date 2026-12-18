@@ -203,6 +203,10 @@ pub(crate) fn value_is_defined(value: &Value) -> bool {
     if let Some(class) = value.plain_instance_class() {
         return !crate::value::failure_class::is_failure_class(class);
     }
+    // An Array or a Hash node is defined (the `_` arm).
+    if value.is_array_view_value() || value.is_hash_view_value() {
+        return true;
+    }
     match value.view() {
         ValueView::Nil | ValueView::Package(_) | ValueView::ParametricRole { .. } => false,
         ValueView::Slip(items) if items.is_empty() => false,
