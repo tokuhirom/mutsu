@@ -455,11 +455,7 @@ impl Interpreter {
         // Seed the slots from the frame plan, as the general binder does.
         let marked_frame = links_frame && self.env().is_frame_root();
         if marked_frame {
-            if self.module.code_is_foreign_unit(cc) {
-                self.env_mut().mark_outer_is_foreign_unit();
-            } else {
-                self.env_mut().mark_outer_is_unit();
-            }
+            self.link_frame_to_code_unit(cc);
         }
         self.locals.refill_slots(cc.locals.len());
         {
