@@ -4,11 +4,11 @@ use std::collections::{HashMap, HashSet};
 
 mod attr_per_owner;
 pub(crate) mod block_routine_shadow;
-pub(crate) mod eval_caller_world;
 pub(crate) mod char_byte_cursor;
 pub(crate) mod class_body_statics_plan;
 pub(crate) mod cmp_candidate_tie;
 mod complex_real;
+pub(crate) mod eval_caller_world;
 mod module_check_restart;
 mod mop_macro_refute;
 impl crate::runtime::lexical_state::LexicalState {

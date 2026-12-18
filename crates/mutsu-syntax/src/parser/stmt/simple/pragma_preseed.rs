@@ -516,10 +516,7 @@ pub fn is_user_declared_enum_value(name: &str) -> bool {
 pub fn is_user_declared_type(name: &str) -> bool {
     SCOPES.with(|s| {
         let scopes = s.borrow();
-        scopes
-            .iter()
-            .rev()
-            .any(|scope| scope.has_user_type(name))
+        scopes.iter().rev().any(|scope| scope.has_user_type(name))
     })
 }
 

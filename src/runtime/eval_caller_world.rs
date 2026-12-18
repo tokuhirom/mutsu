@@ -57,7 +57,9 @@ impl Interpreter {
             {
                 let fresh = self.build_eval_world_names();
                 debug_assert!(
-                    *fresh.0 == *hit.0 && fresh.1.types == hit.1.types && fresh.1.terms == hit.1.terms,
+                    *fresh.0 == *hit.0
+                        && fresh.1.types == hit.1.types
+                        && fresh.1.terms == hit.1.terms,
                     "ADR-22586 D2: cached EVAL caller names differ from the registry's"
                 );
             }
@@ -70,7 +72,11 @@ impl Interpreter {
 
     // Cost: O(T + V), T = registry types, V = enum values.
     fn build_eval_world_names(&self) -> WorldNames {
-        let raw: CallerTypes = self.types.collect_eval_user_type_names().into_iter().collect();
+        let raw: CallerTypes = self
+            .types
+            .collect_eval_user_type_names()
+            .into_iter()
+            .collect();
         let types = raw
             .iter()
             .map(|n| n.split('\u{0}').next().unwrap_or(n).to_string())

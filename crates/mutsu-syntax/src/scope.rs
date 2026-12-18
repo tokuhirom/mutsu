@@ -389,7 +389,10 @@ mod tests {
     #[test]
     fn shared_caller_names_classify_like_copied_ones() {
         let world = CallerWorld {
-            types: ["W", "Both", "Local"].iter().map(|s| s.to_string()).collect(),
+            types: ["W", "Both", "Local"]
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
             terms: ["Both", "wv"].iter().map(|s| s.to_string()).collect(),
         };
         let scope = NameScope::default()
