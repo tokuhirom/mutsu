@@ -183,7 +183,67 @@ kind) and the direct answer for that guard:
   directly; `bindkey` stores the value as the container without itemizing, as NQP does.
   Anything else (`Hash::Agnostic` objects, typed hashes, `Proxy`) takes the generic op.
 
-### D5. Stages, measurements and stop rules
+### D5. Invalidation, miss cost, kill switches and debug cross-checks
+
+This section collects, per decision, what makes a cached or lowered answer stale, what a miss
+costs, how to turn the decision off, and what a debug build checks.
+
+**Invalidation.**
+
+- *Rebinding an `nqp::` op (D1, D2).* Not possible. An `nqp::` name is resolved by the
+  compiler, not looked up at run time, and a program cannot declare or wrap one; rakudo
+  behaves the same way. D1 and D2 are compile-time choices with no run-time state to
+  invalidate. Their only input is the operand's static type, and a native `int` local cannot
+  hold anything else. A routine compiled before a `MUTSU_*` switch changes is not reused,
+  because the switch is in `environment_fingerprint`.
+- *Rebinding a variable (D3).* D3 is decided per bind site at compile time, from the frame's
+  slot table and capture set. Nothing changes them at run time. A closure created later in
+  the same routine is part of the capture set the compiler already computed. `EVAL` in the
+  routine makes every local "maybe captured", so D3 declines for the whole routine.
+- *Layout change (D4 attribute ops).* A cached site is keyed by `ClassLayout::id`. A layout
+  is immutable: `augment` or a late role composition gives the class a new layout id
+  (crates/mutsu-core `attr_map.rs`). An instance built from the new layout misses the site
+  and refills it. Instances built from the old layout keep their old id, which still matches
+  their own slots, so a hit on them is still correct. No epoch check is needed.
+- *Type-graph change (D4 `istype`, `create`).* Both answers depend on more than the
+  layout: `istype` on the MRO and roles, `create` on the class's constructor plan. So the
+  site stores `types.registry_write_generation()` with its answer, as today's `NqpIsTypeSite`
+  does for built-in kinds. A registry write (a new class, `augment`, a role composition, a
+  `^add_method`) moves the generation, and every such site misses on its next run.
+- *Hash ops (D4).* There is no cache to invalidate. The guard is the receiver's value kind,
+  checked on every execution (a plain `Hash`/`Map` storage, not a typed hash, `Proxy` or
+  object).
+
+**Miss cost.** A miss costs one guard compare plus today's path, which is the cost of the
+§1.2 rows. A refill is one more atomic store. A site that sees several layouts in turn
+(polymorphic) keeps only the last one, like `AttrSiteCaches`. Its worst case is therefore
+today's cost plus about 10 Ir per execution, never more. No site does an O(n) walk to fill
+itself beyond what today's path already does.
+
+**Kill switches.** Each is read once per process, is part of
+`compile_inputs::environment_fingerprint`, and restores today's code exactly:
+
+| switch | turns off |
+|---|---|
+| `MUTSU_NQP_TYPED_OPS=off` | D1 (the native nqp ops stay `exec_nqp_op` calls) |
+| `MUTSU_NQP_WHILE_LOOP=off` | D2 (the jump-loop form) |
+| `MUTSU_BIND_LOCAL_SLOT=off` | D3 (every `:=` takes the general store) |
+| `MUTSU_NQP_SITE_DIRECT=off` | D4 (every object-model op takes its generic body) |
+
+**Debug cross-checks** (`cfg(debug_assertions)`, so the debug `cargo test` and the gate's
+debug `prove` run them):
+
+- *D1.* The lowered opcode's result is compared with `nqp_pure::eval` on the same operands,
+  for every execution.
+- *D3.* The slot bind also runs the general path's name resolution and asserts that it would
+  have written the same slot and the same container.
+- *D4.* Every hit is compared with the generic op's answer on the same operands. A bind is
+  compared by reading the attribute or key back through the generic op after the store.
+- *D2.* No run-time cross-check, because it is a code-shape change. Instead, the
+  differential fixture runs every nqp loop shape in the tests with `MUTSU_NQP_WHILE_LOOP=off`
+  and with it on, and compares the output (as ADR-22513 V3 did with `MUTSU_KERNEL=off`).
+
+### D6. Stages, measurements and stop rules
 
 Each stage is one PR with a t/ test, a news entry and `// Cost:` notes. Numbers use the
 §1.2 method, and the table is recomputed in the PR.
@@ -208,8 +268,8 @@ Each stage is one PR with a t/ test, a news entry and `// Cost:` notes. Numbers 
 - D3 also speeds up plain Raku code that rebinds a variable inside a loop.
 - **New compiler decisions that can be wrong.** D1 typing and D3 eligibility can both make
   mistakes; a wrong decision is a wrong answer, not a crash.
-  - Mitigation: closed lists, the D3 debug cross-check, and `MUTSU_NQP_WHILE_LOOP=off` for
-    D2.
+  - Mitigation: closed lists, the D5 debug cross-checks, and one kill switch per decision
+    (D5).
   - Tests: t/ tests per stage pin the edge cases (overflow wrap, an int result in value
     position, a bind to a captured variable, a bind inside a closure, the D4 guard misses).
 - The roast and fez sweeps are the backstop. They exercise `nqp::` in Rakudo-Core-derived
