@@ -22,7 +22,6 @@
 //! Rakudo. Loading stays the job of `need`.
 
 use crate::runtime::Interpreter;
-use crate::symbol::Symbol;
 use crate::value::{AttrMap, RuntimeError, Value, ValueView};
 use std::collections::HashMap;
 
@@ -125,7 +124,7 @@ impl Interpreter {
             attrs.insert("short-name".to_string(), Value::str(name.clone()));
             attrs.insert("from".to_string(), Value::str_from("Perl6"));
             attrs.insert("repo-id".to_string(), Value::str(name.clone()));
-            loaded.push(Value::make_instance(Symbol::intern("CompUnit"), attrs));
+            loaded.push(Value::make_instance(crate::sym!("CompUnit"), attrs));
         }
         loaded
     }
@@ -192,11 +191,11 @@ fn make_resolved_compunit(
     let version = meta_field("ver")
         .or_else(|| meta_field("version"))
         .map(crate::runtime::Interpreter::version_from_value)
-        .unwrap_or_else(|| Value::package(Symbol::intern("Version")));
+        .unwrap_or_else(|| Value::package(crate::sym!("Version")));
     let api = meta_field("api")
         .map(crate::runtime::Interpreter::version_from_value)
-        .unwrap_or_else(|| Value::package(Symbol::intern("Version")));
-    let auth = meta_field("auth").unwrap_or_else(|| Value::package(Symbol::intern("Str")));
+        .unwrap_or_else(|| Value::package(crate::sym!("Version")));
+    let auth = meta_field("auth").unwrap_or_else(|| Value::package(crate::sym!("Str")));
     let mut attrs = HashMap::new();
     attrs.insert("from".to_string(), Value::str_from("Perl6"));
     attrs.insert("short-name".to_string(), Value::str(short_name));
@@ -207,11 +206,11 @@ fn make_resolved_compunit(
     attrs.insert("repo-id".to_string(), Value::str(repo_id));
     attrs.insert(
         "handle".to_string(),
-        Value::package(Symbol::intern("CompUnit::Handle")),
+        Value::package(crate::sym!("CompUnit::Handle")),
     );
     attrs.insert("precompiled".to_string(), Value::FALSE);
     attrs.insert("distribution".to_string(), distribution);
-    Value::make_instance(Symbol::intern("CompUnit"), attrs)
+    Value::make_instance(crate::sym!("CompUnit"), attrs)
 }
 
 impl crate::runtime::module_state::ModuleState {

@@ -208,14 +208,11 @@ impl Interpreter {
             attrs.insert("got".to_string(), raw_popped.clone());
             attrs.insert(
                 "expected".to_string(),
-                Value::package(crate::symbol::Symbol::intern("Positional")),
+                Value::package(crate::sym!("Positional")),
             );
             attrs.insert("symbol".to_string(), Value::str_from(name));
             attrs.insert("message".to_string(), Value::str(message.clone()));
-            let ex = Value::make_instance(
-                crate::symbol::Symbol::intern("X::TypeCheck::Binding"),
-                attrs,
-            );
+            let ex = Value::make_instance(crate::sym!("X::TypeCheck::Binding"), attrs);
             let mut err = RuntimeError::new(message);
             err.exception = Some(Box::new(ex));
             return Err(err);
@@ -2105,7 +2102,7 @@ impl Interpreter {
                                 attrs.insert("got".to_string(), cached_val);
                                 attrs.insert(
                                     "expected".to_string(),
-                                    Value::package(crate::symbol::Symbol::intern("Positional")),
+                                    Value::package(crate::sym!("Positional")),
                                 );
                                 attrs.insert(
                                     "message".to_string(),
@@ -2114,10 +2111,7 @@ impl Interpreter {
                                         name, got_type
                                     )),
                                 );
-                                let ex = Value::make_instance(
-                                    crate::symbol::Symbol::intern("X::TypeCheck"),
-                                    attrs,
-                                );
+                                let ex = Value::make_instance(crate::sym!("X::TypeCheck"), attrs);
                                 let mut err = RuntimeError::new(format!(
                                     "Type check failed in assignment to {}; expected Positional but got {}",
                                     name, got_type
@@ -2387,7 +2381,7 @@ impl Interpreter {
                 // :shape(...), ...)`, with the same X::Assignment checks).
                 let dims = Value::array(shape.iter().map(|&d| Value::int(d as i64)).collect());
                 assigned = self.try_native_array_construct(
-                    crate::symbol::Symbol::intern("Array"),
+                    crate::sym!("Array"),
                     "Array",
                     &None,
                     &[

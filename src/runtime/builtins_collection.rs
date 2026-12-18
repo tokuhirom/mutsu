@@ -1,5 +1,4 @@
 use super::*;
-use crate::symbol::Symbol;
 use crate::value::ValueMap;
 use std::collections::HashMap as StdHashMap;
 
@@ -116,7 +115,7 @@ impl Interpreter {
             );
             let mut attrs = StdHashMap::new();
             attrs.insert("message".to_string(), Value::str(msg.clone()));
-            let ex = Value::make_instance(Symbol::intern("X::TypeCheck::Argument"), attrs);
+            let ex = Value::make_instance(crate::sym!("X::TypeCheck::Argument"), attrs);
             let mut err = RuntimeError::new(msg);
             err.exception = Some(Box::new(ex));
             return Err(err);
@@ -138,7 +137,7 @@ impl Interpreter {
             );
             let mut attrs = StdHashMap::new();
             attrs.insert("message".to_string(), Value::str(msg.clone()));
-            let ex = Value::make_instance(Symbol::intern("X::TypeCheck::Argument"), attrs);
+            let ex = Value::make_instance(crate::sym!("X::TypeCheck::Argument"), attrs);
             let mut err = RuntimeError::new(msg);
             err.exception = Some(Box::new(ex));
             return Err(err);

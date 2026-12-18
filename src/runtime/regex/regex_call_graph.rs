@@ -457,7 +457,7 @@ fn collect_atom_calls(atom: &RegexAtom, pkg: Symbol, out: &mut DirectCalls) -> b
         }
         RegexAtom::WsRule => {
             // `<.ws>` dispatches to whatever `ws` the grammar resolves to.
-            out.callees.push((pkg, Symbol::intern("ws")));
+            out.callees.push((pkg, crate::sym!("ws")));
             true
         }
         RegexAtom::Named(name) => {

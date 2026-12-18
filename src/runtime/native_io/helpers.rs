@@ -27,7 +27,7 @@ pub(crate) fn io_exception_failure(class_name: &str, message: String) -> Value {
     let ex = Value::make_instance(Symbol::intern(class_name), attrs);
     let mut failure_attrs = HashMap::new();
     failure_attrs.insert("exception".to_string(), ex);
-    Value::make_instance(Symbol::intern("Failure"), failure_attrs)
+    Value::make_instance(crate::sym!("Failure"), failure_attrs)
 }
 
 pub(crate) enum IoPathExtensionPartsSpec {
@@ -41,10 +41,10 @@ pub(crate) fn io_path_missing_failure(path: &str, method: &str) -> Value {
     attrs.insert("message".to_string(), Value::str(message));
     attrs.insert("path".to_string(), Value::str(path.to_string()));
     attrs.insert("trying".to_string(), Value::str(method.to_string()));
-    let ex = Value::make_instance(Symbol::intern("X::IO::DoesNotExist"), attrs);
+    let ex = Value::make_instance(crate::sym!("X::IO::DoesNotExist"), attrs);
     let mut failure_attrs = HashMap::new();
     failure_attrs.insert("exception".to_string(), ex);
-    Value::make_instance(Symbol::intern("Failure"), failure_attrs)
+    Value::make_instance(crate::sym!("Failure"), failure_attrs)
 }
 
 #[cfg(unix)]

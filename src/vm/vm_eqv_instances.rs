@@ -75,7 +75,7 @@ impl<'a> RakudoInstanceEqv<'a> {
 
     // Cost: O(d), d = MRO depth of `class`.
     fn is_exception_class(&mut self, class: Symbol) -> bool {
-        let exception = Symbol::intern("Exception");
+        let exception = crate::sym!("Exception");
         self.interp
             .types
             .class_mro(class.as_str())

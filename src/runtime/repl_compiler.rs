@@ -199,7 +199,7 @@ impl Interpreter {
         for name in ["parsegrammar", "parseactions", "lineof-target", "lineof-starts"] {
             attrs.insert(name.to_string(), Value::NIL);
         }
-        let compiler = Value::make_instance(Symbol::intern("Perl6::Compiler"), attrs);
+        let compiler = Value::make_instance(crate::sym!("Perl6::Compiler"), attrs);
         self.eval.repl_compiler.compiler = Some(compiler.clone());
         Ok(compiler)
     }

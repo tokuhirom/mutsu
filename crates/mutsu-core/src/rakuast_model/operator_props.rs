@@ -101,7 +101,7 @@ impl Props {
         let attrs: std::collections::HashMap<String, Value> =
             attrs.into_iter().map(|(k, v)| (k, v.to_value())).collect();
         Item::from(Value::make_instance(
-            crate::symbol::Symbol::intern("OperatorProperties"),
+            crate::sym!("OperatorProperties"),
             attrs,
         ))
     }

@@ -89,7 +89,7 @@ impl Interpreter {
         match self.env().get("*SCHEDULER").map(Value::deref_container) {
             Some(sched) if is_builtin_scheduler(&sched) => sched,
             _ => Value::make_instance(
-                Symbol::intern("ThreadPoolScheduler"),
+                crate::sym!("ThreadPoolScheduler"),
                 std::collections::HashMap::new(),
             ),
         }
@@ -236,10 +236,10 @@ pub(in crate::runtime) fn synthesized_thunk(
     env: Env,
 ) -> Value {
     let chunk = crate::runtime::synthesized_closure_code(key, &[], &[], &body);
-    let mut thunk = Value::make_sub_compiled(Symbol::intern(""), Vec::<String>::new(), Vec::<crate::ast::ParamDef>::new(), body, env, chunk);
+    let mut thunk = Value::make_sub_compiled(crate::sym!(""), Vec::<String>::new(), Vec::<crate::ast::ParamDef>::new(), body, env, chunk);
     if let ValueView::Sub(data) = thunk.view() {
         let mut data = (**data).clone();
-        data.package = Symbol::intern("GLOBAL");
+        data.package = crate::sym!("GLOBAL");
         // The captured names are the thunk's own: they win over a thunk
         // of the same shape running in the caller's frame.
         data.authoritative_captures = vec![
@@ -278,7 +278,7 @@ fn promise_start_thunk(promise: &SharedPromise, block: Value) -> Value {
 pub(super) fn vow_method_thunk(promise: &SharedPromise, method: &str, arg: Value) -> Value {
     let mut vow_attrs = std::collections::HashMap::new();
     vow_attrs.insert("promise".to_string(), Value::promise(promise.clone()));
-    let vow = Value::make_instance(Symbol::intern("Promise::Vow"), vow_attrs);
+    let vow = Value::make_instance(crate::sym!("Promise::Vow"), vow_attrs);
     // The vow and the argument ride in the captured env, so every thunk
     // of one method shares a single compiled body.
     let mut env = Env::new();

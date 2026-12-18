@@ -23,10 +23,10 @@ impl Interpreter {
         class_name: Symbol,
         error: &mut Option<RuntimeError>,
     ) -> bool {
-        let cn = class_name.resolve();
+        let cn = class_name.as_str();
         // A mixin type composed on another thread is registered first, as
         // the resolution below does.
-        self.adopt_published_mixin(&cn);
+        self.adopt_published_mixin(cn);
         // No level of the class's MRO declares `Bool` and no composed
         // built-in role answers it, so the resolution below could only answer
         // `None`: skip it, as the type-object arm does.
@@ -54,7 +54,7 @@ impl Interpreter {
         }
         // A composed role's `Bool` (`Numeric.Bool` of a `does Real` class,
         // ADR-11276 §9.179) is a method too.
-        let declares_bool = match loan_env!(self, resolve_method_with_owner(&cn, "Bool", &[])) {
+        let declares_bool = match loan_env!(self, resolve_method_with_owner(cn, "Bool", &[])) {
             Ok(resolved) => resolved.is_some(),
             Err(e) => {
                 *error = Some(e);
@@ -62,7 +62,7 @@ impl Interpreter {
             }
         };
         if declares_bool
-            || crate::builtins::method_table::composed_roles::role_declares(self, &cn, bool_sym)
+            || crate::builtins::method_table::composed_roles::role_declares(self, cn, bool_sym)
         {
             let result = self.try_compiled_method_or_interpret(val.clone(), "Bool", vec![]);
             self.reconcile_caller_after_internal_dispatch(caller_code);

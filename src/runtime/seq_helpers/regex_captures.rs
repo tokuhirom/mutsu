@@ -1,6 +1,5 @@
 use crate::value::StmtConstantExt;
 use super::super::*;
-use crate::symbol::Symbol;
 use crate::value::ValueMap;
 use crate::core_ext::RegexCapturesRegexSpanFinishExt;
 
@@ -95,7 +94,7 @@ impl Interpreter {
                 "named".to_string(),
                 Value::hash_bare_values(ValueMap::default()),
             );
-            Value::make_instance(Symbol::intern("Match"), attrs)
+            Value::make_instance(crate::sym!("Match"), attrs)
         };
 
         let mut attrs = ValueMap::default();
@@ -140,7 +139,7 @@ impl Interpreter {
             named.insert(hash_name.clone(), Value::hash_bare_values(hash_map));
         }
         attrs.insert("named".to_string(), Value::hash_bare_values(named));
-        let match_obj = Value::make_instance(Symbol::intern("Match"), attrs);
+        let match_obj = Value::make_instance(crate::sym!("Match"), attrs);
         self.env.assign_match_var(match_obj.clone());
 
         // Reset stale numeric/named captures before applying new ones.
@@ -236,7 +235,7 @@ impl Interpreter {
         );
         attrs.insert("message".to_string(), Value::str(message));
         RuntimeError::from_exception_value(Value::make_instance(
-            Symbol::intern("X::Str::Subst::Adverb"),
+            crate::sym!("X::Str::Subst::Adverb"),
             attrs,
         ))
     }
@@ -253,7 +252,7 @@ impl Interpreter {
         let mut failure_attrs = std::collections::HashMap::new();
         failure_attrs.insert("exception".to_string(), str_match_x_exception(got));
         failure_attrs.insert("handled".to_string(), Value::FALSE);
-        Value::make_instance(Symbol::intern("Failure"), failure_attrs)
+        Value::make_instance(crate::sym!("Failure"), failure_attrs)
     }
 
     pub(crate) fn parse_match_repeat_bounds(
@@ -500,5 +499,5 @@ pub(in crate::runtime) fn str_match_x_exception(got: &Value) -> Value {
         type_name
     );
     attrs.insert("message".to_string(), Value::str(message));
-    Value::make_instance(Symbol::intern("X::Str::Match::x"), attrs)
+    Value::make_instance(crate::sym!("X::Str::Match::x"), attrs)
 }

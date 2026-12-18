@@ -124,7 +124,7 @@ impl Interpreter {
         if self.lexicals.process_dynamics.get("%*ENV").is_none()
             && self
                 .env
-                .is_unbuilt_base_entry(crate::symbol::Symbol::intern("%*ENV"))
+                .is_unbuilt_base_entry(crate::sym!("%*ENV"))
         {
             return std::env::var(name).ok();
         }

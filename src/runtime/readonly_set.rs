@@ -297,7 +297,7 @@ mod readonly_set_cache_tests {
     /// Re-marking with a different kind must be visible through the cache.
     #[test]
     fn a_rekinded_entry_reports_the_new_kind() {
-        let sym = Symbol::intern("__ro_cache_rekind");
+        let sym = crate::sym!("__ro_cache_rekind");
         let mut set = ReadonlySet::default();
         set.insert(sym, ReadonlyKind::Alias);
         assert!(set.marked_with(sym, ReadonlyKind::Alias));

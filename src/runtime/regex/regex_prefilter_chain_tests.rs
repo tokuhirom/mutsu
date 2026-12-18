@@ -27,7 +27,7 @@ fn positions_in_grammar(grammar_src: &str, pattern: &str, subject: &str) -> Vec<
         .parse_regex(pattern)
         .expect("pattern should parse for this test");
     let chars: Vec<char> = subject.chars().collect();
-    regex_scan_positions(&mut interp, &parsed, &chars, 0, Symbol::intern("G")).collect()
+    regex_scan_positions(&mut interp, &parsed, &chars, 0, crate::sym!("G")).collect()
 }
 
 /// The chain [`super::build_chain`] actually surfaces to a [`Prefilter`] —
@@ -40,7 +40,7 @@ fn chain_len(pattern: &str) -> usize {
     let parsed = interp
         .parse_regex(pattern)
         .expect("pattern should parse for this test");
-    build_chain(&mut Analyzer::pattern_only(), &parsed, Symbol::intern(""))
+    build_chain(&mut Analyzer::pattern_only(), &parsed, crate::sym!(""))
         .map(|c| c.steps.len())
         .unwrap_or(0)
 }
@@ -58,7 +58,7 @@ fn raw_chain_len(pattern: &str) -> usize {
     chain_pattern(
         &mut Analyzer::pattern_only(),
         &parsed,
-        Symbol::intern(""),
+        crate::sym!(""),
         0,
     )
     .map(|p| p.steps.len())
@@ -83,7 +83,7 @@ fn chain_len_no_pkg(pattern: &str) -> usize {
     build_chain(
         &mut Analyzer::with_interpreter(&mut interp),
         &parsed,
-        Symbol::intern(""),
+        crate::sym!(""),
     )
     .map(|c| c.steps.len())
     .unwrap_or(0)
@@ -106,7 +106,7 @@ fn raw_chain_len_in_grammar(grammar_src: &str, pattern: &str) -> usize {
     chain_pattern(
         &mut Analyzer::with_interpreter(&mut interp),
         &parsed,
-        Symbol::intern("G"),
+        crate::sym!("G"),
         0,
     )
     .map(|p| p.steps.len())

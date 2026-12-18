@@ -7,7 +7,6 @@
 //! hold no by-name test of their own (ADR-21132 D6 condition 2).
 
 use super::*;
-use crate::symbol::Symbol;
 use crate::value::ValueMap;
 /// The pre-dispatch verdicts for a method call on a `Nil` invocant that resolve
 /// to an error or a warn-and-resume rather than normal dispatch, shared by the
@@ -232,7 +231,7 @@ pub(crate) fn nil_refused_call(method: &str, args: &[Value]) -> Option<RuntimeEr
         && !(method == "round" && positionals == 1);
     let declared = cool_coercion || {
         // Interned once, not once per probed arity.
-        let nil = crate::symbol::Symbol::intern("Nil");
+        let nil = crate::sym!("Nil");
         let method_sym = crate::symbol::Symbol::intern(method);
         (0..=7)
             .any(|arity| crate::builtins::method_table::owner_row(nil, method_sym, arity).is_some())
@@ -319,7 +318,7 @@ pub(super) fn print_routine_no_match_error(
     attrs.insert("capture".to_string(), capture);
     let mut err = RuntimeError::new(message);
     err.exception = Some(Box::new(Value::make_instance(
-        Symbol::intern("X::Multi::NoMatch"),
+        crate::sym!("X::Multi::NoMatch"),
         attrs,
     )));
     err

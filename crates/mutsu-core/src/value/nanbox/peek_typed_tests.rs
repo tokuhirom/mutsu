@@ -35,7 +35,7 @@ fn samples() -> Vec<Value> {
     out.push(Value::container_ref_bound_itemized(cell()));
     out.push(Value::container_view(cell()));
     out.push(Value::make_instance(
-        Symbol::intern("Point"),
+        crate::sym!("Point"),
         std::collections::HashMap::new(),
     ));
     out.push(Value::NIL);

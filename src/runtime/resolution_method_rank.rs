@@ -401,7 +401,7 @@ impl Interpreter {
     // Cost: O(d), d = depth of `List`'s type hierarchy.
     pub(super) fn seq_as_positional_distance(&self, implicit: &str, arg: &Value) -> Option<usize> {
         (implicit == "Positional" && arg.is_seq_value()).then(|| {
-            self.type_hierarchy_distance(implicit, &Value::package(Symbol::intern("List")))
+            self.type_hierarchy_distance(implicit, &Value::package(crate::sym!("List")))
         })
     }
 }

@@ -245,7 +245,7 @@ impl Interpreter {
             attrs.insert("meta".to_string(), meta);
             attrs.insert("files".to_string(), files_hash);
             return Ok(Value::array(vec![Value::make_instance(
-                crate::symbol::Symbol::intern("Distribution::Path"),
+                crate::sym!("Distribution::Path"),
                 attrs,
             )]));
         } else {
@@ -276,7 +276,7 @@ impl Interpreter {
                     attrs.insert("meta".to_string(), meta);
                     attrs.insert("files".to_string(), files_hash);
                     return Ok(Value::array(vec![Value::make_instance(
-                        crate::symbol::Symbol::intern("Distribution::Path"),
+                        crate::sym!("Distribution::Path"),
                         attrs,
                     )]));
                 }
@@ -309,7 +309,7 @@ impl Interpreter {
         attrs.insert("meta".to_string(), meta);
         attrs.insert("files".to_string(), files_hash);
         Ok(Value::array(vec![Value::make_instance(
-            crate::symbol::Symbol::intern("Distribution::Path"),
+            crate::sym!("Distribution::Path"),
             attrs,
         )]))
     }
@@ -388,7 +388,7 @@ impl Interpreter {
                 attrs.insert("meta".to_string(), meta);
                 attrs.insert("dist-id".to_string(), Value::str(dist_id));
                 results.push(Value::make_instance(
-                    crate::symbol::Symbol::intern("CompUnit::Repository::Installation::LazyDistribution"),
+                    crate::sym!("CompUnit::Repository::Installation::LazyDistribution"),
                     attrs,
                 ));
             }

@@ -451,7 +451,7 @@ impl Interpreter {
                 ValueView::Capture { .. } => {
                     static CAPTURE: std::sync::OnceLock<crate::symbol::Symbol> =
                         std::sync::OnceLock::new();
-                    *CAPTURE.get_or_init(|| crate::symbol::Symbol::intern("Capture"))
+                    *CAPTURE.get_or_init(|| crate::sym!("Capture"))
                 }
                 _ => {
                     // The scalar types every numeric/string call passes are
@@ -1428,10 +1428,10 @@ mod multi_arg_type_keys_tests {
         // cache key.
         let mut i = interp();
         let int_key = i
-            .multi_arg_type_keys(&[Value::package(crate::symbol::Symbol::intern("Int"))])
+            .multi_arg_type_keys(&[Value::package(crate::sym!("Int"))])
             .unwrap();
         let str_key = i
-            .multi_arg_type_keys(&[Value::package(crate::symbol::Symbol::intern("Str"))])
+            .multi_arg_type_keys(&[Value::package(crate::sym!("Str"))])
             .unwrap();
         assert_ne!(int_key, str_key);
         assert_eq!(int_key[0].as_str(), "Int");

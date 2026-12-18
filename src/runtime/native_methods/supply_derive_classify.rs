@@ -13,7 +13,6 @@
 //! module holds the per-tap groups and their delivery.
 
 use crate::runtime::*;
-use crate::symbol::Symbol;
 
 /// The groups of each live `classify` / `categorize` tap, keyed by a per-tap
 /// id: the key's string form, the key and the group's preserving supplier.
@@ -139,14 +138,14 @@ fn classify_group() -> (Value, Value) {
     supplier_attrs.insert("done".to_string(), Value::FALSE);
     supplier_attrs.insert("supplier_id".to_string(), Value::int(sid as i64));
     supplier_attrs.insert("preserving".to_string(), Value::TRUE);
-    let supplier = Value::make_instance(Symbol::intern("Supplier::Preserving"), supplier_attrs);
+    let supplier = Value::make_instance(crate::sym!("Supplier::Preserving"), supplier_attrs);
     let mut supply_attrs = HashMap::new();
     supply_attrs.insert("values".to_string(), Value::array(Vec::new()));
     supply_attrs.insert("taps".to_string(), Value::array(Vec::new()));
     supply_attrs.insert("live".to_string(), Value::TRUE);
     supply_attrs.insert("supplier_id".to_string(), Value::int(sid as i64));
     supply_attrs.insert("preserving".to_string(), Value::TRUE);
-    (supplier, Value::make_instance(Symbol::intern("Supply"), supply_attrs))
+    (supplier, Value::make_instance(crate::sym!("Supply"), supply_attrs))
 }
 
 /// Whether `mode` is one this module owns, and whether it categorizes.

@@ -249,7 +249,7 @@ pub(super) fn store_apply_named_capture(
     // for `<x>`). An empty rule name marks that — the same name the walk
     // already gives a positional `( )` group — while the walk still
     // descends into the node's own captures.
-    let no_rule = || Some(Symbol::intern(""));
+    let no_rule = || Some(crate::sym!(""));
     let mut sub = if let Some(mut gs) = group_subcap.take() {
         // Keep the group's nested captures and its own span: the group's
         // extent, already narrowed by a `<(` / `)>` inside it

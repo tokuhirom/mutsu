@@ -302,7 +302,7 @@ fn subbuf_out_of_range(what: &str, got: i64, len: usize) -> RuntimeError {
     attrs.insert("message".to_string(), Value::str(msg.clone()));
     attrs.insert("got".to_string(), Value::int(got));
     attrs.insert("range".to_string(), Value::str(range));
-    let ex = Value::make_instance(crate::symbol::Symbol::intern("X::OutOfRange"), attrs);
+    let ex = Value::make_instance(crate::sym!("X::OutOfRange"), attrs);
     let mut err = RuntimeError::new(msg);
     err.exception = Some(Box::new(ex));
     err

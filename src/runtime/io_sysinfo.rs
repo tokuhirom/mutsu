@@ -178,7 +178,7 @@ impl Interpreter {
         if bin {
             attrs.insert("bin".to_string(), Value::TRUE);
         }
-        Value::make_instance(Symbol::intern("IO::Handle"), attrs)
+        Value::make_instance(crate::sym!("IO::Handle"), attrs)
     }
 
 
@@ -223,7 +223,7 @@ impl Interpreter {
         attrs.insert(
             "signature".to_string(),
             // The `Blob` type object, as in Rakudo.
-            Value::package(Symbol::intern("Blob")),
+            Value::package(crate::sym!("Blob")),
         );
         attrs.insert(
             "desc".to_string(),
@@ -267,7 +267,7 @@ impl Interpreter {
         );
         // The compiler-identity object's type is `Raku`, not the pre-rename
         // `Perl` (rakudo: `$*RAKU.^name` and `$*PERL.^name` are both `Raku`).
-        Value::make_instance(Symbol::intern("Raku"), attrs)
+        Value::make_instance(crate::sym!("Raku"), attrs)
     }
 
     /// Update `$*RAKU.version` to reflect `use v6.x` after parsing.
@@ -466,14 +466,14 @@ pub(super) fn make_distro_instance() -> Value {
         "signature".to_string(),
         // Rakudo leaves every `.signature` of the system objects unset:
         // the `Blob` type object, which stringifies to "" with a warning.
-        Value::package(Symbol::intern("Blob")),
+        Value::package(crate::sym!("Blob")),
     );
     attrs.insert("desc".to_string(), Value::str(desc));
     attrs.insert("release".to_string(), Value::str(release));
     attrs.insert("path-sep".to_string(), Value::str(path_sep));
     attrs.insert("is-win".to_string(), Value::truth(is_win));
 
-    Value::make_instance(Symbol::intern("Distro"), attrs)
+    Value::make_instance(crate::sym!("Distro"), attrs)
 }
 
 pub(super) fn parse_version_string(s: &str) -> Value {
@@ -557,7 +557,7 @@ pub(super) fn make_vm_instance() -> Value {
     attrs.insert(
         "signature".to_string(),
         // The `Blob` type object, as in Rakudo.
-        Value::package(Symbol::intern("Blob")),
+        Value::package(crate::sym!("Blob")),
     );
     attrs.insert("desc".to_string(), Value::str_from("mutsu virtual machine"));
     // osname mirrors the build-time OS name MoarVM exposes via `$*VM.osname`
@@ -580,7 +580,7 @@ pub(super) fn make_vm_instance() -> Value {
         "config".to_string(),
         Value::hash(super::io_sysinfo_vm_config::vm_config()),
     );
-    Value::make_instance(Symbol::intern("VM"), attrs)
+    Value::make_instance(crate::sym!("VM"), attrs)
 }
 
 #[cfg(test)]

@@ -86,10 +86,7 @@ fn which(target: &Value, _args: &[Value]) -> Answer {
         "WHICH".to_string(),
         Value::str(format!("{}|{}|Str|{}", allo_name, inner_which, str_part)),
     );
-    Some(Ok(Value::make_instance(
-        crate::symbol::Symbol::intern("ValueObjAt"),
-        attrs,
-    )))
+    Some(Ok(Value::make_instance(crate::sym!("ValueObjAt"), attrs)))
 }
 
 /// `Allomorph.raku`: `IntStr.new(1, "1")`.

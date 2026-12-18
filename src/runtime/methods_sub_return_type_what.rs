@@ -51,7 +51,7 @@ impl Interpreter {
         )?;
         Some(returns.and_then(|ty| {
             let role =
-                Value::parametric_role(crate::symbol::Symbol::intern("Callable"), vec![ty]);
+                Value::parametric_role(crate::sym!("Callable"), vec![ty]);
             let composed = self.eval_does_values(
                 Value::package(crate::symbol::Symbol::intern(base)),
                 role,

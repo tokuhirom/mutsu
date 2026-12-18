@@ -1,5 +1,4 @@
 use super::*;
-use crate::symbol::Symbol;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 
 /// Global flag set by `exit()` from any thread.  `sleep()` polls this
@@ -101,7 +100,7 @@ impl Interpreter {
                 attrs.insert("payload".to_string(), value.clone());
                 attrs.insert("message".to_string(), Value::str(msg));
                 err.exception = Some(Box::new(Value::make_instance(
-                    Symbol::intern("X::AdHoc"),
+                    crate::sym!("X::AdHoc"),
                     attrs,
                 )));
             }
@@ -111,7 +110,7 @@ impl Interpreter {
             attrs.insert("payload".to_string(), value.clone());
             attrs.insert("message".to_string(), Value::str(msg));
             err.exception = Some(Box::new(Value::make_instance(
-                Symbol::intern("X::AdHoc"),
+                crate::sym!("X::AdHoc"),
                 attrs,
             )));
         }
@@ -140,7 +139,7 @@ impl Interpreter {
         let mut attrs = std::collections::HashMap::new();
         attrs.insert("payload".to_string(), val.clone());
         attrs.insert("message".to_string(), Value::str(parts.join(" ")));
-        Value::make_instance(Symbol::intern("X::AdHoc"), attrs)
+        Value::make_instance(crate::sym!("X::AdHoc"), attrs)
     }
 
     pub(super) fn builtin_die(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
@@ -175,7 +174,7 @@ impl Interpreter {
             let mut attrs = std::collections::HashMap::new();
             attrs.insert("payload".to_string(), Value::str("Died".to_string()));
             attrs.insert("message".to_string(), Value::str("Died".to_string()));
-            let exception = Value::make_instance(Symbol::intern("X::AdHoc"), attrs);
+            let exception = Value::make_instance(crate::sym!("X::AdHoc"), attrs);
             let mut err = RuntimeError::new("Died");
             err.exception = Some(Box::new(exception));
             err
@@ -785,7 +784,7 @@ fn is_exit_hook_callable(v: &Value) -> bool {
 pub(super) fn make_stub_exception(message: String) -> Value {
     let mut attrs = std::collections::HashMap::new();
     attrs.insert("message".to_string(), Value::str(message));
-    Value::make_instance(Symbol::intern("X::StubCode"), attrs)
+    Value::make_instance(crate::sym!("X::StubCode"), attrs)
 }
 
 /// The message of a stub operator: its arguments joined, or

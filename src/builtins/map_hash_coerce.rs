@@ -12,7 +12,6 @@
 
 use crate::runtime::Interpreter;
 use crate::runtime::utils::set_hash_original_keys;
-use crate::symbol::Symbol;
 use crate::value::ValueMap;
 use crate::value::container_lock::ContainerStructGuard;
 use crate::value::{RuntimeError, Value, ValueView};
@@ -36,7 +35,7 @@ fn odd_element_repr(v: &Value) -> String {
             "type object '{}'",
             crate::value::user_facing_type_name(&name.resolve())
         ),
-        _ => match crate::builtins::methods_0arg::native_method_0arg(v, Symbol::intern("raku")) {
+        _ => match crate::builtins::methods_0arg::native_method_0arg(v, crate::sym!("raku")) {
             Some(Ok(r)) => r.to_string_value(),
             _ => v.to_string_value(),
         },
@@ -66,7 +65,7 @@ pub(crate) fn odd_number_error(count: usize, last: Option<&Value>) -> RuntimeErr
     };
     let mut attrs = HashMap::new();
     attrs.insert("message".to_string(), Value::str(message.clone()));
-    let ex = Value::make_instance(Symbol::intern("X::Hash::Store::OddNumber"), attrs);
+    let ex = Value::make_instance(crate::sym!("X::Hash::Store::OddNumber"), attrs);
     RuntimeError {
         exception: Some(Box::new(ex)),
         ..RuntimeError::new(message)

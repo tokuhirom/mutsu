@@ -121,7 +121,7 @@ impl Interpreter {
             },
             Err(_) => None,
         };
-        let confused = Value::package(crate::symbol::Symbol::intern("X::Syntax::Confused"));
+        let confused = Value::package(crate::sym!("X::Syntax::Confused"));
         self.grammar_typed_exception(
             target,
             &[confused, Value::pair("filename".to_string(), Value::str(filename))],

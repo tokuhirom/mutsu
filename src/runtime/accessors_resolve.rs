@@ -540,7 +540,7 @@ impl Interpreter {
             Value::str(name.to_string()),
         );
         Value::make_sub(
-            Symbol::intern("GLOBAL"),
+            crate::sym!("GLOBAL"),
             Symbol::intern(name),
             Vec::new(),
             Vec::new(),
@@ -729,7 +729,7 @@ impl Interpreter {
                 return self.sub_value_from_function_def(def);
             }
             return Value::routine_parts(
-                Symbol::intern("GLOBAL"),
+                crate::sym!("GLOBAL"),
                 Symbol::intern(&normalized_name),
                 false,
             );
@@ -761,7 +761,7 @@ impl Interpreter {
         }
         if has_packages && core_visible && Self::is_builtin_function(lookup_name) {
             return Value::routine_parts(
-                Symbol::intern("GLOBAL"),
+                crate::sym!("GLOBAL"),
                 Symbol::intern(lookup_name),
                 false,
             );
@@ -832,7 +832,7 @@ impl Interpreter {
             && self.resolve_all_multi_candidates(lookup_name).is_empty()
         {
             return Value::routine_parts(
-                Symbol::intern("GLOBAL"),
+                crate::sym!("GLOBAL"),
                 Symbol::intern(bare_name),
                 false,
             );
@@ -1031,7 +1031,7 @@ impl Interpreter {
             && (Self::is_builtin_function(lookup_name)
                 || Self::is_core_code_ref_function(lookup_name))
         {
-            Value::routine_parts(Symbol::intern("GLOBAL"), Symbol::intern(lookup_name), false)
+            Value::routine_parts(crate::sym!("GLOBAL"), Symbol::intern(lookup_name), false)
         } else if core_visible && let Some(sub) = self.caches.compiled_setting_sub(lookup_name) {
             // A setting routine whose body is a method call (`&DEFINITE`,
             // `&WHAT`), once compiled: its `Sub` (ADR-20164).
@@ -1043,7 +1043,7 @@ impl Interpreter {
             // `&VAR`, and a setting routine (`&WHAT`, `&DEFINITE`) not yet
             // compiled: a by-name handle, whose call runs the compiled `Sub`
             // (`builtins.rs`, ADR-20164).
-            Value::routine_parts(Symbol::intern("GLOBAL"), Symbol::intern(lookup_name), false)
+            Value::routine_parts(crate::sym!("GLOBAL"), Symbol::intern(lookup_name), false)
         } else if bare_name.starts_with('*') && is_dynamic_core_routine(lookup_name) {
             // Core routines reachable as dynamic code vars (`&*chdir`) that
             // are resolved at call time and not listed in
@@ -1053,7 +1053,7 @@ impl Interpreter {
             // (`&*EXIT.name` is `exit`), so `&*EXIT(1)` — zef's `MAIN` `CATCH`
             // — exits. A caller's own `my &*EXIT` was found in the env above.
             let routine = if lookup_name == "EXIT" { "exit" } else { lookup_name };
-            Value::routine_parts(Symbol::intern("GLOBAL"), Symbol::intern(routine), false)
+            Value::routine_parts(crate::sym!("GLOBAL"), Symbol::intern(routine), false)
         } else {
             Value::NIL
         }

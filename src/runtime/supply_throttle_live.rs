@@ -9,7 +9,6 @@
 
 use super::native_methods::*;
 use super::*;
-use crate::symbol::Symbol;
 use crate::value::SharedPromise;
 use crate::value::waker::SinkEvent;
 use std::sync::Arc;
@@ -146,6 +145,6 @@ impl Interpreter {
         attrs.insert("taps".to_string(), Value::array(Vec::new()));
         attrs.insert("live".to_string(), Value::TRUE);
         attrs.insert("supplier_id".to_string(), Value::int(out_sid as i64));
-        Value::make_instance(Symbol::intern("Supply"), attrs)
+        Value::make_instance(crate::sym!("Supply"), attrs)
     }
 }

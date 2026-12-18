@@ -296,7 +296,7 @@ fn build_core(core: usize, name_: &str) -> ClassDef {
 // Cost: O(d), d = the MRO depth.
 fn build(index: usize) -> ClassDef {
     let own = Symbol::intern(name(index));
-    let exception = Symbol::intern("Exception");
+    let exception = crate::sym!("Exception");
     let mut mro = vec![own];
     let mut cur = parent(index);
     loop {

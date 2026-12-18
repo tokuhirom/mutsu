@@ -145,7 +145,7 @@ impl Interpreter {
             hash.insert("dirname".to_string(), Value::str(dirname));
             hash.insert("basename".to_string(), Value::str(basename));
             return Ok(Value::make_instance(
-                crate::symbol::Symbol::intern("IO::Path::Parts"),
+                crate::sym!("IO::Path::Parts"),
                 hash,
             ));
         }
@@ -185,7 +185,7 @@ impl Interpreter {
         hash.insert("dirname".to_string(), Value::str(dirname.to_string()));
         hash.insert("basename".to_string(), Value::str(basename.to_string()));
         Ok(Value::make_instance(
-            crate::symbol::Symbol::intern("IO::Path::Parts"),
+            crate::sym!("IO::Path::Parts"),
             hash,
         ))
     }

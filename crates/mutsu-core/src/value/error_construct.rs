@@ -21,7 +21,7 @@ impl RuntimeError {
             "message".to_string(),
             Value::str(format!("Cannot {} a fixed-dimension array", operation)),
         );
-        let ex = Value::make_instance(Symbol::intern("X::IllegalOnFixedDimensionArray"), attrs);
+        let ex = Value::make_instance(crate::sym!("X::IllegalOnFixedDimensionArray"), attrs);
         let mut err = Self::new(format!("Cannot {} a fixed-dimension array", operation));
         err.exception = Some(Box::new(ex));
         err
@@ -44,7 +44,7 @@ impl RuntimeError {
             ),
         };
         attrs.insert("message".to_string(), Value::str(message.clone()));
-        let ex = Value::make_instance(Symbol::intern("X::Attribute::Required"), attrs);
+        let ex = Value::make_instance(crate::sym!("X::Attribute::Required"), attrs);
         let mut err = Self::new(message);
         err.exception = Some(Box::new(ex));
         err
@@ -105,7 +105,7 @@ impl RuntimeError {
         if let Some(n) = numerator {
             attrs.insert("numerator".to_string(), n);
         }
-        let ex = Value::make_instance(Symbol::intern("X::Numeric::DivideByZero"), attrs);
+        let ex = Value::make_instance(crate::sym!("X::Numeric::DivideByZero"), attrs);
         // Use the descriptive message (not the bare type name) so an uncaught
         // divide-by-zero prints like Rakudo (`Attempt to divide 1 by zero
         // using %`) instead of `X::Numeric::DivideByZero`.
@@ -130,7 +130,7 @@ impl RuntimeError {
             "type".to_string(),
             Value::package(Symbol::intern(type_name)),
         );
-        let ex = Value::make_instance(Symbol::intern("X::Numeric::Uninitialized"), attrs);
+        let ex = Value::make_instance(crate::sym!("X::Numeric::Uninitialized"), attrs);
         let mut err = Self::new(msg);
         err.exception = Some(Box::new(ex));
         err
@@ -145,7 +145,7 @@ impl RuntimeError {
         let msg = format!("No zero-argument meaning for: {op_long_name}");
         attrs.insert("message".to_string(), Value::str_from(&msg));
         attrs.insert("name".to_string(), Value::str_from(op_long_name));
-        let ex = Value::make_instance(Symbol::intern("X::NoZeroArgMeaning"), attrs);
+        let ex = Value::make_instance(crate::sym!("X::NoZeroArgMeaning"), attrs);
         let mut err = Self::new(msg);
         err.exception = Some(Box::new(ex));
         err
@@ -160,10 +160,10 @@ impl RuntimeError {
             method, type_name
         );
         attrs.insert("message".to_string(), Value::str_from(&msg));
-        let ex = Value::make_instance(Symbol::intern("X::Numeric::DivideByZero"), attrs);
+        let ex = Value::make_instance(crate::sym!("X::Numeric::DivideByZero"), attrs);
         let mut failure_attrs = HashMap::new();
         failure_attrs.insert("exception".to_string(), ex);
-        Value::make_instance(Symbol::intern("Failure"), failure_attrs)
+        Value::make_instance(crate::sym!("Failure"), failure_attrs)
     }
 
     /// Create a Failure value wrapping an X::Numeric::DivideByZero exception.
@@ -185,10 +185,10 @@ impl RuntimeError {
         if let Some(n) = numerator {
             attrs.insert("numerator".to_string(), n);
         }
-        let ex = Value::make_instance(Symbol::intern("X::Numeric::DivideByZero"), attrs);
+        let ex = Value::make_instance(crate::sym!("X::Numeric::DivideByZero"), attrs);
         let mut failure_attrs = HashMap::new();
         failure_attrs.insert("exception".to_string(), ex);
-        Value::make_instance(Symbol::intern("Failure"), failure_attrs)
+        Value::make_instance(crate::sym!("Failure"), failure_attrs)
     }
 
     /// Split a message written in the `"X::Type: text"` convention into its
@@ -456,7 +456,7 @@ impl RuntimeError {
             &attrs.clone().into(),
         )
         .unwrap_or_default();
-        let ex = Value::make_instance(Symbol::intern("X::Match::Bool"), attrs);
+        let ex = Value::make_instance(crate::sym!("X::Match::Bool"), attrs);
         let mut err = Self::new(message);
         err.exception = Some(Box::new(ex));
         err
@@ -708,10 +708,10 @@ impl RuntimeError {
         attrs.insert("got".to_string(), got);
         attrs.insert("range".to_string(), Value::str(range.to_string()));
         attrs.insert("message".to_string(), Value::str(msg));
-        let ex = Value::make_instance(Symbol::intern("X::OutOfRange"), attrs);
+        let ex = Value::make_instance(crate::sym!("X::OutOfRange"), attrs);
         let mut failure_attrs = HashMap::new();
         failure_attrs.insert("exception".to_string(), ex);
-        Value::make_instance(Symbol::intern("Failure"), failure_attrs)
+        Value::make_instance(crate::sym!("Failure"), failure_attrs)
     }
 
     /// Create a Failure wrapping the `X::AdHoc` raku's `Any.AT-KEY` fails with:
@@ -735,10 +735,10 @@ impl RuntimeError {
             "message".to_string(),
             Value::str(format!("{feature} not yet implemented. Sorry.")),
         );
-        let ex = Value::make_instance(Symbol::intern("X::NYI"), attrs);
+        let ex = Value::make_instance(crate::sym!("X::NYI"), attrs);
         let mut failure_attrs = HashMap::new();
         failure_attrs.insert("exception".to_string(), ex);
-        Value::make_instance(Symbol::intern("Failure"), failure_attrs)
+        Value::make_instance(crate::sym!("Failure"), failure_attrs)
     }
 
     /// Create a Failure wrapping an `X::StubCode`: what rakudo's stubbed
@@ -750,20 +750,20 @@ impl RuntimeError {
             "message".to_string(),
             Value::str("Stub code executed".to_string()),
         );
-        let ex = Value::make_instance(Symbol::intern("X::StubCode"), attrs);
+        let ex = Value::make_instance(crate::sym!("X::StubCode"), attrs);
         let mut failure_attrs = HashMap::new();
         failure_attrs.insert("exception".to_string(), ex);
-        Value::make_instance(Symbol::intern("Failure"), failure_attrs)
+        Value::make_instance(crate::sym!("Failure"), failure_attrs)
     }
 
     /// Create a Failure wrapping an `X::AdHoc` carrying `message`.
     pub fn adhoc_failure(message: &str) -> Value {
         let mut attrs = HashMap::new();
         attrs.insert("message".to_string(), Value::str(message.to_string()));
-        let ex = Value::make_instance(Symbol::intern("X::AdHoc"), attrs);
+        let ex = Value::make_instance(crate::sym!("X::AdHoc"), attrs);
         let mut failure_attrs = HashMap::new();
         failure_attrs.insert("exception".to_string(), ex);
-        Value::make_instance(Symbol::intern("Failure"), failure_attrs)
+        Value::make_instance(crate::sym!("Failure"), failure_attrs)
     }
 
     /// Create a Failure wrapping an `X::TypeCheck` for `operation` (`"converting
@@ -782,10 +782,10 @@ impl RuntimeError {
         );
         attrs.insert("got".to_string(), got);
         attrs.insert("message".to_string(), Value::str(message));
-        let ex = Value::make_instance(Symbol::intern("X::TypeCheck"), attrs);
+        let ex = Value::make_instance(crate::sym!("X::TypeCheck"), attrs);
         let mut failure_attrs = HashMap::new();
         failure_attrs.insert("exception".to_string(), ex);
-        Value::make_instance(Symbol::intern("Failure"), failure_attrs)
+        Value::make_instance(crate::sym!("Failure"), failure_attrs)
     }
 
     /// Create a Failure wrapping an X::Numeric::Underflow exception.
@@ -795,10 +795,10 @@ impl RuntimeError {
             "message".to_string(),
             Value::str("Numeric underflow".to_string()),
         );
-        let ex = Value::make_instance(Symbol::intern("X::Numeric::Underflow"), attrs);
+        let ex = Value::make_instance(crate::sym!("X::Numeric::Underflow"), attrs);
         let mut failure_attrs = HashMap::new();
         failure_attrs.insert("exception".to_string(), ex);
-        Value::make_instance(Symbol::intern("Failure"), failure_attrs)
+        Value::make_instance(crate::sym!("Failure"), failure_attrs)
     }
 
     /// Create a Failure wrapping an X::Numeric::Overflow exception.
@@ -808,10 +808,10 @@ impl RuntimeError {
             "message".to_string(),
             Value::str("Numeric overflow".to_string()),
         );
-        let ex = Value::make_instance(Symbol::intern("X::Numeric::Overflow"), attrs);
+        let ex = Value::make_instance(crate::sym!("X::Numeric::Overflow"), attrs);
         let mut failure_attrs = HashMap::new();
         failure_attrs.insert("exception".to_string(), ex);
-        Value::make_instance(Symbol::intern("Failure"), failure_attrs)
+        Value::make_instance(crate::sym!("Failure"), failure_attrs)
     }
 }
 

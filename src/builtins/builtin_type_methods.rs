@@ -164,7 +164,7 @@ pub(crate) fn native_method_arities(value: &Value, method_name: &str) -> u8 {
         // ADR-11276 §9.163).
         let exception = value
             .instance_is_exception_by_name()
-            .then(|| Symbol::intern("Exception"));
+            .then(|| crate::sym!("Exception"));
         for owner in std::iter::once(own).chain(exception) {
             for arity in 0..=2u8 {
                 if crate::builtins::method_table::owner_row(owner, sym, usize::from(arity))
@@ -179,7 +179,7 @@ pub(crate) fn native_method_arities(value: &Value, method_name: &str) -> u8 {
     // instance through its MRO, which `shapeless_row` reads only from the
     // interpreter it is not given here.
     if crate::value::MU_FOR_CLOSED_SHAPES.contains(&method_name) {
-        let mu = Symbol::intern("Mu");
+        let mu = crate::sym!("Mu");
         for arity in 0..=2u8 {
             if crate::builtins::method_table::owner_row(mu, sym, usize::from(arity)).is_some() {
                 arities |= 1 << arity;

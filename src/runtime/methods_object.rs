@@ -551,7 +551,7 @@ impl Interpreter {
                         // A `&`-sigil attribute with no type holds the `Callable`
                         // type object, which a `&param` accepts (`has &.cb`).
                         None if a.sigil == '&' => {
-                            super::AttrSeed::TypeObject(crate::symbol::Symbol::intern("Callable"))
+                            super::AttrSeed::TypeObject(crate::sym!("Callable"))
                         }
                         None => super::AttrSeed::TypeObject(crate::symbol::wk::any()),
                     }

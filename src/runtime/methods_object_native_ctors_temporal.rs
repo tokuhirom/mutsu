@@ -1,5 +1,4 @@
 use super::*;
-use crate::symbol::Symbol;
 use num_traits::ToPrimitive;
 
 fn string_has_numeric_tz_offset(s: &str) -> bool {
@@ -236,7 +235,7 @@ pub(crate) fn build_native_datetime(args: &[Value]) -> Result<Value, RuntimeErro
     // matches no candidate.
     if positional.len() > 1 && positional.len() != 6 {
         return Err(super::methods_signature_errors::builtin_method_no_match(
-            &Value::package(crate::symbol::Symbol::intern("DateTime")),
+            &Value::package(crate::sym!("DateTime")),
             "new",
             args,
         ));
@@ -259,7 +258,7 @@ pub(crate) fn build_native_datetime(args: &[Value]) -> Result<Value, RuntimeErro
                     let mut attrs = std::collections::HashMap::new();
                     attrs.insert("message".to_string(), Value::str(message.clone()));
                     let ex = Value::make_instance(
-                        crate::symbol::Symbol::intern("X::DateTime::TimezoneClash"),
+                        crate::sym!("X::DateTime::TimezoneClash"),
                         attrs,
                     );
                     let mut err = RuntimeError::new(message);
@@ -426,7 +425,7 @@ pub(crate) fn build_native_duration_value(args: &[Value]) -> Result<Value, Runti
                         ),
                     );
                     err.exception = Some(Box::new(Value::make_instance(
-                        Symbol::intern("X::Str::Numeric"),
+                        crate::sym!("X::Str::Numeric"),
                         eattrs,
                     )));
                     return Err(err);
@@ -454,5 +453,5 @@ pub(crate) fn build_native_duration_value(args: &[Value]) -> Result<Value, Runti
     };
     let mut attrs = HashMap::new();
     attrs.insert("value".to_string(), val);
-    Ok(Value::make_instance(Symbol::intern("Duration"), attrs))
+    Ok(Value::make_instance(crate::sym!("Duration"), attrs))
 }

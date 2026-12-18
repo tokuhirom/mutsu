@@ -1183,7 +1183,7 @@ impl Interpreter {
                     attrs.insert("signature".to_string(), Value::str("()".to_string()));
                     let mut err = RuntimeError::new(msg);
                     err.exception = Some(Box::new(Value::make_instance(
-                        crate::symbol::Symbol::intern("X::TypeCheck::Argument"),
+                        crate::sym!("X::TypeCheck::Argument"),
                         attrs,
                     )));
                     return Some(Err(err));

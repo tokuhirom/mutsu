@@ -212,14 +212,14 @@ fn a_scoped_ignoremark_claims_no_length_bound() {
     let prefilter = Prefilter::build(
         &mut Analyzer::pattern_only(),
         &parse("[:m 'abc']"),
-        Symbol::intern(""),
+        crate::sym!(""),
     );
     assert_eq!(prefilter.min_len, 0);
     // The same pattern without `:m` does claim one.
     let plain = Prefilter::build(
         &mut Analyzer::pattern_only(),
         &parse("[ 'abc' ]"),
-        Symbol::intern(""),
+        crate::sym!(""),
     );
     assert_eq!(plain.min_len, 3);
 }

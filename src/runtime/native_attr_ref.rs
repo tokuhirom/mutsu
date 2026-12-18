@@ -50,7 +50,7 @@ fn native_attr_ref(handle: Value, field: &str, type_name: &'static str) -> Value
     attrs.insert("target".to_string(), handle);
     attrs.insert("field".to_string(), Value::str(field.to_string()));
     let routine =
-        |name: &str| Value::routine_parts(Symbol::intern(""), Symbol::intern(name), false);
+        |name: &str| Value::routine_parts(crate::sym!(""), Symbol::intern(name), false);
     Value::proxy_parts(
         routine(FETCH),
         routine(STORE),

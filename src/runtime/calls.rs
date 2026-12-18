@@ -479,7 +479,7 @@ pub(crate) fn enhance_binding_error(
             arg_types.iter().map(|t| Value::str(t.clone())).collect();
         attrs.insert("arguments".to_string(), Value::array(arg_type_values));
         enhanced.exception = Some(Box::new(Value::make_instance(
-            crate::symbol::Symbol::intern("X::TypeCheck::Argument"),
+            crate::sym!("X::TypeCheck::Argument"),
             attrs,
         )));
     } else if let Some(ex) = err.exception {

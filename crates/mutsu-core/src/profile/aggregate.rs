@@ -307,13 +307,13 @@ mod tests {
             lexical_package: None,
             name: Symbol::intern(name),
             line: call_line,
-            file: call_line.map(|_| Symbol::intern("fixture.raku")),
+            file: call_line.map(|_| crate::sym!("fixture.raku")),
             is_method: false,
             is_submethod: false,
             is_block: false,
             is_inlined_block: false,
             is_hidden_from_backtrace: false,
-            def_file: Some(Symbol::intern("fixture.raku")),
+            def_file: Some(crate::sym!("fixture.raku")),
             invocation_id: 1,
             callable_id: 0,
             code: 0,
@@ -345,7 +345,7 @@ mod tests {
         let snapshot = take_samples();
 
         let hot = LineLocation {
-            file: Symbol::intern("fixture.raku"),
+            file: crate::sym!("fixture.raku"),
             line: 42,
         };
         assert_eq!(snapshot.line_self_ns, vec![(hot, 1000)]);
@@ -380,15 +380,15 @@ mod tests {
         let _lock = test_lock();
         let _ = take_samples();
         let buffer = ThreadSamples::with_capacity(8, 8);
-        let script = Symbol::intern("script.raku");
-        let module = Symbol::intern("Module.rakumod");
+        let script = crate::sym!("script.raku");
+        let module = crate::sym!("Module.rakumod");
         // Innermost first, as the sample path stores them: the mainline calls
         // `outer` (declared in the module), which calls `leaf`.
         let stack = [
             RoutineFrame {
-                package: Symbol::intern("Module"),
+                package: crate::sym!("Module"),
                 lexical_package: None,
-                name: Symbol::intern("outer"),
+                name: crate::sym!("outer"),
                 line: Some(3),
                 file: Some(script),
                 is_method: false,
@@ -406,9 +406,9 @@ mod tests {
                 value_only_result: false,
             },
             RoutineFrame {
-                package: Symbol::intern("Module"),
+                package: crate::sym!("Module"),
                 lexical_package: None,
-                name: Symbol::intern("leaf"),
+                name: crate::sym!("leaf"),
                 line: Some(5),
                 // The call site a fixed #8743 records: `leaf` was called from
                 // inside `outer`'s own body, so its call site is the module.
@@ -435,8 +435,8 @@ mod tests {
         let leaf_callsite = CallsiteLocation {
             caller_file: module,
             caller_line: 5,
-            package: Symbol::intern("Module"),
-            name: Symbol::intern("leaf"),
+            package: crate::sym!("Module"),
+            name: crate::sym!("leaf"),
         };
         assert!(
             snapshot
@@ -463,7 +463,7 @@ mod tests {
         let _lock = test_lock();
         let _ = take_samples();
         let buffer = ThreadSamples::with_capacity(8, 8);
-        let file = Symbol::intern("fixture.raku");
+        let file = crate::sym!("fixture.raku");
         // The sampler hands `record` the line that was running when the tick
         // fired, not the poll site that noticed it, so a table row is exactly
         // the interval it was given.
@@ -506,8 +506,8 @@ mod tests {
         // on that worker. There is deliberately no spawning-thread location in
         // this input, so inclusive folding must not manufacture one from a
         // cross-thread relationship that the sampler never recorded.
-        let worker = file_line(Symbol::intern("worker.raku"), 12);
-        let spawn = file_line(Symbol::intern("main.raku"), 4);
+        let worker = file_line(crate::sym!("worker.raku"), 12);
+        let spawn = file_line(crate::sym!("main.raku"), 4);
         let header = SampleHeader {
             elapsed_ns: 1000,
             top: Some(worker),
@@ -515,10 +515,10 @@ mod tests {
             frames: 1,
         };
         let frames = [SampleFrame {
-            package: Symbol::intern("MAIN"),
-            name: Symbol::intern("worker"),
-            def_file: Some(Symbol::intern("worker.raku")),
-            call_file: Some(Symbol::intern("worker.raku")),
+            package: crate::sym!("MAIN"),
+            name: crate::sym!("worker"),
+            def_file: Some(crate::sym!("worker.raku")),
+            call_file: Some(crate::sym!("worker.raku")),
             call_line: Some(12),
         }];
         let mut totals = SampledTotals::default();
@@ -571,7 +571,7 @@ mod tests {
         let _ = take_samples();
         // Two samples per buffer, so this refills it three times over.
         let buffer = ThreadSamples::with_capacity(2, 2);
-        let file = Symbol::intern("fixture.raku");
+        let file = crate::sym!("fixture.raku");
         for _ in 0..6 {
             buffer.record(100, Some(file_line(file, 1)), Region::Interp, &[]);
         }

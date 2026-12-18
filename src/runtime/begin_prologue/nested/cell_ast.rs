@@ -207,7 +207,7 @@ pub(super) fn clone_decl_from_cell(static_decl: &Stmt, cell_name: &str) -> Stmt 
     {
         *expr = Expr::MethodCall {
             target: Box::new(std::mem::replace(expr, Expr::Literal(crate::ast::Literal::NIL))),
-            name: crate::symbol::Symbol::intern("clone"),
+            name: crate::sym!("clone"),
             args: Vec::new(),
             modifier: None,
             quoted: false,

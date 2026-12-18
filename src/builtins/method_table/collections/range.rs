@@ -4,7 +4,6 @@
 use super::{Handler, MethodRow, RowFlags};
 use crate::builtins::rng::builtin_rand;
 use crate::runtime::Interpreter;
-use crate::symbol::Symbol;
 use crate::value::{RuntimeError, Value, ValueView};
 
 mod coercion;
@@ -270,10 +269,10 @@ fn invalid_endpoints_failure(min: &Value, max: &Value) -> Value {
     ex_attrs.insert("min".to_string(), min.clone());
     ex_attrs.insert("max".to_string(), max.clone());
     ex_attrs.insert("message".to_string(), Value::str(message));
-    let ex = Value::make_instance(Symbol::intern("X::Range::Rand::InvalidEndpoints"), ex_attrs);
+    let ex = Value::make_instance(crate::sym!("X::Range::Rand::InvalidEndpoints"), ex_attrs);
     let mut failure_attrs = std::collections::HashMap::new();
     failure_attrs.insert("exception".to_string(), ex);
-    Value::make_instance(Symbol::intern("Failure"), failure_attrs)
+    Value::make_instance(crate::sym!("Failure"), failure_attrs)
 }
 
 /// The failure `Range.rand` answers for a non-numeric end.
@@ -284,10 +283,10 @@ fn non_numeric_failure() -> Value {
         "message".to_string(),
         Value::str("Cannot get a random value from a non-numeric Range".to_string()),
     );
-    let ex = Value::make_instance(Symbol::intern("X::AdHoc"), ex_attrs);
+    let ex = Value::make_instance(crate::sym!("X::AdHoc"), ex_attrs);
     let mut failure_attrs = std::collections::HashMap::new();
     failure_attrs.insert("exception".to_string(), ex);
-    Value::make_instance(Symbol::intern("Failure"), failure_attrs)
+    Value::make_instance(crate::sym!("Failure"), failure_attrs)
 }
 
 /// `Range.in-range($got)`.
@@ -325,7 +324,7 @@ fn in_range(target: &Value, value: &Value, what: &str) -> Option<Result<Value, R
     let mut attrs = std::collections::HashMap::new();
     attrs.insert("message".to_string(), Value::str(msg.clone()));
     attrs.insert("got".to_string(), value.clone());
-    let ex = Value::make_instance(Symbol::intern("X::OutOfRange"), attrs);
+    let ex = Value::make_instance(crate::sym!("X::OutOfRange"), attrs);
     let mut err = RuntimeError::new(msg);
     err.exception = Some(Box::new(ex));
     Some(Err(err))

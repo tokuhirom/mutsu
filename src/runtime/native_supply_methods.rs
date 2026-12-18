@@ -1,6 +1,5 @@
 use super::native_methods::*;
 use super::*;
-use crate::symbol::Symbol;
 use crate::value::AttrMap;
 use crate::value::ValueView;
 
@@ -442,14 +441,14 @@ pub(super) fn make_on_demand_complete_marker(
     if !upstream_taps.is_empty() {
         attrs.insert("upstream_taps".to_string(), Value::array(upstream_taps));
     }
-    Value::make_instance(Symbol::intern("__SupplyOnDemandComplete"), attrs)
+    Value::make_instance(crate::sym!("__SupplyOnDemandComplete"), attrs)
 }
 
 pub(super) fn make_shared_supply_done_marker(supplier_id: u64, done_cb: Value) -> Value {
     let mut attrs = HashMap::new();
     attrs.insert("supplier_id".to_string(), Value::int(supplier_id as i64));
     attrs.insert("done_cb".to_string(), done_cb);
-    Value::make_instance(Symbol::intern("__SupplySharedDone"), attrs)
+    Value::make_instance(crate::sym!("__SupplySharedDone"), attrs)
 }
 
 /// Return a copy of `sub` whose captured env additionally binds `key` to
@@ -501,7 +500,7 @@ pub(crate) fn sub_with_source_file(sub: Value, file: Option<&str>) -> Value {
 pub(super) fn make_supply_done_chain(callbacks: Vec<Value>) -> Value {
     let mut attrs = HashMap::new();
     attrs.insert("callbacks".to_string(), Value::array(callbacks));
-    Value::make_instance(Symbol::intern("__SupplyDoneChain"), attrs)
+    Value::make_instance(crate::sym!("__SupplyDoneChain"), attrs)
 }
 
 /// Wrap the real outer tap callback with a Supply's `do_callbacks` chain,
@@ -514,7 +513,7 @@ pub(super) fn make_supply_do_wrapped_tap(do_callbacks: Vec<Value>, real_tap: Val
     let mut attrs = HashMap::new();
     attrs.insert("do_callbacks".to_string(), Value::array(do_callbacks));
     attrs.insert("real_tap".to_string(), real_tap);
-    Value::make_instance(Symbol::intern("__SupplyDoWrappedTap"), attrs)
+    Value::make_instance(crate::sym!("__SupplyDoWrappedTap"), attrs)
 }
 
 /// Register `tap_cb` as `emitter_supplier_id`'s outer subscriber, wrapping
@@ -543,7 +542,7 @@ pub(super) fn make_supply_close_marker(close_supplier_id: u64) -> Value {
         "close_supplier_id".to_string(),
         Value::int(close_supplier_id as i64),
     );
-    Value::make_instance(Symbol::intern("__SupplyCloseMarker"), attrs)
+    Value::make_instance(crate::sym!("__SupplyCloseMarker"), attrs)
 }
 
 /// Create a WheneverDoneGroup marker Value for registering as a done
@@ -551,7 +550,7 @@ pub(super) fn make_supply_close_marker(close_supplier_id: u64) -> Value {
 pub(super) fn make_whenever_done_group_marker(group_id: u64) -> Value {
     let mut attrs = HashMap::new();
     attrs.insert("group_id".to_string(), Value::int(group_id as i64));
-    Value::make_instance(Symbol::intern("__WheneverDoneGroup"), attrs)
+    Value::make_instance(crate::sym!("__WheneverDoneGroup"), attrs)
 }
 
 pub(super) fn supply_is_terminated(attributes: &AttrMap) -> bool {

@@ -504,7 +504,7 @@ impl Interpreter {
                     adverb_list
                 ));
                 err.exception = Some(Box::new(Value::make_instance(
-                    crate::symbol::Symbol::intern("X::Adverb"),
+                    crate::sym!("X::Adverb"),
                     std::collections::HashMap::new(),
                 )));
                 return Err(err);

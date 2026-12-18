@@ -1066,8 +1066,8 @@ mod tests {
     fn sub_capturing(env: crate::env::Env, id: u64) -> SubData {
         SubData {
             fixtures: None,
-            package: crate::symbol::Symbol::intern("GLOBAL"),
-            name: crate::symbol::Symbol::intern("__gc_test__"),
+            package: crate::sym!("GLOBAL"),
+            name: crate::sym!("__gc_test__"),
             params: crate::value::empty_params(),
             param_defs: crate::value::empty_param_defs(),
             body: std::sync::Arc::new(vec![]),
@@ -1383,8 +1383,8 @@ mod tests {
     #[test]
     fn enum_generic_payload_is_traced() {
         let value = Value::from_repr(crate::value::ValueRepr::Enum {
-            enum_type: crate::symbol::Symbol::intern("E"),
-            key: crate::symbol::Symbol::intern("A"),
+            enum_type: crate::sym!("E"),
+            key: crate::sym!("A"),
             value: crate::value::EnumValue::Generic(Box::new(fresh_hash_node())),
             index: 0,
         });

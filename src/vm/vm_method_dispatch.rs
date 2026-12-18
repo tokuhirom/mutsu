@@ -2514,7 +2514,7 @@ impl Interpreter {
         let return_fast = method_def
             .return_type
             .as_deref()
-            .and_then(|spec| self.method_return_fast(owner_class, spec));
+            .and_then(|spec| self.method_return_fast(owner_sym, spec));
         let effective_return_spec = method_def
             .return_type
             .as_deref()
@@ -3151,7 +3151,7 @@ mod cheaply_unchanged_tests {
 
     fn make_sub() -> Value {
         Value::make_sub(
-            crate::symbol::Symbol::intern("MAIN"),
+            crate::sym!("MAIN"),
             crate::symbol::well_known::anon(),
             Vec::new(),
             Vec::new(),

@@ -431,7 +431,7 @@ pub fn make_buf(class_name: Symbol, elems: Vec<Value>) -> Value {
 /// A fresh plain `Buf` over raw bytes — the commonest construction of all (I/O
 /// reads, socket receives, `Proc::Async` chunks). Under P2 this stops boxing.
 pub fn make_buf_from_u8(bytes: &[u8]) -> Value {
-    make_buf_from_bytes(Symbol::intern("Buf"), bytes)
+    make_buf_from_bytes(crate::sym!("Buf"), bytes)
 }
 
 /// Raw bytes as the boxed element list this representation stores.
@@ -900,7 +900,7 @@ mod tests {
     use super::*;
 
     fn buf_of(elems: Vec<Value>) -> Value {
-        make_buf(Symbol::intern("Buf"), elems)
+        make_buf(crate::sym!("Buf"), elems)
     }
 
     /// The instance's shared attribute cell — a `Gc` clone, so two calls on the
@@ -928,7 +928,7 @@ mod tests {
         assert_eq!(buf_elems(&attrs_of(&empty)), Some(Vec::new()));
         assert!(has_buf_elems(&attrs_of(&empty)));
 
-        let bare = Value::make_instance(Symbol::intern("Buf"), AttrMap::new());
+        let bare = Value::make_instance(crate::sym!("Buf"), AttrMap::new());
         assert_eq!(buf_elems(&attrs_of(&bare)), None);
         assert_eq!(buf_elems_or_empty(&attrs_of(&bare)), Vec::<Value>::new());
         assert!(!has_buf_elems(&attrs_of(&bare)));
@@ -949,7 +949,7 @@ mod tests {
         assert_eq!(buf_len(&attrs_of(&b)), Some(4));
         assert_eq!(with_buf_bytes(&attrs_of(&b), <[u8]>::len), Some(4));
 
-        let bare = Value::make_instance(Symbol::intern("Buf"), AttrMap::new());
+        let bare = Value::make_instance(crate::sym!("Buf"), AttrMap::new());
         assert_eq!(buf_bytes(&attrs_of(&bare)), None);
         assert_eq!(buf_bytes_or_empty(&attrs_of(&bare)), Vec::<u8>::new());
         assert_eq!(buf_len_or_zero(&attrs_of(&bare)), 0);
@@ -967,7 +967,7 @@ mod tests {
         assert_eq!(elem_to_u64(&Value::num(300.9)) as u8, 0x2C);
         assert_eq!(elem_to_u64(&Value::str("nope".to_string())), 0);
 
-        let wide = make_buf(Symbol::intern("Buf[uint16]"), vec![Value::int(0x1170)]);
+        let wide = make_buf(crate::sym!("Buf[uint16]"), vec![Value::int(0x1170)]);
         assert_eq!(buf_bytes(&attrs_of(&wide)), Some(vec![0x70]));
     }
 
@@ -984,7 +984,7 @@ mod tests {
 
     #[test]
     fn bytes_round_trip_through_the_write_side() {
-        let buf = Symbol::intern("Buf");
+        let buf = crate::sym!("Buf");
         let mut map = AttrMap::new();
         set_buf_elems(&mut map, buf, bytes_to_elems(&[1, 2, 3]));
         let b = Value::make_instance(buf, map);
@@ -993,7 +993,7 @@ mod tests {
         with_buf_elems_mut(&attrs_of(&b), |items| *items = bytes_to_elems(&[9]));
         assert_eq!(buf_bytes(&attrs_of(&b)), Some(vec![9]));
 
-        let fresh = make_buf_from_bytes(Symbol::intern("Blob"), &[4, 5]);
+        let fresh = make_buf_from_bytes(crate::sym!("Blob"), &[4, 5]);
         assert_eq!(buf_bytes(&attrs_of(&fresh)), Some(vec![4, 5]));
     }
 
@@ -1003,7 +1003,7 @@ mod tests {
         let storage = buf_storage(&attrs_of(&b).as_map()).expect("storage");
         let mut map = AttrMap::new();
         set_buf_storage(&mut map, storage);
-        let blob = Value::make_instance(Symbol::intern("Blob"), map);
+        let blob = Value::make_instance(crate::sym!("Blob"), map);
         assert_eq!(buf_elems(&attrs_of(&blob)), Some(bytes_to_elems(&[7, 8])));
     }
 
@@ -1012,7 +1012,7 @@ mod tests {
     /// element, which is all the old boxed representation could express.
     #[test]
     fn the_node_stores_contiguous_bytes_at_the_element_width() {
-        let wide = make_buf(Symbol::intern("Buf[uint16]"), vec![Value::int(0x1170)]);
+        let wide = make_buf(crate::sym!("Buf[uint16]"), vec![Value::int(0x1170)]);
         let attrs = attrs_of(&wide);
         let map = attrs.as_map();
         let node = node_in(&map).expect("node");
@@ -1025,13 +1025,13 @@ mod tests {
     /// element read back unsigned. It is data now.
     #[test]
     fn signed_elements_read_back_signed() {
-        let signed = make_buf(Symbol::intern("Blob[int8]"), vec![Value::int(-1)]);
+        let signed = make_buf(crate::sym!("Blob[int8]"), vec![Value::int(-1)]);
         assert_eq!(buf_elems(&attrs_of(&signed)), Some(vec![Value::int(-1)]));
         // Same bytes, unsigned type: a different value.
-        let unsigned = make_buf(Symbol::intern("Blob[uint8]"), vec![Value::int(-1)]);
+        let unsigned = make_buf(crate::sym!("Blob[uint8]"), vec![Value::int(-1)]);
         assert_eq!(buf_elems(&attrs_of(&unsigned)), Some(vec![Value::int(255)]));
 
-        let wide = make_buf(Symbol::intern("Buf[int16]"), vec![Value::int(-2)]);
+        let wide = make_buf(crate::sym!("Buf[int16]"), vec![Value::int(-2)]);
         assert_eq!(buf_elems(&attrs_of(&wide)), Some(vec![Value::int(-2)]));
     }
 
@@ -1039,7 +1039,7 @@ mod tests {
     /// representation wrapped it negative on the way out.
     #[test]
     fn oversized_unsigned_elements_decode_to_bigint() {
-        let b = make_buf(Symbol::intern("Buf[uint64]"), vec![Value::int(-1)]);
+        let b = make_buf(crate::sym!("Buf[uint64]"), vec![Value::int(-1)]);
         let elems = buf_elems(&attrs_of(&b)).expect("elems");
         assert_eq!(elems[0].to_string_value(), "18446744073709551615");
         assert_eq!(elem_hex(&elems[0], 8), "FFFFFFFFFFFFFFFF");
@@ -1097,7 +1097,7 @@ mod tests {
     /// takes no class name, because the node already knows.
     #[test]
     fn in_place_mutation_keeps_the_element_width() {
-        let wide = make_buf(Symbol::intern("Buf[uint16]"), vec![Value::int(1)]);
+        let wide = make_buf(crate::sym!("Buf[uint16]"), vec![Value::int(1)]);
         let attrs = attrs_of(&wide);
         with_buf_elems_mut(&attrs, |items| items.push(Value::int(0x1234)));
         assert_eq!(

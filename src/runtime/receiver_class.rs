@@ -627,7 +627,7 @@ mod tests {
     #[test]
     fn parametrized_type_object_chain_is_not_truncated() {
         let mut i = interp();
-        let package = Value::package(crate::symbol::Symbol::intern("Array[Int]"));
+        let package = Value::package(crate::sym!("Array[Int]"));
         let chain = i.dispatch_owner_chain(&package);
         let names: Vec<&str> = chain.iter().map(|t| t.as_str()).collect();
         assert_eq!(
@@ -642,7 +642,7 @@ mod tests {
     #[test]
     fn typed_native_array_type_object_chain_is_not_truncated() {
         let mut i = interp();
-        let package = Value::package(crate::symbol::Symbol::intern("array[int32]"));
+        let package = Value::package(crate::sym!("array[int32]"));
         let chain = i.dispatch_owner_chain(&package);
         let names: Vec<&str> = chain.iter().map(|t| t.as_str()).collect();
         assert_eq!(names, vec!["array[int32]", "array", "Cool", "Any", "Mu"]);
@@ -651,7 +651,7 @@ mod tests {
     #[test]
     fn package_type_object_is_type_object_definedness_with_same_chain_as_instance() {
         let mut i = interp();
-        let package = Value::package(crate::symbol::Symbol::intern("Int"));
+        let package = Value::package(crate::sym!("Int"));
         let rc = i.receiver_dispatch_class(&package);
         assert_eq!(rc.type_id.as_str(), "Int");
         assert_eq!(rc.definedness, Definedness::TypeObject);

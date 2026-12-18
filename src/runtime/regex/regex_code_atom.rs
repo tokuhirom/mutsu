@@ -252,7 +252,7 @@ impl Interpreter {
                         .env
                         .get(&name)
                         .cloned()
-                        .unwrap_or_else(|| Value::package(Symbol::intern("Any")));
+                        .unwrap_or_else(|| Value::package(crate::sym!("Any")));
                     new_caps.regex_vars_mut().insert(name, value);
                 }
                 return Some((pos, new_caps));

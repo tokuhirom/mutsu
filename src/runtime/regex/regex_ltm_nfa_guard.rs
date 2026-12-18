@@ -205,7 +205,7 @@ mod tests {
     #[test]
     fn a_guard_admits_every_character_its_leaf_matches() {
         let mut interp = Interpreter::new();
-        let pkg = Symbol::intern("");
+        let pkg = crate::sym!("");
         let follows: [&[char]; 5] = [
             &[],
             &['\n'],

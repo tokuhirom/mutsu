@@ -221,7 +221,7 @@ mod tests {
 
     #[test]
     fn removing_missing_record_does_not_tombstone_caller_record() {
-        let name = Symbol::intern("frame_record_owner_probe");
+        let name = crate::sym!("frame_record_owner_probe");
         let record = crate::meta_ns::MetaNs::Type.key(name);
         let mut caller = Env::new();
         caller.insert_sym(record, Value::str("Int".to_string()));
@@ -239,7 +239,7 @@ mod tests {
 
     #[test]
     fn removing_owned_record_still_hides_lower_record() {
-        let name = Symbol::intern("owned_frame_record_probe");
+        let name = crate::sym!("owned_frame_record_probe");
         let record = crate::meta_ns::MetaNs::Type.key(name);
         let mut caller = Env::new();
         caller.insert_sym(record, Value::str("Int".to_string()));

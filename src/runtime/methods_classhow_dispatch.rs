@@ -1,5 +1,4 @@
 use super::*;
-use crate::symbol::Symbol;
 
 /// The "no such method" answer of `Metamodel::MethodContainer`'s `.^lookup`
 /// and `.^find_method`: Rakudo hands back the **`Mu` type object**, not `Nil`.
@@ -8,7 +7,7 @@ use crate::symbol::Symbol;
 /// `.^name`, `.raku` and an `=== Mu` identity check do not, which is what the
 /// `Metamodel/MethodContainer.rakudoc` example asserts.
 pub(super) fn mop_absent_method() -> Value {
-    Value::package(Symbol::intern("Mu"))
+    Value::package(crate::sym!("Mu"))
 }
 
 /// `.^add_method`/`.^add_multi_method`'s callable argument used to always be

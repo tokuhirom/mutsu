@@ -9,7 +9,6 @@ use super::temporal::{reclass, with_attrs, with_attrs_class};
 use super::{Handler, MethodRow, RowFlags};
 use crate::builtins::methods_0arg::temporal;
 use crate::builtins::methods_0arg::temporal_dispatch::{f64_to_decimal_rat, gcd_i64};
-use crate::symbol::Symbol;
 use crate::value::temporal_core::datetime_attrs;
 use crate::value::{AttrMap, RuntimeError, Value, ValueView};
 use std::collections::HashMap;
@@ -240,7 +239,7 @@ pub(crate) fn instant(attributes: &AttrMap) -> Value {
             Value::rat_raw(numerator / gcd, scale / gcd),
         );
     }
-    Value::make_instance(Symbol::intern("Instant"), attrs)
+    Value::make_instance(crate::sym!("Instant"), attrs)
 }
 
 /// `DateTime.WHICH`: a `ValueObjAt` naming the value by its ISO 8601 form.
@@ -255,7 +254,7 @@ pub(crate) fn which(attributes: &AttrMap, class: &str) -> Value {
             temporal::format_datetime(year, month, day, hour, minute, second, timezone)
         )),
     );
-    Value::make_instance(Symbol::intern("ValueObjAt"), attrs)
+    Value::make_instance(crate::sym!("ValueObjAt"), attrs)
 }
 
 /// `DateTime.raku`: the numeric-argument constructor call, a fractional second

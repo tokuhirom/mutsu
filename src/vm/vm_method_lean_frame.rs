@@ -664,7 +664,7 @@ impl Interpreter {
                     )
                 });
             }
-            let return_fast = spec.and_then(|spec| self.method_return_fast(owner_class, spec));
+            let return_fast = spec.and_then(|spec| self.method_return_fast(owner_sym, spec));
             let effective = spec.filter(|_| return_fast.is_none());
             self.finalize_method_result_fast(cc, final_result, spec, effective, return_fast)
         };

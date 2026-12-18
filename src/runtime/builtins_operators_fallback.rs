@@ -295,11 +295,11 @@ impl Interpreter {
                 Value::package(Symbol::intern(enum_name)),
             );
             attrs.insert("value".to_string(), first);
-            let ex = Value::make_instance(Symbol::intern("X::Enum::NoValue"), attrs);
+            let ex = Value::make_instance(crate::sym!("X::Enum::NoValue"), attrs);
             let mut failure_attrs = std::collections::HashMap::new();
             failure_attrs.insert("exception".to_string(), ex);
             return Ok(Value::make_instance(
-                Symbol::intern("Failure"),
+                crate::sym!("Failure"),
                 failure_attrs,
             ));
         }

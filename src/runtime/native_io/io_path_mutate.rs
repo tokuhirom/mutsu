@@ -95,10 +95,10 @@ impl Interpreter {
                 let mut ex_attrs = HashMap::new();
                 ex_attrs.insert("message".to_string(), Value::str_from(&msg));
                 ex_attrs.insert("path".to_string(), Value::str_from(&p));
-                let ex = Value::make_instance(Symbol::intern("X::IO::Unlink"), ex_attrs);
+                let ex = Value::make_instance(crate::sym!("X::IO::Unlink"), ex_attrs);
                 let mut failure_attrs = HashMap::new();
                 failure_attrs.insert("exception".to_string(), ex);
-                Value::make_instance(Symbol::intern("Failure"), failure_attrs)
+                Value::make_instance(crate::sym!("Failure"), failure_attrs)
             }
         }
     }
@@ -314,7 +314,7 @@ impl Interpreter {
             ValueView::Instance { attributes, .. } => {
                 let mut attrs = attributes.as_map().clone();
                 attrs.insert("cwd".to_string(), Value::str(cwd));
-                Value::make_instance(Symbol::intern("IO::Path"), attrs)
+                Value::make_instance(crate::sym!("IO::Path"), attrs)
             }
             _ => path,
         })

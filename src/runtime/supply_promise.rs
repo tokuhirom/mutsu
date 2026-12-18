@@ -2,7 +2,6 @@
 //! helpers and the `QuitOutcome` enum.
 use super::native_methods::*;
 use super::*;
-use crate::symbol::Symbol;
 use crate::value::AttrMap;
 use crate::value::ValueMap;
 
@@ -229,7 +228,7 @@ impl Interpreter {
         bool,
         Option<super::supply_tap_stream::TapStream>,
     ) {
-        let emitter = Value::make_instance(Symbol::intern("Supplier"), {
+        let emitter = Value::make_instance(crate::sym!("Supplier"), {
             let mut a = HashMap::new();
             a.insert("done".to_string(), Value::FALSE);
             if let Some(sid) = emitter_supplier_id {
@@ -361,13 +360,13 @@ impl Interpreter {
                     return item;
                 };
                 let supplier_id = next_supplier_id();
-                let supplier = Value::make_instance(Symbol::intern("Supplier"), {
+                let supplier = Value::make_instance(crate::sym!("Supplier"), {
                     let mut a = HashMap::new();
                     a.insert("done".to_string(), Value::FALSE);
                     a.insert("supplier_id".to_string(), Value::int(supplier_id as i64));
                     a
                 });
-                let supply = Value::make_instance(Symbol::intern("Supply"), {
+                let supply = Value::make_instance(crate::sym!("Supply"), {
                     let mut a = HashMap::new();
                     a.insert("values".to_string(), Value::array(Vec::new()));
                     a.insert("taps".to_string(), Value::array(Vec::new()));
@@ -480,7 +479,7 @@ impl Interpreter {
     ) -> Result<Vec<Value>, RuntimeError> {
         if attributes.contains_key("on_demand_callback") {
             let attrs_map: ValueMap = attributes.into();
-            let supply = Value::make_instance(Symbol::intern("Supply"), attrs_map);
+            let supply = Value::make_instance(crate::sym!("Supply"), attrs_map);
             return self.supply_collect_values(&supply, true);
         }
         Ok(match attributes.get("values").map(Value::view) {

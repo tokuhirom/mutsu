@@ -1,5 +1,4 @@
 use super::*;
-use crate::symbol::Symbol;
 
 /// Truncate an already-numeric `Value` towards zero.
 fn numeric_value_to_i64(val: &Value) -> i64 {
@@ -328,9 +327,9 @@ fn substr_out_of_range_failure(what: &str, got: i64, range: &str) -> Value {
             got.unsigned_abs()
         )),
     );
-    let exception = Value::make_instance(Symbol::intern("X::OutOfRange"), ex_attrs);
+    let exception = Value::make_instance(crate::sym!("X::OutOfRange"), ex_attrs);
     let mut failure_attrs = std::collections::HashMap::new();
     failure_attrs.insert("exception".to_string(), exception);
     failure_attrs.insert("handled".to_string(), Value::FALSE);
-    Value::make_instance(Symbol::intern("Failure"), failure_attrs)
+    Value::make_instance(crate::sym!("Failure"), failure_attrs)
 }

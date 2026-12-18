@@ -93,7 +93,7 @@ pub(crate) fn frame_code_value(attributes: &Gc<InstanceAttrs>) -> Value {
         .get("package")
         .map(|v| v.to_string_value())
         .filter(|p| !p.is_empty())
-        .map_or_else(|| Symbol::intern("GLOBAL"), |p| Symbol::intern(&p));
+        .map_or_else(|| crate::sym!("GLOBAL"), |p| Symbol::intern(&p));
     let is_method = attributes
         .as_map()
         .get("is-method")

@@ -349,8 +349,8 @@ impl Interpreter {
             live_slots,
         } = st;
         let handler_env = std::mem::replace(self.env_mut(), throw_env);
-        let topic = crate::symbol::Symbol::intern("_");
-        let bang = crate::symbol::Symbol::intern("!");
+        let topic = crate::sym!("_");
+        let bang = crate::sym!("!");
         for (k, v) in handler_env.overlay_iter() {
             if *k == topic || *k == bang || k.is_frame_fixture() {
                 continue;

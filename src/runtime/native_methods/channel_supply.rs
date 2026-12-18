@@ -66,7 +66,7 @@ impl Interpreter {
         attrs.insert("on_demand_callback".to_string(), producer);
         // A react `whenever` drains the channel directly (see the module doc).
         attrs.insert("channel".to_string(), Value::channel(ch.clone()));
-        Value::make_instance(Symbol::intern("Supply"), attrs)
+        Value::make_instance(crate::sym!("Supply"), attrs)
     }
 
     pub(in crate::runtime) fn native_channel_supply(
@@ -279,7 +279,7 @@ impl Interpreter {
         let mut attrs = HashMap::new();
         attrs.insert("payload".to_string(), reason);
         attrs.insert("message".to_string(), Value::str(message));
-        Value::make_instance(Symbol::intern("X::AdHoc"), attrs)
+        Value::make_instance(crate::sym!("X::AdHoc"), attrs)
     }
 
     /// `Supply.tap`/`.act`, then -- on a `Channel.Supply` -- mark the taps

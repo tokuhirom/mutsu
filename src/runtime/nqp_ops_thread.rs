@@ -12,7 +12,6 @@
 //! hands back the `Thread` itself.
 
 use crate::runtime::{Interpreter, RuntimeError};
-use crate::symbol::Symbol;
 use crate::value::{AttrMap, Value, ValueView};
 
 /// The attributes of a `Thread` operand, or the error MoarVM raises for any
@@ -58,7 +57,7 @@ impl Interpreter {
                 }
                 let app_lifetime = args.get(1).is_some_and(|v| v.truthy());
                 Ok(Self::new_thread_object(
-                    Symbol::intern("Thread"),
+                    crate::sym!("Thread"),
                     code,
                     "<anon>".to_string(),
                     app_lifetime,

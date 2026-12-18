@@ -643,7 +643,7 @@ fn origin_as_match(target: &Value, _args: &[Value]) -> Option<Result<Value, Runt
         match_attrs.insert("orig".to_string(), orig.clone());
     }
     Some(Ok(Value::make_instance(
-        Symbol::intern("RakuAST::Origin::Match"),
+        crate::sym!("RakuAST::Origin::Match"),
         match_attrs,
     )))
 }
@@ -723,7 +723,7 @@ fn origin_source(target: &Value, _args: &[Value]) -> Option<Result<Value, Runtim
         return Some(Ok(source.clone()));
     }
     Some(Ok(Value::make_instance(
-        Symbol::intern("RakuAST::Origin::Source"),
+        crate::sym!("RakuAST::Origin::Source"),
         std::collections::HashMap::new(),
     )))
 }

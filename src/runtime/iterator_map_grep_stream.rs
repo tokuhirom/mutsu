@@ -43,7 +43,7 @@ pub(crate) fn map_grep_stream_iterator(prefix: Vec<Value>, source: SeqSource, la
     if lazy {
         attrs.insert("is_lazy".to_string(), Value::TRUE);
     }
-    Value::make_instance(Symbol::intern("Iterator"), attrs)
+    Value::make_instance(crate::sym!("Iterator"), attrs)
 }
 
 /// The window and cursor read off an instance, plus its stream. `window`
@@ -57,12 +57,12 @@ struct StreamState {
 }
 
 fn items_sym() -> Symbol {
-    static SYM: LazyLock<Symbol> = LazyLock::new(|| Symbol::intern("items"));
+    static SYM: LazyLock<Symbol> = LazyLock::new(|| crate::sym!("items"));
     *SYM
 }
 
 fn index_sym() -> Symbol {
-    static SYM: LazyLock<Symbol> = LazyLock::new(|| Symbol::intern("index"));
+    static SYM: LazyLock<Symbol> = LazyLock::new(|| crate::sym!("index"));
     *SYM
 }
 

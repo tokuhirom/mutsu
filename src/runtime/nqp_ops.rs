@@ -381,7 +381,7 @@ impl Interpreter {
                 attrs.insert("index", Value::int(0));
                 attrs.insert("closed", Value::FALSE);
                 Ok(Value::make_instance_without_destroy(
-                    crate::symbol::Symbol::intern("__NQPDirHandle"),
+                    crate::sym!("__NQPDirHandle"),
                     attrs,
                 ))
             }

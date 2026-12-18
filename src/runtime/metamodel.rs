@@ -801,7 +801,7 @@ impl crate::runtime::type_state::TypeState {
         Ok(Value::custom_type(
             Box::new(how),
             repr,
-            Symbol::intern(""),
+            crate::sym!(""),
             id,
         ))
     }

@@ -48,5 +48,5 @@ pub(super) fn cursor_var_sym() -> Symbol {
 // Cost: O(1).
 pub(super) fn match_var_sym() -> Symbol {
     static SYM: std::sync::OnceLock<Symbol> = std::sync::OnceLock::new();
-    *SYM.get_or_init(|| Symbol::intern("/"))
+    *SYM.get_or_init(|| crate::sym!("/"))
 }

@@ -954,7 +954,7 @@ impl Interpreter {
             for (ty, value) in &captured_lexical_types {
                 env.insert_sym(*ty, value.clone());
             }
-            let declared_method_capture = Symbol::intern("__mutsu_declared_method_capture");
+            let declared_method_capture = crate::sym!("__mutsu_declared_method_capture");
             env.insert_sym(declared_method_capture, Value::int(1));
             // `capture_syms` is already restricted to names that the method
             // reads and that the declaring frame owns as lexical slots. Keep

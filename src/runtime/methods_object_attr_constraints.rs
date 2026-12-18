@@ -50,7 +50,7 @@ impl Interpreter {
         };
         self.push_block_routine_with_location(
             scope.package,
-            Symbol::intern(""),
+            crate::sym!(""),
             None,
             self.executing_source_file_sym(),
             decl_file,
@@ -589,7 +589,7 @@ impl Interpreter {
         attrs.insert("secondary".to_string(), Value::int(secondary));
         attrs.insert("tertiary".to_string(), Value::int(tertiary));
         attrs.insert("quaternary".to_string(), Value::int(quaternary));
-        Value::make_instance(Symbol::intern("Collation"), attrs)
+        Value::make_instance(crate::sym!("Collation"), attrs)
     }
 
 
@@ -619,7 +619,7 @@ impl Interpreter {
         if is_setty {
             // Set-like construction: delegate to Set.new
             // TODO: properly track the subclass type on the resulting value
-            self.dispatch_new(Value::package(Symbol::intern("Set")), args.to_vec())
+            self.dispatch_new(Value::package(crate::sym!("Set")), args.to_vec())
         } else {
             // Bag-like construction: delegate to dispatch_to_bag_with_what for
             // proper handling (pairs, hashes, etc.), then wrap as an Instance

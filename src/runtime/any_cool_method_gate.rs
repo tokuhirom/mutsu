@@ -237,14 +237,14 @@ pub(crate) fn fmt_has_no_candidate(target: &Value, method: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::symbol::Symbol;
+    
 
     fn any() -> Value {
-        Value::package(Symbol::intern("Any"))
+        Value::package(crate::sym!("Any"))
     }
 
     fn mu() -> Value {
-        Value::package(Symbol::intern("Mu"))
+        Value::package(crate::sym!("Mu"))
     }
 
     #[test]
@@ -324,7 +324,7 @@ mod tests {
         assert!(cool_method_not_found(&Value::int(2), "abs").is_none());
         // `Nil` and `Str:U` ARE `Cool`: raku runs the method and warns.
         assert!(cool_method_not_found(&Value::NIL, "comb").is_none());
-        assert!(cool_method_not_found(&Value::package(Symbol::intern("Str")), "uc").is_none());
+        assert!(cool_method_not_found(&Value::package(crate::sym!("Str")), "uc").is_none());
     }
 }
 

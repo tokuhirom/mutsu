@@ -76,7 +76,7 @@ impl Interpreter {
             && let ValueView::Instance { attributes, .. } = exc_box.view()
         {
             let backtrace = Value::make_instance_lazy(
-                crate::symbol::Symbol::intern("Backtrace"),
+                crate::sym!("Backtrace"),
                 std::collections::HashMap::new(),
                 Arc::new(LazyBacktraceAttrs {
                     capture,
@@ -102,6 +102,6 @@ impl Interpreter {
             .into_iter()
             .map(|(k, v)| (k.to_string(), v))
             .collect::<std::collections::HashMap<_, _>>();
-        Value::make_instance(crate::symbol::Symbol::intern("Backtrace"), attrs)
+        Value::make_instance(crate::sym!("Backtrace"), attrs)
     }
 }

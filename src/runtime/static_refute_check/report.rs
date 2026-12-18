@@ -120,7 +120,7 @@ pub(super) fn refutation_error(
     err.set_column(Some(column));
     err.set_parse_pos(pos);
     err.exception = Some(Box::new(Value::make_instance(
-        crate::symbol::Symbol::intern("X::TypeCheck::Argument"),
+        crate::sym!("X::TypeCheck::Argument"),
         attrs,
     )));
     err

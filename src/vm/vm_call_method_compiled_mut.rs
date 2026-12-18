@@ -601,8 +601,8 @@ impl Interpreter {
         }
         let class_name = match target.view() {
             ValueView::Instance { class_name, .. } => class_name,
-            ValueView::Promise(_) => crate::symbol::Symbol::intern("Promise"),
-            ValueView::Channel(_) => crate::symbol::Symbol::intern("Channel"),
+            ValueView::Promise(_) => crate::sym!("Promise"),
+            ValueView::Channel(_) => crate::sym!("Channel"),
             _ => return target,
         };
         if self

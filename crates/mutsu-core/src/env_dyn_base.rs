@@ -202,7 +202,7 @@ mod tests {
 
     #[test]
     fn a_lazy_entry_is_built_once_on_first_lookup() {
-        let key = Symbol::intern("%*__dyn_base_test_lazy");
+        let key = crate::sym!("%*__dyn_base_test_lazy");
         let mut base = DynBase::default();
         base.insert_lazy(key, build);
         let before = BUILDS.load(Ordering::Relaxed);
@@ -225,7 +225,7 @@ mod tests {
 
     #[test]
     fn insert_replaces_a_lazy_entry() {
-        let key = Symbol::intern("%*__dyn_base_test_replace");
+        let key = crate::sym!("%*__dyn_base_test_replace");
         let mut base = DynBase::default();
         base.insert_lazy(key, build);
         base.insert(key, Value::int(1));

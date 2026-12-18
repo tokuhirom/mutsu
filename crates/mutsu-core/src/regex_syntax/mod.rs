@@ -24,7 +24,6 @@ pub mod rule_params;
 pub mod types;
 pub mod value_keyed;
 
-use crate::symbol::Symbol;
 use crate::value::{RuntimeError, Value};
 
 /// Parsing mode for the shared structural regex grammar.
@@ -156,7 +155,7 @@ pub fn check_bare_sym_usage(source: &str) -> Result<(), RuntimeError> {
                     let msg = "Can only use \"<sym>\" token in a proto regex";
                     let mut attrs = std::collections::HashMap::new();
                     attrs.insert("message".to_string(), Value::str(msg.to_string()));
-                    let ex = Value::make_instance(Symbol::intern("X::Syntax::Regex::Proto"), attrs);
+                    let ex = Value::make_instance(crate::sym!("X::Syntax::Regex::Proto"), attrs);
                     let mut err = RuntimeError::new(msg);
                     err.exception = Some(Box::new(ex));
                     return Err(err);
@@ -237,7 +236,7 @@ pub fn check_spaces_in_bare_range(pattern: &str) -> Result<(), RuntimeError> {
                     let msg = "Spaces not allowed in bare range".to_string();
                     attrs.insert("message".to_string(), Value::str(msg.clone()));
                     let ex = Value::make_instance(
-                        Symbol::intern("X::Syntax::Regex::SpacesInBareRange"),
+                        crate::sym!("X::Syntax::Regex::SpacesInBareRange"),
                         attrs,
                     );
                     let mut err = RuntimeError::new(msg);

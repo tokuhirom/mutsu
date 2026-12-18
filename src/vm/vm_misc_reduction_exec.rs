@@ -221,7 +221,7 @@ impl Interpreter {
                 self.reify_map_grep_seq(operand)?;
             }
             self.stack.extend(list);
-            return self.exec_meta_op_nary(kind, Symbol::intern(""), count);
+            return self.exec_meta_op_nary(kind, crate::sym!(""), count);
         }
         let mut callable = match op_callable {
             Some(callable) => Some(callable),
