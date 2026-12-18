@@ -22,6 +22,10 @@ pub(crate) struct MultiLightWinner {
     pub(crate) def: Arc<FunctionDef>,
     pub(crate) key: Symbol,
     pub(crate) fingerprint: u64,
+    /// The winner's own compiled body, for a candidate the caller's
+    /// `compiled_fns` does not hold (a mainline multi resolved through the
+    /// registry, #22600). `None` = look `key` up in the caller's table.
+    pub(crate) body: Option<Arc<CompiledFunction>>,
 }
 
 /// `multi_plan_light_cache`'s entry: a value-dependent multi family's keyed
