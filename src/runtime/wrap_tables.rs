@@ -7,42 +7,55 @@ use crate::value::{FunctionDefHostExt};
 use crate::compiled_lazy::RoutineBodySlot;
 use super::*;
 /// A process-wide filter over the names [`WrapTables::do_bound_names`] and
-/// [`WrapTables::wrapped_family_names`] hold, for every interpreter: a bit per
-/// hashed name tail, set when a name is added and never cleared. A by-name
-/// call whose tail's bit is clear reaches neither table, so the wrap probe
-/// answers it without the tables' lock or interning the name (#22667).
+/// [`WrapTables::wrapped_family_names`] hold, for every interpreter: two bits
+/// per name's `::` short name, set when a name is added and never cleared. A
+/// by-name call whose short name misses a bit reaches neither table, so the
+/// wrap probe answers it without the tables' lock or interning the name
+/// (#22667).
 static WRAP_PROBE_NAME_FILTER: [std::sync::atomic::AtomicU64; 16] =
     [const { std::sync::atomic::AtomicU64::new(0) }; 16];
 
-/// The filter bit of `name`, read from its last byte and the byte before it
-/// unless that is a `:`. A `::` segment tail of a name ends with the same
-/// bytes as the name, and a one-byte tail follows a `:`, so a name and its
-/// short name share a bit.
-// Cost: O(1).
-fn wrap_probe_name_bit(name: &str) -> (usize, u64) {
-    let bytes = name.as_bytes();
-    let last = bytes.last().copied().unwrap_or(0) as usize;
-    let prev = match bytes.len().checked_sub(2).and_then(|i| bytes.get(i)).copied() {
-        Some(b':') | None => 0,
-        Some(byte) => byte as usize + 1,
-    };
-    let hash = (last.wrapping_mul(0x9E37) ^ prev.wrapping_mul(0x85EB)) & 1023;
-    (hash >> 6, 1u64 << (hash & 63))
+/// The text of `name`'s last `::` segment, as
+/// `qualified::last_segment(Symbol::intern(name))` spells it, without
+/// interning.
+// Cost: O(|name|).
+pub(crate) fn short_name_text(name: &str) -> &str {
+    if !crate::qualified::is_qualified_str(name) {
+        return name;
+    }
+    crate::qualified::last_separator(name)
+        .and_then(|at| name.get(at + 2..))
+        .unwrap_or(name)
+}
+
+/// The two filter bits of a short name: (word, mask) pairs.
+// Cost: O(|short|) for the hash.
+fn wrap_probe_name_bits(short: &str) -> [(usize, u64); 2] {
+    use std::hash::BuildHasher;
+    let hash = rustc_hash::FxBuildHasher.hash_one(short);
+    let bit = |h: u64| ((h >> 6 & 15) as usize, 1u64 << (h & 63));
+    [bit(hash), bit(hash >> 32)]
 }
 
 /// Record that the wrap tables now hold `name` (a full or short name).
-// Cost: O(1).
+// Cost: O(|name|).
 pub(crate) fn note_wrap_probe_name(name: &str) {
-    let (word, bit) = wrap_probe_name_bit(name);
-    WRAP_PROBE_NAME_FILTER[word].fetch_or(bit, std::sync::atomic::Ordering::Relaxed);
+    for (word, mask) in wrap_probe_name_bits(short_name_text(name)) {
+        if let Some(cell) = WRAP_PROBE_NAME_FILTER.get(word) {
+            cell.fetch_or(mask, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
 }
 
-/// Whether `name`, or its `::` short name, may be in the wrap tables. `false`
-/// is exact: neither table holds it.
-// Cost: O(1).
-pub(crate) fn wrap_probe_name_may_match(name: &str) -> bool {
-    let (word, bit) = wrap_probe_name_bit(name);
-    WRAP_PROBE_NAME_FILTER[word].load(std::sync::atomic::Ordering::Relaxed) & bit != 0
+/// Whether a name whose short name is `short` may be in the wrap tables.
+/// `false` is exact: neither table holds it.
+// Cost: O(|short|).
+pub(crate) fn wrap_probe_short_may_match(short: &str) -> bool {
+    wrap_probe_name_bits(short).iter().all(|&(word, mask)| {
+        WRAP_PROBE_NAME_FILTER
+            .get(word)
+            .is_some_and(|cell| cell.load(std::sync::atomic::Ordering::Relaxed) & mask != 0)
+    })
 }
 
 /// The routine `.wrap` state of the program (ADR-17216: world, shared by
@@ -309,5 +322,35 @@ impl crate::runtime::dispatch_state::DispatchState {
         let wraps = self.wraps.read();
         fresh.edit_wrappers(|chain| chain.retain(|(h, _)| wraps.static_handles.contains(h)));
         fresh
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{short_name_text, wrap_probe_short_may_match, note_wrap_probe_name};
+    use crate::symbol::Symbol;
+
+    #[test]
+    fn short_name_text_agrees_with_last_segment() {
+        for name in [
+            "f",
+            "copy-to-carray",
+            "A::f",
+            "Math::DistanceFunctions::Native::euclidean-distance",
+            "infix:<+>",
+            "A::infix:<::>",
+            "a:b::c",
+            "&A::B::f",
+        ] {
+            let sym = crate::qualified::last_segment(Symbol::intern(name));
+            assert_eq!(short_name_text(name), sym.as_str(), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_noted_name_passes_the_filter_by_its_short_name() {
+        note_wrap_probe_name("Wrap::Filter::Test::noted-routine-22667");
+        assert!(wrap_probe_short_may_match("noted-routine-22667"));
+        assert!(wrap_probe_short_may_match(short_name_text("Other::noted-routine-22667")));
     }
 }
