@@ -103,8 +103,7 @@ impl Interpreter {
             lean_args = None;
         }
         let method_result = self.run_planned_method_frame(
-            class_sym,
-            method_sym,
+            (class_sym, method_sym),
             plan,
             attrs_cell.as_ref(),
             args,
@@ -202,13 +201,12 @@ impl Interpreter {
     /// Enter the frame `plan` decided (slot, lean or fast binder) for one
     /// call whose deferral frame is already in place, and run the body.
     /// `lean_args` is `lean_args_ok` for these very arguments when the
-    /// kernel attempt already asked it.
+    /// kernel attempt already asked it. The names are `(receiver class,
+    /// method)`.
     // Cost: O(1) beyond the method body and its binding.
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn run_planned_method_frame(
         &mut self,
-        class_sym: Symbol,
-        method_sym: Symbol,
+        (class_sym, method_sym): (Symbol, Symbol),
         plan: &MethodCallPlan,
         attrs_cell: Option<&crate::gc::Gc<crate::value::InstanceAttrs>>,
         args: Vec<Value>,

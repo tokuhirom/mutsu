@@ -106,8 +106,7 @@ impl Interpreter {
             lean_args = None;
         }
         let result = self.run_planned_method_frame(
-            class_name,
-            method_sym,
+            (class_name, method_sym),
             &plan,
             Some(&attributes),
             args,
