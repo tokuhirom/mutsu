@@ -1077,6 +1077,7 @@ mod mu_bind_decl;
 mod outer_frame_vars;
 mod parse_time_begin_value;
 mod proto_hoist;
+mod pure_unit;
 mod topic_choice;
 mod unit_hidden_names;
 use unit_hidden_names::routine_may_name;
@@ -1383,6 +1384,8 @@ pub struct Compiler {
     /// block's scope, so its routines are bindings for the closures nested
     /// in it (`block_lexsubs.rs`).
     top_level_is_block_body: bool,
+    /// The unit is one pure expression (`pure_unit.rs`, ADR-22586 D6).
+    pure_expression_unit: bool,
     /// Declarations the NEXT [`Self::push_local_scope`] starts its frame with.
     /// A multi-parameter `for` loop declares its parameters before its body's
     /// scope frame is pushed; they belong to that frame (Raku puts a block's
@@ -2469,6 +2472,7 @@ impl Compiler {
             block_lexical_subset_decls: Vec::new(),
             enclosing_lexical_types: Vec::new(),
             top_level_is_block_body: false,
+            pure_expression_unit: false,
             pending_scope_frame: None,
             pending_wc_source: None,
             whatever_closure_sites: Default::default(),
@@ -5903,6 +5907,9 @@ impl Compiler {
         // An `EVAL`'d unit's own `use v6.x` is in force only from here on.
         self.code.caller_topic_dynamic = Self::caller_topic_dynamic_now();
         self.code.unit_mainline = self.is_mainline;
+        if self.pure_expression_unit {
+            return self.compile_pure_unit(stmts);
+        }
         // Subroutines are hoisted and compiled before the mainline executes
         // its declarations. Seed constant type aliases from the source AST so
         // native local storage decisions do not depend on runtime declaration
@@ -6053,57 +6060,8 @@ impl Compiler {
         // line for `use` to find it (`apply_module_export` looks up
         // `GLOBAL::EXPORT`); hoisting the prefix under the package registered
         // it as `Foo::EXPORT` and the export sub was silently never called.
-        let unit_split = self.unit_package_split(stmts);
-        let outer_prefix =
-            unit_split.is_some_and(|(pos, _)| Self::stmts_declare_routines(&stmts[..pos]));
-        match unit_split {
-            Some((pos, name_idx)) if outer_prefix => {
-                // The runtime package is still GLOBAL here, which is where the
-                // prefix's routines belong.
-                self.hoist_sub_decls(&stmts[..pos], false);
-                self.code.emit(OpCode::SetCurrentPackage { name_idx });
-                self.hoist_sub_decls(&stmts[pos..], false);
-            }
-            Some((_, name_idx)) => {
-                self.code.emit(OpCode::SetCurrentPackage { name_idx });
-                self.hoist_sub_decls(stmts, false);
-            }
-            None => self.hoist_sub_decls(stmts, false),
-        }
-        if self.top_level_is_block_body {
-            self.note_block_lexsubs(stmts);
-        }
-        // Pre-register declaration-only shells of class/role declarations so a
-        // mainline statement that runs before the textual declaration can
-        // already construct the type (Raku type declarations are compile-time;
-        // see `hoist_type_decl_shells`).
-        match Self::leading_import_anchor(stmts) {
-            Some(anchor) => {
-                self.deferred_type_shells = Some(Vec::new());
-                self.hoist_type_decl_shells(stmts);
-                self.pending_type_shells = self.deferred_type_shells.take().unwrap_or_default();
-                if !self.pending_type_shells.is_empty() {
-                    self.type_shells_after = std::ptr::from_ref(anchor).addr();
-                }
-            }
-            None => self.hoist_type_decl_shells(stmts),
-        }
-        // Register `our` subs declared inside nested blocks early so they are
-        // reachable via `OUR::` before their declaring block runs (Raku
-        // installs `our sub`s into the package at compile time).
-        self.hoist_nested_our_subs(stmts);
-        // Hoist `my TYPE $var;` type constraints (see `hoist_typed_var_decls`).
-        self.hoist_typed_var_decls(stmts);
-        // The remaining hoist passes above want the package, but the prefix
-        // statements themselves run outside it, so hand the runtime back to
-        // GLOBAL for them. The `unit` declaration emits its own
-        // `SetCurrentPackage` when execution reaches it, which closes the
-        // window again for everything that follows.
-        if outer_prefix {
-            let global_idx = self.code.add_constant(Value::str("GLOBAL".to_string()));
-            self.code.emit(OpCode::SetCurrentPackage {
-                name_idx: global_idx,
-            });
+        if !self.pure_expression_unit {
+            self.hoist_unit_declarations(stmts);
         }
         // A block body compiled as its own chunk (a `.map`/`.grep` callback)
         // runs its `FIRST` phasers at entry, as a closure body does.
