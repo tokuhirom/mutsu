@@ -14,10 +14,10 @@
       "path": "t/t01.t",
       "raku": {
         "first_failure": "No such method 'dumper' for invocant of type 'Any'. Did you mean",
-        "nok": 0,
+        "nok": 2,
         "ok": 0,
         "plan": null,
-        "secs": 0.91,
+        "secs": 1.12,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -31,7 +31,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.59,
+        "secs": 0.85,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -43,10 +43,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-17",
+    "date": "2026-12-18",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "e67d6dc6",
+    "mutsu_commit": "e16b5eb5",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
