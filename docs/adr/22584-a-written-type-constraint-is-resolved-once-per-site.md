@@ -123,6 +123,59 @@ As in ADR-21102 §3, a debug build compares every cached resolution against the 
 every memo hit against the full check. A resolution rule added later that this cache does not
 know about then fails in CI's `debug-tap` job instead of silently diverging.
 
+### 2.6 What invalidates an entry
+
+An entry is used only while its key still matches: the registry write generation, the
+`def_package` (for a declaration, the running package) and the site. Each way a name can change
+its meaning is covered by one of these:
+
+- **A type is redefined, augmented or composed**: `augment class C`, a later `class C` in
+  another compile unit, a stub completed (`class C { ... }` then the real body), a role composed
+  into a class at run time. Each is a registry write, which moves the generation. The next
+  execution re-resolves.
+- **A runtime mixin** (`$obj does R`, `$obj but R`): it registers the mixin class, a registry
+  write, so the generation moves. The receiver's class key also changes, so the memo keys a
+  different `(class, type)` pair even before that.
+- **A lexical type shadows the name** (`my class C` in an inner block, ADR-0047): the shadowing
+  declaration is visible to the compiler, and resolution maps the name to that declaration's
+  storage name, which is fixed per declaration. Each site caches what its own scope means. Two
+  sites in different scopes never share an entry, because the entry is per site.
+- **A `constant`, term or sigilless binding reuses the name** (`my constant C = Int`,
+  `my \C = ...`): a `constant` with a bare type name as initializer resolves the same way in every
+  activation (ADR-21102 §2.2); any other binding makes the flag `false` at compile time, so the
+  site never caches.
+- **A type capture** (`::T` in the same or an enclosing signature, a parametric role's
+  parameter): the flag is `false`, so the site never caches.
+- **`EVAL` code, or code compiled without its enclosing scopes**: the flag is `false`.
+- **An import that adds a package alias** (`use` loading a module at run time): it writes the
+  registry, which moves the generation.
+
+The debug cross-check (§2.5) is the guard for a rule missing from this list.
+
+### 2.7 When the cache misses
+
+A miss runs exactly today's code: the same resolution and the same full check, then it stores
+the entry. The added cost on a miss is one generation compare and one store, a few dozen
+instructions against a resolution of several thousand. A site that misses on every execution
+alternates between two `def_package`s in one generation (a role method composed into two
+classes, called alternately). That site costs what it costs today plus the compare. A program
+that writes the registry inside a hot loop (a mixin per iteration) misses every time too, also
+at today's cost. Neither case can be slower than today by more than the compare.
+
+For a parameter, the light path is the other change. A sub admitted to it binds through the
+light binder instead of the general one. A light binding is never more expensive than the
+general binder for the same call, and a call the light binder cannot finish (a failed check
+whose error needs the general path's message) already falls back to the general binder today.
+
+### 2.8 Switching it off
+
+`MUTSU_TYPE_SITE_CACHE=off` disables §2.2–§2.4 at run time. With it set, every site resolves as
+it does today, and `light_signature_static_ok` refuses user-typed positionals again. The
+compile-time flags stay in the bytecode and are ignored, so the switch needs no recompile and is
+not part of the precompilation fingerprint. It is meant for bisecting a suspected
+miscompile, not for users. It is removed once all three slices have been on `main` for a
+release.
+
 ## 3. Slices
 
 1. §2.1 for parameters, plus §2.2–§2.4 for subs. Measured on the `sub f(C $x)` micro and Anton's
@@ -142,6 +195,14 @@ base and head commits it measured.
 - A user-typed sub parameter costs one generation compare and one memo probe per call instead of
   the general binder. The expected result is the close condition of #22584: `sub f(C $x)` within
   1.3x of the untyped sub, and `my C $z = $x` within 1.5x of the untyped declaration.
+- Expected effect per execution, estimated from the §1 profiles: a user-typed sub call goes from
+  ~32k Ir to ~6k (the light call plus one memo probe), and a typed scalar declaration from ~18k to
+  ~7k. The estimate is checked by each slice's measurement.
+- Expected effect on Anton's benchmarks: type-related inclusive cost is ~10% of Trie-creation
+  and ~5% of Grid-graph. If the slices remove about two thirds of it, as the micro numbers
+  suggest, Trie-creation drops by ~6% and Grid-graph by ~3%. That is an estimate to be measured
+  per slice, not a promise. These scripts are 3.5x–5.8x slower than rakudo, so this ADR is one
+  step toward the goal, not the whole gap.
 - One more bit set and one operand bit, both in the precompiled format (a format version bump).
 - The answer for a given site, value class and registry generation is the same as today. No
   behaviour visible from Raku changes, so there is no new divergence from rakudo.
