@@ -28,37 +28,7 @@ pub(crate) struct RegexClosureBinding {
 }
 
 impl Interpreter {
-    /// Extract path and CWD from IO::Path attributes for ACCEPTS comparison.
-    fn io_path_attrs_for_accepts(
-        attrs: &crate::gc::Gc<crate::value::InstanceAttrs>,
-    ) -> (String, String) {
-        let path = attrs
-            .as_map()
-            .get("path")
-            .map(|v: &Value| v.to_string_value())
-            .unwrap_or_default();
-        let cwd = attrs
-            .as_map()
-            .get("cwd")
-            .map(|v: &Value| v.to_string_value())
-            .unwrap_or_else(|| {
-                std::env::current_dir()
-                    .map(|p| p.to_string_lossy().to_string())
-                    .unwrap_or_else(|_| ".".to_string())
-            });
-        (path, cwd)
-    }
 
-    /// Normalize an IO path: cleanup + absolute.
-    fn io_path_cleanup_absolute(path: &str, cwd: &str) -> String {
-        let cleaned = Self::cleanup_io_path_lexical(path);
-        if std::path::Path::new(&cleaned).is_absolute() {
-            cleaned
-        } else {
-            let abs = std::path::PathBuf::from(cwd).join(&cleaned);
-            Self::cleanup_io_path_lexical(abs.to_string_lossy().as_ref())
-        }
-    }
 
     /// Stringify the smartmatch LHS for a regex match. An Instance whose class
     /// defines a user `Str` method must match against that string (e.g. a
@@ -288,7 +258,7 @@ impl Interpreter {
                     self.topic_state.regex_topic_pinned.saturating_sub(1);
             }
             if b.qq_result {
-                Self::end_regex_qq_thunk();
+                crate::runtime::regex_qq_array_interp::end_regex_qq_thunk();
             }
             let rebound = self
                 .env
@@ -495,7 +465,7 @@ impl Interpreter {
         // values happen to be Int. This differs from parameter binding
         // where Associative[Int] checks element types.
         if matches!(left.view(), ValueView::Hash(_))
-            && let Some((hash_base, _)) = Self::parse_generic_constraint(&type_name_resolved)
+            && let Some((hash_base, _)) = crate::runtime::types::parse_generic_constraint(&type_name_resolved)
             && (hash_base == "Hash" || hash_base == "Associative")
             && !self.types.has_container_type_metadata(left)
         {
@@ -1199,7 +1169,7 @@ impl Interpreter {
                     "e" | "d" | "f" | "l" | "r" | "w" | "x" | "rw" | "rwx" | "s" | "z"
                 ) =>
             {
-                let (path, cwd) = Self::io_path_attrs_for_accepts(&attributes);
+                let (path, cwd) = io_path_attrs_for_accepts(&attributes);
                 crate::vm::vm_smart_match::io_path_file_test_result(
                     key.as_str(),
                     val.as_bool() == Some(false),
@@ -1222,7 +1192,7 @@ impl Interpreter {
                 )) =>
             {
                 let key = key.to_string_value();
-                let (path, cwd) = Self::io_path_attrs_for_accepts(&attributes);
+                let (path, cwd) = io_path_attrs_for_accepts(&attributes);
                 crate::vm::vm_smart_match::io_path_file_test_result(
                     &key,
                     val.as_bool() == Some(false),
@@ -1409,16 +1379,16 @@ impl Interpreter {
             // Cost: O(e_l + e_r) to copy both sides out, then O(e) element smartmatches
             // stopping at the first mismatch (no length short-circuit, same as Rakudo);
             // each `**` in the pattern adds a backtracking factor of up to e_l.
-            (_, _) if Self::is_list_like(right) => {
+            (_, _) if is_list_like(right) => {
                 // Non-iterable LHS: `List.ACCEPTS(List:D: $topic)` answers
                 // its own truthiness when the first element is a Match (the
                 // `m:g` smartmatch, so `$m ~~ $m<quantified>` holds) and
                 // False otherwise, whatever the topic is (#13251).
-                if !Self::is_iterable(left) {
+                if !is_iterable(left) {
                     if !matches!(right.view(), ValueView::Array(..)) {
                         return false;
                     }
-                    let first = Self::extract_list_items(right).into_iter().next();
+                    let first = extract_list_items(right).into_iter().next();
                     return first.is_some_and(|v| {
                         v.is_match_instance() || self.type_matches_value("Match", &v)
                     });
@@ -1432,16 +1402,16 @@ impl Interpreter {
                     return false;
                 }
                 // Same object identity check (short-circuit before expensive comparison)
-                if Self::same_object(left, right) {
+                if same_object(left, right) {
                     return true;
                 }
                 // A lazy side never matches (unless it is the same object,
                 // handled above), as rakudo's `List.ACCEPTS`.
-                if Self::is_lazy(left) || Self::is_lazy(right) {
+                if is_lazy(left) || is_lazy(right) {
                     return false;
                 }
-                let lhs = Self::extract_list_items(left);
-                let rhs = Self::extract_list_items(right);
+                let lhs = extract_list_items(left);
+                let rhs = extract_list_items(right);
                 self.list_smartmatch(&lhs, &rhs, err)
             }
             // Parametric role smartmatch: R1[C2] ~~ R1[C1] (subtyping)
@@ -2001,10 +1971,10 @@ impl Interpreter {
             ) if Self::is_io_path_lexical_class(cn_a.as_str())
                 && Self::is_io_path_lexical_class(cn_b.as_str()) =>
             {
-                let (path_a, cwd_a) = Self::io_path_attrs_for_accepts(&attrs_a);
-                let (path_b, cwd_b) = Self::io_path_attrs_for_accepts(&attrs_b);
-                Self::io_path_cleanup_absolute(&path_a, &cwd_a)
-                    == Self::io_path_cleanup_absolute(&path_b, &cwd_b)
+                let (path_a, cwd_a) = io_path_attrs_for_accepts(&attrs_a);
+                let (path_b, cwd_b) = io_path_attrs_for_accepts(&attrs_b);
+                io_path_cleanup_absolute(&path_a, &cwd_a)
+                    == io_path_cleanup_absolute(&path_b, &cwd_b)
             }
             // Cool ~~ IO::Path: convert LHS to string, compare by cleanup.absolute
             (
@@ -2028,12 +1998,12 @@ impl Interpreter {
                 ) =>
             {
                 let lhs_str = left.to_string_value();
-                let (path_b, cwd_b) = Self::io_path_attrs_for_accepts(&attrs_b);
+                let (path_b, cwd_b) = io_path_attrs_for_accepts(&attrs_b);
                 let cwd = std::env::current_dir()
                     .map(|p| p.to_string_lossy().to_string())
                     .unwrap_or_else(|_| ".".to_string());
-                Self::io_path_cleanup_absolute(&lhs_str, &cwd)
-                    == Self::io_path_cleanup_absolute(&path_b, &cwd_b)
+                io_path_cleanup_absolute(&lhs_str, &cwd)
+                    == io_path_cleanup_absolute(&path_b, &cwd_b)
             }
             // Signature ~~ Signature: s1 ACCEPTS s2
             (
@@ -2310,65 +2280,10 @@ impl Interpreter {
         }
     }
 
-    /// Check if a value is list-like (Array, Seq, Slip).
-    fn is_list_like(v: &Value) -> bool {
-        matches!(
-            v.view(),
-            ValueView::Array(..) | ValueView::Seq(_) | ValueView::Slip(_) | ValueView::LazyList(_)
-        )
-    }
 
-    /// Check if a value is iterable (can be treated as a list in smartmatch).
-    fn is_iterable(v: &Value) -> bool {
-        // A Hash is Iterable too: `List.ACCEPTS` compares its `.list`, the
-        // pairs (`%vars ~~ ()` is True for an empty hash; Path::Map).
-        matches!(
-            v.view(),
-            ValueView::Array(..)
-                | ValueView::Seq(_)
-                | ValueView::Slip(_)
-                | ValueView::LazyList(_)
-                | ValueView::Hash(_)
-        ) || v.is_range()
-    }
 
-    /// Whether a list side of a smartmatch `.is-lazy` (`lazy gather`, an
-    /// infinite sequence, a lazy Array). Such a side never matches and is
-    /// never read (#21065).
-    // Cost: O(p), p = pipe stages `is_lazy_now` walks.
-    fn is_lazy(v: &Value) -> bool {
-        match v.view() {
-            ValueView::LazyList(list) => list.is_lazy_now(),
-            ValueView::Array(_, kind) => kind.is_lazy(),
-            _ => false,
-        }
-    }
 
-    /// Check if two values are the same object (pointer equality).
-    fn same_object(a: &Value, b: &Value) -> bool {
-        match (a.view(), b.view()) {
-            (ValueView::Array(a, _), ValueView::Array(b, _)) => crate::gc::Gc::ptr_eq(&a, &b),
-            (ValueView::Seq(a), ValueView::Seq(b)) => Arc::ptr_eq(&a, &b),
-            (ValueView::Slip(a), ValueView::Slip(b)) => a.same_storage(&b),
-            (ValueView::LazyList(a), ValueView::LazyList(b)) => crate::gc::Gc::ptr_eq(&a, &b),
-            _ => false,
-        }
-    }
 
-    /// Extract list items from a value, expanding ranges.
-    fn extract_list_items(v: &Value) -> Vec<Value> {
-        if let ValueView::Hash(map) = v.view() {
-            map.iter()
-                .map(|(k, val)| map.typed_pair(k, val.clone()))
-                .collect()
-        } else if let Some(items) = v.as_list_items() {
-            items.to_vec()
-        } else if v.is_range() {
-            Self::value_to_list(v)
-        } else {
-            vec![v.clone()]
-        }
-    }
 
     /// Perform list smartmatch with ** (HyperWhatever) support.
     /// Each RHS element is smartmatched against the corresponding LHS element.
@@ -2454,6 +2369,98 @@ impl Interpreter {
             .unwrap_or_else(|| self.smart_match_into(lhs_elem, rhs_elem, err))
     }
 
+}
+
+/// Extract path and CWD from IO::Path attributes for ACCEPTS comparison.
+fn io_path_attrs_for_accepts(
+    attrs: &crate::gc::Gc<crate::value::InstanceAttrs>,
+) -> (String, String) {
+    let path = attrs
+        .as_map()
+        .get("path")
+        .map(|v: &Value| v.to_string_value())
+        .unwrap_or_default();
+    let cwd = attrs
+        .as_map()
+        .get("cwd")
+        .map(|v: &Value| v.to_string_value())
+        .unwrap_or_else(|| {
+            std::env::current_dir()
+                .map(|p| p.to_string_lossy().to_string())
+                .unwrap_or_else(|_| ".".to_string())
+        });
+    (path, cwd)
+}
+
+/// Normalize an IO path: cleanup + absolute.
+fn io_path_cleanup_absolute(path: &str, cwd: &str) -> String {
+    let cleaned = crate::runtime::Interpreter::cleanup_io_path_lexical(path);
+    if std::path::Path::new(&cleaned).is_absolute() {
+        cleaned
+    } else {
+        let abs = std::path::PathBuf::from(cwd).join(&cleaned);
+        crate::runtime::Interpreter::cleanup_io_path_lexical(abs.to_string_lossy().as_ref())
+    }
+}
+
+/// Check if a value is list-like (Array, Seq, Slip).
+fn is_list_like(v: &Value) -> bool {
+    matches!(
+        v.view(),
+        ValueView::Array(..) | ValueView::Seq(_) | ValueView::Slip(_) | ValueView::LazyList(_)
+    )
+}
+
+/// Check if a value is iterable (can be treated as a list in smartmatch).
+fn is_iterable(v: &Value) -> bool {
+    // A Hash is Iterable too: `List.ACCEPTS` compares its `.list`, the
+    // pairs (`%vars ~~ ()` is True for an empty hash; Path::Map).
+    matches!(
+        v.view(),
+        ValueView::Array(..)
+            | ValueView::Seq(_)
+            | ValueView::Slip(_)
+            | ValueView::LazyList(_)
+            | ValueView::Hash(_)
+    ) || v.is_range()
+}
+
+/// Whether a list side of a smartmatch `.is-lazy` (`lazy gather`, an
+/// infinite sequence, a lazy Array). Such a side never matches and is
+/// never read (#21065).
+// Cost: O(p), p = pipe stages `is_lazy_now` walks.
+fn is_lazy(v: &Value) -> bool {
+    match v.view() {
+        ValueView::LazyList(list) => list.is_lazy_now(),
+        ValueView::Array(_, kind) => kind.is_lazy(),
+        _ => false,
+    }
+}
+
+/// Check if two values are the same object (pointer equality).
+fn same_object(a: &Value, b: &Value) -> bool {
+    match (a.view(), b.view()) {
+        (ValueView::Array(a, _), ValueView::Array(b, _)) => crate::gc::Gc::ptr_eq(&a, &b),
+        (ValueView::Seq(a), ValueView::Seq(b)) => Arc::ptr_eq(&a, &b),
+        (ValueView::Slip(a), ValueView::Slip(b)) => a.same_storage(&b),
+        (ValueView::LazyList(a), ValueView::LazyList(b)) => crate::gc::Gc::ptr_eq(&a, &b),
+        _ => false,
+    }
+}
+
+/// Extract list items from a value, expanding ranges.
+fn extract_list_items(v: &Value) -> Vec<Value> {
+    if let ValueView::Hash(map) = v.view() {
+        map.iter()
+            .map(|(k, val)| map.typed_pair(k, val.clone()))
+            .collect()
+    } else if let Some(items) = v.as_list_items() {
+        items.to_vec()
+    } else if v.is_range() {
+        crate::runtime::Interpreter::value_to_list(v)
+    } else {
+        vec![v.clone()]
+    }
 }
 
 impl Interpreter {

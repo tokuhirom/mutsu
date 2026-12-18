@@ -12,13 +12,6 @@
 use super::*;
 
 impl Interpreter {
-    /// Whether a code object of type `base` composes `Callable[T]` for a
-    /// declared return type: a `Sub`, `Method`, `Submethod` or `Block`, not a
-    /// `WhateverCode` or a `Regex`.
-    // Cost: O(1).
-    pub(super) fn return_type_composes_callable(base: &str) -> bool {
-        matches!(base, "Sub" | "Method" | "Submethod" | "Block")
-    }
 
     /// The `Base+{Callable[T]}` type object for `target`, a code object of
     /// type `base` (`Sub`, `Method`, `Submethod` or `Block`) whose declared
@@ -94,4 +87,12 @@ impl Interpreter {
         }
         self.code_return_type_what(&callable, class_name.as_str(), args)
     }
+}
+
+/// Whether a code object of type `base` composes `Callable[T]` for a
+/// declared return type: a `Sub`, `Method`, `Submethod` or `Block`, not a
+/// `WhateverCode` or a `Regex`.
+// Cost: O(1).
+pub(super) fn return_type_composes_callable(base: &str) -> bool {
+    matches!(base, "Sub" | "Method" | "Submethod" | "Block")
 }

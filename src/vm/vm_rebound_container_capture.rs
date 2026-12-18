@@ -53,7 +53,7 @@ impl Interpreter {
             if !cur.is_container_ref() || Self::binding_cell_of(cur).is_some() {
                 continue;
             }
-            let binding = Self::wrap_in_binding_cell(cur.clone());
+            let binding = crate::vm::vm_register_ops::wrap_in_binding_cell(cur.clone());
             self.locals[idx] = binding.clone();
             self.env_mut().insert_sym(*sym, binding);
         }

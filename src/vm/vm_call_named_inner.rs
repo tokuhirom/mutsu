@@ -151,8 +151,10 @@ impl Interpreter {
             // Memoized per (package, name) symbol pair: the key is fixed for
             // the routine, and the `format!` + intern of its ~40-byte string
             // used to run on every named call (#7573).
-            let callable_key =
-                crate::runtime::Interpreter::callable_id_key_for_syms(fn_package_sym, fn_name_sym);
+            let callable_key = crate::runtime::runtime_var_meta::callable_id_key_for_syms(
+                fn_package_sym,
+                fn_name_sym,
+            );
             let resolved_callable_id = self.registration_callable_id(callable_key).unwrap_or(0);
             callable_id = (resolved_callable_id != 0).then_some(resolved_callable_id as u64);
             // Only bound when non-zero; readers handle the missing case.
@@ -330,7 +332,9 @@ impl Interpreter {
         let seeded_by_name = cf.code.locals_sym.len() != cf.code.locals.len();
         if !seeded_by_name {
             for (i, local_sym) in cf.code.locals_sym.iter().enumerate() {
-                if cf.code.is_fresh_local(i) || Self::is_state_slot(&cf.code, i) {
+                if cf.code.is_fresh_local(i)
+                    || crate::vm::vm_call_state_seed::is_state_slot(&cf.code, i)
+                {
                     continue;
                 }
                 if let Some(val) = self.env().get_sym(*local_sym) {

@@ -2,138 +2,8 @@
 use super::*;
 
 impl Interpreter {
-    pub(crate) fn read_utf8_char<R: Read>(reader: &mut R) -> Result<Option<String>, RuntimeError> {
-        let mut first = [0u8; 1];
-        let n = reader
-            .read(&mut first)
-            .map_err(|err| super::exit_aware_read::read_error(err, "Failed to read"))?;
-        if n == 0 {
-            return Ok(None);
-        }
 
-        let expected_len = match first[0] {
-            0x00..=0x7F => 1usize,
-            0xC0..=0xDF => 2usize,
-            0xE0..=0xEF => 3usize,
-            0xF0..=0xF7 => 4usize,
-            _ => 1usize,
-        };
 
-        let mut bytes = vec![first[0]];
-        if expected_len > 1 {
-            let mut rest = vec![0u8; expected_len - 1];
-            let mut total = 0usize;
-            while total < rest.len() {
-                let read = reader
-                    .read(&mut rest[total..])
-                    .map_err(|err| super::exit_aware_read::read_error(err, "Failed to read"))?;
-                if read == 0 {
-                    break;
-                }
-                total += read;
-            }
-            bytes.extend_from_slice(&rest[..total]);
-        }
-
-        crate::builtins::decode_utf8_code_point(&bytes).map(Some)
-    }
-
-    /// Read one character from a `utf8-c8` (UTF-8 Clean-8) stream. Valid UTF-8
-    /// decodes normally; a byte that cannot start/complete a valid sequence
-    /// becomes one synthetic grapheme (`decode_utf8_c8`). Continuation bytes of a
-    /// rejected sequence are rewound (Seek) so the next read re-examines them.
-    fn read_utf8_c8_char<R: Read + std::io::Seek>(
-        reader: &mut R,
-    ) -> Result<Option<String>, RuntimeError> {
-        let io_err = |err| super::exit_aware_read::read_error(err, "Failed to read");
-        let mut first = [0u8; 1];
-        let n = reader.read(&mut first).map_err(io_err)?;
-        if n == 0 {
-            return Ok(None);
-        }
-        let lead = first[0];
-        let expected_len = match lead {
-            0x00..=0x7F => return Ok(Some((lead as char).to_string())),
-            0xC2..=0xDF => 2usize,
-            0xE0..=0xEF => 3usize,
-            0xF0..=0xF4 => 4usize,
-            // Invalid lead byte (lone continuation, 0xC0/0xC1, 0xF5+): one
-            // synthetic grapheme for this single byte.
-            _ => return Ok(Some(crate::runtime::utf8_c8::decode_utf8_c8(&[lead]))),
-        };
-        let mut rest = vec![0u8; expected_len - 1];
-        let mut total = 0usize;
-        while total < rest.len() {
-            let r = reader.read(&mut rest[total..]).map_err(io_err)?;
-            if r == 0 {
-                break;
-            }
-            total += r;
-        }
-        let mut bytes = vec![lead];
-        bytes.extend_from_slice(&rest[..total]);
-        match std::str::from_utf8(&bytes) {
-            Ok(s) => Ok(Some(s.to_string())),
-            Err(_) => {
-                // Invalid sequence: emit a synthetic grapheme for the lead byte
-                // and rewind the continuation bytes for the next read.
-                reader
-                    .seek(std::io::SeekFrom::Current(-(total as i64)))
-                    .map_err(io_err)?;
-                Ok(Some(crate::runtime::utf8_c8::decode_utf8_c8(&[lead])))
-            }
-        }
-    }
-
-    /// Read one character from a UTF-16 stream.
-    /// `big_endian` controls byte order. Handles surrogate pairs.
-    fn read_utf16_char<R: Read>(
-        reader: &mut R,
-        big_endian: bool,
-    ) -> Result<Option<String>, RuntimeError> {
-        let mut buf = [0u8; 2];
-        let n = reader
-            .read(&mut buf)
-            .map_err(|err| super::exit_aware_read::read_error(err, "Failed to read"))?;
-        if n == 0 {
-            return Ok(None);
-        }
-        if n < 2 {
-            // Incomplete code unit — replacement char
-            return Ok(Some("\u{FFFD}".to_string()));
-        }
-        let unit = if big_endian {
-            u16::from_be_bytes(buf)
-        } else {
-            u16::from_le_bytes(buf)
-        };
-        // Check for surrogate pair
-        if (0xD800..=0xDBFF).contains(&unit) {
-            // High surrogate — read low surrogate
-            let mut buf2 = [0u8; 2];
-            let n2 = reader
-                .read(&mut buf2)
-                .map_err(|err| super::exit_aware_read::read_error(err, "Failed to read"))?;
-            if n2 < 2 {
-                return Ok(Some("\u{FFFD}".to_string()));
-            }
-            let low = if big_endian {
-                u16::from_be_bytes(buf2)
-            } else {
-                u16::from_le_bytes(buf2)
-            };
-            let codepoint = 0x10000 + ((unit as u32 - 0xD800) << 10) + (low as u32 - 0xDC00);
-            match char::from_u32(codepoint) {
-                Some(ch) => Ok(Some(ch.to_string())),
-                None => Ok(Some("\u{FFFD}".to_string())),
-            }
-        } else {
-            match char::from_u32(unit as u32) {
-                Some(ch) => Ok(Some(ch.to_string())),
-                None => Ok(Some("\u{FFFD}".to_string())),
-            }
-        }
-    }
 
     pub(super) fn read_chars_from_handle_value(
         &mut self,
@@ -184,7 +54,7 @@ impl Interpreter {
                         }
                         let mut out = String::new();
                         for _ in 0..limit {
-                            let Some(ch) = Self::read_utf8_char(&mut stdin)? else {
+                            let Some(ch) = read_utf8_char(&mut stdin)? else {
                                 state.stream_hit_eof = true;
                                 break;
                             };
@@ -236,7 +106,7 @@ impl Interpreter {
                             }
                             let mut out = String::new();
                             for _ in 0..limit {
-                                let Some(ch) = Self::read_utf16_char(file, big_endian)? else {
+                                let Some(ch) = read_utf16_char(file, big_endian)? else {
                                     break;
                                 };
                                 out.push_str(&ch);
@@ -270,9 +140,9 @@ impl Interpreter {
                         let mut out = String::new();
                         for _ in 0..limit {
                             let ch = if is_c8 {
-                                Self::read_utf8_c8_char(file)?
+                                read_utf8_c8_char(file)?
                             } else {
-                                Self::read_utf8_char(file)?
+                                read_utf8_char(file)?
                             };
                             let Some(ch) = ch else {
                                 break;
@@ -307,7 +177,7 @@ impl Interpreter {
                         }
                         let mut out = String::new();
                         for _ in 0..limit {
-                            let Some(ch) = Self::read_utf8_char(sock)? else {
+                            let Some(ch) = read_utf8_char(sock)? else {
                                 break;
                             };
                             out.push_str(&ch);
@@ -360,11 +230,11 @@ impl Interpreter {
                 .ok_or_else(|| RuntimeError::new("IO::Handle is not attached to a file"))?;
             let mut out = String::new();
             for _ in 0..count {
-                let Some(mut cluster) = Self::read_utf8_char(file)? else {
+                let Some(mut cluster) = read_utf8_char(file)? else {
                     break; // EOF
                 };
                 loop {
-                    let Some(ch) = Self::read_utf8_char(file)? else {
+                    let Some(ch) = read_utf8_char(file)? else {
                         break; // EOF: the cluster ends here
                     };
                     let combined = format!("{cluster}{ch}");
@@ -386,5 +256,138 @@ impl Interpreter {
                 crate::grapheme_break::escape_literal_marker_owned(crate::builtins::nfc(out)),
             )))
         })
+    }
+}
+
+pub(crate) fn read_utf8_char<R: Read>(reader: &mut R) -> Result<Option<String>, RuntimeError> {
+    let mut first = [0u8; 1];
+    let n = reader
+        .read(&mut first)
+        .map_err(|err| super::exit_aware_read::read_error(err, "Failed to read"))?;
+    if n == 0 {
+        return Ok(None);
+    }
+
+    let expected_len = match first[0] {
+        0x00..=0x7F => 1usize,
+        0xC0..=0xDF => 2usize,
+        0xE0..=0xEF => 3usize,
+        0xF0..=0xF7 => 4usize,
+        _ => 1usize,
+    };
+
+    let mut bytes = vec![first[0]];
+    if expected_len > 1 {
+        let mut rest = vec![0u8; expected_len - 1];
+        let mut total = 0usize;
+        while total < rest.len() {
+            let read = reader
+                .read(&mut rest[total..])
+                .map_err(|err| super::exit_aware_read::read_error(err, "Failed to read"))?;
+            if read == 0 {
+                break;
+            }
+            total += read;
+        }
+        bytes.extend_from_slice(&rest[..total]);
+    }
+
+    crate::builtins::decode_utf8_code_point(&bytes).map(Some)
+}
+
+/// Read one character from a `utf8-c8` (UTF-8 Clean-8) stream. Valid UTF-8
+/// decodes normally; a byte that cannot start/complete a valid sequence
+/// becomes one synthetic grapheme (`decode_utf8_c8`). Continuation bytes of a
+/// rejected sequence are rewound (Seek) so the next read re-examines them.
+fn read_utf8_c8_char<R: Read + std::io::Seek>(
+    reader: &mut R,
+) -> Result<Option<String>, RuntimeError> {
+    let io_err = |err| super::exit_aware_read::read_error(err, "Failed to read");
+    let mut first = [0u8; 1];
+    let n = reader.read(&mut first).map_err(io_err)?;
+    if n == 0 {
+        return Ok(None);
+    }
+    let lead = first[0];
+    let expected_len = match lead {
+        0x00..=0x7F => return Ok(Some((lead as char).to_string())),
+        0xC2..=0xDF => 2usize,
+        0xE0..=0xEF => 3usize,
+        0xF0..=0xF4 => 4usize,
+        // Invalid lead byte (lone continuation, 0xC0/0xC1, 0xF5+): one
+        // synthetic grapheme for this single byte.
+        _ => return Ok(Some(crate::runtime::utf8_c8::decode_utf8_c8(&[lead]))),
+    };
+    let mut rest = vec![0u8; expected_len - 1];
+    let mut total = 0usize;
+    while total < rest.len() {
+        let r = reader.read(&mut rest[total..]).map_err(io_err)?;
+        if r == 0 {
+            break;
+        }
+        total += r;
+    }
+    let mut bytes = vec![lead];
+    bytes.extend_from_slice(&rest[..total]);
+    match std::str::from_utf8(&bytes) {
+        Ok(s) => Ok(Some(s.to_string())),
+        Err(_) => {
+            // Invalid sequence: emit a synthetic grapheme for the lead byte
+            // and rewind the continuation bytes for the next read.
+            reader
+                .seek(std::io::SeekFrom::Current(-(total as i64)))
+                .map_err(io_err)?;
+            Ok(Some(crate::runtime::utf8_c8::decode_utf8_c8(&[lead])))
+        }
+    }
+}
+
+/// Read one character from a UTF-16 stream.
+/// `big_endian` controls byte order. Handles surrogate pairs.
+fn read_utf16_char<R: Read>(
+    reader: &mut R,
+    big_endian: bool,
+) -> Result<Option<String>, RuntimeError> {
+    let mut buf = [0u8; 2];
+    let n = reader
+        .read(&mut buf)
+        .map_err(|err| super::exit_aware_read::read_error(err, "Failed to read"))?;
+    if n == 0 {
+        return Ok(None);
+    }
+    if n < 2 {
+        // Incomplete code unit — replacement char
+        return Ok(Some("\u{FFFD}".to_string()));
+    }
+    let unit = if big_endian {
+        u16::from_be_bytes(buf)
+    } else {
+        u16::from_le_bytes(buf)
+    };
+    // Check for surrogate pair
+    if (0xD800..=0xDBFF).contains(&unit) {
+        // High surrogate — read low surrogate
+        let mut buf2 = [0u8; 2];
+        let n2 = reader
+            .read(&mut buf2)
+            .map_err(|err| super::exit_aware_read::read_error(err, "Failed to read"))?;
+        if n2 < 2 {
+            return Ok(Some("\u{FFFD}".to_string()));
+        }
+        let low = if big_endian {
+            u16::from_be_bytes(buf2)
+        } else {
+            u16::from_le_bytes(buf2)
+        };
+        let codepoint = 0x10000 + ((unit as u32 - 0xD800) << 10) + (low as u32 - 0xDC00);
+        match char::from_u32(codepoint) {
+            Some(ch) => Ok(Some(ch.to_string())),
+            None => Ok(Some("\u{FFFD}".to_string())),
+        }
+    } else {
+        match char::from_u32(unit as u32) {
+            Some(ch) => Ok(Some(ch.to_string())),
+            None => Ok(Some("\u{FFFD}".to_string())),
+        }
     }
 }

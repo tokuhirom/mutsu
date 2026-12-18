@@ -26,43 +26,6 @@ use crate::symbol::Symbol;
 use crate::value::{RuntimeError, Value, ValueView};
 
 impl Interpreter {
-    /// Whether an exception raised by `op` itself may resume at the next op.
-    // Cost: O(1).
-    pub(crate) fn op_raise_resumes_in_place(code: &CompiledCode, op: &OpCode) -> bool {
-        Self::is_resumable_call_op(code, op)
-            || matches!(
-                op,
-                OpCode::SetLocal(_)
-                    | OpCode::SetLocalDecl { .. }
-                    | OpCode::SinkPop(..)
-                    | OpCode::SinkPopCall(_)
-                    | OpCode::SinkPopKeepProxy(..)
-                    | OpCode::ThrowIfFailure
-                    | OpCode::TypeCheck(..)
-                    | OpCode::IndexAssignExprNamed { .. }
-                    | OpCode::IndexAssignLocal { .. }
-            )
-    }
-
-    /// A call op whose native routine raised: the exception resumes the call,
-    /// which then yields `Any`. Not the calls that raise on purpose or carry an
-    /// exception onward (`die`, `.throw`, `.rethrow`, `fail`, `warn`,
-    /// `.resume`): those hand the exception to the handlers themselves, and a
-    /// handler resuming the raising call itself would swallow a rethrow.
-    // Cost: O(1) (one name compare).
-    fn is_resumable_call_op(code: &CompiledCode, op: &OpCode) -> bool {
-        let name_idx = match op {
-            OpCode::CallFunc { name_idx, .. }
-            | OpCode::CallFuncNamed { name_idx, .. }
-            | OpCode::CallMethod { name_idx, .. }
-            | OpCode::CallMethodMut { name_idx, .. } => *name_idx,
-            _ => return false,
-        };
-        !matches!(
-            Self::const_str(code, name_idx),
-            "die" | "throw" | "rethrow" | "fail" | "warn" | "resume" | "exit"
-        )
-    }
     /// Offer `err`, raised by the op at `*ip`, to the resume-capable `CATCH`
     /// handlers at its raise site ([`Interpreter::try_catch_inline`]). A
     /// handler that resumes continues at the next op with the container
@@ -78,7 +41,7 @@ impl Interpreter {
         // op under a sub, a `Proxy`'s `STORE`, a closure): the handler runs
         // here, with the callee's Rust frames intact, so `.resume` continues
         // the callee (#15555). The call yields `Any`.
-        if Self::is_resumable_call_op(code, &code.ops[*ip]) {
+        if is_resumable_call_op(code, &code.ops[*ip]) {
             if (self.control.catch_handlers.is_empty() && self.control.cue_catch.is_empty())
                 || !Self::is_inline_catchable(&err)
                 || err.catch_inline_verdict().is_some()
@@ -173,7 +136,7 @@ impl Interpreter {
         let declared_type = match &code.ops[*ip] {
             OpCode::TypeCheck(tc_idx, var_name_idx, ..) => {
                 let aggregate = var_name_idx
-                    .map(|idx| Self::const_str(code, idx))
+                    .map(|idx| crate::vm::vm_value_helpers::const_str(code, idx))
                     .filter(|name| name.starts_with(['@', '%']));
                 if let Some(name) = aggregate {
                     // An `@` declaration resumes per element: the failing one
@@ -184,7 +147,7 @@ impl Interpreter {
                     }
                     return self.resume_array_element_check(code, *tc_idx, err);
                 }
-                let constraint = Self::const_str(code, *tc_idx);
+                let constraint = crate::vm::vm_value_helpers::const_str(code, *tc_idx);
                 Some(Value::package(Symbol::intern(
                     &self.nominal_type_object_name_for_constraint(constraint),
                 )))
@@ -223,7 +186,7 @@ impl Interpreter {
         tc_idx: u32,
         err: RuntimeError,
     ) -> Result<(), RuntimeError> {
-        let constraint = Self::const_str(code, tc_idx);
+        let constraint = crate::vm::vm_value_helpers::const_str(code, tc_idx);
         let Some(top) = self.stack.last().cloned() else {
             return Err(err);
         };
@@ -246,4 +209,42 @@ impl Interpreter {
         }
         Ok(())
     }
+}
+
+/// Whether an exception raised by `op` itself may resume at the next op.
+// Cost: O(1).
+pub(crate) fn op_raise_resumes_in_place(code: &CompiledCode, op: &OpCode) -> bool {
+    is_resumable_call_op(code, op)
+        || matches!(
+            op,
+            OpCode::SetLocal(_)
+                | OpCode::SetLocalDecl { .. }
+                | OpCode::SinkPop(..)
+                | OpCode::SinkPopCall(_)
+                | OpCode::SinkPopKeepProxy(..)
+                | OpCode::ThrowIfFailure
+                | OpCode::TypeCheck(..)
+                | OpCode::IndexAssignExprNamed { .. }
+                | OpCode::IndexAssignLocal { .. }
+        )
+}
+
+/// A call op whose native routine raised: the exception resumes the call,
+/// which then yields `Any`. Not the calls that raise on purpose or carry an
+/// exception onward (`die`, `.throw`, `.rethrow`, `fail`, `warn`,
+/// `.resume`): those hand the exception to the handlers themselves, and a
+/// handler resuming the raising call itself would swallow a rethrow.
+// Cost: O(1) (one name compare).
+fn is_resumable_call_op(code: &CompiledCode, op: &OpCode) -> bool {
+    let name_idx = match op {
+        OpCode::CallFunc { name_idx, .. }
+        | OpCode::CallFuncNamed { name_idx, .. }
+        | OpCode::CallMethod { name_idx, .. }
+        | OpCode::CallMethodMut { name_idx, .. } => *name_idx,
+        _ => return false,
+    };
+    !matches!(
+        crate::vm::vm_value_helpers::const_str(code, name_idx),
+        "die" | "throw" | "rethrow" | "fail" | "warn" | "resume" | "exit"
+    )
 }

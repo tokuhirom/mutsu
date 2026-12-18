@@ -5,12 +5,12 @@ use std::collections::HashMap as StdHashMap;
 
 /// Public wrapper for `collect_minmax_candidates` usable from builtins crate.
 pub(crate) fn collect_minmax_candidates_pub(value: &Value, out: &mut Vec<Value>) {
-    Interpreter::collect_minmax_candidates(value, out);
+    crate::runtime::builtins_collection_minmax::collect_minmax_candidates(value, out);
 }
 
 /// Public wrapper for `make_inclusive_range_value` usable from builtins crate.
 pub(crate) fn make_inclusive_range_pub(left: Value, right: Value) -> Value {
-    Interpreter::make_inclusive_range_value(left, right)
+    crate::runtime::builtins_collection_minmax::make_inclusive_range_value(left, right)
 }
 
 /// Format the result of `first()` according to adverb flags (:k, :kv, :p).
@@ -423,22 +423,13 @@ impl Interpreter {
             "list" | "__mutsu_word_list" => self.builtin_list(args),
             "slip" | "Slip" => self.builtin_slip(args),
             "hash" => self.builtin_hash(args),
-            "item" => Ok(Self::builtin_item(args)),
+            "item" => Ok(builtin_item(args)),
             "__object_hash" => self.builtin_object_hash(args),
             _ => return None,
         };
         Some(r)
     }
 
-    /// The routine form of itemization. A list of arguments is one item.
-    // Cost: O(a), a = number of arguments for the multi-argument form.
-    pub(super) fn builtin_item(args: &[Value]) -> Value {
-        match args {
-            [value] => value.clone().item(),
-            // An empty argument list also produces an itemized List (#22282).
-            _ => Value::array(args.to_vec()).item(),
-        }
-    }
 
     // Cost: O(n), n = total number of nested items.
     pub(super) fn builtin_hash(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
@@ -449,7 +440,7 @@ impl Interpreter {
         // `hash(+@list)` flattens the plain Lists among the elements
         // (`hash((1, 2) Z (3, 4))`); itemized lists and Arrays stay whole.
         let mut items = Vec::with_capacity(flat_values.len());
-        Self::extend_flatten_plain_lists(&mut items, flat_values);
+        crate::runtime::methods_aggregate_ctor::extend_flatten_plain_lists(&mut items, flat_values);
         self.build_hash_from_items_warning(items)
     }
 
@@ -534,5 +525,15 @@ impl Interpreter {
         } else {
             Ok(Value::array(Vec::new()))
         }
+    }
+}
+
+/// The routine form of itemization. A list of arguments is one item.
+// Cost: O(a), a = number of arguments for the multi-argument form.
+pub(super) fn builtin_item(args: &[Value]) -> Value {
+    match args {
+        [value] => value.clone().item(),
+        // An empty argument list also produces an itemized List (#22282).
+        _ => Value::array(args.to_vec()).item(),
     }
 }

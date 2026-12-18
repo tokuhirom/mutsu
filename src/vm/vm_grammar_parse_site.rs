@@ -88,7 +88,7 @@ impl Interpreter {
             .set_pending_call_arg_sources_shared(decoded.map(|(names, _)| names));
         let mut full = Vec::with_capacity(arity + 1);
         full.push(target);
-        full.extend(Self::hllize_call_args(
+        full.extend(crate::vm::vm_call_helpers::hllize_call_args(
             self.stack.drain(recv_at + 1..).collect(),
         ));
         self.stack.truncate(recv_at);

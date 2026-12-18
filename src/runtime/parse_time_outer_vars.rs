@@ -34,7 +34,7 @@ impl Interpreter {
         used.into_iter()
             .filter(|name| name.starts_with('$') && !declared.contains(name) && !visible(name))
             .filter_map(|name| {
-                let (file, from) = Self::parse_position_outer_var(&name)?;
+                let (file, from) = crate::runtime::slang_host_inline::parse_position_outer_var(&name)?;
                 crate::outer_frame_vars::request(file, from, &name);
                 Some((name, file, from))
             })
@@ -74,51 +74,53 @@ impl Interpreter {
             .collect()
     }
 
-    /// Put `prologue` ahead of the body of the closure `stmts` evaluate to:
-    /// the last statement's block or routine (`item({ ... })`, a bare
-    /// closure, an anonymous routine).
-    // Cost: O(s + p), s = top-level statements, p = prologue statements.
-    pub(super) fn inject_closure_prologue(stmts: &mut [Stmt], prologue: &[Stmt]) {
-        // The closure itself, or the one `item(...)` wraps: one level, not
-        // a walk of the tree.
-        fn body_of(expr: &mut Expr) -> Option<&mut Vec<Stmt>> {
-            let closure = if matches!(expr, Expr::Call { args, .. } if args.len() == 1) {
-                let Expr::Call { args, .. } = expr else {
-                    return None;
-                };
-                &mut args[0]
-            } else {
-                expr
-            };
-            match closure {
-                Expr::AnonSub { body, .. }
-                | Expr::AnonSubParams { body, .. }
-                | Expr::Lambda { body, .. }
-                | Expr::Block(body) => Some(body),
-                _ => None,
-            }
-        }
-        for stmt in stmts.iter_mut().rev() {
-            if let Stmt::Expr(expr) = stmt
-                && let Some(body) = body_of(expr)
-            {
-                body.splice(0..0, prologue.iter().cloned());
-                return;
-            }
-        }
-    }
 
-    /// `__mutsu_outer_var(file, from)`: the container the declaration at
-    /// `from` in `file` stands for on this thread (`outer_frame_vars::current`),
-    /// handed over as the container itself, for a `:=` to bind.
-    // Cost: O(n) expected, n = length of `file` (interned).
-    pub(crate) fn builtin_outer_var(args: &[Value]) -> Value {
-        let file = Symbol::intern(&args.first().map(Value::to_string_value).unwrap_or_default());
-        let from = args.get(1).and_then(Value::as_int).unwrap_or(0) as u32;
-        crate::outer_frame_vars::current(file, from, || {
-            Value::container_ref(crate::gc::Gc::new(crate::value::ContainerCell::new(
-                Value::package(crate::symbol::wk::any()),
-            )))
-        })
+}
+
+/// Put `prologue` ahead of the body of the closure `stmts` evaluate to:
+/// the last statement's block or routine (`item({ ... })`, a bare
+/// closure, an anonymous routine).
+// Cost: O(s + p), s = top-level statements, p = prologue statements.
+pub(super) fn inject_closure_prologue(stmts: &mut [Stmt], prologue: &[Stmt]) {
+    // The closure itself, or the one `item(...)` wraps: one level, not
+    // a walk of the tree.
+    fn body_of(expr: &mut Expr) -> Option<&mut Vec<Stmt>> {
+        let closure = if matches!(expr, Expr::Call { args, .. } if args.len() == 1) {
+            let Expr::Call { args, .. } = expr else {
+                return None;
+            };
+            &mut args[0]
+        } else {
+            expr
+        };
+        match closure {
+            Expr::AnonSub { body, .. }
+            | Expr::AnonSubParams { body, .. }
+            | Expr::Lambda { body, .. }
+            | Expr::Block(body) => Some(body),
+            _ => None,
+        }
     }
+    for stmt in stmts.iter_mut().rev() {
+        if let Stmt::Expr(expr) = stmt
+            && let Some(body) = body_of(expr)
+        {
+            body.splice(0..0, prologue.iter().cloned());
+            return;
+        }
+    }
+}
+
+/// `__mutsu_outer_var(file, from)`: the container the declaration at
+/// `from` in `file` stands for on this thread (`outer_frame_vars::current`),
+/// handed over as the container itself, for a `:=` to bind.
+// Cost: O(n) expected, n = length of `file` (interned).
+pub(crate) fn builtin_outer_var(args: &[Value]) -> Value {
+    let file = Symbol::intern(&args.first().map(Value::to_string_value).unwrap_or_default());
+    let from = args.get(1).and_then(Value::as_int).unwrap_or(0) as u32;
+    crate::outer_frame_vars::current(file, from, || {
+        Value::container_ref(crate::gc::Gc::new(crate::value::ContainerCell::new(
+            Value::package(crate::symbol::wk::any()),
+        )))
+    })
 }

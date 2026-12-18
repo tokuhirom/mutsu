@@ -63,9 +63,9 @@ impl Interpreter {
             None
         } else if v.is_nil()
             || v.is_lazy_thunk_value()
-            || !Self::binding_cell_keeps_value_semantics(v)
-            || Self::bind_source_is_type_object(v)
-            || !Self::bind_source_has_no_container(v)
+            || !crate::vm::vm_value_binding::binding_cell_keeps_value_semantics(v)
+            || crate::vm::vm_value_binding::bind_source_is_type_object(v)
+            || !crate::vm::vm_value_binding::bind_source_has_no_container(v)
         {
             return false;
         } else {
@@ -93,7 +93,7 @@ impl Interpreter {
         self.drop_stale_env_binding(sym, name);
         // The bind's own verdict, as the general store applies it.
         let Some(kind) = kind else {
-            self.locals[idx] = Self::update_proxy_closure_envs(v, name);
+            self.locals[idx] = crate::vm::vm_var_ops::update_proxy_closure_envs(v, name);
             return true;
         };
         match sym {
@@ -469,7 +469,7 @@ impl Interpreter {
         };
         // -- committed --
         // `SetVarDynamic`'s env-free declaration branch.
-        let name = Self::const_str(code, name_idx);
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         self.set_var_dynamic(name, false);
         self.vm_set_var_type_constraint_for(name, Some(code.const_sym(name_idx)), None);
         self.commit_scalar_alias_bind(code, dst, src, reuse_cell);
@@ -568,7 +568,7 @@ impl Interpreter {
             return Ok(ElementBindDecl::IndexedOnly);
         }
         let cell = self.stack.pop().unwrap_or(Value::NIL);
-        let name = Self::const_str(code, name_idx);
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         self.set_var_dynamic(name, false);
         self.vm_set_var_type_constraint_for(name, Some(code.const_sym(name_idx)), None);
         self.bind_decl_clear_steps(code, dst);

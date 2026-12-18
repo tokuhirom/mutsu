@@ -30,7 +30,7 @@ impl Interpreter {
         let Some((code, _)) = site else {
             return method_owner();
         };
-        if Self::is_method_body(code) {
+        if crate::vm::vm_var_assign_computed_attr::is_method_body(code) {
             return method_owner();
         }
         let Some(fixtures) = self.frame_fixtures() else {
@@ -86,7 +86,9 @@ impl Interpreter {
                     .get(level.as_str())
                     .is_some_and(|roles| roles.iter().any(|r| role_root(r) == role))
                     && {
-                        let keys = Self::qualified_attr_keys(**level, bare, sigil);
+                        let keys = crate::vm::vm_var_assign_computed_attr::qualified_attr_keys(
+                            **level, bare, sigil,
+                        );
                         map.contains_key(keys.with_sigil) || map.contains_key(keys.plain)
                     }
             })

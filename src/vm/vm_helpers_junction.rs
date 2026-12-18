@@ -32,7 +32,7 @@ impl Interpreter {
                 values: right_values,
             },
         ) = (left.view(), right.view())
-            && Self::thread_right_first(&left_kind, &right_kind)
+            && crate::vm::vm_helpers_lazy::thread_right_first(&left_kind, &right_kind)
         {
             let results: Result<Vec<Value>, RuntimeError> = right_values
                 .iter()
@@ -107,7 +107,7 @@ impl Interpreter {
                 values: right_values,
             },
         ) = (left.view(), right.view())
-            && Self::thread_right_first(&left_kind, &right_kind)
+            && crate::vm::vm_helpers_lazy::thread_right_first(&left_kind, &right_kind)
         {
             let results: Result<Vec<Value>, RuntimeError> = right_values
                 .iter()
@@ -200,7 +200,7 @@ impl Interpreter {
         let matched = self.vm_try_smart_match(&left, &right);
         self.uninstall_regex_closure_scope(closure_scope);
         // Check for pending regex security error (set by regex parse/match)
-        if let Some(err) = crate::runtime::Interpreter::take_pending_regex_error() {
+        if let Some(err) = crate::runtime::runtime_init::take_pending_regex_error() {
             return Err(err);
         }
         // An exception raised while matching (`Any ~~ Pair` naming a missing
@@ -499,7 +499,7 @@ impl Interpreter {
                         // does, instead of caching the Failure as an element
                         // that every later read trips over (#19344). The
                         // elements before it stay cached.
-                        if let Err(e) = Self::throw_if_failure(&item) {
+                        if let Err(e) = crate::vm::vm_var_ops::throw_if_failure(&item) {
                             publish_generated(cache, history, &mut published);
                             return Err(e);
                         }
@@ -532,82 +532,82 @@ impl Interpreter {
 
         Ok(())
     }
+}
 
-    /// Extend a sequence-spec lazy list's cache to at least `needed` elements,
-    /// generating them from the spec (arithmetic/geometric/succ) without any
-    /// interpreter context.
-    // Cost: O(1) amortized per new element.
-    pub(super) fn fill_sequence_cache(
-        list: &LazyList,
-        spec: &crate::value::SequenceSpec,
-        needed: usize,
-    ) {
-        let cached_len = {
-            let cache = list.cache.lock().unwrap();
-            let cached_len = cache.as_ref().map_or(0, Vec::len);
-            if cached_len >= needed {
-                return;
-            }
-            cached_len
-        };
-        // Generate new elements from `generation_state` -- the sequence's OWN
-        // trailing history -- not from `cache`. See the `generation_state`
-        // field doc on `LazyList`.
-        let mut gen_state = list.generation_state.lock().unwrap();
-        let items = gen_state.get_or_insert_with(Vec::new);
-        while items.len() < needed {
-            let last = items.last().cloned().unwrap_or(Value::int(0));
-            let next = match spec {
-                crate::value::SequenceSpec::Arithmetic { step, all_int } => {
-                    if *all_int {
-                        if let ValueView::Int(n) = last.view() {
-                            Value::int(n + step)
-                        } else {
-                            let n = last.to_f64();
-                            Value::num(n + *step as f64)
-                        }
+/// Extend a sequence-spec lazy list's cache to at least `needed` elements,
+/// generating them from the spec (arithmetic/geometric/succ) without any
+/// interpreter context.
+// Cost: O(1) amortized per new element.
+pub(super) fn fill_sequence_cache(
+    list: &LazyList,
+    spec: &crate::value::SequenceSpec,
+    needed: usize,
+) {
+    let cached_len = {
+        let cache = list.cache.lock().unwrap();
+        let cached_len = cache.as_ref().map_or(0, Vec::len);
+        if cached_len >= needed {
+            return;
+        }
+        cached_len
+    };
+    // Generate new elements from `generation_state` -- the sequence's OWN
+    // trailing history -- not from `cache`. See the `generation_state`
+    // field doc on `LazyList`.
+    let mut gen_state = list.generation_state.lock().unwrap();
+    let items = gen_state.get_or_insert_with(Vec::new);
+    while items.len() < needed {
+        let last = items.last().cloned().unwrap_or(Value::int(0));
+        let next = match spec {
+            crate::value::SequenceSpec::Arithmetic { step, all_int } => {
+                if *all_int {
+                    if let ValueView::Int(n) = last.view() {
+                        Value::int(n + step)
                     } else {
                         let n = last.to_f64();
                         Value::num(n + *step as f64)
                     }
-                }
-                crate::value::SequenceSpec::GeometricRat { num, den } => {
-                    crate::runtime::Interpreter::seq_mul_rat(&last, *num, *den)
-                }
-                crate::value::SequenceSpec::Geometric { ratio } => {
+                } else {
                     let n = last.to_f64();
-                    Value::num(n * ratio)
+                    Value::num(n + *step as f64)
                 }
-                crate::value::SequenceSpec::Succ => {
-                    // `unbounded_range::first` only seeds a value that has a
-                    // successor, and `.succ` of one has one too.
-                    crate::builtins::value_succ(&last).unwrap_or(last)
-                }
-                crate::value::SequenceSpec::RollPool(pool) => {
-                    let idx = (crate::builtins::rng::builtin_rand() * pool.len() as f64) as usize
-                        % pool.len();
-                    pool[idx].clone()
-                }
-            };
-            items.push(next);
-        }
-        // Append only the freshly generated tail to `cache` -- positions it
-        // already had (0..old cache len) may hold a user override and must
-        // not be clobbered; `cache` and `generation_state` otherwise grow in
-        // lockstep, so the tail beyond the current cache length is exactly
-        // what generation just produced. Only that tail is copied: cloning
-        // the whole history here made a one-element-per-pull consumer
-        // quadratic (#10780).
-        let tail = items
-            .get(cached_len..)
-            .map(<[Value]>::to_vec)
-            .unwrap_or_default();
-        drop(gen_state);
-        let mut cache = list.cache.lock().unwrap();
-        let cached = cache.get_or_insert_with(Vec::new);
-        if cached.len() == cached_len {
-            cached.extend(tail);
-        }
+            }
+            crate::value::SequenceSpec::GeometricRat { num, den } => {
+                crate::runtime::Interpreter::seq_mul_rat(&last, *num, *den)
+            }
+            crate::value::SequenceSpec::Geometric { ratio } => {
+                let n = last.to_f64();
+                Value::num(n * ratio)
+            }
+            crate::value::SequenceSpec::Succ => {
+                // `unbounded_range::first` only seeds a value that has a
+                // successor, and `.succ` of one has one too.
+                crate::builtins::value_succ(&last).unwrap_or(last)
+            }
+            crate::value::SequenceSpec::RollPool(pool) => {
+                let idx = (crate::builtins::rng::builtin_rand() * pool.len() as f64) as usize
+                    % pool.len();
+                pool[idx].clone()
+            }
+        };
+        items.push(next);
+    }
+    // Append only the freshly generated tail to `cache` -- positions it
+    // already had (0..old cache len) may hold a user override and must
+    // not be clobbered; `cache` and `generation_state` otherwise grow in
+    // lockstep, so the tail beyond the current cache length is exactly
+    // what generation just produced. Only that tail is copied: cloning
+    // the whole history here made a one-element-per-pull consumer
+    // quadratic (#10780).
+    let tail = items
+        .get(cached_len..)
+        .map(<[Value]>::to_vec)
+        .unwrap_or_default();
+    drop(gen_state);
+    let mut cache = list.cache.lock().unwrap();
+    let cached = cache.get_or_insert_with(Vec::new);
+    if cached.len() == cached_len {
+        cached.extend(tail);
     }
 }
 

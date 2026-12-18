@@ -46,7 +46,7 @@ impl Interpreter {
         if code.bound_amp_reads.contains(&name_sym) {
             return None;
         }
-        if Self::callable_declared_in_unit_of(&val, code)
+        if crate::vm::vm_call_func_ops::callable_declared_in_unit_of(&val, code)
             && !code.unscoped_amp_reads.contains(&name_sym)
         {
             return None;
@@ -90,8 +90,9 @@ impl Interpreter {
         }
         // The registered routine the unit's `is export` import aliased, read
         // past the env entry the importer's override sits in.
-        Some(self.resolve_code_var_unshadowed(name))
-            .filter(|v| !v.is_nil() && !Self::callable_declared_in_unit_of(v, code))
+        Some(self.resolve_code_var_unshadowed(name)).filter(|v| {
+            !v.is_nil() && !crate::vm::vm_call_func_ops::callable_declared_in_unit_of(v, code)
+        })
     }
 
     /// `&name`'s value for `code`: [`Self::imported_amp_over_inherited`]
@@ -167,9 +168,10 @@ impl Interpreter {
         name_idx: u32,
     ) -> Option<Value> {
         if !self.lexicals.escaping_our_lexical_names.is_empty()
-            && crate::runtime::dispatch_key::with_amp_name(Self::const_str(code, name_idx), |amp| {
-                self.lexicals.escaping_our_lexical_names.contains(amp)
-            })
+            && crate::runtime::dispatch_key::with_amp_name(
+                crate::vm::vm_value_helpers::const_str(code, name_idx),
+                |amp| self.lexicals.escaping_our_lexical_names.contains(amp),
+            )
         {
             return None;
         }

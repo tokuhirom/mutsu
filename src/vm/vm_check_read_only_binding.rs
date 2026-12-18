@@ -45,7 +45,7 @@ impl Interpreter {
                 None => self.env().get_sym(sym)?.clone(),
             },
         };
-        Self::binding_chain_decision(binding)
+        binding_chain_decision(binding)
     }
 
     /// What the binding in one of `code`'s own local slots says about its
@@ -76,7 +76,7 @@ impl Interpreter {
             return None;
         }
         Self::binding_cell_of(binding)?;
-        Self::binding_chain_decision(binding.clone())
+        binding_chain_decision(binding.clone())
     }
 
     /// The binding's own kind for consumers that do not need an error value.
@@ -116,35 +116,35 @@ impl Interpreter {
         }
         writable.then_some(None)
     }
+}
 
-    /// The decision recorded along the binding-cell chain starting at
-    /// `binding`: a readonly kind anywhere on it wins, else a writable
-    /// decision, else `None`.
-    // Cost: O(c), c = cells on the chain, bounded by `MAX_BINDING_CHAIN`.
-    pub(super) fn binding_chain_decision(binding: Value) -> Option<FreeVarBinding> {
-        // A binding cell (ADR-0097 §14) holds the variable's container: the
-        // kind is on whichever cell of the chain was seated for the bind.
-        // Bounded: no Raku container contains itself, but a cell cycle left by
-        // a bug elsewhere must not hang a store (see `value_is_defined`).
-        let mut cur = binding;
-        let mut writable = false;
-        for _ in 0..MAX_BINDING_CHAIN {
-            let ValueView::ContainerRef(cell) = cur.view() else {
-                break;
-            };
-            let inner = cell
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .clone();
-            match cell.binding_decision() {
-                Some(Some(kind)) => return Some(FreeVarBinding::Readonly(kind, inner)),
-                Some(None) => writable = true,
-                None => {}
-            }
-            cur = inner;
+/// The decision recorded along the binding-cell chain starting at
+/// `binding`: a readonly kind anywhere on it wins, else a writable
+/// decision, else `None`.
+// Cost: O(c), c = cells on the chain, bounded by `MAX_BINDING_CHAIN`.
+pub(super) fn binding_chain_decision(binding: Value) -> Option<FreeVarBinding> {
+    // A binding cell (ADR-0097 §14) holds the variable's container: the
+    // kind is on whichever cell of the chain was seated for the bind.
+    // Bounded: no Raku container contains itself, but a cell cycle left by
+    // a bug elsewhere must not hang a store (see `value_is_defined`).
+    let mut cur = binding;
+    let mut writable = false;
+    for _ in 0..MAX_BINDING_CHAIN {
+        let ValueView::ContainerRef(cell) = cur.view() else {
+            break;
+        };
+        let inner = cell
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        match cell.binding_decision() {
+            Some(Some(kind)) => return Some(FreeVarBinding::Readonly(kind, inner)),
+            Some(None) => writable = true,
+            None => {}
         }
-        writable.then_some(FreeVarBinding::Writable)
+        cur = inner;
     }
+    writable.then_some(FreeVarBinding::Writable)
 }
 
 /// See [`Interpreter::free_var_binding_decision`].

@@ -296,7 +296,7 @@ impl Interpreter {
                     // coercing, since a same-sigil `Array` source shares its
                     // `Gc` through the coercion (the common, cheap path) and
                     // still needs its own copy.
-                    Self::coerce_attr_value_by_sigil(value, decl.sigil).detach_shared_container()
+                    crate::runtime::methods_signature::coerce_attr_value_by_sigil(value, decl.sigil).detach_shared_container()
                 }
             } else {
                 // Class-level aggregate attributes are real containers from
@@ -521,7 +521,7 @@ impl Interpreter {
                 .embedded_attributes
                 .insert(attr_name_str.clone());
         }
-        if Self::declares_box_target(&decl) {
+        if crate::runtime::box_target::declares_box_target(&decl) {
             self.types.register_box_target(cx.name, &attr_name_str);
         }
         if let Some(it) = &decl.is_type {

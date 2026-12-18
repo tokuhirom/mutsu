@@ -2,57 +2,53 @@ use super::registration_class::{AttrValidationCtx, language_revision_letter};
 use super::*;
 use crate::ast_visit::{NameKind, Visit, walk_expr, walk_stmt, walk_stmts};
 
-impl Interpreter {
-    /// Reject a `$!attr` read or assignment in `stmts` (a method body) that
-    /// names no attribute the package declares (`X::Attribute::Undeclared`).
-    // Cost: O(n), n = size of the AST of `stmts`.
-    pub(crate) fn validate_attr_declared_in_class(
-        ctx: &AttrValidationCtx<'_>,
-        stmts: &[Stmt],
-    ) -> Result<(), RuntimeError> {
-        let mut scan = AttrScan { ctx, err: None };
-        walk_stmts(&mut scan, stmts);
-        scan.err.map_or(Ok(()), Err)
-    }
 
-    pub(crate) fn undeclared_attr_error(
-        ctx: &AttrValidationCtx<'_>,
-        attr_name: &str,
-        twigil: &str,
-    ) -> RuntimeError {
-        Self::undeclared_attr_symbol_error(ctx, format!("${twigil}{attr_name}"))
-    }
+/// Reject a `$!attr` read or assignment in `stmts` (a method body) that
+/// names no attribute the package declares (`X::Attribute::Undeclared`).
+// Cost: O(n), n = size of the AST of `stmts`.
+pub(crate) fn validate_attr_declared_in_class(
+    ctx: &AttrValidationCtx<'_>,
+    stmts: &[Stmt],
+) -> Result<(), RuntimeError> {
+    let mut scan = AttrScan { ctx, err: None };
+    walk_stmts(&mut scan, stmts);
+    scan.err.map_or(Ok(()), Err)
+}
 
-    /// [`Self::undeclared_attr_error`] for an attribute spelled `symbol`
-    /// (`$!x`, `@!a`, `%!h`).
-    fn undeclared_attr_symbol_error(ctx: &AttrValidationCtx<'_>, symbol: String) -> RuntimeError {
-        // `ctx.pkg_name` is the class's REGISTRY storage name, which for a
-        // `my`-scoped declaration is mangled (ADR-0047 P1: `Foo\u{0}<id>`).
-        // The exception's `.package-name` and message must show the
-        // user-facing bare name, like every other class-name-in-a-message
-        // site.
-        let pkg_name = crate::value::user_facing_type_name(ctx.pkg_name);
-        let message = format!(
-            "Attribute {} not declared in {} {}",
-            symbol, ctx.pkg_kind, pkg_name
-        );
-        let mut attrs = HashMap::new();
-        attrs.insert("symbol".to_string(), Value::str(symbol.clone()));
-        attrs.insert("package-name".to_string(), Value::str(pkg_name.to_string()));
-        attrs.insert(
-            "package-kind".to_string(),
-            Value::str(ctx.pkg_kind.to_string()),
-        );
-        attrs.insert("what".to_string(), Value::str("attribute".to_string()));
-        attrs.insert("message".to_string(), Value::str(message.clone()));
-        let ex = Value::make_instance(Symbol::intern("X::Attribute::Undeclared"), attrs);
-        let mut err = RuntimeError::new(message);
-        err.exception = Some(Box::new(ex));
-        err
-    }
+pub(crate) fn undeclared_attr_error(
+    ctx: &AttrValidationCtx<'_>,
+    attr_name: &str,
+    twigil: &str,
+) -> RuntimeError {
+    undeclared_attr_symbol_error(ctx, format!("${twigil}{attr_name}"))
+}
 
-
-
+/// [`undeclared_attr_error`] for an attribute spelled `symbol`
+/// (`$!x`, `@!a`, `%!h`).
+fn undeclared_attr_symbol_error(ctx: &AttrValidationCtx<'_>, symbol: String) -> RuntimeError {
+    // `ctx.pkg_name` is the class's REGISTRY storage name, which for a
+    // `my`-scoped declaration is mangled (ADR-0047 P1: `Foo\u{0}<id>`).
+    // The exception's `.package-name` and message must show the
+    // user-facing bare name, like every other class-name-in-a-message
+    // site.
+    let pkg_name = crate::value::user_facing_type_name(ctx.pkg_name);
+    let message = format!(
+        "Attribute {} not declared in {} {}",
+        symbol, ctx.pkg_kind, pkg_name
+    );
+    let mut attrs = HashMap::new();
+    attrs.insert("symbol".to_string(), Value::str(symbol.clone()));
+    attrs.insert("package-name".to_string(), Value::str(pkg_name.to_string()));
+    attrs.insert(
+        "package-kind".to_string(),
+        Value::str(ctx.pkg_kind.to_string()),
+    );
+    attrs.insert("what".to_string(), Value::str("attribute".to_string()));
+    attrs.insert("message".to_string(), Value::str(message.clone()));
+    let ex = Value::make_instance(Symbol::intern("X::Attribute::Undeclared"), attrs);
+    let mut err = RuntimeError::new(message);
+    err.exception = Some(Box::new(ex));
+    err
 }
 
 /// The walk of [`Interpreter::validate_attr_declared_in_class`] (ADR-0137).
@@ -115,7 +111,7 @@ impl<'ast> Visit<'ast> for AttrScan<'_, '_> {
             && !attr_name.is_empty()
             && !self.ctx.attrs.contains(attr_name)
         {
-            self.err = Some(Interpreter::undeclared_attr_symbol_error(
+            self.err = Some(undeclared_attr_symbol_error(
                 self.ctx,
                 format!("{sigil}!{attr_name}"),
             ));

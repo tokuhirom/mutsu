@@ -267,7 +267,7 @@ impl Interpreter {
             )));
         }
         if !lazy_match && Self::is_buf_value(&val) {
-            let s = Self::concat_operand_stringy(val)?;
+            let s = crate::vm::vm_coerce_concat_ops::concat_operand_stringy(val)?;
             self.stack.push(s);
             return Ok(());
         }
@@ -617,7 +617,7 @@ impl Interpreter {
         // `CArray`) is FETCHed first, as `prefix:<+>` does.
         let bound = loan_env!(self, auto_fetch_proxy(&bound))?;
         let bound = self.numify_container_endpoint(bound)?;
-        let value = Self::scalarize_range_endpoint(bound);
+        let value = crate::vm::vm_misc_typed_range::scalarize_range_endpoint(bound);
         // An object doing `Real` stays the endpoint (`(^$l).raku` is
         // `0..^EC.new(...)`); iteration reads its `.Bridge` (#20783).
         if matches!(value.view(), ValueView::Bool(_))
@@ -626,11 +626,15 @@ impl Interpreter {
             return Ok(Value::generic_range(Value::int(0), value, false, true));
         }
         let numeric = match value.view() {
-            ValueView::Str(text) => Self::parse_range_string_endpoint(&text)?,
+            ValueView::Str(text) => {
+                crate::vm::vm_misc_typed_range::parse_range_string_endpoint(&text)?
+            }
             _ if value.is_numeric() => value,
             _ => runtime::coerce_to_numeric(value),
         };
-        if let Some(err) = Self::check_range_invalid_arg(&Value::int(0), &numeric) {
+        if let Some(err) =
+            crate::vm::vm_misc_typed_range::check_range_invalid_arg(&Value::int(0), &numeric)
+        {
             return Err(err);
         }
         let result = if let Some(i) = numeric.as_int() {

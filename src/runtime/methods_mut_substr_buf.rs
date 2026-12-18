@@ -195,7 +195,7 @@ impl Interpreter {
         // See `assign_substr_rw`: `subbuf-rw`'s from/length are plain offsets,
         // and a variable one arrives wrapped in its element container.
         let method_args: Vec<Value> = method_args.iter().map(Value::deref_container).collect();
-        Self::check_subbuf_rw_from(method_args.first(), "Numeric")?;
+        crate::runtime::methods_sub_rw_proxy::check_subbuf_rw_from(method_args.first(), "Numeric")?;
         // The store unboxes `$elems` to a native int, as rakudo's does: a
         // Callable count (`*-2`, a block) is refused, not read as 0 (which
         // made the store an insertion at `$from`, #21229). The read form

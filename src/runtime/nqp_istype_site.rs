@@ -19,7 +19,7 @@ impl Interpreter {
         v: &Value,
         site: &NqpIsTypeSite,
     ) -> Option<bool> {
-        let kind = Self::type_memo_builtin_kind(v)?;
+        let kind = type_memo_builtin_kind(v)?;
         let generation = self.types.registry_write_generation();
         if let Some(answer) = site.cached(generation, kind) {
             return Some(answer);
@@ -39,15 +39,10 @@ impl Interpreter {
     // Cost: O(1).
     #[inline]
     pub(crate) fn nqp_istype_site_hit(&self, v: &Value, site: &NqpIsTypeSite) -> Option<bool> {
-        let kind = Self::type_memo_builtin_kind(v)?;
+        let kind = type_memo_builtin_kind(v)?;
         site.cached(self.types.registry_write_generation(), kind)
     }
 
-    /// The built-in kind the type-check memo keys `v` by, if any.
-    // Cost: O(1).
-    fn type_memo_builtin_kind(v: &Value) -> Option<Symbol> {
-        Self::builtin_scalar_kind(v).or_else(|| Self::builtin_container_kind(v))
-    }
 
     /// The memo's answer for a receiver of built-in kind `kind` against
     /// `type_name` under the current registry generation.
@@ -59,4 +54,10 @@ impl Interpreter {
             crate::runtime::resolution_caches::MemoCheck::ScalarAccepts,
         ))
     }
+}
+
+/// The built-in kind the type-check memo keys `v` by, if any.
+// Cost: O(1).
+fn type_memo_builtin_kind(v: &Value) -> Option<Symbol> {
+    crate::runtime::Interpreter::builtin_scalar_kind(v).or_else(|| crate::runtime::Interpreter::builtin_container_kind(v))
 }

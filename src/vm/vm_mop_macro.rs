@@ -48,7 +48,9 @@ impl Interpreter {
         let target = Self::composed_current_view(&target).unwrap_or(target);
         // A raw VM collection (`nqp::list()`, a `BOOT*` type object) and an
         // `IterationBuffer` view answer the meta questions themselves.
-        if let Some(answer) = Self::vm_collection_method(&target, kind.name()) {
+        if let Some(answer) =
+            crate::runtime::boot_collection::vm_collection_method(&target, kind.name())
+        {
             return answer;
         }
         match kind {
@@ -105,7 +107,8 @@ impl Interpreter {
     /// operand is its own `.VAR`.
     // Cost: O(1), plus the descriptor lookup for a variable reference.
     fn mop_var_answer(&mut self, operand: Value) -> Result<Value, RuntimeError> {
-        if let Some(answer) = Self::vm_collection_method(&operand, "VAR") {
+        if let Some(answer) = crate::runtime::boot_collection::vm_collection_method(&operand, "VAR")
+        {
             return answer;
         }
         if operand.is_proxy_value() {

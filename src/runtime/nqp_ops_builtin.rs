@@ -209,7 +209,7 @@ impl Interpreter {
             // nqp::gethostname(): the system hostname as a native str. Used by
             // Sys::Hostname's `hostname` sub (`nqp::gethostname.subst(...)`).
             // Cost: O(1) (one gethostname syscall).
-            "gethostname" => Ok(Value::str(Self::hostname())),
+            "gethostname" => Ok(Value::str(crate::runtime::system_introspect::hostname())),
             // nqp::gethllsym($hll, $name) / nqp::bindhllsym($hll, $name, $value):
             // MoarVM's per-HLL symbol table, a global name -> value registry
             // each high-level language (here just "default", NQP's own HLL)
@@ -367,7 +367,7 @@ impl Interpreter {
                 {
                     return Some(Ok(made));
                 }
-                match Self::nqp_bindattr_value(op, &obj, &attr, val.clone()) {
+                match nqp_bindattr_value(op, &obj, &attr, val.clone()) {
                     Ok(()) => Ok(val),
                     Err(e) => Err(e),
                 }
@@ -488,7 +488,7 @@ impl Interpreter {
                         body.map(|b| super::nqp_attr::NqpAttrConv::of_op(op).read(Some(b))),
                     );
                 }
-                let value = Self::nqp_attr_value(obj, &name);
+                let value = nqp_attr_value(obj, &name);
                 Ok(super::nqp_attr::NqpAttrConv::of_op(op).read(value))
             }
             // nqp::attrinited($obj, $class, '$!name'): whether the attribute
@@ -502,7 +502,7 @@ impl Interpreter {
                     .get(2)
                     .map(|v| v.string_value_cow())
                     .unwrap_or_default();
-                Ok(Value::int(i64::from(Self::nqp_attr_inited(
+                Ok(Value::int(i64::from(nqp_attr_inited(
                     obj,
                     args.get(1),
                     &name,
@@ -565,333 +565,339 @@ impl Interpreter {
         })
     }
 
-    /// Write one attribute cell directly, bypassing accessors — the shared
-    /// body of `nqp::bindattr` and `nqp::p6bindattrinvres`, which differ only
-    /// in what they hand back.
-    ///
-    /// A container target is the interesting case: rakudo's List and Map keep
-    /// their elements in a separate storage object that nqp code installs
-    /// through `'$!reified'` / `'$!storage'`, and mutsu has no such wrapper —
-    /// see [`Interpreter::nqp_bind_container_storage`], which unifies the two
-    /// stores instead.
-    pub(crate) fn nqp_bindattr_value(
-        op: &str,
-        obj: &Value,
-        attr: &str,
-        val: Value,
-    ) -> Result<(), RuntimeError> {
-        let attr_key = attr
-            .trim_start_matches(['$', '@', '%', '&'])
-            .trim_start_matches(['!', '.']);
-        if attr_key.is_empty() {
-            return Err(RuntimeError::new(format!(
-                "nqp::{op}: empty attribute name"
-            )));
+
+
+
+
+
+}
+
+/// Write one attribute cell directly, bypassing accessors — the shared
+/// body of `nqp::bindattr` and `nqp::p6bindattrinvres`, which differ only
+/// in what they hand back.
+///
+/// A container target is the interesting case: rakudo's List and Map keep
+/// their elements in a separate storage object that nqp code installs
+/// through `'$!reified'` / `'$!storage'`, and mutsu has no such wrapper —
+/// see [`Interpreter::nqp_bind_container_storage`], which unifies the two
+/// stores instead.
+pub(crate) fn nqp_bindattr_value(
+    op: &str,
+    obj: &Value,
+    attr: &str,
+    val: Value,
+) -> Result<(), RuntimeError> {
+    let attr_key = attr
+        .trim_start_matches(['$', '@', '%', '&'])
+        .trim_start_matches(['!', '.']);
+    if attr_key.is_empty() {
+        return Err(RuntimeError::new(format!(
+            "nqp::{op}: empty attribute name"
+        )));
+    }
+    // A RakuAST node's attribute is its model field, bound in place for
+    // every holder of the node (#17327).
+    if crate::runtime::types::unwrap_varref_value(obj.clone())
+        .rakuast_bind_attribute(attr, val.clone())
+    {
+        return Ok(());
+    }
+    if attr_key == "descriptor" {
+        if let Some(cell) = super::nqp_scalar_descriptor::scalar_descriptor_cell(obj) {
+            return crate::runtime::nqp_scalar_descriptor::nqp_bind_scalar_descriptor(&cell, &val);
         }
-        // A RakuAST node's attribute is its model field, bound in place for
-        // every holder of the node (#17327).
-        if crate::runtime::types::unwrap_varref_value(obj.clone())
-            .rakuast_bind_attribute(attr, val.clone())
-        {
-            return Ok(());
+        // A cell holding an Array or Hash: the aggregate's own descriptor.
+        let obj = obj.deref_container();
+        if crate::runtime::nqp_descriptor::has_container_descriptor(&obj) {
+            return crate::runtime::nqp_descriptor::nqp_bind_container_descriptor(&obj, &val);
         }
-        if attr_key == "descriptor" {
-            if let Some(cell) = super::nqp_scalar_descriptor::scalar_descriptor_cell(obj) {
-                return Self::nqp_bind_scalar_descriptor(&cell, &val);
-            }
-            // A cell holding an Array or Hash: the aggregate's own descriptor.
-            let obj = obj.deref_container();
-            if Self::has_container_descriptor(&obj) {
-                return Self::nqp_bind_container_descriptor(&obj, &val);
-            }
-        }
-        if Self::nqp_bind_container_storage(attr_key, obj, &val) {
-            return Ok(());
-        }
-        if Self::capture_storage_bind(obj, attr_key, &val) {
-            return Ok(());
-        }
-        let is_pair = matches!(obj.view(), ValueView::Pair(..));
-        let is_value_pair = matches!(obj.view(), ValueView::ValuePair(..));
-        if (is_pair || is_value_pair) && matches!(attr_key, "key" | "value") {
-            obj.with_pair_inplace(|data| {
-                if attr_key == "key" {
-                    data.key = if is_pair {
-                        crate::value::PairKey::String(val.to_string_value())
-                    } else {
-                        crate::value::PairKey::Value(val)
-                    };
+    }
+    if crate::runtime::nqp_ops_list::nqp_bind_container_storage(attr_key, obj, &val) {
+        return Ok(());
+    }
+    if crate::runtime::capture_storage::capture_storage_bind(obj, attr_key, &val) {
+        return Ok(());
+    }
+    let is_pair = matches!(obj.view(), ValueView::Pair(..));
+    let is_value_pair = matches!(obj.view(), ValueView::ValuePair(..));
+    if (is_pair || is_value_pair) && matches!(attr_key, "key" | "value") {
+        obj.with_pair_inplace(|data| {
+            if attr_key == "key" {
+                data.key = if is_pair {
+                    crate::value::PairKey::String(val.to_string_value())
                 } else {
-                    data.value = val;
-                }
-            });
-            return Ok(());
-        }
-        match obj.view() {
-            ValueView::Instance { attributes, .. } => {
-                // A Proxy or a cell is the attribute's container, so it
-                // replaces the slot (a bind); anything else is stored through a
-                // `:=`-bound cell the slot already holds.
-                if Self::is_non_mirrorable_attr_value(&val) {
-                    attributes.bind_attr_replace(attr_key, val);
-                } else {
-                    attributes.bind_attr_through(attr_key, val);
-                }
+                    crate::value::PairKey::Value(val)
+                };
+            } else {
+                data.value = val;
             }
-            ValueView::Proxy {
-                subclass: Some((_, attributes)),
-                ..
-            } => {
+        });
+        return Ok(());
+    }
+    match obj.view() {
+        ValueView::Instance { attributes, .. } => {
+            // A Proxy or a cell is the attribute's container, so it
+            // replaces the slot (a bind); anything else is stored through a
+            // `:=`-bound cell the slot already holds.
+            if crate::runtime::Interpreter::is_non_mirrorable_attr_value(&val) {
+                attributes.bind_attr_replace(attr_key, val);
+            } else {
                 attributes.bind_attr_through(attr_key, val);
             }
-            // A role attribute lives in the mixin's role cell; anything else
-            // is the inner value's (see `nqp_attr_value`).
-            // A Block's phaser table bound on a code object with a role mixed
-            // in (`block_phaser_table`).
-            ValueView::Mixin(..)
-                if attr == "$!phasers" && Self::bind_block_phaser_table(obj, val.clone()) => {}
-            ValueView::Mixin(inner, mixins)
-                if !mixins.set_role_attribute_by_name(attr_key, val.clone()) =>
-            {
-                return Self::nqp_bindattr_value(op, inner, attr, val);
-            }
-            _ => {}
         }
-        Ok(())
+        ValueView::Proxy {
+            subclass: Some((_, attributes)),
+            ..
+        } => {
+            attributes.bind_attr_through(attr_key, val);
+        }
+        // A role attribute lives in the mixin's role cell; anything else
+        // is the inner value's (see `nqp_attr_value`).
+        // A Block's phaser table bound on a code object with a role mixed
+        // in (`block_phaser_table`).
+        ValueView::Mixin(..)
+            if attr == "$!phasers" && crate::runtime::block_phaser_table::bind_block_phaser_table(obj, val.clone()) => {}
+        ValueView::Mixin(inner, mixins)
+            if !mixins.set_role_attribute_by_name(attr_key, val.clone()) =>
+        {
+            return nqp_bindattr_value(op, inner, attr, val);
+        }
+        _ => {}
     }
+    Ok(())
+}
 
-    /// The bare attribute name of an nqp `'$!name'` operand. nqp always spells
-    /// the twigil; mutsu's instance maps are keyed by the bare name, so a
-    /// lookup tries the bare name first and then the operand as written (an
-    /// attribute declared `@!items` is asked for as `'@!items'` and stored as
-    /// `items`). An operand with no twigil is its own bare name.
-    pub(super) fn nqp_attr_bare(name: &str) -> &str {
-        crate::opcode_sites::nqp_attr_bare(name)
+/// The bare attribute name of an nqp `'$!name'` operand. nqp always spells
+/// the twigil; mutsu's instance maps are keyed by the bare name, so a
+/// lookup tries the bare name first and then the operand as written (an
+/// attribute declared `@!items` is asked for as `'@!items'` and stored as
+/// `items`). An operand with no twigil is its own bare name.
+pub(super) fn nqp_attr_bare(name: &str) -> &str {
+    crate::opcode_sites::nqp_attr_bare(name)
+}
+
+/// `nqp::attrinited`. An instance's attribute is resolved the way a
+/// `$!name` access in a method of `class` resolves it (the class-qualified
+/// private key first, then the bare and sigil-prefixed keys) and answers
+/// from its slot's seed bit ([`crate::value::AttrMap::is_inited`]). Any
+/// other receiver has no seeded slots: an attribute `nqp::getattr` can
+/// read counts as initialized.
+// Cost: O(1), a few attribute-map probes.
+pub(super) fn nqp_attr_inited(obj: &Value, class: Option<&Value>, name: &str) -> bool {
+    let Some(attributes) = crate::runtime::Interpreter::self_instance_attrs(obj) else {
+        return nqp_attr_value(obj, name).is_some();
+    };
+    let bare_str = nqp_attr_bare(name);
+    let sigil = crate::value::attr_twigil_sigil(name).unwrap_or('$');
+    let owner = class.and_then(|c| match c.view() {
+        ValueView::Package(sym) => Some(sym),
+        _ => None,
+    });
+    let map = attributes.as_map();
+    let key = Symbol::lookup(bare_str)
+        .and_then(|bare| crate::runtime::Interpreter::attr_key_in_map(owner, bare, bare_str != name, sigil, &map))
+        .or_else(|| Symbol::lookup(name).filter(|key| map.contains_key(*key)));
+    key.is_some_and(|key| map.is_inited(key))
+}
+
+pub(super) fn nqp_attr_value(obj: &Value, name: &str) -> Option<Value> {
+    // A RakuAST node's attribute is its model field (#17327).
+    if let Some(field) =
+        crate::runtime::types::unwrap_varref_value(obj.clone()).rakuast_get_attribute(name)
+    {
+        return Some(field);
     }
-
-    /// `nqp::attrinited`. An instance's attribute is resolved the way a
-    /// `$!name` access in a method of `class` resolves it (the class-qualified
-    /// private key first, then the bare and sigil-prefixed keys) and answers
-    /// from its slot's seed bit ([`crate::value::AttrMap::is_inited`]). Any
-    /// other receiver has no seeded slots: an attribute `nqp::getattr` can
-    /// read counts as initialized.
-    // Cost: O(1), a few attribute-map probes.
-    pub(super) fn nqp_attr_inited(obj: &Value, class: Option<&Value>, name: &str) -> bool {
-        let Some(attributes) = Self::self_instance_attrs(obj) else {
-            return Self::nqp_attr_value(obj, name).is_some();
-        };
-        let bare_str = Self::nqp_attr_bare(name);
-        let sigil = crate::value::attr_twigil_sigil(name).unwrap_or('$');
-        let owner = class.and_then(|c| match c.view() {
-            ValueView::Package(sym) => Some(sym),
-            _ => None,
-        });
-        let map = attributes.as_map();
-        let key = Symbol::lookup(bare_str)
-            .and_then(|bare| Self::attr_key_in_map(owner, bare, bare_str != name, sigil, &map))
-            .or_else(|| Symbol::lookup(name).filter(|key| map.contains_key(*key)));
-        key.is_some_and(|key| map.is_inited(key))
+    // A Block's phaser table (`Block`'s `$!phasers`).
+    if name == "$!phasers"
+        && let Some(table) = crate::runtime::block_phaser_table::block_phaser_table(obj)
+    {
+        return Some(table);
     }
-
-    pub(super) fn nqp_attr_value(obj: &Value, name: &str) -> Option<Value> {
-        // A RakuAST node's attribute is its model field (#17327).
-        if let Some(field) =
-            crate::runtime::types::unwrap_varref_value(obj.clone()).rakuast_get_attribute(name)
-        {
-            return Some(field);
+    if nqp_attr_bare(name) == "descriptor" {
+        if let Some(cell) = super::nqp_scalar_descriptor::scalar_descriptor_cell(obj) {
+            return Some(crate::runtime::nqp_scalar_descriptor::nqp_scalar_descriptor(&cell));
         }
-        // A Block's phaser table (`Block`'s `$!phasers`).
-        if name == "$!phasers"
-            && let Some(table) = Self::block_phaser_table(obj)
-        {
-            return Some(table);
+        // A cell holding an Array or Hash: the aggregate's own descriptor.
+        if let Some(desc) = crate::runtime::nqp_descriptor::nqp_container_descriptor(&obj.deref_container()) {
+            return Some(desc);
         }
-        if Self::nqp_attr_bare(name) == "descriptor" {
-            if let Some(cell) = super::nqp_scalar_descriptor::scalar_descriptor_cell(obj) {
-                return Some(Self::nqp_scalar_descriptor(&cell));
-            }
-            // A cell holding an Array or Hash: the aggregate's own descriptor.
-            if let Some(desc) = Self::nqp_container_descriptor(&obj.deref_container()) {
-                return Some(desc);
-            }
-        }
-        let bare = Self::nqp_attr_bare(name);
-        // `nqp::getattr(%h, Map, '$!storage')` / `nqp::getattr(@a, List,
-        // '$!reified')` reach for the raw VMHash / VMArray a Map or List
-        // wraps, so that nqp's bindkey/bindpos can build it in place. In mutsu
-        // the high-level collection and its storage are one node, so the
-        // answer is the raw view of that node (ADR-12666 §3.6): `islist` /
-        // `ishash` 1, the same object on every read, and every write through
-        // it seen by the collection.
-        if matches!(bare, "reified" | "storage")
-            && matches!(obj.view(), ValueView::Array(..) | ValueView::Hash(_))
-        {
-            return obj.raw_storage_view();
-        }
-        if let Some(storage) = Self::capture_storage_read(obj, bare) {
-            return storage;
-        }
-        // `$*CU`'s `$!check-phasers`: the raw list whose closures run in the
-        // unit's CHECK phase (Qwiratry's `BodyRewrite.install` pushes onto it).
-        if bare == "check-phasers"
-            && let ValueView::RakuAst(node) = obj.view()
-            && node.class == crate::rakuast::RakuAstClass::CompUnit
-        {
-            return crate::unit_values::check_phasers_list();
-        }
-        if bare == "resolver"
-            && let ValueView::RakuAst(node) = obj.view()
-            && node.class == crate::rakuast::RakuAstClass::CompUnit
-        {
-            return Some(crate::runtime::attach_target::compile_resolver_handle());
-        }
-        // Any other attribute of a hash answers with the hash itself.
-        if let ValueView::Hash(_) = obj.view() {
-            return Some(obj.clone());
-        }
-        match obj.view() {
-            ValueView::Pair(key, value) => {
-                return match bare {
-                    "key" => Some(Value::str(key.clone())),
-                    "value" => Some(value.hash_entry_read()),
-                    _ => None,
-                };
-            }
-            ValueView::ValuePair(key, value) => {
-                return match bare {
-                    "key" => Some(key.clone()),
-                    "value" => Some(value.hash_entry_read()),
-                    _ => None,
-                };
-            }
-            // A Capture's `@!list` is its positionals and `%!hash` its
-            // nameds. Upstream NativeCall reads `@!list` off the `|c` of its
-            // replacement body and hands it to `nqp::nativecall`. Rakudo keeps
-            // both as a raw VMArray / VMHash (ADR-12666 §3.6). The answer
-            // is a fresh one, as rakudo's is one the caller may rebind
-            // elements of without touching the Capture.
-            ValueView::Capture { positional, named } => {
-                return match bare {
-                    "list" => Some(Value::vm_array(positional.to_vec())),
-                    "hash" => Some(Value::vm_hash((*named).clone())),
-                    _ => None,
-                };
-            }
-            // A Junction's `$!type` ("any"/"all"/"one"/"none") and
-            // `$!eigenstates`: MUGS::Util::StructureValidator reads both to
-            // validate against a junction schema. The eigenstates answer is a
-            // fresh list, as rakudo's is a buffer the caller only iterates.
-            // `(A | B) but Optional` is still a Junction underneath.
-            ValueView::Mixin(inner, _) if matches!(inner.view(), ValueView::Junction { .. }) => {
-                return Self::nqp_attr_value(inner, name);
-            }
-            ValueView::Junction { kind, values } => {
-                return match bare {
-                    "type" => Some(Value::str_from(match kind {
-                        JunctionKind::Any => "any",
-                        JunctionKind::All => "all",
-                        JunctionKind::One => "one",
-                        JunctionKind::None => "none",
-                    })),
-                    "eigenstates" => Some(Value::array(values.to_vec())),
-                    _ => None,
-                };
-            }
-            // A value with roles mixed in keeps their attributes in its role
-            // cell (`nqp::getattr($r, $r.WHAT, '$!entry-point')` on a routine
-            // that does NativeCall's `Native`), the rest on the inner value.
-            ValueView::Mixin(inner, mixins) => {
-                return mixins
-                    .role_attribute_by_name(bare)
-                    .or_else(|| Self::nqp_attr_value(inner, name));
-            }
-            _ => {}
-        }
-        // A `Match`'s NQP-level attribute names are not the keys mutsu stores,
-        // and a still-lazy Match is not an `Instance` at all, so neither the
-        // bare-name nor the twigil spelling would find them. rakudo's `$!pos`
-        // is the position the match (or cursor) reached, which `.pos` reads:
-        // mutsu's `to` unless a `)>` marker narrowed `to` short of it. This is what
-        // lets the cursor protocol's `nqp::getattr_i($cursor, Match, '$!pos')`
-        // read where a hand-driven regex got to (#7883).
-        if obj.is_match_instance() {
+    }
+    let bare = nqp_attr_bare(name);
+    // `nqp::getattr(%h, Map, '$!storage')` / `nqp::getattr(@a, List,
+    // '$!reified')` reach for the raw VMHash / VMArray a Map or List
+    // wraps, so that nqp's bindkey/bindpos can build it in place. In mutsu
+    // the high-level collection and its storage are one node, so the
+    // answer is the raw view of that node (ADR-12666 §3.6): `islist` /
+    // `ishash` 1, the same object on every read, and every write through
+    // it seen by the collection.
+    if matches!(bare, "reified" | "storage")
+        && matches!(obj.view(), ValueView::Array(..) | ValueView::Hash(_))
+    {
+        return obj.raw_storage_view();
+    }
+    if let Some(storage) = crate::runtime::capture_storage::capture_storage_read(obj, bare) {
+        return storage;
+    }
+    // `$*CU`'s `$!check-phasers`: the raw list whose closures run in the
+    // unit's CHECK phase (Qwiratry's `BodyRewrite.install` pushes onto it).
+    if bare == "check-phasers"
+        && let ValueView::RakuAst(node) = obj.view()
+        && node.class == crate::rakuast::RakuAstClass::CompUnit
+    {
+        return crate::unit_values::check_phasers_list();
+    }
+    if bare == "resolver"
+        && let ValueView::RakuAst(node) = obj.view()
+        && node.class == crate::rakuast::RakuAstClass::CompUnit
+    {
+        return Some(crate::runtime::attach_target::compile_resolver_handle());
+    }
+    // Any other attribute of a hash answers with the hash itself.
+    if let ValueView::Hash(_) = obj.view() {
+        return Some(obj.clone());
+    }
+    match obj.view() {
+        ValueView::Pair(key, value) => {
             return match bare {
-                "pos" => obj.match_pos().map(Value::int),
-                "to" => obj.match_to().map(Value::int),
-                "from" => obj.match_from().map(Value::int),
-                "orig" => obj.match_orig(),
-                "made" | "ast" => Some(obj.match_ast().unwrap_or(Value::NIL)),
+                "key" => Some(Value::str(key.clone())),
+                "value" => Some(value.hash_entry_read()),
                 _ => None,
             };
         }
-        // A Proxy subclass instance keeps its attributes in its own cell
-        // (AttrX::Mooish's `nqp::getattr($proxy, AttrProxy, '$!is-set')`).
-        match obj.view() {
-            // `IO::Path`'s `$!os-path` is the absolute path rakudo caches for
-            // its stat-based methods; mutsu stores the path and cwd instead.
-            ValueView::Instance {
-                class_name,
-                attributes,
-                ..
-            } if bare == "os-path" && class_name.resolve() == "IO::Path" => {
-                Self::io_path_os_path(&attributes)
-            }
-            ValueView::Instance { attributes, .. } => {
-                Self::nqp_attr_in_cell(&attributes, bare, name)
-            }
-            ValueView::Proxy {
-                subclass: Some((_, attributes)),
-                ..
-            } => Self::nqp_attr_in_cell(attributes, bare, name),
+        ValueView::ValuePair(key, value) => {
+            return match bare {
+                "key" => Some(key.clone()),
+                "value" => Some(value.hash_entry_read()),
+                _ => None,
+            };
+        }
+        // A Capture's `@!list` is its positionals and `%!hash` its
+        // nameds. Upstream NativeCall reads `@!list` off the `|c` of its
+        // replacement body and hands it to `nqp::nativecall`. Rakudo keeps
+        // both as a raw VMArray / VMHash (ADR-12666 §3.6). The answer
+        // is a fresh one, as rakudo's is one the caller may rebind
+        // elements of without touching the Capture.
+        ValueView::Capture { positional, named } => {
+            return match bare {
+                "list" => Some(Value::vm_array(positional.to_vec())),
+                "hash" => Some(Value::vm_hash((*named).clone())),
+                _ => None,
+            };
+        }
+        // A Junction's `$!type` ("any"/"all"/"one"/"none") and
+        // `$!eigenstates`: MUGS::Util::StructureValidator reads both to
+        // validate against a junction schema. The eigenstates answer is a
+        // fresh list, as rakudo's is a buffer the caller only iterates.
+        // `(A | B) but Optional` is still a Junction underneath.
+        ValueView::Mixin(inner, _) if matches!(inner.view(), ValueView::Junction { .. }) => {
+            return nqp_attr_value(inner, name);
+        }
+        ValueView::Junction { kind, values } => {
+            return match bare {
+                "type" => Some(Value::str_from(match kind {
+                    JunctionKind::Any => "any",
+                    JunctionKind::All => "all",
+                    JunctionKind::One => "one",
+                    JunctionKind::None => "none",
+                })),
+                "eigenstates" => Some(Value::array(values.to_vec())),
+                _ => None,
+            };
+        }
+        // A value with roles mixed in keeps their attributes in its role
+        // cell (`nqp::getattr($r, $r.WHAT, '$!entry-point')` on a routine
+        // that does NativeCall's `Native`), the rest on the inner value.
+        ValueView::Mixin(inner, mixins) => {
+            return mixins
+                .role_attribute_by_name(bare)
+                .or_else(|| nqp_attr_value(inner, name));
+        }
+        _ => {}
+    }
+    // A `Match`'s NQP-level attribute names are not the keys mutsu stores,
+    // and a still-lazy Match is not an `Instance` at all, so neither the
+    // bare-name nor the twigil spelling would find them. rakudo's `$!pos`
+    // is the position the match (or cursor) reached, which `.pos` reads:
+    // mutsu's `to` unless a `)>` marker narrowed `to` short of it. This is what
+    // lets the cursor protocol's `nqp::getattr_i($cursor, Match, '$!pos')`
+    // read where a hand-driven regex got to (#7883).
+    if obj.is_match_instance() {
+        return match bare {
+            "pos" => obj.match_pos().map(Value::int),
+            "to" => obj.match_to().map(Value::int),
+            "from" => obj.match_from().map(Value::int),
+            "orig" => obj.match_orig(),
+            "made" | "ast" => Some(obj.match_ast().unwrap_or(Value::NIL)),
             _ => None,
-        }
-    }
-
-    /// `IO::Path`'s `$!os-path`: its `path` made absolute against its `cwd`
-    /// (the process cwd when it has none), lexically.
-    // Cost: O(p), p = path length.
-    fn io_path_os_path(attributes: &crate::value::InstanceAttrs) -> Option<Value> {
-        let attrs = attributes.as_map();
-        let path = attrs.get("path")?.to_string_value();
-        if path.starts_with('/') {
-            return Some(Value::str(path));
-        }
-        let cwd = match attrs.get("cwd") {
-            Some(c) => std::path::PathBuf::from(c.to_string_value()),
-            None => std::env::current_dir().ok()?,
         };
-        Some(Value::str(cwd.join(path).to_string_lossy().into_owned()))
     }
+    // A Proxy subclass instance keeps its attributes in its own cell
+    // (AttrX::Mooish's `nqp::getattr($proxy, AttrProxy, '$!is-set')`).
+    match obj.view() {
+        // `IO::Path`'s `$!os-path` is the absolute path rakudo caches for
+        // its stat-based methods; mutsu stores the path and cwd instead.
+        ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } if bare == "os-path" && class_name.resolve() == "IO::Path" => {
+            io_path_os_path(&attributes)
+        }
+        ValueView::Instance { attributes, .. } => {
+            nqp_attr_in_cell(&attributes, bare, name)
+        }
+        ValueView::Proxy {
+            subclass: Some((_, attributes)),
+            ..
+        } => nqp_attr_in_cell(attributes, bare, name),
+        _ => None,
+    }
+}
 
-    /// The attribute `bare`/`name` of an instance's attribute cell.
-    // Cost: O(1), a few attribute-map probes.
-    fn nqp_attr_in_cell(
-        attributes: &crate::value::InstanceAttrs,
-        bare: &str,
-        name: &str,
-    ) -> Option<Value> {
-        // Read under the guard: cloning the whole map to read one key made
-        // every getattr O(attributes) (#9134).
-        let attrs = attributes.as_map();
-        if bare == "storage"
-            && let Some(storage) = attrs.get(crate::symbol::wk::hash_storage())
-        {
-            return Some(storage.raw_storage_view().unwrap_or_else(|| storage.clone()));
-        }
-        if bare == "reified"
-            && let Some(storage) = attrs.get(crate::symbol::wk::array_storage())
-        {
-            return Some(storage.raw_storage_view().unwrap_or_else(|| storage.clone()));
-        }
-        attrs
-            .get_vivify(bare)
-            .or_else(|| {
-                if bare == name {
-                    None
-                } else {
-                    attrs.get_vivify(name)
-                }
-            })
-            .cloned()
+/// `IO::Path`'s `$!os-path`: its `path` made absolute against its `cwd`
+/// (the process cwd when it has none), lexically.
+// Cost: O(p), p = path length.
+fn io_path_os_path(attributes: &crate::value::InstanceAttrs) -> Option<Value> {
+    let attrs = attributes.as_map();
+    let path = attrs.get("path")?.to_string_value();
+    if path.starts_with('/') {
+        return Some(Value::str(path));
     }
+    let cwd = match attrs.get("cwd") {
+        Some(c) => std::path::PathBuf::from(c.to_string_value()),
+        None => std::env::current_dir().ok()?,
+    };
+    Some(Value::str(cwd.join(path).to_string_lossy().into_owned()))
+}
+
+/// The attribute `bare`/`name` of an instance's attribute cell.
+// Cost: O(1), a few attribute-map probes.
+fn nqp_attr_in_cell(
+    attributes: &crate::value::InstanceAttrs,
+    bare: &str,
+    name: &str,
+) -> Option<Value> {
+    // Read under the guard: cloning the whole map to read one key made
+    // every getattr O(attributes) (#9134).
+    let attrs = attributes.as_map();
+    if bare == "storage"
+        && let Some(storage) = attrs.get(crate::symbol::wk::hash_storage())
+    {
+        return Some(storage.raw_storage_view().unwrap_or_else(|| storage.clone()));
+    }
+    if bare == "reified"
+        && let Some(storage) = attrs.get(crate::symbol::wk::array_storage())
+    {
+        return Some(storage.raw_storage_view().unwrap_or_else(|| storage.clone()));
+    }
+    attrs
+        .get_vivify(bare)
+        .or_else(|| {
+            if bare == name {
+                None
+            } else {
+                attrs.get_vivify(name)
+            }
+        })
+        .cloned()
 }

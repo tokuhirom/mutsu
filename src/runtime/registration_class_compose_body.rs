@@ -308,20 +308,10 @@ impl Interpreter {
         saved: Vec<(String, Option<Value>)>,
     ) {
         for (key, value) in saved {
-            Self::restore_env_entry(&mut self.env, &key, value);
+            restore_env_entry(&mut self.env, &key, value);
         }
     }
 
-    pub(super) fn restore_env_entry(env: &mut crate::env::Env, key: &str, saved: Option<Value>) {
-        match saved {
-            Some(value) => {
-                env.insert(key.to_string(), value);
-            }
-            None => {
-                env.remove(key);
-            }
-        }
-    }
 
     /// Runs a role's deferred body for the class `cx` is composing. Rakudo
     /// composes at the END of the class, so the body's `::?CLASS.^attributes`
@@ -408,7 +398,7 @@ impl Interpreter {
         self.set_current_package(saved_package);
         for param_name in role_param_values.keys() {
             if type_capture_names.contains(param_name) {
-                self.env.remove(&Self::type_capture_marker_key(param_name));
+                self.env.remove(&crate::runtime::types::type_capture_marker_key(param_name));
             }
         }
         result
@@ -1072,7 +1062,7 @@ impl Interpreter {
             // closed over this class's own aggregate (#17854).
             for (name, saved) in saved_body_bindings {
                 if !bound.contains(&name) {
-                    Self::restore_env_entry(&mut self.env, &name, saved);
+                    restore_env_entry(&mut self.env, &name, saved);
                 }
             }
             self.restore_role_body_constant_bindings(saved_constant_bindings);
@@ -1124,7 +1114,7 @@ impl Interpreter {
         // Remove type capture markers; the captures themselves are put back
         // with the value parameters below.
         for param_name in role_param_values.keys() {
-            self.env.remove(&Self::type_capture_marker_key(param_name));
+            self.env.remove(&crate::runtime::types::type_capture_marker_key(param_name));
         }
         for (param_name, prior) in shadowed_params {
             self.env.insert(param_name, prior);
@@ -1360,6 +1350,17 @@ impl Interpreter {
         }
     }
 
+}
+
+pub(super) fn restore_env_entry(env: &mut crate::env::Env, key: &str, saved: Option<Value>) {
+    match saved {
+        Some(value) => {
+            env.insert(key.to_string(), value);
+        }
+        None => {
+            env.remove(key);
+        }
+    }
 }
 
 impl crate::runtime::type_state::TypeState {

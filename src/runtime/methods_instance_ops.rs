@@ -533,7 +533,7 @@ impl Interpreter {
         if cycle_hit {
             return Some(Ok(Value::str(format!(
                 "(my \\{} = {})",
-                Self::raku_leaf_backref_name(&class_key, target_id),
+                crate::runtime::methods_raku_dispatch::raku_leaf_backref_name(&class_key, target_id),
                 body
             ))));
         }
@@ -591,34 +591,6 @@ impl Interpreter {
         Some(Ok(value))
     }
 
-    /// Dispatch an auto-generated accessor through its method-wrap chain.
-    /// `callsame` in the wrapper advances to the terminal accessor entry that
-    /// `dispatch_next_candidate` consumes without re-entering this chain.
-    ///
-    /// `terminal` is the chain's final `DeferralEntry::Accessor`; its
-    /// `want_container` asks for the attribute's container rather than its
-    /// value.
-    /// Whether a `.wrap` wrapper hands its result back as a container (`is
-    /// rw` / `is raw`). A `Method` object found with `.^find_method` (a role's
-    /// `method w($self: |c) is rw`, Staticish's wrappers) carries the callable
-    /// that runs it; its traits are that callable's.
-    // Cost: O(1).
-    fn wrapper_declares_container_return(wrapper: &Value) -> bool {
-        match wrapper.view() {
-            ValueView::Sub(data) => data.declares_container_return(),
-            ValueView::Instance {
-                class_name,
-                attributes,
-                ..
-            } if crate::sym_in!(class_name, "Method" | "Submethod") => attributes
-                .as_map()
-                .get("__mutsu_method_callable")
-                .is_some_and(|callable| {
-                    matches!(callable.view(), ValueView::Sub(data) if data.declares_container_return())
-                }),
-            _ => false,
-        }
-    }
 
     pub(crate) fn dispatch_wrapped_attribute_accessor(
         &mut self,
@@ -646,7 +618,7 @@ impl Interpreter {
         *want_container = *want_container
             && chain
                 .iter()
-                .all(|(_, w)| Self::wrapper_declares_container_return(w));
+                .all(|(_, w)| wrapper_declares_container_return(w));
         let wants_container = *want_container;
         self.push_method_samewith_context(receiver_class, method, &args, Some(target.clone()));
         self.dispatch.push_wrapped_accessor_dispatch_frame(
@@ -958,7 +930,7 @@ impl Interpreter {
                 && !self.grammar_has_user_method(&class_name.resolve(), method)
             {
                 let cls = class_name.resolve();
-                if Self::native_method_blocks_on_other_thread(&cls, method) {
+                if crate::runtime::native_methods::native_method_blocks_on_other_thread(&cls, method) {
                     let snapshot = attributes.to_map();
                     return self.call_native_instance_method(&cls, &snapshot, method, args);
                 }
@@ -1893,7 +1865,7 @@ impl Interpreter {
             // mints the same type its type object does.
             "new_type"
                 if matches!(target.view(), ValueView::Instance { class_name, .. }
-                    if Self::is_metamodel_class_name(&class_name.resolve())
+                    if crate::runtime::accessors_state::is_metamodel_class_name(&class_name.resolve())
                         || self.is_metamodel_how_class(&class_name.resolve())) =>
             {
                 let how_class = match target.view() {
@@ -1964,7 +1936,7 @@ impl Interpreter {
                 // call args straight through (e.g. `self.methods($obj, :local)`
                 // in a custom `compose` — `advent2011-day14` AOP).
                 if let ValueView::Instance { class_name, .. } = target.view()
-                    && Self::is_classhow_method(method)
+                    && crate::runtime::methods_native_bypass::is_classhow_method(method)
                     && self.is_metamodel_how_class(&class_name.resolve())
                 {
                     let mut how_args = args.to_vec();
@@ -2388,17 +2360,47 @@ impl Interpreter {
         }
     }
 
-    /// Whether a routine body is exactly a yada stub (`...`/`!!!`/`???`), which
-    /// parses to a single `__mutsu_stub_die`/`__mutsu_stub_warn` call. `SetLine`
-    /// annotations don't count; anything beyond the lone stub makes it non-yada
-    /// (`sub f { ...; 2 }` is not a stub).
-    pub(super) fn sub_body_is_yada_stub(body: &[crate::ast::Stmt]) -> bool {
-        use crate::ast::{Expr, Stmt};
-        let meaningful: Vec<&Stmt> = body.iter().filter(|s| !s.is_marker()).collect();
-        meaningful.len() == 1
-            && matches!(meaningful[0], Stmt::Expr(Expr::Call { name, .. })
-                if crate::ast::stub::is_marker(name.as_str()))
+}
+
+/// Dispatch an auto-generated accessor through its method-wrap chain.
+/// `callsame` in the wrapper advances to the terminal accessor entry that
+/// `dispatch_next_candidate` consumes without re-entering this chain.
+///
+/// `terminal` is the chain's final `DeferralEntry::Accessor`; its
+/// `want_container` asks for the attribute's container rather than its
+/// value.
+/// Whether a `.wrap` wrapper hands its result back as a container (`is
+/// rw` / `is raw`). A `Method` object found with `.^find_method` (a role's
+/// `method w($self: |c) is rw`, Staticish's wrappers) carries the callable
+/// that runs it; its traits are that callable's.
+// Cost: O(1).
+fn wrapper_declares_container_return(wrapper: &Value) -> bool {
+    match wrapper.view() {
+        ValueView::Sub(data) => data.declares_container_return(),
+        ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } if crate::sym_in!(class_name, "Method" | "Submethod") => attributes
+            .as_map()
+            .get("__mutsu_method_callable")
+            .is_some_and(|callable| {
+                matches!(callable.view(), ValueView::Sub(data) if data.declares_container_return())
+            }),
+        _ => false,
     }
+}
+
+/// Whether a routine body is exactly a yada stub (`...`/`!!!`/`???`), which
+/// parses to a single `__mutsu_stub_die`/`__mutsu_stub_warn` call. `SetLine`
+/// annotations don't count; anything beyond the lone stub makes it non-yada
+/// (`sub f { ...; 2 }` is not a stub).
+pub(super) fn sub_body_is_yada_stub(body: &[crate::ast::Stmt]) -> bool {
+    use crate::ast::{Expr, Stmt};
+    let meaningful: Vec<&Stmt> = body.iter().filter(|s| !s.is_marker()).collect();
+    meaningful.len() == 1
+        && matches!(meaningful[0], Stmt::Expr(Expr::Call { name, .. })
+            if crate::ast::stub::is_marker(name.as_str()))
 }
 
 /// Format an operator name for display.

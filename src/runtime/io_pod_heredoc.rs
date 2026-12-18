@@ -26,7 +26,7 @@ impl Interpreter {
         let mut pod_depth = 0usize;
         let mut idx = 0usize;
         while idx < lines.len() {
-            if let Some((directive, _)) = Self::active_pod_directive(lines[idx], None) {
+            if let Some((directive, _)) = crate::runtime::io_pod_entries::active_pod_directive(lines[idx], None) {
                 match directive {
                     "begin" => pod_depth += 1,
                     "end" => pod_depth = pod_depth.saturating_sub(1),
@@ -39,7 +39,7 @@ impl Interpreter {
                 idx += 1;
                 continue;
             }
-            let terminators = Self::heredoc_terminators_in_line(lines[idx]);
+            let terminators = heredoc_terminators_in_line(lines[idx]);
             if terminators.is_empty() {
                 idx += 1;
                 continue;
@@ -60,87 +60,90 @@ impl Interpreter {
         inside
     }
 
-    /// The heredoc terminators opened on a single source line, in order.
-    pub(super) fn heredoc_terminators_in_line(line: &str) -> Vec<String> {
-        let mut out = Vec::new();
-        let mut pos = 0usize;
-        while let Some(found) = line[pos..].find(":to") {
-            let at = pos + found;
-            pos = at + ":to".len();
-            if !Self::opens_quote_with_to_adverb(&line[..at]) {
-                continue;
-            }
-            if let Some(terminator) = Self::heredoc_delimiter_text(&line[pos..]) {
-                out.push(terminator);
-            }
-        }
-        out
-    }
 
-    /// Whether the text preceding a `:to` is a quote construct it can adverb
-    /// (`q`, `qq`, `Q`, each optionally carrying earlier adverbs as in
-    /// `q:b:to`). Guards against unrelated `:to` text such as a `/:to/` regex.
-    fn opens_quote_with_to_adverb(before: &str) -> bool {
-        let mut head = before;
-        // Walk back over any earlier `:adverb` groups.
-        loop {
-            let trimmed = head.trim_end();
-            let Some(colon) = trimmed.rfind(':') else {
-                break;
-            };
-            let name = &trimmed[colon + 1..];
-            if name.is_empty()
-                || !name
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-            {
-                break;
-            }
-            head = &trimmed[..colon];
-        }
-        let head = head.trim_end();
-        let Some(prefix) = head
-            .strip_suffix("qq")
-            .or_else(|| head.strip_suffix('q'))
-            .or_else(|| head.strip_suffix('Q'))
-        else {
-            return false;
-        };
-        // `Xq:to` is an identifier ending in `q`, not a quote construct.
-        !prefix
-            .chars()
-            .next_back()
-            .is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '-')
-    }
 
-    /// Read the terminator out of the delimiter that follows `:to`
-    /// (`/END/`, `"END"`, `<END>`, ... — plus any further adverbs in between).
-    fn heredoc_delimiter_text(after_to: &str) -> Option<String> {
-        let mut rest = after_to.trim_start();
-        while let Some(adverb) = rest.strip_prefix(':') {
-            let end = adverb
-                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
-                .unwrap_or(adverb.len());
-            if end == 0 {
-                break;
-            }
-            rest = adverb[end..].trim_start();
+}
+
+/// The heredoc terminators opened on a single source line, in order.
+pub(super) fn heredoc_terminators_in_line(line: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut pos = 0usize;
+    while let Some(found) = line[pos..].find(":to") {
+        let at = pos + found;
+        pos = at + ":to".len();
+        if !opens_quote_with_to_adverb(&line[..at]) {
+            continue;
         }
-        let open = rest.chars().next()?;
-        if open.is_alphanumeric() || open.is_whitespace() {
-            return None;
+        if let Some(terminator) = heredoc_delimiter_text(&line[pos..]) {
+            out.push(terminator);
         }
-        let close = match open {
-            '(' => ')',
-            '[' => ']',
-            '{' => '}',
-            '<' => '>',
-            other => other,
-        };
-        let body = &rest[open.len_utf8()..];
-        let end = body.find(close)?;
-        Some(body[..end].trim().to_string())
     }
+    out
+}
+
+/// Whether the text preceding a `:to` is a quote construct it can adverb
+/// (`q`, `qq`, `Q`, each optionally carrying earlier adverbs as in
+/// `q:b:to`). Guards against unrelated `:to` text such as a `/:to/` regex.
+fn opens_quote_with_to_adverb(before: &str) -> bool {
+    let mut head = before;
+    // Walk back over any earlier `:adverb` groups.
+    loop {
+        let trimmed = head.trim_end();
+        let Some(colon) = trimmed.rfind(':') else {
+            break;
+        };
+        let name = &trimmed[colon + 1..];
+        if name.is_empty()
+            || !name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        {
+            break;
+        }
+        head = &trimmed[..colon];
+    }
+    let head = head.trim_end();
+    let Some(prefix) = head
+        .strip_suffix("qq")
+        .or_else(|| head.strip_suffix('q'))
+        .or_else(|| head.strip_suffix('Q'))
+    else {
+        return false;
+    };
+    // `Xq:to` is an identifier ending in `q`, not a quote construct.
+    !prefix
+        .chars()
+        .next_back()
+        .is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '-')
+}
+
+/// Read the terminator out of the delimiter that follows `:to`
+/// (`/END/`, `"END"`, `<END>`, ... — plus any further adverbs in between).
+fn heredoc_delimiter_text(after_to: &str) -> Option<String> {
+    let mut rest = after_to.trim_start();
+    while let Some(adverb) = rest.strip_prefix(':') {
+        let end = adverb
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+            .unwrap_or(adverb.len());
+        if end == 0 {
+            break;
+        }
+        rest = adverb[end..].trim_start();
+    }
+    let open = rest.chars().next()?;
+    if open.is_alphanumeric() || open.is_whitespace() {
+        return None;
+    }
+    let close = match open {
+        '(' => ')',
+        '[' => ']',
+        '{' => '}',
+        '<' => '>',
+        other => other,
+    };
+    let body = &rest[open.len_utf8()..];
+    let end = body.find(close)?;
+    Some(body[..end].trim().to_string())
 }
 
 #[cfg(test)]

@@ -373,8 +373,8 @@ impl Interpreter {
         // budget per call (`tests/routine_package_switch_budget.rs`) is ~0.
         static TOPIC: std::sync::LazyLock<Symbol> = std::sync::LazyLock::new(|| Symbol::intern("_"));
         let topic = *TOPIC;
-        if Self::env_type_constraint_seen_for(topic) {
-            self.env.remove_sym(Self::type_meta_key_for_sym(topic));
+        if crate::runtime::runtime_var_meta::env_type_constraint_seen_for(topic) {
+            self.env.remove_sym(crate::runtime::runtime_var_meta::type_meta_key_for_sym(topic));
         }
     }
 
@@ -700,55 +700,6 @@ impl Interpreter {
         self.routine_stack.top_fixtures_mut()?.invocant.as_mut()
     }
 
-    /// The invocant a method run as a function (a method literal, a `my
-    /// method` handed to a Proxy) is called with: its leading implicit `self`
-    /// parameter takes the first positional argument. `None` for any other
-    /// callable.
-    // Cost: O(a) in the leading named arguments.
-    pub(crate) fn function_invocant_arg(
-        param_defs: &[crate::ast::ParamDef],
-        params: &[String],
-        args: &[Value],
-    ) -> Option<Value> {
-        let implicit = match param_defs.first() {
-            Some(pd) => {
-                (pd.name == "self" && pd.is_implicit_invocant())
-                    // `method m { ... }` handed out as an object (`^find_method`)
-                    // keeps its anonymous invocant slot.
-                    || (pd.is_invocant && pd.name.is_empty())
-            }
-            None => {
-                params.first().is_some_and(|p| p == "self")
-                    && !crate::ast::param_names_declare_self_lexical(params)
-            }
-        };
-        let mut positional = args
-            .iter()
-            .filter(|v| !matches!(v.view(), ValueView::Pair(_, _)));
-        if implicit {
-            // The invocant is the object, not the caller's variable holding
-            // it (`m($o, 5)` runs `$o.&m(5)`).
-            return positional.next().map(|v| match v.view() {
-                ValueView::VarRef { value, .. } => value.deref_container(),
-                _ => v.deref_container(),
-            });
-        }
-        // An explicit invocant spelled `$self:` takes the leading positional.
-        // A plain routine's ordinary `$self` parameter is a lexical of its
-        // own (`LEX_SELF`), never the invocant: a creator's record answers
-        // the `self` term.
-        let mut index = 0usize;
-        for pd in param_defs {
-            if pd.named || pd.slurpy || pd.double_slurpy {
-                continue;
-            }
-            if pd.is_invocant && pd.declares_self_lexical() {
-                return positional.nth(index).cloned();
-            }
-            index += 1;
-        }
-        None
-    }
 
     /// The invocant of the frame just pushed for a call of a method run as a
     /// function, once its parameters are bound: [`Self::function_invocant_arg`],
@@ -762,7 +713,7 @@ impl Interpreter {
         params: &[String],
         args: &[Value],
     ) -> Option<Value> {
-        let invocant = Self::function_invocant_arg(param_defs, params, args).or_else(|| {
+        let invocant = function_invocant_arg(param_defs, params, args).or_else(|| {
             let defaulted = param_defs
                 .first()
                 .is_some_and(|pd| pd.name == "self" && pd.is_implicit_invocant() && pd.default.is_some());
@@ -1194,26 +1145,6 @@ impl Interpreter {
         }
     }
 
-    /// Methods of `Attribute` handled inline in `methods_instance_ops.rs`.
-    // Cost: O(1), a match over a fixed set of names.
-    fn is_attribute_mop_method(method: &str) -> bool {
-        matches!(
-            method,
-            "set_build"
-                | "name"
-                | "type"
-                | "has_accessor"
-                | "set_rw"
-                | "rw"
-                | "readonly"
-                | "required"
-                | "build"
-                | "get_value"
-                | "set_value"
-                | "package"
-                | "container"
-        )
-    }
 
     /// Check if a value can respond to a given method name.
     pub(crate) fn value_can_method(&mut self, value: &Value, method: &str) -> bool {
@@ -1247,7 +1178,7 @@ impl Interpreter {
         // `$attr does Injector::Injected::Attribute`).
         if let ValueView::Instance { class_name, .. } = value.view()
             && crate::value::attribute_class::is_attribute_class(class_name)
-            && Self::is_attribute_mop_method(method)
+            && is_attribute_mop_method(method)
         {
             return true;
         }
@@ -1611,7 +1542,7 @@ impl Interpreter {
     /// package), unmemoized: for a rare fallback probe, not a hot path.
     // Cost: O(d), d = nesting depth of `package`.
     pub(crate) fn bare_name_packages_for(&self, package: Symbol) -> Vec<String> {
-        Self::compute_bare_name_packages(package, None)
+        compute_bare_name_packages(package, None)
             .iter()
             .map(|s| s.as_str().to_string())
             .collect()
@@ -1644,7 +1575,7 @@ impl Interpreter {
             return hit.clone();
         }
         let computed: crate::runtime::BareNamePackages =
-            Self::compute_bare_name_packages(cur_sym, lexical_sym);
+            compute_bare_name_packages(cur_sym, lexical_sym);
         self.caches
             .bare_name_packages_memo
             .borrow_mut()
@@ -1652,89 +1583,6 @@ impl Interpreter {
         computed
     }
 
-    /// The pure derivation behind [`Self::bare_name_packages_syms`]: everything
-    /// it reads is in its two arguments, which is what makes the memo need no
-    /// invalidation.
-    fn compute_bare_name_packages(
-        cur_sym: Symbol,
-        lexical_sym: Option<Symbol>,
-    ) -> crate::runtime::BareNamePackages {
-        let global = crate::symbol::wk::global_package();
-        let cur = cur_sym.as_str();
-        if cur_sym == global {
-            return match lexical_sym {
-                // A role method composed into a GLOBAL class runs with
-                // `cur` = GLOBAL; its lexical package still sits inside the
-                // module that declared the role, whose subs stay reachable.
-                Some(sym) if sym != global => {
-                    let base = sym.as_str();
-                    let base = Symbol::intern(base.split('[').next().unwrap_or(base));
-                    let mut out = vec![sym];
-                    for anc in crate::qualified::package_ancestors(base).skip(1) {
-                        if !crate::qualified::is_global_package(anc) && !out.contains(&anc) {
-                            out.push(anc);
-                        }
-                    }
-                    out.push(cur_sym);
-                    out.into()
-                }
-                _ => vec![cur_sym].into(),
-            };
-        }
-        // A `state`-variable scope key is not a package at all; treat it as
-        // GLOBAL-only rather than walking its mangled segments.
-        if cur.starts_with("__state_") {
-            return vec![cur_sym, global].into();
-        }
-        // A mangled sub/closure scope (`Pkg::&name/2`, `Pkg::&<closure>/7`)
-        // carries its real package as the part before `::&`. Walk outwards from
-        // that, not from the mangled key.
-        let head = cur.split("::&").next().unwrap_or("");
-        // A parameterised role's current-package spelling carries its type
-        // argument in brackets (`Bar::Holder[Bar::Comparable]`), and that
-        // argument can itself be a namespaced type name with its own `::`
-        // (`Algorithm::MinMaxHeap[Algorithm::MinMaxHeap::Comparable]`).
-        // Walking outward with a plain `rsplit_once("::")` would then split
-        // *inside* the bracket instead of at the real enclosing-package
-        // boundary, producing garbage segments and never yielding the
-        // role's own bare name (`Bar::Holder`) as a search package -- so a
-        // bare routine imported into the role's file (a custom `infix:<...>`
-        // operator, say) became unreachable from the role's own methods the
-        // moment it was instantiated with a `::`-qualified type argument.
-        // The bracket is a type argument, never a nested package, so the
-        // walk must start from the part before the first `[`.
-        let head = head.split('[').next().unwrap_or(head);
-        let mut out = vec![cur_sym];
-        if let Some(sym) = lexical_sym
-            && sym != global
-            && !out.contains(&sym)
-        {
-            out.push(sym);
-        }
-        for probe in crate::qualified::package_ancestors(Symbol::intern(head)) {
-            if probe == global {
-                break;
-            }
-            if probe != cur_sym {
-                out.push(probe);
-            }
-        }
-        // The routine's own lexical package encloses it just as `cur` does. A
-        // method of a role mixed into a value runs under the mixin's synthetic
-        // name (`Any+{R::W}`), whose outward walk never reaches the role's
-        // enclosing package `R`, so the lexical package's ancestors are the
-        // only way a `multi sub` declared in `R`'s body stays reachable.
-        if let Some(pkg) = lexical_sym.map(|s| s.as_str()) {
-            let base = Symbol::intern(pkg.split('[').next().unwrap_or(pkg));
-            for sym in crate::qualified::package_ancestors(base).skip(1) {
-                if !crate::qualified::is_global_package(sym) && !out.contains(&sym) {
-                    out.push(sym);
-                }
-            }
-        }
-        out.push(global);
-        out.into()
-    }
 
     /// Interior-mutable variant for the `&self` regex matcher: the package is
     /// an atomic symbol id, so a temporary switch (e.g. into a cross-package
@@ -1749,6 +1597,161 @@ impl Interpreter {
         self.current_package_sym
             .store(sym.id(), std::sync::atomic::Ordering::Relaxed);
     }
+}
+
+/// The invocant a method run as a function (a method literal, a `my
+/// method` handed to a Proxy) is called with: its leading implicit `self`
+/// parameter takes the first positional argument. `None` for any other
+/// callable.
+// Cost: O(a) in the leading named arguments.
+pub(crate) fn function_invocant_arg(
+    param_defs: &[crate::ast::ParamDef],
+    params: &[String],
+    args: &[Value],
+) -> Option<Value> {
+    let implicit = match param_defs.first() {
+        Some(pd) => {
+            (pd.name == "self" && pd.is_implicit_invocant())
+                // `method m { ... }` handed out as an object (`^find_method`)
+                // keeps its anonymous invocant slot.
+                || (pd.is_invocant && pd.name.is_empty())
+        }
+        None => {
+            params.first().is_some_and(|p| p == "self")
+                && !crate::ast::param_names_declare_self_lexical(params)
+        }
+    };
+    let mut positional = args
+        .iter()
+        .filter(|v| !matches!(v.view(), ValueView::Pair(_, _)));
+    if implicit {
+        // The invocant is the object, not the caller's variable holding
+        // it (`m($o, 5)` runs `$o.&m(5)`).
+        return positional.next().map(|v| match v.view() {
+            ValueView::VarRef { value, .. } => value.deref_container(),
+            _ => v.deref_container(),
+        });
+    }
+    // An explicit invocant spelled `$self:` takes the leading positional.
+    // A plain routine's ordinary `$self` parameter is a lexical of its
+    // own (`LEX_SELF`), never the invocant: a creator's record answers
+    // the `self` term.
+    let mut index = 0usize;
+    for pd in param_defs {
+        if pd.named || pd.slurpy || pd.double_slurpy {
+            continue;
+        }
+        if pd.is_invocant && pd.declares_self_lexical() {
+            return positional.nth(index).cloned();
+        }
+        index += 1;
+    }
+    None
+}
+
+/// Methods of `Attribute` handled inline in `methods_instance_ops.rs`.
+// Cost: O(1), a match over a fixed set of names.
+fn is_attribute_mop_method(method: &str) -> bool {
+    matches!(
+        method,
+        "set_build"
+            | "name"
+            | "type"
+            | "has_accessor"
+            | "set_rw"
+            | "rw"
+            | "readonly"
+            | "required"
+            | "build"
+            | "get_value"
+            | "set_value"
+            | "package"
+            | "container"
+    )
+}
+
+/// The pure derivation behind [`crate::runtime::Interpreter::bare_name_packages_syms`]: everything
+/// it reads is in its two arguments, which is what makes the memo need no
+/// invalidation.
+fn compute_bare_name_packages(
+    cur_sym: Symbol,
+    lexical_sym: Option<Symbol>,
+) -> crate::runtime::BareNamePackages {
+    let global = crate::symbol::wk::global_package();
+    let cur = cur_sym.as_str();
+    if cur_sym == global {
+        return match lexical_sym {
+            // A role method composed into a GLOBAL class runs with
+            // `cur` = GLOBAL; its lexical package still sits inside the
+            // module that declared the role, whose subs stay reachable.
+            Some(sym) if sym != global => {
+                let base = sym.as_str();
+                let base = Symbol::intern(base.split('[').next().unwrap_or(base));
+                let mut out = vec![sym];
+                for anc in crate::qualified::package_ancestors(base).skip(1) {
+                    if !crate::qualified::is_global_package(anc) && !out.contains(&anc) {
+                        out.push(anc);
+                    }
+                }
+                out.push(cur_sym);
+                out.into()
+            }
+            _ => vec![cur_sym].into(),
+        };
+    }
+    // A `state`-variable scope key is not a package at all; treat it as
+    // GLOBAL-only rather than walking its mangled segments.
+    if cur.starts_with("__state_") {
+        return vec![cur_sym, global].into();
+    }
+    // A mangled sub/closure scope (`Pkg::&name/2`, `Pkg::&<closure>/7`)
+    // carries its real package as the part before `::&`. Walk outwards from
+    // that, not from the mangled key.
+    let head = cur.split("::&").next().unwrap_or("");
+    // A parameterised role's current-package spelling carries its type
+    // argument in brackets (`Bar::Holder[Bar::Comparable]`), and that
+    // argument can itself be a namespaced type name with its own `::`
+    // (`Algorithm::MinMaxHeap[Algorithm::MinMaxHeap::Comparable]`).
+    // Walking outward with a plain `rsplit_once("::")` would then split
+    // *inside* the bracket instead of at the real enclosing-package
+    // boundary, producing garbage segments and never yielding the
+    // role's own bare name (`Bar::Holder`) as a search package -- so a
+    // bare routine imported into the role's file (a custom `infix:<...>`
+    // operator, say) became unreachable from the role's own methods the
+    // moment it was instantiated with a `::`-qualified type argument.
+    // The bracket is a type argument, never a nested package, so the
+    // walk must start from the part before the first `[`.
+    let head = head.split('[').next().unwrap_or(head);
+    let mut out = vec![cur_sym];
+    if let Some(sym) = lexical_sym
+        && sym != global
+        && !out.contains(&sym)
+    {
+        out.push(sym);
+    }
+    for probe in crate::qualified::package_ancestors(Symbol::intern(head)) {
+        if probe == global {
+            break;
+        }
+        if probe != cur_sym {
+            out.push(probe);
+        }
+    }
+    // The routine's own lexical package encloses it just as `cur` does. A
+    // method of a role mixed into a value runs under the mixin's synthetic
+    // name (`Any+{R::W}`), whose outward walk never reaches the role's
+    // enclosing package `R`, so the lexical package's ancestors are the
+    // only way a `multi sub` declared in `R`'s body stays reachable.
+    if let Some(pkg) = lexical_sym.map(|s| s.as_str()) {
+        let base = Symbol::intern(pkg.split('[').next().unwrap_or(pkg));
+        for sym in crate::qualified::package_ancestors(base).skip(1) {
+            if !crate::qualified::is_global_package(sym) && !out.contains(&sym) {
+                out.push(sym);
+            }
+        }
+    }
+    out.push(global);
+    out.into()
 }
 
 /// RAII guard returned by [`Interpreter::enter_package_guarded_sym`]. Restores

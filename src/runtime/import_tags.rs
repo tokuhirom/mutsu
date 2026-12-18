@@ -8,23 +8,21 @@
 
 use super::*;
 
-impl Interpreter {
 
-    /// `X::Import::NoSuchTag` for a `use` of `module` asking for `tag`.
-    // Cost: O(1).
-    pub(crate) fn no_such_import_tag(module: &str, tag: &str) -> RuntimeError {
-        let message = format!("Error while importing from '{module}': no such tag '{tag}'");
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("source-package".to_string(), Value::str(module.to_string()));
-        attrs.insert("tag".to_string(), Value::str(tag.to_string()));
-        attrs.insert("message".to_string(), Value::str(message.clone()));
-        let mut err = RuntimeError::new(message);
-        err.exception = Some(Box::new(Value::make_instance(
-            crate::symbol::Symbol::intern("X::Import::NoSuchTag"),
-            attrs,
-        )));
-        err
-    }
+/// `X::Import::NoSuchTag` for a `use` of `module` asking for `tag`.
+// Cost: O(1).
+pub(crate) fn no_such_import_tag(module: &str, tag: &str) -> RuntimeError {
+    let message = format!("Error while importing from '{module}': no such tag '{tag}'");
+    let mut attrs = std::collections::HashMap::new();
+    attrs.insert("source-package".to_string(), Value::str(module.to_string()));
+    attrs.insert("tag".to_string(), Value::str(tag.to_string()));
+    attrs.insert("message".to_string(), Value::str(message.clone()));
+    let mut err = RuntimeError::new(message);
+    err.exception = Some(Box::new(Value::make_instance(
+        crate::symbol::Symbol::intern("X::Import::NoSuchTag"),
+        attrs,
+    )));
+    err
 }
 
 impl crate::runtime::module_state::ModuleState {

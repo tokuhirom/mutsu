@@ -125,7 +125,7 @@ impl Interpreter {
             return None;
         }
         let appended = self.locals.get(slot as usize)?.with_deref(|target| {
-            if !Self::lex_free_servable(target, LexFreeKind::Array)
+            if !crate::vm::vm_lexsub_free_slot::lex_free_servable(target, LexFreeKind::Array)
                 || !target.as_array_data().is_some_and(|data| {
                     !data.has_native_backing()
                         && data.declared_type.as_deref() == Some("array[str]")

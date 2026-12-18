@@ -465,7 +465,7 @@ impl Interpreter {
                 .attr_default_classes(owner.as_str(), receiver.as_str()),
             container_params: def.has_container_params(),
             private,
-            named_slurpy: Self::method_has_light_named_slurpy(def),
+            named_slurpy: crate::vm::vm_method_named_slurpy::method_has_light_named_slurpy(def),
             kernel,
             kernel_body,
             slot_body,

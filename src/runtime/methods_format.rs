@@ -48,10 +48,6 @@ pub(super) fn positional_param(name: &str) -> ParamDef {
 }
 
 impl Interpreter {
-    /// True if `value` is a `Format` instance.
-    pub(super) fn is_format_instance(value: &Value) -> bool {
-        matches!(value.view(), ValueView::Instance { class_name, .. } if class_name.resolve() == "Format")
-    }
 
     /// The format string of a `Format`: the `Str` payload it carries as the
     /// `Str` subclass it is (ADR-11276 §9.153). `None` for anything else,
@@ -143,21 +139,6 @@ impl Interpreter {
         Ok(Value::str(super::sprintf::format_sprintf_args(fmt, args)))
     }
 
-    /// Throw `X::Str::Sprintf::Directives::Count` for an arity mismatch during `.fmt`.
-    fn format_throw_arity(fmt: &str, args_have: usize, args_used: usize) -> RuntimeError {
-        let mut attrs = HashMap::new();
-        attrs.insert("args-have".to_string(), Value::int(args_have as i64));
-        attrs.insert("args-used".to_string(), Value::int(args_used as i64));
-        attrs.insert("format".to_string(), Value::str(fmt.to_string()));
-        let message = super::sprintf::directives_count_message(fmt, args_used, args_have);
-        attrs.insert("message".to_string(), Value::str(message.clone()));
-        let mut err = RuntimeError::new(message);
-        err.exception = Some(Box::new(Value::make_instance(
-            Symbol::intern("X::Str::Sprintf::Directives::Count"),
-            attrs,
-        )));
-        err
-    }
 
     /// `Format.handle-iterator`: render a sequence of values, batching by the
     /// format's directive count and joining with `separator`.
@@ -173,7 +154,7 @@ impl Interpreter {
             if items.is_empty() {
                 return Ok(Value::str(String::new()));
             }
-            return Err(Self::format_throw_arity(fmt, 0, 1));
+            return Err(format_throw_arity(fmt, 0, 1));
         }
 
         let mut parts: Vec<String> = Vec::new();
@@ -183,7 +164,7 @@ impl Interpreter {
             let batch = &items[idx..end];
             if batch.len() < count {
                 // A non-empty short batch is an arity error.
-                return Err(Self::format_throw_arity(fmt, batch.len(), count));
+                return Err(format_throw_arity(fmt, batch.len(), count));
             }
             parts.push(Self::format_render(fmt, batch)?.to_string_value());
             idx = end;
@@ -200,7 +181,7 @@ impl Interpreter {
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
         let format_arg = args.first()?;
-        if !Self::is_format_instance(format_arg) || self.types.has_class("Format") {
+        if !is_format_instance(format_arg) || self.types.has_class("Format") {
             return None;
         }
         let fmt = Self::format_string_of(format_arg)?;
@@ -224,7 +205,7 @@ impl Interpreter {
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
         let format_arg = args.first()?;
-        if args.len() != 1 || Self::is_format_instance(format_arg) {
+        if args.len() != 1 || is_format_instance(format_arg) {
             return None;
         }
         let fmt = format_arg.to_string_value();
@@ -332,33 +313,17 @@ impl Interpreter {
 
         // Lazy sequences cannot be formatted.
         if Self::is_lazy_for_coerce(target) {
-            return Err(Self::cannot_lazy_fmt());
+            return Err(cannot_lazy_fmt());
         }
 
         let items = self.fmt_items_for_format(target, count)?;
         let separator = match args.get(1) {
             Some(sep) => sep.to_string_value(),
-            None => Self::default_fmt_separator(target),
+            None => default_fmt_separator(target),
         };
         self.format_handle_iterator(fmt, count, &items, &separator)
     }
 
-    /// The default separator for `.fmt(Format)`: " " for positional types, "\n"
-    /// for associative types (Set/Bag/Mix/Hash/Map).
-    fn default_fmt_separator(target: &Value) -> String {
-        match target.view() {
-            ValueView::Array(..)
-            | ValueView::Seq(_)
-            | ValueView::Slip(_)
-            | ValueView::LazyList(_)
-            | ValueView::Range(_, _)
-            | ValueView::RangeExcl(_, _)
-            | ValueView::RangeExclStart(_, _)
-            | ValueView::RangeExclBoth(_, _)
-            | ValueView::GenericRange { .. } => " ".to_string(),
-            _ => "\n".to_string(),
-        }
-    }
 
     /// Produce the sequence of values to format for a collection, following the
     /// 6.e `.fmt` rules: positional types yield their elements; associative types
@@ -381,19 +346,58 @@ impl Interpreter {
         }
     }
 
-    /// `X::Cannot::Lazy` with action ".fmt".
-    fn cannot_lazy_fmt() -> RuntimeError {
-        let mut attrs = HashMap::new();
-        attrs.insert("action".to_string(), Value::str(".fmt".to_string()));
-        attrs.insert(
-            "message".to_string(),
-            Value::str("Cannot .fmt a lazy list".to_string()),
-        );
-        let mut err = RuntimeError::new("Cannot .fmt a lazy list".to_string());
-        err.exception = Some(Box::new(Value::make_instance(
-            Symbol::intern("X::Cannot::Lazy"),
-            attrs,
-        )));
-        err
+}
+
+/// True if `value` is a `Format` instance.
+pub(super) fn is_format_instance(value: &Value) -> bool {
+    matches!(value.view(), ValueView::Instance { class_name, .. } if class_name.resolve() == "Format")
+}
+
+/// Throw `X::Str::Sprintf::Directives::Count` for an arity mismatch during `.fmt`.
+fn format_throw_arity(fmt: &str, args_have: usize, args_used: usize) -> RuntimeError {
+    let mut attrs = HashMap::new();
+    attrs.insert("args-have".to_string(), Value::int(args_have as i64));
+    attrs.insert("args-used".to_string(), Value::int(args_used as i64));
+    attrs.insert("format".to_string(), Value::str(fmt.to_string()));
+    let message = super::sprintf::directives_count_message(fmt, args_used, args_have);
+    attrs.insert("message".to_string(), Value::str(message.clone()));
+    let mut err = RuntimeError::new(message);
+    err.exception = Some(Box::new(Value::make_instance(
+        Symbol::intern("X::Str::Sprintf::Directives::Count"),
+        attrs,
+    )));
+    err
+}
+
+/// The default separator for `.fmt(Format)`: " " for positional types, "\n"
+/// for associative types (Set/Bag/Mix/Hash/Map).
+fn default_fmt_separator(target: &Value) -> String {
+    match target.view() {
+        ValueView::Array(..)
+        | ValueView::Seq(_)
+        | ValueView::Slip(_)
+        | ValueView::LazyList(_)
+        | ValueView::Range(_, _)
+        | ValueView::RangeExcl(_, _)
+        | ValueView::RangeExclStart(_, _)
+        | ValueView::RangeExclBoth(_, _)
+        | ValueView::GenericRange { .. } => " ".to_string(),
+        _ => "\n".to_string(),
     }
+}
+
+/// `X::Cannot::Lazy` with action ".fmt".
+fn cannot_lazy_fmt() -> RuntimeError {
+    let mut attrs = HashMap::new();
+    attrs.insert("action".to_string(), Value::str(".fmt".to_string()));
+    attrs.insert(
+        "message".to_string(),
+        Value::str("Cannot .fmt a lazy list".to_string()),
+    );
+    let mut err = RuntimeError::new("Cannot .fmt a lazy list".to_string());
+    err.exception = Some(Box::new(Value::make_instance(
+        Symbol::intern("X::Cannot::Lazy"),
+        attrs,
+    )));
+    err
 }

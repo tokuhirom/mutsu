@@ -167,7 +167,7 @@ impl Interpreter {
             if let Some(nth_val) = nth_arg.take() {
                 let callable = matches!(nth_val.view(), ValueView::Sub(_));
                 let resolved = self.resolve_callable_nth(&nth_val, selected.len())?;
-                if callable && Self::callable_nth_out_of_range(&resolved, selected.len()) {
+                if callable && crate::runtime::match_nth_callable::callable_nth_out_of_range(&resolved, selected.len()) {
                     selected.clear();
                 }
                 nth_arg = Some(resolved);
@@ -202,7 +202,7 @@ impl Interpreter {
                 self.env.assign_match_var(Value::NIL);
                 // :nth with a single index returns Nil; a list of indices (a
                 // List, Seq or Range) returns the empty list, as `:g` does.
-                if nth_arg.as_ref().is_some_and(Self::is_single_nth)
+                if nth_arg.as_ref().is_some_and(is_single_nth)
                     && repeat_bounds.is_none()
                     && !global
                     && !overlap
@@ -226,7 +226,7 @@ impl Interpreter {
                 .collect();
             // :nth with a single Int returns a single Match, not an array
             if let Some(ref nth_val) = nth_arg
-                && Self::is_single_nth(nth_val)
+                && is_single_nth(nth_val)
                 && repeat_bounds.is_none()
             {
                 if matches.len() == 1 {
@@ -297,22 +297,13 @@ impl Interpreter {
             Ok(match_obj)
         } else {
             // Propagate any pending quantifier-value error (e.g., from ** {code} quantifiers)
-            if let Some(err) = Self::take_pending_regex_error() {
+            if let Some(err) = crate::runtime::runtime_init::take_pending_regex_error() {
                 return Err(err);
             }
             Ok(Value::NIL)
         }
     }
 
-    /// Whether an `:nth` argument selects one match: an integer, or `*` (the
-    /// last match, #21238), rather than a list or range of them.
-    // Cost: O(1).
-    pub(crate) fn is_single_nth(val: &Value) -> bool {
-        matches!(
-            val.view(),
-            ValueView::Int(_) | ValueView::Num(_) | ValueView::Whatever
-        )
-    }
 
     /// Resolve :nth argument (Value) into a list of 1-based indices.
     /// Validates that values are positive and monotonically increasing.
@@ -324,7 +315,7 @@ impl Interpreter {
         let mut indices = Vec::new();
         match val.view() {
             ValueView::Int(n) => {
-                Self::validate_nth_value(n)?;
+                validate_nth_value(n)?;
                 indices.push(n as usize);
             }
             // `Inf` is past every match, so like `*` it selects the last
@@ -341,7 +332,7 @@ impl Interpreter {
             }
             ValueView::Num(n) => {
                 let i = n as i64;
-                Self::validate_nth_value(i)?;
+                validate_nth_value(i)?;
                 indices.push(i as usize);
             }
             ValueView::Array(items, _) => {
@@ -362,7 +353,7 @@ impl Interpreter {
                             // Peek at the first cached element to get the next seed
                             if let Some(cached) = ll.cache.lock().unwrap().as_ref() {
                                 for cv in cached.iter() {
-                                    if let Ok(v) = Self::value_to_nth_int(cv) {
+                                    if let Ok(v) = value_to_nth_int(cv) {
                                         seed_values.push(v);
                                         break;
                                     }
@@ -370,7 +361,7 @@ impl Interpreter {
                             }
                             break;
                         }
-                        seed_values.push(Self::value_to_nth_int(item)?);
+                        seed_values.push(value_to_nth_int(item)?);
                     }
                     if seed_values.len() >= 2 {
                         // Arithmetic sequence detected
@@ -399,7 +390,7 @@ impl Interpreter {
                         }
                     } else if !seed_values.is_empty() {
                         // Only one seed value — force the lazy list
-                        Self::validate_nth_value(seed_values[0])?;
+                        validate_nth_value(seed_values[0])?;
                         indices.push(seed_values[0] as usize);
                         if let Some(ll) = lazy_ref {
                             let forced = self.force_lazy_list(&ll)?;
@@ -407,11 +398,11 @@ impl Interpreter {
                                 .into_iter()
                                 .filter(|v| !matches!(v.view(), ValueView::LazyList(_)))
                                 .collect();
-                            Self::collect_nth_list_indices(&filtered, total_matches, &mut indices)?;
+                            collect_nth_list_indices(&filtered, total_matches, &mut indices)?;
                         }
                     }
                 } else {
-                    Self::collect_nth_list_indices(&items, total_matches, &mut indices)?;
+                    collect_nth_list_indices(&items, total_matches, &mut indices)?;
                 }
             }
             ValueView::Seq(_) | ValueView::Slip(_) => {
@@ -434,7 +425,7 @@ impl Interpreter {
                             // Peek at the first cached element to get the next seed
                             if let Some(cached) = ll.cache.lock().unwrap().as_ref() {
                                 for cv in cached.iter() {
-                                    if let Ok(v) = Self::value_to_nth_int(cv) {
+                                    if let Ok(v) = value_to_nth_int(cv) {
                                         seed_values.push(v);
                                         break;
                                     }
@@ -442,7 +433,7 @@ impl Interpreter {
                             }
                             break;
                         }
-                        seed_values.push(Self::value_to_nth_int(item)?);
+                        seed_values.push(value_to_nth_int(item)?);
                     }
                     if seed_values.len() >= 2 {
                         // Arithmetic sequence detected
@@ -471,7 +462,7 @@ impl Interpreter {
                         }
                     } else if !seed_values.is_empty() {
                         // Only one seed value — force the lazy list
-                        Self::validate_nth_value(seed_values[0])?;
+                        validate_nth_value(seed_values[0])?;
                         indices.push(seed_values[0] as usize);
                         if let Some(ll) = lazy_ref {
                             let forced = self.force_lazy_list(&ll)?;
@@ -479,15 +470,15 @@ impl Interpreter {
                                 .into_iter()
                                 .filter(|v| !matches!(v.view(), ValueView::LazyList(_)))
                                 .collect();
-                            Self::collect_nth_list_indices(&filtered, total_matches, &mut indices)?;
+                            collect_nth_list_indices(&filtered, total_matches, &mut indices)?;
                         }
                     }
                 } else {
-                    Self::collect_nth_list_indices(items, total_matches, &mut indices)?;
+                    collect_nth_list_indices(items, total_matches, &mut indices)?;
                 }
             }
             ValueView::Range(start, end) => {
-                Self::validate_nth_value(start)?;
+                validate_nth_value(start)?;
                 let effective_end = (end as usize).min(total_matches) as i64;
                 for i in start..=effective_end {
                     if i > 0 {
@@ -496,7 +487,7 @@ impl Interpreter {
                 }
             }
             ValueView::RangeExcl(start, end) => {
-                Self::validate_nth_value(start)?;
+                validate_nth_value(start)?;
                 let effective_end = (end as usize).min(total_matches + 1) as i64;
                 for i in start..effective_end {
                     if i > 0 && (i as usize) <= total_matches {
@@ -506,7 +497,7 @@ impl Interpreter {
             }
             // `1^..3` / `1^..^4`: the excluded start is simply the next index.
             ValueView::RangeExclStart(start, end) => {
-                Self::validate_nth_value(start + 1)?;
+                validate_nth_value(start + 1)?;
                 let effective_end = (end as usize).min(total_matches) as i64;
                 for i in (start + 1)..=effective_end {
                     if i > 0 {
@@ -515,7 +506,7 @@ impl Interpreter {
                 }
             }
             ValueView::RangeExclBoth(start, end) => {
-                Self::validate_nth_value(start + 1)?;
+                validate_nth_value(start + 1)?;
                 let effective_end = (end as usize).min(total_matches + 1) as i64;
                 for i in (start + 1)..effective_end {
                     if i > 0 && (i as usize) <= total_matches {
@@ -529,9 +520,9 @@ impl Interpreter {
                 excl_start,
                 excl_end,
             } => {
-                let s = Self::value_to_nth_int(start)?;
+                let s = value_to_nth_int(start)?;
                 let actual_start = if excl_start { s + 1 } else { s };
-                Self::validate_nth_value(actual_start)?;
+                validate_nth_value(actual_start)?;
                 // Check for infinite end
                 if matches!(end.as_ref().view(), ValueView::Num(n) if n.is_infinite() && n > 0.0)
                     || matches!(end.as_ref().view(), ValueView::Whatever)
@@ -542,7 +533,7 @@ impl Interpreter {
                         }
                     }
                 } else {
-                    let e = Self::value_to_nth_int(end)?;
+                    let e = value_to_nth_int(end)?;
                     let actual_end = if excl_end { e - 1 } else { e };
                     for i in actual_start..=actual_end {
                         if i > 0 && (i as usize) <= total_matches {
@@ -553,7 +544,7 @@ impl Interpreter {
             }
             ValueView::LazyList(ll) => {
                 let forced = self.force_lazy_list_bridge(&ll)?;
-                Self::collect_nth_list_indices(&forced, total_matches, &mut indices)?;
+                collect_nth_list_indices(&forced, total_matches, &mut indices)?;
             }
             // Bare `*` selects the last match.
             ValueView::Whatever => {
@@ -566,70 +557,83 @@ impl Interpreter {
             // selects nothing (rather than erroring like a literal `:nth(0)`).
             ValueView::Sub(_) => {
                 let result = self.resolve_callable_nth(val, total_matches)?;
-                if !Self::callable_nth_out_of_range(&result, total_matches) {
+                if !crate::runtime::match_nth_callable::callable_nth_out_of_range(&result, total_matches) {
                     return self.resolve_nth_value_indices(&result, total_matches);
                 }
             }
             _ => {
-                let i = Self::value_to_nth_int(val)?;
-                Self::validate_nth_value(i)?;
+                let i = value_to_nth_int(val)?;
+                validate_nth_value(i)?;
                 indices.push(i as usize);
             }
         }
         Ok(indices)
     }
 
-    /// Collect nth indices from a list of values, validating monotonicity.
-    fn collect_nth_list_indices(
-        items: &[Value],
-        total_matches: usize,
-        indices: &mut Vec<usize>,
-    ) -> Result<(), RuntimeError> {
-        let mut last: i64 = 0;
-        for item in items.iter() {
-            let i = Self::value_to_nth_int(item)?;
-            if i <= 0 {
-                return Err(RuntimeError::new(format!(
-                    "Attempt to retrieve before :1st match -- :nth({})",
-                    i
-                )));
-            }
-            if i <= last {
-                return Err(RuntimeError::new(format!(
-                    "Attempt to fetch match #{} after #{}",
-                    i, last
-                )));
-            }
-            // Stop if we've gone past total matches
-            if (i as usize) > total_matches {
-                break;
-            }
-            last = i;
-            indices.push(i as usize);
-        }
-        Ok(())
-    }
 
-    fn validate_nth_value(n: i64) -> Result<(), RuntimeError> {
-        if n <= 0 {
+
+}
+
+/// Whether an `:nth` argument selects one match: an integer, or `*` (the
+/// last match, #21238), rather than a list or range of them.
+// Cost: O(1).
+pub(crate) fn is_single_nth(val: &Value) -> bool {
+    matches!(
+        val.view(),
+        ValueView::Int(_) | ValueView::Num(_) | ValueView::Whatever
+    )
+}
+
+/// Collect nth indices from a list of values, validating monotonicity.
+fn collect_nth_list_indices(
+    items: &[Value],
+    total_matches: usize,
+    indices: &mut Vec<usize>,
+) -> Result<(), RuntimeError> {
+    let mut last: i64 = 0;
+    for item in items.iter() {
+        let i = value_to_nth_int(item)?;
+        if i <= 0 {
             return Err(RuntimeError::new(format!(
                 "Attempt to retrieve before :1st match -- :nth({})",
-                n
+                i
             )));
         }
-        Ok(())
+        if i <= last {
+            return Err(RuntimeError::new(format!(
+                "Attempt to fetch match #{} after #{}",
+                i, last
+            )));
+        }
+        // Stop if we've gone past total matches
+        if (i as usize) > total_matches {
+            break;
+        }
+        last = i;
+        indices.push(i as usize);
     }
+    Ok(())
+}
 
-    fn value_to_nth_int(val: &Value) -> Result<i64, RuntimeError> {
-        match val.view() {
-            ValueView::Int(n) => Ok(n),
-            ValueView::Num(n) => Ok(n as i64),
-            _ => {
-                let s = val.to_string_value();
-                s.parse::<i64>().map_err(|_| {
-                    RuntimeError::new(format!("Cannot convert '{}' to integer for :nth", s))
-                })
-            }
+fn validate_nth_value(n: i64) -> Result<(), RuntimeError> {
+    if n <= 0 {
+        return Err(RuntimeError::new(format!(
+            "Attempt to retrieve before :1st match -- :nth({})",
+            n
+        )));
+    }
+    Ok(())
+}
+
+fn value_to_nth_int(val: &Value) -> Result<i64, RuntimeError> {
+    match val.view() {
+        ValueView::Int(n) => Ok(n),
+        ValueView::Num(n) => Ok(n as i64),
+        _ => {
+            let s = val.to_string_value();
+            s.parse::<i64>().map_err(|_| {
+                RuntimeError::new(format!("Cannot convert '{}' to integer for :nth", s))
+            })
         }
     }
 }

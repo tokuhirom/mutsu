@@ -79,7 +79,7 @@ impl Interpreter {
             && kind == SubscriptKind::Positional
             && let Some(index) = self.stack.last_mut()
         {
-            *index = Self::positional_index_as_int(index.clone());
+            *index = crate::vm::vm_positional_index_key::positional_index_as_int(index.clone());
         }
 
         // Check for invalid adverb combos — die at runtime
@@ -134,7 +134,7 @@ impl Interpreter {
         if !is_zen && adverb_bits == 0 && self.stack.len() >= 2 {
             let n = self.stack.len();
             let (target, index) = (self.stack[n - 2].clone(), self.stack[n - 1].clone());
-            let parts = Self::shaped_hash_parts(&index);
+            let parts = crate::runtime::methods_shaped_hash::shaped_hash_parts(&index);
             if let Some(list) = self.shaped_hash_prefix_op(
                 &target,
                 &parts,
@@ -158,7 +158,7 @@ impl Interpreter {
         let (target, indices) = if is_zen {
             index_is_slice = true;
             let target = self.stack.pop().unwrap_or(Value::NIL);
-            Self::throw_if_failure(&target)?;
+            crate::vm::vm_var_ops::throw_if_failure(&target)?;
             let len = match target.view() {
                 ValueView::Array(items, ..) => items.len(),
                 _ => 0,
@@ -171,7 +171,7 @@ impl Interpreter {
             if kind != SubscriptKind::Positional && idx.is_failure_handled() {
                 idx = Value::str(idx.to_string_value());
             }
-            Self::throw_if_failure(&idx)?;
+            crate::vm::vm_var_ops::throw_if_failure(&idx)?;
             // An *itemized* list subscript (`@a[$(7,8,9)]:exists`) is a SINGLE
             // subscript, not a slice. Only a POSITIONAL one numifies (to its
             // `.Int`, the element count); a HASH subscript keeps the value
@@ -218,7 +218,7 @@ impl Interpreter {
                 idx = Value::array(crate::runtime::utils::value_to_list(&idx));
             }
             let target = self.stack.pop().unwrap_or(Value::NIL);
-            Self::throw_if_failure(&target)?;
+            crate::vm::vm_var_ops::throw_if_failure(&target)?;
             // Resolve slot refs and Scalar containers to the underlying value,
             // like every subscript READ does (vm_var_index_ops): a chained
             // `@in[0]{$key}:exists` pops the element as an itemized (`$%(...)`)
@@ -743,8 +743,10 @@ impl Interpreter {
                     // a hash lookup: raku's `postcircumfix:<[ ]>` refuses to
                     // index with a type object at all, rather than
                     // stringifying it into an (always-missing) key.
-                    if kind == SubscriptKind::Positional && Self::is_type_object_index(&idx) {
-                        return Err(Self::type_object_index_error());
+                    if kind == SubscriptKind::Positional
+                        && crate::vm::vm_var_ops::is_type_object_index(&idx)
+                    {
+                        return Err(crate::vm::vm_var_ops::type_object_index_error());
                     }
                     // A bare type object key coerces to "" (warning / user .Str)
                     // before lookup, matching the store/read paths.

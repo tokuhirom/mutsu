@@ -198,7 +198,7 @@ impl Interpreter {
             let resolved_role = if core_grammar_parent || mixin_base_pun {
                 None
             } else {
-                if Self::plain_role_pun_source(cx.name) == Some(parent.as_str()) {
+                if crate::runtime::role_plain_pun::plain_role_pun_source(cx.name) == Some(parent.as_str()) {
                     // A pun composes exactly its role (#18233).
                     self.resolve_role_candidate_named(&resolved_parent_name, pre_args.as_deref())?
                 } else {
@@ -232,7 +232,7 @@ impl Interpreter {
                 if is_punned
                     && resolved.1.is_empty()
                     && !resolved_parent_name.contains('[')
-                    && Self::plain_role_pun_source(cx.name).is_none()
+                    && crate::runtime::role_plain_pun::plain_role_pun_source(cx.name).is_none()
                     && let Some(pun_name) = self.ensure_plain_role_pun_class(base_role_name)?
                 {
                     self.inherit_role_pun(cx, parent, &resolved_parent_name, &pun_name);
@@ -383,7 +383,7 @@ impl Interpreter {
             cx.out
                 .class_role_param_bindings
                 .insert(p.clone(), v.clone());
-            if let Some((marker, flag)) = Self::role_type_capture_marker(p, v) {
+            if let Some((marker, flag)) = crate::runtime::types::role_type_capture_marker(p, v) {
                 cx.out.class_role_param_bindings.insert(marker, flag);
             }
             // Signature binding publishes callable parameters under both their
@@ -412,7 +412,7 @@ impl Interpreter {
                 bindings.extend(capture_variables.iter().cloned());
                 for (name, value) in role_param_names.iter().zip(role_arg_values.iter()) {
                     bindings.push((name.clone(), value.clone()));
-                    bindings.extend(Self::role_type_capture_marker(name, value));
+                    bindings.extend(crate::runtime::types::role_type_capture_marker(name, value));
                     if crate::runtime::types::binds_as_code_variable(value) {
                         bindings.push((format!("&{name}"), value.clone()));
                     }

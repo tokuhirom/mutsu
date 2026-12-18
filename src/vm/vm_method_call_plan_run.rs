@@ -116,7 +116,7 @@ impl Interpreter {
             method_result,
         );
         if let Err(e) = &result
-            && Self::is_method_not_found_error(e)
+            && crate::vm::vm_call_helpers::is_method_not_found_error(e)
         {
             crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "notfound");
         }

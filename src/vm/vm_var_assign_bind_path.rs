@@ -3,32 +3,6 @@
 use super::*;
 
 impl Interpreter {
-    /// Step one subscript level down by value for read-only probes. Missing
-    /// locations stay absent, rather than invoking an accessor or vivifying.
-    pub(super) fn subscript_peek_step(
-        container: &Value,
-        key: &str,
-        is_positional: bool,
-    ) -> Option<Value> {
-        let container = container.deref_container();
-        match container.view() {
-            ValueView::Array(items, ..) if is_positional => key
-                .parse::<usize>()
-                .ok()
-                .and_then(|i| items.get(i).cloned()),
-            ValueView::Seq(items) if is_positional => key
-                .parse::<usize>()
-                .ok()
-                .and_then(|i| items.get(i).cloned()),
-            ValueView::Slip(items) if is_positional => key
-                .parse::<usize>()
-                .ok()
-                .and_then(|i| items.get(i).cloned()),
-            ValueView::Hash(map) => map.get(key).cloned(),
-            _ => None,
-        }
-    }
-
     /// A chained bind reads its prefix before invoking the last BIND-POS.
     /// Unlike ASSIGN-POS, Any's BIND-POS cannot vivify an undefined receiver.
     /// Probe native prefixes without changing their size or calling accessors;
@@ -133,5 +107,31 @@ impl Interpreter {
                 &["(Any:D $:: **@indices is raw, *%_)".to_string()],
             ),
         )
+    }
+}
+
+/// Step one subscript level down by value for read-only probes. Missing
+/// locations stay absent, rather than invoking an accessor or vivifying.
+pub(super) fn subscript_peek_step(
+    container: &Value,
+    key: &str,
+    is_positional: bool,
+) -> Option<Value> {
+    let container = container.deref_container();
+    match container.view() {
+        ValueView::Array(items, ..) if is_positional => key
+            .parse::<usize>()
+            .ok()
+            .and_then(|i| items.get(i).cloned()),
+        ValueView::Seq(items) if is_positional => key
+            .parse::<usize>()
+            .ok()
+            .and_then(|i| items.get(i).cloned()),
+        ValueView::Slip(items) if is_positional => key
+            .parse::<usize>()
+            .ok()
+            .and_then(|i| items.get(i).cloned()),
+        ValueView::Hash(map) => map.get(key).cloned(),
+        _ => None,
     }
 }

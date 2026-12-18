@@ -179,18 +179,6 @@ impl Interpreter {
             .collect()
     }
 
-    /// The canonical form of a repository spec, as a chain link stores it:
-    /// a FileSystem directory canonicalized (symlinks and `..` resolved), an
-    /// `inst#` spec as written.
-    // Cost: O(n), n = the path's length, plus one `canonicalize`.
-    pub(crate) fn canonical_repo_spec(spec: &str) -> String {
-        if spec.contains('#') {
-            return spec.to_string();
-        }
-        std::fs::canonicalize(spec)
-            .map(|p| p.to_string_lossy().to_string())
-            .unwrap_or_else(|_| spec.to_string())
-    }
 
     /// A new built-in link for the repository spec `spec` (`<dir>` or
     /// `inst#<dir>`), chained to `next`.
@@ -201,7 +189,7 @@ impl Interpreter {
             attrs.insert("prefix".to_string(), Value::str(prefix.to_string()));
             "CompUnit::Repository::Installation"
         } else {
-            let canonical = Self::canonical_repo_spec(spec);
+            let canonical = canonical_repo_spec(spec);
             attrs.insert(
                 "prefix".to_string(),
                 self.make_io_path_instance(&canonical),
@@ -316,9 +304,22 @@ impl Interpreter {
         match (class_name.resolve().as_str(), spec.strip_prefix("inst#")) {
             ("CompUnit::Repository::Installation", Some(inst)) => prefix == inst,
             ("CompUnit::Repository::FileSystem", None) => {
-                prefix == Self::canonical_repo_spec(spec)
+                prefix == canonical_repo_spec(spec)
             }
             _ => false,
         }
     }
+}
+
+/// The canonical form of a repository spec, as a chain link stores it:
+/// a FileSystem directory canonicalized (symlinks and `..` resolved), an
+/// `inst#` spec as written.
+// Cost: O(n), n = the path's length, plus one `canonicalize`.
+pub(crate) fn canonical_repo_spec(spec: &str) -> String {
+    if spec.contains('#') {
+        return spec.to_string();
+    }
+    std::fs::canonicalize(spec)
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_else(|_| spec.to_string())
 }

@@ -46,11 +46,13 @@ impl Interpreter {
         cf: &CompiledFunction,
     ) -> Option<CachedReturnSpec> {
         let rt = cf.return_type.as_deref()?;
-        if cf.return_definite_const.is_some() || Self::is_fast_return_type_name(rt) {
+        if cf.return_definite_const.is_some()
+            || crate::vm::vm_call_light::is_fast_return_type_name(rt)
+        {
             return None;
         }
         debug_assert!(
-            Self::fast_return_spec_ok(cf),
+            crate::vm::vm_call_eligibility::fast_return_spec_ok(cf),
             "a light path admitted a return type that is not capture-free"
         );
         Some(self.resolve_routine_return_spec(cf, &cf.package, cf.package_sym(), rt))

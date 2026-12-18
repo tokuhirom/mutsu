@@ -25,7 +25,7 @@ impl Interpreter {
         if !registry.roles.contains_key(role) {
             return None;
         }
-        let base = Self::role_base_name(base);
+        let base = crate::runtime::class::role_base_name(base);
         let mut found = None;
         let mut deepest = 0usize;
         let mut layer = vec![role.to_string()];
@@ -40,7 +40,7 @@ impl Interpreter {
                     continue;
                 };
                 for parent in parents {
-                    let parent = Self::role_base_name(parent);
+                    let parent = crate::runtime::class::role_base_name(parent);
                     if !seen.insert(parent.to_string()) {
                         continue;
                     }

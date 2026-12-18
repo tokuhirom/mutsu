@@ -129,23 +129,23 @@ impl Interpreter {
             }
             Some((true, None)) => true,
             None => {
-                Self::parse_anchored_single_subrule(pattern).is_none()
-                    && Self::parse_regex_declarative_prefix(pattern).0.is_empty()
+                crate::runtime::regex::regex_match_public::parse_anchored_single_subrule(pattern).is_none()
+                    && crate::runtime::regex::regex_match_public::parse_regex_declarative_prefix(pattern).0.is_empty()
             }
         };
         if !plain {
-            Self::string_plan_memo_store(pattern, false, None);
+            string_plan_memo_store(pattern, false, None);
             return StringPlan::Full;
         }
         // The full entry point's plain path, step for step: the text with no
         // declarative prefix, its match-time scalars declared, then parsed.
-        let (_, remaining) = Self::parse_regex_declarative_prefix(pattern);
+        let (_, remaining) = crate::runtime::regex::regex_match_public::parse_regex_declarative_prefix(pattern);
         let marked = self.with_match_time_scalars(&remaining, Vec::new());
         let Some(parsed) = self.parse_regex(&marked) else {
             return StringPlan::Unparsable;
         };
-        if Self::parse_cached_by_text(package, tok_gen, &marked, &parsed) {
-            Self::string_plan_memo_store(pattern, true, Some((package, tok_gen, mask, &parsed)));
+        if parse_cached_by_text(package, tok_gen, &marked, &parsed) {
+            string_plan_memo_store(pattern, true, Some((package, tok_gen, mask, &parsed)));
         }
         StringPlan::Plan(parsed)
     }
@@ -158,56 +158,58 @@ impl Interpreter {
             && !self.is_compile_time_constant_scalar(name)
     }
 
-    /// Whether `parse_regex` cached `parsed` under (package, text, generation)
-    /// alone: `REGEX_PARSE_CACHE` for a static text, or
-    /// `REGEX_PURE_DYNAMIC_PARSE_CACHE` for a dynamic one whose pre-pass read
-    /// nothing. Any other plan depended on a variable's value.
-    // Cost: O(n), n = the text's length (one hash per cache probed).
-    fn parse_cached_by_text(
-        package: Symbol,
-        tok_gen: u64,
-        text: &str,
-        parsed: &Arc<RegexPattern>,
-    ) -> bool {
-        let same = |bucket: Option<&rustc_hash::FxHashMap<String, (u64, Arc<RegexPattern>)>>| {
-            bucket
-                .and_then(|b| b.get(text))
-                .is_some_and(|(g, p)| *g == tok_gen && Arc::ptr_eq(p, parsed))
-        };
-        if crate::runtime::regex_parse::regex_pattern_is_static(text) {
-            crate::runtime::regex_parse::REGEX_PARSE_CACHE
-                .with(|c| same(c.borrow().get(&(package, None))))
-        } else {
-            crate::runtime::regex_parse::REGEX_PURE_DYNAMIC_PARSE_CACHE
-                .with(|c| same(c.borrow().get(&package)))
-        }
-    }
 
-    // Cost: O(n), n = the pattern's length (one hash, one copy on insert).
-    fn string_plan_memo_store(
-        pattern: &str,
-        plain: bool,
-        plan: Option<(Symbol, u64, ScalarMask, &Arc<RegexPattern>)>,
-    ) {
-        STRING_PLAN_MEMO.with(|m| {
-            let mut m = m.borrow_mut();
-            if !m.contains_key(pattern) && m.len() >= STRING_PLAN_MEMO_MAX {
-                m.clear();
-            }
-            let entry = m.entry(pattern.into()).or_insert_with(|| PatternEntry {
-                plain,
-                plans: Vec::new(),
-            });
-            if let Some((package, tok_gen, mask, parsed)) = plan {
-                // A stale generation's plans are never asked for again.
-                entry.plans.retain(|(_, g, _, _)| *g == tok_gen);
-                if entry.plans.len() >= PLANS_PER_PATTERN_MAX {
-                    entry.plans.clear();
-                }
-                entry
-                    .plans
-                    .push((package, tok_gen, mask, Arc::clone(parsed)));
-            }
-        });
+}
+
+/// Whether `parse_regex` cached `parsed` under (package, text, generation)
+/// alone: `REGEX_PARSE_CACHE` for a static text, or
+/// `REGEX_PURE_DYNAMIC_PARSE_CACHE` for a dynamic one whose pre-pass read
+/// nothing. Any other plan depended on a variable's value.
+// Cost: O(n), n = the text's length (one hash per cache probed).
+fn parse_cached_by_text(
+    package: Symbol,
+    tok_gen: u64,
+    text: &str,
+    parsed: &Arc<RegexPattern>,
+) -> bool {
+    let same = |bucket: Option<&rustc_hash::FxHashMap<String, (u64, Arc<RegexPattern>)>>| {
+        bucket
+            .and_then(|b| b.get(text))
+            .is_some_and(|(g, p)| *g == tok_gen && Arc::ptr_eq(p, parsed))
+    };
+    if crate::runtime::regex_parse::regex_pattern_is_static(text) {
+        crate::runtime::regex_parse::REGEX_PARSE_CACHE
+            .with(|c| same(c.borrow().get(&(package, None))))
+    } else {
+        crate::runtime::regex_parse::REGEX_PURE_DYNAMIC_PARSE_CACHE
+            .with(|c| same(c.borrow().get(&package)))
     }
+}
+
+// Cost: O(n), n = the pattern's length (one hash, one copy on insert).
+fn string_plan_memo_store(
+    pattern: &str,
+    plain: bool,
+    plan: Option<(Symbol, u64, ScalarMask, &Arc<RegexPattern>)>,
+) {
+    STRING_PLAN_MEMO.with(|m| {
+        let mut m = m.borrow_mut();
+        if !m.contains_key(pattern) && m.len() >= STRING_PLAN_MEMO_MAX {
+            m.clear();
+        }
+        let entry = m.entry(pattern.into()).or_insert_with(|| PatternEntry {
+            plain,
+            plans: Vec::new(),
+        });
+        if let Some((package, tok_gen, mask, parsed)) = plan {
+            // A stale generation's plans are never asked for again.
+            entry.plans.retain(|(_, g, _, _)| *g == tok_gen);
+            if entry.plans.len() >= PLANS_PER_PATTERN_MAX {
+                entry.plans.clear();
+            }
+            entry
+                .plans
+                .push((package, tok_gen, mask, Arc::clone(parsed)));
+        }
+    });
 }

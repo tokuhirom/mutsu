@@ -62,7 +62,10 @@ impl Interpreter {
                 // built-in storage methods keep the caller's element container,
                 // whatever the invocant's class declares.
                 if positional == 1
-                    && matches!(Self::const_str(code, *name_idx), "BIND-POS" | "BIND-KEY")
+                    && matches!(
+                        crate::vm::vm_value_helpers::const_str(code, *name_idx),
+                        "BIND-POS" | "BIND-KEY"
+                    )
                 {
                     return true;
                 }
@@ -71,7 +74,7 @@ impl Interpreter {
                 // containers: an element argument (`@arr[0]`) must arrive as
                 // its container, not its value (#20855).
                 if positional <= 1
-                    && Self::const_str(code, *name_idx) == "int-bounds"
+                    && crate::vm::vm_value_helpers::const_str(code, *name_idx) == "int-bounds"
                     && self
                         .rw_arg_callee_stack_value(stack_offset)
                         .is_some_and(|invocant| {
@@ -100,7 +103,8 @@ impl Interpreter {
                     // ever bypasses `Registry::note_container_binding_methods`.
                     #[cfg(debug_assertions)]
                     if let Some(invocant) = self.rw_arg_callee_stack_value(stack_offset) {
-                        let method = Self::const_str(code, *name_idx).to_string();
+                        let method =
+                            crate::vm::vm_value_helpers::const_str(code, *name_idx).to_string();
                         debug_assert!(
                             !self.method_binds_container_at(&invocant, &method, positional),
                             "any_container_binding_method_param is false but {method:?} \
@@ -113,17 +117,17 @@ impl Interpreter {
                 let Some(invocant) = self.rw_arg_callee_stack_value(stack_offset) else {
                     return false;
                 };
-                let method = Self::const_str(code, *name_idx).to_string();
+                let method = crate::vm::vm_value_helpers::const_str(code, *name_idx).to_string();
                 self.method_binds_container_at(&invocant, &method, positional)
             }
             RwArgCallee::Code => {
                 let Some(callee) = self.rw_arg_callee_stack_value(stack_offset) else {
                     return false;
                 };
-                Self::code_value_binds_container_at(&callee, positional)
+                code_value_binds_container_at(&callee, positional)
             }
             RwArgCallee::CodeVar { name_idx } => {
-                let name = Self::const_str(code, *name_idx).to_string();
+                let name = crate::vm::vm_value_helpers::const_str(code, *name_idx).to_string();
                 let callee = self.resolve_rw_arg_code_var(code, &name);
                 // A `&g(...)` whose code variable resolves to a real code
                 // object is answered exactly, like the `Code` arm. When it does
@@ -137,7 +141,7 @@ impl Interpreter {
                             ValueView::Sub(_) | ValueView::Routine { .. }
                         ) =>
                     {
-                        Self::code_value_binds_container_at(&callee, positional)
+                        code_value_binds_container_at(&callee, positional)
                     }
                     _ => self.named_routine_binds_container_at(&name, positional),
                 }
@@ -148,7 +152,7 @@ impl Interpreter {
                 // asked first and the code-variable resolution (an env walk)
                 // is paid only for a name no routine is registered under —
                 // `my &g = sub ($x is rw) { ... }; g(@a[0])`.
-                let name = Self::const_str(code, *name_idx);
+                let name = crate::vm::vm_value_helpers::const_str(code, *name_idx);
                 let name_sym = code.const_sym(*name_idx);
                 // The increment operators' core candidates take their operand
                 // `is rw`: a call of one (a user candidate made `$x++` a
@@ -178,7 +182,7 @@ impl Interpreter {
                 }
                 let name = name.to_string();
                 self.resolve_rw_arg_code_var(code, &name)
-                    .is_some_and(|callee| Self::code_value_binds_container_at(&callee, positional))
+                    .is_some_and(|callee| code_value_binds_container_at(&callee, positional))
             }
         }
     }
@@ -212,7 +216,7 @@ impl Interpreter {
                 self.rw_arg_callee_stack_value(deeper.stack_offset as usize)
             }
             crate::opcode::RwArgCallee::CodeVar { name_idx } => {
-                let name = Self::const_str(code, *name_idx).to_string();
+                let name = crate::vm::vm_value_helpers::const_str(code, *name_idx).to_string();
                 self.resolve_rw_arg_code_var(code, &name)
             }
             // A method never binds an argument to the topic, and neither does
@@ -220,24 +224,7 @@ impl Interpreter {
             crate::opcode::RwArgCallee::Method { .. }
             | crate::opcode::RwArgCallee::Named { .. } => None,
         };
-        callee.is_some_and(|c| Self::code_value_binds_topic_raw(&c))
-    }
-
-    /// Whether a code value is a bare block whose implicit `$_` binds its sole
-    /// argument RAW — the topic half of the container question.
-    ///
-    /// Mirrors the branch that actually performs that binding in
-    /// `call_compiled_closure_in_unit`: a bare block with no positional
-    /// parameter of its own, whose body does not read `@_` instead of `$_`.
-    fn code_value_binds_topic_raw(callee: &Value) -> bool {
-        let callee = callee.deref_container();
-        let ValueView::Sub(data) = callee.view() else {
-            return false;
-        };
-        data.is_bare_block
-            && data.param_defs.is_empty()
-            && !data.params.iter().any(|p| p != "_" && !p.starts_with(':'))
-            && !crate::method_signature_shared::auto_signature_uses(&data.body).0
+        callee.is_some_and(|c| code_value_binds_topic_raw(&c))
     }
 
     /// The callee's stack slot for a marker whose argument sits `stack_offset`
@@ -251,67 +238,6 @@ impl Interpreter {
             .checked_sub(depth)
             .and_then(|idx| self.stack.get(idx))
             .cloned()
-    }
-
-    /// Whether a code *value*'s own signature binds its `positional`-th
-    /// positional parameter to the caller's container. Reads `SubData`'s
-    /// `param_defs` directly, so this is exact and needs no registry lookup.
-    // Cost: O(c * p), c = captured multi candidates (1 for a plain code value), p = parameters.
-    fn code_value_binds_container_at(callee: &Value, positional: usize) -> bool {
-        let callee = callee.deref_container();
-        if let ValueView::Routine { package, name, .. } = callee.view()
-            && crate::qualified::is_global_package(package)
-        {
-            // CORE's identity operators take raw operands. Their Routine
-            // handles have no ParamDef, but still need the same element-cell
-            // producer as a user routine with raw parameters.
-            return positional < 2 && crate::sym_in!(name, "infix:<=:=>" | "infix:<!=:=>");
-        }
-        // `.^lookup` / `.^methods` hand back a `Method`/`Submethod` INSTANCE
-        // whose `__mutsu_method_callable` attribute is the routine `CALL-ME`
-        // actually runs (ADR-0019 Phase F box F1). Invoked as a CODE value,
-        // such a method takes its invocant as positional argument 0 --
-        // `$obj.^lookup('m')($obj, $c.v)` passes it explicitly -- so its
-        // signature's invocant parameter IS one of the arguments counted here,
-        // and skipping it looked one parameter too far along. Every other
-        // callable (a `sub`, a block, a method reached through ordinary
-        // `.`-dispatch) receives its invocant out of band, so the skip stays.
-        let (callee, counts_invocant) = match callee.view() {
-            ValueView::Instance { attributes, .. } => {
-                match attributes.as_map().get("__mutsu_method_callable").cloned() {
-                    Some(inner) => (inner, true),
-                    // Any other instance callable (a user class with
-                    // `CALL-ME`) is not a shape this producer reads.
-                    None => return false,
-                }
-            }
-            _ => (callee, false),
-        };
-        let ValueView::Sub(data) = callee.view() else {
-            return false;
-        };
-        // A captured multi dispatcher (`my &h = &q`, a lexical proto returned
-        // from a block) binds a container when any candidate it can pick does:
-        // its arguments are still being evaluated, so the candidate set is
-        // asked, as `method_binds_container_at` asks the MRO's.
-        if let Some(ValueView::Array(candidates, _)) = data
-            .env
-            .get_sym(crate::symbol::wk::multi_dispatch_candidates())
-            .map(Value::view)
-        {
-            return candidates
-                .iter()
-                .any(|c| Self::code_value_binds_container_at(c, positional));
-        }
-        crate::runtime::rw_arg_container::positional_binds_container_at(
-            data.param_defs
-                .iter()
-                .filter(|p| !p.named && (counts_invocant || !p.is_invocant)),
-            positional,
-        ) || data
-            .compiled_code
-            .as_ref()
-            .is_some_and(|cc| cc.uses_capture)
     }
 
     /// Whether any candidate reachable from `invocant`'s MRO under `method`
@@ -330,7 +256,7 @@ impl Interpreter {
         positional: usize,
     ) -> bool {
         let invocant = invocant.deref_container();
-        let class_name = Self::raw_invocant_class_name(&invocant);
+        let class_name = crate::runtime::raw_invocant::raw_invocant_class_name(&invocant);
         let name = Symbol::intern(method);
         let mro = self.types.class_mro(&class_name);
         let registry = self.types.registry();
@@ -352,4 +278,82 @@ impl Interpreter {
         let slot = self.find_local_slot(code, &format!("&{name}"))?;
         self.locals.get(slot).filter(|v| !v.is_nil()).cloned()
     }
+}
+
+/// Whether a code value is a bare block whose implicit `$_` binds its sole
+/// argument RAW — the topic half of the container question.
+///
+/// Mirrors the branch that actually performs that binding in
+/// `call_compiled_closure_in_unit`: a bare block with no positional
+/// parameter of its own, whose body does not read `@_` instead of `$_`.
+fn code_value_binds_topic_raw(callee: &Value) -> bool {
+    let callee = callee.deref_container();
+    let ValueView::Sub(data) = callee.view() else {
+        return false;
+    };
+    data.is_bare_block
+        && data.param_defs.is_empty()
+        && !data.params.iter().any(|p| p != "_" && !p.starts_with(':'))
+        && !crate::method_signature_shared::auto_signature_uses(&data.body).0
+}
+
+/// Whether a code *value*'s own signature binds its `positional`-th
+/// positional parameter to the caller's container. Reads `SubData`'s
+/// `param_defs` directly, so this is exact and needs no registry lookup.
+// Cost: O(c * p), c = captured multi candidates (1 for a plain code value), p = parameters.
+fn code_value_binds_container_at(callee: &Value, positional: usize) -> bool {
+    let callee = callee.deref_container();
+    if let ValueView::Routine { package, name, .. } = callee.view()
+        && crate::qualified::is_global_package(package)
+    {
+        // CORE's identity operators take raw operands. Their Routine
+        // handles have no ParamDef, but still need the same element-cell
+        // producer as a user routine with raw parameters.
+        return positional < 2 && crate::sym_in!(name, "infix:<=:=>" | "infix:<!=:=>");
+    }
+    // `.^lookup` / `.^methods` hand back a `Method`/`Submethod` INSTANCE
+    // whose `__mutsu_method_callable` attribute is the routine `CALL-ME`
+    // actually runs (ADR-0019 Phase F box F1). Invoked as a CODE value,
+    // such a method takes its invocant as positional argument 0 --
+    // `$obj.^lookup('m')($obj, $c.v)` passes it explicitly -- so its
+    // signature's invocant parameter IS one of the arguments counted here,
+    // and skipping it looked one parameter too far along. Every other
+    // callable (a `sub`, a block, a method reached through ordinary
+    // `.`-dispatch) receives its invocant out of band, so the skip stays.
+    let (callee, counts_invocant) = match callee.view() {
+        ValueView::Instance { attributes, .. } => {
+            match attributes.as_map().get("__mutsu_method_callable").cloned() {
+                Some(inner) => (inner, true),
+                // Any other instance callable (a user class with
+                // `CALL-ME`) is not a shape this producer reads.
+                None => return false,
+            }
+        }
+        _ => (callee, false),
+    };
+    let ValueView::Sub(data) = callee.view() else {
+        return false;
+    };
+    // A captured multi dispatcher (`my &h = &q`, a lexical proto returned
+    // from a block) binds a container when any candidate it can pick does:
+    // its arguments are still being evaluated, so the candidate set is
+    // asked, as `method_binds_container_at` asks the MRO's.
+    if let Some(ValueView::Array(candidates, _)) = data
+        .env
+        .get_sym(crate::symbol::wk::multi_dispatch_candidates())
+        .map(Value::view)
+    {
+        return candidates
+            .iter()
+            .any(|c| code_value_binds_container_at(c, positional));
+    }
+    crate::runtime::rw_arg_container::positional_binds_container_at(
+        data.param_defs
+            .iter()
+            .filter(|p| !p.named && (counts_invocant || !p.is_invocant)),
+        positional,
+    ) || data
+        .compiled_code
+        .as_ref()
+        .is_some_and(|cc| cc.uses_capture)
 }

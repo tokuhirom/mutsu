@@ -144,30 +144,6 @@ impl Interpreter {
         how_args
     }
 
-    /// Check if a method name is a ClassHOW method: one of the `Metamodel::*HOW`
-    /// rows (ADR-11276 slice 3G), or a metamethod of `EnumHOW` /
-    /// `DefiniteHOW`, whose own dispatchers answer before the rows.
-    ///
-    /// `elems` is listed even though it is also an ordinary value method: on a
-    /// HOW *instance* the two are distinct, and without it `C.^elems` fell
-    /// through to the generic `.elems` handler, which has no implementation
-    /// for a HOW and recursed until the stack overflowed.
-    // Cost: O(1), a bit-match on the name plus three hash lookups per HOW owner.
-    pub(crate) fn is_classhow_method(method: &str) -> bool {
-        matches!(
-            method,
-            "base_type"
-                | "definite"
-                | "enum_value_list"
-                | "enum_values"
-                | "enum_from_value"
-                | "add_enum_value"
-                | "compose_values"
-                | "set_export_callback"
-                | "is_composed"
-                | "elems"
-        ) || crate::builtins::method_table::mop_declares(method)
-    }
 
     /// Whether a user method on a bare type object is applicable to this call.
     ///
@@ -284,21 +260,7 @@ impl Interpreter {
                     || matches!(target.view(), ValueView::Mixin(inner, _) if matches!(inner.as_ref().view(), ValueView::Hash(_)))))
     }
 
-    /// The builtin method names a plain `Any`-derived instance (no `Cool` in
-    /// its MRO) cannot resolve, so `handles *` / `FALLBACK` must be given the
-    /// chance to intercept them and the receiver-class-blind arity cascades
-    /// must not answer them for an instance whose ancestry lacks them.
-    /// Derived from the native-method row catalog (ADR-0051 P5), see
-    /// [`crate::runtime::any_cool_method_gate::is_cool_only_method`].
-    pub(crate) fn cool_only_builtin_method(method: &str) -> bool {
-        crate::runtime::any_cool_method_gate::is_cool_only_method(method)
-    }
 
-    /// A `Cool`-subtype-only builtin name (`succ`, `base`, `lazy`, ...), see
-    /// [`crate::runtime::any_cool_method_gate::is_cool_subtype_only_method`].
-    pub(crate) fn cool_subtype_only_builtin_method(method: &str) -> bool {
-        crate::runtime::any_cool_method_gate::is_cool_subtype_only_method(method)
-    }
 
     /// Whether `class_name` (or any ancestor in its MRO) declares `handles *`
     /// or a `FALLBACK` method — the two mechanisms that intercept a
@@ -371,7 +333,7 @@ impl Interpreter {
         // (`succ`, `base`, `lazy`, ...) is answered by receiver-blind cascades
         // that coerce ANY receiver, so a Match, Str, Int, Pair or Complex whose
         // own ancestry lacks it must reach normal resolution.
-        if Self::cool_subtype_only_builtin_method(method)
+        if cool_subtype_only_builtin_method(method)
             && !self.e2_native_method_exists(target, crate::symbol::Symbol::intern(method).as_str())
         {
             return true;
@@ -401,7 +363,7 @@ impl Interpreter {
             // receiver-class-blind and would stringify the receiver
             // (`"G()".uc`), where Rakudo throws `X::Method::NotFound`.
             || (instance
-                && Self::cool_only_builtin_method(method)
+                && cool_only_builtin_method(method)
                 && !self.e2_native_method_exists(target, crate::symbol::Symbol::intern(method).as_str()))
     }
 
@@ -618,6 +580,47 @@ impl Interpreter {
         };
         Ok(Value::str(itemize_wrap(result)))
     }
+}
+
+/// Check if a method name is a ClassHOW method: one of the `Metamodel::*HOW`
+/// rows (ADR-11276 slice 3G), or a metamethod of `EnumHOW` /
+/// `DefiniteHOW`, whose own dispatchers answer before the rows.
+///
+/// `elems` is listed even though it is also an ordinary value method: on a
+/// HOW *instance* the two are distinct, and without it `C.^elems` fell
+/// through to the generic `.elems` handler, which has no implementation
+/// for a HOW and recursed until the stack overflowed.
+// Cost: O(1), a bit-match on the name plus three hash lookups per HOW owner.
+pub(crate) fn is_classhow_method(method: &str) -> bool {
+    matches!(
+        method,
+        "base_type"
+            | "definite"
+            | "enum_value_list"
+            | "enum_values"
+            | "enum_from_value"
+            | "add_enum_value"
+            | "compose_values"
+            | "set_export_callback"
+            | "is_composed"
+            | "elems"
+    ) || crate::builtins::method_table::mop_declares(method)
+}
+
+/// The builtin method names a plain `Any`-derived instance (no `Cool` in
+/// its MRO) cannot resolve, so `handles *` / `FALLBACK` must be given the
+/// chance to intercept them and the receiver-class-blind arity cascades
+/// must not answer them for an instance whose ancestry lacks them.
+/// Derived from the native-method row catalog (ADR-0051 P5), see
+/// [`crate::runtime::any_cool_method_gate::is_cool_only_method`].
+pub(crate) fn cool_only_builtin_method(method: &str) -> bool {
+    crate::runtime::any_cool_method_gate::is_cool_only_method(method)
+}
+
+/// A `Cool`-subtype-only builtin name (`succ`, `base`, `lazy`, ...), see
+/// [`crate::runtime::any_cool_method_gate::is_cool_subtype_only_method`].
+pub(crate) fn cool_subtype_only_builtin_method(method: &str) -> bool {
+    crate::runtime::any_cool_method_gate::is_cool_subtype_only_method(method)
 }
 
 

@@ -286,7 +286,7 @@ impl Interpreter {
             // -- tests --
             // The BOOT scalar REPRs (`runtime::boot_scalar`).
             // Cost: O(1).
-            "bootint" | "bootnum" | "bootstr" => Self::boot_scalar_type(op)?,
+            "bootint" | "bootnum" | "bootstr" => crate::runtime::boot_scalar::boot_scalar_type(op)?,
             // The raw VM collection REPRs (`runtime::boot_collection`,
             // ADR-12666).
             // Cost: O(1).
@@ -297,7 +297,7 @@ impl Interpreter {
             "ishash" => flag(super::boot_collection::repr_is_vm_hash(&operand(args, 0))),
             // Cost: O(1).
             "isint" | "isnum" | "isstr" => {
-                flag(Self::boot_scalar_test(op, &operand(args, 0)).unwrap_or(false))
+                flag(crate::runtime::boot_scalar::boot_scalar_test(op, &operand(args, 0)).unwrap_or(false))
             }
             // A high-level Code/Sub is P6opaque, while its `$!do` is the
             // direct executable body (MVMCode). Use the same classification

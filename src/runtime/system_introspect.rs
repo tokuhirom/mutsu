@@ -44,7 +44,7 @@ impl Interpreter {
             let mut attrs = ValueMap::default();
             attrs.insert("line".to_string(), Value::int(line));
             attrs.insert("file".to_string(), Value::str(crate::module_display_files::display_owned(file)));
-            Self::insert_callframe_code_attrs(&mut attrs, &code);
+            insert_callframe_code_attrs(&mut attrs, &code);
             attrs.insert("code".to_string(), code);
             attrs.insert("my".to_string(), my_hash);
             attrs.insert("inline".to_string(), Value::FALSE);
@@ -91,7 +91,7 @@ impl Interpreter {
         let mut attrs = ValueMap::default();
         attrs.insert("line".to_string(), Value::int(entry.line));
         attrs.insert("file".to_string(), Value::str(crate::module_display_files::display_owned(entry.file.resolve())));
-        Self::insert_callframe_code_attrs(&mut attrs, &code);
+        insert_callframe_code_attrs(&mut attrs, &code);
         attrs.insert("code".to_string(), code);
         attrs.insert("my".to_string(), my_hash);
         attrs.insert("inline".to_string(), Value::FALSE);
@@ -239,7 +239,7 @@ impl Interpreter {
             // line 1 of its file, as in Rakudo (REPL's `repl` builds its
             // header from `callframe(1).code.file` / `.line`).
             _ => {
-                return Self::bare_block_code(
+                return bare_block_code(
                     Symbol::intern("<unit>"),
                     Some(entry.file.resolve()),
                     Some(1),
@@ -321,7 +321,7 @@ impl Interpreter {
     /// line is the call site, and its lexicals come from the current env (the
     /// block body is inlined into the enclosing routine's scope in mutsu).
     fn block_frame_value(&self, file: &str, callsite_line: Option<i64>) -> Value {
-        let code = Self::block_frame_code();
+        let code = block_frame_code();
         let my_hash = self.build_lexical_hash(&self.env, None, self.current_package_sym());
         let mut attrs = ValueMap::default();
         attrs.insert("line".to_string(), Value::int(callsite_line.unwrap_or(0)));
@@ -339,63 +339,8 @@ impl Interpreter {
         Value::make_instance(Symbol::intern("CallFrame"), attrs)
     }
 
-    /// A defined, empty `Block` standing in for the code object of a `for`
-    /// block frame (the real block body is inlined into the enclosing scope).
-    // Cost: O(1).
-    fn block_frame_code() -> Value {
-        Self::bare_block_code(Symbol::intern(""), None, None)
-    }
 
-    /// A defined, empty `Block` named `name`, reporting `file`/`line` as its
-    /// `.file`/`.line`.
-    // Cost: O(1).
-    fn bare_block_code(name: Symbol, file: Option<String>, line: Option<u32>) -> Value {
-        Value::sub_value(crate::gc::Gc::new(Self::bare_block_sub_data(name, file, line)))
-    }
 
-    /// The `SubData` of [`Self::bare_block_code`]: a body-less block named
-    /// `name`, with nothing captured.
-    // Cost: O(1).
-    pub(crate) fn bare_block_sub_data(
-        name: Symbol,
-        file: Option<String>,
-        line: Option<u32>,
-    ) -> crate::value::SubData {
-        crate::value::SubData {
-            fixtures: None,
-            package: Symbol::intern("GLOBAL"),
-            name,
-            params: std::sync::Arc::new(Vec::new()),
-            param_defs: std::sync::Arc::new(Vec::new()),
-            body: std::sync::Arc::new(Vec::new()),
-            is_rw: false,
-            is_raw: false,
-            env: Env::new(),
-            assumed_positional: Vec::new(),
-            assumed_named: ValueMap::default(),
-            id: crate::value::next_instance_id(),
-            is_direct_code: false,
-            empty_sig: false,
-            is_bare_block: true,
-            compiled_code: None,
-            compiled_fns: None,
-            compiled_routine: None,
-            is_decl_expr_thunk: false,
-            source_line: line,
-            source_file: file,
-            owned_captures: Vec::new(),
-            authoritative_captures: Vec::new(),
-            own_cell_captures: Vec::new(),
-            upvalues: Vec::new(),
-            captured_fatal_mode: false,
-            param_name_syms_cache: std::sync::OnceLock::new(),
-            source_file_sym_cache: std::sync::OnceLock::new(),
-            _state_scope_guard: None,
-            captured_readonly: None,
-            routine_cell: Default::default(),
-            routine_ctx: Default::default(),
-        }
-    }
 
     /// Build the synthetic "setting" CallFrame that sits above the mainline.
     /// Its `line` is 1 (the unit entry point), its `code` is the `Mu` type
@@ -405,7 +350,7 @@ impl Interpreter {
         let mut attrs = ValueMap::default();
         attrs.insert("line".to_string(), Value::int(1));
         attrs.insert("file".to_string(), Value::str(crate::module_display_files::display_owned(file.to_string())));
-        Self::insert_callframe_code_attrs(&mut attrs, &code);
+        insert_callframe_code_attrs(&mut attrs, &code);
         attrs.insert("code".to_string(), code);
         attrs.insert("my".to_string(), Value::hash(ValueMap::default()));
         attrs.insert("inline".to_string(), Value::FALSE);
@@ -414,39 +359,6 @@ impl Interpreter {
         Value::make_instance(Symbol::intern("CallFrame"), attrs)
     }
 
-    /// Extract subname, package, subtype, and sub attributes from a code value
-    /// and insert them into the CallFrame attributes map.
-    fn insert_callframe_code_attrs(attrs: &mut ValueMap, code: &Value) {
-        // A routine ever composed with a role (`.^mixin(Role)`, or a trait
-        // handler's `$r does Role`) is a `Mixin` wrapping its `Sub` here, not
-        // a bare `Sub` — see the routine composition cell (ADR-11827). Look
-        // through it so such a routine still reports its name/package instead
-        // of falling to the "no code" arm below.
-        let sub_data = match code.view() {
-            ValueView::Sub(sd) => Some(sd),
-            ValueView::Mixin(inner, _) => match inner.as_ref().view() {
-                ValueView::Sub(sd) => Some(sd),
-                _ => None,
-            },
-            _ => None,
-        };
-        match sub_data {
-            Some(sd) => {
-                let name = sd.name.resolve();
-                attrs.insert("subname".to_string(), Value::str(name));
-                let pkg = sd.package.resolve();
-                attrs.insert("package".to_string(), Value::str(pkg));
-                attrs.insert("subtype".to_string(), Value::str("SubRoutine".to_string()));
-                attrs.insert("sub".to_string(), code.clone());
-            }
-            None => {
-                attrs.insert("subname".to_string(), Value::str(String::new()));
-                attrs.insert("package".to_string(), Value::str(String::new()));
-                attrs.insert("subtype".to_string(), Value::str(String::new()));
-                attrs.insert("sub".to_string(), Value::NIL);
-            }
-        }
-    }
 
     fn current_routine_sub_value(&self) -> Value {
         // Try to find the current routine as a Sub value from the block stack
@@ -541,93 +453,192 @@ impl Interpreter {
         Value::hash_with_data(crate::gc::Gc::new(data))
     }
 
-    pub(super) fn seconds_from_value(val: Option<Value>) -> Option<f64> {
-        val.and_then(|v| super::to_float_value(&v))
-    }
 
-    pub(super) fn duration_from_seconds(secs: Option<f64>) -> Duration {
-        let secs = secs.unwrap_or(0.0).max(0.0);
-        Duration::from_secs_f64(secs)
-    }
 
-    pub(super) fn hostname() -> String {
-        env::var("HOSTNAME")
-            .ok()
-            .or_else(|| env::var("COMPUTERNAME").ok())
-            .or_else(|| {
-                Command::new("hostname")
-                    .output()
-                    .ok()
-                    .and_then(|output| String::from_utf8(output.stdout).ok())
-                    .map(|s| s.trim().to_string())
-            })
-            .unwrap_or_else(|| "localhost".to_string())
-    }
 
-    pub(super) fn resolve_host(name: &str) -> Vec<String> {
-        format!("{}:0", name)
-            .to_socket_addrs()
-            .map(|addrs| {
-                addrs
-                    .map(|addr| addr.ip().to_string())
-                    .filter(|ip| !ip.is_empty())
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
 
-    pub(super) fn make_os_name_value(name: String, mut addresses: Vec<String>) -> Value {
-        if addresses.is_empty() {
-            addresses.push("127.0.0.1".to_string());
+
+
+}
+
+/// A defined, empty `Block` standing in for the code object of a `for`
+/// block frame (the real block body is inlined into the enclosing scope).
+// Cost: O(1).
+fn block_frame_code() -> Value {
+    bare_block_code(Symbol::intern(""), None, None)
+}
+
+/// A defined, empty `Block` named `name`, reporting `file`/`line` as its
+/// `.file`/`.line`.
+// Cost: O(1).
+fn bare_block_code(name: Symbol, file: Option<String>, line: Option<u32>) -> Value {
+    Value::sub_value(crate::gc::Gc::new(bare_block_sub_data(name, file, line)))
+}
+
+/// The `SubData` of [`bare_block_code`]: a body-less block named
+/// `name`, with nothing captured.
+// Cost: O(1).
+pub(crate) fn bare_block_sub_data(
+    name: Symbol,
+    file: Option<String>,
+    line: Option<u32>,
+) -> crate::value::SubData {
+    crate::value::SubData {
+        fixtures: None,
+        package: Symbol::intern("GLOBAL"),
+        name,
+        params: std::sync::Arc::new(Vec::new()),
+        param_defs: std::sync::Arc::new(Vec::new()),
+        body: std::sync::Arc::new(Vec::new()),
+        is_rw: false,
+        is_raw: false,
+        env: Env::new(),
+        assumed_positional: Vec::new(),
+        assumed_named: ValueMap::default(),
+        id: crate::value::next_instance_id(),
+        is_direct_code: false,
+        empty_sig: false,
+        is_bare_block: true,
+        compiled_code: None,
+        compiled_fns: None,
+        compiled_routine: None,
+        is_decl_expr_thunk: false,
+        source_line: line,
+        source_file: file,
+        owned_captures: Vec::new(),
+        authoritative_captures: Vec::new(),
+        own_cell_captures: Vec::new(),
+        upvalues: Vec::new(),
+        captured_fatal_mode: false,
+        param_name_syms_cache: std::sync::OnceLock::new(),
+        source_file_sym_cache: std::sync::OnceLock::new(),
+        _state_scope_guard: None,
+        captured_readonly: None,
+        routine_cell: Default::default(),
+        routine_ctx: Default::default(),
+    }
+}
+
+/// Extract subname, package, subtype, and sub attributes from a code value
+/// and insert them into the CallFrame attributes map.
+fn insert_callframe_code_attrs(attrs: &mut ValueMap, code: &Value) {
+    // A routine ever composed with a role (`.^mixin(Role)`, or a trait
+    // handler's `$r does Role`) is a `Mixin` wrapping its `Sub` here, not
+    // a bare `Sub` — see the routine composition cell (ADR-11827). Look
+    // through it so such a routine still reports its name/package instead
+    // of falling to the "no code" arm below.
+    let sub_data = match code.view() {
+        ValueView::Sub(sd) => Some(sd),
+        ValueView::Mixin(inner, _) => match inner.as_ref().view() {
+            ValueView::Sub(sd) => Some(sd),
+            _ => None,
+        },
+        _ => None,
+    };
+    match sub_data {
+        Some(sd) => {
+            let name = sd.name.resolve();
+            attrs.insert("subname".to_string(), Value::str(name));
+            let pkg = sd.package.resolve();
+            attrs.insert("package".to_string(), Value::str(pkg));
+            attrs.insert("subtype".to_string(), Value::str("SubRoutine".to_string()));
+            attrs.insert("sub".to_string(), code.clone());
         }
-        let mut info = ValueMap::default();
-        info.insert("name".to_string(), Value::str(name));
-        info.insert("addr".to_string(), Value::str(addresses[0].clone()));
-        info.insert("aliases".to_string(), Value::array(Vec::new()));
-        let addrs_values = addresses.into_iter().map(Value::str).collect();
-        info.insert("addrs".to_string(), Value::array(addrs_values));
-        Value::hash(info)
+        None => {
+            attrs.insert("subname".to_string(), Value::str(String::new()));
+            attrs.insert("package".to_string(), Value::str(String::new()));
+            attrs.insert("subtype".to_string(), Value::str(String::new()));
+            attrs.insert("sub".to_string(), Value::NIL);
+        }
     }
+}
 
-    pub(super) fn get_login_name() -> Option<String> {
-        env::var("LOGNAME")
-            .ok()
-            .or_else(|| env::var("USER").ok())
-            .or_else(|| env::var("USERNAME").ok())
+pub(super) fn seconds_from_value(val: Option<Value>) -> Option<f64> {
+    val.and_then(|v| super::to_float_value(&v))
+}
+
+pub(super) fn duration_from_seconds(secs: Option<f64>) -> Duration {
+    let secs = secs.unwrap_or(0.0).max(0.0);
+    Duration::from_secs_f64(secs)
+}
+
+pub(super) fn hostname() -> String {
+    env::var("HOSTNAME")
+        .ok()
+        .or_else(|| env::var("COMPUTERNAME").ok())
+        .or_else(|| {
+            Command::new("hostname")
+                .output()
+                .ok()
+                .and_then(|output| String::from_utf8(output.stdout).ok())
+                .map(|s| s.trim().to_string())
+        })
+        .unwrap_or_else(|| "localhost".to_string())
+}
+
+pub(super) fn resolve_host(name: &str) -> Vec<String> {
+    format!("{}:0", name)
+        .to_socket_addrs()
+        .map(|addrs| {
+            addrs
+                .map(|addr| addr.ip().to_string())
+                .filter(|ip| !ip.is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+pub(super) fn make_os_name_value(name: String, mut addresses: Vec<String>) -> Value {
+    if addresses.is_empty() {
+        addresses.push("127.0.0.1".to_string());
     }
+    let mut info = ValueMap::default();
+    info.insert("name".to_string(), Value::str(name));
+    info.insert("addr".to_string(), Value::str(addresses[0].clone()));
+    info.insert("aliases".to_string(), Value::array(Vec::new()));
+    let addrs_values = addresses.into_iter().map(Value::str).collect();
+    info.insert("addrs".to_string(), Value::array(addrs_values));
+    Value::hash(info)
+}
 
-    // Cost: O(1), one kill(2) syscall.
-    pub(super) fn send_signal(
-        pid: i64,
-        #[cfg_attr(not(all(unix, feature = "native")), allow(unused_variables))]
-        signal: i64,
-    ) -> bool {
-        if pid == 0 {
+pub(super) fn get_login_name() -> Option<String> {
+    env::var("LOGNAME")
+        .ok()
+        .or_else(|| env::var("USER").ok())
+        .or_else(|| env::var("USERNAME").ok())
+}
+
+// Cost: O(1), one kill(2) syscall.
+pub(super) fn send_signal(
+    pid: i64,
+    #[cfg_attr(not(all(unix, feature = "native")), allow(unused_variables))]
+    signal: i64,
+) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    #[cfg(windows)]
+    let pid_str = pid.to_string();
+    #[cfg(all(unix, feature = "native"))]
+    {
+        let (Ok(pid), Ok(signal)) = (i32::try_from(pid), i32::try_from(signal)) else {
             return false;
-        }
-        #[cfg(windows)]
-        let pid_str = pid.to_string();
-        #[cfg(all(unix, feature = "native"))]
-        {
-            let (Ok(pid), Ok(signal)) = (i32::try_from(pid), i32::try_from(signal)) else {
-                return false;
-            };
-            // SAFETY: kill(2) takes two plain integers and touches no memory.
-            unsafe { libc::kill(pid, signal) == 0 }
-        }
-        #[cfg(all(unix, not(feature = "native")))]
-        {
-            false
-        }
-        #[cfg(windows)]
-        {
-            let mut cmd = Command::new("taskkill");
-            cmd.args(["/PID", &pid_str, "/F"]);
-            cmd.status().map(|status| status.success()).unwrap_or(false)
-        }
-        #[cfg(not(any(unix, windows)))]
-        {
-            false
-        }
+        };
+        // SAFETY: kill(2) takes two plain integers and touches no memory.
+        unsafe { libc::kill(pid, signal) == 0 }
+    }
+    #[cfg(all(unix, not(feature = "native")))]
+    {
+        false
+    }
+    #[cfg(windows)]
+    {
+        let mut cmd = Command::new("taskkill");
+        cmd.args(["/PID", &pid_str, "/F"]);
+        cmd.status().map(|status| status.success()).unwrap_or(false)
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        false
     }
 }

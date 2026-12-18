@@ -211,24 +211,12 @@ impl Interpreter {
         // Only the `.VAR` call site itself yields the unfetched object.
         Some(match result {
             Ok(value) if on_var_object && value.is_proxy_var_object() => {
-                Ok(Self::proxy_container_of(value))
+                Ok(proxy_container_of(value))
             }
             other => other,
         })
     }
 
-    /// The Proxy `value` (a `.VAR` object) as the container it stands for: a
-    /// store into the variable it lands in FETCHes, and it is no longer the
-    /// read-only `.VAR` object.
-    // Cost: O(1).
-    fn proxy_container_of(value: Value) -> Value {
-        match value.into_proxy_parts() {
-            Some((fetcher, storer, subclass, _)) => {
-                Value::proxy_parts(fetcher, storer, subclass, false)
-            }
-            None => Value::NIL,
-        }
-    }
 
     pub(super) fn dispatch_private_method_on_non_instance(
         &mut self,
@@ -871,7 +859,7 @@ impl Interpreter {
         // above guarantees the receiver really inherits from the metamodel
         // class, and an overriding user method does not recurse (the qualified
         // spelling names the parent implementation on purpose).
-        if Self::is_metamodel_class_name(qualifier) && Self::is_classhow_method(actual_method) {
+        if crate::runtime::accessors_state::is_metamodel_class_name(qualifier) && crate::runtime::methods_native_bypass::is_classhow_method(actual_method) {
             return Some(self.dispatch_classhow_method(actual_method, args));
         }
 
@@ -1231,7 +1219,7 @@ impl Interpreter {
             // (`$type.HOW does R`): the native ClassHOW implementation, exactly
             // as for the unmixed instance. Falling through re-entered the
             // overriding method.
-            if Self::is_metamodel_class_name(qualifier) && Self::is_classhow_method(actual_method) {
+            if crate::runtime::accessors_state::is_metamodel_class_name(qualifier) && crate::runtime::methods_native_bypass::is_classhow_method(actual_method) {
                 return Some(self.dispatch_classhow_method(actual_method, args));
             }
             // Last resort: qualifier is a native builtin ancestor of the mixin's
@@ -1348,7 +1336,7 @@ impl Interpreter {
             // `self.Metamodel::SubsetHOW::new_type(...)` in a user HOW's own
             // `new_type`: the native metamethod that mints the type. Falling
             // through re-entered the overriding method forever (#16347).
-            if actual_method == "new_type" && Self::is_metamodel_class_name(qualifier) {
+            if actual_method == "new_type" && crate::runtime::accessors_state::is_metamodel_class_name(qualifier) {
                 return Some(self.metamodel_new_type(&pkg_name, &args));
             }
             // A qualified constructor call to a builtin ancestor with no user
@@ -1554,6 +1542,19 @@ impl Interpreter {
         // A FETCH may answer the rebound lexical's binding cell; the method is
         // called on what the cell holds.
         Some(self.call_method_with_values(fetched.deref_container(), method, args))
+    }
+}
+
+/// The Proxy `value` (a `.VAR` object) as the container it stands for: a
+/// store into the variable it lands in FETCHes, and it is no longer the
+/// read-only `.VAR` object.
+// Cost: O(1).
+fn proxy_container_of(value: Value) -> Value {
+    match value.into_proxy_parts() {
+        Some((fetcher, storer, subclass, _)) => {
+            Value::proxy_parts(fetcher, storer, subclass, false)
+        }
+        None => Value::NIL,
     }
 }
 

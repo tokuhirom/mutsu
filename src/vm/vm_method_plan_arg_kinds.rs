@@ -56,8 +56,12 @@ pub(super) fn plan_arg_kind_ok(arg: &Value) -> bool {
 // Cost: O(1).
 fn plan_aggregate_kind_ok(arg: &Value) -> bool {
     match arg.view() {
-        ValueView::Array(..) => Interpreter::light_aggregate_arg_admitted('@', arg),
-        ValueView::Hash(..) => Interpreter::light_aggregate_arg_admitted('%', arg),
+        ValueView::Array(..) => {
+            crate::vm::vm_light_aggregate_params::light_aggregate_arg_admitted('@', arg)
+        }
+        ValueView::Hash(..) => {
+            crate::vm::vm_light_aggregate_params::light_aggregate_arg_admitted('%', arg)
+        }
         _ => false,
     }
 }

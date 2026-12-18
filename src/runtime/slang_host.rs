@@ -298,7 +298,7 @@ impl Interpreter {
                 // walking the unit from its start.
                 let subject = crate::runtime::MatchTarget::primed_subject(&orig);
                 let matched = crate::runtime::MatchTarget::new(subject.as_str()).span_str(pos, end);
-                let cursor = Self::make_cursor_value_of(&class, orig, pos as i64, end as i64, false);
+                let cursor = crate::runtime::regex::regex_cursor::make_cursor_value_of(&class, orig, pos as i64, end as i64, false);
                 if let ValueView::Instance { attributes, .. } = cursor.view() {
                     attributes.insert("str", Value::str(matched));
                     // The match's own nodes: an action may edit them in place.
@@ -306,7 +306,7 @@ impl Interpreter {
                 }
                 Ok(cursor)
             }
-            None => Ok(Self::make_cursor_value_of(
+            None => Ok(crate::runtime::regex::regex_cursor::make_cursor_value_of(
                 &class, orig, pos as i64, -1, true,
             )),
         }

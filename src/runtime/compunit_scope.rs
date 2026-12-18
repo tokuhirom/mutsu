@@ -311,7 +311,7 @@ impl Interpreter {
         // This is what `use Crane;` relies on to make `X::Crane::*`
         // resolvable from a script that only ever `use`d `Crane` (Crane's
         // own `t/*.rakutest` name those exception types directly, #7539).
-        if Self::top_segment_is_setting_package(top) {
+        if top_segment_is_setting_package(top) {
             return true;
         }
         // A top segment bound lexically to that very package is how rakudo
@@ -389,39 +389,6 @@ impl Interpreter {
             || self.module.package_visible_in_unit_chain(self.current_unit, prefix, declaring_unit)
     }
 
-    /// Whether `top` is a top-level name the setting itself provides, so that
-    /// a package declared under it is installed into a stash every compunit
-    /// shares (see the call site in
-    /// [`Self::qualified_name_visible_here`] for the rakudo behaviour this
-    /// models).
-    ///
-    /// Two disjoint groups. The pure *namespace* packages, which hold no type
-    /// of their own, are enumerated here because nothing else in the
-    /// interpreter knows them — they are exactly rakudo's `CORE::` entries
-    /// whose HOW is a Package/Module. Everything else is a setting *type*
-    /// that also acts as a namespace (`IO::Path`, `Proc::Async`,
-    /// `Lock::Async`, `Distribution::Hash`, ...), so it is answered by the
-    /// existing builtin-type list rather than duplicated.
-    fn top_segment_is_setting_package(top: &str) -> bool {
-        matches!(
-            top,
-            "CX" | "EXPORTHOW"
-                | "Exceptions"
-                | "Metamodel"
-                | "PROCESS"
-                | "Pod"
-                | "RakuAST"
-                | "Rakudo"
-                | "X"
-                // Setting types whose bare name the builtin-type list below
-                // does not carry (it holds `CompUnit::Repository` and friends
-                // but not the namespace root, and `Encoding`/`Systemic` are
-                // roles rather than instantiable types).
-                | "CompUnit"
-                | "Encoding"
-                | "Systemic"
-        ) || Self::is_builtin_type(top)
-    }
 
     /// Whether the top-level `::`-segment `top` is among the packages
     /// `start`, or any unit it was `EVAL`ed inside of, earned visibility to
@@ -530,6 +497,40 @@ impl Interpreter {
         grant.insert(top.to_string());
         self.merge_module_into_importer(importer_unit, module, &grant);
     }
+}
+
+/// Whether `top` is a top-level name the setting itself provides, so that
+/// a package declared under it is installed into a stash every compunit
+/// shares (see the call site in
+/// [`crate::runtime::Interpreter::qualified_name_visible_here`] for the rakudo behaviour this
+/// models).
+///
+/// Two disjoint groups. The pure *namespace* packages, which hold no type
+/// of their own, are enumerated here because nothing else in the
+/// interpreter knows them — they are exactly rakudo's `CORE::` entries
+/// whose HOW is a Package/Module. Everything else is a setting *type*
+/// that also acts as a namespace (`IO::Path`, `Proc::Async`,
+/// `Lock::Async`, `Distribution::Hash`, ...), so it is answered by the
+/// existing builtin-type list rather than duplicated.
+fn top_segment_is_setting_package(top: &str) -> bool {
+    matches!(
+        top,
+        "CX" | "EXPORTHOW"
+            | "Exceptions"
+            | "Metamodel"
+            | "PROCESS"
+            | "Pod"
+            | "RakuAST"
+            | "Rakudo"
+            | "X"
+            // Setting types whose bare name the builtin-type list below
+            // does not carry (it holds `CompUnit::Repository` and friends
+            // but not the namespace root, and `Encoding`/`Systemic` are
+            // roles rather than instantiable types).
+            | "CompUnit"
+            | "Encoding"
+            | "Systemic"
+    ) || crate::runtime::Interpreter::is_builtin_type(top)
 }
 
 impl crate::runtime::module_state::ModuleState {

@@ -35,7 +35,7 @@ impl Interpreter {
         let mut stmts = lowered?;
         // A top-level `my` without an initializer keeps what the first run's
         // BEGIN/CHECK phasers wrote into it, as the main unit's restart does.
-        Self::adopt_rewritten_restart_toplevel_decls(&mut stmts);
+        crate::runtime::system::adopt_rewritten_restart_toplevel_decls(&mut stmts);
         let prologue_len = crate::runtime::begin_prologue::order_unit(&mut stmts);
         crate::runtime::begin_prologue::split_package_bodies(&mut stmts);
         crate::runtime::begin_prologue::insert_module_run_check_code(&mut stmts, prologue_len);

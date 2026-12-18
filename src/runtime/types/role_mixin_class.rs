@@ -29,35 +29,6 @@ impl Interpreter {
         self.ensure_mixin_class_with_args(base_class, new_roles, &[])
     }
 
-    /// The name a parameterized role takes inside a mixin type, and the
-    /// arguments that compose it: `$o does R[1, :x]` composes `R` with
-    /// `(1, :x)` and spells it `R[Int]` as rakudo does (a positional
-    /// argument by its type, a named one not at all; `R` when every argument
-    /// is named). The registry key carries the arguments' identity after a
-    /// NUL, so `R[1]` and `R[2]` are distinct types with the same name.
-    // Cost: O(a), a = the arguments (each one's `WHICH` key).
-    pub(crate) fn parameterized_mixin_role_key(role: &str, args: &[Value]) -> String {
-        let positional: Vec<String> = args
-            .iter()
-            .filter(|arg| !matches!(arg.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
-            .map(crate::value::types::what_type_name)
-            .collect();
-        let mut key = if positional.is_empty() {
-            format!("{role}[]")
-        } else {
-            format!("{role}[{}]", positional.join(","))
-        };
-        // The identity is hex-encoded so it never adds a `,`, `[` or `}` to
-        // the mixin type's name, which is split on those.
-        key.push('\u{0}');
-        for arg in args {
-            for byte in crate::value::which_key::value_which_key(arg).bytes() {
-                key.push_str(&format!("{byte:02x}"));
-            }
-            key.push('.');
-        }
-        key
-    }
 
     /// [`Self::ensure_mixin_class`] where some roles are parameterized:
     /// `role_args[i]`, when present, holds the evaluated arguments of
@@ -415,7 +386,7 @@ impl Interpreter {
                     None => return Ok(None),
                 },
                 (_, true) => {
-                    role_keys.push(Self::parameterized_mixin_role_key(name, args));
+                    role_keys.push(parameterized_mixin_role_key(name, args));
                     role_args.push(Some(args.clone()));
                 }
                 _ => return Ok(None),
@@ -728,6 +699,36 @@ impl Interpreter {
                 .all(|role| self.type_matches_value(role, value)),
         )
     }
+}
+
+/// The name a parameterized role takes inside a mixin type, and the
+/// arguments that compose it: `$o does R[1, :x]` composes `R` with
+/// `(1, :x)` and spells it `R[Int]` as rakudo does (a positional
+/// argument by its type, a named one not at all; `R` when every argument
+/// is named). The registry key carries the arguments' identity after a
+/// NUL, so `R[1]` and `R[2]` are distinct types with the same name.
+// Cost: O(a), a = the arguments (each one's `WHICH` key).
+pub(crate) fn parameterized_mixin_role_key(role: &str, args: &[Value]) -> String {
+    let positional: Vec<String> = args
+        .iter()
+        .filter(|arg| !matches!(arg.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
+        .map(crate::value::types::what_type_name)
+        .collect();
+    let mut key = if positional.is_empty() {
+        format!("{role}[]")
+    } else {
+        format!("{role}[{}]", positional.join(","))
+    };
+    // The identity is hex-encoded so it never adds a `,`, `[` or `}` to
+    // the mixin type's name, which is split on those.
+    key.push('\u{0}');
+    for arg in args {
+        for byte in crate::value::which_key::value_which_key(arg).bytes() {
+            key.push_str(&format!("{byte:02x}"));
+        }
+        key.push('.');
+    }
+    key
 }
 
 impl crate::runtime::type_state::TypeState {

@@ -78,7 +78,10 @@ impl Interpreter {
             }
             let resolved_name = name.resolve();
             if let Some(def) = self.resolve_function(&resolved_name) {
-                let id_key = Self::callable_id_key_for_syms(def.package, def.name);
+                let id_key = crate::runtime::runtime_var_meta::callable_id_key_for_syms(
+                    def.package,
+                    def.name,
+                );
                 if !env.contains_key_sym(id_key)
                     && let Some(value) = self.env().get_sym(id_key)
                 {

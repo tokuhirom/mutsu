@@ -19,31 +19,7 @@
 use super::*;
 
 impl Interpreter {
-    /// The storage name of the pun class of the plain role `role_name`
-    /// declared with id `role_id`: `R\0pun<id>`, or `R\0pun` for a role
-    /// without a minted id. The id keeps two declarations of one role name
-    /// (`{ role R { has $.a } }; { role R { has $.b } }`) from sharing a pun,
-    /// while a declaration run repeatedly keeps one (#20789).
-    // Cost: O(n), n = bytes of the role name.
-    fn plain_role_pun_name(role_name: &str, role_id: u64) -> String {
-        // The inverse of `plain_role_pun_source`.
-        if role_id == 0 {
-            format!("{role_name}\u{0}pun")
-        } else {
-            format!("{role_name}\u{0}pun{role_id}")
-        }
-    }
 
-    /// The role whose pun class is named `class_name` (`R` for `R\0pun` or
-    /// `R\0pun<id>`), or `None` for any other name.
-    // Cost: O(n), n = bytes of the name.
-    pub(crate) fn plain_role_pun_source(class_name: &str) -> Option<&str> {
-        let at = class_name.rfind("\u{0}pun")?;
-        let id = &class_name[at + "\u{0}pun".len()..];
-        id.bytes()
-            .all(|b| b.is_ascii_digit())
-            .then(|| &class_name[..at])
-    }
 
     /// Call the user hook `hook` of `role_name`'s HOW (looked up by `key`, the
     /// role's own name, or its program-visible name) with the role's type
@@ -94,7 +70,7 @@ impl Interpreter {
             .roles
             .get(role_name)
             .map_or(0, |role| role.role_id);
-        let pun_name = Self::plain_role_pun_name(role_name, role_id);
+        let pun_name = plain_role_pun_name(role_name, role_id);
         if self.types.registry().classes.contains_key(&pun_name)
             && !super::pun_compose::composed_elsewhere(&pun_name)
         {
@@ -218,7 +194,7 @@ impl Interpreter {
         } else if !parents.iter().any(|p| p == pun_name) {
             parents.push(pun_name.to_string());
         }
-        let role_is_hidden = Self::plain_role_pun_source(pun_name).is_some_and(|role| {
+        let role_is_hidden = plain_role_pun_source(pun_name).is_some_and(|role| {
             self.types.registry()
                 .roles
                 .get(role)
@@ -246,4 +222,30 @@ impl Interpreter {
             reg.hidden_defer_parents.insert(cx.name.to_string(), set);
         }
     }
+}
+
+/// The storage name of the pun class of the plain role `role_name`
+/// declared with id `role_id`: `R\0pun<id>`, or `R\0pun` for a role
+/// without a minted id. The id keeps two declarations of one role name
+/// (`{ role R { has $.a } }; { role R { has $.b } }`) from sharing a pun,
+/// while a declaration run repeatedly keeps one (#20789).
+// Cost: O(n), n = bytes of the role name.
+fn plain_role_pun_name(role_name: &str, role_id: u64) -> String {
+    // The inverse of `plain_role_pun_source`.
+    if role_id == 0 {
+        format!("{role_name}\u{0}pun")
+    } else {
+        format!("{role_name}\u{0}pun{role_id}")
+    }
+}
+
+/// The role whose pun class is named `class_name` (`R` for `R\0pun` or
+/// `R\0pun<id>`), or `None` for any other name.
+// Cost: O(n), n = bytes of the name.
+pub(crate) fn plain_role_pun_source(class_name: &str) -> Option<&str> {
+    let at = class_name.rfind("\u{0}pun")?;
+    let id = &class_name[at + "\u{0}pun".len()..];
+    id.bytes()
+        .all(|b| b.is_ascii_digit())
+        .then(|| &class_name[..at])
 }

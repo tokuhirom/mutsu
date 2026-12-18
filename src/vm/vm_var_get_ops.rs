@@ -130,11 +130,11 @@ impl Interpreter {
         let value = self.env().overlay_get_sym(name)?;
         let readonly = self
             .env()
-            .overlay_get_sym(Self::sigilless_readonly_key_for_sym(name))
+            .overlay_get_sym(crate::runtime::runtime_var_meta::sigilless_readonly_key_for_sym(name))
             .is_some();
         let alias = self
             .env()
-            .overlay_get_sym(Self::sigilless_alias_key_for_sym(name))
+            .overlay_get_sym(crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(name))
             .is_some();
         (readonly || alias).then(|| value.clone())
     }
@@ -725,7 +725,7 @@ impl Interpreter {
         {
             Value::routine_parts(Symbol::intern("GLOBAL"), Symbol::intern(name), false)
         } else if !matches!(name, "Inf" | "NaN")
-            && !Self::is_pseudo_package_bare(name)
+            && !crate::vm::vm_value_helpers::is_pseudo_package_bare(name)
             && let Some(value) = self.active_sigilless_bareword(name_sym)
         {
             // EVAL compiles barewords without the caller's local-slot map.
@@ -771,7 +771,7 @@ impl Interpreter {
         } else if name == "GLOBALish" {
             // GLOBALish is the per-compunit alias for the GLOBAL package.
             Value::package(Symbol::intern("GLOBAL"))
-        } else if Self::is_pseudo_package_bare(name) {
+        } else if crate::vm::vm_value_helpers::is_pseudo_package_bare(name) {
             // Pseudo-package names (MY, CORE, OUTER, CALLER, etc.) resolve to
             // Package values so that .WHO/.WHAT etc. work correctly.
             Value::package(Symbol::intern(name))
@@ -1116,7 +1116,9 @@ impl Interpreter {
             // GLOBAL entry is world state (ADR-17216), but the env binding the
             // declaration made is that thread's own.
             Value::package(name_sym)
-        } else if Self::is_builtin_type(name) || Self::is_type_with_smiley(name, self) {
+        } else if Self::is_builtin_type(name)
+            || crate::vm::vm_value_helpers::is_type_with_smiley(name, self)
+        {
             Value::package(Symbol::intern(self.resolve_core_type_alias(name)))
         } else if name == "RakuAST" {
             // The RakuAST namespace root (`RakuAST.WHO`, `RakuAST::`).
@@ -1272,7 +1274,7 @@ impl Interpreter {
                 } else if bare != name
                     && (self.has_type(bare)
                         || Self::is_builtin_type(bare)
-                        || Self::is_type_with_smiley(bare, self)
+                        || crate::vm::vm_value_helpers::is_type_with_smiley(bare, self)
                         || self.package_namespace_exists(bare))
                 {
                     Value::package(Symbol::intern(self.resolve_core_type_alias(bare)))
@@ -1470,11 +1472,13 @@ impl Interpreter {
         } else if over_scalar {
             // The bare word only spells a `$`-scalar of this scope, and `$bar`
             // is not the term `bar` (#11898): rakudo's "Undeclared routine".
-            return Err(Self::undeclared_routine_error(
-                name,
-                self.cur_source_line,
-                Vec::new(),
-            ));
+            return Err(
+                crate::runtime::undeclared_routines::undeclared_routine_error(
+                    name,
+                    self.cur_source_line,
+                    Vec::new(),
+                ),
+            );
         } else {
             Value::str(name.to_string())
         };

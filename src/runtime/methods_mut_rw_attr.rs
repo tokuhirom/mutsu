@@ -2,69 +2,7 @@ use super::*;
 use crate::symbol::Symbol;
 
 impl Interpreter {
-    /// Whether a statement is (or returns) an explicit `return-rw ...` call.
-    pub(crate) fn stmt_contains_return_rw_call(stmt: &Stmt) -> bool {
-        match stmt {
-            Stmt::Expr(expr) | Stmt::Return(expr) => {
-                matches!(expr, Expr::Call { name, .. } if *name == crate::sym!("return-rw"))
-            }
-            _ => false,
-        }
-    }
 
-    /// The attribute an `is rw` method exposes as its assignable lvalue: the
-    /// bare `$!attr`/`@!attr`/`%!attr` (or `return-rw` of one) its body
-    /// evaluates to. Returns the attribute name and its sigil.
-    ///
-    /// An `is rw` routine returns its *last* expression's container, so the
-    /// last statement is what decides — the earlier ones are ordinary code that
-    /// still has to run (HTTP::Request's
-    /// `multi method scheme(--> Str:D) is rw { without $!scheme { … }; $!scheme }`
-    /// lazily defaults the attribute before exposing it). Every caller invokes
-    /// the method anyway to read its current value, so those side effects
-    /// happen. An explicit `return-rw $!attr` anywhere in the body also counts:
-    /// it decides the return value wherever it sits.
-    pub(crate) fn rw_method_attribute_target(body: &[Stmt]) -> Option<(String, char)> {
-        let significant = || body.iter().filter(|s| !s.is_marker());
-        let last = significant().next_back()?;
-        let extract_attr = |expr: &Expr| -> Option<(String, char)> {
-            match expr {
-                Expr::Var(name) if name.starts_with('!') && name.len() > 1 => {
-                    Some((name[1..].to_string(), '$'))
-                }
-                Expr::ArrayVar(name) if name.starts_with('!') && name.len() > 1 => {
-                    Some((name[1..].to_string(), '@'))
-                }
-                Expr::HashVar(name) if name.starts_with('!') && name.len() > 1 => {
-                    Some((name[1..].to_string(), '%'))
-                }
-                Expr::Call { name, args, .. } if *name == crate::sym!("return-rw") && args.len() == 1 => {
-                    match &args[0] {
-                        Expr::Var(attr) if attr.starts_with('!') && attr.len() > 1 => {
-                            Some((attr[1..].to_string(), '$'))
-                        }
-                        Expr::ArrayVar(attr) if attr.starts_with('!') && attr.len() > 1 => {
-                            Some((attr[1..].to_string(), '@'))
-                        }
-                        Expr::HashVar(attr) if attr.starts_with('!') && attr.len() > 1 => {
-                            Some((attr[1..].to_string(), '%'))
-                        }
-                        _ => None,
-                    }
-                }
-                _ => None,
-            }
-        };
-        let attr_of = |stmt: &Stmt| match stmt {
-            Stmt::Expr(expr) | Stmt::Return(expr) => extract_attr(expr),
-            _ => None,
-        };
-        attr_of(last).or_else(|| {
-            significant()
-                .find(|s| Self::stmt_contains_return_rw_call(s))
-                .and_then(attr_of)
-        })
-    }
 
     /// The type check — and the native-width narrowing — every attribute store
     /// applies to the value on its way in. Returns the value as the attribute
@@ -326,7 +264,7 @@ impl Interpreter {
             .ok()
             .flatten()
         {
-            return match Self::rw_method_attribute_target(&def.body) {
+            return match rw_method_attribute_target(&def.body) {
                 Some((name, '$')) => Some(name),
                 _ => None,
             };
@@ -419,94 +357,7 @@ impl Interpreter {
         None
     }
 
-    /// Detect an `is rw` method whose body returns an indexed element of the
-    /// invocant itself — `self[EXPR]` (or `self{EXPR}`) — as happens in an
-    /// `is Array` subclass accessor (`method z() is rw { self[2] }`). Returns
-    /// `(index_expr, is_positional)`; the element lives in the instance's
-    /// backing `__mutsu_array_storage`, so `$obj.z = v` writes `storage[2]`.
-    pub(crate) fn rw_method_self_index_target(body: &[Stmt]) -> Option<(Expr, bool)> {
-        let first = body.iter().find(|s| !s.is_marker())?;
-        let expr = match first {
-            Stmt::Expr(e) | Stmt::Return(e) => e,
-            _ => return None,
-        };
-        let expr = match expr {
-            Expr::Call { name, args, .. } if *name == crate::sym!("return-rw") && args.len() == 1 => &args[0],
-            other => other,
-        };
-        if let Expr::Index {
-            target,
-            index,
-            is_positional, ..
-        } = expr
-            && matches!(target.as_ref(), Expr::BareWord(w) | Expr::Var(w) if w == "self")
-        {
-            return Some(((**index).clone(), *is_positional));
-        }
-        None
-    }
 
-    /// Store `new_value` into the container the attribute `existing` already
-    /// holds, keeping that container's identity. Returns `false` when the two
-    /// are not the same kind of container, in which case the caller falls back
-    /// to rebinding the attribute.
-    ///
-    /// `method items { @!items }` hands back the attribute's own Array -- in
-    /// raku it *is* that object -- so `$obj.items = LIST` and
-    /// `$obj.items[$i] = v` store INTO that container; they do not rebind the
-    /// attribute to a fresh one. mutsu rebuilt the whole attribute map around a
-    /// new node instead, which was wrong twice over:
-    ///
-    /// - every alias went stale: `my @a := $obj.items; $obj.items = (1,2,3)`
-    ///   left `@a` empty where raku shows `[1 2 3]`;
-    /// - the container node moved on every write, so the ADR-0068 element-store
-    ///   guard -- which keys on the container node when the container is not
-    ///   celled -- locked a different stripe each time and excluded nothing.
-    ///   Twenty threads writing 1000 distinct indices through such an accessor
-    ///   landed 304-543 of them (rakudo: 1000), and the whole-map commit in
-    ///   `write_back_sharing` clobbered concurrent writes to *other* attributes
-    ///   as well. Storing in place removes both the stale map copy and the
-    ///   moving key.
-    ///
-    /// The auto-generated accessor for the same attribute already behaved this
-    /// way, which is why `has @.seen` was measured clean at 0/240 while
-    /// `method seen { @!seen }` lost half its writes.
-    pub(crate) fn store_into_attr_container(existing: &Value, new_value: &Value) -> bool {
-        match (existing.view(), new_value.view()) {
-            (ValueView::Array(dst, _), ValueView::Array(src, _)) => {
-                if crate::gc::Gc::ptr_eq(&dst, &src) {
-                    return true;
-                }
-                let _guard =
-                    crate::value::container_lock::ContainerStructGuard::acquire_for(None, existing);
-                unsafe { crate::value::gc_contents_mut(&dst) }.adopt_state_from(&src);
-                true
-            }
-            (ValueView::Array(dst, _), ValueView::Seq(_) | ValueView::Slip(_)) => {
-                let coerced = crate::runtime::utils::coerce_to_array(new_value.clone());
-                let ValueView::Array(src, _) = coerced.view() else {
-                    return false;
-                };
-                if crate::gc::Gc::ptr_eq(&dst, &src) {
-                    return true;
-                }
-                let _guard =
-                    crate::value::container_lock::ContainerStructGuard::acquire_for(None, existing);
-                unsafe { crate::value::gc_contents_mut(&dst) }.adopt_state_from(&src);
-                true
-            }
-            (ValueView::Hash(dst), ValueView::Hash(src)) => {
-                if crate::gc::Gc::ptr_eq(&dst, &src) {
-                    return true;
-                }
-                let _guard =
-                    crate::value::container_lock::ContainerStructGuard::acquire_for(None, existing);
-                unsafe { crate::value::gc_contents_mut(&dst) }.adopt_state_from(&src);
-                true
-            }
-            _ => false,
-        }
-    }
 
     /// Assign `value` into element `index_value` of the array/hash attribute
     /// `attr_name` on the instance, then write the updated instance back through
@@ -579,5 +430,158 @@ impl Interpreter {
             );
         }
         Ok(value)
+    }
+}
+
+/// Whether a statement is (or returns) an explicit `return-rw ...` call.
+pub(crate) fn stmt_contains_return_rw_call(stmt: &Stmt) -> bool {
+    match stmt {
+        Stmt::Expr(expr) | Stmt::Return(expr) => {
+            matches!(expr, Expr::Call { name, .. } if *name == crate::sym!("return-rw"))
+        }
+        _ => false,
+    }
+}
+
+/// The attribute an `is rw` method exposes as its assignable lvalue: the
+/// bare `$!attr`/`@!attr`/`%!attr` (or `return-rw` of one) its body
+/// evaluates to. Returns the attribute name and its sigil.
+///
+/// An `is rw` routine returns its *last* expression's container, so the
+/// last statement is what decides — the earlier ones are ordinary code that
+/// still has to run (HTTP::Request's
+/// `multi method scheme(--> Str:D) is rw { without $!scheme { … }; $!scheme }`
+/// lazily defaults the attribute before exposing it). Every caller invokes
+/// the method anyway to read its current value, so those side effects
+/// happen. An explicit `return-rw $!attr` anywhere in the body also counts:
+/// it decides the return value wherever it sits.
+pub(crate) fn rw_method_attribute_target(body: &[Stmt]) -> Option<(String, char)> {
+    let significant = || body.iter().filter(|s| !s.is_marker());
+    let last = significant().next_back()?;
+    let extract_attr = |expr: &Expr| -> Option<(String, char)> {
+        match expr {
+            Expr::Var(name) if name.starts_with('!') && name.len() > 1 => {
+                Some((name[1..].to_string(), '$'))
+            }
+            Expr::ArrayVar(name) if name.starts_with('!') && name.len() > 1 => {
+                Some((name[1..].to_string(), '@'))
+            }
+            Expr::HashVar(name) if name.starts_with('!') && name.len() > 1 => {
+                Some((name[1..].to_string(), '%'))
+            }
+            Expr::Call { name, args, .. } if *name == crate::sym!("return-rw") && args.len() == 1 => {
+                match &args[0] {
+                    Expr::Var(attr) if attr.starts_with('!') && attr.len() > 1 => {
+                        Some((attr[1..].to_string(), '$'))
+                    }
+                    Expr::ArrayVar(attr) if attr.starts_with('!') && attr.len() > 1 => {
+                        Some((attr[1..].to_string(), '@'))
+                    }
+                    Expr::HashVar(attr) if attr.starts_with('!') && attr.len() > 1 => {
+                        Some((attr[1..].to_string(), '%'))
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    };
+    let attr_of = |stmt: &Stmt| match stmt {
+        Stmt::Expr(expr) | Stmt::Return(expr) => extract_attr(expr),
+        _ => None,
+    };
+    attr_of(last).or_else(|| {
+        significant()
+            .find(|s| stmt_contains_return_rw_call(s))
+            .and_then(attr_of)
+    })
+}
+
+/// Detect an `is rw` method whose body returns an indexed element of the
+/// invocant itself — `self[EXPR]` (or `self{EXPR}`) — as happens in an
+/// `is Array` subclass accessor (`method z() is rw { self[2] }`). Returns
+/// `(index_expr, is_positional)`; the element lives in the instance's
+/// backing `__mutsu_array_storage`, so `$obj.z = v` writes `storage[2]`.
+pub(crate) fn rw_method_self_index_target(body: &[Stmt]) -> Option<(Expr, bool)> {
+    let first = body.iter().find(|s| !s.is_marker())?;
+    let expr = match first {
+        Stmt::Expr(e) | Stmt::Return(e) => e,
+        _ => return None,
+    };
+    let expr = match expr {
+        Expr::Call { name, args, .. } if *name == crate::sym!("return-rw") && args.len() == 1 => &args[0],
+        other => other,
+    };
+    if let Expr::Index {
+        target,
+        index,
+        is_positional, ..
+    } = expr
+        && matches!(target.as_ref(), Expr::BareWord(w) | Expr::Var(w) if w == "self")
+    {
+        return Some(((**index).clone(), *is_positional));
+    }
+    None
+}
+
+/// Store `new_value` into the container the attribute `existing` already
+/// holds, keeping that container's identity. Returns `false` when the two
+/// are not the same kind of container, in which case the caller falls back
+/// to rebinding the attribute.
+///
+/// `method items { @!items }` hands back the attribute's own Array -- in
+/// raku it *is* that object -- so `$obj.items = LIST` and
+/// `$obj.items[$i] = v` store INTO that container; they do not rebind the
+/// attribute to a fresh one. mutsu rebuilt the whole attribute map around a
+/// new node instead, which was wrong twice over:
+///
+/// - every alias went stale: `my @a := $obj.items; $obj.items = (1,2,3)`
+///   left `@a` empty where raku shows `[1 2 3]`;
+/// - the container node moved on every write, so the ADR-0068 element-store
+///   guard -- which keys on the container node when the container is not
+///   celled -- locked a different stripe each time and excluded nothing.
+///   Twenty threads writing 1000 distinct indices through such an accessor
+///   landed 304-543 of them (rakudo: 1000), and the whole-map commit in
+///   `write_back_sharing` clobbered concurrent writes to *other* attributes
+///   as well. Storing in place removes both the stale map copy and the
+///   moving key.
+///
+/// The auto-generated accessor for the same attribute already behaved this
+/// way, which is why `has @.seen` was measured clean at 0/240 while
+/// `method seen { @!seen }` lost half its writes.
+pub(crate) fn store_into_attr_container(existing: &Value, new_value: &Value) -> bool {
+    match (existing.view(), new_value.view()) {
+        (ValueView::Array(dst, _), ValueView::Array(src, _)) => {
+            if crate::gc::Gc::ptr_eq(&dst, &src) {
+                return true;
+            }
+            let _guard =
+                crate::value::container_lock::ContainerStructGuard::acquire_for(None, existing);
+            unsafe { crate::value::gc_contents_mut(&dst) }.adopt_state_from(&src);
+            true
+        }
+        (ValueView::Array(dst, _), ValueView::Seq(_) | ValueView::Slip(_)) => {
+            let coerced = crate::runtime::utils::coerce_to_array(new_value.clone());
+            let ValueView::Array(src, _) = coerced.view() else {
+                return false;
+            };
+            if crate::gc::Gc::ptr_eq(&dst, &src) {
+                return true;
+            }
+            let _guard =
+                crate::value::container_lock::ContainerStructGuard::acquire_for(None, existing);
+            unsafe { crate::value::gc_contents_mut(&dst) }.adopt_state_from(&src);
+            true
+        }
+        (ValueView::Hash(dst), ValueView::Hash(src)) => {
+            if crate::gc::Gc::ptr_eq(&dst, &src) {
+                return true;
+            }
+            let _guard =
+                crate::value::container_lock::ContainerStructGuard::acquire_for(None, existing);
+            unsafe { crate::value::gc_contents_mut(&dst) }.adopt_state_from(&src);
+            true
+        }
+        _ => false,
     }
 }

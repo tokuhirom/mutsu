@@ -34,34 +34,13 @@ impl Interpreter {
             keys.iter().any(|key| {
                 routines
                     .function_def(*key)
-                    .is_some_and(|def| Self::is_assign_form_candidate(&def))
+                    .is_some_and(|def| is_assign_form_candidate(&def))
             })
         };
         self.caches
             .assign_form_postcircumfix
             .insert(op_sym, (version, answer));
         answer
-    }
-
-    /// Whether `def` takes the assigned value of a subscript assignment
-    /// positionally (see [`Self::has_assign_form_postcircumfix`]): a third
-    /// positional parameter, or a `|c` capture after the invocant and the
-    /// index, which forwards the assigned value on (`old SELF, idx, |c`, the
-    /// Array::Rounded idiom, #20310). A slurpy array (`*@pos`) is a slice
-    /// reader, not an assignment form.
-    // Cost: O(p), p = parameters of `def`.
-    pub(crate) fn is_assign_form_candidate(def: &FunctionDef) -> bool {
-        let positional = def
-            .param_defs
-            .iter()
-            .filter(|p| !p.named && !p.is_variadic())
-            .count();
-        positional >= 3
-            || (positional == 2
-                && def
-                    .param_defs
-                    .iter()
-                    .any(|p| p.name == "_capture" || (p.slurpy && p.sigilless)))
     }
 
     /// Whether CORE's own subscript candidates take part in a dispatch of
@@ -72,22 +51,6 @@ impl Interpreter {
     // family probes.
     pub(crate) fn core_subscript_candidates_compete(&self, op_name: &str) -> bool {
         !self.has_proto(op_name) && !self.imported_operator_family_shadows_core(op_name)
-    }
-
-    /// Whether `def` takes the assigned value in a positional parameter of its
-    /// own and has no capture or slurpy: the only kind of assignment form
-    /// that outranks CORE's assignment candidates (see
-    /// [`Self::core_subscript_candidates_compete`]).
-    // Cost: O(p), p = parameters of `def`.
-    pub(crate) fn is_plain_assign_form_candidate(def: &FunctionDef) -> bool {
-        let mut positional = 0;
-        for p in def.param_defs.iter().filter(|p| !p.named) {
-            if p.is_variadic() || p.slurpy || p.name == "_capture" {
-                return false;
-            }
-            positional += 1;
-        }
-        positional >= 3
     }
 
     /// Whether CORE's own element-read candidate for `index` outranks the
@@ -205,12 +168,49 @@ impl Interpreter {
             .flatten()
             .filter(|def| {
                 if core_competes {
-                    Self::is_plain_assign_form_candidate(def)
+                    is_plain_assign_form_candidate(def)
                 } else {
-                    Self::is_assign_form_candidate(def)
+                    is_assign_form_candidate(def)
                 }
             })?;
         let empty_fns = crate::opcode::CompiledFns::default();
         Some(self.compile_and_call_function_def(&def, args, &empty_fns))
     }
+}
+
+/// Whether `def` takes the assigned value of a subscript assignment
+/// positionally (see [`crate::runtime::Interpreter::has_assign_form_postcircumfix`]): a third
+/// positional parameter, or a `|c` capture after the invocant and the
+/// index, which forwards the assigned value on (`old SELF, idx, |c`, the
+/// Array::Rounded idiom, #20310). A slurpy array (`*@pos`) is a slice
+/// reader, not an assignment form.
+// Cost: O(p), p = parameters of `def`.
+pub(crate) fn is_assign_form_candidate(def: &FunctionDef) -> bool {
+    let positional = def
+        .param_defs
+        .iter()
+        .filter(|p| !p.named && !p.is_variadic())
+        .count();
+    positional >= 3
+        || (positional == 2
+            && def
+                .param_defs
+                .iter()
+                .any(|p| p.name == "_capture" || (p.slurpy && p.sigilless)))
+}
+
+/// Whether `def` takes the assigned value in a positional parameter of its
+/// own and has no capture or slurpy: the only kind of assignment form
+/// that outranks CORE's assignment candidates (see
+/// [`crate::runtime::Interpreter::core_subscript_candidates_compete`]).
+// Cost: O(p), p = parameters of `def`.
+pub(crate) fn is_plain_assign_form_candidate(def: &FunctionDef) -> bool {
+    let mut positional = 0;
+    for p in def.param_defs.iter().filter(|p| !p.named) {
+        if p.is_variadic() || p.slurpy || p.name == "_capture" {
+            return false;
+        }
+        positional += 1;
+    }
+    positional >= 3
 }

@@ -134,7 +134,7 @@ impl Interpreter {
             return Self::make_stash_instance(package, self.core_stash_symbols());
         }
 
-        if let Some((module, tag)) = Self::package_export_tag_parts(package) {
+        if let Some((module, tag)) = crate::runtime::accessors_stash::package_export_tag_parts(package) {
             let mut symbols: ValueMap = ValueMap::default();
             // A package-less compunit's exports are recorded under GLOBAL;
             // the module the load attributed them to still names them
@@ -194,7 +194,7 @@ impl Interpreter {
             return Self::make_stash_instance(package, symbols);
         }
 
-        if let Some(module) = Self::package_export_module(&package_name) {
+        if let Some(module) = crate::runtime::accessors_stash::package_export_module(&package_name) {
             let mut tags = std::collections::BTreeSet::new();
             // A package-less compunit's exports are recorded under GLOBAL;
             // the module the load attributed them to still names them
@@ -254,13 +254,13 @@ impl Interpreter {
                 // still yields its head as a sub-package, same as the env
                 // scan below).
                 let effective_key = key.strip_prefix("GLOBAL::").unwrap_or(key.as_str());
-                if let Some(head) = Self::stash_tail_sub_package(effective_key) {
+                if let Some(head) = crate::runtime::accessors_stash::stash_tail_sub_package(effective_key) {
                     // `our_vars` also carries internal bookkeeping markers
                     // qualified the same way a real sub-package would be
                     // (e.g. `__mutsu_sigilless_readonly::EvalPreseedTerm`);
                     // these are not user-visible symbols.
                     if head.is_empty()
-                        || Self::env_tail_has_sigil(head)
+                        || crate::runtime::accessors_stash::env_tail_has_sigil(head)
                         || head.starts_with("__mutsu_")
                     {
                         continue;
@@ -335,7 +335,7 @@ impl Interpreter {
         // names the package index lists can be any (#9171); GLOBAL's members
         // are every bare key, and its scans stay whole.
         let candidates: Option<Vec<Symbol>> =
-            (!pkg_is_global).then(|| Self::named_stash_candidates(&package_name));
+            (!pkg_is_global).then(|| named_stash_candidates(&package_name));
         let env_entries: Vec<(&Symbol, &Value)> = match &candidates {
             Some(names) => names
                 .iter()
@@ -369,7 +369,7 @@ impl Interpreter {
             };
             match self.env_stash_member(&key_s, &package_name) {
                 Some(EnvStashMember::Value(stash_key)) => {
-                    let stash_key = Self::type_member_stash_key(val, &key_s, stash_key);
+                    let stash_key = type_member_stash_key(val, &key_s, stash_key);
                     symbols.insert(stash_key, val.clone());
                 }
                 Some(EnvStashMember::SubPackage(head)) => {
@@ -412,7 +412,7 @@ impl Interpreter {
                 };
                 match self.our_var_stash_member(key, &package_name) {
                     Some(EnvStashMember::Value(stash_key)) => {
-                        let stash_key = Self::type_member_stash_key(&val, key, stash_key);
+                        let stash_key = type_member_stash_key(&val, key, stash_key);
                         symbols.entry(stash_key).or_insert_with(|| val.clone());
                     }
                     // Listed after the direct members, so a sub-package's own
@@ -653,7 +653,7 @@ impl Interpreter {
             // the role, never by name: neither it nor the packages its name
             // implies are stash members (`role A::R`'s pun must not make `A`
             // a GLOBAL member where the module declaring it is not merged).
-            if Self::plain_role_pun_source(class_name).is_some() {
+            if crate::runtime::role_plain_pun::plain_role_pun_source(class_name).is_some() {
                 continue;
             }
             // Skip classes hidden from package stash lookups (transitive deps)
@@ -688,22 +688,22 @@ impl Interpreter {
             {
                 continue;
             }
-            let Some(rest) = Self::stash_member_tail(class_name, &package_name) else {
+            let Some(rest) = crate::runtime::accessors_stash::stash_member_tail(class_name, &package_name) else {
                 continue;
             };
             // An anonymous declaration (`class { }`, `anon class Foo { }`) is
             // installed nowhere (#21636).
-            if rest.is_empty() || Self::is_anon_declaration_key(rest) {
+            if rest.is_empty() || crate::runtime::accessors_stash_keyed::is_anon_declaration_key(rest) {
                 continue;
             }
             // `class M::c2` inside `module M` is the plain member `c2`.
-            if let Some(member) = Self::self_qualified_member(rest, &package_name) {
+            if let Some(member) = crate::runtime::accessors_stash_keyed::self_qualified_member(rest, &package_name) {
                 symbols
                     .entry(member.to_string())
                     .or_insert_with(|| Value::package(Symbol::intern(class_name)));
                 continue;
             }
-            if let Some(head) = Self::stash_tail_sub_package(rest) {
+            if let Some(head) = crate::runtime::accessors_stash::stash_tail_sub_package(rest) {
                 symbols.entry(head.to_string()).or_insert_with(|| {
                     Value::package(Symbol::intern(&Self::qualify_stash_name(
                         &package_name,
@@ -738,13 +738,13 @@ impl Interpreter {
             if self.types.is_my_scoped_package_item(role_name) {
                 continue;
             }
-            let Some(rest) = Self::stash_member_tail(role_name, &package_name) else {
+            let Some(rest) = crate::runtime::accessors_stash::stash_member_tail(role_name, &package_name) else {
                 continue;
             };
-            if rest.is_empty() || Self::is_anon_declaration_key(rest) {
+            if rest.is_empty() || crate::runtime::accessors_stash_keyed::is_anon_declaration_key(rest) {
                 continue;
             }
-            if let Some(head) = Self::stash_tail_sub_package(rest) {
+            if let Some(head) = crate::runtime::accessors_stash::stash_tail_sub_package(rest) {
                 symbols.entry(head.to_string()).or_insert_with(|| {
                     Value::package(Symbol::intern(&Self::qualify_stash_name(
                         &package_name,
@@ -784,13 +784,13 @@ impl Interpreter {
             if self.types.is_my_scoped_package_item(package_decl) {
                 continue;
             }
-            let Some(rest) = Self::stash_member_tail(package_decl, &package_name) else {
+            let Some(rest) = crate::runtime::accessors_stash::stash_member_tail(package_decl, &package_name) else {
                 continue;
             };
             if rest.is_empty() {
                 continue;
             }
-            let head = Self::stash_tail_sub_package(rest).unwrap_or(rest);
+            let head = crate::runtime::accessors_stash::stash_tail_sub_package(rest).unwrap_or(rest);
             symbols.entry(head.to_string()).or_insert_with(|| {
                 Value::package(Symbol::intern(&Self::qualify_stash_name(
                     &package_name,
@@ -833,7 +833,7 @@ impl Interpreter {
         let key = crate::runtime::term_names::term_spelling(name).unwrap_or(name);
         // An export qualified with the module's own name (`class M::c3 is
         // export` in `module M`) is the plain member `c3`.
-        let key = Self::self_qualified_member(key, module).unwrap_or(key);
+        let key = crate::runtime::accessors_stash_keyed::self_qualified_member(key, module).unwrap_or(key);
         let is_scalar = self
             .module
             .world.exported_scalar_vars.read()
@@ -846,32 +846,7 @@ impl Interpreter {
         }
     }
 
-    /// `stash_key` unless `val` is the type object `qualified_key` itself: a
-    /// declared type is a package member under its bare name, whatever its
-    /// case (a lowercase `class c1` reads like a `$`-scalar to the name-only
-    /// rule in `stash_symbol_key_from_env_tail`).
-    // Cost: O(1).
-    fn type_member_stash_key(val: &Value, qualified_key: &str, stash_key: String) -> String {
-        match val.view() {
-            ValueView::Package(sym)
-                if sym.resolve() == qualified_key
-                    || sym.resolve().ends_with(&format!("::{qualified_key}")) =>
-            {
-                stash_key.strip_prefix('$').map_or(stash_key.clone(), str::to_string)
-            }
-            _ => stash_key,
-        }
-    }
 
-    fn named_stash_candidates(package: &str) -> Vec<Symbol> {
-        let mut names = crate::qualified_tail_index::names_under_package(package);
-        if crate::runtime::enum_bare_names::enum_bare_keys_in_use() {
-            names.extend(crate::qualified_tail_index::names_under_package(
-                &crate::runtime::enum_bare_names::enum_bare_key(package),
-            ));
-        }
-        names
-    }
 
     /// The code value of `module`'s exported routine `name`, read from the
     /// `Mod::EXPORT::ALL::name` aliases `register_exported_sub` installs —
@@ -942,6 +917,33 @@ impl Interpreter {
         }
     }
 
+}
+
+/// `stash_key` unless `val` is the type object `qualified_key` itself: a
+/// declared type is a package member under its bare name, whatever its
+/// case (a lowercase `class c1` reads like a `$`-scalar to the name-only
+/// rule in `stash_symbol_key_from_env_tail`).
+// Cost: O(1).
+fn type_member_stash_key(val: &Value, qualified_key: &str, stash_key: String) -> String {
+    match val.view() {
+        ValueView::Package(sym)
+            if sym.resolve() == qualified_key
+                || sym.resolve().ends_with(&format!("::{qualified_key}")) =>
+        {
+            stash_key.strip_prefix('$').map_or(stash_key.clone(), str::to_string)
+        }
+        _ => stash_key,
+    }
+}
+
+fn named_stash_candidates(package: &str) -> Vec<Symbol> {
+    let mut names = crate::qualified_tail_index::names_under_package(package);
+    if crate::runtime::enum_bare_names::enum_bare_keys_in_use() {
+        names.extend(crate::qualified_tail_index::names_under_package(
+            &crate::runtime::enum_bare_names::enum_bare_key(package),
+        ));
+    }
+    names
 }
 
 impl crate::runtime::type_state::TypeState {

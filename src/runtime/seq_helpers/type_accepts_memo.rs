@@ -88,7 +88,7 @@ impl Interpreter {
     fn scalar_type_object_accepts(&mut self, left: &Value, kind: Symbol, type_name: Symbol) -> bool {
         let ty = type_name.as_str();
         let base = ty.strip_suffix(":D").unwrap_or(ty);
-        if !Self::scalar_memo_name_shape(base) {
+        if !scalar_memo_name_shape(base) {
             return self.type_object_accepts_uncached(left, type_name);
         }
         // A user class may be named like a built-in (`class Str`), so a
@@ -397,40 +397,10 @@ impl Interpreter {
         self.types.user_declared_classes.contains(name)
             || self.types.registry().classes.contains_key(name)
             || crate::builtin_types::catalog::builtin_type_info(name).is_some()
-            || Self::is_core_meta_object_class(name)
+            || is_core_meta_object_class(name)
     }
 
-    /// Whether `name` is the class of a core meta-object (`.HOW`):
-    /// `Perl6::Metamodel::ClassHOW`, or one with roles mixed in
-    /// (`Perl6::Metamodel::ClassHOW+{AttrX::Mooish::ClassHOW}`).
-    // Cost: O(n) in the name's length plus a binary search of the core names.
-    fn is_core_meta_object_class(name: &str) -> bool {
-        let base = name.split_once("+{").map_or(name, |(base, _)| base);
-        base.strip_prefix("Perl6::Metamodel::")
-            .is_some_and(|bare| bare.ends_with("HOW") && crate::value::is_core_metamodel_name(bare))
-    }
 
-    /// Whether `ty` names a core nominal type whose answer for an instance
-    /// is decided by the instance's class: a core role, a core catalog class
-    /// or a core metamodel name (`Metamodel::GenericHOW`). Never a native
-    /// type, `UInt`/`NativeInt` (value-dependent subsets) or a spelling with
-    /// a smiley, parameterization or lexical-site suffix.
-    // Cost: O(n) in the name's length plus a few table lookups.
-    pub(super) fn memo_core_nominal_type(ty: &str) -> bool {
-        if !ty.starts_with(|c: char| c.is_ascii_uppercase())
-            || matches!(ty, "UInt" | "NativeInt")
-            || ty.contains(['[', '(', '\0', ' '])
-        {
-            return false;
-        }
-        crate::runtime::types::is_builtin_role_name(ty)
-            || crate::builtin_types::catalog::builtin_type_info(ty).is_some()
-            || ty
-                .strip_prefix("Perl6::")
-                .unwrap_or(ty)
-                .strip_prefix("Metamodel::")
-                .is_some_and(crate::value::is_core_metamodel_name)
-    }
 
     /// The built-in type of a plain scalar receiver whose nominal type checks
     /// the memo may answer, else `None` (#17876). A plain scalar has no MRO or
@@ -441,22 +411,6 @@ impl Interpreter {
         left.builtin_scalar_type()
     }
 
-    /// Whether the spelling `base` (a type name with any `:D` removed) can
-    /// name a type the scalar memo admits: not a native type (`int8`, `uint`,
-    /// `num32`, `str`, ... -- all spelled lowercase), not `UInt`, and not a
-    /// smiley or parameterization. A package-qualified name (`A::B`) and a
-    /// lexical type's site key (`AttrProxy\0<id>`, what a `my class` in a
-    /// role body is checked under) are admitted: the type side is then
-    /// decided by `scalar_memo_type_admissible`, which wants a registered
-    /// class or role for them. A `:D` smiley is admitted by the caller (a
-    /// scalar is definite) and kept in the key.
-    // Cost: O(n) in the name's length.
-    fn scalar_memo_name_shape(base: &str) -> bool {
-        base.starts_with(|c: char| c.is_ascii_uppercase())
-            && base != "UInt"
-            && !base.contains('[')
-            && !has_lone_colon(base)
-    }
 
 
     /// Whether the type name `ty` means that very type here: no type capture
@@ -473,6 +427,55 @@ impl Interpreter {
             Some(bound) => matches!(bound.view(), ValueView::Package(p) if p.as_str() == ty),
         }
     }
+}
+
+/// Whether `name` is the class of a core meta-object (`.HOW`):
+/// `Perl6::Metamodel::ClassHOW`, or one with roles mixed in
+/// (`Perl6::Metamodel::ClassHOW+{AttrX::Mooish::ClassHOW}`).
+// Cost: O(n) in the name's length plus a binary search of the core names.
+fn is_core_meta_object_class(name: &str) -> bool {
+    let base = name.split_once("+{").map_or(name, |(base, _)| base);
+    base.strip_prefix("Perl6::Metamodel::")
+        .is_some_and(|bare| bare.ends_with("HOW") && crate::value::is_core_metamodel_name(bare))
+}
+
+/// Whether `ty` names a core nominal type whose answer for an instance
+/// is decided by the instance's class: a core role, a core catalog class
+/// or a core metamodel name (`Metamodel::GenericHOW`). Never a native
+/// type, `UInt`/`NativeInt` (value-dependent subsets) or a spelling with
+/// a smiley, parameterization or lexical-site suffix.
+// Cost: O(n) in the name's length plus a few table lookups.
+pub(super) fn memo_core_nominal_type(ty: &str) -> bool {
+    if !ty.starts_with(|c: char| c.is_ascii_uppercase())
+        || matches!(ty, "UInt" | "NativeInt")
+        || ty.contains(['[', '(', '\0', ' '])
+    {
+        return false;
+    }
+    crate::runtime::types::is_builtin_role_name(ty)
+        || crate::builtin_types::catalog::builtin_type_info(ty).is_some()
+        || ty
+            .strip_prefix("Perl6::")
+            .unwrap_or(ty)
+            .strip_prefix("Metamodel::")
+            .is_some_and(crate::value::is_core_metamodel_name)
+}
+
+/// Whether the spelling `base` (a type name with any `:D` removed) can
+/// name a type the scalar memo admits: not a native type (`int8`, `uint`,
+/// `num32`, `str`, ... -- all spelled lowercase), not `UInt`, and not a
+/// smiley or parameterization. A package-qualified name (`A::B`) and a
+/// lexical type's site key (`AttrProxy\0<id>`, what a `my class` in a
+/// role body is checked under) are admitted: the type side is then
+/// decided by `scalar_memo_type_admissible`, which wants a registered
+/// class or role for them. A `:D` smiley is admitted by the caller (a
+/// scalar is definite) and kept in the key.
+// Cost: O(n) in the name's length.
+fn scalar_memo_name_shape(base: &str) -> bool {
+    base.starts_with(|c: char| c.is_ascii_uppercase())
+        && base != "UInt"
+        && !base.contains('[')
+        && !has_lone_colon(base)
 }
 
 /// Whether `name` has a `:` that is not part of a `::` package separator (a

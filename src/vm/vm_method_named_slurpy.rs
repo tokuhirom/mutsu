@@ -32,66 +32,6 @@ use super::*;
 use crate::vm::vm_method_container_params::MethodContainerBind;
 
 impl Interpreter {
-    /// Whether `pd` is a plain explicit named slurpy the fast binder fills:
-    /// `*%h` with no type, `where`, sub-signature or trait, and not the
-    /// implicit `*%_`.
-    // Cost: O(1).
-    pub(crate) fn method_named_slurpy_light(pd: &crate::ast::ParamDef) -> bool {
-        pd.slurpy
-            && !pd.double_slurpy
-            && !pd.sigilless
-            && !pd.is_invocant
-            && pd.name.len() > 1
-            && pd.name.starts_with('%')
-            && pd.name != "%_"
-            && pd
-                .name
-                .as_bytes()
-                .get(1)
-                .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
-            && pd.type_constraint.is_none()
-            && pd.type_capture.is_none()
-            && pd.where_constraint.is_none()
-            && pd.sub_signature.is_none()
-            && pd.outer_sub_signature.is_none()
-            && pd.code_signature.is_none()
-            && pd.literal_value.is_none()
-            && pd.traits.is_empty()
-            && pd.trait_args.is_empty()
-    }
-
-    /// Whether `method_def` declares a light explicit named slurpy.
-    // Cost: O(p), p = parameters.
-    pub(crate) fn method_has_light_named_slurpy(method_def: &crate::runtime::MethodDef) -> bool {
-        method_def
-            .param_defs
-            .iter()
-            .any(Self::method_named_slurpy_light)
-    }
-
-    /// The leftover named arguments of a call: `(index, key, value)` of every
-    /// string-keyed Pair no explicit named parameter consumes.
-    // Cost: O(a * p), a = arguments, p = parameters.
-    fn named_slurpy_leftovers(
-        method_def: &crate::runtime::MethodDef,
-        args: &[Value],
-    ) -> Vec<(usize, String, Value)> {
-        let mut out = Vec::new();
-        for (idx, arg) in args.iter().enumerate() {
-            let unwrapped = arg.unwrap_varref();
-            if !unwrapped.is_string_pair_value() {
-                continue;
-            }
-            if let ValueView::Pair(key, val) = unwrapped.view()
-                && !key.is_empty()
-                && !Self::named_arg_consumed(&method_def.param_defs, key)
-            {
-                out.push((idx, key.to_string(), val.clone()));
-            }
-        }
-        out
-    }
-
     /// Whether every leftover named argument of this call binds into the
     /// method's explicit `*%h` on the fast path (see the module docs). Reads
     /// the call-site sources and the caller's slots; changes nothing.
@@ -102,10 +42,10 @@ impl Interpreter {
         method_def: &crate::runtime::MethodDef,
         args: &[Value],
     ) -> bool {
-        if !Self::method_has_light_named_slurpy(method_def) {
+        if !method_has_light_named_slurpy(method_def) {
             return true;
         }
-        Self::named_slurpy_leftovers(method_def, args)
+        named_slurpy_leftovers(method_def, args)
             .iter()
             .all(|(idx, _, value)| {
                 matches!(
@@ -131,11 +71,11 @@ impl Interpreter {
         method_def: &crate::runtime::MethodDef,
         args: &mut [Value],
     ) {
-        if !Self::method_has_light_named_slurpy(method_def) {
+        if !method_has_light_named_slurpy(method_def) {
             return;
         }
         let arg_count = args.len();
-        for (idx, key, value) in Self::named_slurpy_leftovers(method_def, args) {
+        for (idx, key, value) in named_slurpy_leftovers(method_def, args) {
             let bind = self.method_container_arg_classify(true, idx, &value, arg_count);
             // A value or a cell is already what the hash stores.
             if matches!(
@@ -148,4 +88,61 @@ impl Interpreter {
             args[idx] = Value::pair(key, promoted);
         }
     }
+}
+
+/// Whether `pd` is a plain explicit named slurpy the fast binder fills:
+/// `*%h` with no type, `where`, sub-signature or trait, and not the
+/// implicit `*%_`.
+// Cost: O(1).
+pub(crate) fn method_named_slurpy_light(pd: &crate::ast::ParamDef) -> bool {
+    pd.slurpy
+        && !pd.double_slurpy
+        && !pd.sigilless
+        && !pd.is_invocant
+        && pd.name.len() > 1
+        && pd.name.starts_with('%')
+        && pd.name != "%_"
+        && pd
+            .name
+            .as_bytes()
+            .get(1)
+            .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
+        && pd.type_constraint.is_none()
+        && pd.type_capture.is_none()
+        && pd.where_constraint.is_none()
+        && pd.sub_signature.is_none()
+        && pd.outer_sub_signature.is_none()
+        && pd.code_signature.is_none()
+        && pd.literal_value.is_none()
+        && pd.traits.is_empty()
+        && pd.trait_args.is_empty()
+}
+
+/// Whether `method_def` declares a light explicit named slurpy.
+// Cost: O(p), p = parameters.
+pub(crate) fn method_has_light_named_slurpy(method_def: &crate::runtime::MethodDef) -> bool {
+    method_def.param_defs.iter().any(method_named_slurpy_light)
+}
+
+/// The leftover named arguments of a call: `(index, key, value)` of every
+/// string-keyed Pair no explicit named parameter consumes.
+// Cost: O(a * p), a = arguments, p = parameters.
+fn named_slurpy_leftovers(
+    method_def: &crate::runtime::MethodDef,
+    args: &[Value],
+) -> Vec<(usize, String, Value)> {
+    let mut out = Vec::new();
+    for (idx, arg) in args.iter().enumerate() {
+        let unwrapped = arg.unwrap_varref();
+        if !unwrapped.is_string_pair_value() {
+            continue;
+        }
+        if let ValueView::Pair(key, val) = unwrapped.view()
+            && !key.is_empty()
+            && !crate::runtime::Interpreter::named_arg_consumed(&method_def.param_defs, key)
+        {
+            out.push((idx, key.to_string(), val.clone()));
+        }
+    }
+    out
 }

@@ -252,11 +252,11 @@ impl Interpreter {
         let sup_special = *names
             .get_or_default(sup)?
             .special
-            .get_or_insert_with(|| Self::special_of(sup));
+            .get_or_insert_with(|| special_of(sup));
         let sub_special = *names
             .get_or_default(sub)?
             .special
-            .get_or_insert_with(|| Self::special_of(sub));
+            .get_or_insert_with(|| special_of(sub));
         // `nominal_type_conforms_general`'s opening rules.
         if sup_special == Special::Mu {
             return Some(true);
@@ -270,11 +270,11 @@ impl Interpreter {
         let sup_is_rakuast = *names
             .get_or_default(sup)?
             .rakuast_sup
-            .get_or_insert_with(|| Self::is_rakuast_sup_name(sup));
+            .get_or_insert_with(|| is_rakuast_sup_name(sup));
         if let Some(conforms_to) = names
             .get_or_default(sub)?
             .rakuast
-            .get_or_insert_with(|| Self::compute_rakuast_conformance(sub))
+            .get_or_insert_with(|| compute_rakuast_conformance(sub))
         {
             return sup_is_rakuast.then(|| conforms_to.contains(&sup.raw()));
         }
@@ -389,7 +389,7 @@ impl Interpreter {
                         continue;
                     };
                     for parent in parents {
-                        let parent = Self::role_base_name(parent);
+                        let parent = crate::runtime::class::role_base_name(parent);
                         if !seen.insert(parent.to_string()) {
                             continue;
                         }
@@ -415,14 +415,6 @@ impl Interpreter {
         Some(Arc::from(ids))
     }
 
-    // Cost: O(1).
-    fn special_of(name: Symbol) -> Special {
-        name.with_str(|n| match n {
-            "Mu" => Special::Mu,
-            "Any" => Special::Any,
-            _ => Special::None,
-        })
-    }
 
     /// [`multi_rank::assign_tiers`] over `items`, remembering the result when
     /// every relation it asked about is static (a measured RakuAST name,
@@ -591,23 +583,7 @@ impl Interpreter {
                 .all(|&(sub, sup, ok)| self.nominal_type_conforms_general(sub, sup) == ok)
     }
 
-    /// Whether `sup` is a RakuAST name without a smiley, the shape the
-    /// measured-hierarchy answer of `type_hierarchy_distance` covers.
-    // Cost: O(1), a prefix and suffix test.
-    fn is_rakuast_sup_name(sup: Symbol) -> bool {
-        sup.with_str(|n| n.starts_with("RakuAST::") && !n.ends_with(":D") && !n.ends_with(":U"))
-    }
 
-    /// The ids of the measured RakuAST names `sub` conforms to, when `sub` is
-    /// a measured name.
-    // Cost: O(d + r), d = MRO depth, r = roles of `sub`.
-    fn compute_rakuast_conformance(sub: Symbol) -> Option<Ancestors> {
-        let names = sub.with_str(crate::rakuast::type_object_conforms_to)?;
-        let mut ids: Vec<u32> = names.iter().map(|n| Symbol::intern(n).raw()).collect();
-        ids.sort_unstable();
-        ids.dedup();
-        Some(Arc::from(ids))
-    }
 
     /// Whether the env leaves the type name `sup` alone, so the ranking walk
     /// treats it as the type it spells.
@@ -636,6 +612,33 @@ impl Interpreter {
             }
         }
     }
+}
+
+// Cost: O(1).
+fn special_of(name: Symbol) -> Special {
+    name.with_str(|n| match n {
+        "Mu" => Special::Mu,
+        "Any" => Special::Any,
+        _ => Special::None,
+    })
+}
+
+/// Whether `sup` is a RakuAST name without a smiley, the shape the
+/// measured-hierarchy answer of `type_hierarchy_distance` covers.
+// Cost: O(1), a prefix and suffix test.
+fn is_rakuast_sup_name(sup: Symbol) -> bool {
+    sup.with_str(|n| n.starts_with("RakuAST::") && !n.ends_with(":D") && !n.ends_with(":U"))
+}
+
+/// The ids of the measured RakuAST names `sub` conforms to, when `sub` is
+/// a measured name.
+// Cost: O(d + r), d = MRO depth, r = roles of `sub`.
+fn compute_rakuast_conformance(sub: Symbol) -> Option<Ancestors> {
+    let names = sub.with_str(crate::rakuast::type_object_conforms_to)?;
+    let mut ids: Vec<u32> = names.iter().map(|n| Symbol::intern(n).raw()).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    Some(Arc::from(ids))
 }
 
 #[cfg(test)]

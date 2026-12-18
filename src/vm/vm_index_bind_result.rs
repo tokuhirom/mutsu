@@ -21,32 +21,6 @@ pub(crate) enum BindAnswer {
 }
 
 impl Interpreter {
-    /// What the element-bind expression whose [`Self::bind_index_marker`] is
-    /// `val` answers: the bound value when no source names a variable, the
-    /// variable's (shared) container when one does. `None` when `val` is no
-    /// marker, or for a source the store does not share a cell with (an
-    /// element, an `@`/`%` aggregate): the store's own result stands.
-    // Cost: O(s), s = number of sources.
-    pub(crate) fn bind_expression_answer(val: &Value) -> Option<BindAnswer> {
-        if !Self::is_bind_index_value(val) {
-            return None;
-        }
-        let (value, sources) = Self::split_bind_index_marker(val.clone()).ok()?;
-        match sources.as_slice() {
-            [Some(name)] if !name.contains('\0') && !name.starts_with(['@', '%', '&']) => {
-                return Some(BindAnswer::Source(name.clone()));
-            }
-            _ => {}
-        }
-        if sources.iter().any(Option::is_some)
-            || value.is_container_ref()
-            || value.as_varref().is_some()
-        {
-            return None;
-        }
-        Some(BindAnswer::Value(value))
-    }
-
     /// [`Self::bind_expression_answer`] for a store whose value sits under
     /// `indices` subscripts on the stack (`%h<a><b> := v`).
     /// Only a single element answers it: a slice bind (`@a[0, 1] := ...`,
@@ -54,28 +28,10 @@ impl Interpreter {
     // Cost: O(s + d), as `bind_expression_answer`, d = `indices`.
     pub(crate) fn nested_bind_expression_value(&self, indices: usize) -> Option<BindAnswer> {
         let at = self.stack.len().checked_sub(indices + 1)?;
-        if !self.stack[at + 1..]
-            .iter()
-            .all(Self::is_single_element_subscript)
-        {
+        if !self.stack[at + 1..].iter().all(is_single_element_subscript) {
             return None;
         }
-        Self::bind_expression_answer(&self.stack[at])
-    }
-
-    /// Whether `idx` names exactly one element: an integer, string or number
-    /// key (or a variable holding one), not a list, Range, Whatever, Junction
-    /// or code subscript.
-    // Cost: O(1).
-    fn is_single_element_subscript(idx: &Value) -> bool {
-        matches!(
-            idx.deref_container().view(),
-            ValueView::Int(_)
-                | ValueView::BigInt(_)
-                | ValueView::Num(_)
-                | ValueView::Rat(..)
-                | ValueView::Str(_)
-        )
+        bind_expression_answer(&self.stack[at])
     }
 
     /// Replace a finished store's result with what the bind answers (see
@@ -96,4 +52,46 @@ impl Interpreter {
             *result = answer;
         }
     }
+}
+
+/// What the element-bind expression whose [`crate::vm::vm_var_assign_ops::bind_index_marker`] is
+/// `val` answers: the bound value when no source names a variable, the
+/// variable's (shared) container when one does. `None` when `val` is no
+/// marker, or for a source the store does not share a cell with (an
+/// element, an `@`/`%` aggregate): the store's own result stands.
+// Cost: O(s), s = number of sources.
+pub(crate) fn bind_expression_answer(val: &Value) -> Option<BindAnswer> {
+    if !crate::runtime::Interpreter::is_bind_index_value(val) {
+        return None;
+    }
+    let (value, sources) =
+        crate::vm::vm_var_assign_ops::split_bind_index_marker(val.clone()).ok()?;
+    match sources.as_slice() {
+        [Some(name)] if !name.contains('\0') && !name.starts_with(['@', '%', '&']) => {
+            return Some(BindAnswer::Source(name.clone()));
+        }
+        _ => {}
+    }
+    if sources.iter().any(Option::is_some)
+        || value.is_container_ref()
+        || value.as_varref().is_some()
+    {
+        return None;
+    }
+    Some(BindAnswer::Value(value))
+}
+
+/// Whether `idx` names exactly one element: an integer, string or number
+/// key (or a variable holding one), not a list, Range, Whatever, Junction
+/// or code subscript.
+// Cost: O(1).
+fn is_single_element_subscript(idx: &Value) -> bool {
+    matches!(
+        idx.deref_container().view(),
+        ValueView::Int(_)
+            | ValueView::BigInt(_)
+            | ValueView::Num(_)
+            | ValueView::Rat(..)
+            | ValueView::Str(_)
+    )
 }

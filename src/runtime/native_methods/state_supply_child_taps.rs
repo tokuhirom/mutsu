@@ -82,47 +82,7 @@ pub(in crate::runtime) fn visit_supply_child_tap_roots(visitor: &mut dyn crate::
 }
 
 impl Interpreter {
-    /// Done marker for a `whenever` registered from inside another
-    /// `whenever`'s body: its source completing removes its tap from the
-    /// enclosing block's child set.
-    // Cost: O(1).
-    pub(in crate::runtime) fn make_supply_child_tap_done_marker(
-        emitter_supplier_id: u64,
-        whenever_id: u64,
-    ) -> Value {
-        let mut attrs = HashMap::new();
-        attrs.insert(
-            "emitter_supplier_id".to_string(),
-            Value::int(emitter_supplier_id as i64),
-        );
-        attrs.insert("whenever_id".to_string(), Value::int(whenever_id as i64));
-        Value::make_instance(Symbol::intern("__SupplyChildTapDone"), attrs)
-    }
 
-    /// Handle `done_cb` if it is a [`Self::make_supply_child_tap_done_marker`]
-    /// marker; `false` for any other done callback.
-    // Cost: O(c), c = live child taps of the enclosing block.
-    pub(in crate::runtime) fn forget_supply_child_tap_on_done(done_cb: &Value) -> bool {
-        let ValueView::Instance {
-            class_name,
-            attributes,
-            ..
-        } = done_cb.view()
-        else {
-            return false;
-        };
-        if class_name != crate::sym!("__SupplyChildTapDone") {
-            return false;
-        }
-        let attrs = attributes.as_map();
-        if let (Some(sid), Some(wid)) = (
-            attrs.get("emitter_supplier_id").and_then(Value::as_int),
-            attrs.get("whenever_id").and_then(Value::as_int),
-        ) {
-            forget_supply_child_tap(sid as u64, wid as u64);
-        }
-        true
-    }
 
     /// Close every subscription the supply block whose emitter is
     /// `emitter_supplier_id` opened from inside its `whenever` bodies, so
@@ -166,17 +126,61 @@ impl Interpreter {
         Ok(())
     }
 
-    /// Take the CLOSE phasers (and on-close callbacks) registered on the
-    /// supply block whose emitter is `emitter_supplier_id`, for a caller that
-    /// runs them once the block's live `whenever`s have ended (#21825).
-    // Cost: O(k), k = close callbacks.
-    pub(crate) fn take_supply_close_callbacks(emitter_supplier_id: u64) -> Vec<Value> {
-        super::take_supplier_close_callbacks(emitter_supplier_id)
-    }
 
-    /// Whether the supply block whose emitter is `emitter_supplier_id` has
-    /// CLOSE phasers still to run.
-    pub(crate) fn supply_has_close_callbacks(emitter_supplier_id: u64) -> bool {
-        super::supplier_has_close_callbacks(emitter_supplier_id)
+}
+
+/// Done marker for a `whenever` registered from inside another
+/// `whenever`'s body: its source completing removes its tap from the
+/// enclosing block's child set.
+// Cost: O(1).
+pub(in crate::runtime) fn make_supply_child_tap_done_marker(
+    emitter_supplier_id: u64,
+    whenever_id: u64,
+) -> Value {
+    let mut attrs = HashMap::new();
+    attrs.insert(
+        "emitter_supplier_id".to_string(),
+        Value::int(emitter_supplier_id as i64),
+    );
+    attrs.insert("whenever_id".to_string(), Value::int(whenever_id as i64));
+    Value::make_instance(Symbol::intern("__SupplyChildTapDone"), attrs)
+}
+
+/// Handle `done_cb` if it is a [`make_supply_child_tap_done_marker`]
+/// marker; `false` for any other done callback.
+// Cost: O(c), c = live child taps of the enclosing block.
+pub(in crate::runtime) fn forget_supply_child_tap_on_done(done_cb: &Value) -> bool {
+    let ValueView::Instance {
+        class_name,
+        attributes,
+        ..
+    } = done_cb.view()
+    else {
+        return false;
+    };
+    if class_name != crate::sym!("__SupplyChildTapDone") {
+        return false;
     }
+    let attrs = attributes.as_map();
+    if let (Some(sid), Some(wid)) = (
+        attrs.get("emitter_supplier_id").and_then(Value::as_int),
+        attrs.get("whenever_id").and_then(Value::as_int),
+    ) {
+        forget_supply_child_tap(sid as u64, wid as u64);
+    }
+    true
+}
+
+/// Take the CLOSE phasers (and on-close callbacks) registered on the
+/// supply block whose emitter is `emitter_supplier_id`, for a caller that
+/// runs them once the block's live `whenever`s have ended (#21825).
+// Cost: O(k), k = close callbacks.
+pub(crate) fn take_supply_close_callbacks(emitter_supplier_id: u64) -> Vec<Value> {
+    super::take_supplier_close_callbacks(emitter_supplier_id)
+}
+
+/// Whether the supply block whose emitter is `emitter_supplier_id` has
+/// CLOSE phasers still to run.
+pub(crate) fn supply_has_close_callbacks(emitter_supplier_id: u64) -> bool {
+    super::supplier_has_close_callbacks(emitter_supplier_id)
 }

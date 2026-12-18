@@ -326,7 +326,7 @@ impl Interpreter {
         mode: &str,
         params: Value,
     ) -> Value {
-        Self::mark_live_recipe(Self::make_on_demand_derived_supply_named(source, mode, params))
+        Self::mark_live_recipe(crate::runtime::native_methods::supply_derive::make_on_demand_derived_supply_named(source, mode, params))
     }
 
     /// The source of a `collect` tap `id` is done: run the combinator named

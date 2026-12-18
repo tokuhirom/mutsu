@@ -121,7 +121,7 @@ impl Interpreter {
         {
             return None;
         }
-        let kinds = Self::stack_arg_kinds(code, arg_sources_idx);
+        let kinds = crate::vm::vm_call_helpers::stack_arg_kinds(code, arg_sources_idx);
         if kinds.named {
             return None;
         }
@@ -135,17 +135,20 @@ impl Interpreter {
             // parameter (#19780). Readonly binds take the values; an
             // `is rw` / `is raw` parameter declines below, so the general
             // call binds it to the cell.
-            let args: Vec<Value> =
-                Self::spread_slip_args(code, arg_sources_idx, &self.stack[start..])
-                    .into_iter()
-                    .map(|a| {
-                        if a.is_container_ref() {
-                            a.deref_container()
-                        } else {
-                            a
-                        }
-                    })
-                    .collect();
+            let args: Vec<Value> = crate::vm::vm_call_helpers::spread_slip_args(
+                code,
+                arg_sources_idx,
+                &self.stack[start..],
+            )
+            .into_iter()
+            .map(|a| {
+                if a.is_container_ref() {
+                    a.deref_container()
+                } else {
+                    a
+                }
+            })
+            .collect();
             if args
                 .iter()
                 .any(|a| matches!(a.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
@@ -156,7 +159,7 @@ impl Interpreter {
         } else {
             None
         };
-        let sources_any = Self::arg_sources_name_any(code, arg_sources_idx);
+        let sources_any = crate::vm::vm_call_helpers::arg_sources_name_any(code, arg_sources_idx);
         let param_syms = data.param_name_syms();
         let bind = self.closure_light_admits(
             &data,
@@ -222,7 +225,7 @@ impl Interpreter {
                     matches!(
                         binding,
                         crate::runtime::lexical_imports::LexicalImport::Code(value)
-                            if Self::is_builtin_operator_dispatcher(&value)
+                            if crate::runtime::lexical_imports::is_builtin_operator_dispatcher(&value)
                     )
                 })
         })
@@ -254,7 +257,7 @@ impl Interpreter {
                 && cc
                     .locals
                     .iter()
-                    .any(|name| Self::atomic_name_possible(name)))
+                    .any(|name| crate::runtime::atomic_names::atomic_name_possible(name)))
             || (shape.lex_import_ops && self.light_body_has_live_operator_import(cc))
             || self.rw_return_context
             || !self.lexicals.escaping_our_lexical_names.is_empty()
@@ -412,7 +415,9 @@ impl Interpreter {
         for i in 0..arity {
             let arg = arg_at(self, i);
             let val = match bind {
-                LightBind::Def(params) => Self::apply_scalar_param_bind(params[i].bind(), arg),
+                LightBind::Def(params) => {
+                    crate::vm::vm_scalar_param_bind::apply_scalar_param_bind(params[i].bind(), arg)
+                }
                 LightBind::Placeholders => Self::itemize_scalar_store_value(arg),
                 LightBind::Legacy => Self::itemize_scalar_store_value(
                     crate::runtime::types::unwrap_varref_value(arg).hllize_for_binding(),

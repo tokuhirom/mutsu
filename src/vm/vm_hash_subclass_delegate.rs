@@ -24,78 +24,6 @@ use super::*;
 use crate::value::ValueMap;
 
 impl Interpreter {
-    /// Methods delegated to `__mutsu_hash_storage`. Broader than the Array
-    /// allowlist needs to be defensive about (Hash's native coverage is
-    /// already comprehensive), but still curated rather than "everything" so
-    /// a method the class genuinely wants handled by ordinary Instance
-    /// dispatch (`.new`, `.WHAT`, `does`, `isa`, an inherited/overridden user
-    /// method — already excluded via `has_user_method` at the call site) is
-    /// never intercepted here.
-    fn is_hash_storage_method(method: &str) -> bool {
-        matches!(
-            method,
-            "AT-KEY"
-                | "ASSIGN-KEY"
-                | "BIND-KEY"
-                | "DELETE-KEY"
-                | "EXISTS-KEY"
-                | "push"
-                | "append"
-                | "elems"
-                | "keys"
-                | "values"
-                | "kv"
-                | "pairs"
-                | "antipairs"
-                | "invert"
-                | "clear"
-                | "list"
-                | "List"
-                | "array"
-                | "Array"
-                | "Seq"
-                | "seq"
-                | "Slip"
-                | "slip"
-                | "hash"
-                | "Hash"
-                | "Map"
-                | "iterator"
-                | "Bool"
-                | "Numeric"
-                | "Int"
-                | "Str"
-                | "gist"
-                | "raku"
-                | "Stringy"
-                | "STORE"
-                | "dynamic"
-                | "min"
-                | "max"
-                | "minmax"
-                | "sum"
-                | "reduce"
-                | "produce"
-                | "sort"
-                | "unique"
-                | "squish"
-                | "flat"
-                | "map"
-                | "grep"
-                | "first"
-                | "classify"
-                | "categorize"
-                | "classify-list"
-                | "categorize-list"
-                | "pick"
-                | "roll"
-                | "all"
-                | "any"
-                | "none"
-                | "one"
-        )
-    }
-
     /// Hash-subclass instance delegation (mut path): when the Instance's
     /// class inherits from `Hash`/`Map` and the method isn't user-defined,
     /// delegate an Associative-protocol method call to the backing
@@ -171,7 +99,7 @@ impl Interpreter {
         else {
             return None;
         };
-        if !Self::is_hash_storage_method(method) {
+        if !is_hash_storage_method(method) {
             return None;
         }
         let cn = inst_class.resolve();
@@ -390,7 +318,7 @@ impl Interpreter {
         else {
             return None;
         };
-        if !Self::is_hash_storage_method(method) {
+        if !is_hash_storage_method(method) {
             return None;
         }
         let cn = inst_class.resolve();
@@ -475,4 +403,76 @@ impl Interpreter {
         }
         updated_instance
     }
+}
+
+/// Methods delegated to `__mutsu_hash_storage`. Broader than the Array
+/// allowlist needs to be defensive about (Hash's native coverage is
+/// already comprehensive), but still curated rather than "everything" so
+/// a method the class genuinely wants handled by ordinary Instance
+/// dispatch (`.new`, `.WHAT`, `does`, `isa`, an inherited/overridden user
+/// method — already excluded via `has_user_method` at the call site) is
+/// never intercepted here.
+fn is_hash_storage_method(method: &str) -> bool {
+    matches!(
+        method,
+        "AT-KEY"
+            | "ASSIGN-KEY"
+            | "BIND-KEY"
+            | "DELETE-KEY"
+            | "EXISTS-KEY"
+            | "push"
+            | "append"
+            | "elems"
+            | "keys"
+            | "values"
+            | "kv"
+            | "pairs"
+            | "antipairs"
+            | "invert"
+            | "clear"
+            | "list"
+            | "List"
+            | "array"
+            | "Array"
+            | "Seq"
+            | "seq"
+            | "Slip"
+            | "slip"
+            | "hash"
+            | "Hash"
+            | "Map"
+            | "iterator"
+            | "Bool"
+            | "Numeric"
+            | "Int"
+            | "Str"
+            | "gist"
+            | "raku"
+            | "Stringy"
+            | "STORE"
+            | "dynamic"
+            | "min"
+            | "max"
+            | "minmax"
+            | "sum"
+            | "reduce"
+            | "produce"
+            | "sort"
+            | "unique"
+            | "squish"
+            | "flat"
+            | "map"
+            | "grep"
+            | "first"
+            | "classify"
+            | "categorize"
+            | "classify-list"
+            | "categorize-list"
+            | "pick"
+            | "roll"
+            | "all"
+            | "any"
+            | "none"
+            | "one"
+    )
 }

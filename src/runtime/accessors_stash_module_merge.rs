@@ -107,14 +107,6 @@ impl Interpreter {
 
 
 
-    /// The module a `MetaNs::ModuleMerge` env key names, if `key` is one.
-    // Cost: O(m), m = bytes of the key.
-    pub(crate) fn module_merge_key_module(key: Symbol) -> Option<Symbol> {
-        key.with_str(|s| {
-            s.strip_prefix(MetaNs::ModuleMerge.prefix())
-                .map(Symbol::intern)
-        })
-    }
 
     /// The modules merged at the running compunit's top level, plus those a
     /// block-level merge live in the env merged: what the unit's root pad (or
@@ -130,7 +122,7 @@ impl Interpreter {
             .map(|set| set.iter().copied().collect())
             .unwrap_or_default();
         for (key, _) in self.env().iter() {
-            if let Some(module) = Self::module_merge_key_module(*key)
+            if let Some(module) = module_merge_key_module(*key)
                 && !modules.contains(&module)
             {
                 modules.push(module);
@@ -138,6 +130,15 @@ impl Interpreter {
         }
         modules
     }
+}
+
+/// The module a `MetaNs::ModuleMerge` env key names, if `key` is one.
+// Cost: O(m), m = bytes of the key.
+pub(crate) fn module_merge_key_module(key: Symbol) -> Option<Symbol> {
+    key.with_str(|s| {
+        s.strip_prefix(MetaNs::ModuleMerge.prefix())
+            .map(Symbol::intern)
+    })
 }
 
 impl crate::runtime::module_state::ModuleState {

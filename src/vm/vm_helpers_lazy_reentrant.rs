@@ -11,17 +11,15 @@
 //! re-entrant pull answers from that collector.
 use super::*;
 
-impl Interpreter {
-    /// Mark `list`'s gather body as running with its take collector at
-    /// `collector` on the gather-items stack (or as no longer running).
-    // Cost: O(1).
-    pub(super) fn set_gather_running_collector(list: &LazyList, collector: Option<usize>) {
-        if let Some(ref coro_mutex) = list.coroutine {
-            coro_mutex
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .running_collector = collector;
-        }
+/// Mark `list`'s gather body as running with its take collector at
+/// `collector` on the gather-items stack (or as no longer running).
+// Cost: O(1).
+pub(super) fn set_gather_running_collector(list: &LazyList, collector: Option<usize>) {
+    if let Some(ref coro_mutex) = list.coroutine {
+        coro_mutex
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .running_collector = collector;
     }
 }
 

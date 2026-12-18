@@ -63,22 +63,6 @@ fn asks_reflected_container_type(method: &str) -> bool {
 }
 
 impl Interpreter {
-    /// A direct `.AT-KEY(k)` on a missing hash entry extends its deferred
-    /// path before ordinary method resolution reads the receiver as a value.
-    // Cost: O(d), d = depth of the deferred hash-entry path.
-    pub(super) fn classify_deferred_key_call(
-        target: &Value,
-        method: Symbol,
-        args: &[Value],
-    ) -> Option<Value> {
-        if method == crate::sym!("AT-KEY")
-            && let [key] = args
-        {
-            return Self::deferred_token_at_key(target, key);
-        }
-        None
-    }
-
     /// The receiver a `CallMethod` call is made on, from the raw `target`:
     /// a `.VAR` view describes `Scalar` or reads through to its cell, an
     /// element cell or deferred hash-entry token reads as its value, and an
@@ -117,7 +101,9 @@ impl Interpreter {
             // `Any:U` autovivification stores a fresh Array into the entry
             // (`sub f($k) is rw { %h{$k} }; f('x').push: 5` leaves
             // `%h = x => [5]`), so the token is written through first.
-            ValueView::HashEntryRef { .. } => Self::hash_entry_invocant(method, &target),
+            ValueView::HashEntryRef { .. } => {
+                crate::vm::vm_call_method_ops::hash_entry_invocant(method, &target)
+            }
             // ADR-0040 slice 1: a reference-pushed element
             // (`@a.push(@b)`; `@a[0]` is `$`-itemized around a shared
             // `ContainerRef` alias, i.e. `Scalar(ContainerRef(cell))`)
@@ -154,33 +140,49 @@ impl Interpreter {
             _ => target,
         }
     }
+}
 
-    /// The receiver a `CallMethodMut` call is made on: a `.VAR` view keeps
-    /// its cell, so a mutating method reached through `.VAR` writes through
-    /// the established container writeback paths, except for the calls that
-    /// describe the `Scalar` itself; an itemized `Range` reads as the `Range`
-    /// for its own methods, while the renderers keep the wrapper.
-    // Cost: O(1).
-    pub(super) fn classify_mut_call_receiver(method: &str, target: Value) -> Value {
-        let target = if !reflects_container(method)
-            && !describes_reflected_container(method, &[])
-            && let ValueView::ContainerView(cell) = target.view()
-        {
-            // The metamethods of a `.VAR` view describe the `Scalar`.
-            if asks_reflected_container_type(method) {
-                Value::package(Symbol::intern("Scalar"))
-            } else {
-                Value::container_ref(cell.clone())
-            }
+/// A direct `.AT-KEY(k)` on a missing hash entry extends its deferred
+/// path before ordinary method resolution reads the receiver as a value.
+// Cost: O(d), d = depth of the deferred hash-entry path.
+pub(super) fn classify_deferred_key_call(
+    target: &Value,
+    method: Symbol,
+    args: &[Value],
+) -> Option<Value> {
+    if method == crate::sym!("AT-KEY")
+        && let [key] = args
+    {
+        return crate::runtime::Interpreter::deferred_token_at_key(target, key);
+    }
+    None
+}
+
+/// The receiver a `CallMethodMut` call is made on: a `.VAR` view keeps
+/// its cell, so a mutating method reached through `.VAR` writes through
+/// the established container writeback paths, except for the calls that
+/// describe the `Scalar` itself; an itemized `Range` reads as the `Range`
+/// for its own methods, while the renderers keep the wrapper.
+// Cost: O(1).
+pub(super) fn classify_mut_call_receiver(method: &str, target: Value) -> Value {
+    let target = if !reflects_container(method)
+        && !describes_reflected_container(method, &[])
+        && let ValueView::ContainerView(cell) = target.view()
+    {
+        // The metamethods of a `.VAR` view describe the `Scalar`.
+        if asks_reflected_container_type(method) {
+            Value::package(Symbol::intern("Scalar"))
         } else {
-            target
-        };
-        // A lexical receiver uses CallMethodMut even for a read-only method.
-        if reads_range_through_itemization(method) && target.descalarize().is_range() {
-            target.descalarize().clone()
-        } else {
-            target
+            Value::container_ref(cell.clone())
         }
+    } else {
+        target
+    };
+    // A lexical receiver uses CallMethodMut even for a read-only method.
+    if reads_range_through_itemization(method) && target.descalarize().is_range() {
+        target.descalarize().clone()
+    } else {
+        target
     }
 }
 
@@ -274,23 +276,6 @@ impl Interpreter {
                 .any(|n| Self::is_positional_base(n))
     }
 
-    /// True for the methods raku defines in terms of `.iterator`, so an
-    /// `is Array`/`is List` subclass's `iterator` OVERRIDE decides their answer
-    /// rather than the backing storage.
-    ///
-    /// Measured against rakudo with `class SortedArray is Array { method
-    /// iterator() { self.sort.iterator } }` over `3,2,1,4`: `map`, `grep`,
-    /// `list`, `Seq`, `eager`, `flat`, `raku` and `gist` all come back sorted,
-    /// while the index-and-length methods answer from the reified storage and
-    /// are deliberately NOT listed here -- `.List`, `.Array`, `.join`,
-    /// `.reverse`, `.head`, `.sum`, `.elems` and `[0]` all stay unsorted.
-    pub(crate) fn consumes_receiver_iterator(method: &str) -> bool {
-        matches!(
-            method,
-            "map" | "grep" | "list" | "Seq" | "eager" | "flat" | "raku" | "gist"
-        )
-    }
-
     /// The value an `is Array`/`is List` subclass instance presents to
     /// [`Self::consumes_receiver_iterator`] methods: the elements its own
     /// `iterator` override yields, or `None` when it has no override (then the
@@ -300,7 +285,7 @@ impl Interpreter {
         target: &Value,
         method: &str,
     ) -> Option<Result<Value, RuntimeError>> {
-        if !Self::consumes_receiver_iterator(method) {
+        if !consumes_receiver_iterator(method) {
             return None;
         }
         let ValueView::Instance { class_name, .. } = target.view() else {
@@ -314,6 +299,23 @@ impl Interpreter {
                 .map(Value::real_array),
         )
     }
+}
+
+/// True for the methods raku defines in terms of `.iterator`, so an
+/// `is Array`/`is List` subclass's `iterator` OVERRIDE decides their answer
+/// rather than the backing storage.
+///
+/// Measured against rakudo with `class SortedArray is Array { method
+/// iterator() { self.sort.iterator } }` over `3,2,1,4`: `map`, `grep`,
+/// `list`, `Seq`, `eager`, `flat`, `raku` and `gist` all come back sorted,
+/// while the index-and-length methods answer from the reified storage and
+/// are deliberately NOT listed here -- `.List`, `.Array`, `.join`,
+/// `.reverse`, `.head`, `.sum`, `.elems` and `[0]` all stay unsorted.
+pub(crate) fn consumes_receiver_iterator(method: &str) -> bool {
+    matches!(
+        method,
+        "map" | "grep" | "list" | "Seq" | "eager" | "flat" | "raku" | "gist"
+    )
 }
 
 /// Calls whose receiver is not the value a method table row expects: a

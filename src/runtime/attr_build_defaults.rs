@@ -267,22 +267,6 @@ impl Interpreter {
     }
 
 
-    /// Whether the slot still holds exactly what the seed pass put there, i.e.
-    /// nothing in BUILD changed it. Containers compare by emptiness rather than
-    /// identity: `@!xs.push(9)` mutates the seeded array in place, so identity
-    /// would still match while the attribute is plainly no longer untouched.
-    fn attr_slot_still_seed(cur: &Value, seed: &Value) -> bool {
-        match (cur.view(), seed.view()) {
-            (ValueView::Package(a), ValueView::Package(b)) => a == b,
-            (ValueView::Array(items, _), ValueView::Array(..)) => items.is_empty(),
-            (ValueView::Hash(map), ValueView::Hash(_)) => map.is_empty(),
-            (ValueView::Nil, ValueView::Nil) => true,
-            (ValueView::Int(a), ValueView::Int(b)) => a == b,
-            (ValueView::Num(a), ValueView::Num(b)) => a == b,
-            (ValueView::Str(a), ValueView::Str(b)) => *a == *b,
-            _ => false,
-        }
-    }
 
     /// Apply the deferred initializers to `inv` now that its BUILD phase has
     /// run, skipping every attribute BUILD set. `written` comes from
@@ -310,7 +294,7 @@ impl Interpreter {
             }
             let current = cell.as_map().get(key).cloned();
             match &current {
-                Some(cur) if Self::attr_slot_still_seed(cur, &d.seed) => {}
+                Some(cur) if attr_slot_still_seed(cur, &d.seed) => {}
                 // The key vanished (a BUILD that replaced the whole map) or the
                 // slot changed: BUILD owns the value now.
                 _ => continue,
@@ -323,7 +307,7 @@ impl Interpreter {
                 .filter(|_| d.default_is_seed && d.build_override.is_none())
                 .and_then(|(plan, i)| plan.seed_defaults.get(i));
             let val = if let Some(known) = seed_memo.and_then(|m| m.get()) {
-                Self::coerce_attr_value_by_sigil(known.clone(), d.sigil)
+                crate::runtime::methods_signature::coerce_attr_value_by_sigil(known.clone(), d.sigil)
             } else if let Some(build_override) = &d.build_override {
                 // `(object, type)`, as in the pre-BUILD pass.
                 let attr_type = self
@@ -337,12 +321,12 @@ impl Interpreter {
                 // A `.map`/`.grep` result is still deferred; the attribute
                 // owns its elements, so pull them now (ADR-0058).
                 self.reify_map_grep_seq(&val)?;
-                Self::coerce_attr_value_by_sigil(val, d.sigil)
+                crate::runtime::methods_signature::coerce_attr_value_by_sigil(val, d.sigil)
             } else if let Some(arg) = &d.default {
                 // A literal needs no evaluation context at all — the same fast
                 // path the pre-BUILD pass takes for parser-generated zeroes.
                 if let Some(lit_val) = arg.literal() {
-                    Self::coerce_attr_value_by_sigil(lit_val.into_owned(), d.sigil)
+                    crate::runtime::methods_signature::coerce_attr_value_by_sigil(lit_val.into_owned(), d.sigil)
                 } else {
                     let attrs = cell.to_map();
                     let val = self.eval_attr_default_expr(
@@ -377,7 +361,7 @@ impl Interpreter {
                     {
                         let _ = memo.set(val.clone());
                     }
-                    Self::coerce_attr_value_by_sigil(val, d.sigil)
+                    crate::runtime::methods_signature::coerce_attr_value_by_sigil(val, d.sigil)
                 }
             } else {
                 continue;
@@ -387,7 +371,7 @@ impl Interpreter {
                     .is_some_and(|attr| self.attribute_binds_in_mro(class_key, attr))
             {
                 self.check_attr_store_type(class_key, &d.name, d.sigil, val.deref_container())?;
-                cell.with_map_mut(|attrs| Self::bind_constructor_attribute(attrs, key, &d.name, val));
+                cell.with_map_mut(|attrs| crate::runtime::constructor_binding::bind_constructor_attribute(attrs, key, &d.name, val));
                 continue;
             }
             let val = if d.sigil == '$'
@@ -831,6 +815,23 @@ impl Interpreter {
         let result = self.eval_decl_trait_arg_with_captured_env(arg, captured_env);
         self.current_unit = saved_unit;
         result
+    }
+}
+
+/// Whether the slot still holds exactly what the seed pass put there, i.e.
+/// nothing in BUILD changed it. Containers compare by emptiness rather than
+/// identity: `@!xs.push(9)` mutates the seeded array in place, so identity
+/// would still match while the attribute is plainly no longer untouched.
+fn attr_slot_still_seed(cur: &Value, seed: &Value) -> bool {
+    match (cur.view(), seed.view()) {
+        (ValueView::Package(a), ValueView::Package(b)) => a == b,
+        (ValueView::Array(items, _), ValueView::Array(..)) => items.is_empty(),
+        (ValueView::Hash(map), ValueView::Hash(_)) => map.is_empty(),
+        (ValueView::Nil, ValueView::Nil) => true,
+        (ValueView::Int(a), ValueView::Int(b)) => a == b,
+        (ValueView::Num(a), ValueView::Num(b)) => a == b,
+        (ValueView::Str(a), ValueView::Str(b)) => *a == *b,
+        _ => false,
     }
 }
 

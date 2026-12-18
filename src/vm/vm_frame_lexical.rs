@@ -307,8 +307,12 @@ impl Interpreter {
         } else {
             None
         };
-        let (args, arg_sources) =
-            Self::spread_call_args_by_syntax(code, raw_args, arg_sources_idx, decoded_sources);
+        let (args, arg_sources) = crate::vm::vm_call_helpers::spread_call_args_by_syntax(
+            code,
+            raw_args,
+            arg_sources_idx,
+            decoded_sources,
+        );
         let (args, callsite_line) = self.sanitize_call_args_owned(args);
         let arg_sources = arg_sources.filter(|s| s.len() == args.len());
         // `CallFuncNamed` counts the parser's callsite-line marker among its
@@ -395,7 +399,7 @@ impl Interpreter {
         // routine that declares it (`trir_declared_binding`).
         if !call_has_named
             && cf.trir.is_some()
-            && (!cf.param_defs.is_empty() || Self::zero_param_trir_ok(cf))
+            && (!cf.param_defs.is_empty() || crate::vm::vm_call_zero_param::zero_param_trir_ok(cf))
             && let Some(result) = {
                 self.trir.pending_activation = inherited_activation;
                 let r = self.try_call_trir_values(cf, &args, code, compiled_fns, true);
@@ -405,7 +409,10 @@ impl Interpreter {
         {
             return self.maybe_fetch_rw_proxy(result?, cf.fetches_returned_proxy());
         }
-        let result = if args.is_empty() && !cf.is_raw && Self::is_fast_call_eligible(cf, name) {
+        let result = if args.is_empty()
+            && !cf.is_raw
+            && crate::vm::vm_call_eligibility::is_fast_call_eligible(cf, name)
+        {
             self.call_compiled_function_fast(cf, name, name_sym, compiled_fns)?
         } else if !call_has_named
             && self.is_positional_light_call_eligible(
@@ -424,8 +431,8 @@ impl Interpreter {
                 code,
                 site,
             )?
-        } else if Self::is_light_call_eligible(cf, name)
-            && !Self::call_shares_container_into_named_scalar_param(
+        } else if crate::vm::vm_call_eligibility::is_light_call_eligible(cf, name)
+            && !crate::vm::vm_call_eligibility::call_shares_container_into_named_scalar_param(
                 cf,
                 &args,
                 arg_sources.as_deref(),

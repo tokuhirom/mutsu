@@ -36,26 +36,7 @@ impl Interpreter {
     /// Cost: O(1), one [`Self::frame_match_topic`] read.
     pub(super) fn check_make_match_topic(&self, code: &CompiledCode) -> Result<(), RuntimeError> {
         let topic = self.frame_match_topic(code).unwrap_or(Value::NIL);
-        Self::require_make_match_topic(topic)
-    }
-
-    /// [`Self::check_make_match_topic`] on a `$/` the caller already read.
-    // Cost: O(1).
-    fn require_make_match_topic(topic: Value) -> Result<(), RuntimeError> {
-        if topic.is_match_instance() {
-            return Ok(());
-        }
-        let got = crate::value::types::what_type_name(&topic);
-        let msg = format!("The make function expects $/ to contain a Match, but it contains {got}");
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("message".to_string(), Value::str(msg.clone()));
-        attrs.insert("got".to_string(), topic);
-        let mut err = RuntimeError::new(msg);
-        err.exception = Some(Box::new(Value::make_instance(
-            crate::symbol::Symbol::intern("X::Make::MatchRequired"),
-            attrs,
-        )));
-        Err(err)
+        require_make_match_topic(topic)
     }
 
     /// Run a one-argument `make EXPR` straight on the builtin when nothing
@@ -111,7 +92,7 @@ impl Interpreter {
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
         let topic = self.frame_match_topic(code);
-        Self::require_make_match_topic(topic.clone().unwrap_or(Value::NIL))?;
+        require_make_match_topic(topic.clone().unwrap_or(Value::NIL))?;
         let result = self.builtin_make(args)?;
         if let Some(topic) = topic {
             topic.set_match_ast_in_place(result.clone());
@@ -130,4 +111,23 @@ impl Interpreter {
             topic.set_match_ast_in_place(value);
         }
     }
+}
+
+/// [`crate::runtime::Interpreter::check_make_match_topic`] on a `$/` the caller already read.
+// Cost: O(1).
+fn require_make_match_topic(topic: Value) -> Result<(), RuntimeError> {
+    if topic.is_match_instance() {
+        return Ok(());
+    }
+    let got = crate::value::types::what_type_name(&topic);
+    let msg = format!("The make function expects $/ to contain a Match, but it contains {got}");
+    let mut attrs = std::collections::HashMap::new();
+    attrs.insert("message".to_string(), Value::str(msg.clone()));
+    attrs.insert("got".to_string(), topic);
+    let mut err = RuntimeError::new(msg);
+    err.exception = Some(Box::new(Value::make_instance(
+        crate::symbol::Symbol::intern("X::Make::MatchRequired"),
+        attrs,
+    )));
+    Err(err)
 }

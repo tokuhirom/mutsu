@@ -10,25 +10,6 @@ use super::super::*;
 use crate::value::ValueView;
 
 impl Interpreter {
-    /// `name` of an argument spelled as a bare scalar variable, `$name`, and
-    /// nothing else: `$p-1` (a kebab `-` followed by a digit is NOT part of a
-    /// raku identifier) is an expression.
-    // Cost: O(n), n = the length of `src`.
-    pub(super) fn bare_scalar_var_name(src: &str) -> Option<&str> {
-        let name = src.strip_prefix('$')?;
-        let mut chars = name.chars().peekable();
-        let first = chars.next()?;
-        if !(first.is_alphabetic() || first == '_') {
-            return None;
-        }
-        while let Some(c) = chars.next() {
-            let kebab = c == '-' && chars.peek().is_some_and(|n| n.is_alphabetic() || *n == '_');
-            if !(c.is_alphanumeric() || c == '_' || kebab) {
-                return None;
-            }
-        }
-        Some(name)
-    }
 
     /// The values of an argument list whose every argument is a bare scalar
     /// variable or a literal constant (`<element($indent, 0)>`, YAMLish's
@@ -49,10 +30,10 @@ impl Interpreter {
         let mut out = Vec::with_capacity(exprs.len());
         for expr in exprs {
             let trimmed = expr.trim();
-            let value = if let Some(name) = Self::bare_scalar_var_name(trimmed) {
+            let value = if let Some(name) = bare_scalar_var_name(trimmed) {
                 let lookup = |k: &str| caps.regex_vars().get(k).or_else(|| self.env.get(k)).cloned();
                 let value = lookup(name).or_else(|| lookup(trimmed))?;
-                if !Self::is_plain_scalar_value(&value) {
+                if !is_plain_scalar_value(&value) {
                     return None;
                 }
                 super::regex_arg_purity::note_named_read(name);
@@ -62,29 +43,50 @@ impl Interpreter {
                     return None;
                 }
                 let (stmts, _) = self.parse_regex_code_cached_with_id(&format!("({trimmed});"))?;
-                Self::constant_stmt_value(&stmts)?
+                crate::runtime::regex::regex_resolve::constant_stmt_value(&stmts)?
             };
             out.push(value);
         }
         Some(out)
     }
 
-    /// Is `v` of a scalar kind a literal token can produce (the kinds
-    /// `constant_stmt_value` admits)?
-    // Cost: O(1).
-    pub(super) fn is_plain_scalar_value(v: &Value) -> bool {
-        matches!(
-            v.view(),
-            ValueView::Int(_)
-                | ValueView::BigInt(_)
-                | ValueView::Num(_)
-                | ValueView::Str(_)
-                | ValueView::Bool(_)
-                | ValueView::Rat(..)
-                | ValueView::FatRat(..)
-                | ValueView::BigRat(..)
-                | ValueView::Complex(..)
-                | ValueView::Nil
-        )
+}
+
+/// `name` of an argument spelled as a bare scalar variable, `$name`, and
+/// nothing else: `$p-1` (a kebab `-` followed by a digit is NOT part of a
+/// raku identifier) is an expression.
+// Cost: O(n), n = the length of `src`.
+pub(super) fn bare_scalar_var_name(src: &str) -> Option<&str> {
+    let name = src.strip_prefix('$')?;
+    let mut chars = name.chars().peekable();
+    let first = chars.next()?;
+    if !(first.is_alphabetic() || first == '_') {
+        return None;
     }
+    while let Some(c) = chars.next() {
+        let kebab = c == '-' && chars.peek().is_some_and(|n| n.is_alphabetic() || *n == '_');
+        if !(c.is_alphanumeric() || c == '_' || kebab) {
+            return None;
+        }
+    }
+    Some(name)
+}
+
+/// Is `v` of a scalar kind a literal token can produce (the kinds
+/// `constant_stmt_value` admits)?
+// Cost: O(1).
+pub(super) fn is_plain_scalar_value(v: &Value) -> bool {
+    matches!(
+        v.view(),
+        ValueView::Int(_)
+            | ValueView::BigInt(_)
+            | ValueView::Num(_)
+            | ValueView::Str(_)
+            | ValueView::Bool(_)
+            | ValueView::Rat(..)
+            | ValueView::FatRat(..)
+            | ValueView::BigRat(..)
+            | ValueView::Complex(..)
+            | ValueView::Nil
+    )
 }

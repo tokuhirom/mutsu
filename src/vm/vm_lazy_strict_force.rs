@@ -42,7 +42,7 @@ impl Interpreter {
             .as_ref()
             .is_some_and(|state| state.lock().unwrap().finished)
         {
-            return Some(Err(Self::infinite_strict_force_error()));
+            return Some(Err(infinite_strict_force_error()));
         }
         Some(Ok(list.cache.lock().unwrap().clone().unwrap_or_default()))
     }
@@ -59,7 +59,7 @@ impl Interpreter {
     ) -> Option<Result<Vec<Value>, RuntimeError>> {
         let source = list.scan_spec.as_ref()?.lock().unwrap().source.clone();
         if crate::builtins::is_infinite_range(&source) {
-            return Some(Err(Self::infinite_strict_force_error()));
+            return Some(Err(infinite_strict_force_error()));
         }
         let source_len = match source.view() {
             ValueView::LazyList(inner) => match self.force_lazy_list_vm(&inner) {
@@ -77,14 +77,14 @@ impl Interpreter {
         let needed = cached.saturating_add(source_len.saturating_sub(computed));
         Some(self.force_scan_lazy_list(list, needed))
     }
+}
 
-    /// The error a strict force of an infinite list answers.
-    ///
-    /// Cost: O(1).
-    fn infinite_strict_force_error() -> RuntimeError {
-        RuntimeError::typed_msg(
-            "X::Cannot::Lazy",
-            "Cannot coerce an infinite lazy list to a strict list",
-        )
-    }
+/// The error a strict force of an infinite list answers.
+///
+/// Cost: O(1).
+fn infinite_strict_force_error() -> RuntimeError {
+    RuntimeError::typed_msg(
+        "X::Cannot::Lazy",
+        "Cannot coerce an infinite lazy list to a strict list",
+    )
 }

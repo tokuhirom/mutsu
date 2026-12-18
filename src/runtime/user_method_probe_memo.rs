@@ -265,7 +265,7 @@ impl Interpreter {
         owner: &str,
         spec: &str,
     ) -> Option<(FastParamType, Symbol)> {
-        if Self::any_type_capture_seen() {
+        if crate::runtime::types::any_type_capture_seen() {
             return None;
         }
         let (owner_sym, spec_sym) = (probe_key(owner)?, probe_key(spec)?);

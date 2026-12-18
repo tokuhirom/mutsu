@@ -3,12 +3,6 @@ use crate::value::AttrMap;
 use std::collections::HashMap;
 
 impl Interpreter {
-    /// Create an IO::Special instance for standard handles (STDIN, STDOUT, STDERR).
-    pub(super) fn make_io_special_instance(name: &str) -> Value {
-        let mut attrs = HashMap::new();
-        attrs.insert("what".to_string(), Value::str(format!("<{}>", name)));
-        Value::make_instance(Symbol::intern("IO::Special"), attrs)
-    }
 
     /// Handle method dispatch on IO::Special instances: `new` is the
     /// constructor; every other method `IO::Special` declares is a row of the
@@ -58,4 +52,11 @@ impl Interpreter {
             ))),
         }
     }
+}
+
+/// Create an IO::Special instance for standard handles (STDIN, STDOUT, STDERR).
+pub(super) fn make_io_special_instance(name: &str) -> Value {
+    let mut attrs = HashMap::new();
+    attrs.insert("what".to_string(), Value::str(format!("<{}>", name)));
+    Value::make_instance(Symbol::intern("IO::Special"), attrs)
 }

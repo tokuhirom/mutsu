@@ -102,7 +102,7 @@ impl Interpreter {
         let operand = args.get(3);
         let target = target.to_string_value();
         match self.atomic_target_verdict(&target, declared) {
-            Verdict::Narrow => return Err(Self::narrow_atomic_refusal(&target)),
+            Verdict::Narrow => return Err(narrow_atomic_refusal(&target)),
             Verdict::Boxed => {
                 return Err(self.int_atomic_refusal(
                     &target,
@@ -134,7 +134,7 @@ impl Interpreter {
         };
         let target = target.to_string_value();
         if self.atomic_target_verdict(&target, declared) == Verdict::Narrow {
-            return Err(Self::narrow_atomic_refusal(&target));
+            return Err(narrow_atomic_refusal(&target));
         }
         Ok(Value::NIL)
     }
@@ -148,18 +148,6 @@ impl Interpreter {
         }
     }
 
-    /// MoarVM's error for an atomic on a native integer narrower than the
-    /// machine word, worded by where the container lives.
-    pub(super) fn narrow_atomic_refusal(target: &str) -> RuntimeError {
-        let message = if target.starts_with(['@', '%']) {
-            NARROW_ELEMENT
-        } else if target.starts_with(['!', '.']) {
-            NARROW_ATTRIBUTE
-        } else {
-            NARROW_LEXICAL
-        };
-        RuntimeError::new(message)
-    }
 
     /// Refuse a lenient atomic (`atomic-fetch`, `atomic-assign`, `cas`, `⚛$!v`,
     /// `$!v ⚛= x`) on an attribute declared with a native integer narrower than
@@ -177,7 +165,7 @@ impl Interpreter {
                 .self_attr_type_constraint(name)
                 .is_some_and(|ty| is_narrow_declared_type(&ty))
         {
-            return Err(Self::narrow_atomic_refusal(name));
+            return Err(narrow_atomic_refusal(name));
         }
         Ok(())
     }
@@ -193,7 +181,7 @@ impl Interpreter {
                 .atomic_elem_type_constraint(name)
                 .is_some_and(|ty| is_narrow_declared_type(&ty))
         {
-            return Err(Self::narrow_atomic_refusal(name));
+            return Err(narrow_atomic_refusal(name));
         }
         Ok(())
     }
@@ -290,7 +278,7 @@ impl Interpreter {
         let candidates = match operand {
             Some(operand) => {
                 signature.push_str(", ");
-                signature.push_str(&Self::typed_arg_label(operand));
+                signature.push_str(&typed_arg_label(operand));
                 [
                     "    (atomicint $target is rw, int $add --> atomicint)",
                     "    (atomicint $target is rw, Int:D $add --> atomicint)",
@@ -306,20 +294,6 @@ impl Interpreter {
         ))
     }
 
-    /// `Int:D` / `Any:U`: a value's type with its definiteness smiley, as a
-    /// dispatch failure names its arguments.
-    pub(crate) fn typed_arg_label(value: &Value) -> String {
-        // A type object names itself: `Int:U`, not the `Package` it is stored as.
-        if let ValueView::Package(name) = value.view() {
-            return format!("{name}:U");
-        }
-        let smiley = if crate::runtime::types::value_is_defined(value) {
-            ":D"
-        } else {
-            ":U"
-        };
-        format!("{}{smiley}", crate::runtime::utils::value_type_name(value))
-    }
 
     /// The label of the target's current value in a refusal. An element's own
     /// value is not at hand (the guard sees the container, not the index), so
@@ -341,6 +315,34 @@ impl Interpreter {
             ValueView::ContainerRef(cell) => cell.load(),
             _ => v.clone(),
         });
-        value.map_or_else(|| "Any:U".to_string(), |v| Self::typed_arg_label(&v))
+        value.map_or_else(|| "Any:U".to_string(), |v| typed_arg_label(&v))
     }
+}
+
+/// MoarVM's error for an atomic on a native integer narrower than the
+/// machine word, worded by where the container lives.
+pub(super) fn narrow_atomic_refusal(target: &str) -> RuntimeError {
+    let message = if target.starts_with(['@', '%']) {
+        NARROW_ELEMENT
+    } else if target.starts_with(['!', '.']) {
+        NARROW_ATTRIBUTE
+    } else {
+        NARROW_LEXICAL
+    };
+    RuntimeError::new(message)
+}
+
+/// `Int:D` / `Any:U`: a value's type with its definiteness smiley, as a
+/// dispatch failure names its arguments.
+pub(crate) fn typed_arg_label(value: &Value) -> String {
+    // A type object names itself: `Int:U`, not the `Package` it is stored as.
+    if let ValueView::Package(name) = value.view() {
+        return format!("{name}:U");
+    }
+    let smiley = if crate::runtime::types::value_is_defined(value) {
+        ":D"
+    } else {
+        ":U"
+    };
+    format!("{}{smiley}", crate::runtime::utils::value_type_name(value))
 }

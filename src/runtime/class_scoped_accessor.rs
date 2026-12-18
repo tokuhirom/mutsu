@@ -57,7 +57,7 @@ impl Interpreter {
             ValueView::Hash(..) => '%',
             _ => return Ok(value),
         };
-        let coerced = Self::coerce_attr_value_by_sigil(value, sigil).detach_shared_container();
+        let coerced = crate::runtime::methods_signature::coerce_attr_value_by_sigil(value, sigil).detach_shared_container();
         let Some(meta) = self.types.container_type_metadata(&current) else {
             return Ok(coerced);
         };

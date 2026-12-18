@@ -36,7 +36,7 @@ impl Interpreter {
             return None;
         };
         // A composed Array/Hash is cloned as the aggregate it is (ADR-20967).
-        if let Some(cloned) = Self::clone_composed_aggregate(target) {
+        if let Some(cloned) = crate::runtime::aggregate_composition::clone_composed_aggregate(target) {
             return Some(Ok(cloned));
         }
         // `.clone` on a role mixin. A punned role's `__mutsu_attr__*` entries are
@@ -71,7 +71,7 @@ impl Interpreter {
                     // attribute becomes that attribute's own Array.
                     let val = match self.types.mixin_role_attribute_sigil(mixins, key) {
                         Some(sigil) => {
-                            Self::coerce_provided_attr_value_by_sigil(val.clone(), sigil)
+                            crate::runtime::methods_signature::coerce_provided_attr_value_by_sigil(val.clone(), sigil)
                         }
                         None => val.clone(),
                     };
@@ -97,7 +97,7 @@ impl Interpreter {
             let cloned = Value::mixin_with_state(inner_clone, new_mixins);
             // A cloned routine's own cell holds the copied composition
             // (ADR-11827 §2.3).
-            return Some(Ok(Self::note_routine_composition(cloned, None)));
+            return Some(Ok(crate::runtime::routine_identity::note_routine_composition(cloned, None)));
         }
         None
     }

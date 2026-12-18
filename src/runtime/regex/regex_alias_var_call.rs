@@ -28,35 +28,34 @@ pub(crate) use crate::regex_named_lookup::InterpCallCase;
 #[cfg(test)]
 use crate::regex_named_lookup::parse_interp_call_text;
 
-impl Interpreter {
-    /// The Regex an interpolation call matches for the variable's `value`: a
-    /// `Regex` value itself (it keeps its own adverbs, as an interpolated
-    /// regex does), anything else the pattern the interpolation pre-pass
-    /// would have spliced for it (a literal, a junction's alternation, `<!>`
-    /// for Nil) under the atom's `:i` / `:m`.
-    // Cost: O(r), r = the value's rendered length.
-    pub(in crate::runtime) fn interp_call_value(value: Value, case: InterpCallCase) -> Value {
-        if matches!(
-            value.view(),
-            ValueView::Regex(_) | ValueView::RegexWithAdverbs(_)
-        ) {
-            return value;
-        }
-        let mut source = String::new();
-        if case.ignore_case {
-            source.push_str(":i ");
-        }
-        if case.ignore_mark {
-            source.push_str(":m ");
-        }
-        let body_start = source.len();
-        Self::push_value_as_regex_pattern(&value, &mut source);
-        if source.len() == body_start {
-            // The empty string matches at the cursor, as its splice did.
-            source.push_str("<?>");
-        }
-        Value::regex(source)
+
+/// The Regex an interpolation call matches for the variable's `value`: a
+/// `Regex` value itself (it keeps its own adverbs, as an interpolated
+/// regex does), anything else the pattern the interpolation pre-pass
+/// would have spliced for it (a literal, a junction's alternation, `<!>`
+/// for Nil) under the atom's `:i` / `:m`.
+// Cost: O(r), r = the value's rendered length.
+pub(in crate::runtime) fn interp_call_value(value: Value, case: InterpCallCase) -> Value {
+    if matches!(
+        value.view(),
+        ValueView::Regex(_) | ValueView::RegexWithAdverbs(_)
+    ) {
+        return value;
     }
+    let mut source = String::new();
+    if case.ignore_case {
+        source.push_str(":i ");
+    }
+    if case.ignore_mark {
+        source.push_str(":m ");
+    }
+    let body_start = source.len();
+    crate::runtime::regex_parse_modifier::push_value_as_regex_pattern(&value, &mut source);
+    if source.len() == body_start {
+        // The empty string matches at the cursor, as its splice did.
+        source.push_str("<?>");
+    }
+    Value::regex(source)
 }
 
 /// Whether the interpolation pre-pass output `out` ends in a sigil alias

@@ -2,17 +2,6 @@ use super::vm_misc_ops::*;
 use super::*;
 
 impl Interpreter {
-    /// Whether `v` is a `Buf`/`Blob` instance. A `Blob` does NOT do `Iterable`
-    /// in rakudo, so a reduction keeps it whole (`[~] $blob` IS the blob) even
-    /// though list coercion (`for`, `.rotor`, `.list`) yields its bytes.
-    pub(super) fn value_is_buf(v: &Value) -> bool {
-        matches!(
-            v.view(),
-            ValueView::Instance { attributes, .. }
-                if crate::value::value_buf::has_buf_elems(&attributes)
-        )
-    }
-
     /// Cost: O(e) operator applications, e = elements of the operand (copied into
     /// a Vec first; a deferred `.map` operand is mapped whole), so `[+]`, `[*]`,
     /// `[max]`, `[,]` are O(e). The left fold of `~` moves its accumulator into
@@ -66,7 +55,7 @@ impl Interpreter {
         if scan && input_is_lazy {
             return self.exec_lazy_scan_reduction(base_op, negate, &list_value);
         }
-        let operand_is_buf = Self::value_is_buf(&list_value);
+        let operand_is_buf = value_is_buf(&list_value);
         // Nor does a Set/SetHash/Bag/BagHash/Mix/MixHash — `Set ~~ Iterable`
         // is False in rakudo — so a QuantHash operand is likewise ONE operand
         // that the one-arg rule then coerces, not a list of its pairs.
@@ -270,7 +259,7 @@ impl Interpreter {
 
         // Computed before the scan branch: `[\(|)] <a>, <a>`'s FIRST element is
         // `[(|)]("a")`, i.e. the same one-arg coercion the fold form applies.
-        let is_set_op = Self::is_set_reduction_op(base_op);
+        let is_set_op = crate::vm::vm_misc_reduction_setop::is_set_reduction_op(base_op);
         if scan {
             if list.is_empty() {
                 self.stack.push(Value::seq(Vec::new()));
@@ -636,7 +625,7 @@ impl Interpreter {
                 if list.len() == 1 && callable.is_none() {
                     let one = match base_op {
                         "+|" | "+&" | "+^" => Some(list[0].clone()),
-                        "~|" | "~&" | "~^" if !Self::value_is_buf(&list[0]) => {
+                        "~|" | "~&" | "~^" if !value_is_buf(&list[0]) => {
                             Some(Value::str(self.stringify_value(list[0].clone())?))
                         }
                         "?|" | "?&" | "?^" => Some(Value::truth(list[0].truthy())),
@@ -741,4 +730,15 @@ impl Interpreter {
         }
         Ok(())
     }
+}
+
+/// Whether `v` is a `Buf`/`Blob` instance. A `Blob` does NOT do `Iterable`
+/// in rakudo, so a reduction keeps it whole (`[~] $blob` IS the blob) even
+/// though list coercion (`for`, `.rotor`, `.list`) yields its bytes.
+pub(super) fn value_is_buf(v: &Value) -> bool {
+    matches!(
+        v.view(),
+        ValueView::Instance { attributes, .. }
+            if crate::value::value_buf::has_buf_elems(&attributes)
+    )
 }

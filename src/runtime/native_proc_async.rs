@@ -375,7 +375,7 @@ impl Interpreter {
                 };
                 let stdin_supply_id = bound_stdin
                     .as_ref()
-                    .and_then(Self::proc_async_supply_id_from_value);
+                    .and_then(proc_async_supply_id_from_value);
                 let mut bound_stdout_file =
                     self.proc_async_bound_output_file(bound_stdout.as_ref())?;
                 let mut bound_stderr_file =
@@ -1476,7 +1476,7 @@ impl Interpreter {
         &mut self,
         value: &Value,
     ) -> Result<Option<Vec<u8>>, RuntimeError> {
-        let Some(handle_id) = Self::handle_id_from_value(value) else {
+        let Some(handle_id) = crate::runtime::handle_io::handle_id_from_value(value) else {
             return Ok(None);
         };
         let Some(handle) = self.io.io_handles().get(handle_id) else {
@@ -1499,7 +1499,7 @@ impl Interpreter {
         let Some(value) = value else {
             return Ok(None);
         };
-        let Some(handle_id) = Self::handle_id_from_value(value) else {
+        let Some(handle_id) = crate::runtime::handle_io::handle_id_from_value(value) else {
             return Ok(None);
         };
         let Some(handle) = self.io.io_handles().get(handle_id) else {
@@ -1514,18 +1514,19 @@ impl Interpreter {
             .map_err(|err| RuntimeError::new(format!("Failed to clone bound handle: {}", err)))
     }
 
-    fn proc_async_supply_id_from_value(value: &Value) -> Option<u64> {
-        if let ValueView::Instance {
-            class_name,
-            attributes,
-            ..
-        } = value.view()
-            && crate::value::supply_class::is_supply_class(class_name)
-            && let Some(ValueView::Int(sid)) = attributes.as_map().get("supply_id").map(Value::view)
-            && sid >= 0
-        {
-            return Some(sid as u64);
-        }
-        None
+}
+
+fn proc_async_supply_id_from_value(value: &Value) -> Option<u64> {
+    if let ValueView::Instance {
+        class_name,
+        attributes,
+        ..
+    } = value.view()
+        && crate::value::supply_class::is_supply_class(class_name)
+        && let Some(ValueView::Int(sid)) = attributes.as_map().get("supply_id").map(Value::view)
+        && sid >= 0
+    {
+        return Some(sid as u64);
     }
+    None
 }

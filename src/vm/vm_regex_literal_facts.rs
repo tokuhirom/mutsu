@@ -36,36 +36,36 @@ impl Interpreter {
                     .is_some_and(crate::regex_tree::RegexTree::runs_no_user_code),
         }
     }
+}
 
-    /// [`Self::regex_literal_facts_of`] the regex-literal constant
-    /// `const_idx` of `code`, settled for every `LoadRegexClosure` of the
-    /// chunk on first use (`CompiledCode::regex_literal_facts`).
-    // Cost: O(1) after the chunk's first regex literal; that first call is
-    // O(o + p), o = the chunk's ops, p = the total length of its literals.
-    pub(super) fn regex_literal_facts(
-        code: &CompiledCode,
-        const_idx: u32,
-    ) -> crate::opcode::RegexLiteralFacts {
-        let facts_of = |idx: u32| {
-            code.constants
-                .get(idx as usize)
-                .map(Self::regex_literal_facts_of)
-                .unwrap_or_default()
-        };
-        let table = code.regex_literal_facts.get_or_init(|| {
-            code.ops
-                .iter()
-                .filter_map(|op| match op {
-                    OpCode::LoadRegexClosure { const_idx, .. } => {
-                        Some((*const_idx, facts_of(*const_idx)))
-                    }
-                    _ => None,
-                })
-                .collect()
-        });
-        table
-            .get(&const_idx)
-            .copied()
-            .unwrap_or_else(|| facts_of(const_idx))
-    }
+/// [`crate::runtime::Interpreter::regex_literal_facts_of`] the regex-literal constant
+/// `const_idx` of `code`, settled for every `LoadRegexClosure` of the
+/// chunk on first use (`CompiledCode::regex_literal_facts`).
+// Cost: O(1) after the chunk's first regex literal; that first call is
+// O(o + p), o = the chunk's ops, p = the total length of its literals.
+pub(super) fn regex_literal_facts(
+    code: &CompiledCode,
+    const_idx: u32,
+) -> crate::opcode::RegexLiteralFacts {
+    let facts_of = |idx: u32| {
+        code.constants
+            .get(idx as usize)
+            .map(crate::runtime::Interpreter::regex_literal_facts_of)
+            .unwrap_or_default()
+    };
+    let table = code.regex_literal_facts.get_or_init(|| {
+        code.ops
+            .iter()
+            .filter_map(|op| match op {
+                OpCode::LoadRegexClosure { const_idx, .. } => {
+                    Some((*const_idx, facts_of(*const_idx)))
+                }
+                _ => None,
+            })
+            .collect()
+    });
+    table
+        .get(&const_idx)
+        .copied()
+        .unwrap_or_else(|| facts_of(const_idx))
 }

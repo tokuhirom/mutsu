@@ -207,11 +207,6 @@ impl Interpreter {
         seed
     }
 
-    /// Whether `a` and `b` are the same type object.
-    // Cost: O(1).
-    pub(super) fn same_type_object(a: &Value, b: &Value) -> bool {
-        matches!((a.view(), b.view()), (ValueView::Package(x), ValueView::Package(y)) if x == y)
-    }
 
     /// The pre-BUILD `where` and definedness-smiley checks over the assembled
     /// attributes, shared by the full and the native default constructor. An
@@ -259,4 +254,10 @@ impl Interpreter {
         }
         Ok(())
     }
+}
+
+/// Whether `a` and `b` are the same type object.
+// Cost: O(1).
+pub(super) fn same_type_object(a: &Value, b: &Value) -> bool {
+    matches!((a.view(), b.view()), (ValueView::Package(x), ValueView::Package(y)) if x == y)
 }

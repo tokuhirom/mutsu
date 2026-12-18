@@ -27,7 +27,7 @@ impl Interpreter {
         self.set_parser_lib_paths_for_parse();
         crate::parser::set_parser_program_path(self.io.program_path.clone());
         let result = crate::parser::with_rakuast_lexical_scope(|| {
-            Self::register_lowered_unit_imports(&stmts);
+            crate::runtime::eval_lowered_use_exports::register_lowered_unit_imports(&stmts);
             self.with_eval_import_scope(|interp| {
                 interp.run_compunit(|interp| {
                     interp.isolated_eval_unit(|interp| {

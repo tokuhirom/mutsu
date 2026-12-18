@@ -13,27 +13,25 @@
 
 use super::*;
 
-impl Interpreter {
-    /// Whether the `:=` store of `value` under `bind_source` is a `$`-sigil
-    /// bind (`scalar_bind`, `OpCode::MarkScalarBindContext`) of a subscript's
-    /// promoted cell, whose tag names no source variable.
-    ///
-    /// A sigilless term (`-> (\i, \j)`, `my \t := @a[0]`) is not narrowed:
-    /// it is read back by name (`GetBareWordOverScalar`), and its alias entry
-    /// is what marks the name as bound. A value that is not a cell (an
-    /// immutable `List` element, a deferred `HashEntryRef`) keeps the tag
-    /// too, for the store's own handling of those shapes.
-    // Cost: O(1): a flag test, a kind test and a prefix compare.
-    #[inline]
-    pub(crate) fn scalar_index_bind_names_no_source(
-        scalar_bind: bool,
-        value: &Value,
-        bind_source: &Option<String>,
-    ) -> bool {
-        scalar_bind
-            && value.is_container_ref()
-            && bind_source
-                .as_deref()
-                .is_some_and(|n| n.starts_with("__mutsu_bind_index_ref_"))
-    }
+/// Whether the `:=` store of `value` under `bind_source` is a `$`-sigil
+/// bind (`scalar_bind`, `OpCode::MarkScalarBindContext`) of a subscript's
+/// promoted cell, whose tag names no source variable.
+///
+/// A sigilless term (`-> (\i, \j)`, `my \t := @a[0]`) is not narrowed:
+/// it is read back by name (`GetBareWordOverScalar`), and its alias entry
+/// is what marks the name as bound. A value that is not a cell (an
+/// immutable `List` element, a deferred `HashEntryRef`) keeps the tag
+/// too, for the store's own handling of those shapes.
+// Cost: O(1): a flag test, a kind test and a prefix compare.
+#[inline]
+pub(crate) fn scalar_index_bind_names_no_source(
+    scalar_bind: bool,
+    value: &Value,
+    bind_source: &Option<String>,
+) -> bool {
+    scalar_bind
+        && value.is_container_ref()
+        && bind_source
+            .as_deref()
+            .is_some_and(|n| n.starts_with("__mutsu_bind_index_ref_"))
 }

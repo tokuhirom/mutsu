@@ -115,7 +115,7 @@ impl Interpreter {
                 Ok(v) => v,
                 Err(err) => {
                     // Convert out-of-range errors to Failures
-                    return Ok(Self::runtime_error_to_failure(err));
+                    return Ok(runtime_error_to_failure(err));
                 }
             }
         } else {
@@ -190,7 +190,7 @@ impl Interpreter {
             match self.value_to_position(pos) {
                 Ok(v) => v,
                 Err(err) => {
-                    return Ok(Self::runtime_error_to_failure(err));
+                    return Ok(runtime_error_to_failure(err));
                 }
             }
         } else {
@@ -358,19 +358,6 @@ impl Interpreter {
         }
     }
 
-    /// Convert a RuntimeError to a Failure value (for operations that should soft-fail).
-    pub(super) fn runtime_error_to_failure(err: RuntimeError) -> Value {
-        let ex = if let Some(exception) = err.exception {
-            *exception
-        } else {
-            let mut attrs = HashMap::new();
-            attrs.insert("message".to_string(), Value::str(err.message.into_owned()));
-            Value::make_instance(Symbol::intern("X::AdHoc"), attrs)
-        };
-        let mut failure_attrs = HashMap::new();
-        failure_attrs.insert("exception".to_string(), ex);
-        Value::make_instance(Symbol::intern("Failure"), failure_attrs)
-    }
 
     pub(super) fn out_of_range_error(&self, got: Value) -> RuntimeError {
         let mut attrs = HashMap::new();
@@ -412,4 +399,18 @@ impl Interpreter {
             _ => Ok(0),
         }
     }
+}
+
+/// Convert a RuntimeError to a Failure value (for operations that should soft-fail).
+pub(super) fn runtime_error_to_failure(err: RuntimeError) -> Value {
+    let ex = if let Some(exception) = err.exception {
+        *exception
+    } else {
+        let mut attrs = HashMap::new();
+        attrs.insert("message".to_string(), Value::str(err.message.into_owned()));
+        Value::make_instance(Symbol::intern("X::AdHoc"), attrs)
+    };
+    let mut failure_attrs = HashMap::new();
+    failure_attrs.insert("exception".to_string(), ex);
+    Value::make_instance(Symbol::intern("Failure"), failure_attrs)
 }

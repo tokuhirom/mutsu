@@ -19,7 +19,7 @@ impl Interpreter {
                 _ => return Err(RuntimeError::new("Subset trait requires a registered type")),
             },
         };
-        let name = Self::const_str(code, trait_idx);
+        let name = crate::vm::vm_value_helpers::const_str(code, trait_idx);
         let known_type = self.has_type(name)
             || self.types.has_class(name)
             || self.types.has_role(name)

@@ -260,7 +260,7 @@ impl Interpreter {
         // scope's topic with the module's last statement (#15959).
         compiler.unit_tail_discards = true;
         let _unit_file = crate::unit_source_file::UnitSourceFileGuard::enter(compile_unit);
-        let _scans = self.canonical_use_scans(Self::use_modules_of(stmts));
+        let _scans = self.canonical_use_scans(use_modules_of(stmts));
         compiler.defer_unit_lexical_use_sets(stmts, true);
         let (mut code, mut fns) = compiler.compile(stmts);
         self.lexicals.inherit_frame_lexical_for_body(stmts, &mut code, &mut fns);
@@ -304,23 +304,6 @@ impl Interpreter {
         scans
     }
 
-    /// The modules the `use`s anywhere in `stmts` name: a block's `use`
-    /// reads the scan too (`Compiler::bind_block_imported_vars`).
-    // Cost: O(n), n = size of the AST.
-    fn use_modules_of(stmts: &[Stmt]) -> Vec<&str> {
-        struct Uses<'ast>(Vec<&'ast str>);
-        impl<'ast> crate::ast_visit::Visit<'ast> for Uses<'ast> {
-            fn visit_stmt(&mut self, stmt: &'ast Stmt) {
-                if let Stmt::Use { module, .. } = stmt {
-                    self.0.push(module.as_str());
-                }
-                crate::ast_visit::walk_stmt(self, stmt);
-            }
-        }
-        let mut uses = Uses(Vec::new());
-        crate::ast_visit::walk_stmts(&mut uses, stmts);
-        uses.0
-    }
 
     /// Compile a module's mainline `body`, from the cache when it can serve
     /// it. See the module docs.
@@ -402,7 +385,7 @@ impl Interpreter {
                 if verify_enabled() {
                     let _session = compile_session::enter_session(session);
                     let stmts = body.stmts()?;
-                    let _scans = self.canonical_use_scans(Self::use_modules_of(stmts));
+                    let _scans = self.canonical_use_scans(use_modules_of(stmts));
                     compiler.defer_unit_lexical_use_sets(stmts, true);
                     let fresh = compiler.compile(stmts);
                     verify_same(&unit.source_path, &decoded, &fresh);
@@ -411,7 +394,7 @@ impl Interpreter {
             }
             None => {
                 let stmts = body.stmts()?;
-                let _scans = self.canonical_use_scans(Self::use_modules_of(stmts));
+                let _scans = self.canonical_use_scans(use_modules_of(stmts));
                 let _session = compile_session::enter_session(session);
                 let recording = compile_inputs::start();
                 compiler.defer_unit_lexical_use_sets(stmts, true);
@@ -469,34 +452,53 @@ impl Interpreter {
         Ok((code, fns, plan, hit))
     }
 
-    /// `MUTSU_PRECOMP_VERIFY`: the load facts an entry served must equal the
-    /// facts computed afresh from the entry's AST.
-    // Cost: O(n), n = size of the AST (decoded and walked again).
-    pub(crate) fn verify_load_facts(
-        source_path: &std::path::Path,
-        ast: &ModuleAst,
-        recorded: &ModuleLoadFacts,
-        source_text: &str,
-    ) -> Result<(), RuntimeError> {
-        if !verify_enabled() {
-            return Ok(());
+}
+
+/// The modules the `use`s anywhere in `stmts` name: a block's `use`
+/// reads the scan too (`Compiler::bind_block_imported_vars`).
+// Cost: O(n), n = size of the AST.
+fn use_modules_of(stmts: &[Stmt]) -> Vec<&str> {
+    struct Uses<'ast>(Vec<&'ast str>);
+    impl<'ast> crate::ast_visit::Visit<'ast> for Uses<'ast> {
+        fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+            if let Stmt::Use { module, .. } = stmt {
+                self.0.push(module.as_str());
+            }
+            crate::ast_visit::walk_stmt(self, stmt);
         }
-        let fresh = ModuleLoadFacts::compute(
-            &ast.decode_unguarded()?,
-            recorded.prologue_len,
-            &Interpreter::maybe_preprocess_roast_directives(source_text),
-        );
-        if fresh != *recorded {
-            eprintln!(
-                "precomp verify: the load facts recorded for {} differ from fresh ones: {:?} != {:?}",
-                source_path.display(),
-                recorded,
-                fresh,
-            );
-            std::process::exit(70);
-        }
-        Ok(())
     }
+    let mut uses = Uses(Vec::new());
+    crate::ast_visit::walk_stmts(&mut uses, stmts);
+    uses.0
+}
+
+/// `MUTSU_PRECOMP_VERIFY`: the load facts an entry served must equal the
+/// facts computed afresh from the entry's AST.
+// Cost: O(n), n = size of the AST (decoded and walked again).
+pub(crate) fn verify_load_facts(
+    source_path: &std::path::Path,
+    ast: &ModuleAst,
+    recorded: &ModuleLoadFacts,
+    source_text: &str,
+) -> Result<(), RuntimeError> {
+    if !verify_enabled() {
+        return Ok(());
+    }
+    let fresh = ModuleLoadFacts::compute(
+        &ast.decode_unguarded()?,
+        recorded.prologue_len,
+        &crate::runtime::run_roast_preprocess::maybe_preprocess_roast_directives(source_text),
+    );
+    if fresh != *recorded {
+        eprintln!(
+            "precomp verify: the load facts recorded for {} differ from fresh ones: {:?} != {:?}",
+            source_path.display(),
+            recorded,
+            fresh,
+        );
+        std::process::exit(70);
+    }
+    Ok(())
 }
 
 /// `MUTSU_PRECOMP_VERIFY`: the cached chunk must encode exactly as a fresh

@@ -116,20 +116,6 @@ impl Interpreter {
         Some(logged.map(|_| target.clone()))
     }
 
-    /// Apply a Unicode normalization form before encoding. Accepts the short
-    /// names (`C`/`D`/`KC`/`KD`) and the full `NF*` names; an unrecognized value
-    /// is left as-is (encode as written), so a non-form second positional never
-    /// changes the bytes.
-    fn normalize_for_encode(s: &str, form: &str) -> String {
-        use unicode_normalization::UnicodeNormalization;
-        match form {
-            "C" | "NFC" => s.nfc().collect(),
-            "D" | "NFD" => s.nfd().collect(),
-            "KC" | "NFKC" => s.nfkc().collect(),
-            "KD" | "NFKD" => s.nfkd().collect(),
-            _ => s.to_string(),
-        }
-    }
 
     // Cost: O(n + p + r), n = input bytes, p = replacement bytes, r = output bytes.
     pub(crate) fn dispatch_encode(
@@ -168,11 +154,11 @@ impl Interpreter {
         // stringified it to `"False"` and used THAT as the replacement text,
         // so `.encode('ascii', :!replacement)` silently substituted bytes
         // from "False" for every non-ASCII codepoint instead of throwing.
-        let replacement_value = Self::named_value(args, "replacement");
-        let replacement = Self::encoding_replacement(replacement_value.as_ref());
+        let replacement_value = crate::runtime::call_helpers::named_value(args, "replacement");
+        let replacement = crate::runtime::methods_string_encoding::encoding_replacement(replacement_value.as_ref());
         let raw_input = target.to_string_value();
         let input = match positionals.get(1).map(|v| v.to_string_value()) {
-            Some(nf) => Self::normalize_for_encode(&raw_input, &nf),
+            Some(nf) => normalize_for_encode(&raw_input, &nf),
             None => raw_input,
         };
         self.encode_string_buffer(&input, &encoding, replacement.as_deref())
@@ -286,7 +272,7 @@ impl Interpreter {
         }
         if let ValueView::Array(_, kind) = target.view() {
             if kind == crate::value::ArrayKind::Shaped
-                && let Some(shape) = Self::infer_array_shape(target)
+                && let Some(shape) = crate::runtime::methods_signature_shaped::infer_array_shape(target)
             {
                 return Some(Ok(Value::array(
                     shape.into_iter().map(|n| Value::int(n as i64)).collect(),
@@ -309,5 +295,20 @@ impl Interpreter {
             ValueView::Array(a, _) => a.default.as_deref().cloned(),
             _ => None,
         }
+    }
+}
+
+/// Apply a Unicode normalization form before encoding. Accepts the short
+/// names (`C`/`D`/`KC`/`KD`) and the full `NF*` names; an unrecognized value
+/// is left as-is (encode as written), so a non-form second positional never
+/// changes the bytes.
+fn normalize_for_encode(s: &str, form: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    match form {
+        "C" | "NFC" => s.nfc().collect(),
+        "D" | "NFD" => s.nfd().collect(),
+        "KC" | "NFKC" => s.nfkc().collect(),
+        "KD" | "NFKD" => s.nfkd().collect(),
+        _ => s.to_string(),
     }
 }

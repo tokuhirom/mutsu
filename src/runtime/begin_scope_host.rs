@@ -144,7 +144,7 @@ impl Interpreter {
             if current_scope_only || self.resolve_code_var(routine).is_nil() {
                 return Ok(Value::NIL);
             }
-            return Ok(Self::lexical_import_declaration(name));
+            return Ok(lexical_import_declaration(name));
         }
         if crate::core_type_names::contains(&name) || name.starts_with(['$', '@', '%']) {
             return Ok(Value::NIL);
@@ -162,12 +162,12 @@ impl Interpreter {
         // global packages of those names are no unit's view of them.
         let unit_lexical_only = matches!(name.as_str(), "EXPORT" | "EXPORTHOW");
         if bound_package || (!unit_lexical_only && self.types.is_known_package(&name)) {
-            return Ok(Self::lexical_import_declaration(name));
+            return Ok(lexical_import_declaration(name));
         }
         // A sigilless term: a constant of the scope, or one a `sub EXPORT`
         // merged into the importing unit or block (`set-unit` / `set-lexpad`).
         if self.compile_time_term(&name).is_some() {
-            return Ok(Self::lexical_import_declaration(name));
+            return Ok(lexical_import_declaration(name));
         }
         Ok(Value::NIL)
     }
@@ -182,14 +182,15 @@ impl Interpreter {
         })
     }
 
-    /// The resolver's `RakuAST::Declaration::Import` for `name`: its
-    /// `compile-time-value` reads the name in the scope that asks.
-    // Cost: O(1).
-    fn lexical_import_declaration(name: String) -> Value {
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("lexical-name".to_string(), Value::str(name));
-        Value::make_instance(Symbol::intern("RakuAST::Declaration::Import"), attrs)
-    }
+}
+
+/// The resolver's `RakuAST::Declaration::Import` for `name`: its
+/// `compile-time-value` reads the name in the scope that asks.
+// Cost: O(1).
+fn lexical_import_declaration(name: String) -> Value {
+    let mut attrs = std::collections::HashMap::new();
+    attrs.insert("lexical-name".to_string(), Value::str(name));
+    Value::make_instance(Symbol::intern("RakuAST::Declaration::Import"), attrs)
 }
 
 impl crate::runtime::control_state::ControlState {

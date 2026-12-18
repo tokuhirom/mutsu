@@ -138,7 +138,7 @@ impl Interpreter {
             self.types.class_mro(how_class)
                 .iter()
                 .map(|c| c.to_string())
-                .find(|c| Self::is_metamodel_class_name(c))
+                .find(|c| crate::runtime::accessors_state::is_metamodel_class_name(c))
         };
         let native_short = native_how.as_deref().map(|native| {
             native

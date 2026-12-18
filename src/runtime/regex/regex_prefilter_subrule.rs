@@ -76,7 +76,7 @@ impl Interpreter {
         atom_text: &str,
         pkg: Symbol,
     ) -> Option<ResolvedSubrule> {
-        let spec = Self::parse_named_regex_lookup_spec(atom_text);
+        let spec = crate::runtime::regex::regex_resolve::parse_named_regex_lookup_spec(atom_text);
         // Both resolve per call against something the memo key does not carry:
         // the argument values, and the symbol the indirection evaluates to.
         if !spec.arg_exprs.is_empty() || spec.lookup_name == "::" {
@@ -110,7 +110,7 @@ impl Interpreter {
         }
         Some(ResolvedSubrule {
             // A dotted call resolves apart from `<name>` (#22244).
-            node: (pkg, Self::spec_resolution_key(&spec).0),
+            node: (pkg, crate::runtime::regex::regex_token_resolve::spec_resolution_key(&spec).0),
             candidates,
         })
     }

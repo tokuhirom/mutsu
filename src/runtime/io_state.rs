@@ -83,7 +83,7 @@ impl IoState {
             chroot_root: None,
             user_io_read_buffers: HashMap::new(),
             newline_mode: NewlineMode::Lf,
-            encoding_registry: Interpreter::shared_builtin_encodings(),
+            encoding_registry: crate::runtime::runtime_encoding::shared_builtin_encodings(),
         }
     }
 

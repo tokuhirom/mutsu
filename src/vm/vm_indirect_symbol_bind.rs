@@ -34,7 +34,7 @@ impl Interpreter {
         code: &CompiledCode,
         sigil_idx: u32,
     ) -> Result<(), RuntimeError> {
-        let sigil = Self::const_str(code, sigil_idx).to_string();
+        let sigil = crate::vm::vm_value_helpers::const_str(code, sigil_idx).to_string();
         let name = self.stack.pop().unwrap_or(Value::NIL).to_string_value();
         let raw = self.stack.pop().unwrap_or(Value::NIL);
         let (value, source) = Self::unwrap_bind_index_value(raw);

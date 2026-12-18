@@ -134,7 +134,7 @@ impl Interpreter {
         let arity = arity as usize;
         // Everything a property of the call site alone decides: the name,
         // the arity, the receiver variable and the argument sources.
-        if !Self::method_site_static_ok(code, ip) {
+        if !crate::vm::vm_method_site_static::method_site_static_ok(code, ip) {
             return None;
         }
         if !self.coherence.pending_rw_writeback_sources.is_empty()
@@ -147,7 +147,9 @@ impl Interpreter {
         // An accessor-ref request asks an accessor for its container; an
         // inert scalar's row has none to give (`vm_scalar_row_front`), so
         // only another receiver keeps the full path for it.
-        if self.accessor_ref().get() && !Self::is_inert_scalar_receiver(&self.stack[base]) {
+        if self.accessor_ref().get()
+            && !crate::vm::vm_scalar_row_front::is_inert_scalar_receiver(&self.stack[base])
+        {
             return None;
         }
         // A wrapped built-in method runs its wrapper, not the row (#12506).
@@ -216,7 +218,7 @@ impl Interpreter {
         // call Rakudo would make, so a `Proxy` among the receiver's elements
         // (`(a => @buf[0])` with a bound Proxy) owes its FETCH, which only the
         // full path runs (ADR-0040 §9.2; #15772).
-        if Self::renders_receiver_elements(Self::const_str(code, name_idx))
+        if Self::renders_receiver_elements(crate::vm::vm_value_helpers::const_str(code, name_idx))
             && Self::holds_nested_proxy(&self.stack[base])
         {
             return None;
@@ -288,14 +290,18 @@ impl Interpreter {
     ) -> Resolved {
         // A property of this site's receiver, not of the method: the memo,
         // which every site naming the method shares, must not remember it.
-        if target_name_idx
-            .is_some_and(|t| Self::is_array_hash_attr_twigil(Self::const_str(code, t)))
-        {
+        if target_name_idx.is_some_and(|t| {
+            crate::vm::vm_var_assign_computed_attr::is_array_hash_attr_twigil(
+                crate::vm::vm_value_helpers::const_str(code, t),
+            )
+        }) {
             return Resolved::Skip;
         }
-        let method = Self::const_str(code, name_idx);
-        if Self::scalar_early_lane_skips(method)
-            || Self::dispatch_branches_before_native_probe(method)
+        let method = crate::vm::vm_value_helpers::const_str(code, name_idx);
+        if crate::vm::vm_call_method_mut_ops::scalar_early_lane_skips(method)
+            || crate::vm::vm_call_method_mut_prenative::dispatch_branches_before_native_probe(
+                method,
+            )
         {
             return Resolved::Miss;
         }

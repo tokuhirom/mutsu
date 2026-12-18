@@ -453,7 +453,7 @@ impl Interpreter {
             method_def.compiled_fns = fns;
         } else {
             let dist = self.module.resolve_package_distribution(owner_class);
-            Self::compile_method_def_in_place_with_dist(&mut method_def, owner_class, dist);
+            crate::runtime::accessors_resolve::compile_method_def_in_place_with_dist(&mut method_def, owner_class, dist);
             if let Some(cc) = method_def.compiled_code.clone() {
                 self.types.registry_mut().set_proto_compiled(
                     owner_class,

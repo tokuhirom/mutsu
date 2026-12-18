@@ -144,7 +144,7 @@ impl Interpreter {
             // the first element (`(a => (1,2))`), or does nothing at all
             // when it is empty (`(a => ())`).
             match current_value.as_ref().view() {
-                ValueView::Array(_, kind) if Self::array_kind_is_mutable(kind) => {
+                ValueView::Array(_, kind) if crate::runtime::methods_mut_method_lvalue::array_kind_is_mutable(kind) => {
                     let src = crate::runtime::coerce_to_array(value.clone());
                     if current_value.as_ref().replace_container_contents(&src) {
                         return Ok(Some(value));

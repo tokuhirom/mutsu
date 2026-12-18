@@ -80,7 +80,7 @@ impl Interpreter {
         // A plain lexical `%name` / `@name` only: twigil forms (`@!attr`,
         // `%*ENV`, `@.x`) carry extra store-side bookkeeping this op does not
         // repeat.
-        let var_name = Self::const_str(code, name_idx);
+        let var_name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         let sigil_ok = if is_positional {
             var_name.starts_with('@')
         } else {

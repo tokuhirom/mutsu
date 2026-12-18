@@ -86,7 +86,7 @@ impl Interpreter {
         // name can still be in the unqualified index: `SetGlobal` mirrors every
         // global write, an attribute's included, into `our_vars`.
         let name_sym = Symbol::intern(name);
-        if !Self::name_has_package_candidates(name_sym) {
+        if !crate::vm::vm_env_helpers::name_has_package_candidates(name_sym) {
             return None;
         }
         if self.running_frame_declares_local(name) {
@@ -131,7 +131,7 @@ impl Interpreter {
             }
             // The same exclusions and memoized key used by the VM's read
             // and write paths; no caller-frame names enter this lookup.
-            if let Some(key) = Self::package_qualified_candidate(name, package)
+            if let Some(key) = crate::vm::vm_env_helpers::package_qualified_candidate(name, package)
                 && self.has_our_var(key.as_str())
             {
                 return Some(key);
@@ -224,7 +224,7 @@ impl Interpreter {
         let Some((key, cell)) = self.our_package_scalar_cell(name) else {
             return self.package_alias_scalar_write(name, val);
         };
-        Self::cell_store_preserving_container_identity(&key, &cell, val);
+        crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity(&key, &cell, val);
         true
     }
 
@@ -246,7 +246,9 @@ impl Interpreter {
             self.get_our_var(&real).as_ref().map(Value::view)
         {
             let cell = cell.clone();
-            Self::cell_store_preserving_container_identity(&real, &cell, val);
+            crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity(
+                &real, &cell, val,
+            );
         } else {
             self.set_env_with_main_alias(&real, val.clone());
             self.set_our_var(real, val.clone());
@@ -403,12 +405,16 @@ impl Interpreter {
                 (ValueView::Hash(old_gc), ValueView::Hash(new_gc))
                     if !crate::gc::Gc::ptr_eq(&old_gc, &new_gc) =>
                 {
-                    Some(Self::hash_inplace_reassign(&old_gc, &new_gc))
+                    Some(crate::vm::vm_var_assign_ops::hash_inplace_reassign(
+                        &old_gc, &new_gc,
+                    ))
                 }
                 (ValueView::Array(old_gc, _), ValueView::Array(new_gc, kind))
                     if !crate::gc::Gc::ptr_eq(&old_gc, &new_gc) =>
                 {
-                    Some(Self::array_inplace_reassign(&old_gc, &new_gc, kind))
+                    Some(crate::vm::vm_var_assign_ops::array_inplace_reassign(
+                        &old_gc, &new_gc, kind,
+                    ))
                 }
                 _ => None,
             };

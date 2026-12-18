@@ -487,7 +487,7 @@ impl Interpreter {
         def: &FunctionDef,
         core: &CoreRank,
     ) -> Option<CoreInfixVerdict> {
-        let params: Vec<&ParamDef> = Self::dispatch_visible_params(def)
+        let params: Vec<&ParamDef> = crate::runtime::dispatch::dispatch_visible_params(def)
             .into_iter()
             .filter(|p| !p.named && !p.slurpy)
             .collect();
@@ -573,8 +573,8 @@ impl Interpreter {
             .unwrap_or(name);
         let arg_types = format!(
             "{}, {}",
-            super::value_type_name(&Self::infix_dispatch_probe(left)),
-            super::value_type_name(&Self::infix_dispatch_probe(right))
+            super::value_type_name(&infix_dispatch_probe(left)),
+            super::value_type_name(&infix_dispatch_probe(right))
         );
         let user_sig = Self::build_signature_string(&def.param_defs);
         let header = format!("infix:<{}>({})", op, arg_types);
@@ -605,8 +605,8 @@ impl Interpreter {
         // its base type; `type_hierarchy_distance` does not look through the
         // wrapper, and `value_type_name` answers `IntStr` for `<42>`, which has
         // no MRO. rakudo runs the core `Int:D` candidate for `<42> + 1`.
-        let l = Self::infix_dispatch_probe(left);
-        let r = Self::infix_dispatch_probe(right);
+        let l = infix_dispatch_probe(left);
+        let r = infix_dispatch_probe(right);
         let mut best: Option<CoreRank> = None;
         for group in shape.sigs {
             for &(lc, rc) in *group {
@@ -618,8 +618,8 @@ impl Interpreter {
                 };
                 let rank = CoreRank {
                     sig: (lc, rc),
-                    typed: Self::core_param_is_typed(lc) as usize
-                        + Self::core_param_is_typed(rc) as usize,
+                    typed: core_param_is_typed(lc) as usize
+                        + core_param_is_typed(rc) as usize,
                     distance: ld + rd,
                 };
                 best = Some(match best {
@@ -641,23 +641,11 @@ impl Interpreter {
         let rd = self.core_param_distance(catch_all, &r)?;
         Some(CoreRank {
             sig: (catch_all, catch_all),
-            typed: 2 * Self::core_param_is_typed(catch_all) as usize,
+            typed: 2 * core_param_is_typed(catch_all) as usize,
             distance: ld + rd,
         })
     }
 
-    /// The value an operand dispatches as, looking through the `VarRef` the
-    /// call site may have wrapped it in and through an allomorph / mixin.
-    fn infix_dispatch_probe(arg: &Value) -> Value {
-        let inner = match arg.as_varref() {
-            Some((_, inner, _)) => inner.clone(),
-            None => arg.clone(),
-        };
-        match inner.view() {
-            ValueView::Mixin(base, _) => base.as_ref().clone(),
-            _ => inner,
-        }
-    }
 
     /// How far `value` is from a core parameter's constraint, or `None` when it
     /// does not bind to it at all (wrong type, or a `:D` parameter given a type
@@ -670,10 +658,24 @@ impl Interpreter {
         (distance < UNRELATED_DISTANCE).then_some(distance)
     }
 
-    /// Whether a core parameter counts toward narrowness. Mirrors
-    /// `candidate_specificity_rank_for_args`: a bare `Mu`/`Any` is no narrower
-    /// than an unconstrained parameter, but a smiley (`Any:D`) counts.
-    fn core_param_is_typed(constraint: CoreParam) -> bool {
-        !matches!(constraint, "Mu" | "Any")
+}
+
+/// The value an operand dispatches as, looking through the `VarRef` the
+/// call site may have wrapped it in and through an allomorph / mixin.
+fn infix_dispatch_probe(arg: &Value) -> Value {
+    let inner = match arg.as_varref() {
+        Some((_, inner, _)) => inner.clone(),
+        None => arg.clone(),
+    };
+    match inner.view() {
+        ValueView::Mixin(base, _) => base.as_ref().clone(),
+        _ => inner,
     }
+}
+
+/// Whether a core parameter counts toward narrowness. Mirrors
+/// `candidate_specificity_rank_for_args`: a bare `Mu`/`Any` is no narrower
+/// than an unconstrained parameter, but a smiley (`Any:D`) counts.
+fn core_param_is_typed(constraint: CoreParam) -> bool {
+    !matches!(constraint, "Mu" | "Any")
 }

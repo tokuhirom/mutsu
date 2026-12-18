@@ -142,7 +142,7 @@ impl Interpreter {
         // `Seq`, a native or multi-dimensional array) keeps the bare-item scan.
         let found = if let Some(bytes) = Self::buf_as_byte_items(&target) {
             self.find_first_match_over_items(func, &bytes, has_end)?
-        } else if Self::promotable_array_len(&target).is_some() || Self::first_borrows(&target) {
+        } else if Self::promotable_array_len(&target).is_some() || crate::runtime::methods_collection_ops::first_chunked::first_borrows(&target) {
             self.find_first_match_chunked(&target, func, has_end)?
         } else if !has_end
             && let Some(mut steps) = crate::runtime::unbounded_range::Steps::new(&target)

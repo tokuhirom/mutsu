@@ -2,54 +2,7 @@
 use super::*;
 
 impl Interpreter {
-    pub(crate) fn read_record_bytes<R: Read + ?Sized>(
-        reader: &mut R,
-        separators: &[Vec<u8>],
-        chomp: bool,
-    ) -> Result<Option<Vec<u8>>, RuntimeError> {
-        let mut buffer = Vec::new();
-        let mut byte = [0u8];
-        let mut read_any = false;
-        loop {
-            let n = reader
-                .read(&mut byte)
-                .map_err(|err| super::exit_aware_read::read_error(err, "Failed to read"))?;
-            if n == 0 {
-                break;
-            }
-            read_any = true;
-            buffer.push(byte[0]);
-            // Prefer the LONGEST matching separator so `"\r\n"` is treated as one
-            // line ending rather than splitting at the trailing `"\n"` and leaving
-            // a stray `"\r"` (when `nl-in` carries both `"\n"` and `"\r\n"`).
-            if let Some(matched_len) = separators
-                .iter()
-                .filter(|sep| buffer.ends_with(sep.as_slice()))
-                .map(|sep| sep.len())
-                .max()
-            {
-                if chomp {
-                    buffer.truncate(buffer.len().saturating_sub(matched_len));
-                }
-                break;
-            }
-        }
-        if !read_any {
-            return Ok(None);
-        }
-        Ok(Some(buffer))
-    }
 
-    pub(crate) fn read_record_with_separators<R: Read + ?Sized>(
-        reader: &mut R,
-        separators: &[Vec<u8>],
-        chomp: bool,
-    ) -> Result<Option<String>, RuntimeError> {
-        match Self::read_record_bytes(reader, separators, chomp)? {
-            Some(buffer) => Self::utf8_record_text(buffer).map(Some),
-            None => Ok(None),
-        }
-    }
 
     /// Read the rest of a Seq's private UTF-8 handle (the one `IO::Path.lines`
     /// / `.words` opens, #9257) under a single lock and close it -- the whole
@@ -79,14 +32,14 @@ impl Interpreter {
                 // the file is decoded once and split, not line by line.
                 let mut rest = Vec::new();
                 reader.read_to_end(&mut rest).map_err(read_err)?;
-                let text = Self::utf8_record_text(rest)?;
+                let text = utf8_record_text(rest)?;
                 items.extend(text.split_whitespace().map(|w| Value::str(w.to_string())));
             } else {
                 while let Some(bytes) = reader
                     .read_record(&state.line_separators, state.line_chomp)
                     .map_err(read_err)?
                 {
-                    items.push(Value::str(Self::utf8_record_text(bytes)?));
+                    items.push(Value::str(utf8_record_text(bytes)?));
                 }
             }
             // The read reached EOF: close on exhaust, as the record-by-record
@@ -97,20 +50,6 @@ impl Interpreter {
         Ok(drained.flatten())
     }
 
-    /// A record read off a UTF-8 text handle, as text.
-    // Cost: O(n), n = bytes of the record.
-    fn utf8_record_text(buffer: Vec<u8>) -> Result<String, RuntimeError> {
-        let s = crate::builtins::decode_utf8_handle_text_owned(buffer)?;
-        // Raku text-mode reads normalize the CR-LF grapheme to a single
-        // "\n" (universal newline / NFG), even when CR-LF is not itself
-        // the line separator (e.g. reading "6\r\n" with `nl-in => "♥"`
-        // yields "6\n").
-        Ok(if s.contains("\r\n") {
-            s.replace("\r\n", "\n")
-        } else {
-            s
-        })
-    }
 
     pub(crate) fn read_line_from_handle_value(
         &mut self,
@@ -146,7 +85,7 @@ impl Interpreter {
                     let seps = state.line_separators.clone();
                     let chomp = state.line_chomp;
                     let line = table.with_stdin(|mut stdin| {
-                        Self::read_record_with_separators(&mut stdin, &seps, chomp)
+                        read_record_with_separators(&mut stdin, &seps, chomp)
                     })?;
                     if line.is_none() {
                         state.stream_hit_eof = true;
@@ -169,7 +108,7 @@ impl Interpreter {
                                 Ok(LineOutcome::NeedsDecode(bytes, encoding))
                             }
                             Some(bytes) => {
-                                Self::utf8_record_text(bytes).map(|s| LineOutcome::Done(Some(s)))
+                                utf8_record_text(bytes).map(|s| LineOutcome::Done(Some(s)))
                             }
                         };
                     }
@@ -182,12 +121,12 @@ impl Interpreter {
                         })?,
                     };
                     if needs_decode {
-                        match Self::read_record_bytes(file, seps, chomp)? {
+                        match read_record_bytes(file, seps, chomp)? {
                             Some(bytes) => Ok(LineOutcome::NeedsDecode(bytes, encoding)),
                             None => Ok(LineOutcome::Done(None)),
                         }
                     } else {
-                        Self::read_record_with_separators(file, seps, chomp).map(LineOutcome::Done)
+                        read_record_with_separators(file, seps, chomp).map(LineOutcome::Done)
                     }
                 }
                 IoHandleTarget::Socket => {
@@ -195,7 +134,7 @@ impl Interpreter {
                         .socket
                         .as_mut()
                         .ok_or_else(|| RuntimeError::new("Socket not connected"))?;
-                    Self::read_record_with_separators(
+                    read_record_with_separators(
                         sock,
                         &state.line_separators,
                         state.line_chomp,
@@ -315,4 +254,68 @@ impl Interpreter {
             }
         })
     }
+}
+
+pub(crate) fn read_record_bytes<R: Read + ?Sized>(
+    reader: &mut R,
+    separators: &[Vec<u8>],
+    chomp: bool,
+) -> Result<Option<Vec<u8>>, RuntimeError> {
+    let mut buffer = Vec::new();
+    let mut byte = [0u8];
+    let mut read_any = false;
+    loop {
+        let n = reader
+            .read(&mut byte)
+            .map_err(|err| super::exit_aware_read::read_error(err, "Failed to read"))?;
+        if n == 0 {
+            break;
+        }
+        read_any = true;
+        buffer.push(byte[0]);
+        // Prefer the LONGEST matching separator so `"\r\n"` is treated as one
+        // line ending rather than splitting at the trailing `"\n"` and leaving
+        // a stray `"\r"` (when `nl-in` carries both `"\n"` and `"\r\n"`).
+        if let Some(matched_len) = separators
+            .iter()
+            .filter(|sep| buffer.ends_with(sep.as_slice()))
+            .map(|sep| sep.len())
+            .max()
+        {
+            if chomp {
+                buffer.truncate(buffer.len().saturating_sub(matched_len));
+            }
+            break;
+        }
+    }
+    if !read_any {
+        return Ok(None);
+    }
+    Ok(Some(buffer))
+}
+
+pub(crate) fn read_record_with_separators<R: Read + ?Sized>(
+    reader: &mut R,
+    separators: &[Vec<u8>],
+    chomp: bool,
+) -> Result<Option<String>, RuntimeError> {
+    match read_record_bytes(reader, separators, chomp)? {
+        Some(buffer) => utf8_record_text(buffer).map(Some),
+        None => Ok(None),
+    }
+}
+
+/// A record read off a UTF-8 text handle, as text.
+// Cost: O(n), n = bytes of the record.
+fn utf8_record_text(buffer: Vec<u8>) -> Result<String, RuntimeError> {
+    let s = crate::builtins::decode_utf8_handle_text_owned(buffer)?;
+    // Raku text-mode reads normalize the CR-LF grapheme to a single
+    // "\n" (universal newline / NFG), even when CR-LF is not itself
+    // the line separator (e.g. reading "6\r\n" with `nl-in => "♥"`
+    // yields "6\n").
+    Ok(if s.contains("\r\n") {
+        s.replace("\r\n", "\n")
+    } else {
+        s
+    })
 }

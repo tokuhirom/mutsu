@@ -49,10 +49,6 @@ pub(crate) struct TopicArgSite {
 }
 
 impl Interpreter {
-    fn is_forced_outer_scalar_param(cc: &CompiledCode, sym: crate::symbol::Symbol) -> bool {
-        cc.forced_free_var_syms.contains(&sym) && cc.param_locals.contains(&sym)
-    }
-
     fn restore_forced_outer_scalar_params(
         &mut self,
         data: &crate::gc::Gc<crate::value::SubData>,
@@ -63,7 +59,7 @@ impl Interpreter {
                 continue;
             }
             let sym = crate::symbol::Symbol::intern(&pd.name);
-            if !Self::is_forced_outer_scalar_param(cc, sym) {
+            if !is_forced_outer_scalar_param(cc, sym) {
                 continue;
             }
             let Some(&slot) = cc.local_slots_of(sym).first() else {
@@ -75,16 +71,6 @@ impl Interpreter {
             }
             self.locals[slot as usize] = parameter;
         }
-    }
-
-    /// Extract nominal type from a coercion-type string (e.g. `"Bool(Mu)"` → `"Mu"`).
-    fn nominal_type_for_closure(tc: &str) -> &str {
-        if let Some(inner_start) = tc.find('(')
-            && tc.ends_with(')')
-        {
-            return &tc[inner_start + 1..tc.len() - 1];
-        }
-        tc
     }
 
     /// Find the first positional argument that is a Junction and whose corresponding
@@ -140,7 +126,7 @@ impl Interpreter {
                     // inner type (Mu) — autothreading is based on the nominal type.
                     // `Junction:D` / `Mu:U` bind a Junction whole like the bare type.
                     let constraint = crate::runtime::types::strip_type_smiley(
-                        Self::nominal_type_for_closure(constraint_raw),
+                        nominal_type_for_closure(constraint_raw),
                     )
                     .0;
                     // Mu and Junction accept junctions directly
@@ -162,34 +148,6 @@ impl Interpreter {
             positional_idx += 1;
         }
         None
-    }
-
-    /// Whether a captured free variable's binding CHANGED across a closure call,
-    /// comparing its value at entry with its value at exit.
-    ///
-    /// Plain `!=` is the wrong test. `Value`'s equality is Raku's *semantic*
-    /// equality, and a `does` mixin is equal to the value it wraps — so
-    /// `$x does R` inside the closure left `entry=Hash now=Mixin` reported as
-    /// **unchanged**, the name landed in `unchanged_free`, and the writeback
-    /// skipped it. `lives-ok { $a does role { has $.cool } }` therefore never
-    /// reached the caller (`roast/S14-roles/anonymous.t`,
-    /// `S14-roles/parameterized-mixin.t`).
-    ///
-    /// A change of *representation* is a change even when the two compare equal,
-    /// so the discriminant is checked first. That only ever adds writebacks the
-    /// old test missed, and each of them is a genuine mutation.
-    fn free_var_changed(entry: Option<&Value>, now: Option<&Value>) -> bool {
-        match (entry, now) {
-            (None, None) => false,
-            // The same binding is unchanged; checking it first also keeps a
-            // lazy Match (a substitution block's `$0`) unforced, as `view()`
-            // would materialize it.
-            (Some(a), Some(b)) if a.same_binding(b) => false,
-            (Some(a), Some(b)) => {
-                std::mem::discriminant(&a.view()) != std::mem::discriminant(&b.view()) || a != b
-            }
-            _ => true,
-        }
     }
 
     /// Call a compiled closure (a `Sub` value with compiled_code).
@@ -1929,7 +1887,7 @@ impl Interpreter {
             .free_var_syms
             .iter()
             .zip(free_at_entry.iter())
-            .any(|(k, old)| Self::free_var_changed(old.as_ref(), self.env().get_sym(*k)));
+            .any(|(k, old)| free_var_changed(old.as_ref(), self.env().get_sym(*k)));
         // A writable parameter (sigilless `\a`, `is rw`, or `is raw`) bound to a
         // caller-provided container writes the mutation into this frame's env
         // under the *source container's* name (e.g. the synthetic `__mutsu_*`
@@ -1985,7 +1943,7 @@ impl Interpreter {
                         && *k != at_underscore_sym
                         && !param_names.contains(k)
                         && restored_env.contains_key_sym_through_callers(*k)
-                        && Self::free_var_changed(old.as_ref(), self.env().get_sym(*k))
+                        && free_var_changed(old.as_ref(), self.env().get_sym(*k))
                     {
                         self.coherence
                             .pending_rw_writeback_sources
@@ -2018,12 +1976,16 @@ impl Interpreter {
                 // `env::sigilless_readonly_key_possible_for` and
                 // `sigilless_alias_index`, #21149).
                 if crate::env::sigilless_readonly_key_possible_for(*captured_sym) {
-                    let readonly_key = Self::sigilless_readonly_key_for_sym(*captured_sym);
+                    let readonly_key =
+                        crate::runtime::runtime_var_meta::sigilless_readonly_key_for_sym(
+                            *captured_sym,
+                        );
                     if let Some(v) = self.env().get_sym(readonly_key).cloned() {
                         restored_env.insert_sym(readonly_key, v);
                     }
                 }
-                let alias_key = Self::sigilless_alias_key_for_sym(*captured_sym);
+                let alias_key =
+                    crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(*captured_sym);
                 if crate::sigilless_alias_index::alias_key_possible(alias_key)
                     && let Some(v) = self.env().get_sym(alias_key).cloned()
                 {
@@ -2045,7 +2007,7 @@ impl Interpreter {
             // maps the variable name to its state storage key (set by
             // StateVarInit in the declaring scope).
             for k in &cc.free_var_syms {
-                let meta_key = Self::state_meta_key_for_sym(*k);
+                let meta_key = crate::runtime::runtime_var_meta::state_meta_key_for_sym(*k);
                 let state_key = self.env().get_sym(meta_key).and_then(|v| match v.view() {
                     ValueView::Str(s) => Some(Self::state_key_from_display(&s)),
                     _ => None,
@@ -2227,6 +2189,48 @@ impl Interpreter {
             }
             Err(e) => Err(e),
         }
+    }
+}
+
+fn is_forced_outer_scalar_param(cc: &CompiledCode, sym: crate::symbol::Symbol) -> bool {
+    cc.forced_free_var_syms.contains(&sym) && cc.param_locals.contains(&sym)
+}
+
+/// Extract nominal type from a coercion-type string (e.g. `"Bool(Mu)"` → `"Mu"`).
+fn nominal_type_for_closure(tc: &str) -> &str {
+    if let Some(inner_start) = tc.find('(')
+        && tc.ends_with(')')
+    {
+        return &tc[inner_start + 1..tc.len() - 1];
+    }
+    tc
+}
+
+/// Whether a captured free variable's binding CHANGED across a closure call,
+/// comparing its value at entry with its value at exit.
+///
+/// Plain `!=` is the wrong test. `Value`'s equality is Raku's *semantic*
+/// equality, and a `does` mixin is equal to the value it wraps — so
+/// `$x does R` inside the closure left `entry=Hash now=Mixin` reported as
+/// **unchanged**, the name landed in `unchanged_free`, and the writeback
+/// skipped it. `lives-ok { $a does role { has $.cool } }` therefore never
+/// reached the caller (`roast/S14-roles/anonymous.t`,
+/// `S14-roles/parameterized-mixin.t`).
+///
+/// A change of *representation* is a change even when the two compare equal,
+/// so the discriminant is checked first. That only ever adds writebacks the
+/// old test missed, and each of them is a genuine mutation.
+fn free_var_changed(entry: Option<&Value>, now: Option<&Value>) -> bool {
+    match (entry, now) {
+        (None, None) => false,
+        // The same binding is unchanged; checking it first also keeps a
+        // lazy Match (a substitution block's `$0`) unforced, as `view()`
+        // would materialize it.
+        (Some(a), Some(b)) if a.same_binding(b) => false,
+        (Some(a), Some(b)) => {
+            std::mem::discriminant(&a.view()) != std::mem::discriminant(&b.view()) || a != b
+        }
+        _ => true,
     }
 }
 

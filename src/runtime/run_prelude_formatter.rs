@@ -1,4 +1,3 @@
-use super::*;
 use crate::ast::Stmt;
 use crate::runtime::source_code_text::CodeText;
 
@@ -33,26 +32,25 @@ grammar GLOBAL::Formatter::Syntax {
 }
 "#;
 
-impl Interpreter {
-    /// Prepend [`FORMATTER_SYNTAX_PRELUDE`] to a program (or module) that
-    /// names `Formatter::Syntax`. Skipped when it declares its own.
-    // Cost: O(n), n = source bytes (one substring search when absent).
-    pub(super) fn inject_formatter_syntax_prelude(source: &CodeText<'_>, stmts: &mut Vec<Stmt>) {
-        if !source.contains("Formatter::Syntax") || source.contains("grammar Formatter::Syntax") {
-            return;
-        }
-        use std::sync::OnceLock;
-        static SYNTAX_STMTS: OnceLock<Vec<Stmt>> = OnceLock::new();
-        let prelude = SYNTAX_STMTS.get_or_init(|| {
-            crate::runtime::prelude_source::parse_prelude_source(FORMATTER_SYNTAX_PRELUDE)
-                .map(|(s, _)| s)
-                .unwrap_or_default()
-        });
-        if prelude.is_empty() {
-            return;
-        }
-        let mut combined = prelude.clone();
-        combined.append(stmts);
-        *stmts = combined;
+
+/// Prepend [`FORMATTER_SYNTAX_PRELUDE`] to a program (or module) that
+/// names `Formatter::Syntax`. Skipped when it declares its own.
+// Cost: O(n), n = source bytes (one substring search when absent).
+pub(super) fn inject_formatter_syntax_prelude(source: &CodeText<'_>, stmts: &mut Vec<Stmt>) {
+    if !source.contains("Formatter::Syntax") || source.contains("grammar Formatter::Syntax") {
+        return;
     }
+    use std::sync::OnceLock;
+    static SYNTAX_STMTS: OnceLock<Vec<Stmt>> = OnceLock::new();
+    let prelude = SYNTAX_STMTS.get_or_init(|| {
+        crate::runtime::prelude_source::parse_prelude_source(FORMATTER_SYNTAX_PRELUDE)
+            .map(|(s, _)| s)
+            .unwrap_or_default()
+    });
+    if prelude.is_empty() {
+        return;
+    }
+    let mut combined = prelude.clone();
+    combined.append(stmts);
+    *stmts = combined;
 }

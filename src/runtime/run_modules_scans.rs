@@ -4,45 +4,44 @@
 
 use super::*;
 
-impl Interpreter {
-    /// The bare type names a compunit declared `is export`.
-    ///
-    /// `class C is export` / `grammar G is export` desugars to the declaration
-    /// followed by a `__MUTSU_EXPORT_TYPE__("C", <tags>)` marker call (see
-    /// `parser::stmt::class::class_decl::export_type_stmt`), so reading the
-    /// markers back out of the parsed compunit is the same answer the runtime
-    /// export table gets — without having to guess which package the runtime
-    /// filed it under. Only unqualified names are returned: a `class A::B is
-    /// export` publishes the compound name `A::B`, which the bare-short-name
-    /// alias table this feeds cannot express.
-    // Cost: O(n), n = size of the compunit's AST.
-    pub(super) fn collect_exported_type_names(stmts: &[crate::ast::Stmt]) -> HashSet<String> {
-        let mut scan = ExportedTypeNames::default();
-        crate::ast_visit::walk_stmts(&mut scan, stmts);
-        scan.0
-    }
 
-    /// The `(short name, registered name)` of every type a `my package
-    /// EXPORT::<tag> { ... }` block declares directly (`class IP`, `role`,
-    /// `subset`, `enum`): rakudo makes the stash's contents the tag's export
-    /// list, so the importer sees them under their short names although the
-    /// runtime filed them as `EXPORT::<tag>::Name` (#16332).
-    // Cost: O(n), n = size of the compunit's AST.
-    pub(super) fn collect_export_stash_types(stmts: &[crate::ast::Stmt]) -> Vec<(String, String)> {
-        let mut scan = ExportStashTypes::default();
-        crate::ast_visit::walk_stmts(&mut scan, stmts);
-        scan.out
-    }
+/// The bare type names a compunit declared `is export`.
+///
+/// `class C is export` / `grammar G is export` desugars to the declaration
+/// followed by a `__MUTSU_EXPORT_TYPE__("C", <tags>)` marker call (see
+/// `parser::stmt::class::class_decl::export_type_stmt`), so reading the
+/// markers back out of the parsed compunit is the same answer the runtime
+/// export table gets — without having to guess which package the runtime
+/// filed it under. Only unqualified names are returned: a `class A::B is
+/// export` publishes the compound name `A::B`, which the bare-short-name
+/// alias table this feeds cannot express.
+// Cost: O(n), n = size of the compunit's AST.
+pub(super) fn collect_exported_type_names(stmts: &[crate::ast::Stmt]) -> HashSet<String> {
+    let mut scan = ExportedTypeNames::default();
+    crate::ast_visit::walk_stmts(&mut scan, stmts);
+    scan.0
+}
 
-    /// True if `stmts` declares, anywhere, a `sub`/`proto`/`multi` whose body
-    /// declares a `state` variable. Used to skip the shared-body capture
-    /// compile for modules that cannot benefit.
-    // Cost: O(n), n = size of the compunit's AST; stops at the first hit.
-    pub(super) fn module_has_state_sub(stmts: &[crate::ast::Stmt]) -> bool {
-        let mut scan = HasStateSub(false);
-        crate::ast_visit::walk_stmts(&mut scan, stmts);
-        scan.0
-    }
+/// The `(short name, registered name)` of every type a `my package
+/// EXPORT::<tag> { ... }` block declares directly (`class IP`, `role`,
+/// `subset`, `enum`): rakudo makes the stash's contents the tag's export
+/// list, so the importer sees them under their short names although the
+/// runtime filed them as `EXPORT::<tag>::Name` (#16332).
+// Cost: O(n), n = size of the compunit's AST.
+pub(super) fn collect_export_stash_types(stmts: &[crate::ast::Stmt]) -> Vec<(String, String)> {
+    let mut scan = ExportStashTypes::default();
+    crate::ast_visit::walk_stmts(&mut scan, stmts);
+    scan.out
+}
+
+/// True if `stmts` declares, anywhere, a `sub`/`proto`/`multi` whose body
+/// declares a `state` variable. Used to skip the shared-body capture
+/// compile for modules that cannot benefit.
+// Cost: O(n), n = size of the compunit's AST; stops at the first hit.
+pub(super) fn module_has_state_sub(stmts: &[crate::ast::Stmt]) -> bool {
+    let mut scan = HasStateSub(false);
+    crate::ast_visit::walk_stmts(&mut scan, stmts);
+    scan.0
 }
 
 /// The walk of `Interpreter::collect_exported_type_names` (ADR-0137 visitor).

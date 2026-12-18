@@ -28,7 +28,7 @@ impl Interpreter {
     // Cost: O(m * a), m = MRO classes, a = attributes per class; computed once in NativeCtorPlan.
     pub(crate) fn attribute_binds_in_mro(&self, class: &str, attr: &ClassAttributeDef) -> bool {
         if attr.sigil != '$'
-            || attr.type_constraint.as_deref().is_some_and(|ty| Self::native_scalar_default(ty).is_some())
+            || attr.type_constraint.as_deref().is_some_and(|ty| crate::runtime::methods_object::native_scalar_default(ty).is_some())
         {
             return false;
         }
@@ -45,31 +45,6 @@ impl Interpreter {
             .unwrap_or(false)
     }
 
-    /// Seat the same container, or mark a bare bound value immutable. This is
-    /// the construction counterpart of an explicit `$!attribute := value`.
-    // Cost: O(1).
-    pub(crate) fn bind_constructor_attribute(
-        attrs: &mut AttrMap,
-        key: Symbol,
-        bare: &str,
-        value: Value,
-    ) {
-        let marker = crate::meta_ns::MetaNs::BoundAttr.key_for_str(bare);
-        let value = if value.is_container_ref() || value.is_proxy_value() {
-            attrs.remove(marker);
-            value
-        } else {
-            attrs.insert(marker, Value::TRUE);
-            let kind = Self::rebound_value_kind(&value).unwrap_or(crate::ast::ReadonlyKind::Immutable);
-            Value::container_ref(crate::gc::Gc::new(
-                crate::value::ContainerCell::new_readonly_binding(
-                    value,
-                    kind,
-                ),
-            ))
-        };
-        attrs.insert(key, value);
-    }
 
     // Cost: the default's evaluation plus its attribute type check.
     pub(super) fn bound_constructor_default(
@@ -90,4 +65,30 @@ impl Interpreter {
         self.check_attr_store_type(class.as_str(), &attr.name, '$', value.deref_container())?;
         Ok(value)
     }
+}
+
+/// Seat the same container, or mark a bare bound value immutable. This is
+/// the construction counterpart of an explicit `$!attribute := value`.
+// Cost: O(1).
+pub(crate) fn bind_constructor_attribute(
+    attrs: &mut AttrMap,
+    key: Symbol,
+    bare: &str,
+    value: Value,
+) {
+    let marker = crate::meta_ns::MetaNs::BoundAttr.key_for_str(bare);
+    let value = if value.is_container_ref() || value.is_proxy_value() {
+        attrs.remove(marker);
+        value
+    } else {
+        attrs.insert(marker, Value::TRUE);
+        let kind = crate::runtime::Interpreter::rebound_value_kind(&value).unwrap_or(crate::ast::ReadonlyKind::Immutable);
+        Value::container_ref(crate::gc::Gc::new(
+            crate::value::ContainerCell::new_readonly_binding(
+                value,
+                kind,
+            ),
+        ))
+    };
+    attrs.insert(key, value);
 }

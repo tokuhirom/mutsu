@@ -161,8 +161,8 @@ impl Interpreter {
             }
             let mut known_named: std::collections::HashSet<String> =
                 std::collections::HashSet::new();
-            Self::collect_named_param_keys(&next.param_defs, &mut known_named);
-            let allows_extra_named = Self::has_named_slurpy_param(&next.param_defs);
+            crate::runtime::methods_signature_candidates::collect_named_param_keys(&next.param_defs, &mut known_named);
+            let allows_extra_named = crate::runtime::methods_signature_candidates::has_named_slurpy_param(&next.param_defs);
             for name in incoming_named.keys() {
                 if !allows_extra_named && !known_named.contains(name) {
                     return Some(Ok(make_failure(
@@ -431,6 +431,6 @@ impl Interpreter {
                 return Some(Value::truth(def.is_stub));
             }
         }
-        Some(Value::truth(Self::sub_body_is_yada_stub(&data.body)))
+        Some(Value::truth(crate::runtime::methods_instance_ops::sub_body_is_yada_stub(&data.body)))
     }
 }

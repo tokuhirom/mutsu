@@ -144,7 +144,7 @@ impl Interpreter {
             }
             attrs.insert(
                 "mode".to_string(),
-                Value::str(Self::mode_name(state.mode).to_string()),
+                Value::str(mode_name(state.mode).to_string()),
             );
             // Store handle state attributes so IO::Handle.open can inherit them
             attrs.insert("chomp".to_string(), Value::truth(state.line_chomp));
@@ -181,14 +181,6 @@ impl Interpreter {
         Value::make_instance(Symbol::intern("IO::Handle"), attrs)
     }
 
-    pub(super) fn mode_name(mode: IoHandleMode) -> &'static str {
-        match mode {
-            IoHandleMode::Read => "r",
-            IoHandleMode::Write => "w",
-            IoHandleMode::Append => "a",
-            IoHandleMode::ReadWrite => "rw",
-        }
-    }
 
     pub(super) fn make_io_spec_instance(&self) -> Value {
         // `$*SPEC` is the platform IO::Spec *type object* (Raku: `$*SPEC.DEFINITE`
@@ -203,161 +195,8 @@ impl Interpreter {
         Value::package(Symbol::intern(class_name))
     }
 
-    /// The attributes of a `Distro` constructed with arguments and nothing
-    /// else: Rakudo declares them unset, except `name` and `auth`, which are
-    /// "unknown".
-    // Cost: O(1).
-    pub(super) fn blank_distro_attributes() -> ValueMap {
-        let mut attrs = ValueMap::default();
-        for (key, type_name) in [
-            ("release", "Str"),
-            ("path-sep", "Str"),
-            ("version", "Version"),
-            ("signature", "Blob"),
-            ("desc", "Str"),
-        ] {
-            attrs.insert(key.to_string(), Value::package(Symbol::intern(type_name)));
-        }
-        attrs.insert("name".to_string(), Value::str_from("unknown"));
-        attrs.insert("auth".to_string(), Value::str_from("unknown"));
-        attrs.insert("is-win".to_string(), Value::FALSE);
-        attrs
-    }
 
-    pub(super) fn make_distro_instance() -> Value {
-        let os = std::env::consts::OS;
-        let (name, auth, version_str, desc, release) = match os {
-            "macos" => {
-                let product_version = Command::new("sw_vers")
-                    .arg("-productVersion")
-                    .output()
-                    .ok()
-                    .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-                    .unwrap_or_default();
-                let build_version = Command::new("sw_vers")
-                    .arg("-buildVersion")
-                    .output()
-                    .ok()
-                    .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-                    .unwrap_or_default();
-                let product_name = Command::new("sw_vers")
-                    .arg("-productName")
-                    .output()
-                    .ok()
-                    .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-                    .unwrap_or_default();
-                let major = product_version.split('.').next().unwrap_or("").to_string();
-                let desc_str = if product_name.is_empty() {
-                    format!("macOS {}", major)
-                } else {
-                    // sw_vers returns "macOS" as the product name
-                    format!("{} {}", product_name, major)
-                };
-                (
-                    "macos".to_string(),
-                    "Apple Inc.".to_string(),
-                    product_version,
-                    desc_str,
-                    build_version,
-                )
-            }
-            "linux" => {
-                // Rakudo's `$*DISTRO` starts from the kernel (`name` "linux",
-                // `version` = the kernel release, the rest "unknown") and, when
-                // `/etc/os-release` exists, takes the distribution's identity
-                // from it (see `distro_from_os_release`).
-                let kernel_release = super::io_sysinfo_host::host_info().release.clone();
-                let mut fields = DistroFields {
-                    name: "linux".to_string(),
-                    auth: "unknown".to_string(),
-                    version: kernel_release.clone(),
-                    desc: "unknown".to_string(),
-                    release: "unknown".to_string(),
-                };
-                if let Ok(content) = std::fs::read_to_string("/etc/os-release") {
-                    distro_from_os_release(&content, &mut fields);
-                } else {
-                    // Without os-release the old reading of the release stays
-                    // the best available description.
-                    fields.release = kernel_release;
-                }
-                (
-                    fields.name,
-                    fields.auth,
-                    fields.version,
-                    fields.desc,
-                    fields.release,
-                )
-            }
-            "windows" => {
-                let ver = Command::new("cmd")
-                    .args(["/C", "ver"])
-                    .output()
-                    .ok()
-                    .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-                    .unwrap_or_default();
-                (
-                    "mswin32".to_string(),
-                    "Microsoft".to_string(),
-                    String::new(),
-                    ver.clone(),
-                    ver,
-                )
-            }
-            _ => {
-                let kernel_release = super::io_sysinfo_host::host_info().release.clone();
-                (
-                    os.to_string(),
-                    "unknown".to_string(),
-                    kernel_release.clone(),
-                    os.to_string(),
-                    kernel_release,
-                )
-            }
-        };
 
-        // `$version.Version`: rakudo converts the string with `Str.Version`, so
-        // `24.04.5 LTS (Noble Numbat)` keeps its words as parts.
-        let version = Value::version_from_str(&version_str);
-
-        let path_sep = if cfg!(windows) {
-            ";".to_string()
-        } else {
-            ":".to_string()
-        };
-
-        let is_win = cfg!(windows);
-
-        let mut attrs = ValueMap::default();
-        attrs.insert("name".to_string(), Value::str(name));
-        attrs.insert("auth".to_string(), Value::str(auth));
-        attrs.insert("version".to_string(), version);
-        attrs.insert(
-            "signature".to_string(),
-            // Rakudo leaves every `.signature` of the system objects unset:
-            // the `Blob` type object, which stringifies to "" with a warning.
-            Value::package(Symbol::intern("Blob")),
-        );
-        attrs.insert("desc".to_string(), Value::str(desc));
-        attrs.insert("release".to_string(), Value::str(release));
-        attrs.insert("path-sep".to_string(), Value::str(path_sep));
-        attrs.insert("is-win".to_string(), Value::truth(is_win));
-
-        Value::make_instance(Symbol::intern("Distro"), attrs)
-    }
-
-    pub(super) fn parse_version_string(s: &str) -> Value {
-        use crate::value::VersionPart;
-        let parts: Vec<VersionPart> = s
-            .split('.')
-            .filter_map(|p| p.parse::<i64>().ok().map(VersionPart::Num))
-            .collect();
-        if parts.is_empty() {
-            Value::version(vec![VersionPart::Num(0)], false, false)
-        } else {
-            Value::version(parts, false, false)
-        }
-    }
 
     /// Parse the currently-in-effect language version (`use v6.x`, default
     /// `"6.d"`) into the `Version` `Value` `$*RAKU.version`/`$*PERL.version`
@@ -372,29 +211,9 @@ impl Interpreter {
     /// already-materialized instance in place for a later parse in the same
     /// process, e.g. a nested `EVAL` with a different `use v6.x`).
     pub(crate) fn language_version_value() -> Value {
-        Self::language_version_value_of(&crate::parser::current_language_version())
+        language_version_value_of(&crate::parser::current_language_version())
     }
 
-    /// [`Self::language_version_value`] for the revision `lang_version`.
-    // Cost: O(v), v = the length of `lang_version`.
-    pub(crate) fn language_version_value_of(lang_version: &str) -> Value {
-        let parts: Vec<crate::value::VersionPart> = lang_version
-            .split('.')
-            .filter(|s| !s.is_empty())
-            .map(|s| {
-                if let Ok(n) = s.parse::<i64>() {
-                    crate::value::VersionPart::Num(n)
-                } else {
-                    crate::value::VersionPart::Str(s.to_string())
-                }
-            })
-            .collect();
-        if parts.is_empty() {
-            Value::version(vec![crate::value::VersionPart::Num(6)], false, false)
-        } else {
-            Value::version(parts, false, false)
-        }
-    }
 
     pub(super) fn make_perl_instance() -> Value {
         let mut attrs = ValueMap::default();
@@ -478,35 +297,11 @@ impl Interpreter {
         if lang_version.is_empty() || lang_version == "6" {
             return;
         }
-        Self::set_shared_raku_language_version(lang_version);
-        let new_version = Self::language_version_value_of(lang_version);
+        set_shared_raku_language_version(lang_version);
+        let new_version = language_version_value_of(lang_version);
         self.set_env_raku_version(&new_version);
     }
 
-    /// The process-wide `$*RAKU` / `$*PERL` instances' half of
-    /// [`Self::set_raku_language_version`], whether or not this interpreter
-    /// has read them yet: their attributes are one shared cell, so every
-    /// holder sees the write.
-    // Cost: O(1) attribute writes.
-    pub(crate) fn set_shared_raku_language_version(lang_version: &str) {
-        if lang_version.is_empty() || lang_version == "6" {
-            return;
-        }
-        let new_version = Self::language_version_value_of(lang_version);
-        for key in ["*RAKU", "*PERL"] {
-            if let Some(v) = Self::lazy_magic_dynamic_var(key)
-                && let ValueView::Instance {
-                    class_name,
-                    attributes,
-                    id,
-                } = v.view()
-            {
-                let mut new_attrs = attributes.to_map();
-                new_attrs.insert("version".to_string(), new_version.clone());
-                let _ = Value::write_back_sharing(&attributes, class_name, new_attrs, id);
-            }
-        }
-    }
 
     /// The env overlay's materialized `$*RAKU` / `$*PERL` entries.
     // Cost: O(1) attribute writes.
@@ -527,53 +322,265 @@ impl Interpreter {
         }
     }
 
-    pub(super) fn make_vm_instance() -> Value {
-        let mut attrs = ValueMap::default();
-        attrs.insert(
-            "name".to_string(),
-            Value::str(super::io_sysinfo_vm_config::reported_vm_name()),
-        );
-        attrs.insert("auth".to_string(), Value::str_from("github.com/tokuhirom"));
-        attrs.insert(
-            "version".to_string(),
-            Value::version(
-                vec![
-                    crate::value::VersionPart::Num(0),
-                    crate::value::VersionPart::Num(1),
-                    crate::value::VersionPart::Num(0),
-                ],
-                false,
-                false,
-            ),
-        );
-        attrs.insert(
-            "signature".to_string(),
-            // The `Blob` type object, as in Rakudo.
-            Value::package(Symbol::intern("Blob")),
-        );
-        attrs.insert("desc".to_string(), Value::str_from("mutsu virtual machine"));
-        // osname mirrors the build-time OS name MoarVM exposes via `$*VM.osname`
-        // (e.g. "linux", "darwin", "mswin32"); zef branches on it (tar/CLI).
-        attrs.insert(
-            "osname".to_string(),
-            Value::str_from(super::io_sysinfo_vm_config::osname()),
-        );
-        attrs.insert("precomp-ext".to_string(), Value::str_from("mutsu"));
-        attrs.insert("precomp-target".to_string(), Value::str_from("mutsu"));
-        attrs.insert(
-            "prefix".to_string(),
-            Value::str(super::io_sysinfo_vm_config::install_prefix()),
-        );
-        // properties: a non-empty hash so the value is truthy.
-        let mut props = ValueMap::default();
-        props.insert("name".to_string(), Value::str_from("mutsu"));
-        attrs.insert("properties".to_string(), Value::hash(props));
-        attrs.insert(
-            "config".to_string(),
-            Value::hash(super::io_sysinfo_vm_config::vm_config()),
-        );
-        Value::make_instance(Symbol::intern("VM"), attrs)
+}
+
+pub(super) fn mode_name(mode: IoHandleMode) -> &'static str {
+    match mode {
+        IoHandleMode::Read => "r",
+        IoHandleMode::Write => "w",
+        IoHandleMode::Append => "a",
+        IoHandleMode::ReadWrite => "rw",
     }
+}
+
+/// The attributes of a `Distro` constructed with arguments and nothing
+/// else: Rakudo declares them unset, except `name` and `auth`, which are
+/// "unknown".
+// Cost: O(1).
+pub(super) fn blank_distro_attributes() -> ValueMap {
+    let mut attrs = ValueMap::default();
+    for (key, type_name) in [
+        ("release", "Str"),
+        ("path-sep", "Str"),
+        ("version", "Version"),
+        ("signature", "Blob"),
+        ("desc", "Str"),
+    ] {
+        attrs.insert(key.to_string(), Value::package(Symbol::intern(type_name)));
+    }
+    attrs.insert("name".to_string(), Value::str_from("unknown"));
+    attrs.insert("auth".to_string(), Value::str_from("unknown"));
+    attrs.insert("is-win".to_string(), Value::FALSE);
+    attrs
+}
+
+pub(super) fn make_distro_instance() -> Value {
+    let os = std::env::consts::OS;
+    let (name, auth, version_str, desc, release) = match os {
+        "macos" => {
+            let product_version = Command::new("sw_vers")
+                .arg("-productVersion")
+                .output()
+                .ok()
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                .unwrap_or_default();
+            let build_version = Command::new("sw_vers")
+                .arg("-buildVersion")
+                .output()
+                .ok()
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                .unwrap_or_default();
+            let product_name = Command::new("sw_vers")
+                .arg("-productName")
+                .output()
+                .ok()
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                .unwrap_or_default();
+            let major = product_version.split('.').next().unwrap_or("").to_string();
+            let desc_str = if product_name.is_empty() {
+                format!("macOS {}", major)
+            } else {
+                // sw_vers returns "macOS" as the product name
+                format!("{} {}", product_name, major)
+            };
+            (
+                "macos".to_string(),
+                "Apple Inc.".to_string(),
+                product_version,
+                desc_str,
+                build_version,
+            )
+        }
+        "linux" => {
+            // Rakudo's `$*DISTRO` starts from the kernel (`name` "linux",
+            // `version` = the kernel release, the rest "unknown") and, when
+            // `/etc/os-release` exists, takes the distribution's identity
+            // from it (see `distro_from_os_release`).
+            let kernel_release = super::io_sysinfo_host::host_info().release.clone();
+            let mut fields = DistroFields {
+                name: "linux".to_string(),
+                auth: "unknown".to_string(),
+                version: kernel_release.clone(),
+                desc: "unknown".to_string(),
+                release: "unknown".to_string(),
+            };
+            if let Ok(content) = std::fs::read_to_string("/etc/os-release") {
+                distro_from_os_release(&content, &mut fields);
+            } else {
+                // Without os-release the old reading of the release stays
+                // the best available description.
+                fields.release = kernel_release;
+            }
+            (
+                fields.name,
+                fields.auth,
+                fields.version,
+                fields.desc,
+                fields.release,
+            )
+        }
+        "windows" => {
+            let ver = Command::new("cmd")
+                .args(["/C", "ver"])
+                .output()
+                .ok()
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                .unwrap_or_default();
+            (
+                "mswin32".to_string(),
+                "Microsoft".to_string(),
+                String::new(),
+                ver.clone(),
+                ver,
+            )
+        }
+        _ => {
+            let kernel_release = super::io_sysinfo_host::host_info().release.clone();
+            (
+                os.to_string(),
+                "unknown".to_string(),
+                kernel_release.clone(),
+                os.to_string(),
+                kernel_release,
+            )
+        }
+    };
+
+    // `$version.Version`: rakudo converts the string with `Str.Version`, so
+    // `24.04.5 LTS (Noble Numbat)` keeps its words as parts.
+    let version = Value::version_from_str(&version_str);
+
+    let path_sep = if cfg!(windows) {
+        ";".to_string()
+    } else {
+        ":".to_string()
+    };
+
+    let is_win = cfg!(windows);
+
+    let mut attrs = ValueMap::default();
+    attrs.insert("name".to_string(), Value::str(name));
+    attrs.insert("auth".to_string(), Value::str(auth));
+    attrs.insert("version".to_string(), version);
+    attrs.insert(
+        "signature".to_string(),
+        // Rakudo leaves every `.signature` of the system objects unset:
+        // the `Blob` type object, which stringifies to "" with a warning.
+        Value::package(Symbol::intern("Blob")),
+    );
+    attrs.insert("desc".to_string(), Value::str(desc));
+    attrs.insert("release".to_string(), Value::str(release));
+    attrs.insert("path-sep".to_string(), Value::str(path_sep));
+    attrs.insert("is-win".to_string(), Value::truth(is_win));
+
+    Value::make_instance(Symbol::intern("Distro"), attrs)
+}
+
+pub(super) fn parse_version_string(s: &str) -> Value {
+    use crate::value::VersionPart;
+    let parts: Vec<VersionPart> = s
+        .split('.')
+        .filter_map(|p| p.parse::<i64>().ok().map(VersionPart::Num))
+        .collect();
+    if parts.is_empty() {
+        Value::version(vec![VersionPart::Num(0)], false, false)
+    } else {
+        Value::version(parts, false, false)
+    }
+}
+
+/// [`crate::runtime::Interpreter::language_version_value`] for the revision `lang_version`.
+// Cost: O(v), v = the length of `lang_version`.
+pub(crate) fn language_version_value_of(lang_version: &str) -> Value {
+    let parts: Vec<crate::value::VersionPart> = lang_version
+        .split('.')
+        .filter(|s| !s.is_empty())
+        .map(|s| {
+            if let Ok(n) = s.parse::<i64>() {
+                crate::value::VersionPart::Num(n)
+            } else {
+                crate::value::VersionPart::Str(s.to_string())
+            }
+        })
+        .collect();
+    if parts.is_empty() {
+        Value::version(vec![crate::value::VersionPart::Num(6)], false, false)
+    } else {
+        Value::version(parts, false, false)
+    }
+}
+
+/// The process-wide `$*RAKU` / `$*PERL` instances' half of
+/// [`crate::runtime::Interpreter::set_raku_language_version`], whether or not this interpreter
+/// has read them yet: their attributes are one shared cell, so every
+/// holder sees the write.
+// Cost: O(1) attribute writes.
+pub(crate) fn set_shared_raku_language_version(lang_version: &str) {
+    if lang_version.is_empty() || lang_version == "6" {
+        return;
+    }
+    let new_version = language_version_value_of(lang_version);
+    for key in ["*RAKU", "*PERL"] {
+        if let Some(v) = crate::runtime::Interpreter::lazy_magic_dynamic_var(key)
+            && let ValueView::Instance {
+                class_name,
+                attributes,
+                id,
+            } = v.view()
+        {
+            let mut new_attrs = attributes.to_map();
+            new_attrs.insert("version".to_string(), new_version.clone());
+            let _ = Value::write_back_sharing(&attributes, class_name, new_attrs, id);
+        }
+    }
+}
+
+pub(super) fn make_vm_instance() -> Value {
+    let mut attrs = ValueMap::default();
+    attrs.insert(
+        "name".to_string(),
+        Value::str(super::io_sysinfo_vm_config::reported_vm_name()),
+    );
+    attrs.insert("auth".to_string(), Value::str_from("github.com/tokuhirom"));
+    attrs.insert(
+        "version".to_string(),
+        Value::version(
+            vec![
+                crate::value::VersionPart::Num(0),
+                crate::value::VersionPart::Num(1),
+                crate::value::VersionPart::Num(0),
+            ],
+            false,
+            false,
+        ),
+    );
+    attrs.insert(
+        "signature".to_string(),
+        // The `Blob` type object, as in Rakudo.
+        Value::package(Symbol::intern("Blob")),
+    );
+    attrs.insert("desc".to_string(), Value::str_from("mutsu virtual machine"));
+    // osname mirrors the build-time OS name MoarVM exposes via `$*VM.osname`
+    // (e.g. "linux", "darwin", "mswin32"); zef branches on it (tar/CLI).
+    attrs.insert(
+        "osname".to_string(),
+        Value::str_from(super::io_sysinfo_vm_config::osname()),
+    );
+    attrs.insert("precomp-ext".to_string(), Value::str_from("mutsu"));
+    attrs.insert("precomp-target".to_string(), Value::str_from("mutsu"));
+    attrs.insert(
+        "prefix".to_string(),
+        Value::str(super::io_sysinfo_vm_config::install_prefix()),
+    );
+    // properties: a non-empty hash so the value is truthy.
+    let mut props = ValueMap::default();
+    props.insert("name".to_string(), Value::str_from("mutsu"));
+    attrs.insert("properties".to_string(), Value::hash(props));
+    attrs.insert(
+        "config".to_string(),
+        Value::hash(super::io_sysinfo_vm_config::vm_config()),
+    );
+    Value::make_instance(Symbol::intern("VM"), attrs)
 }
 
 #[cfg(test)]

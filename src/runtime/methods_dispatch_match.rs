@@ -281,7 +281,7 @@ impl Interpreter {
         target: Value,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
-        let as_str = Self::match_wants_str(&args);
+        let as_str = crate::runtime::match_as_str::match_wants_str(&args);
         // A `Systemic` object is matched as its name (`$*KERNEL.match(/l/)`).
         let target = match target.view() {
             ValueView::Instance { class_name, .. }
@@ -295,7 +295,7 @@ impl Interpreter {
             me.dispatch_match_method(target, &args)
         })?;
         Ok(if as_str {
-            Self::match_result_as_str(result)
+            crate::runtime::match_as_str::match_result_as_str(result)
         } else {
             result
         })
@@ -449,7 +449,7 @@ impl Interpreter {
                         self.regex_find_all_limited(&pat, &text, max)
                     };
                 let base = crate::value::str_iter::shared_text(&target);
-                Some(Ok(make_seq(Self::char_span_strs(&base, &spans))))
+                Some(Ok(make_seq(char_span_strs(&base, &spans))))
             }
             Some(ValueView::Sub(_) | ValueView::WeakSub(_)) => Some(Err(RuntimeError::new(
                 "none of these signatures match: comb does not accept a Code argument",
@@ -460,7 +460,7 @@ impl Interpreter {
                     let max = limit.map_or(usize::MAX, |lim| lim as usize);
                     let spans = self.regex_find_all_limited(&pattern, &text, max);
                     let base = crate::value::str_iter::shared_text(&target);
-                    Some(Ok(make_seq(Self::char_span_strs(&base, &spans))))
+                    Some(Ok(make_seq(char_span_strs(&base, &spans))))
                 } else {
                     // No positional matcher (only nameds, e.g. a handle's
                     // `:close`): graphemes, exactly as `Str.comb` with no args.
@@ -472,44 +472,6 @@ impl Interpreter {
         }
     }
 
-    /// The substrings of the invocant `base` at the ascending,
-    /// non-overlapping char-index `spans` a regex search returned. Each one
-    /// shares `base`'s buffer (`StrBody::slice_of`, as `split` and `substr`
-    /// do), so a piece costs one allocation and no copy.
-    // Cost: O(p + r), p = chars up to the end of the last span (one forward
-    // walk), r = spans; a piece `slice_of` declines to share is copied.
-    pub(crate) fn char_span_strs(
-        base: &std::sync::Arc<crate::value::StrBody>,
-        spans: &[(usize, usize)],
-    ) -> Vec<Value> {
-        let text = base.as_str();
-        let mut out = Vec::with_capacity(spans.len());
-        // `(char index, byte offset)` of the walk's current position; `spans`
-        // are ascending, so each lookup resumes where the last one stopped.
-        let mut cur = (0usize, 0usize);
-        // An ASCII subject's char index is its byte offset: no walk at all.
-        let ascii = text.is_ascii();
-        let mut byte_at = |target: usize| -> usize {
-            if ascii {
-                return target.min(text.len());
-            }
-            while cur.0 < target {
-                match text[cur.1..].chars().next() {
-                    Some(c) => cur = (cur.0 + 1, cur.1 + c.len_utf8()),
-                    None => break,
-                }
-            }
-            cur.1
-        };
-        for &(start, end) in spans {
-            let b_start = byte_at(start);
-            let b_end = byte_at(end);
-            out.push(Value::str_from_body(crate::value::StrBody::slice_of(
-                base, b_start, b_end,
-            )));
-        }
-        out
-    }
 
     /// Dispatch trig methods on Instance values via Numeric/Bridge coercion.
     pub(super) fn dispatch_trig_instance_method(
@@ -592,6 +554,45 @@ impl Interpreter {
 
         None
     }
+}
+
+/// The substrings of the invocant `base` at the ascending,
+/// non-overlapping char-index `spans` a regex search returned. Each one
+/// shares `base`'s buffer (`StrBody::slice_of`, as `split` and `substr`
+/// do), so a piece costs one allocation and no copy.
+// Cost: O(p + r), p = chars up to the end of the last span (one forward
+// walk), r = spans; a piece `slice_of` declines to share is copied.
+pub(crate) fn char_span_strs(
+    base: &std::sync::Arc<crate::value::StrBody>,
+    spans: &[(usize, usize)],
+) -> Vec<Value> {
+    let text = base.as_str();
+    let mut out = Vec::with_capacity(spans.len());
+    // `(char index, byte offset)` of the walk's current position; `spans`
+    // are ascending, so each lookup resumes where the last one stopped.
+    let mut cur = (0usize, 0usize);
+    // An ASCII subject's char index is its byte offset: no walk at all.
+    let ascii = text.is_ascii();
+    let mut byte_at = |target: usize| -> usize {
+        if ascii {
+            return target.min(text.len());
+        }
+        while cur.0 < target {
+            match text[cur.1..].chars().next() {
+                Some(c) => cur = (cur.0 + 1, cur.1 + c.len_utf8()),
+                None => break,
+            }
+        }
+        cur.1
+    };
+    for &(start, end) in spans {
+        let b_start = byte_at(start);
+        let b_end = byte_at(end);
+        out.push(Value::str_from_body(crate::value::StrBody::slice_of(
+            base, b_start, b_end,
+        )));
+    }
+    out
 }
 
 impl Interpreter {

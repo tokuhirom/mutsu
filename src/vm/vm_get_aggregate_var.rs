@@ -18,7 +18,7 @@ impl Interpreter {
         name_idx: u32,
         ip: &mut usize,
     ) -> Result<(), RuntimeError> {
-        let name = Self::const_str(code, name_idx);
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         // Reject @!attr (private attribute twigil) when no self is available
         if let Some(bare) = name.strip_prefix("@!")
             && !bare.is_empty()
@@ -232,7 +232,7 @@ impl Interpreter {
         name_idx: u32,
         ip: &mut usize,
     ) -> Result<(), RuntimeError> {
-        let name = Self::const_str(code, name_idx);
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         // Reject %!attr (private attribute twigil) when no self is available
         if let Some(bare) = name.strip_prefix("%!")
             && !bare.is_empty()

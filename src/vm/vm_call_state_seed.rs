@@ -15,14 +15,6 @@
 use super::*;
 
 impl Interpreter {
-    /// Whether `slot` of `code` holds a `state` variable, so the by-name seed
-    /// at frame entry is left to [`Self::load_routine_state_locals`].
-    // Cost: O(s), s = state slots of `code` (a handful); O(1) when it has none.
-    #[inline]
-    pub(super) fn is_state_slot(code: &CompiledCode, slot: usize) -> bool {
-        !code.state_locals.is_empty() && code.state_locals.iter().any(|(s, _)| *s == slot)
-    }
-
     /// Load `code`'s persisted `state` values into the frame. A slot whose
     /// keys all miss the store (the variable is not initialized yet) gets the
     /// by-name env seed its frame entry skipped (see [`Self::is_state_slot`]),
@@ -90,4 +82,12 @@ impl Interpreter {
             self.sync_state_var(scoped_key, val);
         }
     }
+}
+
+/// Whether `slot` of `code` holds a `state` variable, so the by-name seed
+/// at frame entry is left to [`crate::runtime::Interpreter::load_routine_state_locals`].
+// Cost: O(s), s = state slots of `code` (a handful); O(1) when it has none.
+#[inline]
+pub(super) fn is_state_slot(code: &CompiledCode, slot: usize) -> bool {
+    !code.state_locals.is_empty() && code.state_locals.iter().any(|(s, _)| *s == slot)
 }

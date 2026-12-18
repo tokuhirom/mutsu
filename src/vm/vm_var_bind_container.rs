@@ -1,23 +1,6 @@
 use super::*;
 
 impl Interpreter {
-    /// A QuantHash used as an `@` variable's container through an `is` trait.
-    // Cost: O(1), checking the current container tag.
-    pub(super) fn array_quanthash_type(name: &str, value: &Value) -> Option<&'static str> {
-        if !name.starts_with('@') {
-            return None;
-        }
-        value.with_deref(|value| match value.view() {
-            ValueView::Bag(_, true) => Some("BagHash"),
-            ValueView::Bag(_, false) => Some("Bag"),
-            ValueView::Set(_, true) => Some("SetHash"),
-            ValueView::Set(_, false) => Some("Set"),
-            ValueView::Mix(_, true) => Some("MixHash"),
-            ValueView::Mix(_, false) => Some("Mix"),
-            _ => None,
-        })
-    }
-
     /// Keep an explicit key parameter when using the container's declared type.
     // Cost: O(k), k = the declared type's name length.
     pub(super) fn array_quanthash_constraint(
@@ -25,7 +8,7 @@ impl Interpreter {
         name: &str,
         value: &Value,
     ) -> Option<std::borrow::Cow<'static, str>> {
-        let base = Self::array_quanthash_type(name, value)?;
+        let base = array_quanthash_type(name, value)?;
         Some(
             self.types
                 .container_type_metadata(&value.deref_container())
@@ -71,7 +54,7 @@ impl Interpreter {
             if !self.vardecl_context().get()
                 && self
                     .get_env_with_main_alias(name)
-                    .is_some_and(|current| Self::array_quanthash_type(name, &current).is_some())
+                    .is_some_and(|current| array_quanthash_type(name, &current).is_some())
             {
                 // The store already checked the container type. It is neither
                 // an element type nor something to replace on a rebind.
@@ -118,6 +101,23 @@ impl Interpreter {
         }
         val
     }
+}
+
+/// A QuantHash used as an `@` variable's container through an `is` trait.
+// Cost: O(1), checking the current container tag.
+pub(super) fn array_quanthash_type(name: &str, value: &Value) -> Option<&'static str> {
+    if !name.starts_with('@') {
+        return None;
+    }
+    value.with_deref(|value| match value.view() {
+        ValueView::Bag(_, true) => Some("BagHash"),
+        ValueView::Bag(_, false) => Some("Bag"),
+        ValueView::Set(_, true) => Some("SetHash"),
+        ValueView::Set(_, false) => Some("Set"),
+        ValueView::Mix(_, true) => Some("MixHash"),
+        ValueView::Mix(_, false) => Some("Mix"),
+        _ => None,
+    })
 }
 
 impl crate::runtime::type_state::TypeState {

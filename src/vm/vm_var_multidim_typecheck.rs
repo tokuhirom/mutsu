@@ -36,7 +36,7 @@ impl Interpreter {
         let rest = &dims[1..];
         for key in self.resolve_assign_dim(&level, &dims[0])? {
             let (existing, path) = if positional {
-                let Some(i) = Self::index_to_usize(&key) else {
+                let Some(i) = crate::vm::vm_var_multidim_helpers::index_to_usize(&key) else {
                     continue;
                 };
                 let existing = match level.view() {

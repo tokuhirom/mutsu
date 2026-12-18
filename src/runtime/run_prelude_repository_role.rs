@@ -92,46 +92,45 @@ role GLOBAL::CompUnit::Repository::Installable does CompUnit::Repository {
 }
 "#;
 
-impl Interpreter {
-    /// Prepend [`REPOSITORY_ROLE_PRELUDE`] to a program (or module) that
-    /// composes `CompUnit::Repository` (or `::Installable`, which does it),
-    /// and the `::Locally` / `::Installable` preludes to one that composes
-    /// those. Each is skipped when the compunit declares that role itself.
-    /// Parsed once and cached.
-    // Cost: O(n) in the source scan, n = source bytes; the parse is once per process.
-    pub(super) fn inject_repository_role_prelude(source: &CodeText<'_>, stmts: &mut Vec<Stmt>) {
-        use std::sync::OnceLock;
-        static REPOSITORY_ROLE_STMTS: OnceLock<Vec<Stmt>> = OnceLock::new();
-        static LOCALLY_ROLE_STMTS: OnceLock<Vec<Stmt>> = OnceLock::new();
-        static INSTALLABLE_ROLE_STMTS: OnceLock<Vec<Stmt>> = OnceLock::new();
-        let wants = |role: &str| {
-            source.contains_name(&format!("does {role}"))
-                && !source.contains_name(&format!("role {role}"))
-        };
-        let installable = wants("CompUnit::Repository::Installable");
-        let locally = wants("CompUnit::Repository::Locally");
-        let repository = (installable || source.contains_name("does CompUnit::Repository"))
-            && !source.contains_name("role CompUnit::Repository");
-        let mut combined = Vec::new();
-        for (needed, cache, text) in [
-            (repository, &REPOSITORY_ROLE_STMTS, REPOSITORY_ROLE_PRELUDE),
-            (locally, &LOCALLY_ROLE_STMTS, LOCALLY_ROLE_PRELUDE),
-            (installable, &INSTALLABLE_ROLE_STMTS, INSTALLABLE_ROLE_PRELUDE),
-        ] {
-            if !needed {
-                continue;
-            }
-            let prelude = cache.get_or_init(|| {
-                crate::runtime::prelude_source::parse_prelude_source(text)
-                    .map(|(s, _)| s)
-                    .unwrap_or_default()
-            });
-            combined.extend(prelude.iter().cloned());
+
+/// Prepend [`REPOSITORY_ROLE_PRELUDE`] to a program (or module) that
+/// composes `CompUnit::Repository` (or `::Installable`, which does it),
+/// and the `::Locally` / `::Installable` preludes to one that composes
+/// those. Each is skipped when the compunit declares that role itself.
+/// Parsed once and cached.
+// Cost: O(n) in the source scan, n = source bytes; the parse is once per process.
+pub(super) fn inject_repository_role_prelude(source: &CodeText<'_>, stmts: &mut Vec<Stmt>) {
+    use std::sync::OnceLock;
+    static REPOSITORY_ROLE_STMTS: OnceLock<Vec<Stmt>> = OnceLock::new();
+    static LOCALLY_ROLE_STMTS: OnceLock<Vec<Stmt>> = OnceLock::new();
+    static INSTALLABLE_ROLE_STMTS: OnceLock<Vec<Stmt>> = OnceLock::new();
+    let wants = |role: &str| {
+        source.contains_name(&format!("does {role}"))
+            && !source.contains_name(&format!("role {role}"))
+    };
+    let installable = wants("CompUnit::Repository::Installable");
+    let locally = wants("CompUnit::Repository::Locally");
+    let repository = (installable || source.contains_name("does CompUnit::Repository"))
+        && !source.contains_name("role CompUnit::Repository");
+    let mut combined = Vec::new();
+    for (needed, cache, text) in [
+        (repository, &REPOSITORY_ROLE_STMTS, REPOSITORY_ROLE_PRELUDE),
+        (locally, &LOCALLY_ROLE_STMTS, LOCALLY_ROLE_PRELUDE),
+        (installable, &INSTALLABLE_ROLE_STMTS, INSTALLABLE_ROLE_PRELUDE),
+    ] {
+        if !needed {
+            continue;
         }
-        if combined.is_empty() {
-            return;
-        }
-        combined.append(stmts);
-        *stmts = combined;
+        let prelude = cache.get_or_init(|| {
+            crate::runtime::prelude_source::parse_prelude_source(text)
+                .map(|(s, _)| s)
+                .unwrap_or_default()
+        });
+        combined.extend(prelude.iter().cloned());
     }
+    if combined.is_empty() {
+        return;
+    }
+    combined.append(stmts);
+    *stmts = combined;
 }

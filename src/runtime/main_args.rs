@@ -162,8 +162,8 @@ impl Interpreter {
         self.warn_rw_main_params(&all_candidates);
 
         for candidate in &all_candidates {
-            let named_info = Self::extract_named_param_info(candidate);
-            let parsed = match Self::parse_cli_args(&raw_args, &named_info, &sub_main_opts) {
+            let named_info = extract_named_param_info(candidate);
+            let parsed = match parse_cli_args(&raw_args, &named_info, &sub_main_opts) {
                 Ok(parsed) => parsed,
                 Err(_) => continue,
             };
@@ -189,7 +189,7 @@ impl Interpreter {
         parsed: &ParsedMainArgs,
         sub_main_opts: &SubMainOpts,
     ) -> CandidateDispatch {
-        let named_info = Self::extract_named_param_info(candidate);
+        let named_info = extract_named_param_info(candidate);
         let has_capture = candidate.param_defs.iter().any(|p| {
             p.slurpy && !p.named && !p.double_slurpy && !p.name.starts_with(['$', '@', '%', '*'])
         });
@@ -245,7 +245,7 @@ impl Interpreter {
         }
         for pd in candidate.param_defs.iter() {
             if pd.named && pd.required && pd.default.is_none() && !pd.optional_marker {
-                let param_names = Self::param_all_names(pd);
+                let param_names = param_all_names(pd);
                 if !parsed.named.iter().any(|(n, _)| param_names.contains(n)) {
                     return CandidateDispatch::NoMatch;
                 }
@@ -266,7 +266,7 @@ impl Interpreter {
                 // or an arity mismatch) — i.e. this candidate does not accept
                 // these args. An error raised from the *body* of a matched
                 // candidate must propagate, not be masked as a dispatch failure.
-                if Self::is_main_binding_rejection(&e) {
+                if is_main_binding_rejection(&e) {
                     CandidateDispatch::NoMatch
                 } else {
                     CandidateDispatch::Error(e)
@@ -322,262 +322,15 @@ impl Interpreter {
             candidates.push((*def).clone());
         }
         candidates
-            .sort_by(|a, b| Self::candidate_specificity(b).cmp(&Self::candidate_specificity(a)));
+            .sort_by_key(|x| std::cmp::Reverse(candidate_specificity(x)));
         candidates
     }
 
-    fn candidate_specificity(def: &FunctionDef) -> i32 {
-        let mut score = 0i32;
-        for pd in def.param_defs.iter() {
-            if let Some(tc) = &pd.type_constraint {
-                match tc.as_str() {
-                    "Any" | "Mu" => score += 1,
-                    "Bool" => score += 2,
-                    "Str" | "Int" | "Num" | "Rat" => score += 3,
-                    _ => score += 4,
-                }
-            }
-            if pd.named && pd.name.starts_with('@') {
-                score -= 1;
-            }
-        }
-        score
-    }
 
-    pub(super) fn extract_named_param_info(def: &FunctionDef) -> Vec<NamedParamInfo> {
-        def.param_defs
-            .iter()
-            .filter(|pd| pd.named)
-            .map(|pd| NamedParamInfo {
-                names: Self::param_all_names(pd),
-                is_bool: pd.type_constraint.as_ref().is_some_and(|t| t == "Bool"),
-                requires_value: pd
-                    .type_constraint
-                    .as_ref()
-                    .is_some_and(|t| t != "Bool" && t != "Any"),
-                is_array: pd.name.starts_with('@'),
-            })
-            .collect()
-    }
 
-    fn param_all_names(pd: &ParamDef) -> Vec<String> {
-        // A named alias chain (`:x(:y(:$zed))`) answers to every link.
-        let sig = crate::value::signature::param_def_to_sig_param(pd);
-        if !sig.named_names.is_empty() {
-            return sig.named_names;
-        }
-        let mut names = vec![pd.name.trim_start_matches(['$', '@', '%']).to_string()];
-        if let Some(sub_params) = &pd.sub_signature {
-            for sp in sub_params {
-                let alias = sp.name.trim_start_matches(['$', '@', '%']);
-                if !alias.is_empty() && !names.contains(&alias.to_string()) {
-                    names.push(alias.to_string());
-                }
-            }
-        }
-        names
-    }
 
-    /// One `MAIN` argument as it arrives from the command line.
-    ///
-    /// Rakudo runs every command-line argument through `val()` before binding
-    /// it (`Rakudo::Internals::PROCESS-ARGS`), so a numeric-looking argument
-    /// reaches `MAIN` as the matching allomorph — `42` is an `IntStr`, `3.5` a
-    /// `RatStr`, `1e3` a `NumStr` — and anything else stays a plain `Str`.
-    /// That is what makes `sub MAIN($x) { say $x.^name }` print `IntStr`, and
-    /// what lets an untyped parameter be used as both a number and a string.
-    /// Applies to positional arguments and to named-option *values*; a bare
-    /// flag (`--verbose`, `--/verbose`, `--no-verbose`) is a `Bool`, not text,
-    /// and is unaffected.
-    fn cli_value(arg: &str) -> Value {
-        crate::runtime::builtins_collection::builtin_val(&[Value::str(arg.to_string())])
-    }
 
-    pub(super) fn parse_cli_args(
-        raw_args: &[String],
-        named_info: &[NamedParamInfo],
-        opts: &SubMainOpts,
-    ) -> Result<ParsedMainArgs, String> {
-        let mut positional = Vec::new();
-        let mut named: Vec<(String, Value)> = Vec::new();
-        let mut i = 0;
-        let mut positional_started = false;
-        // `--` ends option parsing outright: what follows is positional even
-        // with `:named-anywhere`, which only lets options follow ordinary
-        // positionals (`red migration apply --test -- raku -e 'exit 0'`,
-        // #18479).
-        let mut options_ended = false;
 
-        while i < raw_args.len() {
-            let arg = &raw_args[i];
-
-            // The first `--` is the terminator wherever it stands, also after
-            // a positional; a later one is an ordinary positional word.
-            if arg == "--" && !options_ended {
-                positional_started = true;
-                options_ended = true;
-                i += 1;
-                continue;
-            }
-            if options_ended || (positional_started && !opts.named_anywhere) {
-                positional.push(Self::cli_value(arg));
-                i += 1;
-                continue;
-            }
-            if arg == "--" {
-                positional_started = true;
-                options_ended = true;
-                i += 1;
-                continue;
-            }
-            if let Some(rest) = arg.strip_prefix("--/") {
-                named.push((rest.to_string(), Value::FALSE));
-                i += 1;
-                continue;
-            }
-            if opts.allow_no
-                && let Some(rest) = arg.strip_prefix("--no-")
-                && !rest.is_empty()
-            {
-                named.push((rest.to_string(), Value::FALSE));
-                i += 1;
-                continue;
-            }
-            if let Some(rest) = arg.strip_prefix("--") {
-                if rest.is_empty() {
-                    i += 1;
-                    continue;
-                }
-                if let Some(eq_pos) = rest.find('=') {
-                    let key = &rest[..eq_pos];
-                    let val = &rest[eq_pos + 1..];
-                    let info = named_info
-                        .iter()
-                        .find(|ni| ni.names.iter().any(|n| n == key));
-                    if let Some(ni) = info
-                        && ni.is_array
-                    {
-                        if let Some(existing) = named.iter_mut().find(|(n, _)| n == key) {
-                            let old = std::mem::replace(&mut existing.1, Value::NIL);
-                            if let Some((items, ..)) = old.into_array() {
-                                let mut v: Vec<Value> = items.to_vec();
-                                v.push(Self::cli_value(val));
-                                existing.1 = Value::array(v);
-                            }
-                        } else {
-                            named.push((key.to_string(), Value::array(vec![Self::cli_value(val)])));
-                        }
-                        i += 1;
-                        continue;
-                    }
-                    named.push((key.to_string(), Self::cli_value(val)));
-                    i += 1;
-                    continue;
-                }
-                let key = rest;
-                let info = named_info
-                    .iter()
-                    .find(|ni| ni.names.iter().any(|n| n == key));
-                if let Some(ni) = info {
-                    if ni.is_bool {
-                        named.push((key.to_string(), Value::TRUE));
-                        i += 1;
-                        continue;
-                    }
-                    if ni.requires_value && i + 1 < raw_args.len() {
-                        named.push((key.to_string(), Self::cli_value(&raw_args[i + 1])));
-                        i += 2;
-                        continue;
-                    }
-                }
-                named.push((key.to_string(), Value::TRUE));
-                i += 1;
-                continue;
-            }
-            if arg.starts_with('-') && arg.len() > 1 && !arg.starts_with("--") {
-                let rest = &arg[1..];
-                if let Some(eq_pos) = rest.find('=') {
-                    let key = &rest[..eq_pos];
-                    let val = &rest[eq_pos + 1..];
-                    named.push((key.to_string(), Self::cli_value(val)));
-                    i += 1;
-                    continue;
-                }
-                if opts.numeric_suffix_as_value && rest.len() >= 2 {
-                    let first_char = rest.chars().next().unwrap();
-                    let suffix = &rest[first_char.len_utf8()..];
-                    if first_char.is_ascii_alphabetic()
-                        && suffix.chars().all(|c| c.is_ascii_digit())
-                    {
-                        let int_val: i64 = suffix.parse().unwrap_or(0);
-                        let mut mixins = ValueMap::default();
-                        mixins.insert("Str".to_string(), Value::str(suffix.to_string()));
-                        named.push((
-                            first_char.to_string(),
-                            Value::mixin(Value::int(int_val), mixins),
-                        ));
-                        i += 1;
-                        continue;
-                    }
-                }
-                if opts.bundling && rest.len() >= 2 && rest.chars().all(|c| c.is_ascii_alphabetic())
-                {
-                    for ch in rest.chars() {
-                        named.push((ch.to_string(), Value::TRUE));
-                    }
-                    i += 1;
-                    continue;
-                }
-                let key = rest;
-                let info = named_info
-                    .iter()
-                    .find(|ni| ni.names.iter().any(|n| n == key));
-                if let Some(ni) = info {
-                    if ni.is_bool {
-                        named.push((key.to_string(), Value::TRUE));
-                        i += 1;
-                        continue;
-                    }
-                    if ni.requires_value && i + 1 < raw_args.len() {
-                        named.push((key.to_string(), Self::cli_value(&raw_args[i + 1])));
-                        i += 2;
-                        continue;
-                    }
-                }
-                named.push((key.to_string(), Value::TRUE));
-                i += 1;
-                continue;
-            }
-            positional.push(Self::cli_value(arg));
-            positional_started = true;
-            i += 1;
-        }
-        Ok(ParsedMainArgs { positional, named })
-    }
-
-    /// Whether a `MAIN` candidate call error represents *argument binding
-    /// rejection* (so multi-dispatch should try the next candidate) rather than
-    /// an error thrown from a matched candidate's body (which must propagate).
-    ///
-    /// Discriminated by exception class, not a substring match: a parameter type
-    /// / `where` constraint failure is `X::TypeCheck::Argument` /
-    /// `X::TypeCheck::Binding::*`, and an arity mismatch carries a "Too
-    /// few/many positionals passed" message. Body errors such as
-    /// `X::TypeCheck::Return` or `X::Hash::Store::OddNumber` are excluded.
-    fn is_main_binding_rejection(e: &RuntimeError) -> bool {
-        if e.message.contains("Too few positionals passed")
-            || e.message.contains("Too many positionals passed")
-        {
-            return true;
-        }
-        if let Some(ex) = e.exception.as_ref()
-            && let ValueView::Instance { class_name, .. } = ex.as_ref().view()
-        {
-            let name = class_name.resolve();
-            return name == "X::TypeCheck::Argument" || name.starts_with("X::TypeCheck::Binding");
-        }
-        false
-    }
 
     fn call_main_with_parsed_args(
         &mut self,
@@ -600,7 +353,7 @@ impl Interpreter {
                 self.autoconvert_cli_enum_value(arg)
             };
             if let Some(ref target_type) = opts.coerce_allomorphs_to {
-                coerced = Self::coerce_to_type(&coerced, target_type);
+                coerced = coerce_to_type(&coerced, target_type);
             }
             args.push(coerced);
         }
@@ -611,7 +364,7 @@ impl Interpreter {
         for (name, value) in &parsed.named {
             let coerced = named_params
                 .iter()
-                .find(|pd| Self::param_all_names(pd).iter().any(|n| n == name))
+                .find(|pd| param_all_names(pd).iter().any(|n| n == name))
                 .map(|pd| self.coerce_cli_arg(value, pd))
                 .unwrap_or_else(|| value.clone());
             // Rakudo takes these values from a hash, so a Boolean is a
@@ -665,10 +418,10 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let named_info: Vec<NamedParamInfo> = main_candidates
             .iter()
-            .flat_map(Self::extract_named_param_info)
+            .flat_map(extract_named_param_info)
             .collect();
         let sub_main_opts = self.read_sub_main_opts();
-        let parsed = Self::parse_cli_args(raw_args, &named_info, &sub_main_opts).ok();
+        let parsed = parse_cli_args(raw_args, &named_info, &sub_main_opts).ok();
         let help_requested = parsed
             .as_ref()
             .is_some_and(|p| p.named.iter().any(|(k, v)| k == "help" && v.truthy()));
@@ -722,7 +475,7 @@ impl Interpreter {
         if matching.len() == 1 {
             let variants = self.types.registry().enum_types.get(&matching[0]).cloned();
             if let Some(variants) = variants
-                && let Some(enum_val) = Self::enum_variant_by_name(&matching[0], &variants, &name)
+                && let Some(enum_val) = crate::runtime::builtins::enum_variant_by_name(&matching[0], &variants, &name)
             {
                 return enum_val;
             }
@@ -761,7 +514,7 @@ impl Interpreter {
                     .as_deref()
                     .and_then(|key| self.types.registry().enum_types.get(key).cloned());
                 if let (Some(key), Some(variants)) = (enum_key.as_deref(), variants)
-                    && let Some(enum_val) = Self::enum_variant_by_name(key, &variants, &s)
+                    && let Some(enum_val) = crate::runtime::builtins::enum_variant_by_name(key, &variants, &s)
                 {
                     return enum_val;
                 }
@@ -772,19 +525,273 @@ impl Interpreter {
         }
     }
 
-    fn coerce_to_type(val: &Value, target: &str) -> Value {
-        let s = val.to_string_value();
-        match target {
-            "Str" => Value::str(s),
-            "Int" => s
-                .parse::<i64>()
-                .map(Value::int)
-                .unwrap_or_else(|_| val.clone()),
-            "Num" => s
-                .parse::<f64>()
-                .map(Value::num)
-                .unwrap_or_else(|_| val.clone()),
-            _ => val.clone(),
+}
+
+fn candidate_specificity(def: &FunctionDef) -> i32 {
+    let mut score = 0i32;
+    for pd in def.param_defs.iter() {
+        if let Some(tc) = &pd.type_constraint {
+            match tc.as_str() {
+                "Any" | "Mu" => score += 1,
+                "Bool" => score += 2,
+                "Str" | "Int" | "Num" | "Rat" => score += 3,
+                _ => score += 4,
+            }
         }
+        if pd.named && pd.name.starts_with('@') {
+            score -= 1;
+        }
+    }
+    score
+}
+
+pub(super) fn extract_named_param_info(def: &FunctionDef) -> Vec<NamedParamInfo> {
+    def.param_defs
+        .iter()
+        .filter(|pd| pd.named)
+        .map(|pd| NamedParamInfo {
+            names: param_all_names(pd),
+            is_bool: pd.type_constraint.as_ref().is_some_and(|t| t == "Bool"),
+            requires_value: pd
+                .type_constraint
+                .as_ref()
+                .is_some_and(|t| t != "Bool" && t != "Any"),
+            is_array: pd.name.starts_with('@'),
+        })
+        .collect()
+}
+
+fn param_all_names(pd: &ParamDef) -> Vec<String> {
+    // A named alias chain (`:x(:y(:$zed))`) answers to every link.
+    let sig = crate::value::signature::param_def_to_sig_param(pd);
+    if !sig.named_names.is_empty() {
+        return sig.named_names;
+    }
+    let mut names = vec![pd.name.trim_start_matches(['$', '@', '%']).to_string()];
+    if let Some(sub_params) = &pd.sub_signature {
+        for sp in sub_params {
+            let alias = sp.name.trim_start_matches(['$', '@', '%']);
+            if !alias.is_empty() && !names.contains(&alias.to_string()) {
+                names.push(alias.to_string());
+            }
+        }
+    }
+    names
+}
+
+/// One `MAIN` argument as it arrives from the command line.
+///
+/// Rakudo runs every command-line argument through `val()` before binding
+/// it (`Rakudo::Internals::PROCESS-ARGS`), so a numeric-looking argument
+/// reaches `MAIN` as the matching allomorph — `42` is an `IntStr`, `3.5` a
+/// `RatStr`, `1e3` a `NumStr` — and anything else stays a plain `Str`.
+/// That is what makes `sub MAIN($x) { say $x.^name }` print `IntStr`, and
+/// what lets an untyped parameter be used as both a number and a string.
+/// Applies to positional arguments and to named-option *values*; a bare
+/// flag (`--verbose`, `--/verbose`, `--no-verbose`) is a `Bool`, not text,
+/// and is unaffected.
+fn cli_value(arg: &str) -> Value {
+    crate::runtime::builtins_collection::builtin_val(&[Value::str(arg.to_string())])
+}
+
+pub(super) fn parse_cli_args(
+    raw_args: &[String],
+    named_info: &[NamedParamInfo],
+    opts: &SubMainOpts,
+) -> Result<ParsedMainArgs, String> {
+    let mut positional = Vec::new();
+    let mut named: Vec<(String, Value)> = Vec::new();
+    let mut i = 0;
+    let mut positional_started = false;
+    // `--` ends option parsing outright: what follows is positional even
+    // with `:named-anywhere`, which only lets options follow ordinary
+    // positionals (`red migration apply --test -- raku -e 'exit 0'`,
+    // #18479).
+    let mut options_ended = false;
+
+    while i < raw_args.len() {
+        let arg = &raw_args[i];
+
+        // The first `--` is the terminator wherever it stands, also after
+        // a positional; a later one is an ordinary positional word.
+        if arg == "--" && !options_ended {
+            positional_started = true;
+            options_ended = true;
+            i += 1;
+            continue;
+        }
+        if options_ended || (positional_started && !opts.named_anywhere) {
+            positional.push(cli_value(arg));
+            i += 1;
+            continue;
+        }
+        if arg == "--" {
+            positional_started = true;
+            options_ended = true;
+            i += 1;
+            continue;
+        }
+        if let Some(rest) = arg.strip_prefix("--/") {
+            named.push((rest.to_string(), Value::FALSE));
+            i += 1;
+            continue;
+        }
+        if opts.allow_no
+            && let Some(rest) = arg.strip_prefix("--no-")
+            && !rest.is_empty()
+        {
+            named.push((rest.to_string(), Value::FALSE));
+            i += 1;
+            continue;
+        }
+        if let Some(rest) = arg.strip_prefix("--") {
+            if rest.is_empty() {
+                i += 1;
+                continue;
+            }
+            if let Some(eq_pos) = rest.find('=') {
+                let key = &rest[..eq_pos];
+                let val = &rest[eq_pos + 1..];
+                let info = named_info
+                    .iter()
+                    .find(|ni| ni.names.iter().any(|n| n == key));
+                if let Some(ni) = info
+                    && ni.is_array
+                {
+                    if let Some(existing) = named.iter_mut().find(|(n, _)| n == key) {
+                        let old = std::mem::replace(&mut existing.1, Value::NIL);
+                        if let Some((items, ..)) = old.into_array() {
+                            let mut v: Vec<Value> = items.to_vec();
+                            v.push(cli_value(val));
+                            existing.1 = Value::array(v);
+                        }
+                    } else {
+                        named.push((key.to_string(), Value::array(vec![cli_value(val)])));
+                    }
+                    i += 1;
+                    continue;
+                }
+                named.push((key.to_string(), cli_value(val)));
+                i += 1;
+                continue;
+            }
+            let key = rest;
+            let info = named_info
+                .iter()
+                .find(|ni| ni.names.iter().any(|n| n == key));
+            if let Some(ni) = info {
+                if ni.is_bool {
+                    named.push((key.to_string(), Value::TRUE));
+                    i += 1;
+                    continue;
+                }
+                if ni.requires_value && i + 1 < raw_args.len() {
+                    named.push((key.to_string(), cli_value(&raw_args[i + 1])));
+                    i += 2;
+                    continue;
+                }
+            }
+            named.push((key.to_string(), Value::TRUE));
+            i += 1;
+            continue;
+        }
+        if arg.starts_with('-') && arg.len() > 1 && !arg.starts_with("--") {
+            let rest = &arg[1..];
+            if let Some(eq_pos) = rest.find('=') {
+                let key = &rest[..eq_pos];
+                let val = &rest[eq_pos + 1..];
+                named.push((key.to_string(), cli_value(val)));
+                i += 1;
+                continue;
+            }
+            if opts.numeric_suffix_as_value && rest.len() >= 2 {
+                let first_char = rest.chars().next().unwrap();
+                let suffix = &rest[first_char.len_utf8()..];
+                if first_char.is_ascii_alphabetic()
+                    && suffix.chars().all(|c| c.is_ascii_digit())
+                {
+                    let int_val: i64 = suffix.parse().unwrap_or(0);
+                    let mut mixins = ValueMap::default();
+                    mixins.insert("Str".to_string(), Value::str(suffix.to_string()));
+                    named.push((
+                        first_char.to_string(),
+                        Value::mixin(Value::int(int_val), mixins),
+                    ));
+                    i += 1;
+                    continue;
+                }
+            }
+            if opts.bundling && rest.len() >= 2 && rest.chars().all(|c| c.is_ascii_alphabetic())
+            {
+                for ch in rest.chars() {
+                    named.push((ch.to_string(), Value::TRUE));
+                }
+                i += 1;
+                continue;
+            }
+            let key = rest;
+            let info = named_info
+                .iter()
+                .find(|ni| ni.names.iter().any(|n| n == key));
+            if let Some(ni) = info {
+                if ni.is_bool {
+                    named.push((key.to_string(), Value::TRUE));
+                    i += 1;
+                    continue;
+                }
+                if ni.requires_value && i + 1 < raw_args.len() {
+                    named.push((key.to_string(), cli_value(&raw_args[i + 1])));
+                    i += 2;
+                    continue;
+                }
+            }
+            named.push((key.to_string(), Value::TRUE));
+            i += 1;
+            continue;
+        }
+        positional.push(cli_value(arg));
+        positional_started = true;
+        i += 1;
+    }
+    Ok(ParsedMainArgs { positional, named })
+}
+
+/// Whether a `MAIN` candidate call error represents *argument binding
+/// rejection* (so multi-dispatch should try the next candidate) rather than
+/// an error thrown from a matched candidate's body (which must propagate).
+///
+/// Discriminated by exception class, not a substring match: a parameter type
+/// / `where` constraint failure is `X::TypeCheck::Argument` /
+/// `X::TypeCheck::Binding::*`, and an arity mismatch carries a "Too
+/// few/many positionals passed" message. Body errors such as
+/// `X::TypeCheck::Return` or `X::Hash::Store::OddNumber` are excluded.
+fn is_main_binding_rejection(e: &RuntimeError) -> bool {
+    if e.message.contains("Too few positionals passed")
+        || e.message.contains("Too many positionals passed")
+    {
+        return true;
+    }
+    if let Some(ex) = e.exception.as_ref()
+        && let ValueView::Instance { class_name, .. } = ex.as_ref().view()
+    {
+        let name = class_name.resolve();
+        return name == "X::TypeCheck::Argument" || name.starts_with("X::TypeCheck::Binding");
+    }
+    false
+}
+
+fn coerce_to_type(val: &Value, target: &str) -> Value {
+    let s = val.to_string_value();
+    match target {
+        "Str" => Value::str(s),
+        "Int" => s
+            .parse::<i64>()
+            .map(Value::int)
+            .unwrap_or_else(|_| val.clone()),
+        "Num" => s
+            .parse::<f64>()
+            .map(Value::num)
+            .unwrap_or_else(|_| val.clone()),
+        _ => val.clone(),
     }
 }

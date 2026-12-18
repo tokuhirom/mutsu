@@ -210,7 +210,7 @@ impl Interpreter {
             *value = match e.wrap {
                 Some((var_name_idx, slot)) => self.lazy_named_current_value_of(
                     code,
-                    Self::const_str(code, var_name_idx),
+                    crate::vm::vm_value_helpers::const_str(code, var_name_idx),
                     Some(slot),
                 )?,
                 None => on_stack.clone(),

@@ -75,11 +75,11 @@ impl Interpreter {
         // local slots it may have to revert rather than the whole frame (#9170).
         let lexical = isolation == crate::opcode::DoBlockIsolation::Lexical;
         let saved_env = if isolation != crate::opcode::DoBlockIsolation::None {
-            let isolate_set = Self::isolate_decl_names(code, isolate_decls_idx, lexical);
+            let isolate_set = isolate_decl_names(code, isolate_decls_idx, lexical);
             let revert_slots: Vec<(usize, Value)> = if lexical {
-                Self::lexical_revert_slots(code, &isolate_set)
+                lexical_revert_slots(code, &isolate_set)
             } else {
-                Self::isolate_revert_slots(code, &isolate_set)
+                isolate_revert_slots(code, &isolate_set)
             }
             .into_iter()
             .filter_map(|idx| self.locals.get(idx).map(|v| (idx, v.clone())))
@@ -113,42 +113,45 @@ impl Interpreter {
                 .enter_block(depth, package, line, file)
         });
         let mut suspended = false;
-        let result =
-            match body_start.and_then(|start| self.run_range(code, start, end, compiled_fns)) {
-                Ok(()) => Ok(()),
-                Err(e) if resumable && Self::is_gather_take_limit_signal(&e) => {
-                    suspended = true;
-                    Err(self.park_try_catch_gather_suspend(code, do_ip, end, e, Vec::new()))
-                }
-                Err(e)
-                    if e.is_leave
-                        && e.leave_callable_id().is_none()
-                        && e.leave_routine().is_none()
-                        && Self::label_matches(&e.label, &label) =>
-                {
-                    self.stack.truncate(stack_base);
-                    self.stack.push(
-                        e.return_value
-                            .unwrap_or(Value::slip_arc(std::sync::Arc::new(vec![]))),
-                    );
-                    Ok(())
-                }
-                // A `when`/`default` succeed exits its innermost enclosing
-                // block — this one. `do { when Int { "i" } }` yields the matched
-                // body's value and execution continues after the `do`; raku does
-                // NOT let the succeed travel on to an outer `given`/`with`
-                // (DBIish's execute loses its whole bind-setup `given` when the
-                // preceding `do { when ... }` escapes it). The `when_matched`
-                // flag is reset too — an enclosing `given` breaks its body on it
-                // after every op, which would skip the rest of the given.
-                Err(e) if e.is_succeed() => {
-                    self.stack.truncate(stack_base);
-                    self.stack.push(e.return_value.unwrap_or(Value::NIL));
-                    loan_env!(self, topic_state.set_when_matched(saved_when_matched));
-                    Ok(())
-                }
-                Err(e) => Err(e),
-            };
+        let result = match body_start
+            .and_then(|start| self.run_range(code, start, end, compiled_fns))
+        {
+            Ok(()) => Ok(()),
+            Err(e)
+                if resumable && crate::vm::vm_try_catch_gather::is_gather_take_limit_signal(&e) =>
+            {
+                suspended = true;
+                Err(self.park_try_catch_gather_suspend(code, do_ip, end, e, Vec::new()))
+            }
+            Err(e)
+                if e.is_leave
+                    && e.leave_callable_id().is_none()
+                    && e.leave_routine().is_none()
+                    && crate::vm::vm_helpers_lazy::label_matches(&e.label, &label) =>
+            {
+                self.stack.truncate(stack_base);
+                self.stack.push(
+                    e.return_value
+                        .unwrap_or(Value::slip_arc(std::sync::Arc::new(vec![]))),
+                );
+                Ok(())
+            }
+            // A `when`/`default` succeed exits its innermost enclosing
+            // block — this one. `do { when Int { "i" } }` yields the matched
+            // body's value and execution continues after the `do`; raku does
+            // NOT let the succeed travel on to an outer `given`/`with`
+            // (DBIish's execute loses its whole bind-setup `given` when the
+            // preceding `do { when ... }` escapes it). The `when_matched`
+            // flag is reset too — an enclosing `given` breaks its body on it
+            // after every op, which would skip the rest of the given.
+            Err(e) if e.is_succeed() => {
+                self.stack.truncate(stack_base);
+                self.stack.push(e.return_value.unwrap_or(Value::NIL));
+                loan_env!(self, topic_state.set_when_matched(saved_when_matched));
+                Ok(())
+            }
+            Err(e) => Err(e),
+        };
         if let Some(saved) = side_base {
             self.routine_stack_side_mut().leave(saved);
         }
@@ -187,17 +190,17 @@ impl Interpreter {
                 // A source block reverts exactly its own declarations: every
                 // other write it made is to a binding that outlives it.
                 if lexical {
-                    if !Self::lexical_block_owns(&nm, &isolate_set) {
+                    if !lexical_block_owns(&nm, &isolate_set) {
                         new_vars.push((*name, value.clone()));
                     }
                     continue;
                 }
-                if isolate_set.contains(Self::strip_isolate_sigil(&nm)) {
+                if isolate_set.contains(strip_isolate_sigil(&nm)) {
                     continue;
                 }
                 let keep = match restored_env.get_sym(*name) {
                     None => nm.starts_with('%') && !nm.starts_with("%*"),
-                    Some(saved_val) => Self::is_plain_isolate_user_var(&nm) && value != saved_val,
+                    Some(saved_val) => is_plain_isolate_user_var(&nm) && value != saved_val,
                 };
                 if keep {
                     new_vars.push((*name, value.clone()));
@@ -210,7 +213,7 @@ impl Interpreter {
             // A source block's removal of an outer binding outlives it too.
             if lexical {
                 for name in closed.removed.iter().flatten() {
-                    if !name.with_str(|nm| Self::lexical_block_owns(nm, &isolate_set)) {
+                    if !name.with_str(|nm| lexical_block_owns(nm, &isolate_set)) {
                         restored_env.remove_sym(*name);
                     }
                 }
@@ -238,93 +241,93 @@ impl Interpreter {
         }
         result
     }
+}
 
-    /// A scope-isolating block's own declarations, from the
-    /// `isolate_decls_idx` constant of `OpCode::DoBlockExpr`: by exact env name
-    /// for a `DoBlockIsolation::Lexical` block, by bare (sigil-stripped) name
-    /// for the interpolation policy.
-    // Cost: O(k), k = names the block declares.
-    fn isolate_decl_names(
-        code: &CompiledCode,
-        isolate_decls_idx: u32,
-        exact: bool,
-    ) -> std::collections::HashSet<String> {
-        if isolate_decls_idx == u32::MAX {
-            return std::collections::HashSet::new();
-        }
-        match code.constants[isolate_decls_idx as usize].view() {
-            ValueView::Array(items, ..) => items
-                .iter()
-                .filter_map(|v| match v.view() {
-                    ValueView::Str(s) if exact => Some(s.to_string()),
-                    ValueView::Str(s) => Some(Self::strip_isolate_sigil(s.as_ref()).to_string()),
-                    _ => None,
-                })
-                .collect(),
-            _ => std::collections::HashSet::new(),
-        }
+/// A scope-isolating block's own declarations, from the
+/// `isolate_decls_idx` constant of `OpCode::DoBlockExpr`: by exact env name
+/// for a `DoBlockIsolation::Lexical` block, by bare (sigil-stripped) name
+/// for the interpolation policy.
+// Cost: O(k), k = names the block declares.
+fn isolate_decl_names(
+    code: &CompiledCode,
+    isolate_decls_idx: u32,
+    exact: bool,
+) -> std::collections::HashSet<String> {
+    if isolate_decls_idx == u32::MAX {
+        return std::collections::HashSet::new();
     }
-
-    fn strip_isolate_sigil(name: &str) -> &str {
-        name.strip_prefix(['$', '@', '%', '&']).unwrap_or(name)
-    }
-
-    fn is_plain_isolate_user_var(name: &str) -> bool {
-        crate::opcode::is_plain_user_var_name(name)
-    }
-
-    /// The local slots a scope-isolating block reverts on exit: its own
-    /// declarations (`isolate_set`) and every slot that is not a plain user
-    /// variable. Found through the chunk's indexes rather than by scanning the
-    /// frame's locals.
-    // Cost: O(k + s), k = names the block declares, s = the chunk's non-plain
-    // (special/internal/dynamic) local slots.
-    fn isolate_revert_slots(
-        code: &CompiledCode,
-        isolate_set: &std::collections::HashSet<String>,
-    ) -> Vec<usize> {
-        let mut slots: Vec<usize> = code
-            .non_plain_local_slots()
+    match code.constants[isolate_decls_idx as usize].view() {
+        ValueView::Array(items, ..) => items
             .iter()
-            .map(|&i| i as usize)
-            .collect();
-        for bare in isolate_set {
-            slots.extend(code.local_slots_of_bare(bare).iter().map(|&i| i as usize));
-        }
-        slots.sort_unstable();
-        slots.dedup();
-        slots
+            .filter_map(|v| match v.view() {
+                ValueView::Str(s) if exact => Some(s.to_string()),
+                ValueView::Str(s) => Some(strip_isolate_sigil(s.as_ref()).to_string()),
+                _ => None,
+            })
+            .collect(),
+        _ => std::collections::HashSet::new(),
     }
+}
 
-    /// Whether the env key `name` is a binding a `DoBlockIsolation::Lexical`
-    /// block's own declarations (`decls`) made, and so reverts on exit. Besides
-    /// the declared name itself that is its type-constraint metadata
-    /// (`__mutsu_type::o` for a `my Int $o`) and the sigilled mirror of a
-    /// `my $*x` (`$*x` next to `*x`) -- the same ownership rule
-    /// `exec_block_scope_op` applies to a statement block.
-    // Cost: O(1) (a constant number of set probes).
-    fn lexical_block_owns(name: &str, decls: &std::collections::HashSet<String>) -> bool {
-        decls.contains(name)
-            || name
-                .strip_prefix("__mutsu_type::")
-                .is_some_and(|base| decls.contains(base))
-            || crate::runtime::utils::twigil_dynamic_alias(name)
-                .is_some_and(|alias| decls.contains(alias.as_str()))
-    }
+fn strip_isolate_sigil(name: &str) -> &str {
+    name.strip_prefix(['$', '@', '%', '&']).unwrap_or(name)
+}
 
-    /// The local slots a `DoBlockIsolation::Lexical` block reverts on exit:
-    /// exactly those of its own declarations.
-    // Cost: O(k), k = names the block declares.
-    fn lexical_revert_slots(
-        code: &CompiledCode,
-        decls: &std::collections::HashSet<String>,
-    ) -> Vec<usize> {
-        let mut slots: Vec<usize> = decls
-            .iter()
-            .flat_map(|name| code.local_slots_named(name).iter().map(|&i| i as usize))
-            .collect();
-        slots.sort_unstable();
-        slots.dedup();
-        slots
+fn is_plain_isolate_user_var(name: &str) -> bool {
+    crate::opcode::is_plain_user_var_name(name)
+}
+
+/// The local slots a scope-isolating block reverts on exit: its own
+/// declarations (`isolate_set`) and every slot that is not a plain user
+/// variable. Found through the chunk's indexes rather than by scanning the
+/// frame's locals.
+// Cost: O(k + s), k = names the block declares, s = the chunk's non-plain
+// (special/internal/dynamic) local slots.
+fn isolate_revert_slots(
+    code: &CompiledCode,
+    isolate_set: &std::collections::HashSet<String>,
+) -> Vec<usize> {
+    let mut slots: Vec<usize> = code
+        .non_plain_local_slots()
+        .iter()
+        .map(|&i| i as usize)
+        .collect();
+    for bare in isolate_set {
+        slots.extend(code.local_slots_of_bare(bare).iter().map(|&i| i as usize));
     }
+    slots.sort_unstable();
+    slots.dedup();
+    slots
+}
+
+/// Whether the env key `name` is a binding a `DoBlockIsolation::Lexical`
+/// block's own declarations (`decls`) made, and so reverts on exit. Besides
+/// the declared name itself that is its type-constraint metadata
+/// (`__mutsu_type::o` for a `my Int $o`) and the sigilled mirror of a
+/// `my $*x` (`$*x` next to `*x`) -- the same ownership rule
+/// `exec_block_scope_op` applies to a statement block.
+// Cost: O(1) (a constant number of set probes).
+fn lexical_block_owns(name: &str, decls: &std::collections::HashSet<String>) -> bool {
+    decls.contains(name)
+        || name
+            .strip_prefix("__mutsu_type::")
+            .is_some_and(|base| decls.contains(base))
+        || crate::runtime::utils::twigil_dynamic_alias(name)
+            .is_some_and(|alias| decls.contains(alias.as_str()))
+}
+
+/// The local slots a `DoBlockIsolation::Lexical` block reverts on exit:
+/// exactly those of its own declarations.
+// Cost: O(k), k = names the block declares.
+fn lexical_revert_slots(
+    code: &CompiledCode,
+    decls: &std::collections::HashSet<String>,
+) -> Vec<usize> {
+    let mut slots: Vec<usize> = decls
+        .iter()
+        .flat_map(|name| code.local_slots_named(name).iter().map(|&i| i as usize))
+        .collect();
+    slots.sort_unstable();
+    slots.dedup();
+    slots
 }

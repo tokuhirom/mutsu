@@ -31,39 +31,6 @@ impl Interpreter {
         )
     }
 
-    /// Whether a store of a plain value at index `i` of `items` is a plain
-    /// slot write: in range or exactly one past the end (the append idiom),
-    /// and the destination is not something the store writes THROUGH (a
-    /// `:=`-bound cell, a `Proxy`, an itemized `Scalar` element, a varref
-    /// back-reference, a bound-element marker), whose rules the full path owns.
-    // Cost: O(1).
-    pub(super) fn element_slot_takes_plain_store(
-        items: &crate::gc::Gc<ArrayData>,
-        i: usize,
-    ) -> bool {
-        let len = items.len();
-        if i > len {
-            return false;
-        }
-        if i == len {
-            // An append past the reified prefix of a lazy array would skip the
-            // tail's elements: the general path reifies first (ADR-19760).
-            return !items.is_lazy();
-        }
-        let Some(current) = items.items().get(i) else {
-            return false;
-        };
-        // The kind tag settles all but a Pair, without decoding a view.
-        match current.element_store_shape() {
-            crate::value::ElementStoreShape::Plain => true,
-            crate::value::ElementStoreShape::Container => false,
-            crate::value::ElementStoreShape::Pair => match current.view() {
-                ValueView::Pair(name, _) => !name.as_str().starts_with("__mutsu_bound"),
-                _ => true,
-            },
-        }
-    }
-
     /// The lane's commit for a celled container while other threads may touch
     /// it: take the cell's container lock (cell and node stripes, as every
     /// writer and reader of the cell does), re-check under it that the cell
@@ -97,7 +64,7 @@ impl Interpreter {
             cell.lock().ok()?.view(),
             ValueView::Array(now, _) if crate::gc::Gc::ptr_eq(&now, items)
         );
-        if !same_node || !Self::element_slot_takes_plain_store(items, i) {
+        if !same_node || !element_slot_takes_plain_store(items, i) {
             return None;
         }
         self.stack.pop();
@@ -112,5 +79,35 @@ impl Interpreter {
         data.store_element(i, stored);
         self.stack.push(Self::itemize_value(val));
         Some(Ok(()))
+    }
+}
+
+/// Whether a store of a plain value at index `i` of `items` is a plain
+/// slot write: in range or exactly one past the end (the append idiom),
+/// and the destination is not something the store writes THROUGH (a
+/// `:=`-bound cell, a `Proxy`, an itemized `Scalar` element, a varref
+/// back-reference, a bound-element marker), whose rules the full path owns.
+// Cost: O(1).
+pub(super) fn element_slot_takes_plain_store(items: &crate::gc::Gc<ArrayData>, i: usize) -> bool {
+    let len = items.len();
+    if i > len {
+        return false;
+    }
+    if i == len {
+        // An append past the reified prefix of a lazy array would skip the
+        // tail's elements: the general path reifies first (ADR-19760).
+        return !items.is_lazy();
+    }
+    let Some(current) = items.items().get(i) else {
+        return false;
+    };
+    // The kind tag settles all but a Pair, without decoding a view.
+    match current.element_store_shape() {
+        crate::value::ElementStoreShape::Plain => true,
+        crate::value::ElementStoreShape::Container => false,
+        crate::value::ElementStoreShape::Pair => match current.view() {
+            ValueView::Pair(name, _) => !name.as_str().starts_with("__mutsu_bound"),
+            _ => true,
+        },
     }
 }

@@ -14,12 +14,6 @@ use super::*;
 use crate::value::ForLoopResumeState;
 
 impl Interpreter {
-    /// Whether `e` is the lazy-gather take-limit suspension signal.
-    // Cost: O(m), m = length of the error message (a string compare).
-    pub(super) fn is_gather_take_limit_signal(e: &RuntimeError) -> bool {
-        e.message == Self::LAZY_GATHER_TAKE_LIMIT_SIGNAL
-    }
-
     /// The protected body `[try_ip + 1, body_end)` of the `TryCatch` op at
     /// `try_ip` unwound with the take-limit signal `e`. Park where the body
     /// must continue on resume — right after a `take` directly in the body,
@@ -106,6 +100,12 @@ impl Interpreter {
         }
         Ok(resume_ip)
     }
+}
+
+/// Whether `e` is the lazy-gather take-limit suspension signal.
+// Cost: O(m), m = length of the error message (a string compare).
+pub(super) fn is_gather_take_limit_signal(e: &RuntimeError) -> bool {
+    e.message == crate::runtime::Interpreter::LAZY_GATHER_TAKE_LIMIT_SIGNAL
 }
 
 impl crate::runtime::async_state::AsyncState {

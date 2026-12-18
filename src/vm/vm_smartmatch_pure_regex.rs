@@ -76,7 +76,8 @@ impl Interpreter {
         // Names the pattern interpolates must reach the engine; the literal's
         // closure carries them only when each is captured from a set slot.
         // Otherwise the general op publishes them.
-        let rhs_names = Self::smartmatch_rhs_names(code, rhs_start, rhs_end);
+        let rhs_names =
+            crate::vm::vm_smartmatch_sync::smartmatch_rhs_names(code, rhs_start, rhs_end);
         if !rhs_names.adverb.is_empty()
             || (!rhs_names.sync.is_empty()
                 && !self.lone_regex_closure_covers(code, rhs_start, rhs_end, &rhs_names.sync))
@@ -85,7 +86,7 @@ impl Interpreter {
         }
         let left = self.stack.pop().unwrap();
         self.coherence.pending_local_updates.clear();
-        let facts = Self::regex_literal_facts(code, *const_idx);
+        let facts = crate::vm::vm_regex_literal_facts::regex_literal_facts(code, *const_idx);
         let literal = &code.constants[*const_idx as usize];
         // A literal that captures nothing evaluates to a fresh copy of the
         // constant (`capture_regex_closure`), whose only distinguishing mark
@@ -170,7 +171,7 @@ impl Interpreter {
                 matched
             }
         };
-        let regex_err = crate::runtime::Interpreter::take_pending_regex_error();
+        let regex_err = crate::runtime::runtime_init::take_pending_regex_error();
         if let Some(saved) = saved_topic {
             // A regex code block that assigned `$_` assigned the LHS. Only
             // the literal's own code can: a subrule's code has its own `$_`.

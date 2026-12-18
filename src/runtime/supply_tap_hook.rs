@@ -78,15 +78,6 @@ fn take_pending_tap_close(id: u64) -> bool {
 }
 
 impl Interpreter {
-    /// Whether this `.tap` / `.act` takes the route here: it is given a `:tap`
-    /// callback, or taps a supply over a user `Tappable`.
-    // Cost: O(n), n = arguments.
-    pub(super) fn has_tap_hook(attrs: &AttrMap, method: &str, args: &[Value]) -> bool {
-        matches!(method, "tap" | "act")
-            && (attrs.contains_key(TAPPABLE_SUPPLY)
-                || Self::named_value(args, "tap")
-                    .is_some_and(|h| Self::supply_has_active_callback(&h)))
-    }
 
     /// `.tap` / `.act` routed here by [`Self::has_tap_hook`]: a `:tap`
     /// callback runs on a provisional handle, then the supply is tapped
@@ -99,7 +90,7 @@ impl Interpreter {
         args: &[Value],
         publish: &mut crate::runtime::native_methods::AttrPublisher<'_>,
     ) -> Result<(Value, AttrMap), RuntimeError> {
-        let hook = Self::named_value(args, "tap").unwrap_or(Value::NIL);
+        let hook = crate::runtime::call_helpers::named_value(args, "tap").unwrap_or(Value::NIL);
         let rest: Vec<Value> = args
             .iter()
             .filter(|a| !matches!(a.view(), ValueView::Pair(key, _) if key == "tap"))
@@ -158,7 +149,7 @@ impl Interpreter {
         let hooked = self.call_supply_callback(hook, vec![handle.clone()]);
         let closed = take_pending_tap_close(id);
         hooked?;
-        let supply_block = Self::runs_a_supply_block(&attrs);
+        let supply_block = runs_a_supply_block(&attrs);
         if closed && supply_block {
             return Ok((handle, attrs));
         }
@@ -180,6 +171,16 @@ impl Interpreter {
     }
 }
 
+/// Whether this `.tap` / `.act` takes the route here: it is given a `:tap`
+/// callback, or taps a supply over a user `Tappable`.
+// Cost: O(n), n = arguments.
+pub(super) fn has_tap_hook(attrs: &AttrMap, method: &str, args: &[Value]) -> bool {
+    matches!(method, "tap" | "act")
+        && (attrs.contains_key(TAPPABLE_SUPPLY)
+            || crate::runtime::call_helpers::named_value(args, "tap")
+                .is_some_and(|h| crate::runtime::native_supply_methods::supply_has_active_callback(&h)))
+}
+
 /// The attribute marking a supply over a user `Tappable`.
 pub(crate) const TAPPABLE_SUPPLY: &str = "tappable_supply";
 
@@ -195,7 +196,7 @@ impl Interpreter {
                 .map(|slot| std::mem::replace(slot, Value::NIL))
         });
         if let Some(hook) = hook
-            && Self::supply_has_active_callback(&hook)
+            && crate::runtime::native_supply_methods::supply_has_active_callback(&hook)
         {
             let tap = args.first().cloned().unwrap_or(Value::NIL);
             self.call_supply_callback(hook, vec![tap])?;
@@ -203,40 +204,42 @@ impl Interpreter {
         Ok(Value::NIL)
     }
 
-    /// `__mutsu_supply_tappable_tap($tap)`: the Tap a `Tappable`'s `tap`
-    /// answered, for [`Self::tappable_supply_tap`] to close with its own.
-    // Cost: O(1).
-    pub(crate) fn builtin_supply_tappable_tap(args: &[Value]) -> Value {
-        let tap = args.first().cloned().unwrap_or(Value::NIL);
-        TAPPABLE_TAPS.with(|taps| {
-            if let Some(slot) = taps.borrow_mut().last_mut() {
-                *slot = tap;
-            }
-        });
-        Value::NIL
-    }
 
-    /// Whether tapping the supply with `attrs` runs a `supply { }` block: it
-    /// is one, or an on-demand stage (`.map`, `.grep`, ...) derived from one.
-    // Cost: O(d), d = derived stages (bounded).
-    fn runs_a_supply_block(attrs: &AttrMap) -> bool {
-        let mut attrs = attrs.clone();
-        for _ in 0..64 {
-            if attrs
-                .get("on_demand_callback")
-                .is_some_and(Self::is_supply_block_producer)
-            {
-                return true;
-            }
-            let Some(ValueView::Instance { attributes, .. }) =
-                attrs.get("derive_source").map(Value::view)
-            else {
-                return false;
-            };
-            attrs = attributes.to_map();
+}
+
+/// `__mutsu_supply_tappable_tap($tap)`: the Tap a `Tappable`'s `tap`
+/// answered, for [`crate::runtime::Interpreter::tappable_supply_tap`] to close with its own.
+// Cost: O(1).
+pub(crate) fn builtin_supply_tappable_tap(args: &[Value]) -> Value {
+    let tap = args.first().cloned().unwrap_or(Value::NIL);
+    TAPPABLE_TAPS.with(|taps| {
+        if let Some(slot) = taps.borrow_mut().last_mut() {
+            *slot = tap;
         }
-        false
+    });
+    Value::NIL
+}
+
+/// Whether tapping the supply with `attrs` runs a `supply { }` block: it
+/// is one, or an on-demand stage (`.map`, `.grep`, ...) derived from one.
+// Cost: O(d), d = derived stages (bounded).
+fn runs_a_supply_block(attrs: &AttrMap) -> bool {
+    let mut attrs = attrs.clone();
+    for _ in 0..64 {
+        if attrs
+            .get("on_demand_callback")
+            .is_some_and(crate::runtime::Interpreter::is_supply_block_producer)
+        {
+            return true;
+        }
+        let Some(ValueView::Instance { attributes, .. }) =
+            attrs.get("derive_source").map(Value::view)
+        else {
+            return false;
+        };
+        attrs = attributes.to_map();
     }
+    false
 }
 
 /// A Tap instance's attributes as the map `tap_close` reads.

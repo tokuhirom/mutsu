@@ -51,39 +51,6 @@ impl Interpreter {
         }
     }
 
-    /// The holder a `$` name `:=`-bound to a non-Scalar container keeps
-    /// (ADR-0097 §18): the same cell under the
-    /// [`Value::container_ref_bound_decont`] flavour when the bind already
-    /// shares one (`:= @a`), else a fresh cell around the value. A bare unitemized Array/Hash stays as it is. The fact
-    /// lives on the binding's own word, so it travels with every snapshot,
-    /// capture and env mirror of the slot, and a rebind or redeclaration
-    /// replaces it with the word it stores.
-    // Cost: O(1).
-    pub(crate) fn bound_decont_holder(v: Value) -> Value {
-        if v.is_bound_decont_holder() || Self::is_bare_unitemized_aggregate(&v) {
-            return v;
-        }
-        match v.view() {
-            ValueView::ContainerRef(cell) => Value::container_ref_bound_decont(cell.clone()),
-            _ => Value::container_ref_bound_decont(crate::gc::Gc::new(
-                crate::value::ContainerCell::new(v),
-            )),
-        }
-    }
-
-    /// A bare unitemized Array/Hash already says it has no Scalar around it
-    /// by its own itemization tag (`=` stores it itemized), so it stays bare:
-    /// a fresh cell around it would be a container that frames and stores
-    /// sharing the binding by name write through.
-    // Cost: O(1).
-    fn is_bare_unitemized_aggregate(v: &Value) -> bool {
-        match v.view() {
-            ValueView::Array(_, kind) => !kind.is_itemized(),
-            ValueView::Hash(_) => !v.hash_is_itemized(),
-            _ => false,
-        }
-    }
-
     /// After a `:=` store into local slot `idx` that bound a `$` name to a
     /// non-Scalar container ([`Self::binds_without_scalar`] of the bound
     /// value), seat the slot's [`Self::bound_decont_holder`] and mirror it
@@ -95,7 +62,7 @@ impl Interpreter {
         if Self::binding_reads_bound_decont(&slot) {
             return;
         }
-        let holder = Self::bound_decont_holder(slot.clone());
+        let holder = bound_decont_holder(slot.clone());
         self.locals[idx] = holder.clone();
         // The store may have mirrored the bound value into the env under the
         // name even where the slot's own flush does not (a frame read by
@@ -107,15 +74,6 @@ impl Interpreter {
             self.env_mut().insert(name.clone(), holder);
         }
         self.flush_local_to_env(code, idx);
-    }
-
-    /// Whether a `:=` to the variable `name` can leave it without a Scalar:
-    /// a `$` variable the source declared (scalar local names carry no
-    /// sigil), not an `@`/`%`/`&` one and not an attribute, whose storage is
-    /// the object's own cell.
-    // Cost: O(1).
-    pub(super) fn name_takes_bound_decont_holder(name: &str) -> bool {
-        !name.starts_with(['@', '%', '&', '!', '.'])
     }
 
     /// Whether `ItemizeVar` reads the `$` variable named by constant
@@ -163,32 +121,74 @@ impl Interpreter {
             }
             match Self::binding_cell_of(&word) {
                 Some(cell) => word = cell.load(),
-                None => return Self::unitemized_aggregate_holder(&word),
+                None => return unitemized_aggregate_holder(&word),
             }
         }
         false
     }
+}
 
-    /// Whether a slot-authoritative local holds an aggregate without a Scalar
-    /// around it: an unitemized Array/Hash, or an alias cell over one.
-    // Cost: O(1).
-    fn unitemized_aggregate_holder(holder: &Value) -> bool {
-        match holder.view() {
-            ValueView::Array(_, kind) => !kind.is_itemized(),
-            ValueView::Hash(_) => !holder.hash_is_itemized(),
-            ValueView::ContainerRef(cell) => {
-                let inner = cell.load();
-                match inner.view() {
-                    ValueView::Array(_, kind) => {
-                        !holder.container_ref_is_itemized() && !kind.is_itemized()
-                    }
-                    ValueView::Hash(_) => {
-                        !holder.container_ref_is_itemized() && !inner.hash_is_itemized()
-                    }
-                    _ => false,
+/// The holder a `$` name `:=`-bound to a non-Scalar container keeps
+/// (ADR-0097 §18): the same cell under the
+/// [`Value::container_ref_bound_decont`] flavour when the bind already
+/// shares one (`:= @a`), else a fresh cell around the value. A bare unitemized Array/Hash stays as it is. The fact
+/// lives on the binding's own word, so it travels with every snapshot,
+/// capture and env mirror of the slot, and a rebind or redeclaration
+/// replaces it with the word it stores.
+// Cost: O(1).
+pub(crate) fn bound_decont_holder(v: Value) -> Value {
+    if v.is_bound_decont_holder() || is_bare_unitemized_aggregate(&v) {
+        return v;
+    }
+    match v.view() {
+        ValueView::ContainerRef(cell) => Value::container_ref_bound_decont(cell.clone()),
+        _ => Value::container_ref_bound_decont(crate::gc::Gc::new(
+            crate::value::ContainerCell::new(v),
+        )),
+    }
+}
+
+/// A bare unitemized Array/Hash already says it has no Scalar around it
+/// by its own itemization tag (`=` stores it itemized), so it stays bare:
+/// a fresh cell around it would be a container that frames and stores
+/// sharing the binding by name write through.
+// Cost: O(1).
+fn is_bare_unitemized_aggregate(v: &Value) -> bool {
+    match v.view() {
+        ValueView::Array(_, kind) => !kind.is_itemized(),
+        ValueView::Hash(_) => !v.hash_is_itemized(),
+        _ => false,
+    }
+}
+
+/// Whether a `:=` to the variable `name` can leave it without a Scalar:
+/// a `$` variable the source declared (scalar local names carry no
+/// sigil), not an `@`/`%`/`&` one and not an attribute, whose storage is
+/// the object's own cell.
+// Cost: O(1).
+pub(super) fn name_takes_bound_decont_holder(name: &str) -> bool {
+    !name.starts_with(['@', '%', '&', '!', '.'])
+}
+
+/// Whether a slot-authoritative local holds an aggregate without a Scalar
+/// around it: an unitemized Array/Hash, or an alias cell over one.
+// Cost: O(1).
+fn unitemized_aggregate_holder(holder: &Value) -> bool {
+    match holder.view() {
+        ValueView::Array(_, kind) => !kind.is_itemized(),
+        ValueView::Hash(_) => !holder.hash_is_itemized(),
+        ValueView::ContainerRef(cell) => {
+            let inner = cell.load();
+            match inner.view() {
+                ValueView::Array(_, kind) => {
+                    !holder.container_ref_is_itemized() && !kind.is_itemized()
                 }
+                ValueView::Hash(_) => {
+                    !holder.container_ref_is_itemized() && !inner.hash_is_itemized()
+                }
+                _ => false,
             }
-            _ => false,
         }
+        _ => false,
     }
 }

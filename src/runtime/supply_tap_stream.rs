@@ -75,15 +75,15 @@ impl Interpreter {
     ) -> Result<TapStep, RuntimeError> {
         if let Some(limit) = throttle_limit {
             if limit > 0 && idx.is_multiple_of(limit) {
-                Self::sleep_for_supply_delay(delay_seconds);
+                crate::runtime::native_methods::sleep_for_supply_delay(delay_seconds);
             }
         } else {
-            Self::sleep_for_supply_delay(delay_seconds);
+            crate::runtime::native_methods::sleep_for_supply_delay(delay_seconds);
         }
         for cb in do_cbs {
             self.call_supply_callback(cb.clone(), vec![v.clone()])?;
         }
-        if !Self::supply_has_active_callback(tap_cb) {
+        if !crate::runtime::native_supply_methods::supply_has_active_callback(tap_cb) {
             return Ok(TapStep::Continue);
         }
         // A `done`/`last` inside the tap callback completes the tap cleanly:

@@ -187,73 +187,6 @@ impl Interpreter {
         }
     }
 
-    pub(super) fn build_infix_expr(op: &str, left: Value, right: Value) -> Expr {
-        if op == "∉" {
-            return Expr::Unary {
-                op: TokenKind::Bang,
-                expr: Box::new(Expr::Binary {
-                    left: Box::new(Expr::Host(crate::ast::HostValue::new(left))),
-                    op: TokenKind::SetElem,
-                    right: Box::new(Expr::Host(crate::ast::HostValue::new(right))), form: Default::default(),
-                }), word: false,
-            };
-        }
-        if op == "∌" {
-            return Expr::Unary {
-                op: TokenKind::Bang,
-                expr: Box::new(Expr::Binary {
-                    left: Box::new(Expr::Host(crate::ast::HostValue::new(left))),
-                    op: TokenKind::SetCont,
-                    right: Box::new(Expr::Host(crate::ast::HostValue::new(right))), form: Default::default(),
-                }), word: false,
-            };
-        }
-        if let Some(inner) = op.strip_prefix("![")
-            && let Some(inner) = inner.strip_suffix(']')
-        {
-            return Expr::Unary {
-                op: TokenKind::Bang,
-                expr: Box::new(Self::build_infix_expr(inner, left, right)), word: false,
-            };
-        }
-        if let Some(inner) = op.strip_prefix('!')
-            && !inner.is_empty()
-        {
-            return Expr::Unary {
-                op: TokenKind::Bang,
-                expr: Box::new(Self::build_infix_expr(inner, left, right)), word: false,
-            };
-        }
-        if op == "⊈" {
-            return Expr::Unary {
-                op: TokenKind::Bang,
-                expr: Box::new(Self::build_infix_expr("⊆", left, right)), word: false,
-            };
-        }
-        if op == "⊉" {
-            return Expr::Unary {
-                op: TokenKind::Bang,
-                expr: Box::new(Self::build_infix_expr("⊇", left, right)), word: false,
-            };
-        }
-        if op == "⊄" {
-            return Expr::Unary {
-                op: TokenKind::Bang,
-                expr: Box::new(Self::build_infix_expr("⊂", left, right)), word: false,
-            };
-        }
-        if op == "⊅" {
-            return Expr::Unary {
-                op: TokenKind::Bang,
-                expr: Box::new(Self::build_infix_expr("⊃", left, right)), word: false,
-            };
-        }
-        Expr::Binary {
-            left: Box::new(Expr::Host(crate::ast::HostValue::new(left))),
-            op: Self::infix_token(op),
-            right: Box::new(Expr::Host(crate::ast::HostValue::new(right))), form: Default::default(),
-        }
-    }
 
     /// The ASCII spelling of a Unicode infix alias. The parser accepts both
     /// spellings of each of these, and rakudo resolves them to a single routine
@@ -278,65 +211,6 @@ impl Interpreter {
         }
     }
 
-    pub(super) fn infix_token(op: &str) -> TokenKind {
-        match Self::normalize_unicode_infix(op) {
-            "+" => TokenKind::Plus,
-            "-" => TokenKind::Minus,
-            "*" | "×" => TokenKind::Star,
-            "/" | "÷" => TokenKind::Slash,
-            "**" => TokenKind::StarStar,
-            "%" => TokenKind::Percent,
-            "%%" => TokenKind::PercentPercent,
-            "!%%" => TokenKind::BangPercentPercent,
-            "==" => TokenKind::EqEq,
-            "=" => TokenKind::EqEq,
-            "!=" => TokenKind::BangEq,
-            "===" | "=:=" => TokenKind::EqEqEq,
-            "~" => TokenKind::Tilde,
-            "+&" => TokenKind::BitAnd,
-            "+|" => TokenKind::BitOr,
-            "+^" => TokenKind::BitXor,
-            "(|)" | "∪" => TokenKind::SetUnion,
-            "(+)" | "⊎" => TokenKind::SetAddition,
-            "(&)" | "∩" => TokenKind::SetIntersect,
-            "(.)" | "⊍" => TokenKind::SetMultiply,
-            "(-)" | "∖" => TokenKind::SetDiff,
-            "(^)" | "⊖" => TokenKind::SetSymDiff,
-            "(elem)" | "∈" => TokenKind::SetElem,
-            "(cont)" | "∋" => TokenKind::SetCont,
-            "(<=)" | "⊆" => TokenKind::SetSubset,
-            "(>=)" | "⊇" => TokenKind::SetSuperset,
-            "(<)" | "⊂" => TokenKind::SetStrictSubset,
-            "(>)" | "⊃" => TokenKind::SetStrictSuperset,
-            "..." => TokenKind::DotDotDot,
-            "...^" => TokenKind::DotDotDotCaret,
-            ".." => TokenKind::DotDot,
-            "..^" => TokenKind::DotDotCaret,
-            "^.." => TokenKind::CaretDotDot,
-            "^..^" => TokenKind::CaretDotDotCaret,
-            "+<" => TokenKind::BitShiftLeft,
-            "+>" => TokenKind::BitShiftRight,
-            "~&" => TokenKind::StrBitAnd,
-            "~|" => TokenKind::StrBitOr,
-            "~^" => TokenKind::StrBitXor,
-            "~<" => TokenKind::StrShiftLeft,
-            "~>" => TokenKind::StrShiftRight,
-            "?&" => TokenKind::BoolBitAnd,
-            "?|" => TokenKind::BoolBitOr,
-            "?^" => TokenKind::BoolBitXor,
-            "<=>" => TokenKind::LtEqGt,
-            "<" => TokenKind::Lt,
-            ">" => TokenKind::Gt,
-            "<=" => TokenKind::Lte,
-            ">=" => TokenKind::Gte,
-            "~~" => TokenKind::SmartMatch,
-            "&&" => TokenKind::AndAnd,
-            "||" => TokenKind::OrOr,
-            "^^" => TokenKind::XorXor,
-            "//" => TokenKind::SlashSlash,
-            _ => TokenKind::Ident(op.to_string()),
-        }
-    }
 
     /// Apply a hyper meta-operator elementwise. `inner` is the inner operator
     /// (e.g. `+`), and `dwim_left`/`dwim_right` indicate which side may be
@@ -416,5 +290,133 @@ impl Interpreter {
         } else {
             Ok(Value::real_array(results))
         }
+    }
+}
+
+pub(super) fn build_infix_expr(op: &str, left: Value, right: Value) -> Expr {
+    if op == "∉" {
+        return Expr::Unary {
+            op: TokenKind::Bang,
+            expr: Box::new(Expr::Binary {
+                left: Box::new(Expr::Host(crate::ast::HostValue::new(left))),
+                op: TokenKind::SetElem,
+                right: Box::new(Expr::Host(crate::ast::HostValue::new(right))), form: Default::default(),
+            }), word: false,
+        };
+    }
+    if op == "∌" {
+        return Expr::Unary {
+            op: TokenKind::Bang,
+            expr: Box::new(Expr::Binary {
+                left: Box::new(Expr::Host(crate::ast::HostValue::new(left))),
+                op: TokenKind::SetCont,
+                right: Box::new(Expr::Host(crate::ast::HostValue::new(right))), form: Default::default(),
+            }), word: false,
+        };
+    }
+    if let Some(inner) = op.strip_prefix("![")
+        && let Some(inner) = inner.strip_suffix(']')
+    {
+        return Expr::Unary {
+            op: TokenKind::Bang,
+            expr: Box::new(build_infix_expr(inner, left, right)), word: false,
+        };
+    }
+    if let Some(inner) = op.strip_prefix('!')
+        && !inner.is_empty()
+    {
+        return Expr::Unary {
+            op: TokenKind::Bang,
+            expr: Box::new(build_infix_expr(inner, left, right)), word: false,
+        };
+    }
+    if op == "⊈" {
+        return Expr::Unary {
+            op: TokenKind::Bang,
+            expr: Box::new(build_infix_expr("⊆", left, right)), word: false,
+        };
+    }
+    if op == "⊉" {
+        return Expr::Unary {
+            op: TokenKind::Bang,
+            expr: Box::new(build_infix_expr("⊇", left, right)), word: false,
+        };
+    }
+    if op == "⊄" {
+        return Expr::Unary {
+            op: TokenKind::Bang,
+            expr: Box::new(build_infix_expr("⊂", left, right)), word: false,
+        };
+    }
+    if op == "⊅" {
+        return Expr::Unary {
+            op: TokenKind::Bang,
+            expr: Box::new(build_infix_expr("⊃", left, right)), word: false,
+        };
+    }
+    Expr::Binary {
+        left: Box::new(Expr::Host(crate::ast::HostValue::new(left))),
+        op: infix_token(op),
+        right: Box::new(Expr::Host(crate::ast::HostValue::new(right))), form: Default::default(),
+    }
+}
+
+pub(super) fn infix_token(op: &str) -> TokenKind {
+    match crate::runtime::Interpreter::normalize_unicode_infix(op) {
+        "+" => TokenKind::Plus,
+        "-" => TokenKind::Minus,
+        "*" | "×" => TokenKind::Star,
+        "/" | "÷" => TokenKind::Slash,
+        "**" => TokenKind::StarStar,
+        "%" => TokenKind::Percent,
+        "%%" => TokenKind::PercentPercent,
+        "!%%" => TokenKind::BangPercentPercent,
+        "==" => TokenKind::EqEq,
+        "=" => TokenKind::EqEq,
+        "!=" => TokenKind::BangEq,
+        "===" | "=:=" => TokenKind::EqEqEq,
+        "~" => TokenKind::Tilde,
+        "+&" => TokenKind::BitAnd,
+        "+|" => TokenKind::BitOr,
+        "+^" => TokenKind::BitXor,
+        "(|)" | "∪" => TokenKind::SetUnion,
+        "(+)" | "⊎" => TokenKind::SetAddition,
+        "(&)" | "∩" => TokenKind::SetIntersect,
+        "(.)" | "⊍" => TokenKind::SetMultiply,
+        "(-)" | "∖" => TokenKind::SetDiff,
+        "(^)" | "⊖" => TokenKind::SetSymDiff,
+        "(elem)" | "∈" => TokenKind::SetElem,
+        "(cont)" | "∋" => TokenKind::SetCont,
+        "(<=)" | "⊆" => TokenKind::SetSubset,
+        "(>=)" | "⊇" => TokenKind::SetSuperset,
+        "(<)" | "⊂" => TokenKind::SetStrictSubset,
+        "(>)" | "⊃" => TokenKind::SetStrictSuperset,
+        "..." => TokenKind::DotDotDot,
+        "...^" => TokenKind::DotDotDotCaret,
+        ".." => TokenKind::DotDot,
+        "..^" => TokenKind::DotDotCaret,
+        "^.." => TokenKind::CaretDotDot,
+        "^..^" => TokenKind::CaretDotDotCaret,
+        "+<" => TokenKind::BitShiftLeft,
+        "+>" => TokenKind::BitShiftRight,
+        "~&" => TokenKind::StrBitAnd,
+        "~|" => TokenKind::StrBitOr,
+        "~^" => TokenKind::StrBitXor,
+        "~<" => TokenKind::StrShiftLeft,
+        "~>" => TokenKind::StrShiftRight,
+        "?&" => TokenKind::BoolBitAnd,
+        "?|" => TokenKind::BoolBitOr,
+        "?^" => TokenKind::BoolBitXor,
+        "<=>" => TokenKind::LtEqGt,
+        "<" => TokenKind::Lt,
+        ">" => TokenKind::Gt,
+        "<=" => TokenKind::Lte,
+        ">=" => TokenKind::Gte,
+        "~~" => TokenKind::SmartMatch,
+        "&&" => TokenKind::AndAnd,
+        "||" => TokenKind::OrOr,
+        "^^" => TokenKind::XorXor,
+        "//" => TokenKind::SlashSlash,
+        _ => TokenKind::Ident(op.to_string()),
     }
 }

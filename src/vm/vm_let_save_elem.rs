@@ -47,7 +47,7 @@ impl Interpreter {
             let old = if vivified {
                 Value::package(crate::symbol::wk::any())
             } else {
-                Self::element_value_for_save(&container, &key)
+                element_value_for_save(&container, &key)
             };
             self.control
                 .let_saves_push_elem(container.clone(), key, old, is_temp);
@@ -56,21 +56,20 @@ impl Interpreter {
             self.stack.push(Value::FALSE);
         }
     }
+}
 
-    /// The value the element `container[key]` holds, decontainerized (the
-    /// restore writes it back THROUGH the element's container), or `Any` for a
-    /// missing element.
-    fn element_value_for_save(container: &Value, key: &Value) -> Value {
-        let found = match container.view() {
-            ValueView::Array(items, _) => {
-                Self::index_to_usize(key).and_then(|i| items.items().get(i).cloned())
-            }
-            ValueView::Hash(map) => map.map.get(&Value::hash_key_encode(key)).cloned(),
-            _ => None,
-        };
-        match found {
-            Some(v) => v.deref_container(),
-            None => Value::package(crate::symbol::wk::any()),
-        }
+/// The value the element `container[key]` holds, decontainerized (the
+/// restore writes it back THROUGH the element's container), or `Any` for a
+/// missing element.
+fn element_value_for_save(container: &Value, key: &Value) -> Value {
+    let found = match container.view() {
+        ValueView::Array(items, _) => crate::vm::vm_var_multidim_helpers::index_to_usize(key)
+            .and_then(|i| items.items().get(i).cloned()),
+        ValueView::Hash(map) => map.map.get(&Value::hash_key_encode(key)).cloned(),
+        _ => None,
+    };
+    match found {
+        Some(v) => v.deref_container(),
+        None => Value::package(crate::symbol::wk::any()),
     }
 }

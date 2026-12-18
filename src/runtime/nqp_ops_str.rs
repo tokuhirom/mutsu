@@ -222,7 +222,7 @@ impl Interpreter {
                 // `$!do`); one with roles mixed in also gets its own attribute
                 // slots, so a `$!phasers` / `$!do` bind on the copy stays the
                 // copy's (ParaSeq's `BlockMapper` rewires a copy per batch).
-                if let Some(copy) = Self::nqp_clone_code(&v) {
+                if let Some(copy) = nqp_clone_code(&v) {
                     return Some(Ok(copy));
                 }
                 // A raw VMArray/VMHash copies into a fresh raw object of the
@@ -269,27 +269,26 @@ impl Interpreter {
     }
 }
 
-impl Interpreter {
-    /// `nqp::clone` of a code object: [`repr_clone`] of the code, and for a
-    /// code object with roles mixed in, a mixin over that copy with its own
-    /// attribute slots (`MixinOverrides::repr_clone`). `None` when `v` is no
-    /// code object.
-    ///
-    /// [`repr_clone`]: crate::builtins::method_table::code::repr_clone
-    // Cost: O(a), a = attribute slots of the mixin (O(1) for plain code).
-    fn nqp_clone_code(v: &Value) -> Option<Value> {
-        match v.view() {
-            ValueView::Sub(data) => Some(crate::builtins::method_table::code::repr_clone(&data)),
-            ValueView::Mixin(inner, mixins) => {
-                let ValueView::Sub(data) = inner.view() else {
-                    return None;
-                };
-                Some(Value::mixin_with_state(
-                    crate::builtins::method_table::code::repr_clone(&data),
-                    mixins.repr_clone(),
-                ))
-            }
-            _ => None,
+
+/// `nqp::clone` of a code object: [`repr_clone`] of the code, and for a
+/// code object with roles mixed in, a mixin over that copy with its own
+/// attribute slots (`MixinOverrides::repr_clone`). `None` when `v` is no
+/// code object.
+///
+/// [`repr_clone`]: crate::builtins::method_table::code::repr_clone
+// Cost: O(a), a = attribute slots of the mixin (O(1) for plain code).
+fn nqp_clone_code(v: &Value) -> Option<Value> {
+    match v.view() {
+        ValueView::Sub(data) => Some(crate::builtins::method_table::code::repr_clone(&data)),
+        ValueView::Mixin(inner, mixins) => {
+            let ValueView::Sub(data) = inner.view() else {
+                return None;
+            };
+            Some(Value::mixin_with_state(
+                crate::builtins::method_table::code::repr_clone(&data),
+                mixins.repr_clone(),
+            ))
         }
+        _ => None,
     }
 }

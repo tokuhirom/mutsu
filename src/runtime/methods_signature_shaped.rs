@@ -6,72 +6,7 @@ use super::*;
 
 impl Interpreter {
 
-    /// Build a (possibly multidimensional) shaped array of the given dims, every
-    /// unset cell holding `seed`. Each dimension allocates `dims[i]` slots via
-    /// a fallible reservation, so an absurd declared shape
-    /// (`my @a[1e15]` = `Array.new(:shape(1e15))`) yields a catchable `X::`
-    /// instead of an uncatchable `handle_alloc_error` abort. (raku aborts with
-    /// a MoarVM panic on the same input.) A native element type seeds the
-    /// numeric/string zero (`array[int].new(:shape(5))` is five real `0`s, so
-    /// every slot `:exists`), a boxed one the type object (which stays a hole
-    /// until written).
-    pub(super) fn make_shaped_array_seeded(
-        dims: &[usize],
-        seed: &Value,
-    ) -> Result<Value, RuntimeError> {
-        if dims.is_empty() {
-            return Ok(Value::NIL);
-        }
-        let len = dims[0];
-        if dims.len() == 1 {
-            let mut items = Vec::new();
-            Self::autoviv_resize(&mut items, len, seed.clone())?;
-            // Every leaf slot starts *unassigned*: `my @a[3]; @a[0]:exists` is
-            // False in raku until something is written there, and the embedded
-            // `initialized` set is what tells a gap marker from a real `Any`.
-            let value = Value::shaped_array_unassigned(items);
-            crate::runtime::utils::mark_shaped_array(&value, Some(dims));
-            return Ok(value);
-        }
-        let mut items = Vec::new();
-        items.try_reserve(len).map_err(|_| {
-            RuntimeError::new(format!(
-                "Cannot allocate shaped array of {len} elements: memory allocation failed"
-            ))
-        })?;
-        // Each row must be a DISTINCT container (fresh backing `Gc` per row):
-        // element writes mutate through the shared node (container identity
-        // §3), so rows cloned from one child would all observe each other's
-        // writes (`@md[0;0] = v` would set `[1;0]` too).
-        for _ in 0..len {
-            let mut child = Self::make_shaped_array_seeded(&dims[1..], seed)?;
-            crate::runtime::utils::mark_shaped_array(&child, Some(&dims[1..]));
-            crate::value::shaped_array::mark_row_view(&mut child);
-            items.push(child);
-        }
-        let value = Value::shaped_array(items);
-        crate::runtime::utils::mark_shaped_array(&value, Some(dims));
-        Ok(value)
-    }
 
-    pub(super) fn infer_array_shape(value: &Value) -> Option<Vec<usize>> {
-        if let Some(shape) = crate::runtime::utils::shaped_array_shape(value) {
-            return Some(shape);
-        }
-        let ValueView::Array(items, ..) = value.view() else {
-            return None;
-        };
-        let mut shape = vec![items.len()];
-        let mut current = items.first().cloned();
-        while let Some(cur) = current {
-            let ValueView::Array(inner, ..) = cur.view() else {
-                break;
-            };
-            shape.push(inner.len());
-            current = inner.first().cloned();
-        }
-        Some(shape)
-    }
 
     /// Split `Base[Arg, ...]` into its base name and argument spellings, or
     /// `None` when `name` is not a single parameterisation.
@@ -319,6 +254,73 @@ impl Interpreter {
             ),
         );
     }
+}
+
+/// Build a (possibly multidimensional) shaped array of the given dims, every
+/// unset cell holding `seed`. Each dimension allocates `dims[i]` slots via
+/// a fallible reservation, so an absurd declared shape
+/// (`my @a[1e15]` = `Array.new(:shape(1e15))`) yields a catchable `X::`
+/// instead of an uncatchable `handle_alloc_error` abort. (raku aborts with
+/// a MoarVM panic on the same input.) A native element type seeds the
+/// numeric/string zero (`array[int].new(:shape(5))` is five real `0`s, so
+/// every slot `:exists`), a boxed one the type object (which stays a hole
+/// until written).
+pub(super) fn make_shaped_array_seeded(
+    dims: &[usize],
+    seed: &Value,
+) -> Result<Value, RuntimeError> {
+    if dims.is_empty() {
+        return Ok(Value::NIL);
+    }
+    let len = dims[0];
+    if dims.len() == 1 {
+        let mut items = Vec::new();
+        crate::runtime::Interpreter::autoviv_resize(&mut items, len, seed.clone())?;
+        // Every leaf slot starts *unassigned*: `my @a[3]; @a[0]:exists` is
+        // False in raku until something is written there, and the embedded
+        // `initialized` set is what tells a gap marker from a real `Any`.
+        let value = Value::shaped_array_unassigned(items);
+        crate::runtime::utils::mark_shaped_array(&value, Some(dims));
+        return Ok(value);
+    }
+    let mut items = Vec::new();
+    items.try_reserve(len).map_err(|_| {
+        RuntimeError::new(format!(
+            "Cannot allocate shaped array of {len} elements: memory allocation failed"
+        ))
+    })?;
+    // Each row must be a DISTINCT container (fresh backing `Gc` per row):
+    // element writes mutate through the shared node (container identity
+    // §3), so rows cloned from one child would all observe each other's
+    // writes (`@md[0;0] = v` would set `[1;0]` too).
+    for _ in 0..len {
+        let mut child = make_shaped_array_seeded(&dims[1..], seed)?;
+        crate::runtime::utils::mark_shaped_array(&child, Some(&dims[1..]));
+        crate::value::shaped_array::mark_row_view(&mut child);
+        items.push(child);
+    }
+    let value = Value::shaped_array(items);
+    crate::runtime::utils::mark_shaped_array(&value, Some(dims));
+    Ok(value)
+}
+
+pub(super) fn infer_array_shape(value: &Value) -> Option<Vec<usize>> {
+    if let Some(shape) = crate::runtime::utils::shaped_array_shape(value) {
+        return Some(shape);
+    }
+    let ValueView::Array(items, ..) = value.view() else {
+        return None;
+    };
+    let mut shape = vec![items.len()];
+    let mut current = items.first().cloned();
+    while let Some(cur) = current {
+        let ValueView::Array(inner, ..) = cur.view() else {
+            break;
+        };
+        shape.push(inner.len());
+        current = inner.first().cloned();
+    }
+    Some(shape)
 }
 
 impl crate::runtime::type_state::TypeState {

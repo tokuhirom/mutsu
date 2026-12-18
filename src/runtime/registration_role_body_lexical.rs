@@ -351,7 +351,7 @@ impl Interpreter {
                 self.scope_role_body_constant(role_name, name, outer_bindings);
             }
             if matches!(op.kind, crate::opcode::DeferredBodyOpKind::TypeDecl) {
-                Self::collect_role_body_declared_names(
+                crate::runtime::registration_class_augment::collect_role_body_declared_names(
                     std::slice::from_ref(op),
                     &mut declared_types,
                 );

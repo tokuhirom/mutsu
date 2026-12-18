@@ -24,85 +24,6 @@ enum SliceKeyTree {
 }
 
 impl Interpreter {
-    /// Record the original object key when a non-string value is used as a
-    /// QuantHash (Set/Bag/Mix) subscript (`$sh{1001} = 42`). Set/Bag/Mix store
-    /// their keys stringified; the `original_keys` side table lets `.keys`/
-    /// `.raku` recover the object (`1001`, an Int) rather than the string.
-    fn record_quanthash_object_key(original_keys: &mut Option<ValueMap>, key: &str, idx: &Value) {
-        if matches!(idx.view(), ValueView::Str(_)) {
-            return;
-        }
-        original_keys
-            .get_or_insert_with(ValueMap::default)
-            .insert(key.to_string(), idx.clone());
-    }
-
-    /// The key value an OBJECT HASH records for `.keys` / `.kv` / `.pairs` /
-    /// `.raku` to hand back.
-    ///
-    /// The subscript paths deliberately normalize an itemized index to a
-    /// `Scalar` wrapper -- that is the one shape the slice machinery does not
-    /// read as a list, and it is what makes read / assign / `:exists` /
-    /// `:delete` agree on one key. The wrapper is the right TRANSPORT, but raku
-    /// decontainerizes the key before storing it, so `%h{$(1, 2)} = 5` then
-    /// reports its key as `(1, 2)`, not `$(1, 2)`.
-    ///
-    /// Unwrapping only the RECORDED value is safe for the round-trip: the
-    /// `.WHICH` string the entry is filed under is still computed from the
-    /// index as given, so a later `%h{$t}` finds the same entry.
-    pub(crate) fn object_hash_key_value(idx: &Value) -> Value {
-        // `deref_container` first: the index arrives as the variable's own
-        // `ContainerRef` cell when the key was written as `%h{$t}`, and
-        // `deitemize_element` looks through a `Scalar`/itemized-kind wrapper,
-        // not through a container.
-        // Applied twice: the index can arrive as a `Scalar` wrapper around the
-        // variable's own `ContainerRef` cell (`%h{$t}`), and `deref_container`
-        // looks through the cell while `deitemize_element` looks through the
-        // `Scalar`/itemized-kind wrapper -- neither looks through the other.
-        let once = idx.clone().deref_container().deitemize_element();
-        once.deref_container().deitemize_element()
-    }
-
-    /// Drop an original-object key when its QuantHash element is removed.
-    fn forget_quanthash_object_key(original_keys: &mut Option<ValueMap>, key: &str) {
-        if let Some(ok) = original_keys.as_mut() {
-            ok.remove(key);
-        }
-    }
-
-    /// The `X::Assignment::RO` a chained subscript store raises when it reaches
-    /// one of a `List`/`ItemList`'s bare elements (#7556 C2), built from the
-    /// container the store is refusing.
-    ///
-    /// It takes the backing node and kind rather than a `Value` so that the two
-    /// call sites can build it from *inside* their `with_array_mut` closure.
-    /// Both used to compute `value_type_name` and `gist_value` on the line
-    /// ABOVE the closure -- not because the message was wanted there, but to
-    /// dodge the mutable borrow the closure takes out. That made **every**
-    /// chained store pay for an error that fires essentially never:
-    /// `gist_value` renders each element of the addressed container and joins
-    /// them, so `@grid[$i][$j] = $v` over eight-element rows cost one
-    /// `gist_value`, eight `to_string_value` calls and the joined `String` per
-    /// store -- measured at 20,000 `gist_value` calls for 20,000 stores in
-    /// `benchmarks/bench-index-store.raku`
-    /// ([#8069](https://github.com/tokuhirom/mutsu/issues/8069)).
-    ///
-    /// Reconstructing the `Value` here is exact rather than approximate: an
-    /// `Array` value *is* the `(Gc<ArrayData>, ArrayKind)` pair, `value_type_name`
-    /// reads only the kind, and `gist_value` reads only the node -- so the
-    /// message is byte-identical to the eager one, and is now built only on the
-    /// branch that returns it.
-    fn immutable_list_refusal(
-        items: &crate::gc::Gc<crate::value::ArrayData>,
-        kind: crate::value::ArrayKind,
-    ) -> RuntimeError {
-        let refused = Value::array_with_kind(items.clone(), kind);
-        RuntimeError::assignment_ro_typename(
-            crate::runtime::utils::value_type_name(&refused),
-            &crate::runtime::utils::gist_value(&refused),
-        )
-    }
-
     fn build_slice_key_tree(&mut self, key: &Value) -> Result<SliceKeyTree, RuntimeError> {
         match key.view() {
             ValueView::LazyList(ll) => {
@@ -135,172 +56,6 @@ impl Interpreter {
                 Ok(SliceKeyTree::Nested(children, false))
             }
             _ => Ok(SliceKeyTree::Leaf(key.clone())),
-        }
-    }
-
-    /// Largest leaf index in a NON-lazy-origin key tree, used to autoviv-resize
-    /// the container before assigning. A lazy-origin nested list must NOT grow
-    /// the array — it is bounded by the container's *current* length instead
-    /// (`assign_slice_key_tree` below), matching the read-side rule.
-    fn slice_key_tree_max_index(key: &SliceKeyTree) -> Option<usize> {
-        match key {
-            SliceKeyTree::Leaf(v) => Self::index_to_usize(v),
-            SliceKeyTree::Nested(children, lazy_origin) => children
-                .iter()
-                .filter_map(|c| {
-                    // A leaf living DIRECTLY under a lazy-origin nested list is
-                    // bounded rather than extended (see doc comment above). A
-                    // nested sub-tree still recurses on its own rules even when
-                    // its parent is lazy-origin (`@a[lazy 1,2,(4,5)]`'s `(4,5)`
-                    // is a plain sublist and DOES extend the array).
-                    if *lazy_origin && matches!(c, SliceKeyTree::Leaf(_)) {
-                        None
-                    } else {
-                        Self::slice_key_tree_max_index(c)
-                    }
-                })
-                .max(),
-        }
-    }
-
-    /// Recursively distribute `vals` across a (possibly nested) nested slice
-    /// key tree, writing each leaf through `assign_array_multidim`. Pure
-    /// side-effecting write pass — see `read_slice_key_tree` for building the
-    /// returned rvalue, which must be a SEPARATE post-write read: a duplicate
-    /// index appearing twice in the same key tree (`@a[lazy 1,2,(4,5),4,5]`)
-    /// overwrites an earlier write, and Raku's assignment result reflects the
-    /// FINAL value at each position, not the value seen at write time.
-    ///
-    /// `boundary_len` is the container's length *before* this slice-assign
-    /// began (captured once by the caller, ahead of any autoviv-resize) — a
-    /// FIXED snapshot, not re-read per node. Raku's lazy-origin stop-at-
-    /// boundary check is against that original length even after a sibling
-    /// plain nested sublist has already grown the array earlier in the same
-    /// operation (`@a[lazy 1,2,(4,5),4,5]`'s trailing `4,5` must still stop
-    /// at the pre-assignment length 5, not the length-6 the `(4,5)` sibling
-    /// just grew it to).
-    fn assign_slice_key_tree(
-        container: &mut Value,
-        key: &SliceKeyTree,
-        boundary_len: usize,
-        bind_mode: bool,
-        vals: &mut std::vec::IntoIter<Value>,
-        marks: &mut Vec<String>,
-    ) -> Result<(), RuntimeError> {
-        match key {
-            SliceKeyTree::Leaf(k) => {
-                let v = vals.next().unwrap_or(Value::NIL);
-                if bind_mode {
-                    Self::bind_array_multidim(
-                        container,
-                        std::slice::from_ref(k),
-                        Value::bound_element(v),
-                    )?;
-                } else {
-                    Self::assign_array_multidim(container, std::slice::from_ref(k), v)?;
-                }
-                marks.push(Self::encode_element_index(k));
-                Ok(())
-            }
-            SliceKeyTree::Nested(children, lazy_origin) => {
-                for child in children {
-                    if *lazy_origin
-                        && let SliceKeyTree::Leaf(k) = child
-                        && let Some(i) = Self::index_to_usize(k)
-                        && i >= boundary_len
-                    {
-                        break;
-                    }
-                    Self::assign_slice_key_tree(
-                        container,
-                        child,
-                        boundary_len,
-                        bind_mode,
-                        vals,
-                        marks,
-                    )?;
-                }
-                Ok(())
-            }
-        }
-    }
-
-    /// Build the nested rvalue of a slice assignment by reading the container
-    /// back AFTER all writes (`assign_slice_key_tree`) — see its doc comment
-    /// for why this must be a separate post-write pass.
-    fn read_slice_key_tree(container: &Value, key: &SliceKeyTree, boundary_len: usize) -> Value {
-        match key {
-            SliceKeyTree::Leaf(k) => Self::index_to_usize(k)
-                .and_then(|i| match container.view() {
-                    ValueView::Array(items, ..) => items.get(i).cloned(),
-                    _ => None,
-                })
-                .unwrap_or(Value::NIL),
-            SliceKeyTree::Nested(children, lazy_origin) => {
-                let mut out = Vec::with_capacity(children.len());
-                for child in children {
-                    if *lazy_origin
-                        && let SliceKeyTree::Leaf(k) = child
-                        && let Some(i) = Self::index_to_usize(k)
-                        && i >= boundary_len
-                    {
-                        break;
-                    }
-                    out.push(Self::read_slice_key_tree(container, child, boundary_len));
-                }
-                Value::array(out)
-            }
-        }
-    }
-
-    /// Max index across ALL leaves of the key tree (unlike
-    /// `slice_key_tree_max_index`, a lazy-origin direct leaf is NOT skipped).
-    /// Used by the bind (`:=`) path, which writes every index (no boundary
-    /// truncation) and so must grow the array to cover the largest one.
-    fn slice_key_tree_max_index_all(key: &SliceKeyTree) -> Option<usize> {
-        match key {
-            SliceKeyTree::Leaf(v) => Self::index_to_usize(v),
-            SliceKeyTree::Nested(children, _) => children
-                .iter()
-                .filter_map(Self::slice_key_tree_max_index_all)
-                .max(),
-        }
-    }
-
-    /// Bind (`:=`) variant of `assign_slice_key_tree`: consume `vals` across the
-    /// (possibly nested) key tree in index-list order, write each leaf, and
-    /// build the returned rvalue directly from the *write-time* values rather
-    /// than a post-write re-read. Two differences from assignment:
-    ///   - a lazy-origin nested list is NOT truncated at the container boundary;
-    ///     every index in the tree is written (extending the array as needed);
-    ///   - the returned value at each position is the value bound there, so a
-    ///     later duplicate index (`@a[lazy 1,2,(4,5),4,5]`) overwrites the
-    ///     earlier write in the container while the return tree still shows each
-    ///     position's own write-time value (roast S09-subscript/slice.t #54-55).
-    fn bind_slice_key_tree(
-        container: &mut Value,
-        key: &SliceKeyTree,
-        vals: &mut std::vec::IntoIter<Value>,
-        marks: &mut Vec<String>,
-    ) -> Result<Value, RuntimeError> {
-        match key {
-            SliceKeyTree::Leaf(k) => {
-                let v = vals.next().unwrap_or(Value::NIL);
-                Self::bind_array_multidim(
-                    container,
-                    std::slice::from_ref(k),
-                    Value::bound_element(v.clone()),
-                )?;
-                marks.push(Self::encode_element_index(k));
-                Ok(v)
-            }
-            SliceKeyTree::Nested(children, _lazy_origin) => {
-                let mut out = Vec::with_capacity(children.len());
-                for child in children {
-                    out.push(Self::bind_slice_key_tree(container, child, vals, marks)?);
-                }
-                Ok(Value::array(out))
-            }
         }
     }
 
@@ -337,7 +92,7 @@ impl Interpreter {
     ) -> Option<RuntimeError> {
         let view = target.view();
         // Scalar numeric/string values do neither protocol.
-        let bare_scalar = Self::is_bare_scalar(target);
+        let bare_scalar = is_bare_scalar(target);
         if is_positional {
             // A `List`/`Array`/`Range`/`Seq` DOES do Positional, so a positional
             // store into one is a store, refused (or not) by the element rules
@@ -387,7 +142,7 @@ impl Interpreter {
         target_slot: Option<u32>,
         element_share: bool,
     ) -> Result<(), RuntimeError> {
-        let original_var_name = Self::const_str(code, name_idx).to_string();
+        let original_var_name = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
         let original_var_sym = code.const_sym(name_idx);
         // Resolve sigilless alias: if `h` is a sigilless alias for `%a`,
         // operate on `%a` directly so in-place mutations are visible.
@@ -527,7 +282,7 @@ impl Interpreter {
         // with its own `ASSIGN-POS`/`BIND-POS` is handed that `Int`
         // (`@o[2.9] = v` calls `ASSIGN-POS(2, v)`, #15996).
         if is_positional {
-            idx = Self::positional_index_as_int(idx);
+            idx = crate::vm::vm_positional_index_key::positional_index_as_int(idx);
         }
         // ADR-0058: the INDEX may itself be a not-yet-run `.map`/`.grep` Seq
         // (`@n[@n.map(*+0)] = <a b>.sort`, `roast/S32-list/seq.t` #12/#14).
@@ -1244,10 +999,11 @@ impl Interpreter {
             _ => idx,
         };
         let raw_val = self.stack.pop().unwrap_or(Value::NIL);
-        let (val, bind_mode, bind_sources) = match Self::split_bind_index_marker(raw_val) {
-            Ok((value, sources)) => (value, true, sources),
-            Err(raw_val) => (raw_val, false, Vec::new()),
-        };
+        let (val, bind_mode, bind_sources) =
+            match crate::vm::vm_var_assign_ops::split_bind_index_marker(raw_val) {
+                Ok((value, sources)) => (value, true, sources),
+                Err(raw_val) => (raw_val, false, Vec::new()),
+            };
         // `$a[i] := v` on a `$` holding a type object: `Any.BIND-POS` wants a
         // defined invocant, so rakudo dies instead of vivifying an Array
         // (#20576). (The associative `$d<k> := v` does vivify.)
@@ -1511,7 +1267,7 @@ impl Interpreter {
                     }
                     _ => (val.clone(), None),
                 };
-                if Self::store_into_storage_backed_instance(
+                if crate::vm::vm_storage_backed_instance::store_into_storage_backed_instance(
                     &inst,
                     &key.to_string(),
                     true,
@@ -1555,7 +1311,10 @@ impl Interpreter {
             };
             // A package stash publishes an `our` scalar as the variable's own
             // cell: `$stash<$v> = 1` stores through it (#16920).
-            if !bind_mode && let Some(mut cell) = Self::stash_element_cell(&inst, &key_val) {
+            if !bind_mode
+                && let Some(mut cell) =
+                    crate::vm::vm_index_var_ref::stash_element_cell(&inst, &key_val)
+            {
                 Value::assign_element_slot(&mut cell, val.clone());
                 self.stack.push(val.clone());
                 return Ok(());
@@ -1700,7 +1459,7 @@ impl Interpreter {
                 Self::pair_subscript_aggregate(t, Some(idx.to_string_value().as_str()))
             })
         {
-            Self::store_into_pair_aggregate(&aggregate, val.clone());
+            store_into_pair_aggregate(&aggregate, val.clone());
             self.stack.push(val);
             return Ok(());
         }
@@ -1798,7 +1557,7 @@ impl Interpreter {
                 let list_container_hit = if let ValueView::Array(items, kind) = target_val.view()
                     && (kind == crate::value::ArrayKind::List
                         || kind == crate::value::ArrayKind::ItemList)
-                    && let Some(i) = Self::index_to_usize(&idx)
+                    && let Some(i) = crate::vm::vm_var_multidim_helpers::index_to_usize(&idx)
                     && matches!(
                         items.get(i).map(Value::view),
                         Some(ValueView::Scalar(_) | ValueView::ContainerRef(_))
@@ -1914,7 +1673,7 @@ impl Interpreter {
                     let indices = keys
                         .iter()
                         .map(|k| {
-                            Self::index_to_usize(k)
+                            crate::vm::vm_var_multidim_helpers::index_to_usize(k)
                                 .ok_or_else(|| RuntimeError::new("Index out of range"))
                         })
                         .collect::<Result<Vec<_>, _>>()?;
@@ -1950,7 +1709,7 @@ impl Interpreter {
                     .unwrap_or_default();
                     self.stack.push(Value::array(assigned));
                     return Ok(());
-                } else if let Some(pos) = Self::index_to_usize(&idx) {
+                } else if let Some(pos) = crate::vm::vm_var_multidim_helpers::index_to_usize(&idx) {
                     // Full-width element value, stored unconverted: encode_elems
                     // masks to the node's element width (Buf[uint64] keeps all
                     // 8 bytes) and coerces via `elem_to_u64`. Pre-converting
@@ -2004,7 +1763,7 @@ impl Interpreter {
                 _ => None,
             };
             if let Some((elem, base)) = carray_target
-                && let Some(pos) = Self::index_to_usize(&idx)
+                && let Some(pos) = crate::vm::vm_var_multidim_helpers::index_to_usize(&idx)
                 && self
                     .native_carray_element_assign(&elem, base, pos, &val)
                     .is_some()
@@ -2013,7 +1772,7 @@ impl Interpreter {
                 return Ok(());
             }
         }
-        let encoded_idx = Self::encode_element_index(&idx);
+        let encoded_idx = crate::vm::vm_var_index_tracking::encode_element_index(&idx);
         // The same refusal for an entry `%h.BIND-KEY($k, 42)` bound to a bare
         // value: that entry is a read-only cell rather than a name-keyed marker.
         if !bind_mode
@@ -2076,7 +1835,9 @@ impl Interpreter {
                             h.insert(k, v);
                         });
                     }
-                } else if let Some(idx_usize) = Self::index_to_usize(key) {
+                } else if let Some(idx_usize) =
+                    crate::vm::vm_var_multidim_helpers::index_to_usize(key)
+                {
                     // For array variables with junction index, use numeric indices
                     // (descend through any `:=`-bound cell, same as the hash arm).
                     // The clone shares the node, so the write lands in place
@@ -2129,9 +1890,9 @@ impl Interpreter {
                     // across ALL leaves; assignment (`=`) uses the lazy-origin
                     // boundary rule.
                     let max_index = if bind_mode {
-                        Self::slice_key_tree_max_index_all(&top_tree)
+                        slice_key_tree_max_index_all(&top_tree)
                     } else {
-                        Self::slice_key_tree_max_index(&top_tree)
+                        slice_key_tree_max_index(&top_tree)
                     };
                     if let Some(max_idx) = max_index {
                         container
@@ -2146,9 +1907,9 @@ impl Interpreter {
                     let mut vals_iter = vals.into_iter();
                     let mut marks: Vec<String> = Vec::new();
                     let result = if bind_mode {
-                        Self::bind_slice_key_tree(container, &top_tree, &mut vals_iter, &mut marks)?
+                        bind_slice_key_tree(container, &top_tree, &mut vals_iter, &mut marks)?
                     } else {
-                        Self::assign_slice_key_tree(
+                        assign_slice_key_tree(
                             container,
                             &top_tree,
                             boundary_len,
@@ -2156,7 +1917,7 @@ impl Interpreter {
                             &mut vals_iter,
                             &mut marks,
                         )?;
-                        Self::read_slice_key_tree(container, &top_tree, boundary_len)
+                        read_slice_key_tree(container, &top_tree, boundary_len)
                     };
                     for encoded in marks {
                         self.mark_initialized_index(place, &var_name, encoded);
@@ -2303,31 +2064,39 @@ impl Interpreter {
                     let mut assigned_values: Vec<Value> = Vec::new();
                     let empty_slice = keys.is_empty();
                     if is_shaped {
-                        let depth = Self::array_depth(container);
+                        let depth = crate::vm::vm_var_multidim_helpers::array_depth(container);
                         if depth <= 1 && keys.len() > 1 {
                             // 1D shaped array with multiple indices: slice
                             // assignment, padded like the flat one below.
                             for (i, key) in keys.iter().enumerate() {
-                                let v = Self::slice_rhs_value(&vals, i, &pad);
+                                let v = crate::vm::vm_var_assign_coerce::slice_rhs_value(
+                                    &vals, i, &pad,
+                                );
                                 assigned_values.push(v.clone());
                                 if bind_mode {
-                                    Self::bind_array_multidim(
+                                    crate::vm::vm_var_multidim_helpers::bind_array_multidim(
                                         container,
                                         std::slice::from_ref(key),
                                         Value::bound_element(v),
                                     )?;
                                 } else {
-                                    Self::assign_array_multidim(
+                                    crate::vm::vm_var_multidim_helpers::assign_array_multidim(
                                         container,
                                         std::slice::from_ref(key),
                                         v,
                                     )?;
                                 }
-                                initialized_marks.push(Self::encode_element_index(key));
+                                initialized_marks.push(
+                                    crate::vm::vm_var_index_tracking::encode_element_index(key),
+                                );
                             }
                         } else {
                             // Multidimensional indexing: @arr[0;0] = 'x'
-                            Self::assign_array_multidim(container, keys.as_ref(), val.clone())?;
+                            crate::vm::vm_var_multidim_helpers::assign_array_multidim(
+                                container,
+                                keys.as_ref(),
+                                val.clone(),
+                            )?;
                             initialized_marks.push(encoded_idx.clone());
                         }
                     } else if keys.is_empty() {
@@ -2343,7 +2112,7 @@ impl Interpreter {
                         } else {
                             0
                         };
-                        if let Some(max_idx) = Self::slice_key_tree_max_index(top_tree) {
+                        if let Some(max_idx) = slice_key_tree_max_index(top_tree) {
                             container
                                 .with_array_mut(|items, _| -> Result<(), RuntimeError> {
                                     // Container identity (§3): resize in place.
@@ -2364,7 +2133,7 @@ impl Interpreter {
                                 .transpose()?;
                         }
                         let mut vals_iter = vals.into_iter();
-                        Self::assign_slice_key_tree(
+                        assign_slice_key_tree(
                             container,
                             top_tree,
                             boundary_len,
@@ -2373,13 +2142,13 @@ impl Interpreter {
                             &mut initialized_marks,
                         )?;
                         nested_result =
-                            Some(Self::read_slice_key_tree(container, top_tree, boundary_len));
+                            Some(read_slice_key_tree(container, top_tree, boundary_len));
                     } else {
                         // Flat slice assignment: @a[2,3,4,6] = <foo bar foo bar>
                         // Auto-extend the array to accommodate all indices
                         let max_idx = keys
                             .iter()
-                            .filter_map(Self::index_to_usize)
+                            .filter_map(crate::vm::vm_var_multidim_helpers::index_to_usize)
                             .max()
                             .unwrap_or(0);
                         container
@@ -2407,22 +2176,24 @@ impl Interpreter {
                         // typed target pads with its element type
                         // (`my Int @a` with `Int`, `my int @a` with `0`).
                         for (i, key) in keys.iter().enumerate() {
-                            let v = Self::slice_rhs_value(&vals, i, &pad);
+                            let v =
+                                crate::vm::vm_var_assign_coerce::slice_rhs_value(&vals, i, &pad);
                             assigned_values.push(v.clone());
                             if bind_mode {
-                                Self::bind_array_multidim(
+                                crate::vm::vm_var_multidim_helpers::bind_array_multidim(
                                     container,
                                     std::slice::from_ref(key),
                                     Value::bound_element(v),
                                 )?;
                             } else {
-                                Self::assign_array_multidim(
+                                crate::vm::vm_var_multidim_helpers::assign_array_multidim(
                                     container,
                                     std::slice::from_ref(key),
                                     v,
                                 )?;
                             }
-                            initialized_marks.push(Self::encode_element_index(key));
+                            initialized_marks
+                                .push(crate::vm::vm_var_index_tracking::encode_element_index(key));
                         }
                     }
                     for encoded in initialized_marks {
@@ -2471,7 +2242,9 @@ impl Interpreter {
                         self.place_env_get_sym(place, var_sym).map(Value::view)
                         && matches!(sym.resolve().as_str(), "MixHash" | "BagHash" | "SetHash")
                     {
-                        let empty = Self::empty_mutable_quanthash(&sym.resolve());
+                        let empty = crate::vm::vm_quanthash_autoviv::empty_mutable_quanthash(
+                            &sym.resolve(),
+                        );
                         self.place_env_insert(place, &var_name, empty);
                     }
                     let (is_set, is_bag, is_mix, is_mut) =
@@ -2511,13 +2284,13 @@ impl Interpreter {
                                         let b = crate::value::gc_data_mut(bag);
                                         if count == num_bigint::BigInt::from(0) {
                                             b.remove(&str_key);
-                                            Self::forget_quanthash_object_key(
+                                            forget_quanthash_object_key(
                                                 &mut b.original_keys,
                                                 &str_key,
                                             );
                                         } else {
                                             b.insert(str_key.clone(), count.clone());
-                                            Self::record_quanthash_object_key(
+                                            record_quanthash_object_key(
                                                 &mut b.original_keys,
                                                 &str_key,
                                                 key_val,
@@ -2534,13 +2307,13 @@ impl Interpreter {
                                         let m = crate::value::gc_data_mut(mix);
                                         if weight == 0.0 {
                                             m.remove(&str_key);
-                                            Self::forget_quanthash_object_key(
+                                            forget_quanthash_object_key(
                                                 &mut m.original_keys,
                                                 &str_key,
                                             );
                                         } else {
                                             m.insert(str_key.clone(), weight.clone());
-                                            Self::record_quanthash_object_key(
+                                            record_quanthash_object_key(
                                                 &mut m.original_keys,
                                                 &str_key,
                                                 key_val,
@@ -2557,14 +2330,14 @@ impl Interpreter {
                                         let s = crate::value::gc_data_mut(set);
                                         if present {
                                             s.insert(str_key.clone());
-                                            Self::record_quanthash_object_key(
+                                            record_quanthash_object_key(
                                                 &mut s.original_keys,
                                                 &str_key,
                                                 key_val,
                                             );
                                         } else {
                                             s.remove(&str_key);
-                                            Self::forget_quanthash_object_key(
+                                            forget_quanthash_object_key(
                                                 &mut s.original_keys,
                                                 &str_key,
                                             );
@@ -2699,7 +2472,7 @@ impl Interpreter {
                                 // slice, so `%h<a b> = 1` filled both keys and
                                 // `%j{1,2,3} = "z","y"` repeated `"z"`; the
                                 // hyper spelling keeps the cycle.
-                                Self::slice_rhs_value(&vals, i, &pad)
+                                crate::vm::vm_var_assign_coerce::slice_rhs_value(&vals, i, &pad)
                             };
                             assigned_values.push(v.clone());
                             if bind_mode
@@ -2922,12 +2695,13 @@ impl Interpreter {
                 } else {
                     &idx
                 };
-                let range_slice =
-                    if let Some(indices) = Self::slice_indices_from_index(idx_for_slice) {
-                        Some((indices, self.assignment_rhs_values(&val)?))
-                    } else {
-                        None
-                    };
+                let range_slice = if let Some(indices) =
+                    crate::vm::vm_var_assign_typed::slice_indices_from_index(idx_for_slice)
+                {
+                    Some((indices, self.assignment_rhs_values(&val)?))
+                } else {
+                    None
+                };
                 // Per-element type check for slice assignment to a typed array,
                 // e.g. `my Array @x; @x[0,2] = 2, 3` must reject each Int element.
                 if let Some((_, ref rhs_values)) = range_slice
@@ -3154,7 +2928,9 @@ impl Interpreter {
                         )
                     {
                         let new_container =
-                            Self::autoviv_quanthash_with_key(type_name, &key, &idx, &val)?;
+                            crate::vm::vm_quanthash_autoviv::autoviv_quanthash_with_key(
+                                type_name, &key, &idx, &val,
+                            )?;
                         self.place_env_insert(place, &var_name, new_container);
                         // A SetHash element assignment evaluates to the key's Bool
                         // existence (`$sh<k> = 2` is `Bool::True`), not the RHS.
@@ -3275,7 +3051,7 @@ impl Interpreter {
                             if use_which {
                                 hd.original_keys
                                     .get_or_insert_with(ValueMap::default)
-                                    .insert(key.clone(), Self::object_hash_key_value(&idx));
+                                    .insert(key.clone(), object_hash_key_value(&idx));
                             }
                         })
                         .is_some();
@@ -3283,7 +3059,7 @@ impl Interpreter {
                         // Handled by the Hash arm above.
                     } else if matches!(container.view(), ValueView::Array(..)) {
                         if crate::runtime::utils::is_shaped_array(container) {
-                            Self::store_shaped_index(
+                            crate::vm::vm_var_multidim_helpers::store_shaped_index(
                                 container,
                                 &idx,
                                 &val,
@@ -3328,12 +3104,14 @@ impl Interpreter {
                             for (offset, i) in slice_indices.iter().enumerate() {
                                 let key = Value::int(*i as i64);
                                 let v = vals.get(offset).cloned().unwrap_or(Value::NIL);
-                                Self::assign_array_multidim(
+                                crate::vm::vm_var_multidim_helpers::assign_array_multidim(
                                     container,
                                     std::slice::from_ref(&key),
                                     v,
                                 )?;
-                                range_initialized_marks.push(Self::encode_element_index(&key));
+                                range_initialized_marks.push(
+                                    crate::vm::vm_var_index_tracking::encode_element_index(&key),
+                                );
                             }
                         } else if matches!(idx.view(), ValueView::Num(f) if !f.is_finite()) {
                             // `@a[Inf] = ...` / `@a[NaN] = ...`: a non-finite
@@ -3343,7 +3121,9 @@ impl Interpreter {
                                 "X::Numeric::CannotConvert: Cannot convert {} to Int",
                                 idx.to_string_value()
                             )));
-                        } else if let Some(i) = Self::index_to_usize(&idx) {
+                        } else if let Some(i) =
+                            crate::vm::vm_var_multidim_helpers::index_to_usize(&idx)
+                        {
                             container
                                     .with_array_mut(|items, _| -> Result<(), RuntimeError> {
                                     let is_self_array_ref = matches!(
@@ -3395,14 +3175,14 @@ impl Interpreter {
                                                 Some((source_name.clone(), cell.clone()));
                                         }
                                     } else if let Some((source_name, source_index)) =
-                                        Self::varref_target(&arr[i])
+                                        crate::vm::vm_var_assign_ops::varref_target(&arr[i])
                                     {
                                         pending_varref_update =
                                             Some((source_name.clone(), source_index, val.clone()));
                                         // A var-ref element is never `Nil`.
                                         arr.store_element(
                                             i,
-                                            Self::make_varref_value(
+                                            crate::vm::vm_var_assign_ops::make_varref_value(
                                                 source_name,
                                                 val.clone(),
                                                 source_index,
@@ -3453,7 +3233,7 @@ impl Interpreter {
                         {
                             // Negative index from WhateverCode resolution
                             // (e.g. @arr[*-1] = 42 on empty array)
-                            return Err(Self::make_out_of_range_error(i));
+                            return Err(crate::vm::vm_var_assign_typed::make_out_of_range_error(i));
                         } else {
                             return Err(RuntimeError::new("Index out of bounds"));
                         }
@@ -3464,8 +3244,12 @@ impl Interpreter {
                         // Autovivify typed containers: MixHash, BagHash, SetHash
                         // (the store key is the `.WHICH` string; record the key
                         // object so `.keys` reports it).
-                        *container =
-                            Self::autoviv_quanthash_with_key(&sym.resolve(), &key, &idx, &val)?;
+                        *container = crate::vm::vm_quanthash_autoviv::autoviv_quanthash_with_key(
+                            &sym.resolve(),
+                            &key,
+                            &idx,
+                            &val,
+                        )?;
                     } else if let Some(res) = {
                         let container_snapshot = container.clone();
                         container.with_set_mut(|set, is_mutable| {
@@ -3478,10 +3262,10 @@ impl Interpreter {
                             let present = val.truthy();
                             if present {
                                 s.insert(key.clone());
-                                Self::record_quanthash_object_key(&mut s.original_keys, &key, &idx);
+                                record_quanthash_object_key(&mut s.original_keys, &key, &idx);
                             } else {
                                 s.remove(&key);
-                                Self::forget_quanthash_object_key(&mut s.original_keys, &key);
+                                forget_quanthash_object_key(&mut s.original_keys, &key);
                             }
                             setty_bool_result = Some(Value::truth(present));
                             Ok(())
@@ -3500,10 +3284,10 @@ impl Interpreter {
                             let count = Self::bag_assignment_count(&val)?;
                             if count == num_bigint::BigInt::from(0) {
                                 b.remove(&key);
-                                Self::forget_quanthash_object_key(&mut b.original_keys, &key);
+                                forget_quanthash_object_key(&mut b.original_keys, &key);
                             } else {
                                 b.insert(key.clone(), count);
-                                Self::record_quanthash_object_key(&mut b.original_keys, &key, &idx);
+                                record_quanthash_object_key(&mut b.original_keys, &key, &idx);
                             }
                             Ok(())
                         })
@@ -3521,10 +3305,10 @@ impl Interpreter {
                             let weight = Self::mix_assignment_weight(&val)?;
                             if weight == 0.0 {
                                 m.remove(&key);
-                                Self::forget_quanthash_object_key(&mut m.original_keys, &key);
+                                forget_quanthash_object_key(&mut m.original_keys, &key);
                             } else {
                                 m.insert(key.clone(), weight);
-                                Self::record_quanthash_object_key(&mut m.original_keys, &key, &idx);
+                                record_quanthash_object_key(&mut m.original_keys, &key, &idx);
                             }
                             Ok(())
                         })
@@ -3535,7 +3319,8 @@ impl Interpreter {
                         // Array if subscript was positional, else Hash.
                         if (var_name.starts_with('@')
                             || (is_positional && !var_name.starts_with('%')))
-                            && let Some(i) = Self::index_to_usize(&idx)
+                            && let Some(i) =
+                                crate::vm::vm_var_multidim_helpers::index_to_usize(&idx)
                         {
                             let mut arr = vec![Value::package(crate::symbol::wk::any()); i + 1];
                             // ADR-0040 slice 1: itemize the stored value.
@@ -3566,7 +3351,7 @@ impl Interpreter {
                             let mut hash_val = Value::hash(hash);
                             if use_which {
                                 let mut orig = ValueMap::default();
-                                orig.insert(key.clone(), Self::object_hash_key_value(&idx));
+                                orig.insert(key.clone(), object_hash_key_value(&idx));
                                 hash_val = runtime::utils::set_hash_original_keys(hash_val, orig);
                             }
                             *container = if var_name.starts_with(['@', '%']) {
@@ -3580,7 +3365,7 @@ impl Interpreter {
                 } else {
                     // Autovivify the missing variable
                     if (var_name.starts_with('@') || (is_positional && !var_name.starts_with('%')))
-                        && let Some(i) = Self::index_to_usize(&idx)
+                        && let Some(i) = crate::vm::vm_var_multidim_helpers::index_to_usize(&idx)
                     {
                         let mut arr = vec![Value::package(crate::symbol::wk::any()); i + 1];
                         // ADR-0040 slice 1: itemize the stored value.
@@ -3599,7 +3384,7 @@ impl Interpreter {
                         let mut hash_val = Value::hash(hash);
                         if use_which {
                             let mut orig = ValueMap::default();
-                            orig.insert(key.clone(), Self::object_hash_key_value(&idx));
+                            orig.insert(key.clone(), object_hash_key_value(&idx));
                             hash_val = runtime::utils::set_hash_original_keys(hash_val, orig);
                         }
                         self.place_env_insert(place, &var_name, hash_val);
@@ -3809,10 +3594,11 @@ impl Interpreter {
         };
         // `PROCESS::<$REPO> := $repo` arrives as a bind marker; unwrap it
         // so the bound value (not the marker Pair) becomes the dynamic.
-        let (val, bind_sources, is_bind) = match Self::split_bind_index_marker(val) {
-            Ok((bound, sources)) => (bound, sources, true),
-            Err(plain) => (plain, Vec::new(), false),
-        };
+        let (val, bind_sources, is_bind) =
+            match crate::vm::vm_var_assign_ops::split_bind_index_marker(val) {
+                Ok((bound, sources)) => (bound, sources, true),
+                Err(plain) => (plain, Vec::new(), false),
+            };
         if !is_bind && env_key.starts_with('*') {
             // An assignment (re)creates the container a bind removed.
             self.lexicals.unmark_readonly(&env_key);
@@ -3844,8 +3630,10 @@ impl Interpreter {
         } else if env_key.starts_with('%') {
             self.coerce_hash_var_value(None, &env_key, val, None)?
         } else {
-            let stored =
-                Self::itemize_scalar_store(&env_key, Self::normalize_scalar_assignment_value(val));
+            let stored = Self::itemize_scalar_store(
+                &env_key,
+                crate::vm::vm_var_assign_typed::normalize_scalar_assignment_value(val),
+            );
             // `PROCESS::<$x> = Nil` decays to the `Any` type object, matching
             // an ordinary untyped scalar assignment (`reset_nil_untyped_scalar`,
             // the same helper `SetLocal` uses) — see
@@ -3874,7 +3662,7 @@ impl Interpreter {
         code: &CompiledCode,
         stash_name_idx: u32,
     ) -> Result<(), RuntimeError> {
-        let stash_name = Self::const_str(code, stash_name_idx);
+        let stash_name = crate::vm::vm_value_helpers::const_str(code, stash_name_idx);
         // The compiler emits this op for PROCESS::, OUR:: and a named
         // package's stash (see compile_index_assign).
         let key = self.stack.pop().unwrap_or(Value::NIL);
@@ -3928,13 +3716,13 @@ impl Interpreter {
         stash_name_idx: u32,
         key_name_idx: u32,
     ) -> Result<(), RuntimeError> {
-        let stash_name = Self::const_str(code, stash_name_idx);
+        let stash_name = crate::vm::vm_value_helpers::const_str(code, stash_name_idx);
         // `PROCESS::<$name> = value` sets the process-level dynamic variable, so
         // a later `$*name` (stored in the env as `*name`) resolves to it. This is
         // how `Rakudo::Internals.REGISTER-DYNAMIC` installs defaults (e.g.
         // DBIish's `$*DBI-DEFS`).
         if stash_name == "PROCESS::" {
-            let raw_key = Self::const_str(code, key_name_idx).to_string();
+            let raw_key = crate::vm::vm_value_helpers::const_str(code, key_name_idx).to_string();
             let val = self.stack.pop().unwrap_or(Value::NIL);
             let stored = self.store_process_dynamic(&raw_key, val, Some(code))?;
             // An assignment is an expression: leave the assigned value on the
@@ -3946,9 +3734,10 @@ impl Interpreter {
         // `CALLER::<$_> := v` binds the calling frame's own `$_` (or `$/`,
         // `$!`), which the caller sees once the call returns (#17453).
         if stash_name == "CALLER::" {
-            let key = &Self::const_str(code, key_name_idx)[1..];
+            let key = &crate::vm::vm_value_helpers::const_str(code, key_name_idx)[1..];
             let val = self.stack.pop().unwrap_or(Value::NIL);
-            let (plain, is_bind) = match Self::split_bind_index_marker(val) {
+            let (plain, is_bind) = match crate::vm::vm_var_assign_ops::split_bind_index_marker(val)
+            {
                 Ok((bound, _)) => (bound, true),
                 Err(plain) => (plain, false),
             };
@@ -3964,7 +3753,7 @@ impl Interpreter {
         // the dynamic chain then ends in `GLOBAL` and `PROCESS`, so a `$*x`
         // no frame binds is bound where the chain finds it.
         if stash_name == "DYNAMIC::" {
-            let raw_key = Self::const_str(code, key_name_idx).to_string();
+            let raw_key = crate::vm::vm_value_helpers::const_str(code, key_name_idx).to_string();
             let val = self.stack.pop().unwrap_or(Value::NIL);
             let (sigil, bare) = (&raw_key[..1], &raw_key[2..]);
             // The env key of the dynamic: `*x`, `@*x`, `%*x`, `&*x`.
@@ -3974,7 +3763,7 @@ impl Interpreter {
                 format!("{sigil}*{bare}")
             };
             if self.dynamic_declared_lexically(&env_key) {
-                let plain = match Self::split_bind_index_marker(val) {
+                let plain = match crate::vm::vm_var_assign_ops::split_bind_index_marker(val) {
                     Ok((bound, _)) => bound,
                     Err(plain) => plain,
                 };
@@ -3995,7 +3784,7 @@ impl Interpreter {
                 .get_env_with_main_alias(&global)
                 .is_some_and(|v| !v.is_nil())
             {
-                let plain = match Self::split_bind_index_marker(val) {
+                let plain = match crate::vm::vm_var_assign_ops::split_bind_index_marker(val) {
                     Ok((bound, _)) => bound,
                     Err(plain) => plain,
                 };
@@ -4016,7 +3805,7 @@ impl Interpreter {
             return Ok(());
         }
         if stash_name == "CALLER::LEXICAL::" {
-            let raw_key = Self::const_str(code, key_name_idx);
+            let raw_key = crate::vm::vm_value_helpers::const_str(code, key_name_idx);
             let name = raw_key.strip_prefix('$').unwrap_or(raw_key).to_string();
             let val = self.stack.pop().unwrap_or(Value::NIL);
             loan_env!(self, set_caller_lexical_var(&name, 1, val.clone()))?;
@@ -4029,7 +3818,7 @@ impl Interpreter {
             )));
         }
 
-        let raw_key = Self::const_str(code, key_name_idx);
+        let raw_key = crate::vm::vm_value_helpers::const_str(code, key_name_idx);
         let resolved_name = if let Some(name) = raw_key.strip_prefix('$') {
             name.to_string()
         } else {
@@ -4048,7 +3837,7 @@ impl Interpreter {
             } else {
                 Self::itemize_scalar_store(
                     &resolved_name,
-                    Self::normalize_scalar_assignment_value(val),
+                    crate::vm::vm_var_assign_typed::normalize_scalar_assignment_value(val),
                 )
             };
 
@@ -4094,7 +3883,7 @@ impl Interpreter {
     /// invalidates its own slot and must not read a by-name env mirror here.
     // Cost: O(1) expected for the local lookup and env read.
     fn restore_named_nested_store_local(&mut self, code: &CompiledCode, name_idx: u32) {
-        let var_name = Self::const_str(code, name_idx).to_string();
+        let var_name = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
         if let Some(slot) = self.find_local_slot(code, &var_name)
             && matches!(self.locals[slot].view(), ValueView::Nil)
             && let Some(updated) = self.env().get(&var_name).cloned()
@@ -4135,32 +3924,18 @@ impl Interpreter {
         );
         if result.is_err()
             && matches!(
-                self.store_place(code, target_slot, false, Self::const_str(code, name_idx)),
+                self.store_place(
+                    code,
+                    target_slot,
+                    false,
+                    crate::vm::vm_value_helpers::const_str(code, name_idx)
+                ),
                 StorePlace::Named
             )
         {
             self.restore_named_nested_store_local(code, name_idx);
         }
         result
-    }
-
-    // Cost: O(n), n = range length.
-    pub(super) fn finite_int_range_as_list(idx: &Value) -> Option<Value> {
-        let items: Vec<Value> = match idx.view() {
-            ValueView::Range(a, b) if b != i64::MAX => (a..=b).map(Value::int).collect(),
-            ValueView::RangeExcl(a, b) if b != i64::MAX => (a..b).map(Value::int).collect(),
-            ValueView::RangeExclStart(a, b) if b != i64::MAX => {
-                ((a + 1)..=b).map(Value::int).collect()
-            }
-            ValueView::RangeExclBoth(a, b) if b != i64::MAX => {
-                ((a + 1)..b).map(Value::int).collect()
-            }
-            _ => return None,
-        };
-        Some(Value::array_with_kind(
-            crate::gc::Gc::new(crate::value::ArrayData::new(items)),
-            crate::value::ArrayKind::List,
-        ))
     }
 
     fn exec_index_assign_expr_nested_op_body(
@@ -4181,7 +3956,7 @@ impl Interpreter {
         ) {
             return result;
         }
-        let var_name = Self::const_str(code, name_idx).to_string();
+        let var_name = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
         let var_sym = code.const_sym(name_idx);
         let decl = self.store_decl(code, target_slot, false);
         let place = self.store_place(code, target_slot, false, &var_name);
@@ -4196,19 +3971,19 @@ impl Interpreter {
         // a Bool or a non-integer number names the element its `Int` does
         // (`@range[$which][not $upper] = $mid`, Geo::Basic's geohash).
         let inner_idx = if inner_positional {
-            Self::positional_index_as_int(inner_idx)
+            crate::vm::vm_positional_index_key::positional_index_as_int(inner_idx)
         } else {
             inner_idx
         };
         let outer_idx = if outer_positional {
-            Self::positional_index_as_int(outer_idx)
+            crate::vm::vm_positional_index_key::positional_index_as_int(outer_idx)
         } else {
             outer_idx
         };
         // A finite integer Range as the outer positional subscript
         // (`@a[1][1..2] = <A B>`) is a slice over its elements, same as `(1,2)`.
         let outer_idx = if outer_positional {
-            Self::finite_int_range_as_list(&outer_idx).unwrap_or(outer_idx)
+            finite_int_range_as_list(&outer_idx).unwrap_or(outer_idx)
         } else {
             outer_idx
         };
@@ -4233,7 +4008,7 @@ impl Interpreter {
         let slice_keys = if outer_positional && !is_bind_value {
             match inner_idx.view() {
                 ValueView::Array(..) => Some(inner_idx.clone()),
-                _ if inner_positional => Self::finite_int_range_as_list(&inner_idx),
+                _ if inner_positional => finite_int_range_as_list(&inner_idx),
                 _ => None,
             }
         } else {
@@ -4447,7 +4222,10 @@ impl Interpreter {
                 // through to the generic Hash/Array walk — whose root is this
                 // object, not a container, so the write was dropped.
                 if let Some(mut container) =
-                    Self::lvalue_object_step_container(&returned, outer_positional)
+                    crate::vm::vm_lvalue_object_subscript::lvalue_object_step_container(
+                        &returned,
+                        outer_positional,
+                    )
                 {
                     // A `*-1`-style subscript resolves against the container it
                     // indexes, which is only known now the step produced it.
@@ -4456,7 +4234,7 @@ impl Interpreter {
                     } else {
                         outer_idx
                     };
-                    Self::assign_into_nested_container_keyed(
+                    assign_into_nested_container_keyed(
                         &mut container,
                         &outer_idx.to_string_value(),
                         Some(&outer_idx),
@@ -4554,9 +4332,13 @@ impl Interpreter {
         // `:=` bind replaces the element container rather than storing into
         // it, so `Nil` stays `Nil` there too.
         let row_structure = self.chained_root_guard(place, &var_name);
-        let row = self
-            .place_env_get_sym(place, var_sym)
-            .and_then(|root| Self::subscript_peek_step(root, &inner_key, inner_positional));
+        let row = self.place_env_get_sym(place, var_sym).and_then(|root| {
+            crate::vm::vm_var_assign_bind_path::subscript_peek_step(
+                root,
+                &inner_key,
+                inner_positional,
+            )
+        });
         let bound_leaf_cell = (!is_bind_value)
             .then(|| {
                 row.as_ref().and_then(|row| {
@@ -4592,7 +4374,7 @@ impl Interpreter {
         if let Some(root) = self.place_env_get_sym(place, var_sym).cloned() {
             let inner_key_for_pair = (!inner_positional).then_some(inner_key.as_str());
             if let Some(mut aggregate) = Self::pair_subscript_aggregate(&root, inner_key_for_pair) {
-                Self::assign_into_nested_container(&mut aggregate, &outer_key, val.clone())?;
+                assign_into_nested_container(&mut aggregate, &outer_key, val.clone())?;
                 self.stack.push(val);
                 return Ok(());
             }
@@ -4609,11 +4391,15 @@ impl Interpreter {
             if !outer_positional
                 && let Some(step) = {
                     let _structure = self.chained_root_guard(place, &var_name);
-                    Self::subscript_peek_step(&root, &inner_key, inner_positional)
+                    crate::vm::vm_var_assign_bind_path::subscript_peek_step(
+                        &root,
+                        &inner_key,
+                        inner_positional,
+                    )
                 }
                 && let Some(aggregate) = Self::pair_subscript_aggregate(&step, Some(&outer_key))
             {
-                Self::store_into_pair_aggregate(&aggregate, val_unitemized);
+                store_into_pair_aggregate(&aggregate, val_unitemized);
                 self.stack.push(val);
                 return Ok(());
             }
@@ -4739,8 +4525,13 @@ impl Interpreter {
         if !is_bind_value
             && let Some(mut slot) = {
                 let _structure = self.chained_root_guard(place, &var_name);
-                self.place_env_get_sym(place, var_sym)
-                    .and_then(|root| Self::subscript_peek_step(root, &inner_key, inner_positional))
+                self.place_env_get_sym(place, var_sym).and_then(|root| {
+                    crate::vm::vm_var_assign_bind_path::subscript_peek_step(
+                        root,
+                        &inner_key,
+                        inner_positional,
+                    )
+                })
             }
         {
             self.prepare_bound_cell_for_chained_store(&mut slot, outer_positional)?;
@@ -4752,7 +4543,10 @@ impl Interpreter {
             .and_then(|container| {
                 // An `is Array` subclass root is mutated through its backing
                 // storage, shared with the instance (#12907).
-                let mut storage = Self::storage_backed_step_target(container, inner_positional);
+                let mut storage = crate::vm::vm_storage_backed_instance::storage_backed_step_target(
+                    container,
+                    inner_positional,
+                );
                 let container = storage.as_mut().unwrap_or(container);
                 let _struct_guard = crate::value::container_lock::ContainerStructGuard::acquire_for(
                     nested_cell_addr,
@@ -4774,18 +4568,14 @@ impl Interpreter {
                     // `@a[0]` from `Buf[uint64]` into a plain `Array`). Write
                     // through its element storage directly instead, mirroring
                     // the single-level `$buf[i] = v` arm above.
-                    if Self::write_buf_element_if_buf_instance(
-                        &arr[inner_i],
-                        &outer_key,
-                        val.clone(),
-                    )? {
+                    if write_buf_element_if_buf_instance(&arr[inner_i], &outer_key, val.clone())? {
                         return Ok(true);
                     }
                     // An `is Hash` / `is Array` subclass instance in the slot
                     // (`@a[0]<k> = v` with `@a[0]` a `PDF::COS::Dict`) takes
                     // the store into its backing storage; `needs_viv` below
                     // would replace it with a fresh container.
-                    if Self::store_into_storage_backed_instance(
+                    if crate::vm::vm_storage_backed_instance::store_into_storage_backed_instance(
                         &arr[inner_i],
                         &outer_key,
                         outer_positional,
@@ -4802,28 +4592,24 @@ impl Interpreter {
                     // type here, as `@a[0] = v` does, instead of refusing.
                     if arr.value_type.is_none()
                         && let Some(at) =
-                            Self::scalar_slot_position(&arr[inner_i], outer_positional, &outer_key)
+                            scalar_slot_position(&arr[inner_i], outer_positional, &outer_key)
                     {
                         at?;
                         // `value_type` is unset, so a `Nil` decays to `Any`
                         // (or the node's `is default`) without asking for a
                         // nominal type object.
-                        arr.store_elem(
-                            inner_i,
-                            val.clone(),
-                            *outer_kind,
-                            Self::row_nominal_fallback,
-                        )
-                        .map_err(|native| {
-                            native
-                                .into_error(crate::value::NativeNilStoreOp::Element(inner_i as i64))
-                        })?;
+                        arr.store_elem(inner_i, val.clone(), *outer_kind, row_nominal_fallback)
+                            .map_err(|native| {
+                                native.into_error(crate::value::NativeNilStoreOp::Element(
+                                    inner_i as i64,
+                                ))
+                            })?;
                         return Ok(true);
                     }
                     // A slot that already holds a DEFINED non-container value
                     // is not autovivifiable: rakudo refuses the store instead
                     // of clobbering the value.
-                    if let Some(err) = Self::subscript_descent_refusal_at(
+                    if let Some(err) = subscript_descent_refusal_at(
                         &arr[inner_i],
                         outer_positional,
                         Some(&outer_key),
@@ -4838,7 +4624,7 @@ impl Interpreter {
                     if let Some(aggregate) =
                         Self::pair_subscript_aggregate(&arr[inner_i], Some(&outer_key))
                     {
-                        Self::store_into_pair_aggregate(&aggregate, val.clone());
+                        store_into_pair_aggregate(&aggregate, val.clone());
                         return Ok(true);
                     }
                     // Autovivify the slot if it's not already a container. A
@@ -4874,7 +4660,7 @@ impl Interpreter {
                     if matches!(arr[inner_i].view(), ValueView::ContainerRef(_)) {
                         // The clone shares the cell, which is all the store
                         // writes through.
-                        Self::assign_into_nested_container_keyed(
+                        assign_into_nested_container_keyed(
                             &mut arr[inner_i].clone(),
                             &outer_key,
                             Some(&outer_idx),
@@ -4909,7 +4695,7 @@ impl Interpreter {
                                     ) && !inner_arr.items().get(j).is_some_and(|v| {
                                         matches!(v.view(), ValueView::ContainerRef(_))
                                     }) {
-                                        return Err(Self::immutable_list_refusal(inner_arr, *kind));
+                                        return Err(immutable_list_refusal(inner_arr, *kind));
                                     }
                                     // Container identity (§3): write through a
                                     // shared inner node (a `ContainerRef` cell
@@ -4917,12 +4703,7 @@ impl Interpreter {
                                     let inner = crate::value::gc_data_mut(inner_arr);
                                     Self::autoviv_resize_tracking(inner, j, native_fill.clone())?;
                                     inner
-                                        .assign_elem(
-                                            j,
-                                            val.clone(),
-                                            *kind,
-                                            Self::row_nominal_fallback,
-                                        )
+                                        .assign_elem(j, val.clone(), *kind, row_nominal_fallback)
                                         .map_err(|native| {
                                             native.into_error(
                                                 crate::value::NativeNilStoreOp::Element(j as i64),
@@ -4936,7 +4717,7 @@ impl Interpreter {
                         r?;
                     } else {
                         let _ = arr[inner_i].clone().with_hash_mut(|inner_hash| {
-                            Self::insert_hash_element_keyed(
+                            insert_hash_element_keyed(
                                 inner_hash,
                                 &outer_key,
                                 Some(&outer_idx),
@@ -4964,8 +4745,13 @@ impl Interpreter {
         if !is_bind_value
             && let Some(mut slot) = {
                 let _structure = self.chained_root_guard(place, &var_name);
-                self.place_env_get_sym(place, var_sym)
-                    .and_then(|root| Self::subscript_peek_step(root, &inner_key, inner_positional))
+                self.place_env_get_sym(place, var_sym).and_then(|root| {
+                    crate::vm::vm_var_assign_bind_path::subscript_peek_step(
+                        root,
+                        &inner_key,
+                        inner_positional,
+                    )
+                })
             }
         {
             self.prepare_bound_cell_for_chained_store(&mut slot, outer_positional)?;
@@ -4977,7 +4763,10 @@ impl Interpreter {
             .and_then(|container| {
                 // An `is Hash` subclass root is mutated through its backing
                 // storage, shared with the instance (#12907).
-                let mut storage = Self::storage_backed_step_target(container, inner_positional);
+                let mut storage = crate::vm::vm_storage_backed_instance::storage_backed_step_target(
+                    container,
+                    inner_positional,
+                );
                 let container = storage.as_mut().unwrap_or(container);
                 let _struct_guard = crate::value::container_lock::ContainerStructGuard::acquire_for(
                     nested_cell_addr,
@@ -5023,7 +4812,7 @@ impl Interpreter {
                     // a non-container target).
                     // An `is Hash` / `is Array` subclass instance takes the
                     // store into its backing storage, as in the array-outer arm.
-                    if Self::store_into_storage_backed_instance(
+                    if crate::vm::vm_storage_backed_instance::store_into_storage_backed_instance(
                         &inner_val.deref_container(),
                         &outer_key,
                         outer_positional,
@@ -5036,7 +4825,7 @@ impl Interpreter {
                     // the entry's own container (#18952), as in the array arm.
                     if untyped
                         && let Some(at) =
-                            Self::scalar_slot_position(inner_val, outer_positional, &outer_key)
+                            scalar_slot_position(inner_val, outer_positional, &outer_key)
                     {
                         at?;
                         *inner_val = val.clone();
@@ -5046,18 +4835,18 @@ impl Interpreter {
                     // store (#21240).
                     if !outer_positional
                         && let Some(done) =
-                            Self::store_into_nested_quanthash(inner_val, &outer_idx, &val)
+                            crate::vm::vm_nested_quanthash_store::store_into_nested_quanthash(
+                                inner_val, &outer_idx, &val,
+                            )
                     {
                         return done;
                     }
-                    if let Some(err) = Self::subscript_descent_refusal_at(
-                        inner_val,
-                        outer_positional,
-                        Some(&outer_key),
-                    ) {
+                    if let Some(err) =
+                        subscript_descent_refusal_at(inner_val, outer_positional, Some(&outer_key))
+                    {
                         return Err(err);
                     }
-                    Self::assign_into_nested_container_keyed(
+                    assign_into_nested_container_keyed(
                         inner_val,
                         &outer_key,
                         Some(&outer_idx),
@@ -5072,55 +4861,6 @@ impl Interpreter {
         }
         self.stack.push(val);
         Ok(())
-    }
-
-    /// If `target` is a Buf/Blob-shaped Instance, write `val` at `pos` through
-    /// its shared element-storage attribute cell and return `true`. `false`
-    /// (no write attempted) for anything else, or for a non-numeric `pos`.
-    /// Used by both nested-index-assign arms (array-outer and the
-    /// `:=`-cell-descending helper below) so a Buf sitting behind a second
-    /// subscript (`@a[0][1] = v`, `%h<k>[1] = v`, or a bound cell to either)
-    /// is written into rather than silently no-op'd or clobbered by the
-    /// generic Array/Hash fallback, which doesn't recognize an Instance as an
-    /// existing container.
-    fn write_buf_element_if_buf_instance(
-        target: &Value,
-        pos: &str,
-        val: Value,
-    ) -> Result<bool, RuntimeError> {
-        let ValueView::Instance {
-            attributes,
-            class_name,
-            ..
-        } = target.view()
-        else {
-            return Ok(false);
-        };
-        if !crate::runtime::utils::is_native_elems_class(&class_name.resolve())
-            || !crate::value::value_buf::has_buf_elems(&attributes)
-        {
-            return Ok(false);
-        }
-        // A Blob is immutable however it is reached (`$m<k>[0] = 9` on a Map
-        // of Blobs), as the direct `$blob[0] = 9` store refuses it.
-        if crate::runtime::utils::is_blob_like_class(&class_name.resolve()) {
-            return Err(RuntimeError::assignment_ro(Some("Blob")));
-        }
-        let Ok(pos) = pos.parse::<usize>() else {
-            return Ok(true);
-        };
-        let mut resize_err = None;
-        crate::value::value_buf::with_buf_elems_mut(&attributes, |buf_arr| {
-            if let Err(e) = Self::autoviv_resize(buf_arr, pos + 1, Value::int(0)) {
-                resize_err = Some(e);
-                return;
-            }
-            buf_arr[pos] = val;
-        });
-        match resize_err {
-            Some(e) => Err(e),
-            None => Ok(true),
-        }
     }
 
     /// Assign `val` into `target[outer_key]`, descending through any chain of
@@ -5275,25 +5015,6 @@ impl Interpreter {
         }
     }
 
-    /// Replace `aggregate`'s contents with `val`, the way rakudo's `.STORE`
-    /// does for the `Array`/`Hash` an associative subscript on a `Pair` reaches
-    /// (see [`Interpreter::pair_subscript_aggregate`]). The node is mutated in
-    /// place so the holding `Pair` — which cannot be replaced — sees it.
-    ///
-    /// The `self`-free twin of
-    /// [`Interpreter::store_into_aggregate_lvalue`](crate::runtime::Interpreter::store_into_aggregate_lvalue):
-    /// several of the callers are inside a container borrow and cannot reach
-    /// `&mut self`. It coerces with the same free functions the `&mut self`
-    /// form ends up in for everything but a user object.
-    pub(crate) fn store_into_pair_aggregate(aggregate: &Value, val: Value) -> bool {
-        let coerced = match aggregate.view() {
-            ValueView::Array(..) => crate::runtime::utils::coerce_to_array(val),
-            ValueView::Hash(_) => crate::runtime::utils::coerce_to_hash(val),
-            _ => return false,
-        };
-        aggregate.replace_container_contents(&coerced)
-    }
-
     /// `$x[i] = val` where `$x` holds a defined value that is not Positional:
     /// index 0 is the variable's own container, which takes `val` through the
     /// ordinary scalar assignment (type check and container identity kept);
@@ -5321,122 +5042,6 @@ impl Interpreter {
         }
     }
 
-    /// What a positional store at `key` into `slot`, an element holding a
-    /// defined bare scalar, does: rakudo's `Any.ASSIGN-POS` stores through
-    /// `AT-POS`, and a defined scalar's `AT-POS(0)` is its own container. So
-    /// index 0 replaces the element (`Some(Ok(()))`) and any other integer
-    /// index is out of range `0..0`. `None` when `slot` is not such a scalar
-    /// or the store is not an integer-positional one (#18952).
-    // Cost: O(k), k = length of `key`.
-    pub(crate) fn scalar_slot_position(
-        slot: &Value,
-        positional: bool,
-        key: &str,
-    ) -> Option<Result<(), RuntimeError>> {
-        if !positional
-            || !(Self::is_bare_scalar(slot)
-                || matches!(slot.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
-            || !crate::runtime::types::value_is_defined(slot)
-        {
-            return None;
-        }
-        match key.parse::<i64>().ok()? {
-            0 => Some(Ok(())),
-            i => Some(Err(RuntimeError::out_of_range(
-                "Index",
-                Value::int(i),
-                "0..0",
-            ))),
-        }
-    }
-
-    /// Whether `value` is a scalar numeric or string value, which does neither
-    /// subscript protocol.
-    // Cost: O(1).
-    pub(crate) fn is_bare_scalar(value: &Value) -> bool {
-        matches!(
-            value.view(),
-            ValueView::Int(_)
-                | ValueView::BigInt(_)
-                | ValueView::Num(_)
-                | ValueView::Str(_)
-                | ValueView::Bool(_)
-                | ValueView::Rat(..)
-                | ValueView::FatRat(..)
-                | ValueView::BigRat(..)
-                | ValueView::Complex(..)
-        )
-    }
-
-    /// [`Interpreter::subscript_descent_refusal_at`] with the key the next
-    /// subscript addresses known, so a `Pair` slot can name the value the store
-    /// would have had to modify (see the `Pair` arm below).
-    pub(crate) fn subscript_descent_refusal_at(
-        slot: &Value,
-        outer_positional: bool,
-        next_key: Option<&str>,
-    ) -> Option<RuntimeError> {
-        if let Some(err) = Self::pair_subscript_store_refusal(slot, outer_positional, next_key) {
-            return Some(err);
-        }
-        // A `Pair` holding a real container IS descendable through that
-        // container; the type-based arm below does not know the shape and would
-        // answer "Type Pair does not support associative indexing".
-        if !outer_positional && Self::pair_subscript_aggregate(slot, next_key).is_some() {
-            return None;
-        }
-        let view = slot.view();
-        let descendable = matches!(
-            view,
-            // A Positional/Associative container, or a `:=`-bound cell holding
-            // one: the store writes through it. Every `ArrayKind` counts —
-            // see the `List` paragraph in the doc comment.
-            ValueView::Array(..) | ValueView::Hash(..)
-                | ValueView::ContainerRef(..)
-                | ValueView::ContainerView(..)
-                | ValueView::Scalar(..)
-                | ValueView::Proxy { .. }
-                // An object owns its element storage (a `Buf`, or a user class
-                // with its own `AT-POS`/`AT-KEY`); the arms above hand the
-                // store to it rather than clobbering it.
-                | ValueView::Instance { .. }
-                | ValueView::BufStorage(..)
-                | ValueView::CustomTypeInstance(..)
-                | ValueView::Mixin(..)
-                // Reifiable sequences: see the TODO above.
-                | ValueView::Seq(..)
-                | ValueView::HyperSeq(..)
-                | ValueView::RaceSeq(..)
-                | ValueView::Slip(..)
-                | ValueView::LazyList(..)
-                | ValueView::LazyThunk(..)
-                | ValueView::HashEntryRef { .. }
-                // Undefined: an absent slot, `Nil`, or a type object. This is
-                // the only shape that really autovivifies.
-                | ValueView::Nil
-                | ValueView::Package(..)
-        );
-        if descendable {
-            return None;
-        }
-        let type_name = crate::runtime::utils::value_type_name(slot);
-        Some(if outer_positional {
-            // Rakudo renders the offending value with `.gist`, which is what
-            // makes a `List` read `(1 2)` and a `Set` read `Set(1 2)` rather
-            // than as their space-joined string coercion.
-            RuntimeError::assignment_ro_typename(
-                type_name,
-                &crate::runtime::utils::gist_value(slot),
-            )
-        } else {
-            // `X::AdHoc`, the class rakudo's `Any.AT-KEY` raises.
-            RuntimeError::new(format!(
-                "Type {} does not support associative indexing.",
-                type_name
-            ))
-        })
-    }
-
     pub(crate) fn fresh_autoviv_container(positional: bool) -> Value {
         // A brand-new autovivified row tracks its gaps from birth
         // (`real_array_unassigned`, an empty `initialized` set), so a slot the
@@ -5449,38 +5054,6 @@ impl Interpreter {
             Value::hash(ValueMap::default())
         };
         fresh.itemize_for_element_store()
-    }
-
-    /// Grow `arr` so index `idx` exists, and record that `idx` was written, so
-    /// `:exists` on a sibling slot the write never touched still answers
-    /// `False`.
-    ///
-    /// `ArrayData::initialized` is `None` for a bulk-constructed array ("no
-    /// gaps") and `Some(set)` for one that tracks them (ADR-0049 §1.6). Growing
-    /// an untracked array turns the freshly-appended tail into gaps, so the
-    /// pre-existing prefix has to be marked explicitly at that moment or it
-    /// would be swallowed by the same set. A write that does NOT grow the array
-    /// leaves an untracked array untracked: seeding a set there would declare
-    /// every other slot a hole.
-    ///
-    /// The `;`-separated multidim path got this treatment in
-    /// `news/2026-08/multidim-exists-adverb-canonical-hole-predicate.md`; the
-    /// chained-bracket form (`@a[i][j] = v`) is compiled to an entirely
-    /// different opcode and never ran any of those sites, so `@a[0][1] = 5`
-    /// left `@a[0][0]:exists` answering `True`.
-    /// The nominal type object a `Nil` stored into a typed nested row decays
-    /// to, for a store made while the descent holds the interpreter borrowed.
-    /// The statement's `Nil` decay already ran with the declaration's default,
-    /// so only a typed row reached with a `Nil` left over asks for this.
-    // TODO: resolve through `Interpreter::nominal_element_type_object` (type
-    // captures, `constant` aliases, coercion types) once the descent no longer
-    // holds `self` borrowed; the bare constraint name is right for a plain
-    // nominal type only.
-    // Cost: O(n), n = constraint length.
-    fn row_nominal_fallback(constraint: &str) -> Value {
-        Value::package(crate::symbol::Symbol::intern(
-            crate::type_smiley::strip_type_smiley(constraint),
-        ))
     }
 
     pub(crate) fn autoviv_resize_tracking(
@@ -5498,210 +5071,6 @@ impl Interpreter {
             tracked.insert(idx);
         }
         Ok(())
-    }
-
-    pub(crate) fn assign_into_nested_container(
-        target: &mut Value,
-        outer_key: &str,
-        val: Value,
-    ) -> Result<(), RuntimeError> {
-        Self::assign_into_nested_container_keyed(target, outer_key, None, val)
-    }
-
-    /// [`Self::assign_into_nested_container`] for a subscript key that is an
-    /// object: when the container written to is an object hash (it carries a
-    /// `key_type`), the entry is stored under the key's `.WHICH` and the key
-    /// object is recorded in `original_keys`, as the single-level store does.
-    /// `key_object` is `None` for a key that is only a string.
-    // Cost: O(1) plus the key's `.WHICH`.
-    pub(crate) fn assign_into_nested_container_keyed(
-        target: &mut Value,
-        outer_key: &str,
-        key_object: Option<&Value>,
-        val: Value,
-    ) -> Result<(), RuntimeError> {
-        if let ValueView::ContainerRef(cell) = target.view() {
-            let cell = cell.clone();
-            let mut guard = cell.lock().unwrap();
-            Self::assign_into_nested_container_keyed(&mut guard, outer_key, key_object, val)?;
-        } else if target.is_immutable_map() {
-            // A Map reached through a chained subscript (`$m<a><b> = v`, where
-            // `$m<a>` is a Map) is as immutable as one addressed directly.
-            return Err(crate::runtime::refuse_map_assignment(
-                target.descalarize(),
-                &Value::str(outer_key.to_string()),
-            ));
-        } else if let Some(aggregate) = Self::pair_subscript_aggregate(target, Some(outer_key)) {
-            // `%h<x><y> = v` where `%h<x>` is the Pair `y => [...]`. The
-            // subscript addresses the Pair's value, which is a real container,
-            // so this is a STORE into it — not an element store, and not the
-            // clobber-with-a-fresh-Hash the fallthrough below would do.
-            Self::store_into_pair_aggregate(&aggregate, val);
-        } else if Self::write_buf_element_if_buf_instance(target, outer_key, val.clone())? {
-            // A Buf/Blob's element storage lives in a shared attribute cell,
-            // not a raw Array/Hash payload -- write through it directly
-            // (mirrors the array-outer nested-assign arm) instead of falling
-            // through to `with_array_mut`/`with_hash_mut`, which return
-            // `None` for an Instance and silently no-op the write.
-        } else if let Some(r) = target.with_array_mut(|arr, kind| -> Result<(), RuntimeError> {
-            if let Ok(i) = outer_key.parse::<usize>() {
-                // Autovivified gaps fill with the `Any` type object (matching
-                // a direct `@a[i] = v`), not `Nil`. A nested hash/array element
-                // container is untyped here, so `Any` is the correct hole.
-                let fill = Value::package(crate::symbol::wk::any());
-                // Container identity (§3): write through a shared node.
-                let a = crate::value::gc_data_mut(arr);
-                Self::autoviv_resize_tracking(a, i, fill)?;
-                a.assign_elem(i, val.clone(), *kind, Self::row_nominal_fallback)
-                    .map_err(|native| {
-                        native.into_error(crate::value::NativeNilStoreOp::Element(i as i64))
-                    })?;
-            }
-            Ok(())
-        }) {
-            r?;
-        } else {
-            let _ = target.with_hash_mut(|h| {
-                Self::insert_hash_element_keyed(h, outer_key, key_object, val.clone());
-            });
-        }
-        Ok(())
-    }
-
-    /// Store `val` under `key` in `hash`. When `key_object` is given and the
-    /// hash is an object hash (it carries a `key_type`), the entry is stored
-    /// under the key object's `.WHICH` and the object is remembered in
-    /// `original_keys`, as the single-level store does; otherwise under the
-    /// string `key`. The one place a chained subscript store writes a hash
-    /// element.
-    // Cost: O(1) plus the key's `.WHICH`.
-    fn insert_hash_element_keyed(
-        hash: &mut crate::gc::Gc<crate::value::HashData>,
-        key: &str,
-        key_object: Option<&Value>,
-        val: Value,
-    ) {
-        let which = key_object
-            .filter(|_| hash.key_type.is_some())
-            .map(|obj| (crate::runtime::utils::value_which_key(obj), obj));
-        // Container identity (§3): write through a shared node.
-        let data = crate::value::gc_data_mut(hash);
-        match which {
-            Some((which_key, obj)) => {
-                Value::hash_insert_through(&mut data.map, which_key.clone(), val);
-                data.original_keys
-                    .get_or_insert_with(ValueMap::default)
-                    .insert(which_key, obj.clone());
-            }
-            None => Value::hash_insert_through(&mut data.map, key.to_string(), val),
-        }
-    }
-
-    /// Follow `root` through any chain of `:=`-bound container cells
-    /// (`ContainerRef`), returning the innermost cell: the one whose value a
-    /// store through `root` mutates. `None` when `root` holds no cell.
-    ///
-    /// `first_cell` receives the address of the OUTERMOST cell stepped
-    /// through. That address is the identity two threads reaching one
-    /// container have in common (ADR-0068 §2): each thread's env holds its own
-    /// clone of the `Value`, and the container node behind it is copied by
-    /// `Gc::make_mut` the moment it is aliased, but the cell is one
-    /// `Gc<ContainerCell>` shared by every alias. So it is what the store-side
-    /// exclusion is keyed on.
-    ///
-    /// Only `root` (the caller's own slot) is read directly; every later hop
-    /// is read under its cell's mutex (#18667). The cell found is not
-    /// escaped: [`crate::value::PlaceMut`] edits it (see `value::cell_edit`).
-    ///
-    /// Cycle-safety (Phase 4): a self-referential bind can make a cell
-    /// transitively hold a `ContainerRef` back to itself. A normal cell holds a
-    /// Hash/Array (the loop stops immediately); only a cell-holding-cell chain
-    /// can loop. The descent is bounded so a cyclic bind terminates.
-    // Cost: O(c), c = cells on the chain, at most 256.
-    pub(crate) fn descend_container_cells(
-        root: &Value,
-        first_cell: &mut Option<usize>,
-    ) -> Option<crate::gc::Gc<crate::value::ContainerCell>> {
-        const MAX_DESCENT: usize = 256;
-        let next_cell = |value: &Value| match value.view() {
-            ValueView::ContainerRef(cell) => Some(cell.clone()),
-            // A scalar assignment from an array/hash variable preserves
-            // the itemized Scalar wrapper around the shared cell. Index
-            // assignment must still descend through that wrapper so
-            // `$scalar[0] = value` writes the aliased aggregate rather
-            // than detaching a new one-element value.
-            ValueView::Scalar(inner) if inner.is_container_ref() => match inner.view() {
-                ValueView::ContainerRef(cell) => Some(cell.clone()),
-                _ => None,
-            },
-            _ => None,
-        };
-        let mut cell = next_cell(root)?;
-        for _ in 0..MAX_DESCENT {
-            if first_cell.is_none() {
-                *first_cell = Some(crate::gc::Gc::as_ptr(&cell) as usize);
-            }
-            let inner = next_cell(
-                &cell
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner),
-            );
-            match inner {
-                Some(inner) => cell = inner,
-                None => return Some(cell),
-            }
-        }
-        Some(cell)
-    }
-
-    /// The place a store through the variable slot `root` mutates: the slot
-    /// itself, or the value of the cell its `:=` chain ends at (see
-    /// [`Self::descend_container_cells`] and `value::cell_edit`).
-    ///
-    /// # Safety
-    ///
-    /// `root` must be valid for `'a`, and no other reference into it may be
-    /// used while the returned place is.
-    // Cost: O(c), c = cells on the chain.
-    pub(crate) unsafe fn place_mut_from_root<'a>(
-        root: *mut Value,
-        first_cell: &mut Option<usize>,
-    ) -> crate::value::PlaceMut<'a> {
-        // SAFETY: `root` is valid (this function's contract); the shared
-        // borrow ends before the place takes it.
-        let cell = Self::descend_container_cells(unsafe { &*root }, first_cell);
-        // SAFETY: `root` is valid for `'a` and unaliased (this function's
-        // contract), and it holds the chain that keeps `cell` alive.
-        unsafe { crate::value::PlaceMut::new(root, cell) }
-    }
-
-    /// One level of a raw-pointer walk (`exec_index_assign_deep_nested_op_body`):
-    /// the value a store through `current` mutates. When that is a cell's value
-    /// edited on another thread's behalf ([`crate::value::PlaceMut::Held`]),
-    /// the edit is kept in `held`, which publishes it when the walk drops it,
-    /// and the pointer returned points into it. Each edit is pinned: the
-    /// pointer must stay valid while `held` grows.
-    ///
-    /// # Safety
-    ///
-    /// `current` must be valid and unaliased for as long as `held` lives, and
-    /// `held` must be dropped before whatever owns `current` is.
-    // Cost: O(c), c = cells on the chain.
-    pub(crate) unsafe fn descend_place_held(
-        current: *mut Value,
-        held: &mut Vec<std::pin::Pin<Box<crate::value::cell_edit::CellEdit>>>,
-    ) -> *mut Value {
-        // SAFETY: per this function's contract.
-        match unsafe { Self::place_mut_from_root(current, &mut None) }.into_edit() {
-            Err(value) => std::ptr::from_mut(value),
-            Ok(edit) => {
-                held.push(Box::pin(edit));
-                match held.last_mut() {
-                    Some(edit) => std::ptr::from_mut::<Value>(&mut **edit),
-                    None => current,
-                }
-            }
-        }
     }
 
     /// Read a root variable for index-assignment, descending through any
@@ -5747,13 +5116,13 @@ impl Interpreter {
             // borrows while the returned reference is held (see
             // `place_mut_from_root`).
             // SAFETY: as above, `root` is valid and unaliased while the place lives.
-            return Some(unsafe { Self::place_mut_from_root(root, cell_addr) });
+            return Some(unsafe { place_mut_from_root(root, cell_addr) });
         }
         if let Some(root) = self.unit_lexical_slot_mut(var_name, None) {
             let root = root as *mut Value;
             // SAFETY: `root` points into a store nothing else borrows while the
             // place lives.
-            return Some(unsafe { Self::place_mut_from_root(root, cell_addr) });
+            return Some(unsafe { place_mut_from_root(root, cell_addr) });
         }
         // An `our @a`/`our %h` of the running routine's own package lives under
         // the package-qualified mirror, not under the bare env key (which
@@ -5765,7 +5134,7 @@ impl Interpreter {
             let root = root as *mut Value;
             // SAFETY: `root` points into a store nothing else borrows while the
             // place lives.
-            return Some(unsafe { Self::place_mut_from_root(root, cell_addr) });
+            return Some(unsafe { place_mut_from_root(root, cell_addr) });
         }
         // The sigil-less twin of the redirect above: an `our $a = [...]` is a
         // scalar-held container whose mutating methods reach here under the
@@ -5777,7 +5146,7 @@ impl Interpreter {
             let root = root as *mut Value;
             // SAFETY: `root` points into a store nothing else borrows while the
             // place lives.
-            return Some(unsafe { Self::place_mut_from_root(root, cell_addr) });
+            return Some(unsafe { place_mut_from_root(root, cell_addr) });
         }
         // `@E::a` through `constant E = A::B` mutates `@A::B::a` (#11315).
         if !self.env().contains_key(var_name)
@@ -5789,7 +5158,7 @@ impl Interpreter {
             // owned by env or `our_vars`, which nothing else borrows while the
             // returned reference is held (see `place_mut_from_root`).
             // SAFETY: as above, `root` is valid and unaliased while the place lives.
-            return Some(unsafe { Self::place_mut_from_root(root, cell_addr) });
+            return Some(unsafe { place_mut_from_root(root, cell_addr) });
         }
         // A package-block `my @a`/`my %h` read by one of the block's routines
         // resolves to the package store when the frame's env does not hold the
@@ -5808,12 +5177,12 @@ impl Interpreter {
             // the cell and which nothing else borrows while the returned
             // reference is held (see `place_mut_from_root`).
             // SAFETY: as above, `root` is valid and unaliased while the place lives.
-            return Some(unsafe { Self::place_mut_from_root(root, cell_addr) });
+            return Some(unsafe { place_mut_from_root(root, cell_addr) });
         }
         let root = self.env_mut().get_mut(var_name)? as *mut Value;
         // SAFETY: `root` points into an env entry nothing else borrows while
         // the place lives.
-        Some(unsafe { Self::place_mut_from_root(root, cell_addr) })
+        Some(unsafe { place_mut_from_root(root, cell_addr) })
     }
 
     /// The stored root of the package variable an alias resolved to: its live
@@ -5991,7 +5360,11 @@ impl Interpreter {
         let _structure = self.chained_root_guard(place, var_name);
         let mut current = self.place_env_get(place, var_name)?.clone();
         for (key, is_positional) in path_keys.iter().zip(path_positional) {
-            current = Self::subscript_peek_step(&current, key, *is_positional)?;
+            current = crate::vm::vm_var_assign_bind_path::subscript_peek_step(
+                &current,
+                key,
+                *is_positional,
+            )?;
         }
         let existing = Self::existing_element_container(&current, leaf_idx, leaf_positional)?;
         matches!(existing.view(), ValueView::Proxy { storer, .. } if !storer.is_nil())
@@ -6015,7 +5388,12 @@ impl Interpreter {
         );
         if result.is_err()
             && matches!(
-                self.store_place(code, target_slot, false, Self::const_str(code, name_idx)),
+                self.store_place(
+                    code,
+                    target_slot,
+                    false,
+                    crate::vm::vm_value_helpers::const_str(code, name_idx)
+                ),
                 StorePlace::Named
             )
         {
@@ -6046,7 +5424,7 @@ impl Interpreter {
         {
             return result;
         }
-        let var_name = Self::const_str(code, name_idx).to_string();
+        let var_name = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
         let var_sym = code.const_sym(name_idx);
         if let Some(err) = self.lvalue_root_temp_not_a_container(&var_name) {
             return Err(err);
@@ -6153,9 +5531,13 @@ impl Interpreter {
                     );
                 }
                 let key = indices_val[level].to_string_value();
-                cur = cur
-                    .as_ref()
-                    .and_then(|c| Self::subscript_peek_step(c, &key, positional_flags[level]));
+                cur = cur.as_ref().and_then(|c| {
+                    crate::vm::vm_var_assign_bind_path::subscript_peek_step(
+                        c,
+                        &key,
+                        positional_flags[level],
+                    )
+                });
             }
         }
 
@@ -6211,7 +5593,8 @@ impl Interpreter {
             )
             .map(|(v, positional)| {
                 if positional {
-                    Self::positional_index_as_int(v.clone()).to_string_value()
+                    crate::vm::vm_positional_index_key::positional_index_as_int(v.clone())
+                        .to_string_value()
                 } else {
                     v.to_string_value()
                 }
@@ -6221,7 +5604,7 @@ impl Interpreter {
         // A `[0]` tail over a defined scalar collapses onto the level that
         // reached it (#18960).
         if !Self::is_bind_index_value(&val)
-            && let IndexZeroChain::Keep(kept) = Self::index_zero_chain(
+            && let IndexZeroChain::Keep(kept) = crate::vm::vm_index_zero_chain::index_zero_chain(
                 self.place_env_get_sym(place, var_sym),
                 &indices,
                 &positional_flags,
@@ -6359,7 +5742,11 @@ impl Interpreter {
         let mut row = self.place_env_get_sym(place, var_sym).cloned();
         for level in 0..depth - 1 {
             let Some(current) = row.as_ref() else { break };
-            row = Self::subscript_peek_step(current, &indices[level], positional_flags[level]);
+            row = crate::vm::vm_var_assign_bind_path::subscript_peek_step(
+                current,
+                &indices[level],
+                positional_flags[level],
+            );
         }
         let bound_leaf_cell = (!is_bind_value)
             .then(|| {
@@ -6441,7 +5828,7 @@ impl Interpreter {
             // traversal/assignment reaches the shared, held container.
             // SAFETY: `current` points into `root`'s chain, a held edit or
             // `object_step_containers`, all alive until `held_places` drops.
-            current = unsafe { Self::descend_place_held(current, &mut held_places) };
+            current = unsafe { descend_place_held(current, &mut held_places) };
 
             // ADR-0067 slice 4: this level is a user-defined object, so the step
             // through it is its own `AT-KEY`/`AT-POS` — called in lvalue mode,
@@ -6491,7 +5878,10 @@ impl Interpreter {
             // (`$obj<a><b> = 1` on an `is Hash` object, #12907).
             if level < depth - 1
                 && let Some(storage) =
-                    Self::storage_backed_step_target(unsafe { &*current }, is_positional)
+                    crate::vm::vm_storage_backed_instance::storage_backed_step_target(
+                        unsafe { &*current },
+                        is_positional,
+                    )
             {
                 object_step_containers.push(Box::new(storage));
                 current = &mut **object_step_containers.last_mut().unwrap() as *mut Value;
@@ -6511,7 +5901,7 @@ impl Interpreter {
                                 // refused rather than clobbered, the same rule
                                 // the two-level chain applies.
                                 let next_key = indices.get(level + 1).map(String::as_str);
-                                if let Some(err) = Self::subscript_descent_refusal_at(
+                                if let Some(err) = subscript_descent_refusal_at(
                                     &arr[i],
                                     next_positional,
                                     next_key,
@@ -6536,7 +5926,7 @@ impl Interpreter {
                                     ValueView::Array(..)
                                         | ValueView::Hash(..)
                                         | ValueView::ContainerRef(..)
-                                ) && !Self::is_storage_backed_instance(&arr[i])
+                                ) && !crate::vm::vm_storage_backed_instance::is_storage_backed_instance(&arr[i])
                                     && !pair_holds_next;
                                 if needs_viv {
                                     binding_creates_path = true;
@@ -6586,7 +5976,7 @@ impl Interpreter {
                         // what decides whether a `Pair` here is being indexed
                         // associatively (a descent into its value) or
                         // positionally (a refusal naming the Pair).
-                        if let Some(err) = Self::subscript_descent_refusal_at(
+                        if let Some(err) = subscript_descent_refusal_at(
                             cur,
                             positional_flags[level],
                             Some(key),
@@ -6716,7 +6106,7 @@ impl Interpreter {
                                         matches!(v.view(), ValueView::ContainerRef(_))
                                     })
                                 {
-                                    return Err(Self::immutable_list_refusal(arr_arc, *kind));
+                                    return Err(immutable_list_refusal(arr_arc, *kind));
                                 }
                                 let arr = crate::value::gc_data_mut(arr_arc);
                                 Self::autoviv_resize_tracking(arr, i, native_fill.clone())?;
@@ -6729,7 +6119,7 @@ impl Interpreter {
                                         i,
                                         leaf_val.clone(),
                                         *kind,
-                                        Self::row_nominal_fallback,
+                                        row_nominal_fallback,
                                     )
                                     .map_err(|native| {
                                         native.into_error(crate::value::NativeNilStoreOp::Element(
@@ -6760,7 +6150,7 @@ impl Interpreter {
                         if let Some(aggregate) = Self::pair_subscript_aggregate(cur, Some(key))
                             && bind_cell.is_none()
                         {
-                            Self::store_into_pair_aggregate(&aggregate, val_unitemized.clone());
+                            store_into_pair_aggregate(&aggregate, val_unitemized.clone());
                             continue;
                         }
                         // An `is Hash` / `is Array` subclass instance
@@ -6768,7 +6158,7 @@ impl Interpreter {
                         // stores into its backing storage, in place through the
                         // shared attribute cell; autovivifying replaced the
                         // object with a fresh container.
-                        if Self::store_into_storage_backed_instance(
+                        if crate::vm::vm_storage_backed_instance::store_into_storage_backed_instance(
                             cur,
                             key,
                             is_positional,
@@ -6888,7 +6278,7 @@ impl Interpreter {
                 kind,
                 crate::value::ArrayKind::List | crate::value::ArrayKind::ItemList
             )
-            && let Some(i) = Self::index_to_usize(&idx)
+            && let Some(i) = crate::vm::vm_var_multidim_helpers::index_to_usize(&idx)
             && !matches!(
                 items.get(i).map(Value::view),
                 Some(ValueView::Scalar(_) | ValueView::ContainerRef(_))
@@ -6939,10 +6329,11 @@ impl Interpreter {
             _ => true,
         };
 
-        let (val, bind_source, was_bind) = match Self::split_bind_index_marker(raw_val) {
-            Ok((value, sources)) => (value, sources.into_iter().next().flatten(), true),
-            Err(raw_val) => (raw_val, None, false),
-        };
+        let (val, bind_source, was_bind) =
+            match crate::vm::vm_var_assign_ops::split_bind_index_marker(raw_val) {
+                Ok((value, sources)) => (value, sources.into_iter().next().flatten(), true),
+                Err(raw_val) => (raw_val, None, false),
+            };
 
         // A package's stash reached through an expression
         // (`$WHO<DEFAULT>.WHO<&foo> := ...`, CompUnit::Util's `set-in-WHO`)
@@ -7044,7 +6435,7 @@ impl Interpreter {
                 .resolve()
                 .strip_prefix("CArray[")
                 .and_then(|s| s.strip_suffix(']'))
-            && let Some(pos) = Self::index_to_usize(&idx)
+            && let Some(pos) = crate::vm::vm_var_multidim_helpers::index_to_usize(&idx)
         {
             let base = attributes
                 .as_map()
@@ -7207,7 +6598,7 @@ impl Interpreter {
                     let which = self.which_key(&idx);
                     hd.original_keys
                         .get_or_insert_with(ValueMap::default)
-                        .insert(which.clone(), Self::object_hash_key_value(&idx));
+                        .insert(which.clone(), object_hash_key_value(&idx));
                     Value::hash_insert_through(&mut hd.map, which, stored);
                 } else {
                     Value::hash_insert_through(&mut hd.map, key.clone(), stored);
@@ -7284,8 +6675,11 @@ impl Interpreter {
                 // subscript asks for: an `is rw` routine handing back an
                 // absent element (`sub f() is rw { %h<k> }; f()[0] = 1`)
                 // creates `%h<k>` as an Array, as in rakudo.
-                let resolved = Self::lvalue_object_step_container(&target, is_positional)
-                    .unwrap_or_else(|| target.hash_entry_read());
+                let resolved = crate::vm::vm_lvalue_object_subscript::lvalue_object_step_container(
+                    &target,
+                    is_positional,
+                )
+                .unwrap_or_else(|| target.hash_entry_read());
                 self.stack.push(resolved);
                 self.stack.push(idx);
                 self.stack.push(val);
@@ -7298,8 +6692,11 @@ impl Interpreter {
             // an empty hole), exactly as the `HashEntryRef` arm above resolves a
             // deferred entry, instead of dropping the write in the catch-all.
             ValueView::ContainerRef(_) => {
-                let resolved = Self::lvalue_object_step_container(&target, is_positional)
-                    .unwrap_or_else(|| target.deref_container());
+                let resolved = crate::vm::vm_lvalue_object_subscript::lvalue_object_step_container(
+                    &target,
+                    is_positional,
+                )
+                .unwrap_or_else(|| target.deref_container());
                 self.stack.push(resolved);
                 self.stack.push(idx);
                 self.stack.push(val);
@@ -7471,6 +6868,687 @@ impl Interpreter {
             }
         }
         Ok(())
+    }
+}
+
+/// Record the original object key when a non-string value is used as a
+/// QuantHash (Set/Bag/Mix) subscript (`$sh{1001} = 42`). Set/Bag/Mix store
+/// their keys stringified; the `original_keys` side table lets `.keys`/
+/// `.raku` recover the object (`1001`, an Int) rather than the string.
+fn record_quanthash_object_key(original_keys: &mut Option<ValueMap>, key: &str, idx: &Value) {
+    if matches!(idx.view(), ValueView::Str(_)) {
+        return;
+    }
+    original_keys
+        .get_or_insert_with(ValueMap::default)
+        .insert(key.to_string(), idx.clone());
+}
+
+/// The key value an OBJECT HASH records for `.keys` / `.kv` / `.pairs` /
+/// `.raku` to hand back.
+///
+/// The subscript paths deliberately normalize an itemized index to a
+/// `Scalar` wrapper -- that is the one shape the slice machinery does not
+/// read as a list, and it is what makes read / assign / `:exists` /
+/// `:delete` agree on one key. The wrapper is the right TRANSPORT, but raku
+/// decontainerizes the key before storing it, so `%h{$(1, 2)} = 5` then
+/// reports its key as `(1, 2)`, not `$(1, 2)`.
+///
+/// Unwrapping only the RECORDED value is safe for the round-trip: the
+/// `.WHICH` string the entry is filed under is still computed from the
+/// index as given, so a later `%h{$t}` finds the same entry.
+pub(crate) fn object_hash_key_value(idx: &Value) -> Value {
+    // `deref_container` first: the index arrives as the variable's own
+    // `ContainerRef` cell when the key was written as `%h{$t}`, and
+    // `deitemize_element` looks through a `Scalar`/itemized-kind wrapper,
+    // not through a container.
+    // Applied twice: the index can arrive as a `Scalar` wrapper around the
+    // variable's own `ContainerRef` cell (`%h{$t}`), and `deref_container`
+    // looks through the cell while `deitemize_element` looks through the
+    // `Scalar`/itemized-kind wrapper -- neither looks through the other.
+    let once = idx.clone().deref_container().deitemize_element();
+    once.deref_container().deitemize_element()
+}
+
+/// Drop an original-object key when its QuantHash element is removed.
+fn forget_quanthash_object_key(original_keys: &mut Option<ValueMap>, key: &str) {
+    if let Some(ok) = original_keys.as_mut() {
+        ok.remove(key);
+    }
+}
+
+/// The `X::Assignment::RO` a chained subscript store raises when it reaches
+/// one of a `List`/`ItemList`'s bare elements (#7556 C2), built from the
+/// container the store is refusing.
+///
+/// It takes the backing node and kind rather than a `Value` so that the two
+/// call sites can build it from *inside* their `with_array_mut` closure.
+/// Both used to compute `value_type_name` and `gist_value` on the line
+/// ABOVE the closure -- not because the message was wanted there, but to
+/// dodge the mutable borrow the closure takes out. That made **every**
+/// chained store pay for an error that fires essentially never:
+/// `gist_value` renders each element of the addressed container and joins
+/// them, so `@grid[$i][$j] = $v` over eight-element rows cost one
+/// `gist_value`, eight `to_string_value` calls and the joined `String` per
+/// store -- measured at 20,000 `gist_value` calls for 20,000 stores in
+/// `benchmarks/bench-index-store.raku`
+/// ([#8069](https://github.com/tokuhirom/mutsu/issues/8069)).
+///
+/// Reconstructing the `Value` here is exact rather than approximate: an
+/// `Array` value *is* the `(Gc<ArrayData>, ArrayKind)` pair, `value_type_name`
+/// reads only the kind, and `gist_value` reads only the node -- so the
+/// message is byte-identical to the eager one, and is now built only on the
+/// branch that returns it.
+fn immutable_list_refusal(
+    items: &crate::gc::Gc<crate::value::ArrayData>,
+    kind: crate::value::ArrayKind,
+) -> RuntimeError {
+    let refused = Value::array_with_kind(items.clone(), kind);
+    RuntimeError::assignment_ro_typename(
+        crate::runtime::utils::value_type_name(&refused),
+        &crate::runtime::utils::gist_value(&refused),
+    )
+}
+
+/// Largest leaf index in a NON-lazy-origin key tree, used to autoviv-resize
+/// the container before assigning. A lazy-origin nested list must NOT grow
+/// the array — it is bounded by the container's *current* length instead
+/// (`assign_slice_key_tree` below), matching the read-side rule.
+fn slice_key_tree_max_index(key: &SliceKeyTree) -> Option<usize> {
+    match key {
+        SliceKeyTree::Leaf(v) => crate::vm::vm_var_multidim_helpers::index_to_usize(v),
+        SliceKeyTree::Nested(children, lazy_origin) => children
+            .iter()
+            .filter_map(|c| {
+                // A leaf living DIRECTLY under a lazy-origin nested list is
+                // bounded rather than extended (see doc comment above). A
+                // nested sub-tree still recurses on its own rules even when
+                // its parent is lazy-origin (`@a[lazy 1,2,(4,5)]`'s `(4,5)`
+                // is a plain sublist and DOES extend the array).
+                if *lazy_origin && matches!(c, SliceKeyTree::Leaf(_)) {
+                    None
+                } else {
+                    slice_key_tree_max_index(c)
+                }
+            })
+            .max(),
+    }
+}
+
+/// Recursively distribute `vals` across a (possibly nested) nested slice
+/// key tree, writing each leaf through `assign_array_multidim`. Pure
+/// side-effecting write pass — see `read_slice_key_tree` for building the
+/// returned rvalue, which must be a SEPARATE post-write read: a duplicate
+/// index appearing twice in the same key tree (`@a[lazy 1,2,(4,5),4,5]`)
+/// overwrites an earlier write, and Raku's assignment result reflects the
+/// FINAL value at each position, not the value seen at write time.
+///
+/// `boundary_len` is the container's length *before* this slice-assign
+/// began (captured once by the caller, ahead of any autoviv-resize) — a
+/// FIXED snapshot, not re-read per node. Raku's lazy-origin stop-at-
+/// boundary check is against that original length even after a sibling
+/// plain nested sublist has already grown the array earlier in the same
+/// operation (`@a[lazy 1,2,(4,5),4,5]`'s trailing `4,5` must still stop
+/// at the pre-assignment length 5, not the length-6 the `(4,5)` sibling
+/// just grew it to).
+fn assign_slice_key_tree(
+    container: &mut Value,
+    key: &SliceKeyTree,
+    boundary_len: usize,
+    bind_mode: bool,
+    vals: &mut std::vec::IntoIter<Value>,
+    marks: &mut Vec<String>,
+) -> Result<(), RuntimeError> {
+    match key {
+        SliceKeyTree::Leaf(k) => {
+            let v = vals.next().unwrap_or(Value::NIL);
+            if bind_mode {
+                crate::vm::vm_var_multidim_helpers::bind_array_multidim(
+                    container,
+                    std::slice::from_ref(k),
+                    Value::bound_element(v),
+                )?;
+            } else {
+                crate::vm::vm_var_multidim_helpers::assign_array_multidim(
+                    container,
+                    std::slice::from_ref(k),
+                    v,
+                )?;
+            }
+            marks.push(crate::vm::vm_var_index_tracking::encode_element_index(k));
+            Ok(())
+        }
+        SliceKeyTree::Nested(children, lazy_origin) => {
+            for child in children {
+                if *lazy_origin
+                    && let SliceKeyTree::Leaf(k) = child
+                    && let Some(i) = crate::vm::vm_var_multidim_helpers::index_to_usize(k)
+                    && i >= boundary_len
+                {
+                    break;
+                }
+                assign_slice_key_tree(container, child, boundary_len, bind_mode, vals, marks)?;
+            }
+            Ok(())
+        }
+    }
+}
+
+/// Build the nested rvalue of a slice assignment by reading the container
+/// back AFTER all writes (`assign_slice_key_tree`) — see its doc comment
+/// for why this must be a separate post-write pass.
+fn read_slice_key_tree(container: &Value, key: &SliceKeyTree, boundary_len: usize) -> Value {
+    match key {
+        SliceKeyTree::Leaf(k) => crate::vm::vm_var_multidim_helpers::index_to_usize(k)
+            .and_then(|i| match container.view() {
+                ValueView::Array(items, ..) => items.get(i).cloned(),
+                _ => None,
+            })
+            .unwrap_or(Value::NIL),
+        SliceKeyTree::Nested(children, lazy_origin) => {
+            let mut out = Vec::with_capacity(children.len());
+            for child in children {
+                if *lazy_origin
+                    && let SliceKeyTree::Leaf(k) = child
+                    && let Some(i) = crate::vm::vm_var_multidim_helpers::index_to_usize(k)
+                    && i >= boundary_len
+                {
+                    break;
+                }
+                out.push(read_slice_key_tree(container, child, boundary_len));
+            }
+            Value::array(out)
+        }
+    }
+}
+
+/// Max index across ALL leaves of the key tree (unlike
+/// `slice_key_tree_max_index`, a lazy-origin direct leaf is NOT skipped).
+/// Used by the bind (`:=`) path, which writes every index (no boundary
+/// truncation) and so must grow the array to cover the largest one.
+fn slice_key_tree_max_index_all(key: &SliceKeyTree) -> Option<usize> {
+    match key {
+        SliceKeyTree::Leaf(v) => crate::vm::vm_var_multidim_helpers::index_to_usize(v),
+        SliceKeyTree::Nested(children, _) => children
+            .iter()
+            .filter_map(slice_key_tree_max_index_all)
+            .max(),
+    }
+}
+
+/// Bind (`:=`) variant of `assign_slice_key_tree`: consume `vals` across the
+/// (possibly nested) key tree in index-list order, write each leaf, and
+/// build the returned rvalue directly from the *write-time* values rather
+/// than a post-write re-read. Two differences from assignment:
+///   - a lazy-origin nested list is NOT truncated at the container boundary;
+///     every index in the tree is written (extending the array as needed);
+///   - the returned value at each position is the value bound there, so a
+///     later duplicate index (`@a[lazy 1,2,(4,5),4,5]`) overwrites the
+///     earlier write in the container while the return tree still shows each
+///     position's own write-time value (roast S09-subscript/slice.t #54-55).
+fn bind_slice_key_tree(
+    container: &mut Value,
+    key: &SliceKeyTree,
+    vals: &mut std::vec::IntoIter<Value>,
+    marks: &mut Vec<String>,
+) -> Result<Value, RuntimeError> {
+    match key {
+        SliceKeyTree::Leaf(k) => {
+            let v = vals.next().unwrap_or(Value::NIL);
+            crate::vm::vm_var_multidim_helpers::bind_array_multidim(
+                container,
+                std::slice::from_ref(k),
+                Value::bound_element(v.clone()),
+            )?;
+            marks.push(crate::vm::vm_var_index_tracking::encode_element_index(k));
+            Ok(v)
+        }
+        SliceKeyTree::Nested(children, _lazy_origin) => {
+            let mut out = Vec::with_capacity(children.len());
+            for child in children {
+                out.push(bind_slice_key_tree(container, child, vals, marks)?);
+            }
+            Ok(Value::array(out))
+        }
+    }
+}
+
+// Cost: O(n), n = range length.
+pub(super) fn finite_int_range_as_list(idx: &Value) -> Option<Value> {
+    let items: Vec<Value> = match idx.view() {
+        ValueView::Range(a, b) if b != i64::MAX => (a..=b).map(Value::int).collect(),
+        ValueView::RangeExcl(a, b) if b != i64::MAX => (a..b).map(Value::int).collect(),
+        ValueView::RangeExclStart(a, b) if b != i64::MAX => ((a + 1)..=b).map(Value::int).collect(),
+        ValueView::RangeExclBoth(a, b) if b != i64::MAX => ((a + 1)..b).map(Value::int).collect(),
+        _ => return None,
+    };
+    Some(Value::array_with_kind(
+        crate::gc::Gc::new(crate::value::ArrayData::new(items)),
+        crate::value::ArrayKind::List,
+    ))
+}
+
+/// If `target` is a Buf/Blob-shaped Instance, write `val` at `pos` through
+/// its shared element-storage attribute cell and return `true`. `false`
+/// (no write attempted) for anything else, or for a non-numeric `pos`.
+/// Used by both nested-index-assign arms (array-outer and the
+/// `:=`-cell-descending helper below) so a Buf sitting behind a second
+/// subscript (`@a[0][1] = v`, `%h<k>[1] = v`, or a bound cell to either)
+/// is written into rather than silently no-op'd or clobbered by the
+/// generic Array/Hash fallback, which doesn't recognize an Instance as an
+/// existing container.
+fn write_buf_element_if_buf_instance(
+    target: &Value,
+    pos: &str,
+    val: Value,
+) -> Result<bool, RuntimeError> {
+    let ValueView::Instance {
+        attributes,
+        class_name,
+        ..
+    } = target.view()
+    else {
+        return Ok(false);
+    };
+    if !crate::runtime::utils::is_native_elems_class(&class_name.resolve())
+        || !crate::value::value_buf::has_buf_elems(&attributes)
+    {
+        return Ok(false);
+    }
+    // A Blob is immutable however it is reached (`$m<k>[0] = 9` on a Map
+    // of Blobs), as the direct `$blob[0] = 9` store refuses it.
+    if crate::runtime::utils::is_blob_like_class(&class_name.resolve()) {
+        return Err(RuntimeError::assignment_ro(Some("Blob")));
+    }
+    let Ok(pos) = pos.parse::<usize>() else {
+        return Ok(true);
+    };
+    let mut resize_err = None;
+    crate::value::value_buf::with_buf_elems_mut(&attributes, |buf_arr| {
+        if let Err(e) = crate::runtime::Interpreter::autoviv_resize(buf_arr, pos + 1, Value::int(0))
+        {
+            resize_err = Some(e);
+            return;
+        }
+        buf_arr[pos] = val;
+    });
+    match resize_err {
+        Some(e) => Err(e),
+        None => Ok(true),
+    }
+}
+
+/// Replace `aggregate`'s contents with `val`, the way rakudo's `.STORE`
+/// does for the `Array`/`Hash` an associative subscript on a `Pair` reaches
+/// (see [`Interpreter::pair_subscript_aggregate`]). The node is mutated in
+/// place so the holding `Pair` — which cannot be replaced — sees it.
+///
+/// The `self`-free twin of
+/// [`Interpreter::store_into_aggregate_lvalue`](crate::runtime::Interpreter::store_into_aggregate_lvalue):
+/// several of the callers are inside a container borrow and cannot reach
+/// `&mut self`. It coerces with the same free functions the `&mut self`
+/// form ends up in for everything but a user object.
+pub(crate) fn store_into_pair_aggregate(aggregate: &Value, val: Value) -> bool {
+    let coerced = match aggregate.view() {
+        ValueView::Array(..) => crate::runtime::utils::coerce_to_array(val),
+        ValueView::Hash(_) => crate::runtime::utils::coerce_to_hash(val),
+        _ => return false,
+    };
+    aggregate.replace_container_contents(&coerced)
+}
+
+/// What a positional store at `key` into `slot`, an element holding a
+/// defined bare scalar, does: rakudo's `Any.ASSIGN-POS` stores through
+/// `AT-POS`, and a defined scalar's `AT-POS(0)` is its own container. So
+/// index 0 replaces the element (`Some(Ok(()))`) and any other integer
+/// index is out of range `0..0`. `None` when `slot` is not such a scalar
+/// or the store is not an integer-positional one (#18952).
+// Cost: O(k), k = length of `key`.
+pub(crate) fn scalar_slot_position(
+    slot: &Value,
+    positional: bool,
+    key: &str,
+) -> Option<Result<(), RuntimeError>> {
+    if !positional
+        || !(is_bare_scalar(slot)
+            || matches!(slot.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
+        || !crate::runtime::types::value_is_defined(slot)
+    {
+        return None;
+    }
+    match key.parse::<i64>().ok()? {
+        0 => Some(Ok(())),
+        i => Some(Err(RuntimeError::out_of_range(
+            "Index",
+            Value::int(i),
+            "0..0",
+        ))),
+    }
+}
+
+/// Whether `value` is a scalar numeric or string value, which does neither
+/// subscript protocol.
+// Cost: O(1).
+pub(crate) fn is_bare_scalar(value: &Value) -> bool {
+    matches!(
+        value.view(),
+        ValueView::Int(_)
+            | ValueView::BigInt(_)
+            | ValueView::Num(_)
+            | ValueView::Str(_)
+            | ValueView::Bool(_)
+            | ValueView::Rat(..)
+            | ValueView::FatRat(..)
+            | ValueView::BigRat(..)
+            | ValueView::Complex(..)
+    )
+}
+
+/// [`Interpreter::subscript_descent_refusal_at`] with the key the next
+/// subscript addresses known, so a `Pair` slot can name the value the store
+/// would have had to modify (see the `Pair` arm below).
+pub(crate) fn subscript_descent_refusal_at(
+    slot: &Value,
+    outer_positional: bool,
+    next_key: Option<&str>,
+) -> Option<RuntimeError> {
+    if let Some(err) =
+        crate::runtime::Interpreter::pair_subscript_store_refusal(slot, outer_positional, next_key)
+    {
+        return Some(err);
+    }
+    // A `Pair` holding a real container IS descendable through that
+    // container; the type-based arm below does not know the shape and would
+    // answer "Type Pair does not support associative indexing".
+    if !outer_positional
+        && crate::runtime::Interpreter::pair_subscript_aggregate(slot, next_key).is_some()
+    {
+        return None;
+    }
+    let view = slot.view();
+    let descendable = matches!(
+        view,
+        // A Positional/Associative container, or a `:=`-bound cell holding
+        // one: the store writes through it. Every `ArrayKind` counts —
+        // see the `List` paragraph in the doc comment.
+        ValueView::Array(..) | ValueView::Hash(..)
+            | ValueView::ContainerRef(..)
+            | ValueView::ContainerView(..)
+            | ValueView::Scalar(..)
+            | ValueView::Proxy { .. }
+            // An object owns its element storage (a `Buf`, or a user class
+            // with its own `AT-POS`/`AT-KEY`); the arms above hand the
+            // store to it rather than clobbering it.
+            | ValueView::Instance { .. }
+            | ValueView::BufStorage(..)
+            | ValueView::CustomTypeInstance(..)
+            | ValueView::Mixin(..)
+            // Reifiable sequences: see the TODO above.
+            | ValueView::Seq(..)
+            | ValueView::HyperSeq(..)
+            | ValueView::RaceSeq(..)
+            | ValueView::Slip(..)
+            | ValueView::LazyList(..)
+            | ValueView::LazyThunk(..)
+            | ValueView::HashEntryRef { .. }
+            // Undefined: an absent slot, `Nil`, or a type object. This is
+            // the only shape that really autovivifies.
+            | ValueView::Nil
+            | ValueView::Package(..)
+    );
+    if descendable {
+        return None;
+    }
+    let type_name = crate::runtime::utils::value_type_name(slot);
+    Some(if outer_positional {
+        // Rakudo renders the offending value with `.gist`, which is what
+        // makes a `List` read `(1 2)` and a `Set` read `Set(1 2)` rather
+        // than as their space-joined string coercion.
+        RuntimeError::assignment_ro_typename(type_name, &crate::runtime::utils::gist_value(slot))
+    } else {
+        // `X::AdHoc`, the class rakudo's `Any.AT-KEY` raises.
+        RuntimeError::new(format!(
+            "Type {} does not support associative indexing.",
+            type_name
+        ))
+    })
+}
+
+/// Grow `arr` so index `idx` exists, and record that `idx` was written, so
+/// `:exists` on a sibling slot the write never touched still answers
+/// `False`.
+///
+/// `ArrayData::initialized` is `None` for a bulk-constructed array ("no
+/// gaps") and `Some(set)` for one that tracks them (ADR-0049 §1.6). Growing
+/// an untracked array turns the freshly-appended tail into gaps, so the
+/// pre-existing prefix has to be marked explicitly at that moment or it
+/// would be swallowed by the same set. A write that does NOT grow the array
+/// leaves an untracked array untracked: seeding a set there would declare
+/// every other slot a hole.
+///
+/// The `;`-separated multidim path got this treatment in
+/// `news/2026-08/multidim-exists-adverb-canonical-hole-predicate.md`; the
+/// chained-bracket form (`@a[i][j] = v`) is compiled to an entirely
+/// different opcode and never ran any of those sites, so `@a[0][1] = 5`
+/// left `@a[0][0]:exists` answering `True`.
+/// The nominal type object a `Nil` stored into a typed nested row decays
+/// to, for a store made while the descent holds the interpreter borrowed.
+/// The statement's `Nil` decay already ran with the declaration's default,
+/// so only a typed row reached with a `Nil` left over asks for this.
+// TODO: resolve through `Interpreter::nominal_element_type_object` (type
+// captures, `constant` aliases, coercion types) once the descent no longer
+// holds `self` borrowed; the bare constraint name is right for a plain
+// nominal type only.
+// Cost: O(n), n = constraint length.
+fn row_nominal_fallback(constraint: &str) -> Value {
+    Value::package(crate::symbol::Symbol::intern(
+        crate::type_smiley::strip_type_smiley(constraint),
+    ))
+}
+
+pub(crate) fn assign_into_nested_container(
+    target: &mut Value,
+    outer_key: &str,
+    val: Value,
+) -> Result<(), RuntimeError> {
+    assign_into_nested_container_keyed(target, outer_key, None, val)
+}
+
+/// [`assign_into_nested_container`] for a subscript key that is an
+/// object: when the container written to is an object hash (it carries a
+/// `key_type`), the entry is stored under the key's `.WHICH` and the key
+/// object is recorded in `original_keys`, as the single-level store does.
+/// `key_object` is `None` for a key that is only a string.
+// Cost: O(1) plus the key's `.WHICH`.
+pub(crate) fn assign_into_nested_container_keyed(
+    target: &mut Value,
+    outer_key: &str,
+    key_object: Option<&Value>,
+    val: Value,
+) -> Result<(), RuntimeError> {
+    if let ValueView::ContainerRef(cell) = target.view() {
+        let cell = cell.clone();
+        let mut guard = cell.lock().unwrap();
+        assign_into_nested_container_keyed(&mut guard, outer_key, key_object, val)?;
+    } else if target.is_immutable_map() {
+        // A Map reached through a chained subscript (`$m<a><b> = v`, where
+        // `$m<a>` is a Map) is as immutable as one addressed directly.
+        return Err(crate::runtime::refuse_map_assignment(
+            target.descalarize(),
+            &Value::str(outer_key.to_string()),
+        ));
+    } else if let Some(aggregate) =
+        crate::runtime::Interpreter::pair_subscript_aggregate(target, Some(outer_key))
+    {
+        // `%h<x><y> = v` where `%h<x>` is the Pair `y => [...]`. The
+        // subscript addresses the Pair's value, which is a real container,
+        // so this is a STORE into it — not an element store, and not the
+        // clobber-with-a-fresh-Hash the fallthrough below would do.
+        store_into_pair_aggregate(&aggregate, val);
+    } else if write_buf_element_if_buf_instance(target, outer_key, val.clone())? {
+        // A Buf/Blob's element storage lives in a shared attribute cell,
+        // not a raw Array/Hash payload -- write through it directly
+        // (mirrors the array-outer nested-assign arm) instead of falling
+        // through to `with_array_mut`/`with_hash_mut`, which return
+        // `None` for an Instance and silently no-op the write.
+    } else if let Some(r) = target.with_array_mut(|arr, kind| -> Result<(), RuntimeError> {
+        if let Ok(i) = outer_key.parse::<usize>() {
+            // Autovivified gaps fill with the `Any` type object (matching
+            // a direct `@a[i] = v`), not `Nil`. A nested hash/array element
+            // container is untyped here, so `Any` is the correct hole.
+            let fill = Value::package(crate::symbol::wk::any());
+            // Container identity (§3): write through a shared node.
+            let a = crate::value::gc_data_mut(arr);
+            crate::runtime::Interpreter::autoviv_resize_tracking(a, i, fill)?;
+            a.assign_elem(i, val.clone(), *kind, row_nominal_fallback)
+                .map_err(|native| {
+                    native.into_error(crate::value::NativeNilStoreOp::Element(i as i64))
+                })?;
+        }
+        Ok(())
+    }) {
+        r?;
+    } else {
+        let _ = target.with_hash_mut(|h| {
+            insert_hash_element_keyed(h, outer_key, key_object, val.clone());
+        });
+    }
+    Ok(())
+}
+
+/// Store `val` under `key` in `hash`. When `key_object` is given and the
+/// hash is an object hash (it carries a `key_type`), the entry is stored
+/// under the key object's `.WHICH` and the object is remembered in
+/// `original_keys`, as the single-level store does; otherwise under the
+/// string `key`. The one place a chained subscript store writes a hash
+/// element.
+// Cost: O(1) plus the key's `.WHICH`.
+fn insert_hash_element_keyed(
+    hash: &mut crate::gc::Gc<crate::value::HashData>,
+    key: &str,
+    key_object: Option<&Value>,
+    val: Value,
+) {
+    let which = key_object
+        .filter(|_| hash.key_type.is_some())
+        .map(|obj| (crate::runtime::utils::value_which_key(obj), obj));
+    // Container identity (§3): write through a shared node.
+    let data = crate::value::gc_data_mut(hash);
+    match which {
+        Some((which_key, obj)) => {
+            Value::hash_insert_through(&mut data.map, which_key.clone(), val);
+            data.original_keys
+                .get_or_insert_with(ValueMap::default)
+                .insert(which_key, obj.clone());
+        }
+        None => Value::hash_insert_through(&mut data.map, key.to_string(), val),
+    }
+}
+
+/// Follow `root` through any chain of `:=`-bound container cells
+/// (`ContainerRef`), returning the innermost cell: the one whose value a
+/// store through `root` mutates. `None` when `root` holds no cell.
+///
+/// `first_cell` receives the address of the OUTERMOST cell stepped
+/// through. That address is the identity two threads reaching one
+/// container have in common (ADR-0068 §2): each thread's env holds its own
+/// clone of the `Value`, and the container node behind it is copied by
+/// `Gc::make_mut` the moment it is aliased, but the cell is one
+/// `Gc<ContainerCell>` shared by every alias. So it is what the store-side
+/// exclusion is keyed on.
+///
+/// Only `root` (the caller's own slot) is read directly; every later hop
+/// is read under its cell's mutex (#18667). The cell found is not
+/// escaped: [`crate::value::PlaceMut`] edits it (see `value::cell_edit`).
+///
+/// Cycle-safety (Phase 4): a self-referential bind can make a cell
+/// transitively hold a `ContainerRef` back to itself. A normal cell holds a
+/// Hash/Array (the loop stops immediately); only a cell-holding-cell chain
+/// can loop. The descent is bounded so a cyclic bind terminates.
+// Cost: O(c), c = cells on the chain, at most 256.
+pub(crate) fn descend_container_cells(
+    root: &Value,
+    first_cell: &mut Option<usize>,
+) -> Option<crate::gc::Gc<crate::value::ContainerCell>> {
+    const MAX_DESCENT: usize = 256;
+    let next_cell = |value: &Value| match value.view() {
+        ValueView::ContainerRef(cell) => Some(cell.clone()),
+        // A scalar assignment from an array/hash variable preserves
+        // the itemized Scalar wrapper around the shared cell. Index
+        // assignment must still descend through that wrapper so
+        // `$scalar[0] = value` writes the aliased aggregate rather
+        // than detaching a new one-element value.
+        ValueView::Scalar(inner) if inner.is_container_ref() => match inner.view() {
+            ValueView::ContainerRef(cell) => Some(cell.clone()),
+            _ => None,
+        },
+        _ => None,
+    };
+    let mut cell = next_cell(root)?;
+    for _ in 0..MAX_DESCENT {
+        if first_cell.is_none() {
+            *first_cell = Some(crate::gc::Gc::as_ptr(&cell) as usize);
+        }
+        let inner = next_cell(
+            &cell
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+        match inner {
+            Some(inner) => cell = inner,
+            None => return Some(cell),
+        }
+    }
+    Some(cell)
+}
+
+/// The place a store through the variable slot `root` mutates: the slot
+/// itself, or the value of the cell its `:=` chain ends at (see
+/// [`descend_container_cells`] and `value::cell_edit`).
+///
+/// # Safety
+///
+/// `root` must be valid for `'a`, and no other reference into it may be
+/// used while the returned place is.
+// Cost: O(c), c = cells on the chain.
+pub(crate) unsafe fn place_mut_from_root<'a>(
+    root: *mut Value,
+    first_cell: &mut Option<usize>,
+) -> crate::value::PlaceMut<'a> {
+    // SAFETY: `root` is valid (this function's contract); the shared
+    // borrow ends before the place takes it.
+    let cell = descend_container_cells(unsafe { &*root }, first_cell);
+    // SAFETY: `root` is valid for `'a` and unaliased (this function's
+    // contract), and it holds the chain that keeps `cell` alive.
+    unsafe { crate::value::PlaceMut::new(root, cell) }
+}
+
+/// One level of a raw-pointer walk (`exec_index_assign_deep_nested_op_body`):
+/// the value a store through `current` mutates. When that is a cell's value
+/// edited on another thread's behalf ([`crate::value::PlaceMut::Held`]),
+/// the edit is kept in `held`, which publishes it when the walk drops it,
+/// and the pointer returned points into it. Each edit is pinned: the
+/// pointer must stay valid while `held` grows.
+///
+/// # Safety
+///
+/// `current` must be valid and unaliased for as long as `held` lives, and
+/// `held` must be dropped before whatever owns `current` is.
+// Cost: O(c), c = cells on the chain.
+pub(crate) unsafe fn descend_place_held(
+    current: *mut Value,
+    held: &mut Vec<std::pin::Pin<Box<crate::value::cell_edit::CellEdit>>>,
+) -> *mut Value {
+    // SAFETY: per this function's contract.
+    match unsafe { place_mut_from_root(current, &mut None) }.into_edit() {
+        Err(value) => std::ptr::from_mut(value),
+        Ok(edit) => {
+            held.push(Box::pin(edit));
+            match held.last_mut() {
+                Some(edit) => std::ptr::from_mut::<Value>(&mut **edit),
+                None => current,
+            }
+        }
     }
 }
 

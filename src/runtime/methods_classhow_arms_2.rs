@@ -54,7 +54,7 @@ impl Interpreter {
             // `PseudoStash` is the one core class 6.e redefines: its
             // version is the revision that defines it (`CORE::v6e::PseudoStash`,
             // or a stash 6.e code built).
-            if let Some(is_6e) = args.first().and_then(Self::pseudo_stash_revision) {
+            if let Some(is_6e) = args.first().and_then(crate::runtime::methods_call_dispatch::pseudo_stash_revision) {
                 return Ok(Value::str_from(if is_6e { "6.e" } else { "6.c" }));
             }
             let name = self.mop_receiver_owner(&args[0]);

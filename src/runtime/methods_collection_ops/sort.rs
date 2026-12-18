@@ -782,7 +782,7 @@ pub(crate) fn sort_no_match(target: &Value, args: &[Value]) -> RuntimeError {
         "Seq" => "List",
         other => other,
     };
-    let call = crate::runtime::Interpreter::multi_call_profile("sort", args);
+    let call = crate::runtime::dispatch_proto_call::multi_call_profile("sort", args);
     let profile = call
         .strip_prefix("sort(")
         .and_then(|rest| rest.strip_suffix(')'))

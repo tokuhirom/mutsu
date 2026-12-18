@@ -58,7 +58,7 @@ impl Interpreter {
                 total += 2;
                 continue;
             };
-            let base = Self::constraint_base_for_distance(tc);
+            let base = crate::runtime::resolution_method::constraint_base_for_distance(tc);
             if base == "Any" {
                 total += 2;
                 continue;

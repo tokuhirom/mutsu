@@ -224,7 +224,7 @@ impl Interpreter {
         }
 
         if specs.len() > 1 && !crate::parser::current_language_version().starts_with("6.e") {
-            let call = Self::multi_call_profile("skip", &args);
+            let call = crate::runtime::dispatch_proto_call::multi_call_profile("skip", &args);
             let profile = call
                 .strip_prefix("skip(")
                 .and_then(|rest| rest.strip_suffix(')'))

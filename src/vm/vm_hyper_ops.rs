@@ -15,8 +15,8 @@ impl Interpreter {
         squash: bool,
         non_destructive: bool,
     ) -> Result<(), RuntimeError> {
-        let from = Self::const_str(code, from_idx);
-        let to = Self::const_str(code, to_idx);
+        let from = crate::vm::vm_value_helpers::const_str(code, from_idx);
+        let to = crate::vm::vm_value_helpers::const_str(code, to_idx);
         let target = self.env().get("_").cloned().unwrap_or(Value::NIL);
         // If $_ is bound to a read-only topic, a destructive tr/// must throw
         // X::Assignment::RO. Two cases:
@@ -74,7 +74,11 @@ impl Interpreter {
                 _ => None,
             };
             if let Some(cell) = &topic_cell {
-                Self::cell_store_preserving_container_identity("_", cell, &translated_value);
+                crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity(
+                    "_",
+                    cell,
+                    &translated_value,
+                );
             } else {
                 self.env_mut()
                     .insert("_".to_string(), translated_value.clone());
@@ -110,27 +114,6 @@ impl Interpreter {
         Ok(())
     }
 
-    /// Check if a value is "listy" (array, hash, range, seq, etc.) for hyper op purposes.
-    /// Scalars return false, meaning the hyper result should not be wrapped in an array.
-    pub(super) fn is_listy(val: &Value) -> bool {
-        matches!(
-            val.view(),
-            ValueView::Array(..)
-                | ValueView::Seq(..)
-                | ValueView::Hash(..)
-                | ValueView::Range(..)
-                | ValueView::RangeExcl(..)
-                | ValueView::RangeExclStart(..)
-                | ValueView::RangeExclBoth(..)
-                | ValueView::GenericRange { .. }
-                | ValueView::LazyList(..)
-                | ValueView::Set(..)
-                | ValueView::Bag(..)
-                | ValueView::Mix(..)
-                | ValueView::Slip(..)
-        )
-    }
-
     /// Decompose a hyper-op operand into its elements, reifying a not-yet-read
     /// `Seq`/`LazyList` source (e.g. `.map`'s result) rather than peeking its
     /// cache.
@@ -151,85 +134,6 @@ impl Interpreter {
             }
             ValueView::LazyList(ll) => self.force_lazy_list_vm(&ll),
             _ => Ok(Interpreter::value_to_list(v)),
-        }
-    }
-
-    /// Build an `X::HyperOp::Infinite` exception carrying the `side` attribute
-    /// (`left` / `right` / `both`) identifying which operand(s) are infinite.
-    fn hyperop_infinite_error(side: &str) -> RuntimeError {
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("side".to_string(), Value::str(side.to_string()));
-        let msg = "Lists on both sides of non-dwimmy hyperop are not of the same length, \
-                   and at least one is lazy or infinite"
-            .to_string();
-        attrs.insert("message".to_string(), Value::str(msg.clone()));
-        let mut err = RuntimeError::new(format!("X::HyperOp::Infinite: {}", msg));
-        err.exception = Some(Box::new(Value::make_instance(
-            crate::symbol::Symbol::intern("X::HyperOp::Infinite"),
-            attrs,
-        )));
-        err
-    }
-
-    /// Build an `X::HyperOp::NonDWIM` exception carrying `left-elems`,
-    /// `right-elems`, and `operator` attributes for a non-dwimmy hyper op length
-    /// mismatch. `op` is the infix source (e.g. `+`); `.operator` is exposed as
-    /// a routine handle named `infix:<+>` so `.operator.name` works.
-    fn hyperop_nondwim_error(left_elems: usize, right_elems: usize, op: &str) -> RuntimeError {
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("left-elems".to_string(), Value::int(left_elems as i64));
-        attrs.insert("right-elems".to_string(), Value::int(right_elems as i64));
-        attrs.insert(
-            "operator".to_string(),
-            Value::routine_parts(
-                crate::symbol::Symbol::intern("GLOBAL"),
-                crate::symbol::Symbol::intern(&format!("infix:<{}>", op)),
-                false,
-            ),
-        );
-        let msg = format!(
-            "Lists on both sides of non-dwimmy hyperop are not of the same length: \
-             left: {} elements, right: {} elements",
-            left_elems, right_elems
-        );
-        attrs.insert("message".to_string(), Value::str(msg.clone()));
-        let mut err = RuntimeError::new(format!("X::HyperOp::NonDWIM: {}", msg));
-        err.exception = Some(Box::new(Value::make_instance(
-            crate::symbol::Symbol::intern("X::HyperOp::NonDWIM"),
-            attrs,
-        )));
-        err
-    }
-
-    /// Strip ONE level of itemization from a hyper operand. Hyper ops descend
-    /// into itemized Arrays/Lists at every depth (raku: `$i >>+>> 10` with
-    /// `$i = [[1,2],[3,4]]` distributes into the nested arrays), so the Scalar
-    /// container is transparent here. Without this an itemized operand is
-    /// kept single by `value_to_list`, which mis-numifies it (func form) or
-    /// recurses forever (`hyper_op_pair` sees the same listy value again).
-    pub(super) fn deitemize_hyper_operand(v: &Value) -> Value {
-        match v.view() {
-            ValueView::Array(items, kind) if kind.is_itemized() => {
-                Value::array_with_kind(items.clone(), kind.decontainerize())
-            }
-            ValueView::Scalar(inner) => (*inner).clone(),
-            // An Array element's own container (`@a.head`, `.tail`) hypers as
-            // the value it holds (raku: `(1,2,3) <<*>> @a.head` is
-            // element-wise, not a multiply by the list's `.elems`).
-            ValueView::ContainerRef(_) => Self::deitemize_hyper_operand(&v.deref_container()),
-            // An `is Array` subclass instance hypers as its backing array
-            // elements (`self »-« @vec` inside a Vector method): unwrap it to
-            // the `__mutsu_array_storage` list so both sides line up by length.
-            ValueView::Instance { attributes, .. }
-                if attributes.contains_key(crate::symbol::wk::array_storage()) =>
-            {
-                attributes
-                    .as_map()
-                    .get(crate::symbol::wk::array_storage())
-                    .cloned()
-                    .unwrap_or_else(|| Value::real_array(Vec::new()))
-            }
-            _ => v.clone(),
         }
     }
 
@@ -257,7 +161,7 @@ impl Interpreter {
         if !lp && !rp {
             return Ok((left, right));
         }
-        if (lp && (rp || Self::is_listy(&right))) || (rp && Self::is_listy(&left)) {
+        if (lp && (rp || is_listy(&right))) || (rp && is_listy(&left)) {
             let name = |v: &Value| {
                 let v = v.deref_container();
                 match v.view() {
@@ -319,10 +223,10 @@ impl Interpreter {
             .or_else(|| crate::value::value_buf::buf_hyper_operand(&right))
             .map(|(class, _)| class);
         let (left, right) = self.hyper_positional_instance_operands(left, right)?;
-        let left_itemized = Self::is_itemized_operand(&left);
-        let right_itemized = Self::is_itemized_operand(&right);
-        let right = Self::deitemize_hyper_operand(&right);
-        let left = Self::deitemize_hyper_operand(&left);
+        let left_itemized = is_itemized_operand(&left);
+        let right_itemized = is_itemized_operand(&right);
+        let right = deitemize_hyper_operand(&right);
+        let left = deitemize_hyper_operand(&left);
         // The operator runs user code per element pair, so a shared Array/Hash
         // operand is walked as a snapshot (ADR-0068 §20) -- unless the operator
         // assigns (`@a >>+=>> 1`), which must write the live elements.
@@ -367,9 +271,8 @@ impl Interpreter {
         // X::HyperOp::Infinite: when the result length is determined by an
         // infinite/lazy operand, the hyper op cannot produce a finite result.
         // Checked once at the top level (nested elements are already realized).
-        let left_inf = Self::is_listy(&left) && crate::builtins::methods_0arg::is_value_lazy(&left);
-        let right_inf =
-            Self::is_listy(&right) && crate::builtins::methods_0arg::is_value_lazy(&right);
+        let left_inf = is_listy(&left) && crate::builtins::methods_0arg::is_value_lazy(&left);
+        let right_inf = is_listy(&right) && crate::builtins::methods_0arg::is_value_lazy(&right);
         if left_inf || right_inf {
             // A side determines the result length unless it is the *sole* dwim
             // (cycling) side: `!(dwim_x && !dwim_other)`.
@@ -381,7 +284,7 @@ impl Interpreter {
                     (true, false) => "left",
                     _ => "right",
                 };
-                return Err(Self::hyperop_infinite_error(side));
+                return Err(hyperop_infinite_error(side));
             }
         }
         // The infinite operand is the sole dwim (cycling) side here, so the
@@ -405,14 +308,12 @@ impl Interpreter {
         // The result inherits the itemization of the operand that donated its
         // structure (the left when listy, else the right): raku renders
         // `($a >>+<< (2,4,6)).raku` as `$(3, 6, 9)` for an itemized `$a`.
-        let result = if from_positional_object
-            || left_itemized
-            || (!Self::is_listy(&left) && right_itemized)
-        {
-            Self::itemize_value(result)
-        } else {
-            result
-        };
+        let result =
+            if from_positional_object || left_itemized || (!is_listy(&left) && right_itemized) {
+                Self::itemize_value(result)
+            } else {
+                result
+            };
         self.stack.push(result);
         Ok(())
     }
@@ -432,22 +333,6 @@ impl Interpreter {
         Ok(Value::array(self.force_lazy_list_vm_n(&ll, n)?))
     }
 
-    /// Is this operand an itemized Array/List (Scalar-held container)?
-    pub(super) fn is_itemized_operand(v: &Value) -> bool {
-        matches!(v.view(), ValueView::Array(_, kind) if kind.is_itemized())
-            || matches!(v.view(), ValueView::Scalar(_))
-    }
-
-    /// A Pair's (key, value) regardless of flavour, as a `(Value, Value)`
-    /// key/value pair ready to feed back into `Value::value_pair`.
-    fn as_pair_key_value(v: &Value) -> Option<(Value, Value)> {
-        match v.view() {
-            ValueView::Pair(k, val) => Some((Value::str(k.clone()), val.clone())),
-            ValueView::ValuePair(k, val) => Some((k.clone(), val.clone())),
-            _ => None,
-        }
-    }
-
     /// Apply a hyper binary op to a pair of values, recursing into nested
     /// Iterables so that e.g. `(1, {a=>2}, 4) <<~>> <a b c>` distributes the
     /// op into the hash element, yielding `("1a", {a=>"2b"}, "4c")`.
@@ -461,8 +346,8 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         // Hyper descends through Scalar containers at every depth.
         let (left, right) = (
-            &Self::deitemize_hyper_operand(left),
-            &Self::deitemize_hyper_operand(right),
+            &deitemize_hyper_operand(left),
+            &deitemize_hyper_operand(right),
         );
         // A Set/Bag/Mix operand is hypered as the Associative it is, at any
         // depth (`(set(1),) «∪» (set(3),)`), not walked as a list of Pairs.
@@ -475,7 +360,7 @@ impl Interpreter {
         // (`Any` for a plain Hash) -- as in rakudo: `{a=>1} »*« {b=>2}` is
         // `{a => 0, b => 0}`.
         if let (ValueView::Hash(la), ValueView::Hash(ra)) = (left.view(), right.view()) {
-            let missing = [Self::hash_absent_value(&la), Self::hash_absent_value(&ra)];
+            let missing = [hash_absent_value(&la), hash_absent_value(&ra)];
             return self.hyper_hash_pair(
                 op,
                 &la,
@@ -492,7 +377,7 @@ impl Interpreter {
         // straight over from the source hash -- otherwise `%h{Any} >>op>> 3`
         // silently demotes to a plain Hash.
         if let ValueView::Hash(map) = left.view()
-            && !Self::is_listy(right)
+            && !is_listy(right)
         {
             let map = map.clone();
             let mut result = crate::value::user_key_map::with_capacity(map.len());
@@ -508,7 +393,7 @@ impl Interpreter {
             return Ok(Value::hash_with_data(Value::hash_arc(data)));
         }
         if let ValueView::Hash(map) = right.view()
-            && !Self::is_listy(left)
+            && !is_listy(left)
         {
             let map = map.clone();
             let mut result = crate::value::user_key_map::with_capacity(map.len());
@@ -532,23 +417,23 @@ impl Interpreter {
         // just as likely to be the positional flavour here (e.g. `(a => 1)
         // »+» 1`, an expression-level pair, not a call argument), so match
         // both.
-        if let Some((k, v)) = Self::as_pair_key_value(left)
+        if let Some((k, v)) = as_pair_key_value(left)
             && !right.is_string_pair_value()
-            && !Self::is_listy(right)
+            && !is_listy(right)
         {
             let new_v = self.hyper_op_pair(op, &v, right, dwim_left, dwim_right)?;
             return Ok(Value::value_pair(k, new_v));
         }
-        if let Some((k, v)) = Self::as_pair_key_value(right)
+        if let Some((k, v)) = as_pair_key_value(right)
             && !left.is_string_pair_value()
-            && !Self::is_listy(left)
+            && !is_listy(left)
         {
             let new_v = self.hyper_op_pair(op, left, &v, dwim_left, dwim_right)?;
             return Ok(Value::value_pair(k, new_v));
         }
         // At least one side is a (non-hash) Iterable: distribute element-wise,
         // recursing so nested Iterables/Hashes are handled at every depth.
-        if Self::is_listy(left) || Self::is_listy(right) {
+        if is_listy(left) || is_listy(right) {
             let mut left_list = self.materialize_hyper_operand(left)?;
             let mut right_list = self.materialize_hyper_operand(right)?;
             // A list literal ending in `*` (Whatever) is "infinitely extensible
@@ -574,7 +459,7 @@ impl Interpreter {
             let right_fixed = !dwim_right && !right_ext;
             // A non-dwimmy, non-extensible hyper requires equal lengths.
             if left_fixed && right_fixed && left_len != right_len {
-                return Err(Self::hyperop_nondwim_error(left_len, right_len, op.leaf()));
+                return Err(hyperop_nondwim_error(left_len, right_len, op.leaf()));
             }
             // A scalar leaf on the non-dwimmy side is a single element that cannot grow to
             // meet the other side, so `5 »*» (2..4)` is X::HyperOp::NonDWIM even though the
@@ -583,11 +468,11 @@ impl Interpreter {
             let scalar_fixed_mismatch = |fixed: bool, is_scalar: bool, other_len: usize| {
                 fixed && is_scalar && other_len != 0 && other_len != 1
             };
-            if scalar_fixed_mismatch(left_fixed, !Self::is_listy(left), right_len) {
-                return Err(Self::hyperop_nondwim_error(left_len, right_len, op.leaf()));
+            if scalar_fixed_mismatch(left_fixed, !is_listy(left), right_len) {
+                return Err(hyperop_nondwim_error(left_len, right_len, op.leaf()));
             }
-            if scalar_fixed_mismatch(right_fixed, !Self::is_listy(right), left_len) {
-                return Err(Self::hyperop_nondwim_error(left_len, right_len, op.leaf()));
+            if scalar_fixed_mismatch(right_fixed, !is_listy(right), left_len) {
+                return Err(hyperop_nondwim_error(left_len, right_len, op.leaf()));
             }
             // An empty operand cannot be cycled or padded to fill a dwim side, so
             // any empty side yields an empty result (`True »+» ()` is `()`, not a
@@ -652,16 +537,6 @@ impl Interpreter {
             }
         }
         self.eval_infix_shape(op, left, right)
-    }
-
-    /// What a missing-key read of a Hash yields (its AT-KEY default): the
-    /// `is default(...)` value, else the value type object (`Int` for
-    /// `my Int %h`, `Any` for a plain Hash).
-    // Cost: O(1).
-    pub(super) fn hash_absent_value(map: &crate::value::HashData) -> Value {
-        map.default.as_deref().cloned().unwrap_or_else(|| {
-            Value::package(Symbol::intern(map.value_type.as_deref().unwrap_or("Any")))
-        })
     }
 
     /// Hyper `op` over two hashes, key by key, with the dwim arrows selecting
@@ -740,4 +615,130 @@ impl Interpreter {
         }
         Ok(Value::hash_with_data(Value::hash_arc(data)))
     }
+}
+
+/// Check if a value is "listy" (array, hash, range, seq, etc.) for hyper op purposes.
+/// Scalars return false, meaning the hyper result should not be wrapped in an array.
+pub(super) fn is_listy(val: &Value) -> bool {
+    matches!(
+        val.view(),
+        ValueView::Array(..)
+            | ValueView::Seq(..)
+            | ValueView::Hash(..)
+            | ValueView::Range(..)
+            | ValueView::RangeExcl(..)
+            | ValueView::RangeExclStart(..)
+            | ValueView::RangeExclBoth(..)
+            | ValueView::GenericRange { .. }
+            | ValueView::LazyList(..)
+            | ValueView::Set(..)
+            | ValueView::Bag(..)
+            | ValueView::Mix(..)
+            | ValueView::Slip(..)
+    )
+}
+
+/// Build an `X::HyperOp::Infinite` exception carrying the `side` attribute
+/// (`left` / `right` / `both`) identifying which operand(s) are infinite.
+fn hyperop_infinite_error(side: &str) -> RuntimeError {
+    let mut attrs = std::collections::HashMap::new();
+    attrs.insert("side".to_string(), Value::str(side.to_string()));
+    let msg = "Lists on both sides of non-dwimmy hyperop are not of the same length, \
+               and at least one is lazy or infinite"
+        .to_string();
+    attrs.insert("message".to_string(), Value::str(msg.clone()));
+    let mut err = RuntimeError::new(format!("X::HyperOp::Infinite: {}", msg));
+    err.exception = Some(Box::new(Value::make_instance(
+        crate::symbol::Symbol::intern("X::HyperOp::Infinite"),
+        attrs,
+    )));
+    err
+}
+
+/// Build an `X::HyperOp::NonDWIM` exception carrying `left-elems`,
+/// `right-elems`, and `operator` attributes for a non-dwimmy hyper op length
+/// mismatch. `op` is the infix source (e.g. `+`); `.operator` is exposed as
+/// a routine handle named `infix:<+>` so `.operator.name` works.
+fn hyperop_nondwim_error(left_elems: usize, right_elems: usize, op: &str) -> RuntimeError {
+    let mut attrs = std::collections::HashMap::new();
+    attrs.insert("left-elems".to_string(), Value::int(left_elems as i64));
+    attrs.insert("right-elems".to_string(), Value::int(right_elems as i64));
+    attrs.insert(
+        "operator".to_string(),
+        Value::routine_parts(
+            crate::symbol::Symbol::intern("GLOBAL"),
+            crate::symbol::Symbol::intern(&format!("infix:<{}>", op)),
+            false,
+        ),
+    );
+    let msg = format!(
+        "Lists on both sides of non-dwimmy hyperop are not of the same length: \
+         left: {} elements, right: {} elements",
+        left_elems, right_elems
+    );
+    attrs.insert("message".to_string(), Value::str(msg.clone()));
+    let mut err = RuntimeError::new(format!("X::HyperOp::NonDWIM: {}", msg));
+    err.exception = Some(Box::new(Value::make_instance(
+        crate::symbol::Symbol::intern("X::HyperOp::NonDWIM"),
+        attrs,
+    )));
+    err
+}
+
+/// Strip ONE level of itemization from a hyper operand. Hyper ops descend
+/// into itemized Arrays/Lists at every depth (raku: `$i >>+>> 10` with
+/// `$i = [[1,2],[3,4]]` distributes into the nested arrays), so the Scalar
+/// container is transparent here. Without this an itemized operand is
+/// kept single by `value_to_list`, which mis-numifies it (func form) or
+/// recurses forever (`hyper_op_pair` sees the same listy value again).
+pub(super) fn deitemize_hyper_operand(v: &Value) -> Value {
+    match v.view() {
+        ValueView::Array(items, kind) if kind.is_itemized() => {
+            Value::array_with_kind(items.clone(), kind.decontainerize())
+        }
+        ValueView::Scalar(inner) => (*inner).clone(),
+        // An Array element's own container (`@a.head`, `.tail`) hypers as
+        // the value it holds (raku: `(1,2,3) <<*>> @a.head` is
+        // element-wise, not a multiply by the list's `.elems`).
+        ValueView::ContainerRef(_) => deitemize_hyper_operand(&v.deref_container()),
+        // An `is Array` subclass instance hypers as its backing array
+        // elements (`self »-« @vec` inside a Vector method): unwrap it to
+        // the `__mutsu_array_storage` list so both sides line up by length.
+        ValueView::Instance { attributes, .. }
+            if attributes.contains_key(crate::symbol::wk::array_storage()) =>
+        {
+            attributes
+                .as_map()
+                .get(crate::symbol::wk::array_storage())
+                .cloned()
+                .unwrap_or_else(|| Value::real_array(Vec::new()))
+        }
+        _ => v.clone(),
+    }
+}
+
+/// Is this operand an itemized Array/List (Scalar-held container)?
+pub(super) fn is_itemized_operand(v: &Value) -> bool {
+    matches!(v.view(), ValueView::Array(_, kind) if kind.is_itemized())
+        || matches!(v.view(), ValueView::Scalar(_))
+}
+
+/// A Pair's (key, value) regardless of flavour, as a `(Value, Value)`
+/// key/value pair ready to feed back into `Value::value_pair`.
+fn as_pair_key_value(v: &Value) -> Option<(Value, Value)> {
+    match v.view() {
+        ValueView::Pair(k, val) => Some((Value::str(k.clone()), val.clone())),
+        ValueView::ValuePair(k, val) => Some((k.clone(), val.clone())),
+        _ => None,
+    }
+}
+
+/// What a missing-key read of a Hash yields (its AT-KEY default): the
+/// `is default(...)` value, else the value type object (`Int` for
+/// `my Int %h`, `Any` for a plain Hash).
+// Cost: O(1).
+pub(super) fn hash_absent_value(map: &crate::value::HashData) -> Value {
+    map.default.as_deref().cloned().unwrap_or_else(|| {
+        Value::package(Symbol::intern(map.value_type.as_deref().unwrap_or("Any")))
+    })
 }

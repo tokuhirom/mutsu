@@ -690,7 +690,12 @@ impl Interpreter {
         } else {
             self.finalize_method_result_fast(cc, final_result, None, None, None)
         };
-        final_result.map(|v| (Self::method_frame_result_sharing(&base, v), None))
+        final_result.map(|v| {
+            (
+                crate::vm::vm_method_body_run::method_frame_result_sharing(&base, v),
+                None,
+            )
+        })
     }
 
     /// Push a slot frame's slim record (ADR-18393 D1): the env handle (an

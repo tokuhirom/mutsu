@@ -30,7 +30,7 @@ impl Interpreter {
         let Some(cur) = self.locals.get(idx).cloned() else {
             return;
         };
-        let key = Self::const_str(code, key_idx);
+        let key = crate::vm::vm_value_helpers::const_str(code, key_idx);
         let name = code.locals[idx].as_str();
         // An `@`/`%` container takes a container cell exactly like the one a
         // capture gives it at its declaration (ADR-0039,
@@ -45,7 +45,7 @@ impl Interpreter {
             !matches!(bare.view(), ValueView::Array(..) | ValueView::Hash(..))
                 || self
                     .container_element_type_constraint(name)
-                    .is_some_and(|t| Self::is_native_element_type(&t))
+                    .is_some_and(|t| crate::vm::vm_var_assign_local_get::is_native_element_type(&t))
         } else {
             name.starts_with('&')
                 || (!cur.is_any_type_object()
@@ -67,7 +67,7 @@ impl Interpreter {
             cur
         } else if cur.is_container_ref() {
             if rebinds && Self::binding_cell_of(&cur).is_none() {
-                Self::wrap_in_binding_cell(cur)
+                crate::vm::vm_register_ops::wrap_in_binding_cell(cur)
             } else {
                 cur
             }
@@ -77,7 +77,7 @@ impl Interpreter {
                 self.register_container_cell_constraint_for_name(&container, name);
             }
             if rebinds {
-                Self::wrap_in_binding_cell(container)
+                crate::vm::vm_register_ops::wrap_in_binding_cell(container)
             } else {
                 container
             }
@@ -111,11 +111,11 @@ impl Interpreter {
         name_idx: u32,
         depth: u32,
     ) -> Value {
-        let key = Self::const_str(code, key_idx);
+        let key = crate::vm::vm_value_helpers::const_str(code, key_idx);
         if let Some(val) = self.env().get(key) {
             return val.clone().into_deref();
         }
-        let name = Self::const_str(code, name_idx);
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         self.get_outer_var(code, name, depth as usize, None)
     }
 }

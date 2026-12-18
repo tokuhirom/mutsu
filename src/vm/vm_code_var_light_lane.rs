@@ -28,7 +28,7 @@ impl Interpreter {
     ) -> Option<Result<(), RuntimeError>> {
         // A `|slip` position is spread by call-site syntax, and a named
         // argument is bound by name: both are the general path's.
-        let kinds = Self::stack_arg_kinds(code, arg_sources_idx);
+        let kinds = crate::vm::vm_call_helpers::stack_arg_kinds(code, arg_sources_idx);
         if self.in_lvalue_assignment || kinds.slip || kinds.named {
             return None;
         }

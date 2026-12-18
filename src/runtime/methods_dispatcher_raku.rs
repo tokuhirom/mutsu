@@ -46,22 +46,6 @@ impl Interpreter {
         Some(self.proto_signature_value(proto.as_ref()))
     }
 
-    /// The name a materialized multi *sub* dispatcher (`&name`, carrying its
-    /// candidates) dispatches on; `None` for any other `Sub`, a multi method's
-    /// dispatcher included.
-    // Cost: O(1).
-    fn multi_sub_dispatcher_name(data: &crate::value::SubData) -> Option<String> {
-        let ValueView::Str(disp_name) = data.env.get("__mutsu_multi_dispatch_name")?.view() else {
-            return None;
-        };
-        if matches!(
-            data.env.get("__mutsu_callable_type").map(Value::view),
-            Some(ValueView::Str(kind)) if matches!(kind.as_str(), "Method" | "Submethod")
-        ) {
-            return None;
-        }
-        Some(disp_name.to_string())
-    }
 
     /// The signature of a materialized dispatcher `Sub` (`&name` of a `multi
     /// sub`, carrying its candidates), or `None` when `data` is not one. A
@@ -71,7 +55,7 @@ impl Interpreter {
         &mut self,
         data: &crate::value::SubData,
     ) -> Option<Value> {
-        let disp_name = Self::multi_sub_dispatcher_name(data)?;
+        let disp_name = multi_sub_dispatcher_name(data)?;
         // A dispatcher over a built-in operator's user candidates stands for
         // the operator: its signature is the operator's, which
         // `with_builtin_operator_fallback` gave it (#13792).
@@ -161,7 +145,7 @@ impl Interpreter {
                 self.dispatcher_raku(&package.resolve(), &name.resolve())
             }
             ValueView::Sub(data) => {
-                let disp_name = Self::multi_sub_dispatcher_name(&data)?;
+                let disp_name = multi_sub_dispatcher_name(&data)?;
                 self.dispatcher_raku(&data.package.resolve(), &disp_name)
             }
             _ => None,
@@ -185,4 +169,21 @@ impl Interpreter {
         let bare = crate::qualified::unqualified_part(Symbol::intern(name));
         Some(format!("proto sub {} {} {{*}}", bare.as_str(), gist))
     }
+}
+
+/// The name a materialized multi *sub* dispatcher (`&name`, carrying its
+/// candidates) dispatches on; `None` for any other `Sub`, a multi method's
+/// dispatcher included.
+// Cost: O(1).
+fn multi_sub_dispatcher_name(data: &crate::value::SubData) -> Option<String> {
+    let ValueView::Str(disp_name) = data.env.get("__mutsu_multi_dispatch_name")?.view() else {
+        return None;
+    };
+    if matches!(
+        data.env.get("__mutsu_callable_type").map(Value::view),
+        Some(ValueView::Str(kind)) if matches!(kind.as_str(), "Method" | "Submethod")
+    ) {
+        return None;
+    }
+    Some(disp_name.to_string())
 }

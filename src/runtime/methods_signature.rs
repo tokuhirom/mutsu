@@ -71,218 +71,222 @@ impl Interpreter {
         crate::runtime::utils::coerce_to_hash(value)
     }
 
-    /// [`coerce_attr_value_by_sigil`](Self::coerce_attr_value_by_sigil) for a
-    /// value **supplied by the caller** (`C.new(x => @src)`, `self.bless(|%args)`).
-    ///
-    /// An `@`/`%` attribute IS a container and the object owns it: Raku assigns
-    /// the supplied list's elements INTO the attribute's own container, so a
-    /// later mutation through the attribute (`$o.x.push(9)`, `$o.x = (…)`,
-    /// `$o.h<k> = …`) can never reach the caller's `@src`. Sharing the supplied
-    /// `Gc` made every one of those write straight through to it.
-    ///
-    /// Only the *provided-argument* sites use this; a default expression
-    /// (`has @.x = 1,2`) is re-evaluated per instance and is already the
-    /// object's own container.
-    pub(crate) fn coerce_provided_attr_value_by_sigil(val: Value, sigil: char) -> Value {
-        let coerced = Self::coerce_attr_value_by_sigil(val, sigil);
-        if matches!(sigil, '@' | '%')
-            && let Some(owned) = coerced.detached_container_copy()
-        {
-            return owned;
-        }
-        coerced
-    }
 
-    /// An `Array[Str]` stored into an `@` attribute is copied into the
-    /// attribute's own container: the source's element-type tag does not
-    /// travel with it (`has @.c` holds a plain `Array`). A typed attribute
-    /// re-tags the container afterwards (`finalize_typed_container_attr`).
-    fn strip_array_type_meta(val: Value) -> Value {
-        if let ValueView::Array(arc, kind) = val.view()
-            && (arc.value_type.is_some() || arc.key_type.is_some() || arc.declared_type.is_some())
-        {
-            let mut data = (**arc).clone();
-            data.value_type = None;
-            data.key_type = None;
-            data.declared_type = None;
-            return Value::array_with_kind(crate::gc::Gc::new(data), kind);
-        }
-        val
-    }
 
-    /// Coerce a value based on attribute sigil: @ → Array, % → Hash
-    pub(crate) fn coerce_attr_value_by_sigil(val: Value, sigil: char) -> Value {
-        match sigil {
-            // Raku assigns to an `@`-sigil attribute exactly the way `my @a = …`
-            // assigns, so this arm asks the ONE list-assignment rule
-            // (`coerce_to_array`) rather than re-deriving a partial copy of it:
-            // `Positional`/iterable values flatten, a `Hash` flattens to its
-            // pairs, `Nil` becomes `[Any]`, and a plain scalar or type object
-            // becomes a one-element `Array`. The hand-written arms this replaces
-            // covered `Array`/`Range`/`Seq` but fell through with `val.clone()`
-            // for everything else, so `C.new(a => 5)` stored a bare `Int` in an
-            // `@` attribute and `has @.w = 1..3` (whose parse-time wrap this
-            // change also drops) stored the Range as one element.
-            '@' => match val.view() {
-                // A genuinely deferred `Seq` (`Seq.new($iterator)`,
-                // `IO::Handle.lines`, `(1..Inf).map(…)`) passes through
-                // unmaterialized: this function has no `&mut Interpreter` to
-                // force one with, and an infinite source must not be reified
-                // here. The first read still consumes it correctly; only a
-                // repeat read stays wrong, exactly as before.
-                ValueView::Seq(items) if items.has_deferred_source() => val.clone(),
-                _ => Self::strip_array_type_meta(crate::runtime::utils::coerce_to_array(val)),
-            },
-            '%' => match val.view() {
-                // A `$`-held hash (`${...}`, or `$h` from `my $h = {...}`)
-                // handed to a `%` attribute is bound like a `%`-sigil
-                // parameter: peel the item holder, then store the Hash itself
-                // (rakudo: `C.new(pm => ${a=>1}).pm.raku` is `{:a(1)}`).
-                // Left wrapped, `%!pm{$k} = $v` replaced the whole hash
-                // (CSS::Module's `has Hash %.property-metadata`).
-                ValueView::Scalar(_) | ValueView::ContainerRef(_) => {
-                    Self::coerce_attr_value_by_sigil(val.clone().deitemize_for_sigil_bind(), '%')
-                }
-                // A `%` attribute owns a Hash container.  If the value came
-                // from a nested element of another Hash (JSON decoding is a
-                // common example), it may still carry that scalar holder's
-                // itemization flag; retain the Hash data but make the
-                // attribute itself iterable as `%attr`, not as `$attr`.
-                ValueView::Hash(hash) if hash.declared_type.as_deref() == Some("Map") => {
-                    // `Map` uses HashData internally but `%` initialization is
-                    // Hash.STORE into the attribute's own plain Hash. Keep the
-                    // entries and discard Map's immutable container tag.
-                    Value::hash(hash.map.clone())
-                }
-                ValueView::Hash(_) => val.clone().with_hash_itemized(false),
-                ValueView::Pair(k, v) => {
-                    // A single Pair coerces to a one-element hash
-                    let mut map = ValueMap::default();
-                    map.insert(k.clone(), v.clone());
-                    Value::hash(map)
-                }
-                // A general-key Pair (`500 => "x"` builds ValuePair, not the
-                // interned-Str-key Pair variant) coerces like `my %h = 500 => "x"`:
-                // the shared list-to-hash rule keeps the original key object,
-                // so an object-hash attribute (`has %.h{Int}`) still sees an
-                // `Int` key instead of the string "500".
-                ValueView::ValuePair(..) => crate::runtime::utils::coerce_to_hash(val.clone()),
-                // A list coerces to a Hash exactly like `my %h = list`: Pairs
-                // flatten, bare elements pair up `key => value`, and an *empty*
-                // list yields an empty Hash (previously a no-pair / empty list
-                // was kept as an Array, so `%!attr<k>` then died "does not
-                // support associative indexing" — surfaced by HTTP::MediaType's
-                // `has %.parameters` when a media type carried no parameters).
-                // An odd non-pair count raku-throws "Odd number of elements";
-                // `coerce_attr_value_by_sigil` cannot throw, so keep the raw
-                // value on that error and let a later type check report it.
-                ValueView::Array(arr, _) => {
-                    match crate::runtime::utils::build_hash_from_items(arr.to_vec()) {
-                        Ok(h) => h,
-                        Err(_) => val.clone(),
-                    }
-                }
-                ValueView::Slip(items) => {
-                    match crate::runtime::utils::build_hash_from_items(items.to_vec()) {
-                        Ok(h) => h,
-                        Err(_) => val.clone(),
-                    }
-                }
-                ValueView::Seq(items) => {
-                    match crate::runtime::utils::build_hash_from_items(items.to_vec()) {
-                        Ok(h) => h,
-                        Err(_) => val.clone(),
-                    }
-                }
-                _ => val.clone(),
-            },
-            _ => val,
-        }
-    }
 
-    pub(super) fn assumed_signature_param_defs(
-        data: &crate::value::SubData,
-        assumed_positional: &[Value],
-        assumed_named: &ValueMap,
-    ) -> Option<Vec<ParamDef>> {
-        if data.param_defs.is_empty() {
-            return None;
-        }
-        // Owned: this builds the *primed* signature of an `.assuming` wrapper
-        // by editing the copy, so it cannot share the `SubData`'s `Arc`.
-        let mut param_defs = data.param_defs.to_vec();
-        // Build type capture mappings from assumed positional args
-        let mut type_captures: std::collections::HashMap<String, String> =
-            std::collections::HashMap::new();
-        // Helper to check if an assumed value is a Whatever placeholder
-        let is_placeholder = |v: &Value| {
-            matches!(v.view(), ValueView::Whatever)
-                || matches!(v.view(), ValueView::Num(f) if f.is_infinite())
-                || matches!(v.view(), ValueView::Rat(_, 0))
-        };
-        {
-            let mut pos_idx = 0usize;
-            for pd in &param_defs {
-                if !pd.named && !pd.slurpy {
-                    if pos_idx < assumed_positional.len() {
-                        if !is_placeholder(&assumed_positional[pos_idx])
-                            && let Some(capture_name) = pd.captured_type_name()
-                        {
-                            let resolved_type = crate::runtime::utils::value_type_name(
-                                &assumed_positional[pos_idx],
-                            )
-                            .to_string();
-                            type_captures.insert(capture_name.to_string(), resolved_type);
-                        }
-                        pos_idx += 1;
-                    } else {
-                        break;
+}
+
+/// [`coerce_attr_value_by_sigil`](coerce_attr_value_by_sigil) for a
+/// value **supplied by the caller** (`C.new(x => @src)`, `self.bless(|%args)`).
+///
+/// An `@`/`%` attribute IS a container and the object owns it: Raku assigns
+/// the supplied list's elements INTO the attribute's own container, so a
+/// later mutation through the attribute (`$o.x.push(9)`, `$o.x = (…)`,
+/// `$o.h<k> = …`) can never reach the caller's `@src`. Sharing the supplied
+/// `Gc` made every one of those write straight through to it.
+///
+/// Only the *provided-argument* sites use this; a default expression
+/// (`has @.x = 1,2`) is re-evaluated per instance and is already the
+/// object's own container.
+pub(crate) fn coerce_provided_attr_value_by_sigil(val: Value, sigil: char) -> Value {
+    let coerced = coerce_attr_value_by_sigil(val, sigil);
+    if matches!(sigil, '@' | '%')
+        && let Some(owned) = coerced.detached_container_copy()
+    {
+        return owned;
+    }
+    coerced
+}
+
+/// An `Array[Str]` stored into an `@` attribute is copied into the
+/// attribute's own container: the source's element-type tag does not
+/// travel with it (`has @.c` holds a plain `Array`). A typed attribute
+/// re-tags the container afterwards (`finalize_typed_container_attr`).
+fn strip_array_type_meta(val: Value) -> Value {
+    if let ValueView::Array(arc, kind) = val.view()
+        && (arc.value_type.is_some() || arc.key_type.is_some() || arc.declared_type.is_some())
+    {
+        let mut data = (**arc).clone();
+        data.value_type = None;
+        data.key_type = None;
+        data.declared_type = None;
+        return Value::array_with_kind(crate::gc::Gc::new(data), kind);
+    }
+    val
+}
+
+/// Coerce a value based on attribute sigil: @ → Array, % → Hash
+pub(crate) fn coerce_attr_value_by_sigil(val: Value, sigil: char) -> Value {
+    match sigil {
+        // Raku assigns to an `@`-sigil attribute exactly the way `my @a = …`
+        // assigns, so this arm asks the ONE list-assignment rule
+        // (`coerce_to_array`) rather than re-deriving a partial copy of it:
+        // `Positional`/iterable values flatten, a `Hash` flattens to its
+        // pairs, `Nil` becomes `[Any]`, and a plain scalar or type object
+        // becomes a one-element `Array`. The hand-written arms this replaces
+        // covered `Array`/`Range`/`Seq` but fell through with `val.clone()`
+        // for everything else, so `C.new(a => 5)` stored a bare `Int` in an
+        // `@` attribute and `has @.w = 1..3` (whose parse-time wrap this
+        // change also drops) stored the Range as one element.
+        '@' => match val.view() {
+            // A genuinely deferred `Seq` (`Seq.new($iterator)`,
+            // `IO::Handle.lines`, `(1..Inf).map(…)`) passes through
+            // unmaterialized: this function has no `&mut Interpreter` to
+            // force one with, and an infinite source must not be reified
+            // here. The first read still consumes it correctly; only a
+            // repeat read stays wrong, exactly as before.
+            ValueView::Seq(items) if items.has_deferred_source() => val.clone(),
+            _ => strip_array_type_meta(crate::runtime::utils::coerce_to_array(val)),
+        },
+        '%' => match val.view() {
+            // A `$`-held hash (`${...}`, or `$h` from `my $h = {...}`)
+            // handed to a `%` attribute is bound like a `%`-sigil
+            // parameter: peel the item holder, then store the Hash itself
+            // (rakudo: `C.new(pm => ${a=>1}).pm.raku` is `{:a(1)}`).
+            // Left wrapped, `%!pm{$k} = $v` replaced the whole hash
+            // (CSS::Module's `has Hash %.property-metadata`).
+            ValueView::Scalar(_) | ValueView::ContainerRef(_) => {
+                coerce_attr_value_by_sigil(val.clone().deitemize_for_sigil_bind(), '%')
+            }
+            // A `%` attribute owns a Hash container.  If the value came
+            // from a nested element of another Hash (JSON decoding is a
+            // common example), it may still carry that scalar holder's
+            // itemization flag; retain the Hash data but make the
+            // attribute itself iterable as `%attr`, not as `$attr`.
+            ValueView::Hash(hash) if hash.declared_type.as_deref() == Some("Map") => {
+                // `Map` uses HashData internally but `%` initialization is
+                // Hash.STORE into the attribute's own plain Hash. Keep the
+                // entries and discard Map's immutable container tag.
+                Value::hash(hash.map.clone())
+            }
+            ValueView::Hash(_) => val.clone().with_hash_itemized(false),
+            ValueView::Pair(k, v) => {
+                // A single Pair coerces to a one-element hash
+                let mut map = ValueMap::default();
+                map.insert(k.clone(), v.clone());
+                Value::hash(map)
+            }
+            // A general-key Pair (`500 => "x"` builds ValuePair, not the
+            // interned-Str-key Pair variant) coerces like `my %h = 500 => "x"`:
+            // the shared list-to-hash rule keeps the original key object,
+            // so an object-hash attribute (`has %.h{Int}`) still sees an
+            // `Int` key instead of the string "500".
+            ValueView::ValuePair(..) => crate::runtime::utils::coerce_to_hash(val.clone()),
+            // A list coerces to a Hash exactly like `my %h = list`: Pairs
+            // flatten, bare elements pair up `key => value`, and an *empty*
+            // list yields an empty Hash (previously a no-pair / empty list
+            // was kept as an Array, so `%!attr<k>` then died "does not
+            // support associative indexing" — surfaced by HTTP::MediaType's
+            // `has %.parameters` when a media type carried no parameters).
+            // An odd non-pair count raku-throws "Odd number of elements";
+            // `coerce_attr_value_by_sigil` cannot throw, so keep the raw
+            // value on that error and let a later type check report it.
+            ValueView::Array(arr, _) => {
+                match crate::runtime::utils::build_hash_from_items(arr.to_vec()) {
+                    Ok(h) => h,
+                    Err(_) => val.clone(),
+                }
+            }
+            ValueView::Slip(items) => {
+                match crate::runtime::utils::build_hash_from_items(items.to_vec()) {
+                    Ok(h) => h,
+                    Err(_) => val.clone(),
+                }
+            }
+            ValueView::Seq(items) => {
+                match crate::runtime::utils::build_hash_from_items(items.to_vec()) {
+                    Ok(h) => h,
+                    Err(_) => val.clone(),
+                }
+            }
+            _ => val.clone(),
+        },
+        _ => val,
+    }
+}
+
+pub(super) fn assumed_signature_param_defs(
+    data: &crate::value::SubData,
+    assumed_positional: &[Value],
+    assumed_named: &ValueMap,
+) -> Option<Vec<ParamDef>> {
+    if data.param_defs.is_empty() {
+        return None;
+    }
+    // Owned: this builds the *primed* signature of an `.assuming` wrapper
+    // by editing the copy, so it cannot share the `SubData`'s `Arc`.
+    let mut param_defs = data.param_defs.to_vec();
+    // Build type capture mappings from assumed positional args
+    let mut type_captures: std::collections::HashMap<String, String> =
+        std::collections::HashMap::new();
+    // Helper to check if an assumed value is a Whatever placeholder
+    let is_placeholder = |v: &Value| {
+        matches!(v.view(), ValueView::Whatever)
+            || matches!(v.view(), ValueView::Num(f) if f.is_infinite())
+            || matches!(v.view(), ValueView::Rat(_, 0))
+    };
+    {
+        let mut pos_idx = 0usize;
+        for pd in &param_defs {
+            if !pd.named && !pd.slurpy {
+                if pos_idx < assumed_positional.len() {
+                    if !is_placeholder(&assumed_positional[pos_idx])
+                        && let Some(capture_name) = pd.captured_type_name()
+                    {
+                        let resolved_type = crate::runtime::utils::value_type_name(
+                            &assumed_positional[pos_idx],
+                        )
+                        .to_string();
+                        type_captures.insert(capture_name.to_string(), resolved_type);
                     }
+                    pos_idx += 1;
+                } else {
+                    break;
                 }
             }
         }
-        // Remove params that have been primed (non-placeholder assumed values).
-        // Whatever (*) placeholders leave the corresponding param in the signature.
-        let mut assumed_iter = assumed_positional.iter();
-        param_defs.retain(|pd| {
-            if !pd.named
-                && !pd.slurpy
-                && let Some(assumed) = assumed_iter.next()
-            {
-                // Placeholder (*) means keep this param in the signature
-                return is_placeholder(assumed);
-            }
-            true
-        });
-        // Apply type capture resolution to remaining params
-        if !type_captures.is_empty() {
-            for pd in &mut param_defs {
-                if let Some(tc) = &pd.type_constraint
-                    && let Some(resolved) = type_captures.get(tc.as_str())
-                {
-                    pd.type_constraint = Some(resolved.clone());
-                }
-            }
+    }
+    // Remove params that have been primed (non-placeholder assumed values).
+    // Whatever (*) placeholders leave the corresponding param in the signature.
+    let mut assumed_iter = assumed_positional.iter();
+    param_defs.retain(|pd| {
+        if !pd.named
+            && !pd.slurpy
+            && let Some(assumed) = assumed_iter.next()
+        {
+            // Placeholder (*) means keep this param in the signature
+            return is_placeholder(assumed);
         }
-        // When .assuming() binds a named argument, that parameter is shown in
-        // the primed signature with the bound value as its default (and becomes
-        // optional, dropping any `!`). Named parameters that were NOT primed
-        // keep their original state, including their own defaults. A named
-        // parameter can be bound by any of its alias names (`:b(:c($a))` binds
-        // to either `b` or `c`).
+        true
+    });
+    // Apply type capture resolution to remaining params
+    if !type_captures.is_empty() {
         for pd in &mut param_defs {
-            if pd.named
-                && let Some(value) = assumed_named_binding(pd, assumed_named)
+            if let Some(tc) = &pd.type_constraint
+                && let Some(resolved) = type_captures.get(tc.as_str())
             {
-                pd.default = Some(crate::ast::Expr::Host(crate::ast::HostValue::new(value)));
-                pd.required = false;
-                pd.optional_marker = false;
-                // The compiled chunks describe the replaced expressions.
-                pd.code = crate::ast::host_slot::HostCell::default();
+                pd.type_constraint = Some(resolved.clone());
             }
         }
-        Some(param_defs)
     }
+    // When .assuming() binds a named argument, that parameter is shown in
+    // the primed signature with the bound value as its default (and becomes
+    // optional, dropping any `!`). Named parameters that were NOT primed
+    // keep their original state, including their own defaults. A named
+    // parameter can be bound by any of its alias names (`:b(:c($a))` binds
+    // to either `b` or `c`).
+    for pd in &mut param_defs {
+        if pd.named
+            && let Some(value) = assumed_named_binding(pd, assumed_named)
+        {
+            pd.default = Some(crate::ast::Expr::Host(crate::ast::HostValue::new(value)));
+            pd.required = false;
+            pd.optional_marker = false;
+            // The compiled chunks describe the replaced expressions.
+            pd.code = crate::ast::host_slot::HostCell::default();
+        }
+    }
+    Some(param_defs)
 }
 
 /// Returns the bound value if `.assuming` primed this named parameter, matching

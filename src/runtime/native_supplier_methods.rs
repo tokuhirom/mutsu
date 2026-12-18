@@ -78,20 +78,6 @@ impl Interpreter {
 
     // --- Supplier mutable ---
 
-    /// The value `Supplier.emit` publishes. A bareword `a => 1` argument is a
-    /// *named* argument (a `Pair` here, a `ValuePair` when positional), so it
-    /// leaves `emit` without a positional and fails like rakudo's
-    /// `method emit(Supplier:D: \value)` signature would.
-    // Cost: O(n), n = number of arguments.
-    fn supplier_emit_value(args: &[Value]) -> Result<Value, RuntimeError> {
-        match args.iter().find(|a| !a.is_string_pair_value()) {
-            Some(v) => Ok(v.clone()),
-            None if args.is_empty() => Ok(Value::NIL),
-            None => Err(RuntimeError::new(
-                "Too few positionals passed; expected 2 arguments but got 1",
-            )),
-        }
-    }
 
     pub(super) fn native_supplier_mut(
         &mut self,
@@ -108,8 +94,8 @@ impl Interpreter {
         let _loop_handler = crate::runtime::loop_handler_depth::LoopHandlerGuard::new();
         match method {
             "emit" => {
-                let value = Self::supplier_emit_value(&args)?;
-                if Self::supply_is_terminated(&attrs)
+                let value = supplier_emit_value(&args)?;
+                if crate::runtime::native_supply_methods::supply_is_terminated(&attrs)
                     || self.async_state.on_demand_quit_pending(supplier_id_from_attrs(&attrs))
                 {
                     return Ok((Value::NIL, attrs));
@@ -153,7 +139,7 @@ impl Interpreter {
                     for action in actions {
                         match action {
                             SupplierEmitAction::Call(tap, emitted, delay_seconds) => {
-                                Self::sleep_for_supply_delay(delay_seconds);
+                                crate::runtime::native_methods::sleep_for_supply_delay(delay_seconds);
                                 if let Err(err) = self.call_supply_tap(tap, vec![emitted]) {
                                     // A `return` inside the tap callback targets the
                                     // callback's lexically enclosing routine: propagate
@@ -282,7 +268,7 @@ impl Interpreter {
                 {
                     let sid = supplier_id as u64;
                     self.propagate_supplier_quit(sid, reason.clone())?;
-                    Self::reset_supplier_after_quit(sid, attrs.contains_key("preserving"));
+                    reset_supplier_after_quit(sid, attrs.contains_key("preserving"));
                 }
                 attrs.insert("done".to_string(), Value::FALSE);
                 if !attrs.contains_key("preserving") {
@@ -299,17 +285,33 @@ impl Interpreter {
 
     // --- Supply mutable ---
 
-    /// Settle a supplier's state once its `quit` has reached every current
-    /// consumer. A plain `Supplier` keeps no terminal state, exactly as after
-    /// `done`: raku does not replay a quit to a tap made afterwards (#10866).
-    /// A `Supplier::Preserving` keeps the quit (and its backlog) for the next
-    /// tap, as it keeps `done`.
-    // Cost: O(1).
-    fn reset_supplier_after_quit(supplier_id: u64, preserving: bool) {
-        if preserving {
-            supplier_reset_keep_quit(supplier_id);
-        } else {
-            supplier_reset(supplier_id);
-        }
+}
+
+/// The value `Supplier.emit` publishes. A bareword `a => 1` argument is a
+/// *named* argument (a `Pair` here, a `ValuePair` when positional), so it
+/// leaves `emit` without a positional and fails like rakudo's
+/// `method emit(Supplier:D: \value)` signature would.
+// Cost: O(n), n = number of arguments.
+fn supplier_emit_value(args: &[Value]) -> Result<Value, RuntimeError> {
+    match args.iter().find(|a| !a.is_string_pair_value()) {
+        Some(v) => Ok(v.clone()),
+        None if args.is_empty() => Ok(Value::NIL),
+        None => Err(RuntimeError::new(
+            "Too few positionals passed; expected 2 arguments but got 1",
+        )),
+    }
+}
+
+/// Settle a supplier's state once its `quit` has reached every current
+/// consumer. A plain `Supplier` keeps no terminal state, exactly as after
+/// `done`: raku does not replay a quit to a tap made afterwards (#10866).
+/// A `Supplier::Preserving` keeps the quit (and its backlog) for the next
+/// tap, as it keeps `done`.
+// Cost: O(1).
+fn reset_supplier_after_quit(supplier_id: u64, preserving: bool) {
+    if preserving {
+        supplier_reset_keep_quit(supplier_id);
+    } else {
+        supplier_reset(supplier_id);
     }
 }

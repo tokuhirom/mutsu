@@ -139,7 +139,7 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         use task_code::*;
         let owner_obj = Value::package(Symbol::intern(&task.owner));
-        let inited = || Self::nqp_attr_inited(instance, Some(&owner_obj), &task.name);
+        let inited = || crate::runtime::nqp_ops_builtin::nqp_attr_inited(instance, Some(&owner_obj), &task.name);
         match task.code {
             INIT_OBJ..=INIT_STR | BIND_OBJ => {
                 let Some(arg_name) = task.payload.as_ref().map(|p| p.to_string_value()) else {
@@ -183,7 +183,7 @@ impl Interpreter {
     fn plan_store_value(&mut self, task: &PlanTask, value: Value) -> Result<Value, RuntimeError> {
         let (sigil, bare) = task.sigil_and_bare();
         if sigil != '$' {
-            return Ok(Self::coerce_provided_attr_value_by_sigil(value, sigil));
+            return Ok(crate::runtime::methods_signature::coerce_provided_attr_value_by_sigil(value, sigil));
         }
         let value = match self.types.plan_attr_def(task).and_then(|def| def.type_constraint) {
             Some(tc) if crate::runtime::types::is_coercion_constraint(&tc) => {
@@ -220,7 +220,7 @@ impl Interpreter {
         if task.code == task_code::BIND_DEFAULT_OBJ {
             return Ok(value);
         }
-        let value = Self::coerce_attr_value_by_sigil(value, sigil);
+        let value = crate::runtime::methods_signature::coerce_attr_value_by_sigil(value, sigil);
         Ok(Self::itemize_attr_store_value(sigil, value))
     }
 
@@ -280,7 +280,7 @@ impl Interpreter {
                     payload: None,
                 };
                 let value = self.plan_native_default(instance, &task)?;
-                let value = Self::coerce_attr_value_by_sigil(value, sigil);
+                let value = crate::runtime::methods_signature::coerce_attr_value_by_sigil(value, sigil);
                 self.plan_bind_attr(instance, &task, Self::itemize_attr_store_value(sigil, value));
             }
         }
@@ -300,7 +300,7 @@ impl Interpreter {
             None => Symbol::intern(bare),
         };
         if matches!(task.code, task_code::BIND_OBJ | task_code::BIND_DEFAULT_OBJ) {
-            attributes.with_map_mut(|attrs| Self::bind_constructor_attribute(attrs, key, bare, value));
+            attributes.with_map_mut(|attrs| crate::runtime::constructor_binding::bind_constructor_attribute(attrs, key, bare, value));
         } else {
             attributes.insert(key, value);
         }

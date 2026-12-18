@@ -25,7 +25,7 @@ impl Interpreter {
     ) -> RuntimeError {
         let site = &site.static_args;
         let static_site = site.is_static && !self.static_args_may_bind(param_defs, args, site);
-        let mut err = Self::enhance_binding_error(err, func_name, param_defs, args, static_site);
+        let mut err = crate::runtime::calls::enhance_binding_error(err, func_name, param_defs, args, static_site);
         // A run-time binding failure happens inside the callee: Rakudo's
         // backtrace starts `in sub f at <file> line <declaration line>`. The
         // callee's routine frame is not pushed until its parameters bound, so
@@ -33,7 +33,7 @@ impl Interpreter {
         // compile-time refutation ("Calling f(Str) will never work") is
         // reported at the call site; a static site's `where` constraint or
         // missing required named argument is a run-time check like any other.
-        if !func_name.is_empty() && !Self::is_compile_time_refutation(&err) {
+        if !func_name.is_empty() && !is_compile_time_refutation(&err) {
             self.attach_callee_frame_backtrace(&mut err, package, func_name);
         }
         err
@@ -60,15 +60,6 @@ impl Interpreter {
         self.pop_routine();
     }
 
-    /// Whether `err` is the compile-time `X::TypeCheck::Argument` a statically
-    /// refuted call raises.
-    // Cost: O(1).
-    fn is_compile_time_refutation(err: &RuntimeError) -> bool {
-        err.exception.as_ref().is_some_and(|ex| {
-            matches!(ex.view(), ValueView::Instance { class_name, .. }
-                if class_name.resolve() == "X::TypeCheck::Argument")
-        })
-    }
 
     /// [`Self::attach_callee_frame_backtrace`] for a method: `err` gets the
     /// backtrace it would carry had it been raised inside `method_def`, at
@@ -152,4 +143,14 @@ impl Interpreter {
         }
         false
     }
+}
+
+/// Whether `err` is the compile-time `X::TypeCheck::Argument` a statically
+/// refuted call raises.
+// Cost: O(1).
+fn is_compile_time_refutation(err: &RuntimeError) -> bool {
+    err.exception.as_ref().is_some_and(|ex| {
+        matches!(ex.view(), ValueView::Instance { class_name, .. }
+            if class_name.resolve() == "X::TypeCheck::Argument")
+    })
 }

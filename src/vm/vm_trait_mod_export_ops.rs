@@ -34,7 +34,7 @@ impl Interpreter {
         if self.module.suppress_exports {
             return Some(Ok(Value::NIL));
         }
-        let tags = Self::export_trait_tags(&args[1]);
+        let tags = export_trait_tags(&args[1]);
         let own = match args[0].view() {
             ValueView::Sub(data) => Some((data.package.resolve(), data.name.resolve())),
             _ => None,
@@ -97,19 +97,19 @@ impl Interpreter {
             self.publish_package_stash_symbol(stash, "&", bare, routine);
         }
     }
+}
 
-    /// The tags an `is export(...)` argument names, as Rakudo's
-    /// `trait_mod:<is>(Routine:D, :$export!)` reads them: a `Pair` is one tag
-    /// (its key), a list is one tag per `Pair` key, and anything else (`True`)
-    /// means `DEFAULT` — the empty list [`Interpreter::register_exported_sub`]
-    /// fills in.
-    // Cost: O(n), n = elements of a list-valued argument.
-    fn export_trait_tags(arg: &Value) -> Vec<String> {
-        match arg.view() {
-            ValueView::Pair(key, _) => vec![key.to_string()],
-            ValueView::ValuePair(key, _) => vec![key.to_string_value()],
-            ValueView::Array(items, ..) => items.iter().flat_map(Self::export_trait_tags).collect(),
-            _ => Vec::new(),
-        }
+/// The tags an `is export(...)` argument names, as Rakudo's
+/// `trait_mod:<is>(Routine:D, :$export!)` reads them: a `Pair` is one tag
+/// (its key), a list is one tag per `Pair` key, and anything else (`True`)
+/// means `DEFAULT` — the empty list [`Interpreter::register_exported_sub`]
+/// fills in.
+// Cost: O(n), n = elements of a list-valued argument.
+fn export_trait_tags(arg: &Value) -> Vec<String> {
+    match arg.view() {
+        ValueView::Pair(key, _) => vec![key.to_string()],
+        ValueView::ValuePair(key, _) => vec![key.to_string_value()],
+        ValueView::Array(items, ..) => items.iter().flat_map(export_trait_tags).collect(),
+        _ => Vec::new(),
     }
 }

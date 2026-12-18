@@ -51,13 +51,14 @@ impl Interpreter {
         for (level, index) in inner.iter().enumerate() {
             let positional = positional_flags.get(level).copied().unwrap_or(true);
             let key = if positional {
-                Self::positional_index_as_int(index.clone()).to_string_value()
+                crate::vm::vm_positional_index_key::positional_index_as_int(index.clone())
+                    .to_string_value()
             } else {
                 index.to_string_value()
             };
-            container = container
-                .as_ref()
-                .and_then(|c| Self::subscript_peek_step(c, &key, positional));
+            container = container.as_ref().and_then(|c| {
+                crate::vm::vm_var_assign_bind_path::subscript_peek_step(c, &key, positional)
+            });
         }
         let positional = positional_flags.get(inner.len()).copied().unwrap_or(true);
         let takes_bind =
@@ -87,7 +88,10 @@ impl Interpreter {
                 let value = values.get(i).map_or(Value::NIL, Value::deref_container);
                 (
                     key,
-                    Self::bind_index_marker(value, Value::array(Vec::new())),
+                    crate::vm::vm_var_assign_ops::bind_index_marker(
+                        value,
+                        Value::array(Vec::new()),
+                    ),
                 )
             })
             .collect();

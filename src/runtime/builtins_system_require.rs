@@ -13,50 +13,8 @@ pub(crate) struct HiddenToplevelRoutines {
 }
 
 impl Interpreter {
-    fn missing_symbol_name_from_failure(value: &Value) -> Option<String> {
-        let ValueView::Instance {
-            class_name,
-            attributes,
-            ..
-        } = value.view()
-        else {
-            return None;
-        };
-        if !crate::value::failure_class::is_failure_class(class_name) {
-            return None;
-        }
-        let map = attributes.as_map();
-        let exception = map.get("exception")?;
-        let ValueView::Instance {
-            attributes: ex_attrs,
-            ..
-        } = exception.view()
-        else {
-            return None;
-        };
-        let message = ex_attrs.as_map().get("message")?.to_string_value();
-        let prefix = "No such symbol '";
-        let rest = message.strip_prefix(prefix)?;
-        let symbol = rest.strip_suffix('\'')?;
-        if symbol.is_empty() {
-            None
-        } else {
-            Some(symbol.to_string())
-        }
-    }
 
-    fn require_target_is_path_like(target: &str) -> bool {
-        target.ends_with(".rakumod")
-            || target.ends_with(".pm6")
-            || target.contains('/')
-            || target.contains('\\')
-    }
 
-    fn require_guess_module_name_from_path(path: &str) -> Option<String> {
-        let p = Path::new(path);
-        let stem = p.file_stem()?.to_string_lossy().to_string();
-        if stem.is_empty() { None } else { Some(stem) }
-    }
 
     fn resolve_require_file_path(&self, file: &str) -> Option<PathBuf> {
         let direct = PathBuf::from(file);
@@ -92,7 +50,7 @@ impl Interpreter {
     ) -> Result<(Vec<crate::ast::Stmt>, crate::precomp::ParseEffects, bool), RuntimeError> {
         let code = std::fs::read_to_string(path)
             .map_err(|e| RuntimeError::new(format!("Failed to read module {}: {}", file, e)))?;
-        let preprocessed = Self::maybe_preprocess_roast_directives(&code);
+        let preprocessed = crate::runtime::run_roast_preprocess::maybe_preprocess_roast_directives(&code);
         self.set_parser_lib_paths_for_parse();
         crate::parser::set_parser_program_path(self.io.program_path.clone());
         // `$?FILE` inside the required file is its own file, not the
@@ -249,7 +207,7 @@ impl Interpreter {
                 .world.exported_subs.read()
                 .values()
                 .any(|m| m.contains_key("MAIN"));
-            Self::remove_leaked_main_routines(
+            remove_leaked_main_routines(
                 self.types.routines_mut().functions_mut(),
                 &before_function_keys,
                 main_exported,
@@ -426,46 +384,6 @@ impl Interpreter {
         }
     }
 
-    /// True when `key` is a bare, package-less **single** (non-multi)
-    /// top-level routine's registry key: `GLOBAL::<name>`, with no further
-    /// `::` and no multi-candidate `/<sig>` suffix in `<name>`.
-    ///
-    /// Deliberately excludes two shapes: a `package Foo { ... }`-scoped
-    /// routine (`GLOBAL::Foo::bar`, or one declared directly under a named
-    /// package) is a real, shared global stash entry, not the package-less
-    /// declaration this machinery targets. And a **multi** candidate slot
-    /// (`GLOBAL::<name>/<sig>`) is deliberately additive across compunits --
-    /// unlike a plain `sub`, several independent modules contributing a
-    /// candidate to the same package-less multi (e.g. a custom
-    /// `multi trait_mod:<is>(...) is export` from one module alongside
-    /// another module's own candidates of the same name) is the intended,
-    /// legitimate pattern, not a collision to guard against. Hiding a
-    /// multi's existing candidates before a module's own body registers a
-    /// new one -- then blindly restoring the old ones by key afterward --
-    /// would silently overwrite the new candidate whenever it lands on the
-    /// same derived slot key as an old one (`roast/integration/advent2011-day14.t`'s
-    /// `Advent::MetaBoundaryAspect` fixture, whose own `multi trait_mod:<is>`
-    /// candidate was getting clobbered by Test.rakumod's own candidates this
-    /// way). So multi routines are left alone entirely: only a genuinely
-    /// `!multi` package-less top-level `sub` is ever hidden/restored/reaped.
-    ///
-    /// Also excludes `EXPORT`: a `sub EXPORT {...}` always registers as
-    /// `GLOBAL::EXPORT` regardless of the module's own package (see
-    /// `Interpreter::apply_module_export`), but it is a transient, per-load
-    /// magic name that `apply_module_export` calls and then immediately
-    /// deletes via `remove_export_routine`, entirely *after* this module's
-    /// own `run_block` (and this hide/restore) has already finished. Hiding
-    /// it like an ordinary top-level sub, for a nested `use` reached from
-    /// inside another module's own `EXPORT` call, restored an *outer*
-    /// module's stale `GLOBAL::EXPORT` over the inner module's fresh one
-    /// before `apply_module_export` got to read it, silently breaking every
-    /// `is export`/`sub EXPORT` symbol in that shape (`t/sub-export.t`).
-    /// `EXPORT` still needs per-compunit scoping -- it just needs a restore
-    /// point on the far side of `apply_module_export`, which
-    /// [`Interpreter::hide_export_routines`] provides (#7947).
-    pub(crate) fn is_toplevel_global_routine_key(key: &str) -> bool {
-        Self::toplevel_global_routine_name(key).is_some()
-    }
 
     /// Temporarily remove every already-registered package-less top-level
     /// routine (and its bare `&name` env binding, if any) before a
@@ -490,7 +408,7 @@ impl Interpreter {
             .functions
             .keys_materialized()
             .filter(|k| {
-                Self::is_toplevel_global_routine_key(&k.resolve())
+                is_toplevel_global_routine_key(&k.resolve())
                     // A nested module must continue to see the package-less
                     // aliases installed by a dependency that is already
                     // loaded. They are module-owned registrations, not the
@@ -516,7 +434,7 @@ impl Interpreter {
             .filter(|k| {
                 k.strip_prefix('&').is_some_and(|name| {
                     !name.is_empty()
-                        && Self::is_toplevel_global_routine_key(&format!("GLOBAL::{name}"))
+                        && is_toplevel_global_routine_key(&format!("GLOBAL::{name}"))
                         && !self
                             .module
                             .world.module_registered_functions.read()
@@ -573,67 +491,6 @@ impl Interpreter {
         }
     }
 
-    /// Remove top-level `MAIN` routines that were registered while loading a
-    /// module (via `require`/`use`). A `sub MAIN` declared in a loaded module
-    /// is not the program's MAIN and must not be auto-dispatched at program
-    /// end. `before_keys` is the set of function-registry keys that existed
-    /// before the module body ran; only newly-added MAIN keys are removed.
-    ///
-    /// Deliberately scoped to `MAIN` only. A leaked `MAIN` must be *removed*,
-    /// not merely made private: an un-exported one left at the dispatchable
-    /// `GLOBAL::MAIN` key would be auto-dispatched at program end. Every OTHER
-    /// package-less top-level routine a loaded compunit declares is handled by
-    /// [`Self::seclude_private_toplevel_routines`] instead, which moves it into
-    /// that compunit's private table rather than deleting it -- deleting it
-    /// breaks the module's own bodies, which reach their private helpers
-    /// through the same registry key the importer does. See
-    /// `runtime/unit_private_routines.rs`.
-    pub(crate) fn remove_leaked_main_routines(
-        functions: &mut rustc_hash::FxHashMap<Symbol, std::sync::Arc<FunctionDef>>,
-        before_keys: &std::collections::HashSet<Symbol>,
-        main_exported: bool,
-    ) {
-        // A module's *exported* `proto/sub MAIN is export` IS meant to become the
-        // importing program's MAIN (e.g. zef's `proto MAIN(|) is export`); its
-        // candidates land under the dispatchable `GLOBAL::MAIN`. When the loaded
-        // module exported MAIN, keep those; otherwise drop every leaked MAIN (a
-        // non-exported `sub MAIN` in a used module is not the program's MAIN).
-        let leaked: Vec<Symbol> = functions
-            .keys()
-            .filter(|k| {
-                // A key whose text never spells `MAIN` cannot name one: a
-                // substring test is far cheaper than the segment split below,
-                // and almost every key fails it.
-                let ks = k.as_str();
-                if !ks.contains("MAIN") || before_keys.contains(*k) {
-                    return false;
-                }
-                // A `MAIN` keyed under a named package (`unit module Foo;
-                // multi sub MAIN` -> `Foo::MAIN/..`) is that package's routine,
-                // reached as `Foo::MAIN(...)`; it can never become the
-                // program's MAIN, so only package-less / `GLOBAL::` keys leak.
-                let head = ks.split('/').next().unwrap_or(ks);
-                if crate::qualified::is_qualified_str(
-                    head.strip_prefix("GLOBAL::").unwrap_or(head),
-                ) {
-                    return false;
-                }
-                let after_pkg = crate::qualified::last_segment(**k).as_str();
-                let short = after_pkg.split(['/', ':']).next().unwrap_or(after_pkg);
-                if short != "MAIN" {
-                    return false;
-                }
-                // Keep the exported, dispatchable GLOBAL::MAIN candidates.
-                !(main_exported && ks.starts_with("GLOBAL::"))
-            })
-            .copied()
-            .collect();
-
-        for k in leaked {
-            functions.remove(&k);
-        }
-        // NOTE: callers must bump `fn_resolve_gen` after this (no `self` here).
-    }
 
     /// The value of the symbol `symbol` a `require` of `module` lists, and how
     /// an import into the env spells it, or `None` when the module does not
@@ -1023,7 +880,7 @@ impl Interpreter {
         let module_string = match module_value.view() {
             ValueView::Package(name) => name.resolve(),
             ValueView::Str(name) => name.to_string(),
-            ValueView::Instance { .. } => Self::missing_symbol_name_from_failure(&module_value)
+            ValueView::Instance { .. } => missing_symbol_name_from_failure(&module_value)
                 .unwrap_or_else(|| module_value.to_string_value()),
             _ => module_value.to_string_value(),
         };
@@ -1043,14 +900,14 @@ impl Interpreter {
         let load_from_file = file_target.is_some()
             || module_name
                 .as_ref()
-                .is_some_and(|m| Self::require_target_is_path_like(m));
+                .is_some_and(|m| require_target_is_path_like(m));
         if load_from_file {
             let file = file_target
                 .clone()
                 .or_else(|| module_name.clone())
                 .ok_or_else(|| RuntimeError::new("require expects a file"))?;
             if file_target.is_none() {
-                module_name = Self::require_guess_module_name_from_path(&file);
+                module_name = require_guess_module_name_from_path(&file);
             }
             self.require_load_from_file(&file, module_name.as_deref())?;
             if let Some(module) = module_name.as_ref() {
@@ -1093,8 +950,8 @@ impl Interpreter {
         // Nil` probe depends on it (#22572).
         if let Some(module) = module_name.as_ref()
             && imports.is_empty()
-            && Self::missing_symbol_name_from_failure(&module_value).is_some()
-            && Self::missing_symbol_name_from_failure(&self.resolve_indirect_type_name(module))
+            && missing_symbol_name_from_failure(&module_value).is_some()
+            && missing_symbol_name_from_failure(&self.resolve_indirect_type_name(module))
                 .is_some()
         {
             return Ok(module_value);
@@ -1137,6 +994,154 @@ impl Interpreter {
             Ok(Value::package(Symbol::intern(&name)))
         }
     }
+}
+
+fn missing_symbol_name_from_failure(value: &Value) -> Option<String> {
+    let ValueView::Instance {
+        class_name,
+        attributes,
+        ..
+    } = value.view()
+    else {
+        return None;
+    };
+    if !crate::value::failure_class::is_failure_class(class_name) {
+        return None;
+    }
+    let map = attributes.as_map();
+    let exception = map.get("exception")?;
+    let ValueView::Instance {
+        attributes: ex_attrs,
+        ..
+    } = exception.view()
+    else {
+        return None;
+    };
+    let message = ex_attrs.as_map().get("message")?.to_string_value();
+    let prefix = "No such symbol '";
+    let rest = message.strip_prefix(prefix)?;
+    let symbol = rest.strip_suffix('\'')?;
+    if symbol.is_empty() {
+        None
+    } else {
+        Some(symbol.to_string())
+    }
+}
+
+fn require_target_is_path_like(target: &str) -> bool {
+    target.ends_with(".rakumod")
+        || target.ends_with(".pm6")
+        || target.contains('/')
+        || target.contains('\\')
+}
+
+fn require_guess_module_name_from_path(path: &str) -> Option<String> {
+    let p = Path::new(path);
+    let stem = p.file_stem()?.to_string_lossy().to_string();
+    if stem.is_empty() { None } else { Some(stem) }
+}
+
+/// True when `key` is a bare, package-less **single** (non-multi)
+/// top-level routine's registry key: `GLOBAL::<name>`, with no further
+/// `::` and no multi-candidate `/<sig>` suffix in `<name>`.
+///
+/// Deliberately excludes two shapes: a `package Foo { ... }`-scoped
+/// routine (`GLOBAL::Foo::bar`, or one declared directly under a named
+/// package) is a real, shared global stash entry, not the package-less
+/// declaration this machinery targets. And a **multi** candidate slot
+/// (`GLOBAL::<name>/<sig>`) is deliberately additive across compunits --
+/// unlike a plain `sub`, several independent modules contributing a
+/// candidate to the same package-less multi (e.g. a custom
+/// `multi trait_mod:<is>(...) is export` from one module alongside
+/// another module's own candidates of the same name) is the intended,
+/// legitimate pattern, not a collision to guard against. Hiding a
+/// multi's existing candidates before a module's own body registers a
+/// new one -- then blindly restoring the old ones by key afterward --
+/// would silently overwrite the new candidate whenever it lands on the
+/// same derived slot key as an old one (`roast/integration/advent2011-day14.t`'s
+/// `Advent::MetaBoundaryAspect` fixture, whose own `multi trait_mod:<is>`
+/// candidate was getting clobbered by Test.rakumod's own candidates this
+/// way). So multi routines are left alone entirely: only a genuinely
+/// `!multi` package-less top-level `sub` is ever hidden/restored/reaped.
+///
+/// Also excludes `EXPORT`: a `sub EXPORT {...}` always registers as
+/// `GLOBAL::EXPORT` regardless of the module's own package (see
+/// `Interpreter::apply_module_export`), but it is a transient, per-load
+/// magic name that `apply_module_export` calls and then immediately
+/// deletes via `remove_export_routine`, entirely *after* this module's
+/// own `run_block` (and this hide/restore) has already finished. Hiding
+/// it like an ordinary top-level sub, for a nested `use` reached from
+/// inside another module's own `EXPORT` call, restored an *outer*
+/// module's stale `GLOBAL::EXPORT` over the inner module's fresh one
+/// before `apply_module_export` got to read it, silently breaking every
+/// `is export`/`sub EXPORT` symbol in that shape (`t/sub-export.t`).
+/// `EXPORT` still needs per-compunit scoping -- it just needs a restore
+/// point on the far side of `apply_module_export`, which
+/// [`Interpreter::hide_export_routines`] provides (#7947).
+pub(crate) fn is_toplevel_global_routine_key(key: &str) -> bool {
+    crate::runtime::unit_private_routines::toplevel_global_routine_name(key).is_some()
+}
+
+/// Remove top-level `MAIN` routines that were registered while loading a
+/// module (via `require`/`use`). A `sub MAIN` declared in a loaded module
+/// is not the program's MAIN and must not be auto-dispatched at program
+/// end. `before_keys` is the set of function-registry keys that existed
+/// before the module body ran; only newly-added MAIN keys are removed.
+///
+/// Deliberately scoped to `MAIN` only. A leaked `MAIN` must be *removed*,
+/// not merely made private: an un-exported one left at the dispatchable
+/// `GLOBAL::MAIN` key would be auto-dispatched at program end. Every OTHER
+/// package-less top-level routine a loaded compunit declares is handled by
+/// [`crate::runtime::Interpreter::seclude_private_toplevel_routines`] instead, which moves it into
+/// that compunit's private table rather than deleting it -- deleting it
+/// breaks the module's own bodies, which reach their private helpers
+/// through the same registry key the importer does. See
+/// `runtime/unit_private_routines.rs`.
+pub(crate) fn remove_leaked_main_routines(
+    functions: &mut rustc_hash::FxHashMap<Symbol, std::sync::Arc<FunctionDef>>,
+    before_keys: &std::collections::HashSet<Symbol>,
+    main_exported: bool,
+) {
+    // A module's *exported* `proto/sub MAIN is export` IS meant to become the
+    // importing program's MAIN (e.g. zef's `proto MAIN(|) is export`); its
+    // candidates land under the dispatchable `GLOBAL::MAIN`. When the loaded
+    // module exported MAIN, keep those; otherwise drop every leaked MAIN (a
+    // non-exported `sub MAIN` in a used module is not the program's MAIN).
+    let leaked: Vec<Symbol> = functions
+        .keys()
+        .filter(|k| {
+            // A key whose text never spells `MAIN` cannot name one: a
+            // substring test is far cheaper than the segment split below,
+            // and almost every key fails it.
+            let ks = k.as_str();
+            if !ks.contains("MAIN") || before_keys.contains(*k) {
+                return false;
+            }
+            // A `MAIN` keyed under a named package (`unit module Foo;
+            // multi sub MAIN` -> `Foo::MAIN/..`) is that package's routine,
+            // reached as `Foo::MAIN(...)`; it can never become the
+            // program's MAIN, so only package-less / `GLOBAL::` keys leak.
+            let head = ks.split('/').next().unwrap_or(ks);
+            if crate::qualified::is_qualified_str(
+                head.strip_prefix("GLOBAL::").unwrap_or(head),
+            ) {
+                return false;
+            }
+            let after_pkg = crate::qualified::last_segment(**k).as_str();
+            let short = after_pkg.split(['/', ':']).next().unwrap_or(after_pkg);
+            if short != "MAIN" {
+                return false;
+            }
+            // Keep the exported, dispatchable GLOBAL::MAIN candidates.
+            !(main_exported && ks.starts_with("GLOBAL::"))
+        })
+        .copied()
+        .collect();
+
+    for k in leaked {
+        functions.remove(&k);
+    }
+    // NOTE: callers must bump `fn_resolve_gen` after this (no `self` here).
 }
 
 /// How a top-level `require`'s import spells a listed symbol in the env

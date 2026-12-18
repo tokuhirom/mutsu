@@ -654,21 +654,6 @@ impl Interpreter {
             || self.has_type(base)
     }
 
-    /// Whether `resolved`, the target an `env` binding of `bare` points at, is
-    /// that same declaration under its real storage name: the lexical mangling
-    /// `bare\0<decl-id>` or a package-qualified `Pkg::bare`. Anything else is
-    /// an unrelated value that merely lives under the same bare key (a scalar
-    /// variable holding a type object).
-    // Cost: O(len of the two names).
-    fn alias_names_same_type(bare: &str, resolved: &str) -> bool {
-        let leaf = |name: &str| {
-            let unmangled = name.split('\u{0}').next().unwrap_or(name);
-            crate::qualified::last_segment(Symbol::intern(unmangled))
-                .as_str()
-                .to_string()
-        };
-        leaf(bare) == leaf(resolved)
-    }
 
     /// Resolve `qualified` against the type registry, tolerating ADR-0047's
     /// unconditional lexical site-key mangling (`Foo\u{0}<decl-id>`). A caller
@@ -707,7 +692,7 @@ impl Interpreter {
         if let Some(ValueView::Package(target)) = self.env.get(qualified).map(Value::view) {
             let resolved = target.resolve();
             if resolved != qualified
-                && Self::alias_names_same_type(qualified, &resolved)
+                && alias_names_same_type(qualified, &resolved)
                 && self.has_type_direct(&resolved)
             {
                 return Some(resolved);
@@ -1530,6 +1515,22 @@ impl Interpreter {
         None
     }
 
+}
+
+/// Whether `resolved`, the target an `env` binding of `bare` points at, is
+/// that same declaration under its real storage name: the lexical mangling
+/// `bare\0<decl-id>` or a package-qualified `Pkg::bare`. Anything else is
+/// an unrelated value that merely lives under the same bare key (a scalar
+/// variable holding a type object).
+// Cost: O(len of the two names).
+fn alias_names_same_type(bare: &str, resolved: &str) -> bool {
+    let leaf = |name: &str| {
+        let unmangled = name.split('\u{0}').next().unwrap_or(name);
+        crate::qualified::last_segment(Symbol::intern(unmangled))
+            .as_str()
+            .to_string()
+    };
+    leaf(bare) == leaf(resolved)
 }
 
 impl crate::runtime::module_state::ModuleState {

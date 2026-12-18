@@ -110,7 +110,7 @@ impl Interpreter {
                 if dist_identity(&existing_meta) == new_identity && force {
                     // `:force` installs over the identical distribution: the
                     // old one's files go first, so it is not listed twice.
-                    Self::remove_installed_dist_files(prefix_path, &path, &existing_meta);
+                    crate::runtime::methods_distribution_cur_uninstall::remove_installed_dist_files(prefix_path, &path, &existing_meta);
                 } else if dist_identity(&existing_meta) == new_identity {
                     let name = meta
                         .hash_get_str("name")
@@ -320,7 +320,7 @@ impl Interpreter {
                 _ => Value::NIL,
             }
         };
-        let best = Self::best_candidate(&candidates);
+        let best = crate::runtime::methods_distribution_cur_compunit::best_candidate(&candidates);
         let Some(dist) = best else {
             return Err(RuntimeError::new(format!(
                 "Could not find {short_name} in the installation repository"
@@ -392,7 +392,7 @@ impl Interpreter {
         }
 
         // Build the CompUnit returned to the caller.
-        let version = Self::parse_version_string(&version_str);
+        let version = crate::runtime::io_sysinfo::parse_version_string(&version_str);
         let mut attrs = HashMap::new();
         attrs.insert("short-name".to_string(), Value::str(short_name.clone()));
         attrs.insert("version".to_string(), version);
@@ -403,7 +403,7 @@ impl Interpreter {
         );
         attrs.insert(
             "repo-id".to_string(),
-            Value::str(Self::compunit_repo_id(prefix, &dist, &short_name)),
+            Value::str(crate::runtime::methods_distribution_cur_compunit::compunit_repo_id(prefix, &dist, &short_name)),
         );
         attrs.insert("repo".to_string(), repo.clone());
         attrs.insert("distribution".to_string(), dist);

@@ -50,7 +50,10 @@ impl Interpreter {
         let mut args: Vec<Value> = self.stack.drain(start..).collect();
         for (i, arg) in args.iter_mut().enumerate() {
             if i > 0 || !keep_target {
-                *arg = Self::unwrap_var_ref_value(std::mem::replace(arg, Value::NIL));
+                *arg = crate::vm::vm_call_helpers::unwrap_var_ref_value(std::mem::replace(
+                    arg,
+                    Value::NIL,
+                ));
             }
         }
         let (args, callsite_line) = self.sanitize_call_args_owned(args);
@@ -62,7 +65,7 @@ impl Interpreter {
         loan_env!(self, set_pending_callsite_line(callsite_line));
         // The general path leaves no call-argument sources pending.
         self.dispatch.set_pending_call_arg_sources(None);
-        let name = Self::const_str(code, name_idx);
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         let result = match self.try_native_atomic_function(name, &args) {
             Some(Ok(result)) => result,
             Some(Err(e)) => {

@@ -137,7 +137,7 @@ impl Interpreter {
         meta_method: &str,
         how_args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        if !Self::is_classhow_method(meta_method)
+        if !crate::runtime::methods_native_bypass::is_classhow_method(meta_method)
             || self.types.has_any_wrap_chains()
             || crate::runtime::find_method_intercept::any_user_find_method()
         {
@@ -189,7 +189,7 @@ impl Interpreter {
         let ValueView::Instance { class_name, .. } = how.view() else {
             return None;
         };
-        if !Self::is_metamodel_class_name(class_name.as_str())
+        if !crate::runtime::accessors_state::is_metamodel_class_name(class_name.as_str())
             || Self::how_target_from_value(how).is_some()
             || self.types.has_any_wrap_chains()
             || crate::runtime::find_method_intercept::any_user_find_method()

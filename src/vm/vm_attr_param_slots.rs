@@ -74,70 +74,6 @@ impl AttrSlotHint {
 }
 
 impl Interpreter {
-    /// The [`AttrSlotHint`] for `def`'s attributive parameters, declared by
-    /// `owner`, on instances of `map`'s layout; `None` when `map` has no
-    /// layout. Built once per phase step and class.
-    // Cost: O(p), p = parameters.
-    pub(crate) fn attr_slot_hint(
-        owner: Symbol,
-        def: &crate::runtime::MethodDef,
-        map: &crate::value::AttrMap,
-    ) -> Option<AttrSlotHint> {
-        let layout = map.layout()?;
-        let slots = def
-            .param_defs
-            .iter()
-            .enumerate()
-            .map(|(idx, pd)| {
-                if pd.is_invocant || !pd.named {
-                    return None;
-                }
-                let (_, is_private) = crate::value::attr_twigil_base(&pd.name)?;
-                let bare = def.param_attr_base(idx)?;
-                let sigil = crate::value::attr_twigil_sigil(&pd.name).unwrap_or('$');
-                let key = Self::attr_key_in_map(Some(owner), bare, is_private, sigil, map)?;
-                let slot = layout.site_cacheable_slot(key, bare, is_private)?;
-                u32::try_from(slot).ok()
-            })
-            .collect();
-        Some(AttrSlotHint {
-            layout_id: layout.id(),
-            slots,
-        })
-    }
-
-    /// The storage key the attributive parameter `idx` of `method_def`
-    /// (declared by `owner_sym`; `(is_private, sigil)` from its name) writes
-    /// in `map`, and its declared slot when it has one. A key absent from the
-    /// map is the bare name, which the write then creates.
-    // Cost: O(1): the hint's slot, else at most four attribute-map probes.
-    pub(crate) fn attributive_param_key(
-        owner_sym: Symbol,
-        method_def: &crate::runtime::MethodDef,
-        idx: usize,
-        (is_private, sigil): (bool, char),
-        map: &crate::value::AttrMap,
-        hint: Option<&AttrSlotHint>,
-    ) -> (Symbol, Option<usize>) {
-        if let Some(slot) = hint.and_then(|h| h.slot(idx, map))
-            && let Some(layout) = map.layout()
-        {
-            return (layout.key_at(slot), Some(slot));
-        }
-        let bare = method_def.param_attr_base(idx).unwrap_or_else(|| {
-            let name = &method_def.param_defs[idx].name;
-            Symbol::intern(crate::value::attr_twigil_base(name).map_or(name.as_str(), |(b, _)| b))
-        });
-        let key =
-            Self::attr_key_in_map(Some(owner_sym), bare, is_private, sigil, map).unwrap_or(bare);
-        let slot = if map.has_undeclared() {
-            None
-        } else {
-            map.layout().and_then(|layout| layout.slot_of(key))
-        };
-        (key, slot)
-    }
-
     /// Bind the attributive `@`/`%` parameter `idx` by storing `bound` (the
     /// argument, decontainerized; `None` when unpassed: the empty list) into
     /// the container its attribute holds, and return that container for the
@@ -157,14 +93,8 @@ impl Interpreter {
     ) -> Option<Value> {
         let (key, old) = {
             let map = cell.as_map();
-            let (key, slot) = Self::attributive_param_key(
-                owner_sym,
-                method_def,
-                idx,
-                (is_private, sigil),
-                &map,
-                hint,
-            );
+            let (key, slot) =
+                attributive_param_key(owner_sym, method_def, idx, (is_private, sigil), &map, hint);
             let slot = slot?;
             let kind = map.layout()?.store_kind(slot);
             (key, (kind, map.slot(slot)?.clone()))
@@ -181,7 +111,7 @@ impl Interpreter {
                 {
                     return None;
                 }
-                Self::store_into_attr_array(&old_gc, bound)?
+                store_into_attr_array(&old_gc, bound)?
             }
             ('%', (AttrStoreKind::PlainHash, old)) => {
                 if old.hash_is_itemized() {
@@ -197,7 +127,7 @@ impl Interpreter {
                 {
                     return None;
                 }
-                Self::store_into_attr_hash(&old_gc, bound)?
+                store_into_attr_hash(&old_gc, bound)?
             }
             _ => return None,
         };
@@ -206,73 +136,149 @@ impl Interpreter {
         self.types.record_build_attr_write(cell, key);
         Some(stored)
     }
+}
 
-    /// `@!a = bound` into the plain attribute Array `old_gc`; `None` for an
-    /// argument the general bind handles.
-    // Cost: O(n), n = elements of `bound`; O(1) when both sides are empty.
-    fn store_into_attr_array(
-        old_gc: &crate::gc::Gc<crate::value::ArrayData>,
-        bound: Option<&Value>,
-    ) -> Option<Value> {
-        let Some(bound) = bound else {
-            // Unpassed: the attribute's container stores the empty list.
-            if old_gc.is_empty() {
-                return Some(Value::array_with_kind(old_gc.clone(), ArrayKind::Array));
-            }
-            let empty = Value::real_array(Vec::new());
-            let ValueView::Array(empty_gc, _) = empty.view() else {
+/// The [`AttrSlotHint`] for `def`'s attributive parameters, declared by
+/// `owner`, on instances of `map`'s layout; `None` when `map` has no
+/// layout. Built once per phase step and class.
+// Cost: O(p), p = parameters.
+pub(crate) fn attr_slot_hint(
+    owner: Symbol,
+    def: &crate::runtime::MethodDef,
+    map: &crate::value::AttrMap,
+) -> Option<AttrSlotHint> {
+    let layout = map.layout()?;
+    let slots = def
+        .param_defs
+        .iter()
+        .enumerate()
+        .map(|(idx, pd)| {
+            if pd.is_invocant || !pd.named {
                 return None;
-            };
-            return Some(Self::array_inplace_reassign(
-                old_gc,
-                &empty_gc,
-                ArrayKind::Array,
-            ));
-        };
-        let bound = Self::normalize_positional_param_value(bound.clone());
-        let ValueView::Array(new_gc, ArrayKind::Array | ArrayKind::List) = bound.view() else {
-            return None;
-        };
-        if crate::gc::Gc::ptr_eq(&new_gc, old_gc) {
+            }
+            let (_, is_private) = crate::value::attr_twigil_base(&pd.name)?;
+            let bare = def.param_attr_base(idx)?;
+            let sigil = crate::value::attr_twigil_sigil(&pd.name).unwrap_or('$');
+            let key = crate::runtime::Interpreter::attr_key_in_map(
+                Some(owner),
+                bare,
+                is_private,
+                sigil,
+                map,
+            )?;
+            let slot = layout.site_cacheable_slot(key, bare, is_private)?;
+            u32::try_from(slot).ok()
+        })
+        .collect();
+    Some(AttrSlotHint {
+        layout_id: layout.id(),
+        slots,
+    })
+}
+
+/// The storage key the attributive parameter `idx` of `method_def`
+/// (declared by `owner_sym`; `(is_private, sigil)` from its name) writes
+/// in `map`, and its declared slot when it has one. A key absent from the
+/// map is the bare name, which the write then creates.
+// Cost: O(1): the hint's slot, else at most four attribute-map probes.
+pub(crate) fn attributive_param_key(
+    owner_sym: Symbol,
+    method_def: &crate::runtime::MethodDef,
+    idx: usize,
+    (is_private, sigil): (bool, char),
+    map: &crate::value::AttrMap,
+    hint: Option<&AttrSlotHint>,
+) -> (Symbol, Option<usize>) {
+    if let Some(slot) = hint.and_then(|h| h.slot(idx, map))
+        && let Some(layout) = map.layout()
+    {
+        return (layout.key_at(slot), Some(slot));
+    }
+    let bare = method_def.param_attr_base(idx).unwrap_or_else(|| {
+        let name = &method_def.param_defs[idx].name;
+        Symbol::intern(crate::value::attr_twigil_base(name).map_or(name.as_str(), |(b, _)| b))
+    });
+    let key =
+        crate::runtime::Interpreter::attr_key_in_map(Some(owner_sym), bare, is_private, sigil, map)
+            .unwrap_or(bare);
+    let slot = if map.has_undeclared() {
+        None
+    } else {
+        map.layout().and_then(|layout| layout.slot_of(key))
+    };
+    (key, slot)
+}
+
+/// `@!a = bound` into the plain attribute Array `old_gc`; `None` for an
+/// argument the general bind handles.
+// Cost: O(n), n = elements of `bound`; O(1) when both sides are empty.
+fn store_into_attr_array(
+    old_gc: &crate::gc::Gc<crate::value::ArrayData>,
+    bound: Option<&Value>,
+) -> Option<Value> {
+    let Some(bound) = bound else {
+        // Unpassed: the attribute's container stores the empty list.
+        if old_gc.is_empty() {
             return Some(Value::array_with_kind(old_gc.clone(), ArrayKind::Array));
         }
-        // An element holding the attribute's own container is a circular
-        // store, whose fixups the general path owns.
-        if new_gc.iter().any(
-            |v| matches!(v.view(), ValueView::Array(g, _) if crate::gc::Gc::ptr_eq(&g, old_gc)),
-        ) {
+        let empty = Value::real_array(Vec::new());
+        let ValueView::Array(empty_gc, _) = empty.view() else {
             return None;
-        }
-        Some(Self::array_inplace_reassign(
+        };
+        return Some(crate::vm::vm_var_assign_ops::array_inplace_reassign(
             old_gc,
-            &new_gc,
+            &empty_gc,
             ArrayKind::Array,
-        ))
+        ));
+    };
+    let bound = crate::runtime::types::normalize_positional_param_value(bound.clone());
+    let ValueView::Array(new_gc, ArrayKind::Array | ArrayKind::List) = bound.view() else {
+        return None;
+    };
+    if crate::gc::Gc::ptr_eq(&new_gc, old_gc) {
+        return Some(Value::array_with_kind(old_gc.clone(), ArrayKind::Array));
     }
+    // An element holding the attribute's own container is a circular
+    // store, whose fixups the general path owns.
+    if new_gc
+        .iter()
+        .any(|v| matches!(v.view(), ValueView::Array(g, _) if crate::gc::Gc::ptr_eq(&g, old_gc)))
+    {
+        return None;
+    }
+    Some(crate::vm::vm_var_assign_ops::array_inplace_reassign(
+        old_gc,
+        &new_gc,
+        ArrayKind::Array,
+    ))
+}
 
-    /// `%!h = bound` into the plain attribute Hash `old_gc`; `None` for an
-    /// argument the general bind handles.
-    // Cost: O(n), n = entries of `bound`; O(1) when both sides are empty.
-    fn store_into_attr_hash(
-        old_gc: &crate::gc::Gc<crate::value::HashData>,
-        bound: Option<&Value>,
-    ) -> Option<Value> {
-        let Some(bound) = bound else {
-            if old_gc.map.is_empty() {
-                return Some(Value::hash_with_data(old_gc.clone()));
-            }
-            let empty = crate::gc::Gc::new(crate::value::HashData::default());
-            return Some(Self::hash_inplace_reassign(old_gc, &empty));
-        };
-        if bound.hash_is_itemized() {
-            return None;
-        }
-        let ValueView::Hash(new_gc) = bound.view() else {
-            return None;
-        };
-        if crate::gc::Gc::ptr_eq(&new_gc, old_gc) {
+/// `%!h = bound` into the plain attribute Hash `old_gc`; `None` for an
+/// argument the general bind handles.
+// Cost: O(n), n = entries of `bound`; O(1) when both sides are empty.
+fn store_into_attr_hash(
+    old_gc: &crate::gc::Gc<crate::value::HashData>,
+    bound: Option<&Value>,
+) -> Option<Value> {
+    let Some(bound) = bound else {
+        if old_gc.map.is_empty() {
             return Some(Value::hash_with_data(old_gc.clone()));
         }
-        Some(Self::hash_inplace_reassign(old_gc, &new_gc))
+        let empty = crate::gc::Gc::new(crate::value::HashData::default());
+        return Some(crate::vm::vm_var_assign_ops::hash_inplace_reassign(
+            old_gc, &empty,
+        ));
+    };
+    if bound.hash_is_itemized() {
+        return None;
     }
+    let ValueView::Hash(new_gc) = bound.view() else {
+        return None;
+    };
+    if crate::gc::Gc::ptr_eq(&new_gc, old_gc) {
+        return Some(Value::hash_with_data(old_gc.clone()));
+    }
+    Some(crate::vm::vm_var_assign_ops::hash_inplace_reassign(
+        old_gc, &new_gc,
+    ))
 }

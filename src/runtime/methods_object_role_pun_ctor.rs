@@ -22,41 +22,9 @@ impl Interpreter {
             && registry
                 .classes
                 .get(cn)
-                .is_some_and(|class_def| Self::role_bindings_native_ok(&registry, cn, class_def))
+                .is_some_and(|class_def| role_bindings_native_ok(&registry, cn, class_def))
     }
 
-    /// The role bindings of class `cls` leave its construction plain data
-    /// assembly: every attribute initializer is a literal or the type seed
-    /// the declaration implies (an expression may read a binding by name); a constraint that names a binding names it
-    /// bare (no smiley or parameterization to rewrite) and the binding is a
-    /// type object; and the class declares no BUILD/TWEAK,
-    /// whose bodies may read the bindings too.
-    // Cost: O(b + a), b = role bindings, a = the class's attributes.
-    pub(crate) fn role_bindings_native_ok(
-        registry: &super::Registry,
-        cls: &str,
-        class_def: &ClassDef,
-    ) -> bool {
-        let Some(bindings) = registry.class_role_param_bindings.get(cls) else {
-            return true;
-        };
-        let is_type = |v: &Value| matches!(v.view(), crate::value::ValueView::Package(_));
-        class_def
-            .attributes
-            .iter()
-            .all(|a| {
-                a.default_is_seed || a.default.as_ref().is_none_or(|d| d.literal().is_some())
-            })
-            && class_def.attribute_types.values().all(|tc| match Self::role_binding_of(bindings, tc) {
-                Some(v) => is_type(v),
-                None => !bindings.keys().any(|k| {
-                    let k = crate::qualified::type_capture_name(k).unwrap_or(k);
-                    !k.is_empty() && !k.starts_with("__") && tc.contains(k)
-                }),
-            })
-            && registry.user_method_overloads(cls, "BUILD").is_none()
-            && registry.user_method_overloads(cls, "TWEAK").is_none()
-    }
 
     /// `constraints` (attribute name -> declared type) with each constraint
     /// that names one of `cn`'s role type parameters replaced by the bound
@@ -73,7 +41,7 @@ impl Interpreter {
         };
         for tc in constraints.values_mut() {
             if let Some(crate::value::ValueView::Package(name)) =
-                Self::role_binding_of(bindings, tc).map(Value::view)
+                role_binding_of(bindings, tc).map(Value::view)
             {
                 *tc = name.as_str().to_string();
             }
@@ -81,18 +49,52 @@ impl Interpreter {
         constraints
     }
 
-    /// The binding of the role type parameter a constraint spells `tc`: a
-    /// type capture is recorded as `::T` and written `T` in the constraint.
-    // Cost: O(b), b = bindings (one hash probe, then a scan on a miss).
-    fn role_binding_of<'a>(
-        bindings: &'a HashMap<String, Value, rustc_hash::FxBuildHasher>,
-        tc: &str,
-    ) -> Option<&'a Value> {
-        bindings.get(tc).or_else(|| {
-            bindings
-                .iter()
-                .find(|(k, _)| crate::qualified::type_capture_name(k) == Some(tc))
-                .map(|(_, v)| v)
+}
+
+/// The role bindings of class `cls` leave its construction plain data
+/// assembly: every attribute initializer is a literal or the type seed
+/// the declaration implies (an expression may read a binding by name); a constraint that names a binding names it
+/// bare (no smiley or parameterization to rewrite) and the binding is a
+/// type object; and the class declares no BUILD/TWEAK,
+/// whose bodies may read the bindings too.
+// Cost: O(b + a), b = role bindings, a = the class's attributes.
+pub(crate) fn role_bindings_native_ok(
+    registry: &super::Registry,
+    cls: &str,
+    class_def: &ClassDef,
+) -> bool {
+    let Some(bindings) = registry.class_role_param_bindings.get(cls) else {
+        return true;
+    };
+    let is_type = |v: &Value| matches!(v.view(), crate::value::ValueView::Package(_));
+    class_def
+        .attributes
+        .iter()
+        .all(|a| {
+            a.default_is_seed || a.default.as_ref().is_none_or(|d| d.literal().is_some())
         })
-    }
+        && class_def.attribute_types.values().all(|tc| match role_binding_of(bindings, tc) {
+            Some(v) => is_type(v),
+            None => !bindings.keys().any(|k| {
+                let k = crate::qualified::type_capture_name(k).unwrap_or(k);
+                !k.is_empty() && !k.starts_with("__") && tc.contains(k)
+            }),
+        })
+        && registry.user_method_overloads(cls, "BUILD").is_none()
+        && registry.user_method_overloads(cls, "TWEAK").is_none()
+}
+
+/// The binding of the role type parameter a constraint spells `tc`: a
+/// type capture is recorded as `::T` and written `T` in the constraint.
+// Cost: O(b), b = bindings (one hash probe, then a scan on a miss).
+fn role_binding_of<'a>(
+    bindings: &'a HashMap<String, Value, rustc_hash::FxBuildHasher>,
+    tc: &str,
+) -> Option<&'a Value> {
+    bindings.get(tc).or_else(|| {
+        bindings
+            .iter()
+            .find(|(k, _)| crate::qualified::type_capture_name(k) == Some(tc))
+            .map(|(_, v)| v)
+    })
 }

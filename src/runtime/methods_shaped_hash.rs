@@ -30,21 +30,6 @@ pub(crate) enum PrefixOp<'a> {
 }
 
 impl Interpreter {
-    /// The keys of a shaped hash subscript given as one value: a list or a
-    /// Seq gives one key per dimension, anything else is a single key.
-    // Cost: O(k), k = keys.
-    pub(crate) fn shaped_hash_parts(key: &Value) -> Vec<Value> {
-        let key = key.deref_container();
-        let key = match key.view() {
-            ValueView::Scalar(inner) => inner.deref_container(),
-            _ => key,
-        };
-        match key.view() {
-            ValueView::Array(items, _) => items.to_vec(),
-            ValueView::Seq(_) => value_to_list(&key),
-            _ => vec![key],
-        }
-    }
 
     /// The storage key and key list of the keys `parts` of the shaped hash of
     /// dimension types `dims`: one key per dimension, each of its type.
@@ -84,7 +69,7 @@ impl Interpreter {
         operation: &str,
     ) -> Result<Value, RuntimeError> {
         let dims: Vec<String> = spec.split(';').map(|d| d.trim().to_string()).collect();
-        let parts = Self::shaped_hash_parts(key);
+        let parts = shaped_hash_parts(key);
         Ok(self.shaped_hash_key(&dims, &parts, operation)?.1)
     }
 
@@ -175,7 +160,7 @@ impl Interpreter {
         key: &Value,
     ) -> Result<(), RuntimeError> {
         let dims: Vec<String> = spec.split(';').map(|d| d.trim().to_string()).collect();
-        let parts = Self::shaped_hash_parts(key);
+        let parts = shaped_hash_parts(key);
         if parts.len() < dims.len() {
             for (i, (part, ty)) in parts.iter().zip(&dims).enumerate() {
                 let part = part.deref_container();
@@ -315,7 +300,7 @@ impl Interpreter {
                 .and_then(|orig| orig.get(key))
                 .cloned()
                 .unwrap_or_else(|| Value::hash_key_decode(key));
-            let parts = Self::shaped_hash_parts(&key_object);
+            let parts = shaped_hash_parts(&key_object);
             let (stored, list) = self.shaped_hash_key(dims, &parts, "assign to")?;
             let value = value.deref_container();
             if let Some(of) = value_type
@@ -361,6 +346,22 @@ impl Interpreter {
             }
         });
         Ok(Some(found))
+    }
+}
+
+/// The keys of a shaped hash subscript given as one value: a list or a
+/// Seq gives one key per dimension, anything else is a single key.
+// Cost: O(k), k = keys.
+pub(crate) fn shaped_hash_parts(key: &Value) -> Vec<Value> {
+    let key = key.deref_container();
+    let key = match key.view() {
+        ValueView::Scalar(inner) => inner.deref_container(),
+        _ => key,
+    };
+    match key.view() {
+        ValueView::Array(items, _) => items.to_vec(),
+        ValueView::Seq(_) => value_to_list(&key),
+        _ => vec![key],
     }
 }
 

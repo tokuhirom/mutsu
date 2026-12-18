@@ -183,7 +183,7 @@ impl Interpreter {
             return true;
         }
         let Some(name) =
-            key.with_str(|k| Self::toplevel_global_routine_name(k).and_then(Symbol::lookup))
+            key.with_str(|k| crate::runtime::unit_private_routines::toplevel_global_routine_name(k).and_then(Symbol::lookup))
         else {
             return true;
         };
@@ -205,85 +205,6 @@ impl Interpreter {
     }
 
 
-    /// The package-scope names a package-less module declares at its own top
-    /// level -- classes and grammars (not `my class`), roles, `package`/`module`
-    /// blocks, enums, subsets and `our` constants -- in source order. This is
-    /// the AST half, recorded with a precompiled unit (ADR-12026 §2.1);
-    /// [`Self::unknown_scope_names`] keeps those nothing in scope already
-    /// answers to, so attributing them to the module never hides a name the
-    /// loading program declared itself. Both run before the module body.
-    // Cost: O(n) over the unit's top-level statements.
-    pub(crate) fn module_scope_name_candidates(stmts: &[crate::ast::Stmt]) -> Vec<ScopeNameCandidate> {
-        use crate::ast::Stmt;
-        let mut names: Vec<ScopeNameCandidate> = Vec::new();
-        for stmt in crate::ast::scope_members(stmts) {
-            // An `our` enum's keys are bare package-scope names of the module
-            // too (`enum Settings <SA SB>` -> `SA`), whatever the enum's own
-            // spelling: `enum Pkg::LC <New Sto>` is qualified, its keys are
-            // not. A `my enum` stays lexical to the module.
-            if let Stmt::EnumDecl {
-                variants,
-                is_my: false,
-                ..
-            } = stmt
-            {
-                for (key, _) in variants {
-                    if key.is_empty() || crate::qualified::is_qualified_str(key) {
-                        continue;
-                    }
-                    names.push(ScopeNameCandidate {
-                        name: Symbol::intern(key),
-                        enum_key: true,
-                    });
-                }
-            }
-            let name = match stmt {
-                // Only an `our` constant (the `constant` default) is part of the
-                // merge; a `my constant` is lexical to the module.
-                Stmt::VarDecl {
-                    name,
-                    custom_traits,
-                    constant,
-                    is_our: true,
-                    ..
-                } if constant.is_some()
-                    && name.starts_with(|c: char| c.is_alphabetic() || c == '_') =>
-                {
-                    Symbol::intern(name)
-                }
-                Stmt::Package {
-                    name,
-                    is_unit: false,
-                    ..
-                }
-                | Stmt::ClassDecl {
-                    name,
-                    is_lexical: false,
-                    is_unit: false,
-                    ..
-                }
-                | Stmt::EnumDecl { name, .. }
-                | Stmt::SubsetDecl { name, .. } => *name,
-                // A `my role` is lexical to the module, like a `my class`: two
-                // modules may each declare their own `my role Type` without
-                // either becoming the provider of the bare name.
-                Stmt::RoleDecl {
-                    name,
-                    is_lexical: false,
-                    ..
-                } => *name,
-                _ => continue,
-            };
-            if crate::qualified::is_qualified(name) {
-                continue;
-            }
-            names.push(ScopeNameCandidate {
-                name,
-                enum_key: false,
-            });
-        }
-        names
-    }
 
     /// The live half of [`Self::module_scope_name_candidates`]: the
     /// candidates nothing in scope already answers to.
@@ -304,31 +225,6 @@ impl Interpreter {
             .collect()
     }
 
-    /// The package-less, non-exported `our sub`s a module declares at its own
-    /// top level -- the routine half of its GLOBAL merge (ADR-11136). Read
-    /// from the source rather than from the registry delta, which also holds
-    /// the `GLOBAL::` import aliases the module's own `use`s installed. An
-    /// exported one reaches its importers through their import alias, so it
-    /// is left to that.
-    // Cost: O(n), n = the unit's top-level statements.
-    pub(crate) fn module_our_routine_names(stmts: &[crate::ast::Stmt]) -> Vec<Symbol> {
-        use crate::ast::Stmt;
-        crate::ast::scope_members(stmts)
-            .filter_map(|stmt| match stmt {
-                Stmt::SubDecl {
-                    name,
-                    is_export: false,
-                    multi: false,
-                    scope: crate::ast::SubScope::Our,
-                    ..
-                } if !crate::qualified::is_qualified(*name) =>
-                {
-                    Some(*name)
-                }
-                _ => None,
-            })
-            .collect()
-    }
 
     /// Record the modules `unit` merges at its top level before its body runs.
     ///
@@ -339,27 +235,9 @@ impl Interpreter {
     /// conditional `use Foo:if(...)` is left to its in-position merge.
     // Cost: O(n), n = the unit's top-level statements.
     pub(crate) fn premerge_top_level_uses(&mut self, unit: Symbol, stmts: &[crate::ast::Stmt]) {
-        self.module.premerge_modules(unit, Self::top_level_use_modules(stmts));
+        self.module.premerge_modules(unit, top_level_use_modules(stmts));
     }
 
-    /// The AST half of [`Self::premerge_top_level_uses`]: the modules the
-    /// unit's top level unconditionally `use`s or `need`s.
-    // Cost: O(n), n = the unit's top-level statements.
-    pub(crate) fn top_level_use_modules(stmts: &[crate::ast::Stmt]) -> Vec<Symbol> {
-        use crate::ast::Stmt;
-        crate::ast::scope_members(stmts)
-            .through_unit_package()
-            .filter_map(|stmt| match stmt {
-                Stmt::Use {
-                    module,
-                    condition: None,
-                    ..
-                }
-                | Stmt::Need { module } => Some(Symbol::intern(module)),
-                _ => None,
-            })
-            .collect()
-    }
 
 
     /// Merge `module`'s GLOBAL into the scope running its `need`/`use`, and
@@ -570,7 +448,7 @@ impl Interpreter {
             return true;
         }
         let Some(name) =
-            key.with_str(|k| Self::toplevel_global_routine_name(k).and_then(Symbol::lookup))
+            key.with_str(|k| crate::runtime::unit_private_routines::toplevel_global_routine_name(k).and_then(Symbol::lookup))
         else {
             return true;
         };
@@ -705,6 +583,131 @@ impl Interpreter {
                     .any(|&module| self.env.contains_key_sym(MetaNs::ModuleMerge.key(module)))
             })
     }
+}
+
+/// The package-scope names a package-less module declares at its own top
+/// level -- classes and grammars (not `my class`), roles, `package`/`module`
+/// blocks, enums, subsets and `our` constants -- in source order. This is
+/// the AST half, recorded with a precompiled unit (ADR-12026 §2.1);
+/// [`crate::runtime::Interpreter::unknown_scope_names`] keeps those nothing in scope already
+/// answers to, so attributing them to the module never hides a name the
+/// loading program declared itself. Both run before the module body.
+// Cost: O(n) over the unit's top-level statements.
+pub(crate) fn module_scope_name_candidates(stmts: &[crate::ast::Stmt]) -> Vec<ScopeNameCandidate> {
+    use crate::ast::Stmt;
+    let mut names: Vec<ScopeNameCandidate> = Vec::new();
+    for stmt in crate::ast::scope_members(stmts) {
+        // An `our` enum's keys are bare package-scope names of the module
+        // too (`enum Settings <SA SB>` -> `SA`), whatever the enum's own
+        // spelling: `enum Pkg::LC <New Sto>` is qualified, its keys are
+        // not. A `my enum` stays lexical to the module.
+        if let Stmt::EnumDecl {
+            variants,
+            is_my: false,
+            ..
+        } = stmt
+        {
+            for (key, _) in variants {
+                if key.is_empty() || crate::qualified::is_qualified_str(key) {
+                    continue;
+                }
+                names.push(ScopeNameCandidate {
+                    name: Symbol::intern(key),
+                    enum_key: true,
+                });
+            }
+        }
+        let name = match stmt {
+            // Only an `our` constant (the `constant` default) is part of the
+            // merge; a `my constant` is lexical to the module.
+            Stmt::VarDecl {
+                name,
+                custom_traits,
+                constant,
+                is_our: true,
+                ..
+            } if constant.is_some()
+                && name.starts_with(|c: char| c.is_alphabetic() || c == '_') =>
+            {
+                Symbol::intern(name)
+            }
+            Stmt::Package {
+                name,
+                is_unit: false,
+                ..
+            }
+            | Stmt::ClassDecl {
+                name,
+                is_lexical: false,
+                is_unit: false,
+                ..
+            }
+            | Stmt::EnumDecl { name, .. }
+            | Stmt::SubsetDecl { name, .. } => *name,
+            // A `my role` is lexical to the module, like a `my class`: two
+            // modules may each declare their own `my role Type` without
+            // either becoming the provider of the bare name.
+            Stmt::RoleDecl {
+                name,
+                is_lexical: false,
+                ..
+            } => *name,
+            _ => continue,
+        };
+        if crate::qualified::is_qualified(name) {
+            continue;
+        }
+        names.push(ScopeNameCandidate {
+            name,
+            enum_key: false,
+        });
+    }
+    names
+}
+
+/// The package-less, non-exported `our sub`s a module declares at its own
+/// top level -- the routine half of its GLOBAL merge (ADR-11136). Read
+/// from the source rather than from the registry delta, which also holds
+/// the `GLOBAL::` import aliases the module's own `use`s installed. An
+/// exported one reaches its importers through their import alias, so it
+/// is left to that.
+// Cost: O(n), n = the unit's top-level statements.
+pub(crate) fn module_our_routine_names(stmts: &[crate::ast::Stmt]) -> Vec<Symbol> {
+    use crate::ast::Stmt;
+    crate::ast::scope_members(stmts)
+        .filter_map(|stmt| match stmt {
+            Stmt::SubDecl {
+                name,
+                is_export: false,
+                multi: false,
+                scope: crate::ast::SubScope::Our,
+                ..
+            } if !crate::qualified::is_qualified(*name) =>
+            {
+                Some(*name)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The AST half of [`crate::runtime::Interpreter::premerge_top_level_uses`]: the modules the
+/// unit's top level unconditionally `use`s or `need`s.
+// Cost: O(n), n = the unit's top-level statements.
+pub(crate) fn top_level_use_modules(stmts: &[crate::ast::Stmt]) -> Vec<Symbol> {
+    use crate::ast::Stmt;
+    crate::ast::scope_members(stmts)
+        .through_unit_package()
+        .filter_map(|stmt| match stmt {
+            Stmt::Use {
+                module,
+                condition: None,
+                ..
+            }
+            | Stmt::Need { module } => Some(Symbol::intern(module)),
+            _ => None,
+        })
+        .collect()
 }
 
 impl crate::runtime::module_state::ModuleState {

@@ -466,7 +466,7 @@ impl<'a> NfaBuilder<'a> {
         // grammar by name: Rakudo's NFA puts a fate there (verified against
         // `raku`: `/ [ 'ab' | <&three> ] /` with `my regex three { 'abc' }`
         // matches "ab" of "abcd").
-        if Interpreter::may_name_lexical_regex(&spec) {
+        if crate::runtime::regex::regex_lexical_ref::may_name_lexical_regex(&spec) {
             return self.fate();
         }
         // A body whose parse depends on runtime values is re-parsed per call,

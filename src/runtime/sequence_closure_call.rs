@@ -21,7 +21,7 @@ impl Interpreter {
         };
         let sig = self.sub_signature_value(&data);
         match crate::value::signature::extract_sig_info(&sig)
-            .map(|info| Self::signature_positional_count(&info))
+            .map(|info| crate::runtime::methods_signature_candidates::signature_positional_count(&info))
         {
             Some(Some(n)) => SeqClosureCount::Fixed(usize::try_from(n).unwrap_or(0)),
             Some(None) => SeqClosureCount::All,
@@ -111,15 +111,15 @@ impl Interpreter {
                     SeqClosureCount::All => history,
                     SeqClosureCount::Fixed(n) => &history[history.len().saturating_sub(n)..],
                 };
-                let args = tail.iter().map(Self::normalize_sequence_arg).collect();
+                let args = tail.iter().map(crate::runtime::sequence::normalize_sequence_arg).collect();
                 let result = self.vm_call_on_value(generator.clone(), args, None);
-                return Self::sequence_step_result(result, suppress_generator_error);
+                return sequence_step_result(result, suppress_generator_error);
             }
             SeqGeneratorShape::RoutineFixed(arity) => {
-                Self::collect_sequence_args_fixed(history, arity)?
+                collect_sequence_args_fixed(history, arity)?
             }
             SeqGeneratorShape::RoutineSlurpy { min_arity } => {
-                Self::collect_sequence_args_slurpy(history, min_arity)
+                collect_sequence_args_slurpy(history, min_arity)
             }
         };
         let result = match generator.view() {
@@ -129,51 +129,54 @@ impl Interpreter {
             }
             _ => self.call_sub_value(generator.clone(), routine_args),
         };
-        Self::sequence_step_result(result, suppress_generator_error)
-    }
-
-    fn sequence_step_result(
-        result: Result<Value, RuntimeError>,
-        suppress_generator_error: bool,
-    ) -> Result<Option<Value>, RuntimeError> {
-        match result {
-            Ok(v) => Ok(Some(v)),
-            Err(e) if e.return_value.is_some() => Ok(e.return_value),
-            Err(e) if e.is_last() => Ok(None),
-            Err(_e) if suppress_generator_error => Ok(None),
-            Err(e) => Err(e),
-        }
-    }
-
-    fn collect_sequence_args_fixed(
-        result: &[Value],
-        arity: usize,
-    ) -> Result<Vec<Value>, RuntimeError> {
-        if arity == 0 {
-            return Ok(Vec::new());
-        }
-        if result.len() < arity {
-            return Err(RuntimeError::new(format!(
-                "Too few positionals passed; expected {arity} arguments but got {}",
-                result.len()
-            )));
-        }
-        Ok(result[result.len() - arity..]
-            .iter()
-            .map(Self::normalize_sequence_arg)
-            .collect())
-    }
-
-    fn collect_sequence_args_slurpy(result: &[Value], min_arity: usize) -> Vec<Value> {
-        if result.len() >= min_arity {
-            return result.iter().map(Self::normalize_sequence_arg).collect();
-        }
-        let mut args = vec![Value::NIL; min_arity - result.len()];
-        args.extend(result.iter().map(Self::normalize_sequence_arg));
-        args
+        sequence_step_result(result, suppress_generator_error)
     }
 
 
+
+
+
+}
+
+fn sequence_step_result(
+    result: Result<Value, RuntimeError>,
+    suppress_generator_error: bool,
+) -> Result<Option<Value>, RuntimeError> {
+    match result {
+        Ok(v) => Ok(Some(v)),
+        Err(e) if e.return_value.is_some() => Ok(e.return_value),
+        Err(e) if e.is_last() => Ok(None),
+        Err(_e) if suppress_generator_error => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+fn collect_sequence_args_fixed(
+    result: &[Value],
+    arity: usize,
+) -> Result<Vec<Value>, RuntimeError> {
+    if arity == 0 {
+        return Ok(Vec::new());
+    }
+    if result.len() < arity {
+        return Err(RuntimeError::new(format!(
+            "Too few positionals passed; expected {arity} arguments but got {}",
+            result.len()
+        )));
+    }
+    Ok(result[result.len() - arity..]
+        .iter()
+        .map(crate::runtime::sequence::normalize_sequence_arg)
+        .collect())
+}
+
+fn collect_sequence_args_slurpy(result: &[Value], min_arity: usize) -> Vec<Value> {
+    if result.len() >= min_arity {
+        return result.iter().map(crate::runtime::sequence::normalize_sequence_arg).collect();
+    }
+    let mut args = vec![Value::NIL; min_arity - result.len()];
+    args.extend(result.iter().map(crate::runtime::sequence::normalize_sequence_arg));
+    args
 }
 
 impl crate::runtime::type_state::TypeState {

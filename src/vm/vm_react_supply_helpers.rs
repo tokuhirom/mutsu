@@ -6,14 +6,6 @@ use crate::runtime::react_whenever::{ReactSubscription, StreamConsumer};
 use crate::value::AttrMap;
 
 impl Interpreter {
-    pub(super) fn extract_head_limit(attributes: &AttrMap) -> Option<usize> {
-        if let Some(ValueView::Int(n)) = attributes.get("head_limit").map(Value::view) {
-            Some(n as usize)
-        } else {
-            None
-        }
-    }
-
     pub(crate) fn extract_supply_on_close_callbacks(attributes: &AttrMap) -> Vec<Value> {
         if let Some(ValueView::Array(callbacks, ..)) =
             attributes.get("on_close_callbacks").map(Value::view)
@@ -97,7 +89,7 @@ impl Interpreter {
         let callback = items[1].clone();
         let last_callbacks = items
             .get(2)
-            .and_then(crate::runtime::Interpreter::value_array_items)
+            .and_then(crate::runtime::react_whenever::value_array_items)
             .unwrap_or_default();
 
         let emitter_supplier_id = next_supplier_id();
@@ -142,7 +134,7 @@ impl Interpreter {
             // does.
             let quit_cbs = items
                 .get(3)
-                .and_then(crate::runtime::Interpreter::value_array_items)
+                .and_then(crate::runtime::react_whenever::value_array_items)
                 .unwrap_or_default();
             if self.deliver_supply_body_quit(&quit_cbs, &e)? {
                 return Ok(Some(true));
@@ -198,7 +190,7 @@ impl Interpreter {
                                 .truncate(stream_idx);
                             let quit_cbs = items
                                 .get(3)
-                                .and_then(crate::runtime::Interpreter::value_array_items)
+                                .and_then(crate::runtime::react_whenever::value_array_items)
                                 .unwrap_or_default();
                             if self.deliver_supply_body_quit(&quit_cbs, &quit)? {
                                 return Ok(Some(true));
@@ -292,7 +284,7 @@ impl Interpreter {
         let inner_cb = inner_items.get(1).cloned().unwrap_or(Value::NIL);
         let inner_last = inner_items
             .get(2)
-            .and_then(crate::runtime::Interpreter::value_array_items)
+            .and_then(crate::runtime::react_whenever::value_array_items)
             .unwrap_or_default();
         self.drive_inner_supply_to_consumer(&source, &inner_cb, &inner_last)
             .map(Some)
@@ -383,7 +375,7 @@ impl Interpreter {
                         let inner_cb = inner.get(1).cloned().unwrap_or(Value::NIL);
                         let inner_last = inner
                             .get(2)
-                            .and_then(crate::runtime::Interpreter::value_array_items)
+                            .and_then(crate::runtime::react_whenever::value_array_items)
                             .unwrap_or_default();
                         if self.drive_inner_supply_to_consumer(
                             &inner_src,
@@ -517,5 +509,13 @@ impl Interpreter {
             }
         }
         Ok(false)
+    }
+}
+
+pub(super) fn extract_head_limit(attributes: &AttrMap) -> Option<usize> {
+    if let Some(ValueView::Int(n)) = attributes.get("head_limit").map(Value::view) {
+        Some(n as usize)
+    } else {
+        None
     }
 }

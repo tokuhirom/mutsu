@@ -167,7 +167,7 @@ impl Interpreter {
             });
             return TaskRootClaim::Barrier;
         }
-        self.join_task_chain(Self::code_key(key_code), run_code, stack_base, caller)
+        self.join_task_chain(code_key(key_code), run_code, stack_base, caller)
     }
 
     /// The op a closure or routine frame's body starts at, after
@@ -188,12 +188,6 @@ impl Interpreter {
                 (self.restore_parked_frame(frame, saved_stack_depth), true)
             }
         }
-    }
-
-    /// A routine or method frame's key in the chain: its own code.
-    // Cost: O(1).
-    pub(super) fn code_key(code: &CompiledCode) -> FrameKey {
-        FrameKey::Routine(std::ptr::from_ref(code) as usize)
     }
 
     /// The call site armed for a callee entered right below it, if this
@@ -279,6 +273,12 @@ impl Interpreter {
         self.async_state.gather_for_loop_resume = frame.loop_resume;
         frame.ip
     }
+}
+
+/// A routine or method frame's key in the chain: its own code.
+// Cost: O(1).
+pub(super) fn code_key(code: &CompiledCode) -> FrameKey {
+    FrameKey::Routine(std::ptr::from_ref(code) as usize)
 }
 
 impl crate::runtime::async_state::AsyncState {

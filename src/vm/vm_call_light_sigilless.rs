@@ -53,33 +53,6 @@ pub(super) struct LightSigillessBits {
 }
 
 impl Interpreter {
-    /// Whether the sigilless parameter `pd` has a shape the positional-light
-    /// bind can serve: positional, mandatory, no trait, no `where`, no
-    /// sub-signature, and a non-native constraint the fast type check knows.
-    /// Native constraints keep the general binder (it unboxes and wraps).
-    // Cost: O(t + len(tc)), t = traits, tc = the constraint's spelling.
-    pub(super) fn light_sigilless_param_ok(pd: &crate::ast::ParamDef) -> bool {
-        pd.sigilless
-            && !pd.named
-            && !pd.slurpy
-            && !pd.double_slurpy
-            && !pd.onearg
-            && !pd.is_invocant
-            && !pd.optional_marker
-            && pd.default.is_none()
-            && pd.no_traits()
-            && pd.where_constraint.is_none()
-            && pd.sub_signature.is_none()
-            && pd.outer_sub_signature.is_none()
-            && pd.code_signature.is_none()
-            && pd.literal_value.is_none()
-            && pd.type_capture.is_none()
-            && pd.type_constraint.as_deref().is_none_or(|tc| {
-                !crate::runtime::native_types::is_native_int_type(tc)
-                    && !matches!(tc, "str" | "num" | "num32" | "num64")
-            })
-    }
-
     /// The per-call half of the gate: every sigilless positional parameter's
     /// argument has a bind this path performs ([`Self::light_sigilless_bind`]),
     /// and a promotion has the caller's code to find the variable's slot in.
@@ -121,11 +94,11 @@ impl Interpreter {
         // A plain value (the common argument) is told apart by tag probes,
         // without decoding it through `view()`.
         if !(arg.is_container_ref() || arg.is_hash_entry_ref_value() || arg.is_varref()) {
-            return Self::light_sigilless_plain_bind(arg);
+            return light_sigilless_plain_bind(arg);
         }
         match arg.view() {
             ValueView::ContainerRef(_) | ValueView::HashEntryRef { .. } => {
-                Self::light_sigilless_cell_ok(arg).then_some(LightSigillessBind::Relay)
+                light_sigilless_cell_ok(arg).then_some(LightSigillessBind::Relay)
             }
             ValueView::VarRef {
                 name, value, index, ..
@@ -159,11 +132,11 @@ impl Interpreter {
                         .then_some(LightSigillessBind::Readonly);
                 }
                 if let ValueView::Package(package) = value.view()
-                    && Self::package_names_its_source(package.as_str(), source)
+                    && package_names_its_source(package.as_str(), source)
                 {
                     return Some(LightSigillessBind::Readonly);
                 }
-                if Self::light_sigilless_array_is_slice(value) {
+                if light_sigilless_array_is_slice(value) {
                     return None;
                 }
                 if self.name_is_readonly_binding_for(source, Some(name)) {
@@ -175,14 +148,15 @@ impl Interpreter {
                 if self.lexicals.sigilless_alias_seen
                     && self
                         .env()
-                        .get_sym(Self::sigilless_alias_key_for_sym(name))
+                        .get_sym(
+                            crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(name),
+                        )
                         .is_some()
                 {
                     return None;
                 }
                 if value.is_container_ref() {
-                    return Self::light_sigilless_cell_ok(value)
-                        .then_some(LightSigillessBind::Relay);
+                    return light_sigilless_cell_ok(value).then_some(LightSigillessBind::Relay);
                 }
                 let code = caller_code?;
                 if code.locals.get(slot as usize).map(String::as_str) != Some(source) {
@@ -194,23 +168,11 @@ impl Interpreter {
                 } else if !held.is_container_ref() {
                     Some(LightSigillessBind::Promote)
                 } else {
-                    Self::light_sigilless_cell_ok(held)
-                        .then_some(LightSigillessBind::RelayHeld(slot))
+                    light_sigilless_cell_ok(held).then_some(LightSigillessBind::RelayHeld(slot))
                 }
             }
-            _ => Self::light_sigilless_plain_bind(arg),
+            _ => light_sigilless_plain_bind(arg),
         }
-    }
-
-    /// [`Self::light_sigilless_bind`] for an argument that is no cell, entry
-    /// token or `VarRef`: a read-only value, unless it is a slice lvalue.
-    // Cost: as `light_sigilless_array_is_slice`.
-    #[inline]
-    fn light_sigilless_plain_bind(arg: &Value) -> Option<LightSigillessBind> {
-        if Self::light_sigilless_array_is_slice(arg) {
-            return None;
-        }
-        Some(LightSigillessBind::Readonly)
     }
 
     /// [`Self::light_sigilless_bind`] for a `$_` argument whose `WrapVarRef`
@@ -247,12 +209,12 @@ impl Interpreter {
                 .is_some_and(|sym| crate::symbol::wk::is_topic_slot_sym(*sym))
                 || value.is_proxy_value()
                 || matches!(value.view(), ValueView::HashEntryRef { .. })
-                || Self::light_sigilless_array_is_slice(value)
+                || light_sigilless_array_is_slice(value)
             {
                 return None;
             }
             if value.is_container_ref() {
-                return Self::light_sigilless_cell_ok(value).then_some(LightSigillessBind::Relay);
+                return light_sigilless_cell_ok(value).then_some(LightSigillessBind::Relay);
             }
             return Some(LightSigillessBind::TopicValue);
         }
@@ -260,7 +222,7 @@ impl Interpreter {
         if self.lexicals.sigilless_alias_seen
             && self
                 .env()
-                .get_sym(Self::sigilless_alias_key_for_sym(topic))
+                .get_sym(crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(topic))
                 .is_some()
         {
             return None;
@@ -269,9 +231,9 @@ impl Interpreter {
             return None;
         }
         if value.is_container_ref() {
-            return Self::light_sigilless_cell_ok(value).then_some(LightSigillessBind::Relay);
+            return light_sigilless_cell_ok(value).then_some(LightSigillessBind::Relay);
         }
-        if Self::light_sigilless_array_is_slice(value)
+        if light_sigilless_array_is_slice(value)
             || self
                 .env()
                 .get_sym(topic)
@@ -284,37 +246,6 @@ impl Interpreter {
         } else {
             LightSigillessBind::TopicValue
         })
-    }
-
-    /// A cell that is not a read-only binding (`my $x := 5` holds one, and
-    /// only the general binder reports writes through it correctly).
-    // Cost: O(1) until a read-only binding cell exists; then O(c), c = cells
-    // on the binding chain (bounded).
-    fn light_sigilless_cell_ok(cell: &Value) -> bool {
-        // No read-only binding cell was ever made: nothing to walk.
-        !crate::value::readonly_binding_cells_possible()
-            || !matches!(Self::binding_chain_readonly_kind(cell), Some(Some(_)))
-    }
-
-    /// An Array the general binder treats as a multi-dimensional slice
-    /// lvalue (a list of element cells), which binds writable element-wise.
-    // Cost: O(1).
-    fn light_sigilless_array_is_slice(value: &Value) -> bool {
-        value.as_array_data().is_some() && crate::runtime::types::is_multidim_slice_cells(value)
-    }
-
-    /// The general binder's `arg_is_source_type_object` test: the variable
-    /// spelled `source` holds the type object named by that same spelling
-    /// (`Foo` read as a term), which is a value rather than an lvalue.
-    // Cost: O(len(package)).
-    fn package_names_its_source(package: &str, source: &str) -> bool {
-        package.strip_prefix(source).is_some_and(|suffix| {
-            suffix.is_empty()
-                || suffix
-                    .chars()
-                    .next()
-                    .is_some_and(|ch| !ch.is_ascii_alphanumeric() && ch != '_')
-        }) || crate::qualified::ends_with_segments(package, source)
     }
 
     /// Bind the sigilless arguments in `stack[args_base..]` in place, while
@@ -470,7 +401,8 @@ impl Interpreter {
     #[inline]
     pub(super) fn unshadow_light_sigilless_alias(&mut self, storage_sym: Symbol) {
         if self.lexicals.sigilless_alias_seen {
-            let alias_key = Self::sigilless_alias_key_for_sym(storage_sym);
+            let alias_key =
+                crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(storage_sym);
             if self.env().get_sym(alias_key).is_some() {
                 self.env_mut().remove_sym(alias_key);
             }
@@ -486,13 +418,15 @@ impl Interpreter {
         self.unshadow_light_sigilless_alias(storage_sym);
         if !writable {
             self.lexicals.sigilless_alias_seen = true;
-            let readonly_key = Self::sigilless_readonly_key_for_sym(storage_sym);
+            let readonly_key =
+                crate::runtime::runtime_var_meta::sigilless_readonly_key_for_sym(storage_sym);
             // The key's latches, from the name's symbol in hand
             // (`insert_sym_noting` would re-intern the name from the key).
             crate::env::note_sigilless_readonly_name(storage_sym);
             self.env_mut().insert_sym(readonly_key, Value::TRUE);
         } else if crate::env::sigilless_readonly_key_possible_for(storage_sym) {
-            let readonly_key = Self::sigilless_readonly_key_for_sym(storage_sym);
+            let readonly_key =
+                crate::runtime::runtime_var_meta::sigilless_readonly_key_for_sym(storage_sym);
             if self
                 .env()
                 .get_sym(readonly_key)
@@ -503,4 +437,76 @@ impl Interpreter {
             }
         }
     }
+}
+
+/// Whether the sigilless parameter `pd` has a shape the positional-light
+/// bind can serve: positional, mandatory, no trait, no `where`, no
+/// sub-signature, and a non-native constraint the fast type check knows.
+/// Native constraints keep the general binder (it unboxes and wraps).
+// Cost: O(t + len(tc)), t = traits, tc = the constraint's spelling.
+pub(super) fn light_sigilless_param_ok(pd: &crate::ast::ParamDef) -> bool {
+    pd.sigilless
+        && !pd.named
+        && !pd.slurpy
+        && !pd.double_slurpy
+        && !pd.onearg
+        && !pd.is_invocant
+        && !pd.optional_marker
+        && pd.default.is_none()
+        && pd.no_traits()
+        && pd.where_constraint.is_none()
+        && pd.sub_signature.is_none()
+        && pd.outer_sub_signature.is_none()
+        && pd.code_signature.is_none()
+        && pd.literal_value.is_none()
+        && pd.type_capture.is_none()
+        && pd.type_constraint.as_deref().is_none_or(|tc| {
+            !crate::runtime::native_types::is_native_int_type(tc)
+                && !matches!(tc, "str" | "num" | "num32" | "num64")
+        })
+}
+
+/// [`crate::runtime::Interpreter::light_sigilless_bind`] for an argument that is no cell, entry
+/// token or `VarRef`: a read-only value, unless it is a slice lvalue.
+// Cost: as `light_sigilless_array_is_slice`.
+#[inline]
+fn light_sigilless_plain_bind(arg: &Value) -> Option<LightSigillessBind> {
+    if light_sigilless_array_is_slice(arg) {
+        return None;
+    }
+    Some(LightSigillessBind::Readonly)
+}
+
+/// A cell that is not a read-only binding (`my $x := 5` holds one, and
+/// only the general binder reports writes through it correctly).
+// Cost: O(1) until a read-only binding cell exists; then O(c), c = cells
+// on the binding chain (bounded).
+fn light_sigilless_cell_ok(cell: &Value) -> bool {
+    // No read-only binding cell was ever made: nothing to walk.
+    !crate::value::readonly_binding_cells_possible()
+        || !matches!(
+            crate::runtime::Interpreter::binding_chain_readonly_kind(cell),
+            Some(Some(_))
+        )
+}
+
+/// An Array the general binder treats as a multi-dimensional slice
+/// lvalue (a list of element cells), which binds writable element-wise.
+// Cost: O(1).
+fn light_sigilless_array_is_slice(value: &Value) -> bool {
+    value.as_array_data().is_some() && crate::runtime::types::is_multidim_slice_cells(value)
+}
+
+/// The general binder's `arg_is_source_type_object` test: the variable
+/// spelled `source` holds the type object named by that same spelling
+/// (`Foo` read as a term), which is a value rather than an lvalue.
+// Cost: O(len(package)).
+fn package_names_its_source(package: &str, source: &str) -> bool {
+    package.strip_prefix(source).is_some_and(|suffix| {
+        suffix.is_empty()
+            || suffix
+                .chars()
+                .next()
+                .is_some_and(|ch| !ch.is_ascii_alphanumeric() && ch != '_')
+    }) || crate::qualified::ends_with_segments(package, source)
 }

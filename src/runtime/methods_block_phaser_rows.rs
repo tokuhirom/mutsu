@@ -62,50 +62,7 @@ fn runs_in_declaration_order(kind: &PhaserKind) -> bool {
 }
 
 impl Interpreter {
-    /// A `Block` that runs `body` in `data`'s captured scope, with no
-    /// signature: rakudo's phaser blocks take no parameters.
-    // The compiler forces the capture of the enclosing variables a phaser body
-    // names (`Stmt::Phaser` in `compile_stmt`), so a write reaches them.
-    // Cost: O(1) plus the clone of the captured `SubData` fields.
-    fn phaser_block(data: &crate::value::SubData, body: Vec<Stmt>) -> Value {
-        let mut phaser = data.clone();
-        // A code object of its own, as in rakudo: sharing the block's id would
-        // make a `$!do` bound on the block (ParaSeq binds one on its mapper
-        // for `FIRST`) the body this phaser runs too, since an anonymous
-        // block's wrap chain is keyed by its id (#18024).
-        phaser.id = crate::value::next_instance_id();
-        phaser.routine_cell = phaser.routine_cell.forked();
-        phaser.params = std::sync::Arc::new(Vec::new());
-        phaser.param_defs = std::sync::Arc::new(Vec::new());
-        Self::compile_phaser_body(&mut phaser, body);
-        Value::sub_value(crate::gc::Gc::new(phaser))
-    }
 
-    /// Make `phaser` (a copy of its block's `SubData`) run `body`, a phaser
-    /// statement's body, as the shared compiled chunk for that text and
-    /// signature instead of an AST body the tree-walk carrier recompiles.
-    // Cost: O(1) after the first request for this body and signature; O(b)
-    // once, b = size of the body.
-    pub(crate) fn compile_phaser_body(phaser: &mut crate::value::SubData, body: Vec<Stmt>) {
-        phaser.body = std::sync::Arc::new(body);
-        phaser.is_bare_block = true;
-        phaser.compiled_routine = None;
-        let key = {
-            use std::hash::{Hash, Hasher};
-            let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            format!("{:?}{:?}{:?}", phaser.body, phaser.params, phaser.param_defs)
-                .hash(&mut hasher);
-            format!("phaser:{:x}", hasher.finish())
-        };
-        let (code, fns) = crate::runtime::synthesized_closure_code(
-            &key,
-            &phaser.params,
-            &phaser.param_defs,
-            &phaser.body,
-        );
-        phaser.compiled_code = Some(code);
-        phaser.compiled_fns = Some(fns);
-    }
 
     /// The `name` phasers of the block `data`, in the order rakudo runs them;
     /// empty for a name that is not a block phaser.
@@ -122,7 +79,7 @@ impl Interpreter {
                     kind: stmt_kind,
                     body,
                     ..
-                } if *stmt_kind == kind => Some(Self::phaser_block(data, body.clone())),
+                } if *stmt_kind == kind => Some(phaser_block(data, body.clone())),
                 _ => None,
             })
             .collect();
@@ -178,9 +135,54 @@ impl Interpreter {
         }
         match bodies.len() {
             0 => Value::NIL,
-            1 => Self::phaser_block(data, bodies.remove(0)),
+            1 => phaser_block(data, bodies.remove(0)),
             // Each phaser keeps its own lexical scope.
-            _ => Self::phaser_block(data, bodies.into_iter().map(Stmt::Block).collect()),
+            _ => phaser_block(data, bodies.into_iter().map(Stmt::Block).collect()),
         }
     }
+}
+
+/// A `Block` that runs `body` in `data`'s captured scope, with no
+/// signature: rakudo's phaser blocks take no parameters.
+// The compiler forces the capture of the enclosing variables a phaser body
+// names (`Stmt::Phaser` in `compile_stmt`), so a write reaches them.
+// Cost: O(1) plus the clone of the captured `SubData` fields.
+fn phaser_block(data: &crate::value::SubData, body: Vec<Stmt>) -> Value {
+    let mut phaser = data.clone();
+    // A code object of its own, as in rakudo: sharing the block's id would
+    // make a `$!do` bound on the block (ParaSeq binds one on its mapper
+    // for `FIRST`) the body this phaser runs too, since an anonymous
+    // block's wrap chain is keyed by its id (#18024).
+    phaser.id = crate::value::next_instance_id();
+    phaser.routine_cell = phaser.routine_cell.forked();
+    phaser.params = std::sync::Arc::new(Vec::new());
+    phaser.param_defs = std::sync::Arc::new(Vec::new());
+    compile_phaser_body(&mut phaser, body);
+    Value::sub_value(crate::gc::Gc::new(phaser))
+}
+
+/// Make `phaser` (a copy of its block's `SubData`) run `body`, a phaser
+/// statement's body, as the shared compiled chunk for that text and
+/// signature instead of an AST body the tree-walk carrier recompiles.
+// Cost: O(1) after the first request for this body and signature; O(b)
+// once, b = size of the body.
+pub(crate) fn compile_phaser_body(phaser: &mut crate::value::SubData, body: Vec<Stmt>) {
+    phaser.body = std::sync::Arc::new(body);
+    phaser.is_bare_block = true;
+    phaser.compiled_routine = None;
+    let key = {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        format!("{:?}{:?}{:?}", phaser.body, phaser.params, phaser.param_defs)
+            .hash(&mut hasher);
+        format!("phaser:{:x}", hasher.finish())
+    };
+    let (code, fns) = crate::runtime::synthesized_closure_code(
+        &key,
+        &phaser.params,
+        &phaser.param_defs,
+        &phaser.body,
+    );
+    phaser.compiled_code = Some(code);
+    phaser.compiled_fns = Some(fns);
 }

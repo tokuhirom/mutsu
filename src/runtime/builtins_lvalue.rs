@@ -166,83 +166,9 @@ impl Interpreter {
     /// Whether a value is (or contains, one container level deep per recursion
     /// step) a `Proxy` element that a value-context read must FETCH.
     pub(crate) fn value_has_proxy(value: &Value) -> bool {
-        Self::value_has_proxy_seen(value, &mut crate::value::ancestor_stack::AncestorStack::new())
+        value_has_proxy_seen(value, &mut crate::value::ancestor_stack::AncestorStack::new())
     }
 
-    /// The body of [`Self::value_has_proxy`], carrying the set of aggregate
-    /// nodes already on the walk.
-    ///
-    /// Raku lets a container hold itself (`my @a; @a = 42, @a;`), and this scan
-    /// now runs on user data at every render (ADR-0040 §9.2), so an unguarded
-    /// walk overflows the stack on the first circular array it meets —
-    /// `@a.raku` and `t/nested-instance-raku.t`'s circular rows aborted the
-    /// process. Re-entering a node cannot reveal a Proxy the first visit missed,
-    /// so stopping there costs no accuracy. Identity is the `Gc` node pointer,
-    /// the same handle the `.raku` renderer's own cycle detection uses.
-    fn value_has_proxy_seen(
-        value: &Value,
-        seen: &mut crate::value::ancestor_stack::AncestorStack<()>,
-    ) -> bool {
-        // A cheap guard on the way in: only aggregates can close a cycle.
-        // `seen` is the ancestor stack, as deep as the nesting, so its
-        // membership test is O(1) once deep (a linear scan made `.gist` of
-        // 200,000 nested arrays quadratic, #12714).
-        macro_rules! enter {
-            ($node:expr) => {{
-                let ptr = crate::gc::Gc::as_ptr(&$node) as usize;
-                if seen.get(ptr).is_some() {
-                    return false;
-                }
-                seen.push(ptr, ());
-                ptr
-            }};
-        }
-        // A leaf or a lazy Match holds no Proxy; `view()` of the Match would
-        // materialize it.
-        if value.is_scalar_leaf() || value.is_lazy_match_value() {
-            return false;
-        }
-        match value.view() {
-            ValueView::Proxy { .. } => true,
-            // An element bound with `@a[0] := $p` holds the `Proxy` behind the
-            // element's own container cell (ADR-0040 §9.1), so the scan has to
-            // look through one — otherwise the whole array reads as Proxy-free
-            // and nothing below ever runs.
-            //
-            // EXACTLY one level, and no recursion past the cell: the bind puts
-            // the Proxy DIRECTLY behind it, while a self-reference is a cell
-            // pointing back at the structure being scanned. Recursing through
-            // cells walks that cycle forever (`my @a; @a = 42, @a; @a.raku`
-            // overflowed the stack), and the cell is also where this scan used
-            // to stop before the look-through was added.
-            ValueView::ContainerRef(_) | ValueView::ContainerView(_) => {
-                value.deref_container().is_proxy_value()
-            }
-            // A pure walk of a container another thread may restructure:
-            // hold its stripe (ADR-0068, #13079).
-            ValueView::Array(items, _) => {
-                let ptr = enter!(items);
-                let _read = ContainerStructGuard::acquire_for(None, value);
-                let found = items.iter().any(|v| Self::value_has_proxy_seen(v, seen));
-                seen.pop(ptr);
-                found
-            }
-            ValueView::Seq(items) => items.iter().any(|v| Self::value_has_proxy_seen(v, seen)),
-            ValueView::Slip(items) => items.iter().any(|v| Self::value_has_proxy_seen(v, seen)),
-            ValueView::Hash(map) => {
-                let ptr = enter!(map);
-                let _read = ContainerStructGuard::acquire_for(None, value);
-                let found = map.values().any(|v| Self::value_has_proxy_seen(v, seen));
-                seen.pop(ptr);
-                found
-            }
-            ValueView::Pair(_, v) => Self::value_has_proxy_seen(v, seen),
-            ValueView::ValuePair(k, v) => {
-                Self::value_has_proxy_seen(k, seen) || Self::value_has_proxy_seen(v, seen)
-            }
-            _ => false,
-        }
-    }
 
     /// The native methods that RENDER their receiver's elements — the ones that
     /// stand in for the per-element `.gist`/`.Str`/`.raku` call Rakudo would
@@ -455,31 +381,6 @@ impl Interpreter {
         !self.in_lvalue_assignment && !self.class_method_is_rw_capable(class_name, method)
     }
 
-    /// The write half of `f() = value` once the routine has run: the routine
-    /// handed back a container (ADR-0059) and `value` is stored through it, or
-    /// it handed back a plain value and the assignment is `X::Assignment::RO`
-    /// with Rakudo's `Cannot modify an immutable <Type> (<value>)` wording.
-    /// Whether `value` is a non-empty `List` (not a real `Array`) every
-    /// element of which is a container a store can write through.
-    // Cost: O(k), k = elements.
-    pub(crate) fn is_list_of_containers(value: &Value) -> bool {
-        match value.view() {
-            ValueView::Array(items, kind)
-                if !kind.is_real_array() && kind != crate::value::ArrayKind::Shaped =>
-            {
-                !items.is_empty()
-                    && items.iter().all(|v| {
-                        matches!(
-                            v.view(),
-                            ValueView::ContainerRef(_)
-                                | ValueView::Proxy { .. }
-                                | ValueView::HashEntryRef { .. }
-                        )
-                    })
-            }
-            _ => false,
-        }
-    }
 
     pub(crate) fn assign_through_rw_result(
         &mut self,
@@ -500,7 +401,7 @@ impl Interpreter {
         // a postcircumfix builds from `AT-KEY` containers) is a list
         // assignment into each element: rakudo's `List.STORE`
         // (Rakudo::Slippy::Semilist's `%h{||@a} = 42`, #21875).
-        if Self::is_list_of_containers(&result) {
+        if is_list_of_containers(&result) {
             return self.assign_to_expression_value(result, value);
         }
         // Rakudo renders the refused value with `.gist`, so a `Pair` reads
@@ -779,7 +680,7 @@ impl Interpreter {
         if name == "subbuf-rw" && !call_args.is_empty() {
             let target = call_args[0].clone();
             let method_args = call_args[1..].to_vec();
-            Self::check_subbuf_rw_from(method_args.first(), "Int")?;
+            crate::runtime::methods_sub_rw_proxy::check_subbuf_rw_from(method_args.first(), "Int")?;
             // The VM bound the variable's own container (ADR-19693 D1).
             if target.is_container_ref() {
                 return self.assign_subbuf_rw(None, target, method_args, value);
@@ -883,7 +784,7 @@ impl Interpreter {
                 // declared name: that name may be lexical to another unit
                 // (`my &k = EVAL 'sub h is rw {...}; &h'`) or be the very
                 // `&`-variable that led here (#10965).
-                let rw_capable = Self::sub_is_rw_capable(&data);
+                let rw_capable = crate::runtime::incdec_rw_sub::sub_is_rw_capable(&data);
                 let was_lvalue = self.in_lvalue_assignment;
                 self.in_lvalue_assignment = true;
                 self.lexicals.readonly_rw_tail = None;
@@ -1166,6 +1067,107 @@ impl Interpreter {
             ));
         }
         Ok(args[1].clone())
+    }
+}
+
+/// The body of [`crate::runtime::Interpreter::value_has_proxy`], carrying the set of aggregate
+/// nodes already on the walk.
+///
+/// Raku lets a container hold itself (`my @a; @a = 42, @a;`), and this scan
+/// now runs on user data at every render (ADR-0040 §9.2), so an unguarded
+/// walk overflows the stack on the first circular array it meets —
+/// `@a.raku` and `t/nested-instance-raku.t`'s circular rows aborted the
+/// process. Re-entering a node cannot reveal a Proxy the first visit missed,
+/// so stopping there costs no accuracy. Identity is the `Gc` node pointer,
+/// the same handle the `.raku` renderer's own cycle detection uses.
+fn value_has_proxy_seen(
+    value: &Value,
+    seen: &mut crate::value::ancestor_stack::AncestorStack<()>,
+) -> bool {
+    // A cheap guard on the way in: only aggregates can close a cycle.
+    // `seen` is the ancestor stack, as deep as the nesting, so its
+    // membership test is O(1) once deep (a linear scan made `.gist` of
+    // 200,000 nested arrays quadratic, #12714).
+    macro_rules! enter {
+        ($node:expr) => {{
+            let ptr = crate::gc::Gc::as_ptr(&$node) as usize;
+            if seen.get(ptr).is_some() {
+                return false;
+            }
+            seen.push(ptr, ());
+            ptr
+        }};
+    }
+    // A leaf or a lazy Match holds no Proxy; `view()` of the Match would
+    // materialize it.
+    if value.is_scalar_leaf() || value.is_lazy_match_value() {
+        return false;
+    }
+    match value.view() {
+        ValueView::Proxy { .. } => true,
+        // An element bound with `@a[0] := $p` holds the `Proxy` behind the
+        // element's own container cell (ADR-0040 §9.1), so the scan has to
+        // look through one — otherwise the whole array reads as Proxy-free
+        // and nothing below ever runs.
+        //
+        // EXACTLY one level, and no recursion past the cell: the bind puts
+        // the Proxy DIRECTLY behind it, while a self-reference is a cell
+        // pointing back at the structure being scanned. Recursing through
+        // cells walks that cycle forever (`my @a; @a = 42, @a; @a.raku`
+        // overflowed the stack), and the cell is also where this scan used
+        // to stop before the look-through was added.
+        ValueView::ContainerRef(_) | ValueView::ContainerView(_) => {
+            value.deref_container().is_proxy_value()
+        }
+        // A pure walk of a container another thread may restructure:
+        // hold its stripe (ADR-0068, #13079).
+        ValueView::Array(items, _) => {
+            let ptr = enter!(items);
+            let _read = ContainerStructGuard::acquire_for(None, value);
+            let found = items.iter().any(|v| value_has_proxy_seen(v, seen));
+            seen.pop(ptr);
+            found
+        }
+        ValueView::Seq(items) => items.iter().any(|v| value_has_proxy_seen(v, seen)),
+        ValueView::Slip(items) => items.iter().any(|v| value_has_proxy_seen(v, seen)),
+        ValueView::Hash(map) => {
+            let ptr = enter!(map);
+            let _read = ContainerStructGuard::acquire_for(None, value);
+            let found = map.values().any(|v| value_has_proxy_seen(v, seen));
+            seen.pop(ptr);
+            found
+        }
+        ValueView::Pair(_, v) => value_has_proxy_seen(v, seen),
+        ValueView::ValuePair(k, v) => {
+            value_has_proxy_seen(k, seen) || value_has_proxy_seen(v, seen)
+        }
+        _ => false,
+    }
+}
+
+/// The write half of `f() = value` once the routine has run: the routine
+/// handed back a container (ADR-0059) and `value` is stored through it, or
+/// it handed back a plain value and the assignment is `X::Assignment::RO`
+/// with Rakudo's `Cannot modify an immutable <Type> (<value>)` wording.
+/// Whether `value` is a non-empty `List` (not a real `Array`) every
+/// element of which is a container a store can write through.
+// Cost: O(k), k = elements.
+pub(crate) fn is_list_of_containers(value: &Value) -> bool {
+    match value.view() {
+        ValueView::Array(items, kind)
+            if !kind.is_real_array() && kind != crate::value::ArrayKind::Shaped =>
+        {
+            !items.is_empty()
+                && items.iter().all(|v| {
+                    matches!(
+                        v.view(),
+                        ValueView::ContainerRef(_)
+                            | ValueView::Proxy { .. }
+                            | ValueView::HashEntryRef { .. }
+                    )
+                })
+        }
+        _ => false,
     }
 }
 

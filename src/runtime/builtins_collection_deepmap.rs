@@ -347,33 +347,9 @@ impl Interpreter {
                 Value::array(vec![mapped])
             };
         }
-        Self::single_item_as_list(target, mapped)
+        single_item_as_list(target, mapped)
     }
 
-    /// `deepmap`/`duckmap` on a receiver that is not an aggregate answer a
-    /// one-item list (Rakudo's `Any.deepmap` is `self.list.deepmap`):
-    /// `42.deepmap(* + 1)` is `(43)`.
-    // Cost: O(1).
-    pub(crate) fn single_item_as_list(target: &Value, mapped: Value) -> Value {
-        let target = target.descalarize();
-        let aggregate = matches!(
-            target.view(),
-            ValueView::Array(..)
-                | ValueView::Seq(..)
-                | ValueView::Slip(..)
-                | ValueView::Hash(..)
-                | ValueView::LazyList(..)
-                | ValueView::Package(..)
-        ) || range_as_list(target).is_some()
-            // A `Buf`/`Blob` is mapped over its elements (#21538).
-            || matches!(target.view(), ValueView::Instance { class_name, .. }
-                if crate::value::buf_class_names::is_buf_or_blob_class(&class_name.resolve()));
-        if aggregate {
-            mapped
-        } else {
-            Value::array(vec![mapped])
-        }
-    }
 
     /// `duckmap(&block, \obj)` — apply block to each element; on type mismatch
     /// descend recursively into iterables, or return the element unchanged.
@@ -938,6 +914,31 @@ impl Interpreter {
                 }
             }
         }
+    }
+}
+
+/// `deepmap`/`duckmap` on a receiver that is not an aggregate answer a
+/// one-item list (Rakudo's `Any.deepmap` is `self.list.deepmap`):
+/// `42.deepmap(* + 1)` is `(43)`.
+// Cost: O(1).
+pub(crate) fn single_item_as_list(target: &Value, mapped: Value) -> Value {
+    let target = target.descalarize();
+    let aggregate = matches!(
+        target.view(),
+        ValueView::Array(..)
+            | ValueView::Seq(..)
+            | ValueView::Slip(..)
+            | ValueView::Hash(..)
+            | ValueView::LazyList(..)
+            | ValueView::Package(..)
+    ) || range_as_list(target).is_some()
+        // A `Buf`/`Blob` is mapped over its elements (#21538).
+        || matches!(target.view(), ValueView::Instance { class_name, .. }
+            if crate::value::buf_class_names::is_buf_or_blob_class(&class_name.resolve()));
+    if aggregate {
+        mapped
+    } else {
+        Value::array(vec![mapped])
     }
 }
 

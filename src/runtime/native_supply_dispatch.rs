@@ -315,9 +315,9 @@ impl Interpreter {
                 Ok(Value::make_instance(Symbol::intern("Supply"), new_attrs))
             }
             "split" => {
-                let needle = Self::positional_value_required(&args, 0, "split requires a needle")?;
-                let limit = Self::positional_value(&args, 1);
-                let skip_empty = Self::named_bool(&args, "skip-empty");
+                let needle = crate::runtime::call_helpers::positional_value_required(&args, 0, "split requires a needle")?;
+                let limit = crate::runtime::call_helpers::positional_value(&args, 1);
+                let skip_empty = crate::runtime::call_helpers::named_bool(&args, "skip-empty");
 
                 let max_parts = match limit.map(Value::view) {
                     None => None,
@@ -455,8 +455,8 @@ impl Interpreter {
                 Ok(Value::make_instance(Symbol::intern("Supply"), new_attrs))
             }
             "repeated" => {
-                let as_fn = Self::named_value(&args, "as");
-                let with_fn = Self::named_value(&args, "with");
+                let as_fn = crate::runtime::call_helpers::named_value(&args, "as");
+                let with_fn = crate::runtime::call_helpers::named_value(&args, "with");
                 let values = match attributes.get("values").map(Value::view) {
                     Some(ValueView::Array(items, ..)) => items.to_vec(),
                     _ => Vec::new(),
@@ -616,7 +616,7 @@ impl Interpreter {
             "lines" => {
                 // Create a derived Supply that splits incoming chunks into lines.
                 // `:chomp` defaults to true.
-                let chomp = Self::named_value(&args, "chomp")
+                let chomp = crate::runtime::call_helpers::named_value(&args, "chomp")
                     .map(|v| v.truthy())
                     .unwrap_or(true);
                 // Over a live source the stage is a per-tap recipe
@@ -1735,7 +1735,7 @@ impl Interpreter {
                 // chunk (Rakuish's `$proc.stdout.Channel` drained in a `start`).
                 if attributes.contains_key("on_demand_callback")
                     || attributes.contains_key("proc_output")
-                    || (!supplier_backed && Self::supply_lists_lazily(attributes))
+                    || (!supplier_backed && crate::runtime::methods_supply_rows::supply_lists_lazily(attributes))
                 {
                     let supply_val =
                         Value::make_instance(Symbol::intern("Supply"), attributes.clone());

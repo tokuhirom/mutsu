@@ -22,7 +22,7 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         use crate::value::SharedPromise;
         let source_values = self.supply_get_values(attributes)?;
-        let positionals = Self::positional_values(&args);
+        let positionals = crate::runtime::call_helpers::positional_values(&args);
         let limit = positionals.first().map(|v| v.to_f64() as i64).unwrap_or(1);
         let mut process_block: Option<Value> = None;
         let mut seconds: f64 = 0.0;
@@ -33,14 +33,14 @@ impl Interpreter {
                 seconds = second_arg.to_f64();
             }
         }
-        let control_supplier_id = Self::named_value(&args, "control").and_then(|v| {
+        let control_supplier_id = crate::runtime::call_helpers::named_value(&args, "control").and_then(|v| {
             if let ValueView::Instance { attributes, .. } = v.view() {
                 supplier_id_from_attrs(&(attributes).as_map())
             } else {
                 None
             }
         });
-        let status_supplier_id = Self::named_value(&args, "status").and_then(|v| {
+        let status_supplier_id = crate::runtime::call_helpers::named_value(&args, "status").and_then(|v| {
             if let ValueView::Instance { attributes, .. } = v.view() {
                 supplier_id_from_attrs(&(attributes).as_map())
             } else {
@@ -258,7 +258,7 @@ impl Interpreter {
                     // known (Rakudo emits as soon as capacity allows); the
                     // inter-batch delay applies between subsequent batches.
                     if secs > 0.0 && effective_limit > 0 && idx > 0 && idx % effective_limit == 0 {
-                        Self::sleep_for_supply_delay(secs);
+                        crate::runtime::native_methods::sleep_for_supply_delay(secs);
                     }
                     supplier_emit(out_supplier_id, val.clone());
                     let actions = supplier_emit_callbacks(out_supplier_id, val);
@@ -333,7 +333,7 @@ impl Interpreter {
                     }
                 }
                 if !finished {
-                    Self::emit_stable_if_due(&mut thread_interp, out_supplier_id, &mut pending);
+                    emit_stable_if_due(&mut thread_interp, out_supplier_id, &mut pending);
                 }
             }
             supplier_sink_unregister(source_id, sink_id);
@@ -358,22 +358,6 @@ impl Interpreter {
         Value::make_instance(Symbol::intern("Supply"), new_attrs)
     }
 
-    /// Emit the value `stable` holds into `out_sid` once its window ended.
-    // Cost: O(t), t = taps of `out_sid`.
-    fn emit_stable_if_due(
-        interp: &mut Interpreter,
-        out_sid: u64,
-        pending: &mut Option<(Value, crate::thread_compat::Instant)>,
-    ) {
-        let due = pending
-            .as_ref()
-            .is_some_and(|(_, deadline)| *deadline <= crate::thread_compat::Instant::now());
-        if due && let Some((v, _)) = pending.take() {
-            supplier_emit(out_sid, v.clone());
-            let actions = supplier_emit_callbacks(out_sid, &v);
-            let _ = interp.drive_supplier_emit_actions(out_sid, actions);
-        }
-    }
 
     /// Create a new non-live Supply from a list of values.
     pub(super) fn make_supply_from_values(
@@ -499,5 +483,22 @@ impl Interpreter {
                 let _ = thread_interp.invoke_done_callback(done_cb);
             }
         });
+    }
+}
+
+/// Emit the value `stable` holds into `out_sid` once its window ended.
+// Cost: O(t), t = taps of `out_sid`.
+fn emit_stable_if_due(
+    interp: &mut Interpreter,
+    out_sid: u64,
+    pending: &mut Option<(Value, crate::thread_compat::Instant)>,
+) {
+    let due = pending
+        .as_ref()
+        .is_some_and(|(_, deadline)| *deadline <= crate::thread_compat::Instant::now());
+    if due && let Some((v, _)) = pending.take() {
+        supplier_emit(out_sid, v.clone());
+        let actions = supplier_emit_callbacks(out_sid, &v);
+        let _ = interp.drive_supplier_emit_actions(out_sid, actions);
     }
 }

@@ -78,7 +78,7 @@ impl Interpreter {
         frame: (usize, usize),
         flush_deferred: bool,
     ) {
-        let entry_env = Self::caller_overlay_env(self.env.clone(), &flushed);
+        let entry_env = crate::runtime::caller_frame_flush::caller_overlay_env(self.env.clone(), &flushed);
         // The entry describes the frame this call is being made *from*, so its
         // file is the file the currently-executing routine was defined in.
         let file = self
@@ -292,7 +292,7 @@ impl Interpreter {
                     // the callee frame's stale copy back here clobbers the caller's
                     // live `$_` (e.g. a `block.($_)` call inside a `for` loop would
                     // revert the loop topic to the previous iteration's value).
-                    let bare = Self::normalize_var_meta_name(key_str);
+                    let bare = crate::runtime::runtime_var_meta::normalize_var_meta_name(key_str);
                     if matches!(bare, "_" | "/" | "!") {
                         return;
                     }

@@ -18,7 +18,7 @@ impl Interpreter {
             return Ok(self.create_instance(*class_name));
         }
             // Shared with the VM's native fast path.
-            Ok(Self::build_native_iterationbuffer_value(*class_name, &args))
+            Ok(crate::runtime::methods_object_native_ctors_buf_num::build_native_iterationbuffer_value(*class_name, &args))
     }
 
     /// `Array`, `List`, `Positional`, `array`, `CArray`.
@@ -58,7 +58,7 @@ impl Interpreter {
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
             // Shared with the VM's native fast path (pure codepoint build).
-            Self::build_native_uni_value(&args)
+            crate::runtime::methods_object_native_ctors_buf_num::build_native_uni_value(&args)
     }
 
     /// `Seq`.
@@ -81,7 +81,7 @@ impl Interpreter {
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
             // Shared with the VM's native fast path.
-            Self::build_native_pair_value(&args)
+            crate::runtime::methods_object_native_ctors_buf_num::build_native_pair_value(&args)
     }
 
     /// `Set`, `SetHash`.
@@ -167,7 +167,7 @@ impl Interpreter {
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
             // Shared single implementation with the VM's native fast path.
-            Ok(Self::build_native_match_value(&args))
+            Ok(crate::runtime::methods_object_native_ctors_misc::build_native_match_value(&args))
     }
 
     /// `Junction`.

@@ -118,19 +118,6 @@ pub(crate) struct ReplCompilerState {
 
 impl Interpreter {
 
-    fn eval_context_id(value: &Value) -> Option<usize> {
-        match value.view() {
-            ValueView::Instance {
-                class_name,
-                attributes,
-                ..
-            } if class_name == crate::sym!(CONTEXT_CLASS) => attributes
-                .as_map()
-                .get(CONTEXT_ID_ATTR)
-                .map(|v| crate::runtime::to_int(v) as usize),
-            _ => None,
-        }
-    }
 
     /// Register the `Perl6::Compiler` and `REPL` classes, once.
     pub(crate) fn ensure_repl_compiler_prelude(&mut self) -> Result<(), RuntimeError> {
@@ -236,7 +223,7 @@ impl Interpreter {
             .first()
             .map(|v| v.to_string_value())
             .unwrap_or_default();
-        let outer = args.get(1).and_then(Self::eval_context_id);
+        let outer = args.get(1).and_then(eval_context_id);
         let saver = args.get(2).cloned().unwrap_or(Value::NIL);
         // The compiler's `parsegrammar`: the language the unit is parsed in.
         let slangs = args
@@ -457,6 +444,20 @@ impl Interpreter {
             routines,
             infix_ops,
         });
+    }
+}
+
+fn eval_context_id(value: &Value) -> Option<usize> {
+    match value.view() {
+        ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } if class_name == crate::sym!(CONTEXT_CLASS) => attributes
+            .as_map()
+            .get(CONTEXT_ID_ATTR)
+            .map(|v| crate::runtime::to_int(v) as usize),
+        _ => None,
     }
 }
 

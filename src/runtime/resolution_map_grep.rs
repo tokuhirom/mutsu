@@ -574,42 +574,6 @@ impl Interpreter {
         (code, fns)
     }
 
-    /// Compiled bytecode for a `gather` block body, cached on the body's
-    /// analysis chunk (see `Interpreter::gather_compile_cache`).
-    ///
-    /// `exec_make_gather_op` compiles the body for Interpreter-native forcing.
-    /// That compile is a pure function of the body, but it ran on every
-    /// evaluation of the `gather` EXPRESSION -- so a `gather` inside a loop
-    /// re-ran the whole compiler per iteration. Measured before this cache:
-    /// `add_constant` grew by 3 per gather creation, and adding 20 statements to
-    /// the body took a 20000-iteration loop from 0.11s to 0.81s (rakudo: 0.23s
-    /// to 0.27s).
-    ///
-    /// A body that declares routines is compiled through a wrapping
-    /// `Stmt::Block`, whose `BlockScope` restores the routine registry -- that
-    /// decision is itself a pure function of the body, so it stays inside the
-    /// cached computation. A gather with no analysis chunk (an `EVAL`-built one)
-    /// compiles fresh, exactly like the map/grep sibling.
-    /// Whether `stmt` ends in a `.map`/`.grep` producer, looking through a
-    /// `try` body (`gather { try { (1..*).map: { take $_ } } }`): the Seq is
-    /// then the statement's value and must be sunk by the gather.
-    // Cost: O(d), d = nesting depth of `try` tails.
-    fn stmt_yields_lazy_map_grep(stmt: &crate::ast::Stmt) -> bool {
-        // Peel `try` bodies down to the statement that supplies their value.
-        let mut tail = stmt;
-        while let crate::ast::Stmt::Expr(crate::ast::Expr::Try { body, .. }) = tail {
-            let Some(last) = body.last() else {
-                return false;
-            };
-            tail = last;
-        }
-        matches!(
-            tail,
-            crate::ast::Stmt::Expr(
-                crate::ast::Expr::MethodCall { name, .. } | crate::ast::Expr::Call { name, .. }
-            ) if matches!(name.resolve().as_str(), "map" | "grep")
-        )
-    }
 
 
     pub(crate) fn eval_map_over_items(
@@ -1520,6 +1484,43 @@ impl Interpreter {
     }
 }
 
+/// Compiled bytecode for a `gather` block body, cached on the body's
+/// analysis chunk (see `Interpreter::gather_compile_cache`).
+///
+/// `exec_make_gather_op` compiles the body for Interpreter-native forcing.
+/// That compile is a pure function of the body, but it ran on every
+/// evaluation of the `gather` EXPRESSION -- so a `gather` inside a loop
+/// re-ran the whole compiler per iteration. Measured before this cache:
+/// `add_constant` grew by 3 per gather creation, and adding 20 statements to
+/// the body took a 20000-iteration loop from 0.11s to 0.81s (rakudo: 0.23s
+/// to 0.27s).
+///
+/// A body that declares routines is compiled through a wrapping
+/// `Stmt::Block`, whose `BlockScope` restores the routine registry -- that
+/// decision is itself a pure function of the body, so it stays inside the
+/// cached computation. A gather with no analysis chunk (an `EVAL`-built one)
+/// compiles fresh, exactly like the map/grep sibling.
+/// Whether `stmt` ends in a `.map`/`.grep` producer, looking through a
+/// `try` body (`gather { try { (1..*).map: { take $_ } } }`): the Seq is
+/// then the statement's value and must be sunk by the gather.
+// Cost: O(d), d = nesting depth of `try` tails.
+fn stmt_yields_lazy_map_grep(stmt: &crate::ast::Stmt) -> bool {
+    // Peel `try` bodies down to the statement that supplies their value.
+    let mut tail = stmt;
+    while let crate::ast::Stmt::Expr(crate::ast::Expr::Try { body, .. }) = tail {
+        let Some(last) = body.last() else {
+            return false;
+        };
+        tail = last;
+    }
+    matches!(
+        tail,
+        crate::ast::Stmt::Expr(
+            crate::ast::Expr::MethodCall { name, .. } | crate::ast::Expr::Call { name, .. }
+        ) if matches!(name.resolve().as_str(), "map" | "grep")
+    )
+}
+
 /// Engine-agnostic matcher for `.first` / `first`: decides whether a single
 /// element matches the pattern. The only engine-specific part is invoking a
 /// `Sub` matcher block (the genuine Category-B fork); `smart_match` for non-block
@@ -1623,7 +1624,7 @@ impl crate::runtime::resolution_caches::ResolutionCaches {
         // gather. Sink only this shape: adding a synthetic tail to every
         // gather changes coroutine resumption for control-flow-heavy bodies
         // such as nested recursive loops.
-        let needs_lazy_tail = body.last().is_some_and(crate::runtime::Interpreter::stmt_yields_lazy_map_grep);
+        let needs_lazy_tail = body.last().is_some_and(stmt_yields_lazy_map_grep);
         let mut gather_body = body.to_vec();
         if needs_lazy_tail {
             gather_body.push(crate::ast::Stmt::Expr(crate::ast::Expr::Literal(

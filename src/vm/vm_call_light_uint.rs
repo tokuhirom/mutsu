@@ -45,7 +45,7 @@ impl Interpreter {
         if kind.interp_assisted() {
             self.light_assisted_check(val, kind, name_sym)
         } else {
-            Self::fast_type_check_tagged(val, kind, name_sym)
+            crate::vm::vm_call_light::fast_type_check_tagged(val, kind, name_sym)
                 || self.light_instance_of_builtin(val, name_sym.as_str())
         }
     }
@@ -71,7 +71,7 @@ impl Interpreter {
         name_sym: Symbol,
     ) -> bool {
         if !kind.interp_assisted() {
-            return Self::light_return_type_check_tagged(val, kind, name_sym);
+            return crate::vm::vm_call_light::light_return_type_check_tagged(val, kind, name_sym);
         }
         if val.is_nil() {
             return true;
@@ -92,14 +92,15 @@ impl Interpreter {
         // concrete base): the base, then the smiley.
         if let (base, Some(smiley)) = crate::opcode::TypeSmiley::split(type_name) {
             return self.light_type_check_by_name(val, base)
-                && Self::light_param_smiley_admits(val, smiley);
+                && crate::vm::vm_call_light::light_param_smiley_admits(val, smiley);
         }
         if let Some(kind) = crate::opcode::FastParamType::of(type_name)
             && kind.interp_assisted()
         {
             self.light_assisted_check(val, kind, Symbol::intern(type_name))
         } else {
-            Self::fast_type_check(val, type_name) || self.light_instance_of_builtin(val, type_name)
+            crate::vm::vm_call_light::fast_type_check(val, type_name)
+                || self.light_instance_of_builtin(val, type_name)
         }
     }
 

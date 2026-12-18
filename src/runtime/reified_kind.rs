@@ -10,43 +10,7 @@ use super::*;
 use crate::value::ReifiedKind;
 
 impl Interpreter {
-    /// The storage type a `$!reified` bind of `storage` leaves on the node:
-    /// `VmArray` for a raw `VMArray`, `IterationBuffer` for an
-    /// `IterationBuffer` (its view, or an instance of the class itself), and
-    /// `None` for anything else, which leaves the node's type as it was.
-    // Cost: O(1).
-    pub(crate) fn bound_storage_reified_kind(storage: &Value) -> Option<ReifiedKind> {
-        if storage.is_vm_array() {
-            return Some(ReifiedKind::VmArray);
-        }
-        if storage.is_iteration_buffer_view() {
-            return Some(ReifiedKind::IterationBuffer);
-        }
-        match storage.view() {
-            ValueView::Instance { class_name, .. }
-                if class_name == crate::sym!("IterationBuffer") =>
-            {
-                Some(ReifiedKind::IterationBuffer)
-            }
-            _ => None,
-        }
-    }
 
-    /// Whether the elements of `storage`, an `IterationBuffer` view a
-    /// `$!reified` bind moves into a list's node, are bare values (#20121).
-    /// `None` for any other storage, which leaves the node as it was.
-    // Cost: O(1).
-    pub(crate) fn bound_storage_bare_slots(storage: &Value) -> Option<bool> {
-        if !storage.is_iteration_buffer_view() {
-            return None;
-        }
-        match storage.view() {
-            ValueView::Array(data, _) => {
-                Some(data.bare_slots.load(std::sync::atomic::Ordering::Relaxed))
-            }
-            _ => None,
-        }
-    }
 
     /// A method call on an `IterationBuffer` view: `IterationBuffer`'s own
     /// rows (`push`, `AT-POS`, `List`, ...), which a view answers as the type's
@@ -83,5 +47,43 @@ impl Interpreter {
             args,
             || target.clone(),
         )
+    }
+}
+
+/// The storage type a `$!reified` bind of `storage` leaves on the node:
+/// `VmArray` for a raw `VMArray`, `IterationBuffer` for an
+/// `IterationBuffer` (its view, or an instance of the class itself), and
+/// `None` for anything else, which leaves the node's type as it was.
+// Cost: O(1).
+pub(crate) fn bound_storage_reified_kind(storage: &Value) -> Option<ReifiedKind> {
+    if storage.is_vm_array() {
+        return Some(ReifiedKind::VmArray);
+    }
+    if storage.is_iteration_buffer_view() {
+        return Some(ReifiedKind::IterationBuffer);
+    }
+    match storage.view() {
+        ValueView::Instance { class_name, .. }
+            if class_name == crate::sym!("IterationBuffer") =>
+        {
+            Some(ReifiedKind::IterationBuffer)
+        }
+        _ => None,
+    }
+}
+
+/// Whether the elements of `storage`, an `IterationBuffer` view a
+/// `$!reified` bind moves into a list's node, are bare values (#20121).
+/// `None` for any other storage, which leaves the node as it was.
+// Cost: O(1).
+pub(crate) fn bound_storage_bare_slots(storage: &Value) -> Option<bool> {
+    if !storage.is_iteration_buffer_view() {
+        return None;
+    }
+    match storage.view() {
+        ValueView::Array(data, _) => {
+            Some(data.bare_slots.load(std::sync::atomic::Ordering::Relaxed))
+        }
+        _ => None,
     }
 }

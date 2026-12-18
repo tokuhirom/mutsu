@@ -14,14 +14,6 @@ pub(crate) type MatchWithAllCaptures = (
 );
 
 impl Interpreter {
-    /// Ranking key for selecting the best full (anchored) match: prefer the
-    /// longest end, then more captures. Equal keys are left to the caller's
-    /// STABLE sort, which preserves DFS priority order (highest priority first).
-    fn full_match_rank(m: &(usize, RegexCaptures)) -> (usize, usize, usize) {
-        let (end, caps) = m;
-        let total_named: usize = caps.named.values().map(|v| v.nodes.len()).sum();
-        (*end, caps.positional.len(), total_named)
-    }
 
     /// Match `pattern` anchored at the start of `text` and require it to cover the
     /// whole text (what `Grammar.parse` needs). When it only matches a PREFIX —
@@ -57,7 +49,7 @@ impl Interpreter {
             // Using ascending `sort_by_key` + `.rev().find(...)` was wrong: `.rev()`
             // inverts the priority order of equal-key matches, so the LOWEST-priority
             // alternative of a `||`/`|` tie won (`^ [ <a> || <b> ] $` picked `<b>`).
-            matches.sort_by(|a, b| Self::full_match_rank(b).cmp(&Self::full_match_rank(a)));
+            matches.sort_by_key(|x| std::cmp::Reverse(full_match_rank(x)));
             let (end, mut caps) = matches
                 .into_iter()
                 .find(|(end, _)| *end == stripped_chars.len())?;
@@ -74,7 +66,7 @@ impl Interpreter {
         // See the comment in the ignore_mark branch above: DESCENDING stable sort
         // then take the first full match, so equal-key `||`/`|` ties keep the
         // highest-priority alternative instead of inverting it via `.rev()`.
-        matches.sort_by(|a, b| Self::full_match_rank(b).cmp(&Self::full_match_rank(a)));
+        matches.sort_by_key(|x| std::cmp::Reverse(full_match_rank(x)));
         let Some(full_idx) = matches.iter().position(|(end, _)| *end == orig_chars.len()) else {
             // No full match, so `.parse` fails — but hand the longest partial
             // match back so an action-driven parse can still dispatch what the
@@ -488,4 +480,13 @@ impl Interpreter {
             })
         })
     }
+}
+
+/// Ranking key for selecting the best full (anchored) match: prefer the
+/// longest end, then more captures. Equal keys are left to the caller's
+/// STABLE sort, which preserves DFS priority order (highest priority first).
+fn full_match_rank(m: &(usize, RegexCaptures)) -> (usize, usize, usize) {
+    let (end, caps) = m;
+    let total_named: usize = caps.named.values().map(|v| v.nodes.len()).sum();
+    (*end, caps.positional.len(), total_named)
 }

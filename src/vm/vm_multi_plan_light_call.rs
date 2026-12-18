@@ -156,7 +156,7 @@ impl Interpreter {
             );
             return;
         };
-        let candidates = Self::plan_program_candidates(&plan);
+        let candidates = crate::runtime::multi_dispatch_plan::plan_program_candidates(&plan);
         if !candidates.iter().any(|c| Arc::ptr_eq(c, winner)) {
             return;
         }
