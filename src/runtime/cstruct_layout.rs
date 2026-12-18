@@ -659,7 +659,7 @@ impl crate::runtime::Interpreter {
                 attributes,
                 ..
             } => {
-                let addr = match attributes.as_map().get("address").map(|v| v.view()) {
+                let addr = match attributes.as_map().get(crate::sym!("address")).map(|v| v.view()) {
                     Some(ValueView::Int(a)) if a > 0 => a as usize,
                     _ => return None,
                 };
@@ -782,7 +782,7 @@ impl crate::runtime::Interpreter {
                 attributes,
                 ..
             } => {
-                let addr = match attributes.as_map().get("address").map(|v| v.view()) {
+                let addr = match attributes.as_map().get(crate::sym!("address")).map(|v| v.view()) {
                     Some(ValueView::Int(a)) if a > 0 => a as usize,
                     _ => return Ok(false),
                 };
@@ -1018,7 +1018,7 @@ impl crate::runtime::Interpreter {
                 _ => Value::int(body as i64),
             });
         }
-        let addr = match attributes.as_map().get("address").map(|v| v.view()) {
+        let addr = match attributes.as_map().get(crate::sym!("address")).map(|v| v.view()) {
             Some(ValueView::Int(a)) if a > 0 => a as usize,
             _ => return None,
         };

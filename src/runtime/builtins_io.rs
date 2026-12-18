@@ -397,7 +397,7 @@ impl Interpreter {
             ..
         }) = path_arg.map(|v| v.view())
             && class_name == crate::sym!("IO::Special")
-            && let Some(what) = attributes.as_map().get("what")
+            && let Some(what) = attributes.as_map().get(crate::sym!("what"))
         {
             let what = what.to_string_value();
             let (target, default_mode, target_name) = match what.as_str() {
@@ -458,7 +458,7 @@ impl Interpreter {
                 } if class_name.as_str() == "IO::Handle" => {
                     let p = attributes
                         .as_map()
-                        .get("path")
+                        .get(crate::sym!("path"))
                         .map(|p| p.to_string_value())
                         .unwrap_or_default();
                     (self.resolve_path(&p), p)

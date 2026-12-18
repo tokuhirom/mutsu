@@ -67,7 +67,7 @@ fn date_clone_row(
         return None;
     }
     let (year, month, day) = temporal::date_attrs(&attributes.as_map());
-    let formatter = attributes.as_map().get("formatter").cloned();
+    let formatter = attributes.as_map().get(crate::sym!("formatter")).cloned();
     Some(
         date_clone(year, month, day, formatter, named.pairs())
             .map(|v| rebless_date_result(v, class_name, &attributes)),
@@ -94,7 +94,7 @@ fn datetime_clone_row(
     }
     let (year, month, day, hour, minute, second, timezone) =
         temporal::datetime_attrs(&attributes.as_map());
-    let formatter = attributes.as_map().get("formatter").cloned();
+    let formatter = attributes.as_map().get(crate::sym!("formatter")).cloned();
     Some(
         datetime_clone(
             year,

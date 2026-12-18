@@ -21,7 +21,7 @@ impl Interpreter {
         for value in own {
             let name = match value.view() {
                 ValueView::Instance { attributes, .. } => {
-                    attributes.as_map().get("name").map(Value::to_string_value)
+                    attributes.as_map().get(crate::sym!("name")).map(Value::to_string_value)
                 }
                 _ => None,
             };
@@ -44,7 +44,7 @@ impl Interpreter {
                 for attr in self.role_mixin_attribute_objects(&role) {
                     let name = match attr.view() {
                         ValueView::Instance { attributes, .. } => {
-                            attributes.as_map().get("name").map(Value::to_string_value)
+                            attributes.as_map().get(crate::sym!("name")).map(Value::to_string_value)
                         }
                         _ => None,
                     };

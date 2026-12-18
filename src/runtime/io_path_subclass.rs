@@ -45,7 +45,7 @@ impl Interpreter {
         {
             return None;
         }
-        let path = attributes.as_map().get("path")?.to_string_value();
+        let path = attributes.as_map().get(crate::sym!("path"))?.to_string_value();
         let class = class_name.as_str();
         let inherits = self
             .types.class_mro(class)

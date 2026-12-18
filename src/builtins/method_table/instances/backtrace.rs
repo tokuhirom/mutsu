@@ -102,7 +102,7 @@ fn gist_row(target: &Value, _args: &[Value]) -> Answer {
     let attributes = attrs_of(target)?;
     let count = attributes
         .as_map()
-        .get("frames")
+        .get(crate::sym!("frames"))
         .map(|v| crate::runtime::utils::value_to_list(v).len())
         .unwrap_or(0);
     let noun = if count == 1 { "frame" } else { "frames" };
@@ -143,7 +143,10 @@ fn summary_row(target: &Value, _args: &[Value]) -> Answer {
 }
 
 fn is_setting(frame: &Gc<InstanceAttrs>) -> bool {
-    frame.as_map().get("is-setting").is_some_and(Value::truthy)
+    frame
+        .as_map()
+        .get(crate::sym!("is-setting"))
+        .is_some_and(Value::truthy)
 }
 
 /// The text of the frames `keep` accepts. `frames_of` dereferences each
@@ -168,7 +171,7 @@ fn is_runtime_row(target: &Value, _args: &[Value]) -> Answer {
     let attributes = attrs_of(target)?;
     let is_runtime = attributes
         .as_map()
-        .get("is-runtime")
+        .get(crate::sym!("is-runtime"))
         .is_some_and(|v| v.truthy());
     Some(Ok(Value::truth(is_runtime)))
 }
@@ -183,7 +186,7 @@ fn at_pos_row(target: &Value, args: &[Value]) -> Answer {
     let attributes = attrs_of(target)?;
     let frames = attributes
         .as_map()
-        .get("frames")
+        .get(crate::sym!("frames"))
         .cloned()
         .unwrap_or(Value::NIL);
     Some(Ok(crate::runtime::utils::value_to_list(&frames)

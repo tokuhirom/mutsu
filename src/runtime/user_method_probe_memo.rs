@@ -375,9 +375,7 @@ impl Interpreter {
     // O(d + r), d = MRO depth, r = built-in roles with a row for `method`.
     pub(crate) fn class_may_declare_method(&mut self, class: Symbol, method: Symbol) -> bool {
         self.probe_memo::<ClassMayDeclare>(class, method, |this| {
-            !this
-                .method_candidate_levels(class.as_str(), method.as_str())
-                .is_empty()
+            !this.method_candidate_levels_sym(class, method).is_empty()
                 || crate::builtins::method_table::composed_roles::role_declares(
                     this,
                     class.as_str(),
@@ -397,6 +395,13 @@ impl Interpreter {
         let (Some(class), Some(method)) = (probe_key(class_name), probe_key(method_name)) else {
             return self.types.method_candidate_levels_uncached(class_name, method_name);
         };
+        self.method_candidate_levels_sym(class, method)
+    }
+
+    /// [`Self::method_candidate_levels`] for a caller that holds both names
+    /// as symbols: no lookup of either text.
+    // Cost: O(1) on a hit; a miss costs one MRO walk, O(d), d = MRO depth.
+    pub(crate) fn method_candidate_levels_sym(&mut self, class: Symbol, method: Symbol) -> Arc<[u32]> {
         self.probe_memo::<MethodCandidateLevels>(class, method, |this| {
             this.types.method_candidate_levels_uncached(class.as_str(), method.as_str())
         })

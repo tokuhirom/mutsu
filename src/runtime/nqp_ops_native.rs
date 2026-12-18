@@ -30,7 +30,7 @@ pub(crate) fn uint64_value(v: &Value) -> Value {
         ValueView::Int(n) => NumBigInt::from(n),
         ValueView::BigInt(b) => NumBigInt::clone(&b),
         ValueView::Instance { attributes, .. } => {
-            match attributes.as_map().get("__mutsu_int_value") {
+            match attributes.as_map().get(crate::sym!("__mutsu_int_value")) {
                 Some(payload) => payload.to_bigint(),
                 None => NumBigInt::from(crate::runtime::to_int(v)),
             }

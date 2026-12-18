@@ -53,10 +53,11 @@ impl Interpreter {
     pub(super) fn install_method_role_bindings(
         &mut self,
         receiver_class_name: &str,
-        owner_class: &str,
+        owner_sym: Symbol,
         method_name: &str,
         method_def: &crate::runtime::MethodDef,
     ) -> std::sync::Arc<[String]> {
+        let owner_class = owner_sym.as_str();
         if matches!(method_name, "BUILD" | "TWEAK") {
             let mut installed = Vec::new();
             // Construction-phase role methods are run with the consuming class
@@ -81,7 +82,7 @@ impl Interpreter {
             self.apply_method_role_bindings(method_def);
             return installed.into();
         }
-        let memo = self.method_role_bindings(owner_class, receiver_class_name);
+        let memo = self.method_role_bindings(owner_sym, receiver_class_name);
         for (sym, value) in memo.pairs.iter() {
             self.env_mut().insert_sym_noting(*sym, value.clone());
         }
@@ -98,13 +99,13 @@ impl Interpreter {
     pub(super) fn install_observed_method_role_bindings(
         &mut self,
         receiver_class_name: &str,
-        owner_class: &str,
+        owner_sym: Symbol,
         method_name: &str,
         method_def: &crate::runtime::MethodDef,
         cc: &CompiledCode,
     ) -> Option<std::sync::Arc<[String]>> {
         if !matches!(method_name, "BUILD" | "TWEAK") {
-            let memo = self.method_role_bindings(owner_class, receiver_class_name);
+            let memo = self.method_role_bindings(owner_sym, receiver_class_name);
             let own = method_def.role_binding_syms();
             if (own.is_some() || method_def.role_param_bindings.is_none())
                 && crate::vm::vm_role_binding_observers::role_bindings_unobservable(
@@ -121,7 +122,7 @@ impl Interpreter {
         }
         Some(self.install_method_role_bindings(
             receiver_class_name,
-            owner_class,
+            owner_sym,
             method_name,
             method_def,
         ))
@@ -137,10 +138,11 @@ impl Interpreter {
     // O(b) on a miss, b = the class's bindings.
     fn method_role_bindings(
         &mut self,
-        owner_class: &str,
+        owner_sym: Symbol,
         receiver: &str,
     ) -> MethodRoleBindingsMemo {
-        let key = (Symbol::intern(owner_class), Symbol::intern(receiver));
+        let owner_class = owner_sym.as_str();
+        let key = (owner_sym, Symbol::intern(receiver));
         let state = self.types.registry().class_role_param_bindings.state_id();
         if let Some(memo) = self.caches.method_role_bindings_memo.get(&key)
             && memo.state == state

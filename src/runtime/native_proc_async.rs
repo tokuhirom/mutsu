@@ -293,7 +293,7 @@ impl Interpreter {
                 if let Some(ValueView::Instance { attributes, .. }) =
                     attrs.get("supply").map(Value::view)
                     && let Some(ValueView::Int(supply_id)) =
-                        attributes.as_map().get("supply_id").map(Value::view)
+                        attributes.as_map().get(crate::sym!("supply_id")).map(Value::view)
                 {
                     crate::runtime::native_methods::mark_proc_async_merged_supply_started(
                         supply_id as u64,
@@ -331,7 +331,7 @@ impl Interpreter {
                 let stdout_supply_id = attrs.get("stdout").and_then(|v| {
                     if let ValueView::Instance { attributes, .. } = v.view()
                         && let Some(ValueView::Int(id)) =
-                            attributes.as_map().get("supply_id").map(Value::view)
+                            attributes.as_map().get(crate::sym!("supply_id")).map(Value::view)
                     {
                         return Some(id as u64);
                     }
@@ -340,7 +340,7 @@ impl Interpreter {
                 let stderr_supply_id = attrs.get("stderr").and_then(|v| {
                     if let ValueView::Instance { attributes, .. } = v.view()
                         && let Some(ValueView::Int(id)) =
-                            attributes.as_map().get("supply_id").map(Value::view)
+                            attributes.as_map().get(crate::sym!("supply_id")).map(Value::view)
                     {
                         return Some(id as u64);
                     }
@@ -349,7 +349,7 @@ impl Interpreter {
                 let merged_supply_id = attrs.get("supply").and_then(|v| {
                     if let ValueView::Instance { attributes, .. } = v.view()
                         && let Some(ValueView::Int(id)) =
-                            attributes.as_map().get("supply_id").map(Value::view)
+                            attributes.as_map().get(crate::sym!("supply_id")).map(Value::view)
                     {
                         return Some(id as u64);
                     }
@@ -1523,7 +1523,7 @@ fn proc_async_supply_id_from_value(value: &Value) -> Option<u64> {
         ..
     } = value.view()
         && crate::value::supply_class::is_supply_class(class_name)
-        && let Some(ValueView::Int(sid)) = attributes.as_map().get("supply_id").map(Value::view)
+        && let Some(ValueView::Int(sid)) = attributes.as_map().get(crate::sym!("supply_id")).map(Value::view)
         && sid >= 0
     {
         return Some(sid as u64);

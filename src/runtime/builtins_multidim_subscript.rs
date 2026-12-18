@@ -489,7 +489,7 @@ impl Interpreter {
                 // adverb path so `EXPORT::TAG::{...}:p` can return the same
                 // key/value pairs as a real hash.
                 target_is_real_hash = false;
-                match attributes.as_map().get("symbols").map(Value::view) {
+                match attributes.as_map().get(crate::sym!("symbols")).map(Value::view) {
                     Some(ValueView::Hash(symbols)) => Value::hash((**symbols).clone()),
                     _ => Value::hash(ValueMap::default()),
                 }

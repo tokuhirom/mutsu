@@ -230,17 +230,20 @@ impl Interpreter {
         memo: (Symbol, bool),
     ) -> Result<bool, RuntimeError> {
         let (ty, instance_only) = memo;
+        // A non-parameterized memo type is the constraint's own symbol, which
+        // the ordinary check below then need not intern again.
+        let constraint_sym = (!instance_only && ty.as_str() == constraint).then_some(ty);
         // The rows `type_matches_value_why` answers before its memo.
         if matches!(constraint, "Mu" | "Any")
             || (instance_only && !matches!(value.view(), ValueView::Instance { .. }))
         {
-            return self.type_matches_value_checked(constraint, value);
+            return self.type_matches_value_checked_for(constraint, constraint_sym, value);
         }
         if let Some(answer) = self.configured_class_type_check(constraint, value) {
             return Ok(answer);
         }
         let Some(class) = self.memo_receiver_key(value) else {
-            return self.type_matches_value_checked(constraint, value);
+            return self.type_matches_value_checked_for(constraint, constraint_sym, value);
         };
         let mut why = None;
         let matched = self.memoized_instance_type_check((class, ty, MemoCheck::Matches), |vm| {

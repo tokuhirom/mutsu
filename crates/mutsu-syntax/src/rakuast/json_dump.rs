@@ -56,7 +56,10 @@ fn item_json(item: &Item) -> Json {
     match item.view() {
         // A `config` entry of a `Doc::Block`: `:key(value)`.
         ItemView::Pair(key, value) if super::subclass::is_node_item(value) => {
-            json!({ "key": key.to_string_value(), "value": item_json(value) })
+            let mut obj = Map::new();
+            obj.insert("key".into(), json!(key.to_string_value()));
+            obj.insert("value".into(), item_json(value));
+            Json::Object(obj)
         }
         ItemView::List(items) => Json::Array(items.iter().map(item_json).collect()),
         _ => leaf_json(item),
@@ -90,9 +93,14 @@ fn call_json(class: &str, ctor: Option<&str>, fields: Vec<Json>, at: Option<&Rak
     Json::Object(obj)
 }
 
+/// Built by hand: `json!` would serialize `value` into a copy, which made the
+/// dump quadratic in the depth of the tree (#22627).
 // Cost: O(1).
 fn field_json(name: Option<&str>, value: Json) -> Json {
-    json!({ "name": name, "value": value })
+    let mut obj = Map::new();
+    obj.insert("name".into(), json!(name));
+    obj.insert("value".into(), value);
+    Json::Object(obj)
 }
 
 /// `shown` is the node as rendered; `at` the parsed node whose origin it

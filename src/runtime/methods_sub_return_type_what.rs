@@ -81,7 +81,7 @@ impl Interpreter {
         if !crate::sym_in!(class_name, "Method" | "Submethod") {
             return None;
         }
-        let callable = attributes.as_map().get("__mutsu_method_callable").cloned()?;
+        let callable = attributes.as_map().get(crate::sym!("__mutsu_method_callable")).cloned()?;
         if !matches!(callable.view(), ValueView::Sub(_)) {
             return None;
         }

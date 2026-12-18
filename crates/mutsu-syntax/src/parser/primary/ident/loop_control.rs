@@ -79,7 +79,23 @@ pub(in crate::parser) fn loop_control_listop_arg_start(input: &str, after_ws: &s
         && (after_ws.starts_with(['$', '@', '%'])
             || crate::parser::term_boundary::starts_with_unambiguous_term(after_ws)
             || starts_with_glued_prefix_op(after_ws)
-            || starts_with_v6e_bareword_value(after_ws))
+            || starts_with_v6e_bareword_value(after_ws)
+            || starts_with_call_term(after_ws))
+}
+
+/// `next slip(7, 8)`: a word glued to `(` is a call, never a loop label, so it
+/// is the loop control's value (rakudo then rejects a value the routine does
+/// not take, at run time).
+fn starts_with_call_term(input: &str) -> bool {
+    if !input.starts_with(crate::parser::helpers::is_raku_identifier_start)
+        || crate::parser::primary::ident::predicates::is_stmt_modifier_ahead(input)
+    {
+        return false;
+    }
+    let Ok((rest, word)) = crate::parser::stmt::ident_pub(input) else {
+        return false;
+    };
+    rest.starts_with('(') && !crate::parser::primary::ident::predicates::is_infix_word_op(&word)
 }
 
 /// v6.e's `last Nil` / `next Empty`: a bare word that is not a loop label is

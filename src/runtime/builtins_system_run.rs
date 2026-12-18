@@ -62,7 +62,7 @@ impl Interpreter {
                     ..
                 } if idx == 0 && class_name.as_str() == "IO::Path" => {
                     first_arg_io_path = true;
-                    if let Some(path) = attributes.as_map().get("path").map(Value::to_string_value)
+                    if let Some(path) = attributes.as_map().get(crate::sym!("path")).map(Value::to_string_value)
                     {
                         positional.push(path);
                     } else {

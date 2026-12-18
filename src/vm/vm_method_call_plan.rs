@@ -77,6 +77,13 @@ pub(crate) struct MethodCallPlan {
     /// The lean frame may run as a slot frame (ADR-18393 stage 1,
     /// `vm_method_slot_frame`): decided once per plan from the body's ops.
     pub(crate) slot_frame: bool,
+    /// The type name a slot frame's return-spec check needs held to the
+    /// global type on each call (`vm_method_slot_frame::slot_return_guard_ok`);
+    /// `None` for a method with no return spec.
+    pub(crate) slot_return_guard: Option<Symbol>,
+    /// The slot body declares a `my`, so its slot frame keeps a full
+    /// call-frame record and an overlay (`vm_method_slot_frame::slot_body_declares`).
+    pub(crate) slot_overlay: bool,
     /// `attr_default_classes` for the owner and receiver class: whether the
     /// lean and slot frames register attribute defaults on entry
     /// (`vm_method_attr_defaults`).
@@ -425,9 +432,17 @@ impl Interpreter {
                 gate.can_skip_merge || gate.merge_is_name_carry_only,
             );
         }
+        // The return spec a slot frame checks, and the name its check holds
+        // to the global type per call (`slot_return_guard`).
+        let slot_return = if lean {
+            self.slot_return_guard(def, owner)
+        } else {
+            None
+        };
         let slot_frame = lean
             && super::vm_method_slot_frame::direct_frame_enabled()
             && (gate.can_skip_merge || gate.merge_is_name_carry_only)
+            && slot_return.is_some()
             && super::vm_method_slot_frame::slot_frame_body_ok(def, cc, owner)
             // A CStruct keeps its fields in native memory, which the slot
             // frame's attribute-cell read does not reach.
@@ -454,8 +469,10 @@ impl Interpreter {
         let slot_body = slot_frame
             .then(|| std::sync::Arc::new(super::vm_method_slot_frame::slot_frame_body_code(cc)));
         // A kernel reads the receiver's attribute cell.
+        // A kernel finalizes without a return spec.
         let (kernel, kernel_body) = match (&slot_body, attributes.is_some()) {
             (_, false) => (None, None),
+            (Some(_), true) if def.return_type.is_some() => (None, None),
             (Some(body), true) => (
                 super::vm_method_kernel::MethodKernel::compile(def, cc, body, owner),
                 Some(std::sync::Arc::clone(body)),
@@ -488,6 +505,8 @@ impl Interpreter {
             can_skip_merge: gate.can_skip_merge,
             lean,
             slot_frame,
+            slot_return_guard: slot_return.flatten().filter(|_| slot_frame),
+            slot_overlay: slot_frame && super::vm_method_slot_frame::slot_body_declares(cc),
             attr_defaults: self
                 .types
                 .attr_default_classes(owner.as_str(), receiver.as_str()),

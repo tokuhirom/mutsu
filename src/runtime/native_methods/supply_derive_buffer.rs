@@ -458,7 +458,7 @@ impl Interpreter {
                 // The Supply of the block's result goes out on the stage's
                 // own supplier, as the eager `start` stage does.
                 if let ValueView::Instance { attributes, .. } = emitter.view()
-                    && let Some(sid) = attributes.as_map().get("supplier_id").and_then(Value::as_int)
+                    && let Some(sid) = attributes.as_map().get(crate::sym!("supplier_id")).and_then(Value::as_int)
                 {
                     self.run_start_call_in_thread(callable.clone(), value, sid as u64);
                 }

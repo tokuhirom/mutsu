@@ -240,6 +240,124 @@ thread_local! {
     /// contend or perturb what it measures.
     static INTERN_CALLS: Cell<u64> = const { Cell::new(0) };
 
+    /// A small direct-mapped memo in front of [`INTERN_CACHE`], keyed by a
+    /// cheap hash of the asked text ([`text_memo_get`]).
+    static TEXT_MEMO: [Cell<TextMemoEntry>; TEXT_MEMO_LEN] =
+        const { [const { Cell::new(TextMemoEntry::EMPTY) }; TEXT_MEMO_LEN] };
+
+}
+
+/// Slots of [`TEXT_MEMO`]: `1 << TEXT_MEMO_BITS`.
+const TEXT_MEMO_BITS: u32 = 10;
+const TEXT_MEMO_LEN: usize = 1 << TEXT_MEMO_BITS;
+
+/// One [`TEXT_MEMO`] slot: a symbol and the interner's own copy of its text.
+#[derive(Clone, Copy)]
+struct TextMemoEntry {
+    len: usize,
+    text: *const u8,
+    sym: u32,
+}
+
+impl TextMemoEntry {
+    const EMPTY: TextMemoEntry = TextMemoEntry {
+        len: 0,
+        text: std::ptr::null(),
+        sym: u32::MAX,
+    };
+}
+
+/// The slot of `bytes`: a hash of its length and at most 16 of its bytes
+/// (the first and last eight, or all of a shorter text). Texts that share
+/// those bytes and the length share a slot; the byte compare in
+/// [`text_memo_get`] tells them apart.
+// Cost: O(1).
+#[inline]
+fn text_memo_slot(bytes: &[u8]) -> usize {
+    let n = bytes.len();
+    let word = |at: usize| {
+        let mut w = [0u8; 8];
+        w.copy_from_slice(&bytes[at..at + 8]);
+        u64::from_le_bytes(w)
+    };
+    let half = |at: usize| {
+        let mut w = [0u8; 4];
+        w.copy_from_slice(&bytes[at..at + 4]);
+        u64::from(u32::from_le_bytes(w))
+    };
+    let mixed = if n >= 8 {
+        word(0) ^ word(n - 8).rotate_left(29)
+    } else if n >= 4 {
+        half(0) | (half(n - 4) << 32)
+    } else if n > 0 {
+        u64::from(bytes[0]) | (u64::from(bytes[n / 2]) << 8) | (u64::from(bytes[n - 1]) << 16)
+    } else {
+        0
+    };
+    ((mixed ^ n as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> (64 - TEXT_MEMO_BITS)) as usize
+}
+
+/// The symbol of `s` when this thread last interned or looked up the same
+/// text and no other text has taken its slot since.
+///
+/// A repeat intern of a name otherwise hashes the whole string and probes
+/// [`INTERN_CACHE`]; most names repeat (a chunk's local names, a parameter's
+/// name, a named argument's key built afresh per call), so a slot picked from
+/// a few bytes, confirmed by comparing the bytes with the symbol's own text,
+/// answers them. Text that is the interner's own copy (handed back by
+/// [`Symbol::as_str`]) is confirmed by its address alone.
+// Cost: O(1) when `s` is the interner's text; else O(n) for the byte
+// compare, n = `s.len()`.
+#[inline]
+fn text_memo_get(s: &str) -> Option<Symbol> {
+    let bytes = s.as_bytes();
+    let entry = TEXT_MEMO.with(|memo| memo[text_memo_slot(bytes)].get());
+    if entry.len != bytes.len() || entry.sym == u32::MAX {
+        return None;
+    }
+    // SAFETY: `entry.text` is the start of the interner's leaked copy of the
+    // symbol's text (`TextMemoEntry` is only ever filled by `text_memo_put`
+    // from a `&'static str`), which is `entry.len` bytes long and never freed.
+    let text = unsafe { std::slice::from_raw_parts(entry.text, entry.len) };
+    (std::ptr::eq(entry.text, bytes.as_ptr()) || same_bytes(text, bytes))
+        .then_some(Symbol(entry.sym))
+}
+
+/// `a == b` for two texts of the same length, without a `memcmp` call for
+/// the short names most symbols are: up to 16 bytes compare as two
+/// overlapping words.
+// Cost: O(1) up to 16 bytes, else O(n).
+#[inline]
+fn same_bytes(a: &[u8], b: &[u8]) -> bool {
+    debug_assert_eq!(a.len(), b.len());
+    let n = a.len();
+    let word = |x: &[u8], at: usize| {
+        let mut w = [0u8; 8];
+        w.copy_from_slice(&x[at..at + 8]);
+        u64::from_le_bytes(w)
+    };
+    let half = |x: &[u8], at: usize| {
+        let mut w = [0u8; 4];
+        w.copy_from_slice(&x[at..at + 4]);
+        u32::from_le_bytes(w)
+    };
+    match n {
+        8..=16 => word(a, 0) == word(b, 0) && word(a, n - 8) == word(b, n - 8),
+        4..=7 => half(a, 0) == half(b, 0) && half(a, n - 4) == half(b, n - 4),
+        _ => a == b,
+    }
+}
+
+/// Record that the text `text` (the interner's own copy) is the symbol `sym`.
+#[inline]
+fn text_memo_put(sym: Symbol, text: &'static str) {
+    TEXT_MEMO.with(|memo| {
+        memo[text_memo_slot(text.as_bytes())].set(TextMemoEntry {
+            len: text.len(),
+            text: text.as_ptr(),
+            sym: sym.0,
+        })
+    });
 }
 
 /// Pure, string-derived properties of a symbol, computed once per symbol.
@@ -1481,13 +1599,29 @@ impl Symbol {
         // read-contends across worker threads and serializes CPU-bound `start`
         // blocks (profiled: `Symbol::intern` was 90% of an 8-thread run, 43% of
         // it in `RwLock::read_contended`).
-        if let Some(sym) = INTERN_CACHE.with(|c| c.borrow().get(s).copied()) {
+        if let Some(sym) = text_memo_get(s) {
+            return sym;
+        }
+        Self::intern_past_memo(s)
+    }
+
+    /// [`Symbol::intern`] past a [`TEXT_MEMO`] miss. Out of line so the memo
+    /// hit, the common case, is a small leaf that saves no registers.
+    // Cost: O(n) to hash `s`, n = `s.len()`, plus the global table on a miss.
+    #[cold]
+    #[inline(never)]
+    fn intern_past_memo(s: &str) -> Symbol {
+        if let Some((key, sym)) =
+            INTERN_CACHE.with(|c| c.borrow().get_key_value(s).map(|(k, v)| (*k, *v)))
+        {
+            text_memo_put(sym, key);
             return sym;
         }
         let (sym, key) = Self::intern_global(s);
         INTERN_CACHE.with(|c| {
             c.borrow_mut().insert(key, sym);
         });
+        text_memo_put(sym, key);
         sym
     }
 
@@ -1516,7 +1650,22 @@ impl Symbol {
     /// not grow the (append-only, leaked) symbol table with a name nothing else
     /// uses.
     pub fn lookup(s: &str) -> Option<Symbol> {
-        if let Some(sym) = INTERN_CACHE.with(|c| c.borrow().get(s).copied()) {
+        if let Some(sym) = text_memo_get(s) {
+            return Some(sym);
+        }
+        Self::lookup_past_memo(s)
+    }
+
+    /// [`Symbol::lookup`] past a [`TEXT_MEMO`] miss, out of line as
+    /// [`Symbol::intern_past_memo`] is.
+    // Cost: O(n) to hash `s`, n = `s.len()`, plus the global table on a miss.
+    #[cold]
+    #[inline(never)]
+    fn lookup_past_memo(s: &str) -> Option<Symbol> {
+        if let Some((key, sym)) =
+            INTERN_CACHE.with(|c| c.borrow().get_key_value(s).map(|(k, v)| (*k, *v)))
+        {
+            text_memo_put(sym, key);
             return Some(sym);
         }
         let (key, sym) = {
@@ -1526,6 +1675,7 @@ impl Symbol {
         INTERN_CACHE.with(|c| {
             c.borrow_mut().insert(key, sym);
         });
+        text_memo_put(sym, key);
         Some(sym)
     }
 
@@ -2025,6 +2175,39 @@ pub mod well_known {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn same_bytes_sees_every_byte() {
+        for n in 0..24usize {
+            let a: Vec<u8> = (0..n as u8).collect();
+            assert!(same_bytes(&a, &a.clone()));
+            for at in 0..n {
+                let mut b = a.clone();
+                b[at] ^= 0x80;
+                assert!(!same_bytes(&a, &b), "len {n}, byte {at}");
+            }
+        }
+    }
+
+    #[test]
+    fn text_memo_rechecks_reused_heap_text() {
+        // The same buffer, rewritten in place, must not answer with the
+        // symbol its old bytes named.
+        let mut buf = String::from("addr_memo_probe_aaaa");
+        let first = Symbol::intern(&buf);
+        assert_eq!(Symbol::intern(&buf), first);
+        buf.replace_range(16.., "bbbb");
+        let second = Symbol::intern(&buf);
+        assert_ne!(first, second);
+        assert_eq!(second.as_str(), "addr_memo_probe_bbbb");
+        assert_eq!(Symbol::lookup(&buf), Some(second));
+        // The interner's own text is answered by address.
+        assert_eq!(Symbol::intern(first.as_str()), first);
+        assert_eq!(Symbol::lookup(first.as_str()), Some(first));
+        // A lookup of text never interned stays a miss.
+        buf.replace_range(16.., "cccc");
+        assert_eq!(Symbol::lookup(&buf), None);
+    }
 
     /// `SymbolSymMemo::get_opt` keeps "no symbol" apart from "not computed"
     /// and from every real id, and answers the memoized value afterwards

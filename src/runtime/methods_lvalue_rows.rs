@@ -54,7 +54,7 @@ impl Interpreter {
         if (class_name == crate::sym!("IO::Socket::INET")
             || class_name == crate::sym!("IO::Handle"))
             && let Some(ValueView::Int(handle_id)) =
-                attributes.as_map().get("handle").map(Value::view)
+                attributes.as_map().get(crate::sym!("handle")).map(Value::view)
         {
             let id = handle_id as usize;
             let new_seps = match call.value.view() {
@@ -86,7 +86,7 @@ impl Interpreter {
         };
         if class_name == crate::sym!("IO::Handle")
             && let Some(ValueView::Int(handle_id)) =
-                attributes.as_map().get("handle").map(Value::view)
+                attributes.as_map().get(crate::sym!("handle")).map(Value::view)
         {
             let id = handle_id as usize;
             let new_nl_out = call.value.to_string_value();
@@ -122,7 +122,7 @@ impl Interpreter {
         };
         if class_name == crate::sym!("IO::Handle")
             && let Some(ValueView::Int(handle_id)) =
-                attributes.as_map().get("handle").map(Value::view)
+                attributes.as_map().get(crate::sym!("handle")).map(Value::view)
         {
             let hid = handle_id as usize;
             let new_chomp = call.value.truthy();
@@ -323,7 +323,7 @@ impl crate::runtime::type_state::TypeState {
             return None;
         };
         let cn = class_name.resolve();
-        if attributes.as_map().get("handle").is_some()
+        if attributes.as_map().get(crate::sym!("handle")).is_some()
             || cn == "IO::Handle"
             || !self
                 .class_mro(&cn)

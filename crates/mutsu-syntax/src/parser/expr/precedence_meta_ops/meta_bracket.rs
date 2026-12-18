@@ -380,6 +380,12 @@ fn cannot_meta_error(
     err
 }
 
+/// The iffy infixes a metaoperator may negate (`X!~~`, `Z!eq`).
+const NEGATABLE_META_BASES: &[&str] = &[
+    "~~", "==", "===", "=:=", "<", ">", "<=", ">=", "eq", "ne", "lt", "gt", "le", "ge", "eqv",
+    "%%", "before", "after", "(elem)", "(cont)", "∈", "∋",
+];
+
 /// Parse meta operator: R-, X+, Zcmp, R[+], Z[~], R[R[R-]], RR[R-], etc.
 pub fn parse_meta_op(input: &str) -> Option<(String, String, usize)> {
     // A block's `}` ending the previous line ended the statement: an
@@ -440,6 +446,18 @@ pub fn parse_meta_op(input: &str) -> Option<(String, String, usize)> {
         "=:=", "!=", "<=", ">=", "~~", "%%", "//", "&&", "||", "^^", "+&", "+|", "+^", "+<", "+>",
         "~&", "~|", "~^", "~", "+", "-", "*", "/", "%", "^", "<", ">", ",",
     ];
+    // A negated base (`X!~~`, `Z!==`, `R!eq`): the `!` metaoperator over an
+    // iffy infix, kept in the spelling as `!op`.
+    if let Some(negated) = r.strip_prefix('!')
+        && (!r.starts_with("!=") || r.starts_with("!=="))
+        && let Some(op) = NEGATABLE_META_BASES
+            .iter()
+            .filter(|op| negated.starts_with(**op))
+            .max_by_key(|op| op.len())
+        && !negated[op.len()..].starts_with(|c: char| c.is_alphanumeric() || c == '_')
+    {
+        return Some((meta.to_string(), format!("!{op}"), 2 + op.len()));
+    }
     let builtin_len = ops
         .iter()
         .filter(|op| r.starts_with(**op))

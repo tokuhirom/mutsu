@@ -41,7 +41,7 @@ pub(in crate::runtime) fn positional_values_from_unpack_target(value: &Value) ->
             class_name,
             attributes,
             ..
-        } if class_name == crate::sym!("Match") => match attributes.as_map().get("list").map(Value::view) {
+        } if class_name == crate::sym!("Match") => match attributes.as_map().get(crate::sym!("list")).map(Value::view) {
             Some(ValueView::Array(data, _)) => data.items().to_vec(),
             _ => Vec::new(),
         },
@@ -477,7 +477,7 @@ pub(crate) fn decode_slurpy_rw_param(param: &str) -> Option<(&str, usize, Option
 // built through `MetaNs` so the key symbol is memoized rather than formatted
 // per use (#8087). Re-exported here because this module's neighbours reach for
 // them unqualified through `use super::*`.
-pub(in crate::runtime) use crate::runtime::utils::{sigilless_alias_key, sigilless_readonly_key};
+pub(in crate::runtime) use crate::runtime::utils::sigilless_readonly_key;
 
 /// What a list element holds, through the container a variable put it in.
 /// `List.Capture` takes a Pair the list holds in a container (`('?', $p)`)
@@ -558,7 +558,7 @@ pub(in crate::runtime) fn named_values_from_unpack_target(value: &Value) -> Valu
             class_name,
             attributes,
             ..
-        } if class_name == crate::sym!("Match") => match attributes.as_map().get("named").map(Value::view) {
+        } if class_name == crate::sym!("Match") => match attributes.as_map().get(crate::sym!("named")).map(Value::view) {
             Some(ValueView::Hash(map)) => map.map.clone(),
             _ => ValueMap::default(),
         },

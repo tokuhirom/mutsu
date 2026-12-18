@@ -19,7 +19,8 @@ fn visit(
     block_statement: bool,
     depth: usize,
 ) -> Result<(), ParseFailure> {
-    if depth >= MAX_DEPTH {
+    crate::grow_and_reenter!(visit(node, sunk, block_statement, depth));
+    if super::nesting::exceeded(depth, MAX_DEPTH) {
         return Err(ParseFailure::new(
             "RakuAST sink propagation exceeded nesting limit",
         ));

@@ -51,7 +51,11 @@ pub fn invocant(name: &str, type_constraint: Option<&str>, is_v6c: bool) -> Expr
                 Expr::BareWord(format!("Array[{c}]"))
             }
         }
-        Some(c) if name.starts_with('%') => Expr::BareWord(format!("Hash[{c}]")),
+        // `my %h{Int} .= new(...)`: the keyed hash `Hash[Any,Int]`.
+        Some(c) if name.starts_with('%') => match super::keyed_hash::split(c) {
+            Some((value, key)) => Expr::BareWord(format!("Hash[{value},{key}]")),
+            None => Expr::BareWord(format!("Hash[{c}]")),
+        },
         Some(c) => {
             let target = if is_v6c {
                 c

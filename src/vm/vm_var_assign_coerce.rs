@@ -251,6 +251,7 @@ impl Interpreter {
     fn hash_var_current_value(
         &self,
         name: &str,
+        name_sym: Option<Symbol>,
         attr_site: Option<&GlobalAttrSite<'_>>,
     ) -> Option<Value> {
         // A store whose attribute cell was read up front (`attr_site`) takes the
@@ -262,7 +263,7 @@ impl Interpreter {
             return Some(cell.deref_container());
         }
         self.env()
-            .get(name)
+            .get_for(name, name_sym)
             .cloned()
             .or_else(|| match attr_site {
                 Some(at) => self.global_attr_site_cell(at, name),
@@ -290,7 +291,7 @@ impl Interpreter {
         // Through the capture cell, like the caller: the existing QuantHash
         // whose backing node the new contents are written into may be held
         // inside a shared `ContainerCell`.
-        let existing = self.hash_var_current_value(name, attr_site);
+        let existing = self.hash_var_current_value(name, None, attr_site);
         existing
             .and_then(|old| old.store_quanthash_in_place(&coerced))
             .unwrap_or(coerced)
@@ -387,7 +388,11 @@ impl Interpreter {
         // below can see a `ContainerRef`. Without this a whole-container
         // re-assignment (`%h = <e e e f g>`) fell through to the plain-hash
         // initializer and died on the odd element count.
-        let current = self.hash_var_current_value(name, attr_site);
+        // The slot's pre-interned symbol, when the store names a local.
+        let name_sym = decl
+            .and_then(|(code, idx)| code.locals_sym.get(idx).copied())
+            .filter(|sym| sym.as_str() == name);
+        let current = self.hash_var_current_value(name, name_sym, attr_site);
         // A plain Hash stored into an untyped, unconstrained `%!attr` whose
         // current container is a plain Hash (or not yet set) is the value
         // itself: every probe below answers "no" for that shape and the

@@ -249,9 +249,9 @@ pub fn is_integer_value(v: &Value) -> bool {
     match v.view() {
         ValueView::Int(_) | ValueView::BigInt(_) => true,
         ValueView::Mixin(inner, _) => is_integer_value(inner),
-        ValueView::Instance { attributes, .. } => {
-            attributes.as_map().contains_key("__mutsu_int_value")
-        }
+        ValueView::Instance { attributes, .. } => attributes
+            .as_map()
+            .contains_key(crate::sym!("__mutsu_int_value")),
         _ => false,
     }
 }

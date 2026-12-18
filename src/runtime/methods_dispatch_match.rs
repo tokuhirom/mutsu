@@ -174,6 +174,32 @@ impl Interpreter {
         {
             return None;
         }
+        // A plain built-in value (a `Str`, an `Int`, ...) walks its catalog
+        // row's pre-interned MRO, as `any_list_method_of_builtin_value` does:
+        // the by-name MRO below is rebuilt as `String`s and interned per call.
+        if !target.is_lazy_match_value()
+            && !matches!(
+                target.view(),
+                ValueView::Instance { .. }
+                    | ValueView::Package(_)
+                    | ValueView::Mixin(..)
+                    | ValueView::Enum { .. }
+                    | ValueView::RakuAst(_)
+                    | ValueView::Seq(_)
+                    | ValueView::LazyList(_)
+            )
+            && let Some(owners) = crate::builtin_types::catalog::builtin_type_mro_syms(
+                crate::value::type_name::value_type_name(&target),
+            )
+        {
+            return crate::builtins::method_table::invoke_mro_syms(
+                self,
+                &owners,
+                Symbol::intern(method),
+                args,
+                &target,
+            );
+        }
         // An enum member is a value of its base type (§9.125); `.^mro` does
         // not list the base yet, so the member's roles' base is named here.
         let mro = match target.view() {

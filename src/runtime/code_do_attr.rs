@@ -141,7 +141,7 @@ fn method_object_callable(obj: &Value) -> Option<Gc<SubData>> {
     let ValueView::Instance { attributes, .. } = obj.view() else {
         return None;
     };
-    let callable = attributes.as_map().get("__mutsu_method_callable")?.clone();
+    let callable = attributes.as_map().get(crate::sym!("__mutsu_method_callable"))?.clone();
     match callable.view() {
         ValueView::Sub(data) => Some(data.clone()),
         _ => None,

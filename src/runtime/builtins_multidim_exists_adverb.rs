@@ -67,7 +67,7 @@ impl Interpreter {
         } = target.view()
             && is_stash_class_name(class_name.as_str())
             && let Some(ValueView::Hash(symbols)) =
-                attributes.as_map().get("symbols").map(Value::view)
+                attributes.as_map().get(crate::sym!("symbols")).map(Value::view)
         {
             let stash_exists = |idx: &Value| {
                 let key = idx.to_string_value();

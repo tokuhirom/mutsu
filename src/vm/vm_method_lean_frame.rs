@@ -207,6 +207,8 @@ pub(super) struct LeanMethodCall<'a> {
     /// `cc`. Only the ops run from it: frame plans and facts stay keyed on
     /// `cc`, the method's own code.
     pub(super) slot_body: Option<&'a CompiledCode>,
+    /// The slot body declares a `my` (`MethodCallPlan::slot_overlay`).
+    pub(super) slot_overlay: bool,
     /// The phase step's attributive-parameter slots
     /// (`vm_attr_param_slots`); `None` for a method call.
     pub(super) attr_slots: Option<&'a super::vm_attr_param_slots::AttrSlotHint>,
@@ -316,6 +318,7 @@ impl Interpreter {
             can_skip_merge,
             // The lean frame runs the method's own code.
             slot_body: _,
+            slot_overlay: _,
             attr_slots,
         } = call;
         let owner_class: &str = owner_sym.as_str();
@@ -648,27 +651,7 @@ impl Interpreter {
         let final_result = if fail_bypass {
             final_result
         } else {
-            // As the fast binder finalizes: a literal definite return spec
-            // is its own effective spec (`method_effective_return_spec`).
-            let spec = method_def.return_type.as_deref();
-            if let Some(spec) = spec
-                && crate::vm::vm_method_lean_return::lean_return_passes_user_class(
-                    spec,
-                    &final_result,
-                )
-            {
-                return final_result.map(|v| {
-                    (
-                        crate::vm::vm_method_body_run::method_frame_result_sharing(&base, v),
-                        None,
-                    )
-                });
-            }
-            let return_fast = method_def
-                .return_type_sym()
-                .and_then(|spec| self.method_return_fast(owner_sym, spec));
-            let effective = spec.filter(|_| return_fast.is_none());
-            self.finalize_method_result_fast(cc, final_result, spec, effective, return_fast)
+            self.finalize_planned_return(cc, method_def, owner_sym, final_result)
         };
         final_result.map(|v| {
             (
@@ -676,6 +659,35 @@ impl Interpreter {
                 None,
             )
         })
+    }
+}
+
+impl Interpreter {
+    /// Check a planned (lean or slot) frame's result against the method's
+    /// return spec, as the fast binder finalizes: an instance of exactly a
+    /// user class spec passes on its class; a plain core type spec is
+    /// checked by kind (`method_return_fast`); anything else, and a literal
+    /// definite spec (its own effective spec), takes the general check.
+    // Cost: O(1) for a user class or core type spec; the general check
+    // otherwise.
+    pub(super) fn finalize_planned_return(
+        &mut self,
+        cc: &CompiledCode,
+        method_def: &crate::runtime::MethodDef,
+        owner_sym: Symbol,
+        final_result: Result<Value, RuntimeError>,
+    ) -> Result<Value, RuntimeError> {
+        let spec = method_def.return_type.as_deref();
+        if let Some(spec) = spec
+            && crate::vm::vm_method_lean_return::lean_return_passes_user_class(spec, &final_result)
+        {
+            return final_result;
+        }
+        let return_fast = method_def
+            .return_type_sym()
+            .and_then(|spec| self.method_return_fast(owner_sym, spec));
+        let effective = spec.filter(|_| return_fast.is_none());
+        self.finalize_method_result_fast(cc, final_result, spec, effective, return_fast)
     }
 }
 

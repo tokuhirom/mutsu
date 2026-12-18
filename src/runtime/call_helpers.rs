@@ -256,7 +256,7 @@ impl Interpreter {
             ..
         } = val.view()
             && crate::value::failure_class::is_failure_class(class_name)
-            && let Some(exception) = attributes.as_map().get("exception")
+            && let Some(exception) = attributes.as_map().get(crate::sym!("exception"))
         {
             let message = if let ValueView::Instance {
                 attributes: ex_attrs,
@@ -265,7 +265,7 @@ impl Interpreter {
             {
                 ex_attrs
                     .as_map()
-                    .get("message")
+                    .get(crate::sym!("message"))
                     .map(|v| v.to_string_value())
                     .unwrap_or_default()
             } else {

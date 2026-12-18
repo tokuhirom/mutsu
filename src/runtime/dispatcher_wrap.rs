@@ -36,7 +36,7 @@ pub(crate) fn method_object_wrap_slot(attrs: &AttrMap) -> Option<usize> {
 /// (ADR-21055 M1), which its `.wrap`/`.unwrap` edits.
 // Cost: O(1).
 pub(crate) fn method_object_cell(attrs: &AttrMap) -> Option<crate::value::RoutineCell> {
-    match attrs.get("__mutsu_method_callable").map(Value::view) {
+    match attrs.get(crate::sym!("__mutsu_method_callable")).map(Value::view) {
         Some(ValueView::Sub(data)) => Some(data.routine_cell.clone()),
         _ => None,
     }

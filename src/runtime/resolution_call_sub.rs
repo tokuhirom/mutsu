@@ -601,7 +601,7 @@ impl Interpreter {
                 attributes,
                 ..
             } if crate::sym_in!(class_name, "Method" | "Submethod") => {
-                attributes.as_map().get("__mutsu_method_callable").cloned()
+                attributes.as_map().get(crate::sym!("__mutsu_method_callable")).cloned()
             }
             _ => None,
         };
@@ -949,8 +949,11 @@ impl Interpreter {
                     // same-named routine imported later into the caller
                     // (`my $ok = do { use Test; &ok }; use Monad::Result
                     // :subs`) must not take the call from them.
-                    let live_single_is_captured =
-                        self.resolve_function(&name).is_some_and(|live| {
+                    // Pure, and only asked when the captured set is not the
+                    // live family already: a by-name resolution of a multi
+                    // walks the family (~17k Ir per call of the code value).
+                    let live_single_is_captured = !captured_match
+                        && self.resolve_function(&name).is_some_and(|live| {
                             candidates.iter().any(|captured| {
                                 matches!(
                                     captured.view(),
@@ -971,15 +974,14 @@ impl Interpreter {
                     // A same-named `&name` the caller's scope holds that is no
                     // candidate of this family (a later import of a single
                     // routine of the name) takes the by-name call from it.
-                    let amp_shadows = self
-                        .env
-                        .get(&format!("&{}", name.as_str()))
-                        .is_some_and(|bound| {
+                    let amp_shadows = crate::runtime::dispatch_key::with_amp_name(&name, |amp| {
+                        self.env.get(amp).is_some_and(|bound| {
                             matches!(bound.view(), ValueView::Sub(d)
                                 if !d.env.contains_key_sym(crate::sym!("__mutsu_multi_dispatch_candidates"))
                                     && !candidates.iter().any(|c| matches!(c.view(),
                                         ValueView::Sub(cd) if cd.id == d.id)))
-                        });
+                        })
+                    });
                     if (live_single_is_captured || captured_match) && !amp_shadows {
                         if grown_live {
                             self.dispatch.grown_family_dispatch.push(data.id);

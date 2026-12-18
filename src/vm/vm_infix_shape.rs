@@ -51,6 +51,11 @@ impl Interpreter {
         match layer {
             // `R op`: apply the inner operator with the operands swapped.
             MetaLayer::Reverse => self.eval_infix_shape(inner, right, left),
+            // `!op` (`X!~~`): the inner operator's result, negated.
+            MetaLayer::Negate => {
+                let value = self.eval_infix_shape(inner, left, right)?;
+                Ok(Value::truth(!value.truthy()))
+            }
             // A bare `Z` zips two lists into tuples (used by `[Z]`). When the
             // left elements are already lists (from a prior `Z` fold), flatten
             // them so `[Z] (a,b,c),(d,e,f),(g,h,i)` produces `(a d g)`,

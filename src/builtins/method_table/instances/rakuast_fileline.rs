@@ -67,7 +67,7 @@ fn origin_file(node: &RakuAstNode) -> Option<String> {
     let ValueView::Instance { attributes, .. } = origin.view() else {
         return None;
     };
-    let source = attributes.as_map().get("source")?.clone();
+    let source = attributes.as_map().get(crate::sym!("source"))?.clone();
     source_original_file(&source)
 }
 

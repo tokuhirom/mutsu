@@ -180,7 +180,7 @@ impl crate::runtime::type_state::TypeState {
         owner: &str,
     ) -> Option<Option<usize>> {
         if let ValueView::Instance { attributes, .. } = receiver.view()
-            && let Some(idx) = attributes.as_map().get("__mutsu_role_candidate_idx")
+            && let Some(idx) = attributes.as_map().get(crate::sym!("__mutsu_role_candidate_idx"))
             && self.registry().role_candidates.contains_key(owner)
         {
             return Some(match idx.view() {

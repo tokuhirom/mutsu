@@ -51,7 +51,7 @@ fn a_surplus_note_attaches_nothing_for_its_fingerprint() {
     // second range for it: neither is attached.
     let ranges = matched_ranges(
         vec![(7, sp(2, 4)), (7, sp(10, 12)), (8, sp(14, 16))],
-        &[(stmt, 7), (stmt, 8)],
+        &[(stmt, Some(7)), (stmt, Some(8))],
         vec![stmt],
     );
     assert!(!ranges.contains_key(&key(stmt, 7)));
@@ -62,7 +62,11 @@ fn a_surplus_note_attaches_nothing_for_its_fingerprint() {
 fn a_copied_or_synthesized_term_leaves_the_range_to_the_first() {
     let stmt = sp(0, 20);
     // `$x += 1` keeps two copies of `$x`, read once.
-    let ranges = matched_ranges(vec![(7, sp(0, 2))], &[(stmt, 7), (stmt, 7)], vec![stmt]);
+    let ranges = matched_ranges(
+        vec![(7, sp(0, 2))],
+        &[(stmt, Some(7)), (stmt, Some(7))],
+        vec![stmt],
+    );
     assert_eq!(ranges[&key(stmt, 7)], [sp(0, 2)]);
 }
 
@@ -71,7 +75,7 @@ fn equal_terms_take_their_ranges_in_source_order() {
     let stmt = sp(0, 20);
     let ranges = matched_ranges(
         vec![(7, sp(10, 12)), (7, sp(2, 4)), (7, sp(2, 4))],
-        &[(stmt, 7), (stmt, 7)],
+        &[(stmt, Some(7)), (stmt, Some(7))],
         vec![stmt],
     );
     assert_eq!(ranges[&key(stmt, 7)], [sp(2, 4), sp(10, 12)]);

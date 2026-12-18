@@ -69,11 +69,11 @@ impl Interpreter {
                 // AST carrier and loses the value of a final attribute
                 // assignment (`.^private_method_table<foo>($obj)`).
                 let is_multi_candidate = matches!(
-                    am.get("multi").map(Value::view),
+                    am.get(crate::sym!("multi")).map(Value::view),
                     Some(ValueView::Bool(true))
                 );
                 let is_method_table_entry = matches!(
-                    am.get("__mutsu_method_table_entry").map(Value::view),
+                    am.get(crate::sym!("__mutsu_method_table_entry")).map(Value::view),
                     Some(ValueView::Bool(true))
                 );
                 // The receiver resolves the name to the object's own
@@ -83,13 +83,13 @@ impl Interpreter {
                 // below, so it is asked first.
                 if !is_multi_candidate
                     && !matches!(
-                        am.get("__mutsu_private_method").map(Value::view),
+                        am.get(crate::sym!("__mutsu_private_method")).map(Value::view),
                         Some(ValueView::Bool(true))
                     )
                     && let Some(ValueView::Str(method_name)) =
-                        am.get("__mutsu_lookup_method").map(Value::view)
+                        am.get(crate::sym!("__mutsu_lookup_method")).map(Value::view)
                     && let Some(ValueView::Str(owner)) =
-                        am.get("__mutsu_lookup_class").map(Value::view)
+                        am.get(crate::sym!("__mutsu_lookup_class")).map(Value::view)
                     && let Some(cell) = super::dispatcher_wrap::method_object_cell(&am)
                     && let Some((invocant, rest)) = decont_args.split_first()
                     && let Some(result) = self.try_method_object_call_plan(
@@ -105,7 +105,7 @@ impl Interpreter {
                 if (is_method_table_entry
                     || (matches!(class_name.as_str(), "Method" | "Submethod")
                         && matches!(
-                            am.get("__mutsu_lookup_class").map(Value::view),
+                            am.get(crate::sym!("__mutsu_lookup_class")).map(Value::view),
                             Some(ValueView::Str(owner))
                                 if decont_args.first().is_some_and(|inv| (matches!(inv.view(), ValueView::Instance { .. })
                                     // A type object of a user class binds the
@@ -118,13 +118,13 @@ impl Interpreter {
                         )))
                     && !is_multi_candidate
                     && let Some(ValueView::Str(method_name)) =
-                        am.get("__mutsu_lookup_method").map(Value::view)
+                        am.get(crate::sym!("__mutsu_lookup_method")).map(Value::view)
                     && !decont_args.is_empty()
                 {
                     let mut args = decont_args;
                     let invocant = args.remove(0);
                     let is_private = matches!(
-                        am.get("__mutsu_private_method").map(Value::view),
+                        am.get(crate::sym!("__mutsu_private_method")).map(Value::view),
                         Some(ValueView::Bool(true))
                     );
                     let method_name = if is_private {
@@ -134,7 +134,7 @@ impl Interpreter {
                     };
                     if is_private
                         && let Some(ValueView::Str(owner)) =
-                            am.get("__mutsu_lookup_class").map(Value::view)
+                            am.get(crate::sym!("__mutsu_lookup_class")).map(Value::view)
                     {
                         // Calling a private method through its reflection
                         // table is explicitly authorized by the table
@@ -152,7 +152,7 @@ impl Interpreter {
                     // the invocant's class overrides it with (#10344).
                     if !is_private
                         && let Some(ValueView::Str(owner)) =
-                            am.get("__mutsu_lookup_class").map(Value::view)
+                            am.get(crate::sym!("__mutsu_lookup_class")).map(Value::view)
                         && let Some(qualified) = self.types.owner_bound_method_name(
                             Symbol::intern(&owner),
                             Symbol::intern(&method_name),
@@ -182,14 +182,14 @@ impl Interpreter {
                 if let Some(result) = self.try_call_bound_method_object(target, args) {
                     return Some(result);
                 }
-                if let Some(callable) = am.get("__mutsu_method_callable").cloned() {
+                if let Some(callable) = am.get(crate::sym!("__mutsu_method_callable")).cloned() {
                     return Some(self.call_sub_value(callable, args.to_vec()));
                 }
                 if matches!(
-                    am.get("is_dispatcher").map(Value::view),
+                    am.get(crate::sym!("is_dispatcher")).map(Value::view),
                     Some(ValueView::Bool(true))
                 ) && let Some(ValueView::Str(meth)) =
-                    am.get("__mutsu_lookup_method").map(Value::view)
+                    am.get(crate::sym!("__mutsu_lookup_method")).map(Value::view)
                     && !args.is_empty()
                 {
                     let mut args = args.to_vec();
@@ -199,7 +199,7 @@ impl Interpreter {
                     // receiver's method lookup again, which a user
                     // `^find_method` answers with this same dispatcher.
                     if let Some(ValueView::Str(owner)) =
-                        am.get("__mutsu_lookup_class").map(Value::view)
+                        am.get(crate::sym!("__mutsu_lookup_class")).map(Value::view)
                         && let Some(qualified) = self.types.owner_bound_method_name(
                             Symbol::intern(&owner),
                             Symbol::intern(meth.as_str()),
@@ -245,7 +245,7 @@ impl Interpreter {
             return None;
         }
         let attributes = attributes.as_map();
-        if matches!(attributes.get("package").map(Value::view), Some(ValueView::Package(owner)) if owner == crate::sym!("Match"))
+        if matches!(attributes.get(crate::sym!("package")).map(Value::view), Some(ValueView::Package(owner)) if owner == crate::sym!("Match"))
             && let Some((_, method, _)) = super::code_do_attr::method_instance_slot(&attributes)
             && let Some((invocant, rest)) = args.split_first()
         {
@@ -260,7 +260,7 @@ impl Interpreter {
         // Other core method objects keep the by-name arms that implement
         // their specialized invocation conventions.
         let user_owner = matches!(
-            attributes.get("__mutsu_lookup_class").map(Value::view),
+            attributes.get(crate::sym!("__mutsu_lookup_class")).map(Value::view),
             Some(ValueView::Str(owner))
                 if self.types.has_class(owner.as_str()) && !Self::is_builtin_type(owner.as_str())
         );

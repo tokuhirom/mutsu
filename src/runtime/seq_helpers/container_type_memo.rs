@@ -92,15 +92,18 @@ impl Interpreter {
     /// here) the kind alone decides the answer. Without it every untyped `@`
     /// parameter paid two full role walks per call (`Positional` and
     /// `PositionalBindFailover`, ~9k instructions each inside a module).
-    // Cost: O(1) expected: one intern, one admission-table probe and one scope
-    // lookup of the name.
+    // `constraint_sym`, when given, is `Symbol::intern(constraint)`.
+    // Cost: O(1) expected: one intern (none with `constraint_sym`), one
+    // admission-table probe and one scope lookup of the name.
     pub(crate) fn container_matches_memo_key(
         &mut self,
         value: &Value,
         constraint: &str,
+        constraint_sym: Option<Symbol>,
     ) -> Option<(Symbol, Symbol, MemoCheck)> {
         let kind = Self::builtin_container_kind(value)?;
-        let ty = Symbol::intern(constraint);
+        let ty = constraint_sym.unwrap_or_else(|| Symbol::intern(constraint));
+        debug_assert_eq!(ty.as_str(), constraint);
         self.nominal_memo_type_admitted(ty, true)
             .then_some((kind, ty, MemoCheck::ContainerMatches))
     }

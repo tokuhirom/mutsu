@@ -43,8 +43,18 @@ use crate::ast_visit::VisitMut;
 thread_local! {
     /// The notes of the innermost parse that keeps origins, `None` while the
     /// innermost parse does not.
-    static NOTES: RefCell<Option<Vec<(u64, SrcSpan)>>> = const { RefCell::new(None) };
+    static NOTES: RefCell<Option<Notes>> = const { RefCell::new(None) };
 }
+
+/// The terms a parse noted: each fingerprint with its range, and the size
+/// ([`term_size_upto`]) of the largest term noted.
+#[derive(Default)]
+struct Notes {
+    list: Vec<(u64, SrcSpan)>,
+    max_size: usize,
+}
+
+use crate::ast::origin_hash::term_size_upto;
 
 /// While alive, parses keep their spellings and note the ranges of their terms
 /// ([`begin`]): a tree read as RakuAST (`.AST` or a retained `$*CU` source
@@ -66,7 +76,7 @@ impl Wanted {
 /// While alive, terms are noted when `keep` was set; restores the enclosing
 /// parse's notes on drop.
 pub struct Recording {
-    previous: Option<Vec<(u64, SrcSpan)>>,
+    previous: Option<Notes>,
     previous_last: LastTerm,
 }
 
@@ -83,7 +93,7 @@ impl Drop for Recording {
 // Cost: O(1).
 pub fn begin(keep: bool) -> Recording {
     let keep = keep && crate::ast::spelled::kept();
-    let previous = NOTES.with(|n| n.replace(keep.then(Vec::new)));
+    let previous = NOTES.with(|n| n.replace(keep.then(Notes::default)));
     // The term noted last belongs to the enclosing parse: its buffer may
     // since have been dropped and this parse's buffer given its address
     // (a fragment parsed from a fresh `String`), and a term this parse reads
@@ -192,7 +202,8 @@ pub fn note(expr: &Expr, span: SrcSpan) {
     }
     NOTES.with(|n| {
         if let Some(notes) = n.borrow_mut().as_mut() {
-            notes.push((fingerprint(expr), span));
+            notes.list.push((fingerprint(expr), span));
+            notes.max_size = notes.max_size.max(term_size_upto(expr, usize::MAX));
         }
     });
 }
@@ -207,6 +218,7 @@ pub fn attach(stmts: &mut [Stmt]) {
     // Pass 1: every term's statement and fingerprint, in visit order.
     let mut walk = Walk {
         mode: Mode::Collect,
+        max_size: notes.max_size,
         statement: SrcSpan::NONE,
         open: Vec::new(),
         terms: Vec::new(),
@@ -216,7 +228,7 @@ pub fn attach(stmts: &mut [Stmt]) {
         enclosing: Vec::new(),
     };
     crate::ast_visit::walk_stmts_mut(&mut walk, stmts);
-    let ranges = matched_ranges(notes, &walk.terms, walk.statements.clone());
+    let ranges = matched_ranges(notes.list, &walk.terms, walk.statements.clone());
     if ranges.is_empty() {
         return;
     }
@@ -242,11 +254,12 @@ fn key(statement: SrcSpan, print: u64) -> Key {
 // h = statement nesting depth.
 fn matched_ranges(
     notes: Vec<(u64, SrcSpan)>,
-    terms: &[(SrcSpan, u64)],
+    terms: &[(SrcSpan, Option<u64>)],
     statements: Vec<SrcSpan>,
 ) -> HashMap<Key, VecDeque<SrcSpan>> {
     let mut wanted: HashMap<Key, usize> = HashMap::default();
     for &(statement, print) in terms {
+        let Some(print) = print else { continue };
         *wanted.entry(key(statement, print)).or_default() += 1;
     }
     let mut noted: HashMap<Key, Vec<SrcSpan>> = HashMap::default();
@@ -317,6 +330,8 @@ enum Mode {
 /// pass is the k-th term the first pass fingerprinted.
 struct Walk {
     mode: Mode,
+    /// The size of the largest noted term: a larger term matches no note.
+    max_size: usize,
     /// The range of the statement being walked.
     statement: SrcSpan,
     /// The ranges of the statements being walked, innermost last: after a
@@ -325,8 +340,9 @@ struct Walk {
     /// attribute's default the parser added, does not belong to the marked
     /// statement before it).
     open: Vec<SrcSpan>,
-    /// Pass 1's output: each term's statement and fingerprint.
-    terms: Vec<(SrcSpan, u64)>,
+    /// Pass 1's output: each term's statement and fingerprint, `None` for a
+    /// term larger than every noted one.
+    terms: Vec<(SrcSpan, Option<u64>)>,
     /// Pass 1's output: every statement range seen.
     statements: Vec<SrcSpan>,
     /// Pass 2: the index into `terms` of the next term.
@@ -438,13 +454,15 @@ impl VisitMut for Walk {
             return;
         }
         if self.mode == Mode::Collect {
-            self.terms.push((self.statement, fingerprint(expr)));
+            let print =
+                (term_size_upto(expr, self.max_size) <= self.max_size).then(|| fingerprint(expr));
+            self.terms.push((self.statement, print));
             crate::ast_visit::walk_expr_mut(self, expr);
             return;
         }
         let print = self.terms[self.next].1;
         self.next += 1;
-        let claimed = self.claim(print);
+        let claimed = print.and_then(|print| self.claim(print));
         // A `*` the whole-unit pass curried is the curried code's argument,
         // which Rakudo gives no origin: it takes its note (so the `*`s after
         // it keep theirs) and attaches none.

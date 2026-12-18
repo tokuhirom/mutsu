@@ -834,7 +834,9 @@ impl crate::runtime::thread_sharing::ThreadSharing {
     /// Clear atomic array CAS state for a variable. Called when the variable
     /// is genuinely re-declared (e.g., new loop iteration with `my @arr`).
     pub(crate) fn clear_atomic_array_state(&self, key: &str) {
-        if !key.starts_with('@') {
+        // No lane entry was ever created: there is nothing to drop, and the
+        // key's spelling need not be looked up.
+        if !key.starts_with('@') || !crate::runtime::shared_store::atomic_lane_entries_exist() {
             return;
         }
         let atomic_key = atomic_lane_str_key(key, false);
@@ -846,7 +848,9 @@ impl crate::runtime::thread_sharing::ThreadSharing {
     /// (re-)declared, so a fresh `my %h` does not seed from a previous lexical's
     /// concurrent element writes (e.g. inside a loop body).
     pub(crate) fn clear_atomic_hash_state(&self, key: &str) {
-        if !key.starts_with('%') {
+        // No lane entry was ever created: there is nothing to drop, and the
+        // key's spelling need not be looked up.
+        if !key.starts_with('%') || !crate::runtime::shared_store::atomic_lane_entries_exist() {
             return;
         }
         let atomic_key = atomic_lane_str_key(key, true);

@@ -236,9 +236,15 @@ impl Interpreter {
                 },
                 can_skip_merge: plan.can_skip_merge,
                 slot_body: plan.slot_body.as_deref(),
+                slot_overlay: plan.slot_overlay,
                 attr_slots: None,
             };
-            if plan.slot_frame && self.slot_frame_entry_ok(&plan.slot_atomic_names) {
+            if plan.slot_frame
+                && self.slot_frame_entry_ok(&plan.slot_atomic_names)
+                && plan
+                    .slot_return_guard
+                    .is_none_or(super::vm_method_slot_frame::slot_return_guard_ok)
+            {
                 self.call_compiled_method_slot(&call, args, target)
             } else {
                 self.call_compiled_method_lean(&call, args, target)

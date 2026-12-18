@@ -659,10 +659,10 @@ impl AttrMap {
     /// something actually reads it; every other ObjAt carries a `WHICH` Str.
     // Cost: O(n), n = chars of the identity text.
     pub fn objat_which(&self) -> Option<String> {
-        if let Some(payload) = self.get(OBJAT_STR_PAYLOAD) {
+        if let Some(payload) = self.get(crate::sym!(OBJAT_STR_PAYLOAD)) {
             return Some(format!("Str|{}", payload.string_value_cow()));
         }
-        self.get("WHICH").map(|v| v.to_string_value())
+        self.get(crate::sym!("WHICH")).map(|v| v.to_string_value())
     }
 
     #[inline]

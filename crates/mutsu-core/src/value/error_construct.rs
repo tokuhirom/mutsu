@@ -247,7 +247,7 @@ impl RuntimeError {
         if let Some(ex) = self.exception.as_ref() {
             let ex = (**ex).clone();
             if let super::ValueView::Instance { attributes, .. } = ex.view()
-                && !attributes.as_map().contains_key("backtrace")
+                && !attributes.as_map().contains_key(crate::sym!("backtrace"))
                 && let Some(bt) = backtrace()
             {
                 attributes.insert("backtrace".to_string(), bt);

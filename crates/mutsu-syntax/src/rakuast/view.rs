@@ -2344,6 +2344,13 @@ pub(super) fn signature_bind_node(
 }
 
 pub(super) fn view_expr(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFailure> {
+    crate::grow_and_reenter!(view_expr(names, expr));
+    let _depth = super::infix_chain::ViewDepth::enter()?;
+    super::infix_chain::view(names, expr, view_expr_one)
+}
+
+/// [`view_expr`] for one term, recursing into its operands.
+fn view_expr_one(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFailure> {
     // `:($x where &ok)`: a literal the parser builds at run time is still the
     // source's signature literal (#18570).
     if let Some((defs, return_type)) = crate::ast::signature_bind::run_time_signature_literal(expr)
@@ -2358,20 +2365,10 @@ pub(super) fn view_expr(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, P
         });
     }
     let mut node = view_expr_at(names, expr)?;
-    // A term the parser placed (ADR-10723 Stage 2).
-    if let Some(span) = super::expr_origins::of(expr) {
-        // `my regex ($x) { }`: the declarator term runs from its `my`.
-        if super::expr_origins::is_declarator_term(expr) {
-            node.origin.0 = None;
-        }
-        origin::set_span(&mut node, span);
-        origin::named_term(&mut node, span);
-        origin::quoted_text(&mut node, span);
-        super::call_origins::postfix_call(&mut node, span);
-    }
-    super::infix_origins::derive(names, &mut node);
+    super::expr_origins::place(names, expr, &mut node);
     Ok(node)
 }
+
 fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFailure> {
     if let Some(node) = super::deferred_name::view_node(names, expr) {
         return node;
@@ -5378,7 +5375,7 @@ fn left_exclusive_sequence_node(
 
 /// True for the list-associative infixes raku renders as `ApplyListInfix`
 /// (`andthen` / `orelse` / `notandthen`).
-fn is_list_infix(op: &crate::token_kind::TokenKind) -> bool {
+pub(super) fn is_list_infix(op: &crate::token_kind::TokenKind) -> bool {
     use crate::token_kind::TokenKind;
     matches!(
         op,
@@ -5495,7 +5492,7 @@ pub fn view_literal(
     }
     match super::model_hooks::hooks() {
         Some(hooks) => (hooks.view_value_literal)(names, lit),
-        None => Err(unsupported("literal value")),
+        None => super::regex_declaration::anon_term(names, lit),
     }
 }
 
@@ -5862,7 +5859,7 @@ pub(super) fn colonpair_spelling(
         BinaryForm::ColonPairBracketed => colonpair_value_node(names, expr, false),
         BinaryForm::ColonPairNumber => colonpair_number_expr(names, expr),
         BinaryForm::Infix | BinaryForm::QuotedKey | BinaryForm::CaretPrefix => return None,
-        BinaryForm::DoesDeclInit | BinaryForm::MixinValue => return None,
+        BinaryForm::DoesDeclInit | BinaryForm::MixinValue | BinaryForm::Sequential => return None,
     }
     .ok()
 }

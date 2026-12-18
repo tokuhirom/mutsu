@@ -152,7 +152,7 @@ impl Interpreter {
         // to construct the RuntimeError; retain that value so rendering the
         // exception after unwinding does not re-evaluate it outside the
         // dynamic scope.
-        if let Some(msg) = attributes.as_map().get("__mutsu_thrown_message")
+        if let Some(msg) = attributes.as_map().get(crate::sym!("__mutsu_thrown_message"))
             && !msg.is_nil()
         {
             return Some(msg.to_string_value());
@@ -184,7 +184,7 @@ impl Interpreter {
         // `X::AdHoc` carries `die`'s argument in `payload`, not `message`; its
         // message is `$!payload.Str`, a user `Str` included (#19083).
         let adhoc_payload = (cn == "X::AdHoc")
-            .then(|| attributes.as_map().get("payload").cloned())
+            .then(|| attributes.as_map().get(crate::sym!("payload")).cloned())
             .flatten();
         if let Some(payload) = adhoc_payload {
             let text = self.render_str_value(&payload);

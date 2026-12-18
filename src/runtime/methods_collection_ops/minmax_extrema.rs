@@ -201,7 +201,7 @@ impl Interpreter {
             return Err(RuntimeError::new("Expected Supply instance"));
         };
         let values = if let Some(ValueView::Array(items, ..)) =
-            attributes.as_map().get("values").map(Value::view)
+            attributes.as_map().get(crate::sym!("values")).map(Value::view)
         {
             items.to_vec()
         } else {

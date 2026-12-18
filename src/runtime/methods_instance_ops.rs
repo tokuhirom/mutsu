@@ -237,7 +237,7 @@ impl Interpreter {
         // An `is Str` subclass delegates `.raku`/`.gist` to its string payload,
         // so `class Foo is Str {}; Foo.new(:value("hi")).raku` is `"hi"` —
         // mirrors the `is Array`/`is Hash` backing-storage delegation below.
-        if let Some(payload) = attributes.as_map().get("__mutsu_str_value").cloned() {
+        if let Some(payload) = attributes.as_map().get(crate::sym!("__mutsu_str_value")).cloned() {
             return Some(self.call_method_with_values(payload, method, vec![]));
         }
         if let Some(payload) = crate::builtins::native_base::numeric_payload_of(&attributes) {
@@ -252,11 +252,11 @@ impl Interpreter {
         // define itself to its native Version payload -- `.raku`, `.Str`, and
         // any other Version method a real `Version::Raku`/`Version::Nginx`
         // caller reaches without overriding.
-        if let Some(payload) = attributes.as_map().get("__mutsu_version_value").cloned() {
+        if let Some(payload) = attributes.as_map().get(crate::sym!("__mutsu_version_value")).cloned() {
             return Some(self.call_method_with_values(payload, method, vec![]));
         }
         // An `is Pair` subclass renders as its Pair payload.
-        if let Some(payload) = attributes.as_map().get("__mutsu_pair_value").cloned() {
+        if let Some(payload) = attributes.as_map().get(crate::sym!("__mutsu_pair_value")).cloned() {
             return Some(self.call_method_with_values(payload, method, vec![]));
         }
         if let Some(storage) = attributes.as_map().get(crate::symbol::wk::array_storage()).cloned() {
@@ -362,7 +362,7 @@ impl Interpreter {
         // A grammar `token`/`rule`/`regex` method object (`.^lookup`,
         // `.^method_table`) gists as its declaration source.
         if method == "gist"
-            && let Some(src) = attributes.as_map().get("__mutsu_regex_source")
+            && let Some(src) = attributes.as_map().get(crate::sym!("__mutsu_regex_source"))
         {
             return Some(Ok(src.clone()));
         }
@@ -416,7 +416,7 @@ impl Interpreter {
             {
                 let symbols = attributes
                     .as_map()
-                    .get("symbols")
+                    .get(crate::sym!("symbols"))
                     .cloned()
                     .unwrap_or_else(|| Value::hash(ValueMap::default()));
                 return Some(Ok(Value::str(
@@ -676,14 +676,14 @@ impl Interpreter {
             // introspection (`.container.shape`, ...) keeps working.
             if attributes
                 .as_map()
-                .contains_key("__mutsu_attr_container_owner")
+                .contains_key(crate::sym!("__mutsu_attr_container_owner"))
             {
                 if method == "VAR" {
                     return Ok(target.clone());
                 }
                 let sigil = attributes
                     .as_map()
-                    .get("__mutsu_attr_container_sigil")
+                    .get(crate::sym!("__mutsu_attr_container_sigil"))
                     .map(|v| v.to_string_value())
                     .unwrap_or_else(|| "$".to_string());
                 let base = match sigil.as_str() {
@@ -2383,7 +2383,7 @@ fn wrapper_declares_container_return(wrapper: &Value) -> bool {
             ..
         } if crate::sym_in!(class_name, "Method" | "Submethod") => attributes
             .as_map()
-            .get("__mutsu_method_callable")
+            .get(crate::sym!("__mutsu_method_callable"))
             .is_some_and(|callable| {
                 matches!(callable.view(), ValueView::Sub(data) if data.declares_container_return())
             }),

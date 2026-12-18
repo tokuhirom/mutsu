@@ -1473,6 +1473,20 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 let (r, body) = parse_block_body(r)?;
                 return Ok((r, Expr::Gather(body)));
             }
+            // A modified statement that does not end the enclosing statement:
+            // `given flat gather take 1 for @r { .say }`, where the `{` after
+            // the modifier's list is the `given` block. The statement parser
+            // leaves such a modifier unparsed, taking the `{` for a loop's.
+            let modified = || {
+                let (r_expr, expr) = crate::parser::stmt::assign::parse_comma_or_expr(r).ok()?;
+                match crate::parser::stmt::modifier::prefix_operand_statement(r_expr, expr) {
+                    Ok((r_after, Ok(stmt))) => Some((
+                        r_after,
+                        Expr::spelled(Expr::Gather(vec![stmt]), || Spelling::BareStatement),
+                    )),
+                    _ => None,
+                }
+            };
             // gather <statement> (e.g. `gather for ^5 { ... }`)
             if let Ok((r_after, stmt)) = crate::parser::stmt::statement_pub(r) {
                 // The statement parse consumes the terminating `;`, but the
@@ -1480,6 +1494,12 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 // of the line (`my @a = gather do {…}; say "x"`) is misread
                 // as an infix on the gather.
                 let r_after = restore_statement_terminator(r, r_after);
+                if ws(r_after).is_ok_and(|(after, _)| {
+                    crate::parser::stmt::modifier::leading_modifier_keyword(after).is_some()
+                }) && let Some(parsed) = modified()
+                {
+                    return Ok(parsed);
+                }
                 // `gather do { ... }` is `gather { ... }`: the do-block is the
                 // whole body, so inline its statements. This also lets the
                 // lazy-gather coroutine suspend at each take (it can only
@@ -1495,6 +1515,9 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                     r_after,
                     Expr::spelled(Expr::Gather(vec![stmt]), || Spelling::BareStatement),
                 ));
+            }
+            if let Some(parsed) = modified() {
+                return Ok(parsed);
             }
         }
         "die" | "fail" => {
@@ -2440,6 +2463,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 if r3.starts_with(';')
                     || r3.starts_with('}')
                     || r3.starts_with(')')
+                    || r3.starts_with(']')
                     || r3.is_empty()
                     || is_stmt_modifier_ahead(r3)
                 {
@@ -2785,6 +2809,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 if r3.starts_with(';')
                     || r3.starts_with('}')
                     || r3.starts_with(')')
+                    || r3.starts_with(']')
                     || r3.is_empty()
                     || is_stmt_modifier_ahead(r3)
                 {

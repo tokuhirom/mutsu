@@ -304,16 +304,16 @@ impl Interpreter {
         &mut self,
         attributes: &crate::gc::Gc<crate::value::InstanceAttrs>,
     ) {
-        let mut stdout_taps = match attributes.as_map().get("stdout_taps").map(Value::view) {
+        let mut stdout_taps = match attributes.as_map().get(crate::sym!("stdout_taps")).map(Value::view) {
             Some(ValueView::Array(taps, ..)) => taps.to_vec(),
             _ => Vec::new(),
         };
-        let mut stderr_taps = match attributes.as_map().get("stderr_taps").map(Value::view) {
+        let mut stderr_taps = match attributes.as_map().get(crate::sym!("stderr_taps")).map(Value::view) {
             Some(ValueView::Array(taps, ..)) => taps.to_vec(),
             _ => Vec::new(),
         };
         if let Some(ValueView::Int(sid)) =
-            attributes.as_map().get("stdout_supply_id").map(Value::view)
+            attributes.as_map().get(crate::sym!("stdout_supply_id")).map(Value::view)
         {
             let live = super::super::native_methods::get_supply_taps(sid as u64);
             if !live.is_empty() {
@@ -321,41 +321,41 @@ impl Interpreter {
             }
         }
         if let Some(ValueView::Int(sid)) =
-            attributes.as_map().get("stderr_supply_id").map(Value::view)
+            attributes.as_map().get(crate::sym!("stderr_supply_id")).map(Value::view)
         {
             let live = super::super::native_methods::get_supply_taps(sid as u64);
             if !live.is_empty() {
                 stderr_taps = live;
             }
         }
-        let collected_stdout = match attributes.as_map().get("collected_stdout").map(Value::view) {
+        let collected_stdout = match attributes.as_map().get(crate::sym!("collected_stdout")).map(Value::view) {
             Some(ValueView::Str(s)) => s.to_string(),
             _ => String::new(),
         };
-        let collected_stderr = match attributes.as_map().get("collected_stderr").map(Value::view) {
+        let collected_stderr = match attributes.as_map().get(crate::sym!("collected_stderr")).map(Value::view) {
             Some(ValueView::Str(s)) => s.to_string(),
             _ => String::new(),
         };
-        let mut supply_taps = match attributes.as_map().get("supply_taps").map(Value::view) {
+        let mut supply_taps = match attributes.as_map().get(crate::sym!("supply_taps")).map(Value::view) {
             Some(ValueView::Array(taps, ..)) => taps.to_vec(),
             _ => Vec::new(),
         };
-        if let Some(ValueView::Int(sid)) = attributes.as_map().get("supply_id").map(Value::view) {
+        if let Some(ValueView::Int(sid)) = attributes.as_map().get(crate::sym!("supply_id")).map(Value::view) {
             let live = super::super::native_methods::get_supply_taps(sid as u64);
             if !live.is_empty() {
                 supply_taps = live;
             }
         }
-        let collected_merged = match attributes.as_map().get("collected_merged").map(Value::view) {
+        let collected_merged = match attributes.as_map().get(crate::sym!("collected_merged")).map(Value::view) {
             Some(ValueView::Str(s)) => s.to_string(),
             _ => format!("{}{}", collected_stdout, collected_stderr),
         };
 
-        let stdout_sid = match attributes.as_map().get("stdout_supply_id").map(Value::view) {
+        let stdout_sid = match attributes.as_map().get(crate::sym!("stdout_supply_id")).map(Value::view) {
             Some(ValueView::Int(sid)) => Some(sid as u64),
             _ => None,
         };
-        let stderr_sid = match attributes.as_map().get("stderr_supply_id").map(Value::view) {
+        let stderr_sid = match attributes.as_map().get(crate::sym!("stderr_supply_id")).map(Value::view) {
             Some(ValueView::Int(sid)) => Some(sid as u64),
             _ => None,
         };
@@ -363,7 +363,7 @@ impl Interpreter {
         self.replay_proc_output(stdout_sid, &stdout_taps, collected_stdout);
         self.replay_proc_output(stderr_sid, &stderr_taps, collected_stderr);
 
-        let merged_sid = match attributes.as_map().get("supply_id").map(Value::view) {
+        let merged_sid = match attributes.as_map().get(crate::sym!("supply_id")).map(Value::view) {
             Some(ValueView::Int(sid)) => Some(sid as u64),
             _ => None,
         };

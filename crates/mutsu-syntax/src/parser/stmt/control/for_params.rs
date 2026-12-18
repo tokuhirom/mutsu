@@ -208,6 +208,17 @@ pub fn parse_for_params(input: &str) -> PResult<'_, ForParams> {
                     r = r2;
                     break;
                 }
+                // A `|c` capture takes everything left, so it ends the list;
+                // the general parameter parser knows the form.
+                if r2.starts_with('|') {
+                    let (r3, rest_params) = super::super::parse_param_list_pub(r2)?;
+                    for p in rest_params {
+                        params.push(p.name.clone());
+                        params_def.push(p);
+                    }
+                    r = ws(r3)?.0;
+                    break;
+                }
                 // A later parameter may itself be a destructuring pattern
                 // (`-> $a, [$b, $c]`); it binds one chunk element and unpacks it,
                 // so give it a synthetic name for the compiler to bind first.

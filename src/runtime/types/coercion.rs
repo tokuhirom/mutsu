@@ -288,7 +288,7 @@ impl Interpreter {
         {
             let path = attributes
                 .as_map()
-                .get("path")
+                .get(crate::sym!("path"))
                 .map(|v| v.to_string_value())
                 .unwrap_or_default();
             return Ok(self.make_io_path_instance(&path));
@@ -336,7 +336,7 @@ impl Interpreter {
                 .types.class_mro(class_name.as_str())
                 .iter()
                 .any(|c| *c == crate::sym!("Str"))
-            && let Some(inner) = attributes.as_map().get("value").cloned()
+            && let Some(inner) = attributes.as_map().get(crate::sym!("value")).cloned()
             && !inner.is_nil()
             && let Ok(coerced) = self.try_coerce_value_with_method(target, inner)
             && self.type_matches_value(base_target, &coerced)
