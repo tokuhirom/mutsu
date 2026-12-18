@@ -103,10 +103,9 @@ impl Interpreter {
                     // ever bypasses `Registry::note_container_binding_methods`.
                     #[cfg(debug_assertions)]
                     if let Some(invocant) = self.rw_arg_callee_stack_value(stack_offset) {
-                        let method =
-                            crate::vm::vm_value_helpers::const_str(code, *name_idx).to_string();
+                        let method = code.const_sym(*name_idx);
                         debug_assert!(
-                            !self.method_binds_container_at(&invocant, &method, positional),
+                            !self.method_binds_container_at(&invocant, method, positional),
                             "any_container_binding_method_param is false but {method:?} \
                              binds positional {positional} to a container -- \
                              a writer bypassed note_container_binding_methods"
@@ -117,8 +116,9 @@ impl Interpreter {
                 let Some(invocant) = self.rw_arg_callee_stack_value(stack_offset) else {
                     return false;
                 };
-                let method = crate::vm::vm_value_helpers::const_str(code, *name_idx).to_string();
-                self.method_binds_container_at(&invocant, &method, positional)
+                // The interned name from the chunk's constant table: no
+                // per-call copy or re-intern of the method name (#22593).
+                self.method_binds_container_at(&invocant, code.const_sym(*name_idx), positional)
             }
             RwArgCallee::Code => {
                 let Some(callee) = self.rw_arg_callee_stack_value(stack_offset) else {
@@ -252,12 +252,11 @@ impl Interpreter {
     fn method_binds_container_at(
         &mut self,
         invocant: &Value,
-        method: &str,
+        name: Symbol,
         positional: usize,
     ) -> bool {
         let invocant = invocant.deref_container();
         let class_name = crate::runtime::raw_invocant::raw_invocant_class_name(&invocant);
-        let name = Symbol::intern(method);
         let mro = self.types.class_mro(&class_name);
         let registry = self.types.registry();
         mro.iter()

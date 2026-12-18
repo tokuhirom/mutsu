@@ -34,7 +34,7 @@ impl Interpreter {
                 attrs.insert("values".to_string(), Value::array(sorted));
                 attrs.insert("taps".to_string(), Value::array(Vec::new()));
                 attrs.insert("live".to_string(), Value::FALSE);
-                Ok(Value::make_instance(Symbol::intern("Supply"), attrs))
+                Ok(Value::make_instance(crate::sym!("Supply"), attrs))
             }
             ValueView::Array(items, ..) => Ok(Value::seq(collate_sort(items.to_vec(), &settings))),
             _ => {

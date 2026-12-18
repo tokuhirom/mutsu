@@ -2324,10 +2324,10 @@ mod tests {
         let outer = Arc::new(dummy_proto_def("GLOBAL", "f"));
         registry
             .functions_mut()
-            .insert(Symbol::intern("GLOBAL::f"), Arc::clone(&outer));
+            .insert(crate::sym!("GLOBAL::f"), Arc::clone(&outer));
         registry
             .proto_functions_mut()
-            .insert(Symbol::intern("GLOBAL::p"), Arc::clone(&outer));
+            .insert(crate::sym!("GLOBAL::p"), Arc::clone(&outer));
         registry.proto_subs_insert("GLOBAL::p".to_string());
 
         let saved_functions = Arc::clone(&registry.functions);
@@ -2340,20 +2340,20 @@ mod tests {
         // A write inside the "block" copies, leaving the snapshot alone.
         registry
             .functions_mut()
-            .insert(Symbol::intern("GLOBAL::inner"), Arc::clone(&outer));
+            .insert(crate::sym!("GLOBAL::inner"), Arc::clone(&outer));
         registry
             .proto_functions_mut()
-            .remove(&Symbol::intern("GLOBAL::p"));
+            .remove(&crate::sym!("GLOBAL::p"));
         registry.proto_subs_retain(|_| false);
 
         assert!(!Arc::ptr_eq(&saved_functions, &registry.functions));
         assert!(
             registry
                 .functions
-                .contains_key(&Symbol::intern("GLOBAL::inner"))
+                .contains_key(&crate::sym!("GLOBAL::inner"))
         );
-        assert!(!saved_functions.contains_key(&Symbol::intern("GLOBAL::inner")));
-        assert!(saved_proto_functions.contains_key(&Symbol::intern("GLOBAL::p")));
+        assert!(!saved_functions.contains_key(&crate::sym!("GLOBAL::inner")));
+        assert!(saved_proto_functions.contains_key(&crate::sym!("GLOBAL::p")));
         assert!(saved_proto_subs.contains("GLOBAL::p"));
 
         // Restoring the snapshot puts the block's declarations back out of scope.
@@ -2363,12 +2363,12 @@ mod tests {
         assert!(
             !registry
                 .functions
-                .contains_key(&Symbol::intern("GLOBAL::inner"))
+                .contains_key(&crate::sym!("GLOBAL::inner"))
         );
         assert!(
             registry
                 .functions
-                .contains_key(&Symbol::intern("GLOBAL::f"))
+                .contains_key(&crate::sym!("GLOBAL::f"))
         );
         assert!(registry.proto_subs_contains("GLOBAL::p"));
     }
@@ -2427,26 +2427,26 @@ mod tests {
         registry
             .classes
             .insert("Str".to_string(), ClassDef::default().into());
-        registry.set_user_methods(Symbol::intern("Str"), Symbol::intern("chars"), vec![method]);
+        registry.set_user_methods(crate::sym!("Str"), crate::sym!("chars"), vec![method]);
         assert!(registry.method_generation > seeded_generation);
 
         let entry = registry
             .method_entries
             .get(&MethodEntryKey {
-                owner: Symbol::intern("Str"),
-                name: Symbol::intern("chars"),
+                owner: crate::sym!("Str"),
+                name: crate::sym!("chars"),
             })
             .expect("Str.chars entry");
         assert_eq!(entry.user_candidates.len(), 1);
 
         let override_generation = registry.method_generation;
         registry.classes.remove("Str");
-        registry.clear_user_methods_for_owner(Symbol::intern("Str"));
+        registry.clear_user_methods_for_owner(crate::sym!("Str"));
         assert!(registry.method_generation > override_generation);
         assert!(
             !registry.method_entries.contains_key(&MethodEntryKey {
-                owner: Symbol::intern("Str"),
-                name: Symbol::intern("chars"),
+                owner: crate::sym!("Str"),
+                name: crate::sym!("chars"),
             }),
             "a user row is dropped with its last candidate"
         );

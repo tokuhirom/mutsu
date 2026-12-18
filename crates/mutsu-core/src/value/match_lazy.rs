@@ -30,7 +30,7 @@ use std::sync::OnceLock;
 /// Interned class symbol for `Match`.
 pub(in crate::value) fn match_class_symbol() -> Symbol {
     static SYM: OnceLock<Symbol> = OnceLock::new();
-    *SYM.get_or_init(|| Symbol::intern("Match"))
+    *SYM.get_or_init(|| crate::sym!("Match"))
 }
 
 /// The class a cursor produced against `target` reports: the grammar's own
@@ -840,7 +840,7 @@ mod tests {
             ..Default::default()
         };
         caps.named.insert(
-            Symbol::intern("x"),
+            crate::sym!("x"),
             crate::value::regex_caps::NamedSlot {
                 nodes: crate::value::regex_caps::CapNodes::one(Arc::clone(&child)),
                 quantified: false,

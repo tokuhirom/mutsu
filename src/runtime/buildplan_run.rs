@@ -212,7 +212,7 @@ impl Interpreter {
                 .types.plan_attr_def(task)
                 .and_then(|d| d.type_constraint)
                 .map(|t| Value::package(Symbol::intern(&t)))
-                .unwrap_or_else(|| Value::package(Symbol::intern("Any")));
+                .unwrap_or_else(|| Value::package(crate::sym!("Any")));
             self.eval_call_on_value(payload, vec![instance.clone(), type_obj])?
         } else {
             payload

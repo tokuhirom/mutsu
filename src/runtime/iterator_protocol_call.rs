@@ -13,7 +13,6 @@
 //! Spec: <https://docs.raku.org/type/Iterator>
 
 use super::iterator_protocol::{IterOp, step};
-use crate::symbol::Symbol;
 use crate::value::{InstanceAttrs, RuntimeError, Value, ValueView};
 
 /// The state of a `squish` scan, read off the instance and written back after
@@ -55,15 +54,15 @@ impl SquishScan {
     fn write(&self, attributes: &InstanceAttrs) {
         attributes.write_keys(vec![
             (
-                Symbol::intern("squish_scan_index"),
+                crate::sym!("squish_scan_index"),
                 Some(Value::int(self.scan_index as i64)),
             ),
             (
-                Symbol::intern("squish_prev_key"),
+                crate::sym!("squish_prev_key"),
                 Some(self.prev_key.clone()),
             ),
             (
-                Symbol::intern("squish_initialized"),
+                crate::sym!("squish_initialized"),
                 Some(Value::truth(self.initialized)),
             ),
         ]);
@@ -296,11 +295,11 @@ impl crate::Interpreter {
             self.iterator_append_to_array_arg(args, &vals);
         }
         let mut ops = vec![(
-            Symbol::intern("index"),
+            crate::sym!("index"),
             Some(Value::int(step.new_index as i64)),
         )];
         if let Some(more) = topped_up {
-            ops.push((Symbol::intern("items"), Some(Value::array(more))));
+            ops.push((crate::sym!("items"), Some(Value::array(more))));
         }
         attributes.write_keys(ops);
         Ok(step.ret)

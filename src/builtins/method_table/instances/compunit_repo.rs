@@ -273,7 +273,7 @@ fn resolve(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answ
 fn fs_precomp_repository(_: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
     prefix_of(t)?;
     Some(Ok(Value::make_instance(
-        crate::symbol::Symbol::intern("CompUnit::PrecompilationRepository::Default"),
+        crate::sym!("CompUnit::PrecompilationRepository::Default"),
         std::collections::HashMap::new(),
     )))
 }

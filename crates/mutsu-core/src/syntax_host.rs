@@ -4,7 +4,6 @@
 use crate::ast::compile_error::CompileError;
 use crate::ast::{HostValue, ParamDef};
 use crate::parse_hooks::{LabelSite, SignatureParam, SignatureSource};
-use crate::symbol::Symbol;
 use crate::value::{HostValueExt, Value, ValueView};
 
 static PARSE_HOOKS: crate::parse_hooks::ParseHooks = crate::parse_hooks::ParseHooks {
@@ -32,7 +31,7 @@ static PARSE_HOOKS: crate::parse_hooks::ParseHooks = crate::parse_hooks::ParseHo
         for key in ["raku", "perl", "gist"] {
             attrs.insert(key.to_string(), Value::str_from(text));
         }
-        HostValue::new(Value::make_instance(Symbol::intern("Signature"), attrs))
+        HostValue::new(Value::make_instance(crate::sym!("Signature"), attrs))
     },
     make_label: |site: &LabelSite<'_>| {
         HostValue::new(crate::value::label::make_label(

@@ -144,7 +144,7 @@ fn of(
     _args: &[Value],
     _named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
-    let mu = || Some(Ok(Value::package(Symbol::intern("Mu"))));
+    let mu = || Some(Ok(Value::package(crate::sym!("Mu"))));
     let data = match target.view() {
         ValueView::Sub(data) => data.clone(),
         ValueView::WeakSub(weak) => weak.upgrade()?,

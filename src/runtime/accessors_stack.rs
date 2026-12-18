@@ -371,7 +371,7 @@ impl Interpreter {
     pub(super) fn drop_inherited_topic_constraint(&mut self) {
         // Interned once: this runs on every routine entry, and the intern
         // budget per call (`tests/routine_package_switch_budget.rs`) is ~0.
-        static TOPIC: std::sync::LazyLock<Symbol> = std::sync::LazyLock::new(|| Symbol::intern("_"));
+        static TOPIC: std::sync::LazyLock<Symbol> = std::sync::LazyLock::new(|| crate::sym!("_"));
         let topic = *TOPIC;
         if crate::runtime::runtime_var_meta::env_type_constraint_seen_for(topic) {
             self.env.remove_sym(crate::runtime::runtime_var_meta::type_meta_key_for_sym(topic));
@@ -1903,7 +1903,7 @@ mod call_site_file_tests {
 
     fn frame(name: &str, def_file: Option<Symbol>, is_block: bool) -> super::super::RoutineFrame {
         super::super::RoutineFrame {
-            package: Symbol::intern("Module"),
+            package: crate::sym!("Module"),
             lexical_package: None,
             name: Symbol::intern(name),
             line: Some(1),
@@ -1934,7 +1934,7 @@ mod call_site_file_tests {
     #[test]
     fn call_site_is_the_lexical_file_of_the_calling_routine() {
         let mut interp = Interpreter::new();
-        let module = Symbol::intern("Module.rakumod");
+        let module = crate::sym!("Module.rakumod");
         interp
             .routine_stack
             .push(frame("outer", Some(module), false));
@@ -1947,7 +1947,7 @@ mod call_site_file_tests {
     #[test]
     fn an_inlined_block_inherits_its_enclosing_routines_file() {
         let mut interp = Interpreter::new();
-        let module = Symbol::intern("Module.rakumod");
+        let module = crate::sym!("Module.rakumod");
         interp
             .routine_stack
             .push(frame("outer", Some(module), false));

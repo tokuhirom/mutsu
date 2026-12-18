@@ -43,7 +43,7 @@ impl Interpreter {
                 "message".to_string(),
                 Value::str(default_message.to_string()),
             );
-            let exception = Value::make_instance(Symbol::intern("X::AdHoc"), attrs);
+            let exception = Value::make_instance(crate::sym!("X::AdHoc"), attrs);
             let mut err = RuntimeError::new(default_message.to_string());
             if is_fail {
                 err.control = Some(crate::value::Control::Fail);
@@ -158,7 +158,7 @@ impl Interpreter {
                 attrs.insert("payload".to_string(), value);
                 attrs.insert("message".to_string(), Value::str(message));
                 err.exception = Some(Box::new(Value::make_instance(
-                    Symbol::intern("X::AdHoc"),
+                    crate::sym!("X::AdHoc"),
                     attrs,
                 )));
             }
@@ -168,7 +168,7 @@ impl Interpreter {
             attrs.insert("payload".to_string(), value);
             attrs.insert("message".to_string(), Value::str(message));
             err.exception = Some(Box::new(Value::make_instance(
-                Symbol::intern("X::AdHoc"),
+                crate::sym!("X::AdHoc"),
                 attrs,
             )));
         }
@@ -466,7 +466,7 @@ impl Interpreter {
                     attrs.insert("variable".to_string(), Value::str(variable));
                     attrs.insert("message".to_string(), Value::str(message));
                     err.exception = Some(Box::new(Value::make_instance(
-                        Symbol::intern("X::Syntax::NoSelf"),
+                        crate::sym!("X::Syntax::NoSelf"),
                         attrs,
                     )));
                     return Err(err);
@@ -882,7 +882,7 @@ impl Interpreter {
                     let val = self.stack.pop().unwrap_or(Value::NIL);
                     // Preserve `$` state persistence across closure calls.
                     self.sync_anon_state_value("__ANON_STATE#", &val);
-                    let sym = Symbol::intern("__ANON_STATE#");
+                    let sym = crate::sym!("__ANON_STATE#");
                     if let Some(slot) = self.env_mut().get_mut_sym(sym) {
                         *slot = val;
                     } else {
@@ -4470,7 +4470,7 @@ impl Interpreter {
                                 attrs.insert("got".to_string(), cached_val);
                                 attrs.insert(
                                     "expected".to_string(),
-                                    Value::package(crate::symbol::Symbol::intern("Positional")),
+                                    Value::package(crate::sym!("Positional")),
                                 );
                                 attrs.insert(
                                     "message".to_string(),
@@ -4479,10 +4479,7 @@ impl Interpreter {
                                         got_type
                                     )),
                                 );
-                                let ex = Value::make_instance(
-                                    crate::symbol::Symbol::intern("X::TypeCheck"),
-                                    attrs,
-                                );
+                                let ex = Value::make_instance(crate::sym!("X::TypeCheck"), attrs);
                                 let mut err = RuntimeError::new(format!(
                                     "Type check failed in assignment; expected Positional but got {}",
                                     got_type

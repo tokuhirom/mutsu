@@ -234,7 +234,7 @@ pub(super) fn grammar_method_captures(
         ast,
         ..RegexCaptures::default()
     };
-    inner.set_action_name(Some(Symbol::intern("")));
+    inner.set_action_name(Some(crate::sym!("")));
     if returned_match.is_some() {
         inner.rare_mut().returned_match = returned_match;
     }

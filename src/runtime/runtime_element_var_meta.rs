@@ -160,7 +160,7 @@ impl Interpreter {
                 // `(1, 2, 3, $(4, 5))[3].VAR.^name` is "Scalar" in raku, while
                 // the non-itemized `(1, 2)[0].VAR.^name` stays "Int".
                 if crate::runtime::utils::value_is_itemized_container(&element) {
-                    return Ok(Value::package(crate::symbol::Symbol::intern("Scalar")));
+                    return Ok(Value::package(crate::sym!("Scalar")));
                 }
                 return Ok(element);
             }
@@ -256,7 +256,7 @@ impl Interpreter {
         // descriptor-owned (never delegated), so an absent attribute falls
         // through to ordinary dispatch and reports no such method.
         let Some(pos_ref_class) = native_element_pos_ref_class(&of_type) else {
-            return Ok(Value::make_instance(Symbol::intern("Scalar"), attributes));
+            return Ok(Value::make_instance(crate::sym!("Scalar"), attributes));
         };
         for key in ["name", "dynamic", "default", "of"] {
             attributes.remove(key);

@@ -79,7 +79,7 @@ pub fn missing_optional_param_value(pd: &ParamDef) -> Value {
         // when unbound, e.g. `Logger.new(:routine(&log-routine))` inside
         // Template::Mustache passing an unsupplied `:&log-routine` into
         // a `Callable :$routine` constructor param.
-        return Value::package(Symbol::intern("Callable"));
+        return Value::package(crate::sym!("Callable"));
     }
     if let Some(constraint) = &pd.type_constraint {
         // A native int type has no undefined state (`int8 $x;` is 0, not

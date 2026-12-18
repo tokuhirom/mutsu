@@ -1,7 +1,6 @@
 //! Structured error constructors for method dispatch failures
 //! (X::Method::Private::*, X::Method::NotFound, X::Immutable, X::Multi::*).
 use super::*;
-use crate::symbol::Symbol;
 
 /// Create a structured X::Method::Private::Permission error: a fully-qualified
 /// private call `$o!Owner::meth` where `Owner` does not trust the calling
@@ -31,7 +30,7 @@ pub(super) fn make_private_permission_error(
         Value::str(calling_package.to_string()),
     );
     attrs.insert("message".to_string(), Value::str(msg.clone()));
-    let ex = Value::make_instance(Symbol::intern("X::Method::Private::Permission"), attrs);
+    let ex = Value::make_instance(crate::sym!("X::Method::Private::Permission"), attrs);
     let mut err = RuntimeError::new(msg);
     err.exception = Some(Box::new(ex));
     err
@@ -48,7 +47,7 @@ pub(super) fn make_private_unqualified_error(method_name: &str) -> RuntimeError 
     let mut attrs = std::collections::HashMap::new();
     attrs.insert("method".to_string(), Value::str(method_name.to_string()));
     attrs.insert("message".to_string(), Value::str(msg.clone()));
-    let ex = Value::make_instance(Symbol::intern("X::Method::Private::Unqualified"), attrs);
+    let ex = Value::make_instance(crate::sym!("X::Method::Private::Unqualified"), attrs);
     let mut err = RuntimeError::new(msg);
     err.exception = Some(Box::new(ex));
     err
@@ -152,7 +151,7 @@ fn method_not_found_error_inner(
     attrs.insert("typename".to_string(), Value::str(display_type.to_string()));
     attrs.insert("private".to_string(), Value::truth(private));
     attrs.insert("message".to_string(), Value::str(msg.clone()));
-    let ex = Value::make_instance(Symbol::intern("X::Method::NotFound"), attrs);
+    let ex = Value::make_instance(crate::sym!("X::Method::NotFound"), attrs);
     let mut err = RuntimeError::new(msg.to_string());
     err.exception = Some(Box::new(ex));
     err
@@ -168,7 +167,7 @@ pub(crate) fn make_x_immutable_error(method_name: &str, typename: &str) -> Runti
     attrs.insert("method".to_string(), Value::str(method_name.to_string()));
     attrs.insert("typename".to_string(), Value::str(typename.to_string()));
     attrs.insert("message".to_string(), Value::str(msg.clone()));
-    let ex = Value::make_instance(Symbol::intern("X::Immutable"), attrs);
+    let ex = Value::make_instance(crate::sym!("X::Immutable"), attrs);
     let mut err = RuntimeError::new(msg);
     err.exception = Some(Box::new(ex));
     err
@@ -221,7 +220,7 @@ pub(crate) fn make_no_candidates_error(
     );
     let mut attrs = std::collections::HashMap::new();
     attrs.insert("message".to_string(), Value::str(msg.clone()));
-    let ex = Value::make_instance(Symbol::intern("X::Multi::NoMatch"), attrs);
+    let ex = Value::make_instance(crate::sym!("X::Multi::NoMatch"), attrs);
     let mut err = RuntimeError::new(msg);
     err.exception = Some(Box::new(ex));
     err
@@ -232,7 +231,7 @@ pub(crate) fn make_no_candidates_error(
 pub(crate) fn make_no_match_error_with_message(msg: String) -> RuntimeError {
     let mut attrs = std::collections::HashMap::new();
     attrs.insert("message".to_string(), Value::str(msg.clone()));
-    let ex = Value::make_instance(Symbol::intern("X::Multi::NoMatch"), attrs);
+    let ex = Value::make_instance(crate::sym!("X::Multi::NoMatch"), attrs);
     let mut err = RuntimeError::new(msg);
     err.exception = Some(Box::new(ex));
     err
@@ -337,7 +336,7 @@ pub(crate) fn make_multi_ambiguous_error(
     );
     let mut attrs = std::collections::HashMap::new();
     attrs.insert("message".to_string(), Value::str(msg.clone()));
-    let ex = Value::make_instance(Symbol::intern("X::Multi::Ambiguous"), attrs);
+    let ex = Value::make_instance(crate::sym!("X::Multi::Ambiguous"), attrs);
     let mut err = RuntimeError::new(msg);
     err.exception = Some(Box::new(ex));
     err
@@ -481,7 +480,7 @@ pub(crate) fn make_multi_no_match_error_detailed(
     );
     let mut attrs = std::collections::HashMap::new();
     attrs.insert("message".to_string(), Value::str(msg.clone()));
-    let ex = Value::make_instance(Symbol::intern("X::Multi::NoMatch"), attrs);
+    let ex = Value::make_instance(crate::sym!("X::Multi::NoMatch"), attrs);
     let mut err = RuntimeError::new(msg);
     err.exception = Some(Box::new(ex));
     err

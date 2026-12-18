@@ -252,13 +252,12 @@ pub fn take_counts() -> CountsSnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::symbol::Symbol;
 
     #[test]
     fn line_transition_counts_are_exact() {
         let _ = take_counts();
         let mut code = CompiledCode::new();
-        code.source_file = Some(Symbol::intern("profile-fixture.raku"));
+        code.source_file = Some(crate::sym!("profile-fixture.raku"));
         code.op_lines = vec![10, 10, 11, 11, 10];
         for ip in [0, 1, 2, 3, 4, 0] {
             let here = code

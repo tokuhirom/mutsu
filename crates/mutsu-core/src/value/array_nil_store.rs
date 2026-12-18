@@ -324,10 +324,7 @@ mod tests {
             Value::package(crate::symbol::Symbol::intern(t))
         })
         .unwrap();
-        assert_eq!(
-            node[0],
-            Value::package(crate::symbol::Symbol::intern("Int"))
-        );
+        assert_eq!(node[0], Value::package(crate::sym!("Int")));
     }
 
     #[test]
@@ -349,7 +346,7 @@ mod tests {
     fn native_node_refuses_type_object_store() {
         let mut node = ArrayData::new(vec![Value::int(3)]);
         node.value_type = Some("int".to_string());
-        let int_type = Value::package(crate::symbol::Symbol::intern("Int"));
+        let int_type = Value::package(crate::sym!("Int"));
         let refused = node
             .store_elem(0, int_type.clone(), ArrayKind::Array, no_nominal)
             .unwrap_err();

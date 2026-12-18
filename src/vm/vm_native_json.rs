@@ -225,7 +225,7 @@ impl Interpreter {
             &file,
             self.cur_source_line,
         );
-        let target = Value::package(crate::symbol::Symbol::intern("Rakudo::Internals::JSON"));
+        let target = Value::package(crate::sym!("Rakudo::Internals::JSON"));
         self.try_rakudo_internals_json_method(&target, name, args)
             .unwrap_or_else(|| Err(RuntimeError::new(format!("Unknown JSON routine '{name}'"))))
     }

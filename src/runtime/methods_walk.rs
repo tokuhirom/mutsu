@@ -278,7 +278,7 @@ impl Interpreter {
             "method_name".to_string(),
             Value::str(method_name.to_string()),
         );
-        Value::make_instance(Symbol::intern("WalkList"), attrs)
+        Value::make_instance(crate::sym!("WalkList"), attrs)
     }
 
     /// Invoke a WalkList: resolve and call each matched method DIRECTLY on the
@@ -437,7 +437,7 @@ impl Interpreter {
             value
         };
         attrs.insert(flag.to_string(), Value::truth(new_val));
-        Value::make_instance(Symbol::intern("WalkList"), attrs)
+        Value::make_instance(crate::sym!("WalkList"), attrs)
     }
 
     fn build_walk_targets(
@@ -593,7 +593,7 @@ fn make_walk_candidate(owner: &str, method_name: &str) -> Value {
     let inst_param = walk_param("__walk_inst", false);
     let slurpy_param = walk_param("@__walk_args", true);
     Value::make_sub(
-        Symbol::intern(""),
+        crate::sym!(""),
         // Each candidate behaves like the named method: `.name` returns the
         // method name (e.g. `Grammar.WALK(:name<parse>)` → candidate `.name`
         // is `parse`).

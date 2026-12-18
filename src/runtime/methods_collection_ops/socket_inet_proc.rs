@@ -145,7 +145,7 @@ impl Interpreter {
                 attrs.insert("localport".to_string(), Value::int(0i64));
                 attrs.insert("localhost".to_string(), Value::str(path));
                 return Ok(Value::make_instance(
-                    Symbol::intern("IO::Socket::INET"),
+                    crate::sym!("IO::Socket::INET"),
                     attrs,
                 ));
             }
@@ -198,7 +198,7 @@ impl Interpreter {
                 }),
             );
             Ok(Value::make_instance(
-                Symbol::intern("IO::Socket::INET"),
+                crate::sym!("IO::Socket::INET"),
                 attrs,
             ))
         } else {
@@ -247,7 +247,7 @@ impl Interpreter {
                 attrs.insert("host".to_string(), Value::str(path));
                 attrs.insert("port".to_string(), Value::int(port as i64));
                 return Ok(Value::make_instance(
-                    Symbol::intern("IO::Socket::INET"),
+                    crate::sym!("IO::Socket::INET"),
                     attrs,
                 ));
             }
@@ -517,7 +517,7 @@ impl crate::runtime::type_state::TypeState {
                     Some("Promise".to_string())
                 } else if self
                     .class_mro(&name.resolve())
-                    .contains(&crate::symbol::Symbol::intern("Promise"))
+                    .contains(&crate::sym!("Promise"))
                 {
                     // Keep the raw (possibly ADR-0047-mangled, e.g.
                     // `Meows\u{0}<decl-id>` for a `my class`) internal storage

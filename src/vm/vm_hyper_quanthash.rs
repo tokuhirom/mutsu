@@ -38,7 +38,7 @@ impl Interpreter {
             (Some((QuantKind::Set, _)), _) => Value::FALSE,
             (Some(_), _) => Value::int(0),
             (None, ValueView::Hash(map)) => crate::vm::vm_hyper_ops::hash_absent_value(&map),
-            (None, _) => Value::package(Symbol::intern("Any")),
+            (None, _) => Value::package(crate::sym!("Any")),
         };
         let missing = [absent(left), absent(right)];
         let left = quanthash_to_hash(left)?;

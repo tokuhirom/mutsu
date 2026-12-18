@@ -399,8 +399,8 @@ mod tests {
 
     #[test]
     fn a_live_activation_of_the_name_closes_the_skip_gate() {
-        let name = Symbol::intern("lr_gate_name");
-        let pkg = Symbol::intern("lr_gate_pkg");
+        let name = crate::sym!("lr_gate_name");
+        let pkg = crate::sym!("lr_gate_pkg");
         // Undecided until someone runs the cone walk.
         assert_eq!(lr_skip_verdict(name, pkg, 1), None);
         lr_record_skip_verdict(name, pkg, 1, true);
@@ -428,8 +428,8 @@ mod tests {
         // and its caller never calls `lr_end_activation`, so counting it would
         // leak a live activation and wedge the gate shut for the rest of the
         // run.
-        let name = Symbol::intern("lr_gate_reentry");
-        let pkg = Symbol::intern("lr_gate_pkg2");
+        let name = crate::sym!("lr_gate_reentry");
+        let pkg = crate::sym!("lr_gate_pkg2");
         let k = LrKey::new(name, None, 4);
         lr_record_skip_verdict(name, pkg, 1, true);
         let outer = lr_begin_activation(&k);
@@ -440,7 +440,7 @@ mod tests {
 
     #[test]
     fn arguments_are_part_of_the_key() {
-        let name = Symbol::intern("lr_args");
+        let name = crate::sym!("lr_args");
         let bare = LrKey::new(name, None, 4);
         let with_args = LrKey::new(name, Some("\u{0}1".into()), 4);
         let outer = lr_begin_activation(&bare);

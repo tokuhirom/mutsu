@@ -171,7 +171,7 @@ fn content(interp: &mut Interpreter, target: &Value, args: &[Value], _: Named<'_
     // `$handle.close; $handle.path`).
     let path = interp.make_io_path_instance(&full_path);
     Some(interp.dispatch_new(
-        Value::package(crate::symbol::Symbol::intern("IO::Handle")),
+        Value::package(crate::sym!("IO::Handle")),
         vec![Value::pair("path".to_string(), path)],
     ))
 }

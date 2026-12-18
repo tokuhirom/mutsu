@@ -194,7 +194,7 @@ mod tests {
 
     #[test]
     fn rakuast_accessor_entry_caches_rows_not_field_values() {
-        let method = Symbol::intern("name");
+        let method = crate::sym!("name");
         for expected in ["$x", "$y", "$x"] {
             assert!(matches!(pure_answer(&lexical(expected), method),
                 Some(Ok(value)) if value == Value::str_from(expected)));
@@ -202,21 +202,19 @@ mod tests {
         // `value` is an interpreter row (a derived `Implicit::Constant` builds
         // its family, #17826): the pure entry declines it, every time.
         for _ in 0..2 {
-            assert!(pure_answer(&literal(7), Symbol::intern("value")).is_none());
+            assert!(pure_answer(&literal(7), crate::sym!("value")).is_none());
             assert!(pure_answer(&literal(7), method).is_none());
         }
     }
 
     #[test]
     fn rakuast_accessor_entry_reads_subclass_payloads() {
-        let instance = Value::make_instance(
-            Symbol::intern("CustomLexical"),
-            crate::value::AttrMap::new(),
-        );
+        let instance =
+            Value::make_instance(crate::sym!("CustomLexical"), crate::value::AttrMap::new());
         if let ValueView::Instance { attributes, .. } = instance.view() {
             attributes.set_rakuast_base(lexical("$z"));
         }
-        assert!(matches!(pure_answer(&instance, Symbol::intern("name")),
+        assert!(matches!(pure_answer(&instance, crate::sym!("name")),
             Some(Ok(value)) if value == Value::str_from("$z")));
     }
 
@@ -230,7 +228,7 @@ mod tests {
                 value: RakuAstFieldValue::Node(crate::rakuast::Item::from_value(literal(31))),
             }],
         }));
-        assert!(matches!(pure_answer(&block, Symbol::intern("body")),
+        assert!(matches!(pure_answer(&block, crate::sym!("body")),
             Some(Ok(value)) if value == literal(31)));
     }
 

@@ -2286,11 +2286,11 @@ impl Interpreter {
                         };
                         let mut ex_attrs = std::collections::HashMap::new();
                         ex_attrs.insert("message".to_string(), Value::str(message));
-                        let ex = Value::make_instance(Symbol::intern("X::AdHoc"), ex_attrs);
+                        let ex = Value::make_instance(crate::sym!("X::AdHoc"), ex_attrs);
                         let mut failure_attrs = std::collections::HashMap::new();
                         failure_attrs.insert("exception".to_string(), ex);
                         return Ok(Value::make_instance(
-                            Symbol::intern("Failure"),
+                            crate::sym!("Failure"),
                             failure_attrs,
                         ));
                     }

@@ -38,10 +38,7 @@ impl Interpreter {
         );
         attrs.insert("symbol".to_string(), Value::str(name.to_string()));
         attrs.insert("message".to_string(), Value::str(message.clone()));
-        let ex = Value::make_instance(
-            crate::symbol::Symbol::intern("X::TypeCheck::Binding"),
-            attrs,
-        );
+        let ex = Value::make_instance(crate::sym!("X::TypeCheck::Binding"), attrs);
         let mut err = RuntimeError::new(message);
         err.exception = Some(Box::new(ex));
         Err(err)
@@ -117,10 +114,7 @@ impl Interpreter {
         );
         attrs.insert("symbol".to_string(), Value::str(name.to_string()));
         attrs.insert("message".to_string(), Value::str(message.clone()));
-        let ex = Value::make_instance(
-            crate::symbol::Symbol::intern("X::TypeCheck::Binding"),
-            attrs,
-        );
+        let ex = Value::make_instance(crate::sym!("X::TypeCheck::Binding"), attrs);
         let mut err = RuntimeError::new(message);
         err.exception = Some(Box::new(ex));
         Err(err)
@@ -240,14 +234,11 @@ impl Interpreter {
         attrs.insert("got".to_string(), value.clone());
         attrs.insert(
             "expected".to_string(),
-            Value::package(crate::symbol::Symbol::intern("Associative")),
+            Value::package(crate::sym!("Associative")),
         );
         attrs.insert("symbol".to_string(), Value::str_from(name));
         attrs.insert("message".to_string(), Value::str(message.clone()));
-        let ex = Value::make_instance(
-            crate::symbol::Symbol::intern("X::TypeCheck::Binding"),
-            attrs,
-        );
+        let ex = Value::make_instance(crate::sym!("X::TypeCheck::Binding"), attrs);
         let mut err = RuntimeError::new(message);
         err.exception = Some(Box::new(ex));
         Err(err)
@@ -669,7 +660,7 @@ impl Interpreter {
                         attrs.insert("got".to_string(), mapped_val);
                         attrs.insert(
                             "expected".to_string(),
-                            Value::package(crate::symbol::Symbol::intern("Associative")),
+                            Value::package(crate::sym!("Associative")),
                         );
                         attrs.insert(
                             "message".to_string(),
@@ -678,10 +669,7 @@ impl Interpreter {
                                 name, got_type
                             )),
                         );
-                        let ex = Value::make_instance(
-                            crate::symbol::Symbol::intern("X::TypeCheck"),
-                            attrs,
-                        );
+                        let ex = Value::make_instance(crate::sym!("X::TypeCheck"), attrs);
                         let mut err = RuntimeError::new(format!(
                             "Type check failed in assignment to {}; expected Associative but got {}",
                             name, got_type

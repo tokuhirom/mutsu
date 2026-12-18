@@ -45,7 +45,7 @@ fn undeclared_attr_symbol_error(ctx: &AttrValidationCtx<'_>, symbol: String) -> 
     );
     attrs.insert("what".to_string(), Value::str("attribute".to_string()));
     attrs.insert("message".to_string(), Value::str(message.clone()));
-    let ex = Value::make_instance(Symbol::intern("X::Attribute::Undeclared"), attrs);
+    let ex = Value::make_instance(crate::sym!("X::Attribute::Undeclared"), attrs);
     let mut err = RuntimeError::new(message);
     err.exception = Some(Box::new(ex));
     err

@@ -423,11 +423,11 @@ impl Interpreter {
                                     "message".to_string(),
                                     Value::str(err.message.into_owned()),
                                 );
-                                Value::make_instance(Symbol::intern("X::AdHoc"), ex_attrs)
+                                Value::make_instance(crate::sym!("X::AdHoc"), ex_attrs)
                             };
                             let mut failure_attrs = HashMap::new();
                             failure_attrs.insert("exception".to_string(), ex);
-                            Value::make_instance(Symbol::intern("Failure"), failure_attrs)
+                            Value::make_instance(crate::sym!("Failure"), failure_attrs)
                         }
                         PhaseFail::Propagate => unreachable!(),
                     };

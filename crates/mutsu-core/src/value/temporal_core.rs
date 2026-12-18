@@ -3,7 +3,6 @@
 //! these, so they live below the builtins (#10779); the builtins re-export
 //! them from `methods_0arg::temporal`.
 
-use crate::symbol::Symbol;
 use crate::value::{AttrMap, Value, ValueView};
 use std::collections::HashMap;
 
@@ -284,7 +283,7 @@ pub fn make_date_with_formatter(
     if let Some(f) = formatter {
         attrs.insert("formatter".to_string(), f);
     }
-    Value::make_instance(Symbol::intern("Date"), attrs)
+    Value::make_instance(crate::sym!("Date"), attrs)
 }
 
 /// Compute daycount from year/month/day.

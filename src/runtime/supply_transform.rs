@@ -2,7 +2,6 @@
 //! helpers and the `QuitOutcome` enum.
 use super::native_methods::*;
 use super::*;
-use crate::symbol::Symbol;
 use crate::value::AttrMap;
 use super::supply_throttle_control::ControlLimitSink;
 
@@ -140,7 +139,7 @@ impl Interpreter {
                     "supplier_id".to_string(),
                     Value::int(out_supplier_id as i64),
                 );
-                Ok(Value::make_instance(Symbol::intern("Supply"), new_attrs))
+                Ok(Value::make_instance(crate::sym!("Supply"), new_attrs))
             } else {
                 // `throttle` limits how many jobs run at once, it does not
                 // serialize them: a callback that blocks (`await $proc`,
@@ -235,7 +234,7 @@ impl Interpreter {
                     new_attrs.insert("delay_seconds".to_string(), Value::num(seconds));
                     new_attrs.insert("throttle_limit".to_string(), Value::int(limit));
                 }
-                Ok(Value::make_instance(Symbol::intern("Supply"), new_attrs))
+                Ok(Value::make_instance(crate::sym!("Supply"), new_attrs))
             }
         } else if let Some(ctrl_id) = control_supplier_id
             && limit == 0
@@ -277,7 +276,7 @@ impl Interpreter {
                 "supplier_id".to_string(),
                 Value::int(out_supplier_id as i64),
             );
-            Ok(Value::make_instance(Symbol::intern("Supply"), new_attrs))
+            Ok(Value::make_instance(crate::sym!("Supply"), new_attrs))
         } else {
             let mut new_attrs = HashMap::new();
             new_attrs.insert("values".to_string(), Value::array(source_values));
@@ -287,7 +286,7 @@ impl Interpreter {
                 new_attrs.insert("delay_seconds".to_string(), Value::num(seconds));
                 new_attrs.insert("throttle_limit".to_string(), Value::int(limit));
             }
-            Ok(Value::make_instance(Symbol::intern("Supply"), new_attrs))
+            Ok(Value::make_instance(crate::sym!("Supply"), new_attrs))
         }
     }
 
@@ -355,7 +354,7 @@ impl Interpreter {
             "supplier_id".to_string(),
             Value::int(out_supplier_id as i64),
         );
-        Value::make_instance(Symbol::intern("Supply"), new_attrs)
+        Value::make_instance(crate::sym!("Supply"), new_attrs)
     }
 
 
@@ -369,7 +368,7 @@ impl Interpreter {
         attrs.insert("values".to_string(), Value::array(values));
         attrs.insert("taps".to_string(), Value::array(Vec::new()));
         attrs.insert("live".to_string(), Value::FALSE);
-        Value::make_instance(Symbol::intern("Supply"), attrs)
+        Value::make_instance(crate::sym!("Supply"), attrs)
     }
 
     /// Dispatch a transform method on a Supply instance.
@@ -460,7 +459,7 @@ impl Interpreter {
             Value::int(inner_supplier_id as i64),
         );
         inner_attrs.insert("live".to_string(), Value::TRUE);
-        let supply_val = Value::make_instance(Symbol::intern("Supply"), inner_attrs);
+        let supply_val = Value::make_instance(crate::sym!("Supply"), inner_attrs);
 
         // Emit the inner Supply to the output supplier synchronously
         supplier_emit(output_supplier_id, supply_val.clone());

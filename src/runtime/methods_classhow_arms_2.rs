@@ -99,7 +99,7 @@ impl Interpreter {
                 || self.types.registry().enum_types.contains_key(&name)
                 || self.types.registry().package_kinds.contains_key(&name)
             {
-                return Ok(Value::package(crate::symbol::Symbol::intern("Mu")));
+                return Ok(Value::package(crate::sym!("Mu")));
             }
             Err(RuntimeError::meta_method_not_found("ver", &name))
     }

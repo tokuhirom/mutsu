@@ -61,7 +61,7 @@ pub(crate) fn proc_unsuccessful_sink_error(val: &Value) -> Option<RuntimeError> 
     let mut ex_attrs = std::collections::HashMap::new();
     ex_attrs.insert("message".to_string(), Value::str(msg.clone()));
     ex_attrs.insert("proc".to_string(), val.clone());
-    let exception = Value::make_instance(Symbol::intern("X::Proc::Unsuccessful"), ex_attrs);
+    let exception = Value::make_instance(crate::sym!("X::Proc::Unsuccessful"), ex_attrs);
     let mut err = RuntimeError::new(msg);
     err.exception = Some(Box::new(exception));
     Some(err)
@@ -230,7 +230,7 @@ impl Interpreter {
                     pipe_attrs.insert("bin".to_string(), Value::TRUE);
                 }
                 return Some(Value::make_instance(
-                    crate::symbol::Symbol::intern("IO::Pipe"),
+                    crate::sym!("IO::Pipe"),
                     pipe_attrs,
                 ));
             }

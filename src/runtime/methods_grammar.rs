@@ -357,12 +357,12 @@ impl Interpreter {
         let msg = format!("Cannot find {goal} near position {pos}");
         let mut ex_attrs = HashMap::new();
         ex_attrs.insert("message".to_string(), Value::str(msg));
-        let exception = Value::make_instance(Symbol::intern("X::AdHoc"), ex_attrs);
+        let exception = Value::make_instance(crate::sym!("X::AdHoc"), ex_attrs);
 
         let mut failure_attrs = HashMap::new();
         failure_attrs.insert("exception".to_string(), exception);
         failure_attrs.insert("handled".to_string(), Value::TRUE);
-        Value::make_instance(Symbol::intern("Failure"), failure_attrs)
+        Value::make_instance(crate::sym!("Failure"), failure_attrs)
     }
 
     pub(crate) fn dispatch_package_parse(
@@ -1279,14 +1279,14 @@ impl Interpreter {
         ex_attrs.insert("pre".to_string(), Value::str(pre));
         ex_attrs.insert("post".to_string(), Value::str(post));
         ex_attrs.insert("highexpect".to_string(), Value::array(Vec::new()));
-        let exception = Value::make_instance(Symbol::intern("X::Syntax::Confused"), ex_attrs);
+        let exception = Value::make_instance(crate::sym!("X::Syntax::Confused"), ex_attrs);
 
         let mut failure_attrs = HashMap::new();
         failure_attrs.insert("exception".to_string(), exception);
         // TODO: Grammar.parse/subparse should return a failed Match, not a Failure.
         // Mark as handled so that stringifying doesn't throw prematurely.
         failure_attrs.insert("handled".to_string(), Value::TRUE);
-        Value::make_instance(Symbol::intern("Failure"), failure_attrs)
+        Value::make_instance(crate::sym!("Failure"), failure_attrs)
     }
 }
 

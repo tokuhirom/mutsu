@@ -150,7 +150,7 @@ impl Interpreter {
                 attrs.insert("api-matcher".to_string(), a);
             }
             Ok(Value::make_instance(
-                Symbol::intern("CompUnit::DependencySpecification"),
+                crate::sym!("CompUnit::DependencySpecification"),
                 attrs,
             ))
     }
@@ -182,7 +182,7 @@ impl Interpreter {
             attrs.insert("meta".to_string(), meta_hash);
             attrs.insert("files".to_string(), files_hash);
             Ok(Value::make_instance(
-                Symbol::intern("Distribution::Path"),
+                crate::sym!("Distribution::Path"),
                 attrs,
             ))
     }
@@ -218,7 +218,7 @@ impl Interpreter {
             attrs.insert("meta".to_string(), meta_hash);
             attrs.insert("files".to_string(), files_hash);
             Ok(Value::make_instance(
-                Symbol::intern("Distribution::Hash"),
+                crate::sym!("Distribution::Hash"),
                 attrs,
             ))
     }
@@ -330,7 +330,7 @@ impl Interpreter {
                 attrs.insert("next-repo".to_string(), next);
             }
             Ok(Value::make_instance(
-                Symbol::intern("CompUnit::Repository::Installation"),
+                crate::sym!("CompUnit::Repository::Installation"),
                 attrs,
             ))
     }

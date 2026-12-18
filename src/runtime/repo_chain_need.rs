@@ -357,7 +357,7 @@ impl Interpreter {
                 attrs.insert("repo".to_string(), repo.clone());
                 attrs.insert("short-name".to_string(), Value::str(short_name));
                 attrs.insert("precompiled".to_string(), Value::FALSE);
-                Ok(Value::make_instance(Symbol::intern("CompUnit"), attrs))
+                Ok(Value::make_instance(crate::sym!("CompUnit"), attrs))
             }
             Ok(false) => Err(self.module_not_found(&short_name)),
             Err(err) => Err(err),
@@ -460,6 +460,6 @@ impl crate::runtime::module_state::ModuleState {
             };
             attrs.insert(attr.to_string(), Value::str(want.clone()));
         }
-        Value::make_instance(Symbol::intern("CompUnit::DependencySpecification"), attrs)
+        Value::make_instance(crate::sym!("CompUnit::DependencySpecification"), attrs)
     }
 }

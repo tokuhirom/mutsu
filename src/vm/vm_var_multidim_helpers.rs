@@ -156,7 +156,7 @@ fn not_enough_dimensions_error(operation: &str, got: usize, needed: usize) -> Ru
     );
     let mut err = RuntimeError::new("X::NotEnoughDimensions");
     err.exception = Some(Box::new(Value::make_instance(
-        Symbol::intern("X::NotEnoughDimensions"),
+        crate::sym!("X::NotEnoughDimensions"),
         attrs,
     )));
     err

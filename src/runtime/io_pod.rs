@@ -1,5 +1,4 @@
 use super::*;
-use crate::symbol::Symbol;
 use crate::value::ValueMap;
 
 
@@ -12,7 +11,7 @@ pub(crate) fn make_pod_named_with_config(
     attrs.insert("name".to_string(), Value::str(name.to_string()));
     attrs.insert("contents".to_string(), Value::real_array(contents));
     attrs.insert("config".to_string(), Value::hash(config));
-    Value::make_instance(Symbol::intern("Pod::Block::Named"), attrs)
+    Value::make_instance(crate::sym!("Pod::Block::Named"), attrs)
 }
 
 pub(crate) fn make_pod_heading_with_config(
@@ -32,7 +31,7 @@ pub(crate) fn make_pod_heading_with_config(
     attrs.insert("level".to_string(), level_value);
     attrs.insert("contents".to_string(), Value::real_array(contents));
     attrs.insert("config".to_string(), Value::hash(config));
-    Value::make_instance(Symbol::intern("Pod::Heading"), attrs)
+    Value::make_instance(crate::sym!("Pod::Heading"), attrs)
 }
 
 /// Strip the `# ` / `#` abbreviated-block alias for `:numbered` from the
@@ -59,7 +58,7 @@ pub(crate) fn make_pod_comment(content: String) -> Value {
         Value::real_array(vec![Value::str(content)]),
     );
     attrs.insert("config".to_string(), Value::hash(ValueMap::default()));
-    Value::make_instance(Symbol::intern("Pod::Block::Comment"), attrs)
+    Value::make_instance(crate::sym!("Pod::Block::Comment"), attrs)
 }
 
 pub(crate) fn make_pod_para(lines: Vec<String>) -> Value {
@@ -69,7 +68,7 @@ pub(crate) fn make_pod_para(lines: Vec<String>) -> Value {
         Value::real_array(lines.into_iter().map(Value::str).collect::<Vec<_>>()),
     );
     attrs.insert("config".to_string(), Value::hash(ValueMap::default()));
-    Value::make_instance(Symbol::intern("Pod::Block::Para"), attrs)
+    Value::make_instance(crate::sym!("Pod::Block::Para"), attrs)
 }
 
 /// Create a Pod::Block::Para whose contents may include Pod::FormattingCode
@@ -79,7 +78,7 @@ pub(crate) fn make_pod_para_with_formatting(text: &str) -> Value {
     let mut attrs = HashMap::new();
     attrs.insert("contents".to_string(), Value::real_array(contents));
     attrs.insert("config".to_string(), Value::hash(ValueMap::default()));
-    Value::make_instance(Symbol::intern("Pod::Block::Para"), attrs)
+    Value::make_instance(crate::sym!("Pod::Block::Para"), attrs)
 }
 
 /// An *implicit* (indented) code block: rakudo keeps its body as one
@@ -98,7 +97,7 @@ pub(crate) fn make_pod_code_with_config(text: String, config: ValueMap) -> Value
     };
     attrs.insert("contents".to_string(), Value::real_array(contents));
     attrs.insert("config".to_string(), Value::hash(config));
-    Value::make_instance(Symbol::intern("Pod::Block::Code"), attrs)
+    Value::make_instance(crate::sym!("Pod::Block::Code"), attrs)
 }
 
 /// An *explicitly*-marked code block (`=begin code` / `=for code` /
@@ -121,7 +120,7 @@ pub(crate) fn make_pod_code_block(code_lines: Vec<String>, config: ValueMap) -> 
     let mut attrs = HashMap::new();
     attrs.insert("contents".to_string(), Value::real_array(contents));
     attrs.insert("config".to_string(), Value::hash(config));
-    Value::make_instance(Symbol::intern("Pod::Block::Code"), attrs)
+    Value::make_instance(crate::sym!("Pod::Block::Code"), attrs)
 }
 
 /// Strip the common leading indentation from an explicitly-marked code
@@ -180,7 +179,7 @@ pub(crate) fn make_pod_config(type_name: &str, config: ValueMap) -> Value {
     let mut attrs = HashMap::new();
     attrs.insert("type".to_string(), Value::str(type_name.to_string()));
     attrs.insert("config".to_string(), Value::hash(config));
-    Value::make_instance(Symbol::intern("Pod::Config"), attrs)
+    Value::make_instance(crate::sym!("Pod::Config"), attrs)
 }
 
 pub(crate) fn make_pod_item_with_config(
@@ -192,7 +191,7 @@ pub(crate) fn make_pod_item_with_config(
     attrs.insert("contents".to_string(), Value::real_array(contents));
     attrs.insert("config".to_string(), Value::hash(config));
     attrs.insert("level".to_string(), Value::int(level));
-    Value::make_instance(Symbol::intern("Pod::Item"), attrs)
+    Value::make_instance(crate::sym!("Pod::Item"), attrs)
 }
 
 /// Build the block a paragraph (`=for <target>`) or delimited
@@ -237,7 +236,7 @@ fn make_pod_defn(term: String, contents: Vec<Value>, config: ValueMap) -> Value 
     attrs.insert("term".to_string(), Value::str(term));
     attrs.insert("contents".to_string(), Value::real_array(contents));
     attrs.insert("config".to_string(), Value::hash(config));
-    Value::make_instance(Symbol::intern("Pod::Defn"), attrs)
+    Value::make_instance(crate::sym!("Pod::Defn"), attrs)
 }
 
 /// Build a Pod::Defn from a single paragraph (used by `=for defn` and abbreviated `=defn`).

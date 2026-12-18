@@ -154,7 +154,7 @@ impl Interpreter {
             && !matches!(chunk_mode, LoopItemSink::TopicSlot(_)))
         .then(|| {
             crate::env::note_env_key("_");
-            crate::symbol::Symbol::intern("_")
+            crate::sym!("_")
         });
         let param_sym = param_name.as_ref().map(|name| {
             crate::env::note_env_key(name);

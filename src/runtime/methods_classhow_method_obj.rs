@@ -343,8 +343,8 @@ impl Interpreter {
             None => crate::value::signature::native_signature_value(owner, self),
         };
         attrs.insert("signature".to_string(), signature);
-        attrs.insert("returns".to_string(), Value::package(Symbol::intern("Mu")));
-        attrs.insert("of".to_string(), Value::package(Symbol::intern("Mu")));
+        attrs.insert("returns".to_string(), Value::package(crate::sym!("Mu")));
+        attrs.insert("of".to_string(), Value::package(crate::sym!("Mu")));
         // `Code.line`/`Code.file`: a native method implemented in Rust has no
         // Raku declaration to point at, so it answers `Nil` for both (`line`/
         // `file` stay `None` from every caller but the grammar token/rule
@@ -820,8 +820,8 @@ impl Interpreter {
             && attributes.as_map().contains_key("DEPRECATED")
         {
             return vec![Value::routine_parts(
-                Symbol::intern("Attribute"),
-                Symbol::intern("DEPRECATED"),
+                crate::sym!("Attribute"),
+                crate::sym!("DEPRECATED"),
                 false,
             )];
         }
@@ -858,7 +858,7 @@ impl Interpreter {
                 && results.is_empty()
             {
                 results.push(Value::routine_parts(
-                    Symbol::intern("Mixin"),
+                    crate::sym!("Mixin"),
                     Symbol::intern(method_name),
                     false,
                 ));

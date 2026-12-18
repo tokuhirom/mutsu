@@ -5,7 +5,6 @@
 
 use super::*;
 use crate::builtins::methods_0arg::temporal;
-use crate::symbol::Symbol;
 
 impl Interpreter {
     /// The date `y-m-d` as an instance of the type object `target`: a `Date`
@@ -80,9 +79,9 @@ impl crate::runtime::type_state::TypeState {
             return None;
         }
         let mro = self.class_mro(name.as_str());
-        if mro.contains(&Symbol::intern("DateTime")) {
+        if mro.contains(&crate::sym!("DateTime")) {
             Some(&["DateTime"])
-        } else if mro.contains(&Symbol::intern("Date")) {
+        } else if mro.contains(&crate::sym!("Date")) {
             Some(&["Date"])
         } else {
             None

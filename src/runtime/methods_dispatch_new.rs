@@ -46,7 +46,7 @@ impl Interpreter {
     /// `$*ARGFILES`'s class (#17754).
     // Cost: O(f), f = files named, plus the first file's open.
     pub(crate) fn argfiles_new_late(&mut self, args: &[Value]) -> Value {
-        self.build_io_cathandle(crate::symbol::Symbol::intern("IO::ArgFiles"), args)
+        self.build_io_cathandle(crate::sym!("IO::ArgFiles"), args)
     }
 
     /// `Failure.handled`: read the handled state, or set it
@@ -98,7 +98,7 @@ impl Interpreter {
                 let what = type_name.split('[').next().unwrap_or(&type_name);
                 let mut err = RuntimeError::new(format!("Cannot .{} a lazy list", what));
                 err.exception = Some(Box::new(Value::make_instance(
-                    Symbol::intern("X::Cannot::Lazy"),
+                    crate::sym!("X::Cannot::Lazy"),
                     [("what".to_string(), Value::str(what.to_string()))]
                         .into_iter()
                         .collect::<AttrMap>(),
@@ -1437,7 +1437,7 @@ impl Interpreter {
                     let nominal = self.nominal_type_object_name_for_constraint(tc);
                     Value::package(crate::symbol::Symbol::intern(&nominal))
                 }
-                None if attr.sigil == '&' => Value::package(crate::symbol::Symbol::intern("Callable")),
+                None if attr.sigil == '&' => Value::package(crate::sym!("Callable")),
                 None => Value::package(crate::symbol::wk::any()),
             };
             attributes.insert(attr_name, val);
@@ -1553,7 +1553,7 @@ impl crate::runtime::type_state::TypeState {
             );
             let mut attrs = HashMap::new();
             attrs.insert("message".to_string(), Value::str(msg.clone()));
-            let ex = Value::make_instance(Symbol::intern("X::Constructor::BadType"), attrs);
+            let ex = Value::make_instance(crate::sym!("X::Constructor::BadType"), attrs);
             let mut err = RuntimeError::new(msg);
             err.exception = Some(Box::new(ex));
             return Some(Err(err));

@@ -111,35 +111,32 @@ fn sample(shape: DispatchShape) -> Value {
         DispatchShape::CompUnitDepSpec => {
             let mut attributes = crate::value::AttrMap::new();
             attributes.insert("short-name".to_string(), Value::str_from("Foo"));
-            Value::make_instance(
-                Symbol::intern("CompUnit::DependencySpecification"),
-                attributes,
-            )
+            Value::make_instance(crate::sym!("CompUnit::DependencySpecification"), attributes)
         }
         DispatchShape::IoPathParts => {
             let mut attributes = crate::value::AttrMap::new();
             attributes.insert("volume".to_string(), Value::str_from(""));
             attributes.insert("dirname".to_string(), Value::str_from("/a"));
             attributes.insert("basename".to_string(), Value::str_from("b.txt"));
-            Value::make_instance(Symbol::intern("IO::Path::Parts"), attributes)
+            Value::make_instance(crate::sym!("IO::Path::Parts"), attributes)
         }
         DispatchShape::IoHandle => {
             let mut attributes = crate::value::AttrMap::new();
             attributes.insert("handle".to_string(), Value::int(-1));
-            Value::make_instance_without_destroy(Symbol::intern("IO::Handle"), attributes)
+            Value::make_instance_without_destroy(crate::sym!("IO::Handle"), attributes)
         }
         DispatchShape::IoPath => {
             let mut attributes = crate::value::AttrMap::new();
             attributes.insert("path".to_string(), Value::str_from("foo/bar"));
-            Value::make_instance(Symbol::intern("IO::Path"), attributes)
+            Value::make_instance(crate::sym!("IO::Path"), attributes)
         }
         DispatchShape::Seq => Value::seq(vec![Value::int(1), Value::int(2)]),
         DispatchShape::Blob => crate::value::value_buf::make_buf(
-            Symbol::intern("Blob"),
+            crate::sym!("Blob"),
             vec![Value::int(1), Value::int(2)],
         ),
         DispatchShape::Buf => crate::value::value_buf::make_buf(
-            Symbol::intern("Buf"),
+            crate::sym!("Buf"),
             vec![Value::int(1), Value::int(2)],
         ),
         DispatchShape::Format => crate::runtime::Interpreter::make_format("%d-%s".to_string()),
@@ -151,7 +148,7 @@ fn sample(shape: DispatchShape) -> Value {
             // `DEPRECATED` answers only an attribute the trait marked.
             let mut attributes = crate::value::AttrMap::new();
             attributes.insert("DEPRECATED".to_string(), Value::str_from("use y"));
-            Value::make_instance(Symbol::intern("Attribute"), attributes)
+            Value::make_instance(crate::sym!("Attribute"), attributes)
         }
         DispatchShape::Variable => instance_sample("Variable"),
         DispatchShape::Promise => Value::promise(crate::value::SharedPromise::new()),
@@ -169,7 +166,7 @@ fn sample(shape: DispatchShape) -> Value {
                 Value::array(vec![backtrace_frame_sample()]),
             );
             attributes.insert("text".to_string(), Value::str_from("  in block <unit>\n"));
-            Value::make_instance(Symbol::intern("Backtrace"), attributes)
+            Value::make_instance(crate::sym!("Backtrace"), attributes)
         }
         // An opaque shape's handlers read the runtime state its attributes
         // name; a bare instance has none, and its rows decline or refuse it.
@@ -186,7 +183,7 @@ fn backtrace_frame_sample() -> Value {
     attributes.insert("subname".to_string(), Value::str_from("<unit>"));
     attributes.insert("file".to_string(), Value::str_from("x.raku"));
     attributes.insert("line".to_string(), Value::int(1));
-    Value::make_instance(Symbol::intern("Backtrace::Frame"), attributes)
+    Value::make_instance(crate::sym!("Backtrace::Frame"), attributes)
 }
 
 /// The owner of the row an instance of `shape` dispatches `method` to, or
@@ -348,12 +345,12 @@ fn every_row_is_reached_and_answers() {
 /// subtypes.
 #[test]
 fn lookup_walks_the_mro() {
-    let elems = Symbol::intern("elems");
+    let elems = crate::sym!("elems");
     assert_eq!(owner_of(DispatchShape::Array, elems, 0), "List");
     assert_eq!(owner_of(DispatchShape::List, elems, 0), "List");
     assert_eq!(owner_of(DispatchShape::Hash, elems, 0), "Map");
     assert_eq!(owner_of(DispatchShape::Str, elems, 0), "Any");
-    let numerator = Symbol::intern("numerator");
+    let numerator = crate::sym!("numerator");
     assert!(lookup(DispatchShape::Rat, numerator, 0).is_some());
     assert!(lookup(DispatchShape::Num, numerator, 0).is_none());
     // Rakudo's `Int` does not do `Rational`: `5.numerator` is no method.
@@ -364,15 +361,15 @@ fn lookup_walks_the_mro() {
 #[test]
 fn a_call_with_another_arity_takes_the_cascades() {
     let target = sample(DispatchShape::List);
-    assert!(try_dispatch(&target, Symbol::intern("elems"), &[Value::int(1)]).is_none());
+    assert!(try_dispatch(&target, crate::sym!("elems"), &[Value::int(1)]).is_none());
 }
 
 /// The shape probe must refuse everything the receiver-state checks exist for.
 #[test]
 fn dispatch_shape_refuses_non_plain_receivers() {
-    let user_date = Value::make_instance(Symbol::intern("MyDate"), crate::value::AttrMap::new());
+    let user_date = Value::make_instance(crate::sym!("MyDate"), crate::value::AttrMap::new());
     for (what, value) in [
-        ("a type object", Value::package(Symbol::intern("Any"))),
+        ("a type object", Value::package(crate::sym!("Any"))),
         ("a Seq", Value::seq(vec![Value::int(1)])),
         ("Nil", Value::NIL),
         ("a user subclass instance", user_date),
@@ -389,9 +386,9 @@ fn dispatch_shape_refuses_non_plain_receivers() {
 /// another class name, has none.
 #[test]
 fn an_instance_has_a_shape_only_for_the_built_in_class() {
-    let date = Value::make_instance(Symbol::intern("Date"), crate::value::AttrMap::new());
+    let date = Value::make_instance(crate::sym!("Date"), crate::value::AttrMap::new());
     assert_eq!(date.dispatch_shape(), Some(DispatchShape::Date));
-    let sub = Value::make_instance(Symbol::intern("Date::Sub"), crate::value::AttrMap::new());
+    let sub = Value::make_instance(crate::sym!("Date::Sub"), crate::value::AttrMap::new());
     assert_eq!(sub.dispatch_shape(), None);
 }
 
@@ -401,7 +398,7 @@ fn an_instance_has_a_shape_only_for_the_built_in_class() {
 /// audited for every shape, §9.163.)
 #[test]
 fn a_new_shape_reaches_only_its_own_rows() {
-    let nl_out = Symbol::intern("nl-out");
+    let nl_out = crate::sym!("nl-out");
     assert!(lookup(DispatchShape::Str, nl_out, 0).is_some());
     for shape in DispatchShape::ALL {
         if shape.inherits() {
@@ -431,24 +428,24 @@ fn a_new_shape_reaches_only_its_own_rows() {
 /// built-in type.
 #[test]
 fn a_type_object_answers_only_flagged_rows() {
-    let int = Value::package(Symbol::intern("Int"));
+    let int = Value::package(crate::sym!("Int"));
     assert_eq!(int.dispatch_shape(), None);
     assert_eq!(int.type_object_shape(), Some(DispatchShape::Int));
     // `Int.Bool` is `False`, answered by a TYPE_OBJECT_OK row.
     assert!(matches!(
-        try_dispatch(&int, Symbol::intern("Bool"), &[]),
+        try_dispatch(&int, crate::sym!("Bool"), &[]),
         Some(Ok(v)) if v == Value::FALSE
     ));
     // `Int.abs` has a row, but not for a type object: its invocant is `:D`,
     // so the row refuses one (`RowFlags::DEFINITE`).
     assert!(matches!(
-        try_dispatch(&int, Symbol::intern("abs"), &[]),
+        try_dispatch(&int, crate::sym!("abs"), &[]),
         Some(Err(e)) if e.message.contains("must be an object instance")
     ));
     // A user class's type object has no shape.
-    let user = Value::package(Symbol::intern("MyClass"));
+    let user = Value::package(crate::sym!("MyClass"));
     assert_eq!(user.type_object_shape(), None);
-    assert!(try_dispatch(&user, Symbol::intern("Bool"), &[]).is_none());
+    assert!(try_dispatch(&user, crate::sym!("Bool"), &[]).is_none());
     // The receiver of a type object and of an instance differ in the memo byte.
     let instance = Receiver::instance(DispatchShape::Int);
     let type_object = Receiver::type_object(DispatchShape::Int);
@@ -572,13 +569,13 @@ fn rows_are_declared_by_rakudo() {
 /// that name takes is refused before any lookup.
 #[test]
 fn the_name_test_knows_the_arity() {
-    let samecase = Symbol::intern("samecase");
+    let samecase = crate::sym!("samecase");
     assert!(names_a_row(samecase, 1));
     assert!(!names_a_row(samecase, 2));
-    let substr = Symbol::intern("substr");
+    let substr = crate::sym!("substr");
     assert!(names_a_row(substr, 1) && names_a_row(substr, 2));
     // (`elems` takes an argument on a `Supply`, whose row is slurpy.)
-    assert!(!names_a_row(Symbol::intern("chars"), 1));
+    assert!(!names_a_row(crate::sym!("chars"), 1));
     assert!(!names_a_row(substr, 200));
 }
 
@@ -590,7 +587,7 @@ fn the_shape_test_knows_the_receiver() {
         DispatchShape::ALL.len() <= 127,
         "a shape bit must fit Table::shapes' u128 and the receiver byte"
     );
-    let polymod = Symbol::intern("polymod");
+    let polymod = crate::sym!("polymod");
     assert!(shape_has_row(
         Receiver::instance(DispatchShape::Int),
         polymod
@@ -606,7 +603,7 @@ fn the_shape_test_knows_the_receiver() {
     // An inherited row sets the bit of the shape that reaches it.
     assert!(shape_has_row(
         Receiver::instance(DispatchShape::Array),
-        Symbol::intern("elems")
+        crate::sym!("elems")
     ));
 }
 
@@ -615,7 +612,7 @@ fn the_shape_test_knows_the_receiver() {
 /// takes the cascades; a name no row of the method binds is swallowed.
 #[test]
 fn a_named_argument_reaches_only_a_row_that_declares_it() {
-    let flat = Symbol::intern("flat");
+    let flat = crate::sym!("flat");
     let nested = Value::array(vec![
         Value::int(1),
         Value::array(vec![Value::int(2), Value::array(vec![Value::int(3)])]),
@@ -640,7 +637,7 @@ fn a_named_argument_reaches_only_a_row_that_declares_it() {
         render(try_dispatch(&nested, flat, &[zzz])),
         render(try_dispatch(&nested, flat, &[]))
     );
-    let elems = Symbol::intern("elems");
+    let elems = crate::sym!("elems");
     let hammer = Value::pair("hammer".to_string(), Value::TRUE);
     assert_eq!(
         render(try_dispatch(&nested, elems, &[hammer])),
@@ -654,7 +651,7 @@ fn a_positional_pair_is_not_split_off() {
     let positional = Value::value_pair(Value::str_from("hammer"), Value::TRUE);
     let list = sample(DispatchShape::List);
     // `flat` takes no positional argument, so the call has no row.
-    assert!(try_dispatch(&list, Symbol::intern("flat"), &[positional]).is_none());
+    assert!(try_dispatch(&list, crate::sym!("flat"), &[positional]).is_none());
 }
 
 /// By default a row is handed plain scalars only; `ANY_ARGS` opens it to any
@@ -663,7 +660,7 @@ fn a_positional_pair_is_not_split_off() {
 fn argument_admission_follows_the_row_flags() {
     use crate::value::JunctionKind;
     let list = sample(DispatchShape::List);
-    let combinations = Symbol::intern("combinations");
+    let combinations = crate::sym!("combinations");
     // `combinations($of)` is flagged ANY_ARGS: an Int and a Range both bind.
     for arg in [Value::int(2), Value::range(1, 2)] {
         assert!(
@@ -678,9 +675,9 @@ fn argument_admission_follows_the_row_flags() {
     assert!(try_dispatch(&list, combinations, &[seq]).is_none());
     // `Str.samecase` has no ANY_ARGS: a Range is not a plain scalar.
     let text = sample(DispatchShape::Str);
-    assert!(try_dispatch(&text, Symbol::intern("samecase"), &[Value::range(1, 2)]).is_none());
+    assert!(try_dispatch(&text, crate::sym!("samecase"), &[Value::range(1, 2)]).is_none());
     assert!(matches!(
-        try_dispatch(&text, Symbol::intern("samecase"), &[Value::str_from("b")]),
+        try_dispatch(&text, crate::sym!("samecase"), &[Value::str_from("b")]),
         Some(Ok(_))
     ));
 }
@@ -690,7 +687,7 @@ fn argument_admission_follows_the_row_flags() {
 #[test]
 fn an_interpreter_row_needs_an_interpreter() {
     let list = sample(DispatchShape::List);
-    let collate = Symbol::intern("collate");
+    let collate = crate::sym!("collate");
     assert!(names_a_row(collate, 0));
     assert!(try_dispatch(&list, collate, &[]).is_none());
     assert!(answer(&list, collate, &[]).is_none());

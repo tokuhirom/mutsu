@@ -328,9 +328,9 @@ mod tests {
         );
         // The lookup forms find a key that exists and miss one that does not,
         // without interning the miss.
-        let _ = Symbol::intern("GLOBAL::plain/2");
-        let _ = Symbol::intern("GLOBAL::plain/2:Int,Str");
-        let _ = Symbol::intern("GLOBAL::plain/2#1f3a");
+        let _ = crate::sym!("GLOBAL::plain/2");
+        let _ = crate::sym!("GLOBAL::plain/2:Int,Str");
+        let _ = crate::sym!("GLOBAL::plain/2#1f3a");
         assert_eq!(
             qualified_arity_lookup("GLOBAL", "plain", 2).map(|s| s.as_str()),
             Some("GLOBAL::plain/2")
@@ -380,13 +380,13 @@ mod tests {
 
     #[test]
     fn amp_sym_is_the_code_variable_key_and_is_memoized() {
-        let name = Symbol::intern("amp-sym-test-routine");
+        let name = crate::sym!("amp-sym-test-routine");
         let amp = amp_sym(name);
         assert_eq!(amp.as_str(), "&amp-sym-test-routine");
         // The memoized answer is the same symbol, and a different name does
         // not alias it.
         assert_eq!(amp_sym(name), amp);
-        let other = amp_sym(Symbol::intern("amp-sym-test-other"));
+        let other = amp_sym(crate::sym!("amp-sym-test-other"));
         assert_eq!(other.as_str(), "&amp-sym-test-other");
         assert_ne!(other, amp);
     }

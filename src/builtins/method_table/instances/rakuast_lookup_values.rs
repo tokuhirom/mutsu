@@ -16,7 +16,6 @@ use super::super::{Handler, MethodRow, Named, RowFlags};
 use super::rakuast_accessors::compiled_value;
 use crate::rakuast::RakuAstClass;
 use crate::runtime::Interpreter;
-use crate::symbol::Symbol;
 use crate::value::ItemValueExt;
 use crate::value::{RuntimeError, Value, ValueView};
 
@@ -37,7 +36,7 @@ pub(super) fn resolution_value(
             }
             // `$_`, `$/`, `$!`: an untyped container.
             "RakuAST::VarDeclaration::Implicit::Special" => {
-                Some(Ok(Value::package(Symbol::intern("Any"))))
+                Some(Ok(Value::package(crate::sym!("Any"))))
             }
             _ => None,
         },

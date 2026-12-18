@@ -126,7 +126,7 @@ fn require_make_match_topic(topic: Value) -> Result<(), RuntimeError> {
     attrs.insert("got".to_string(), topic);
     let mut err = RuntimeError::new(msg);
     err.exception = Some(Box::new(Value::make_instance(
-        crate::symbol::Symbol::intern("X::Make::MatchRequired"),
+        crate::sym!("X::Make::MatchRequired"),
         attrs,
     )));
     Err(err)

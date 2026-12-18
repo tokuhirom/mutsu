@@ -8,7 +8,7 @@ use std::io::{Read, Write};
 /// Create a `Buf[uint8]` Value from raw bytes, the type rakudo delivers for a
 /// process stream's `:bin` chunks (#16150).
 fn make_buf_value(bytes: &[u8]) -> Value {
-    crate::value::value_buf::make_buf_from_bytes(Symbol::intern("Buf[uint8]"), bytes)
+    crate::value::value_buf::make_buf_from_bytes(crate::sym!("Buf[uint8]"), bytes)
 }
 
 /// The Supply channels one Proc::Async reader thread emits its decoded chunks to.
@@ -214,7 +214,7 @@ pub(in crate::runtime) fn malformed_utf8_quit_value() -> Value {
         "message".to_string(),
         Value::str("Malformed UTF-8 in process output".to_string()),
     );
-    Value::make_instance(Symbol::intern("X::Str::Decode::Malformed"), attrs)
+    Value::make_instance(crate::sym!("X::Str::Decode::Malformed"), attrs)
 }
 
 impl Interpreter {
@@ -491,7 +491,7 @@ impl Interpreter {
                         "message".to_string(),
                         Value::str(format!("Failed to spawn '{}': {}", program, os_error_msg)),
                     );
-                    let os_error = Value::make_instance(Symbol::intern("X::OS"), ex_attrs);
+                    let os_error = Value::make_instance(crate::sym!("X::OS"), ex_attrs);
                     attrs.insert("spawn_error".to_string(), os_error.clone());
                     // Published before the break below, for the same reason as
                     // `started`: whoever wakes on the broken `.ready` promise may
@@ -1056,7 +1056,7 @@ impl Interpreter {
                             proc_attrs.insert("supply_id".to_string(), Value::int(sid as i64));
                         }
                         proc_attrs.insert("supply_taps".to_string(), Value::array(supply_taps));
-                        let proc_val = Value::make_instance(Symbol::intern("Proc"), proc_attrs);
+                        let proc_val = Value::make_instance(crate::sym!("Proc"), proc_attrs);
 
                         match refused {
                             Some(e) => promise.break_with(

@@ -241,7 +241,7 @@ mod tests {
             .parse_regex_with_mode(pattern, RegexParseMode::Match)
             .expect("pattern should parse");
         let chars: Vec<char> = text.chars().collect();
-        interp.ltm_prefix_len_at(&parsed, &chars, 0, Symbol::intern(""))
+        interp.ltm_prefix_len_at(&parsed, &chars, 0, crate::sym!(""))
     }
 
     #[test]
@@ -420,7 +420,7 @@ mod tests {
             .parse_regex_with_mode("<item>", RegexParseMode::Match)
             .expect("outer pattern should parse");
         let chars: Vec<char> = "a   b".chars().collect();
-        let (len, stopped) = interp.ltm_prefix_len_at(&outer, &chars, 0, Symbol::intern("G"));
+        let (len, stopped) = interp.ltm_prefix_len_at(&outer, &chars, 0, crate::sym!("G"));
         assert!(stopped);
         assert_eq!(len, Some(1));
     }
@@ -434,7 +434,7 @@ mod tests {
             .expect("pattern should parse");
         let chars: Vec<char> = text.chars().collect();
         interp
-            .ltm_measure(&parsed, &chars, 0, Symbol::intern(""))
+            .ltm_measure(&parsed, &chars, 0, crate::sym!(""))
             .litlen
     }
 
@@ -447,7 +447,7 @@ mod tests {
             .expect("pattern should parse");
         let chars: Vec<char> = text.chars().collect();
         interp
-            .ltm_measure(&parsed, &chars, 0, Symbol::intern("G"))
+            .ltm_measure(&parsed, &chars, 0, crate::sym!("G"))
             .litlen
     }
 

@@ -353,10 +353,12 @@ impl Interpreter {
 /// ordinary `Int`/`Str`/... and the routine came from `augment class Any`.
 // Cost: O(1) for an instance, type object or a memoized role-mixed instance;
 // otherwise `what_type_name`'s.
-pub(crate) fn raw_invocant_class_name(target: &Value) -> String {
+pub(crate) fn raw_invocant_class_name(target: &Value) -> std::borrow::Cow<'static, str> {
+    use std::borrow::Cow;
     match target.view() {
-        ValueView::Instance { class_name, .. } => class_name.resolve(),
-        ValueView::Package(name) => name.resolve(),
+        // Borrowed from the symbol table: no allocation per call (#22593).
+        ValueView::Instance { class_name, .. } => Cow::Borrowed(class_name.as_str()),
+        ValueView::Package(name) => Cow::Borrowed(name.as_str()),
         ValueView::Mixin(inner, mixins) => {
             // A role-mixed class instance: the name is a function of its
             // override node (never mutated in place) and its class, and
@@ -364,7 +366,7 @@ pub(crate) fn raw_invocant_class_name(target: &Value) -> String {
             // CArray `AT-POS`, #16215). The entry owns a clone of the node
             // so its address stays this composition's.
             let ValueView::Instance { class_name, .. } = inner.view() else {
-                return crate::value::what_type_name(target);
+                return Cow::Owned(crate::value::what_type_name(target));
             };
             type Memo = rustc_hash::FxHashMap<
                 (usize, Symbol),
@@ -375,7 +377,7 @@ pub(crate) fn raw_invocant_class_name(target: &Value) -> String {
             }
             let key = (&**mixins as *const crate::value::MixinOverrides as usize, class_name);
             if let Some(hit) = NAMES.with(|m| m.borrow().get(&key).map(|(_, n)| n.clone())) {
-                return hit;
+                return Cow::Owned(hit);
             }
             let name = crate::value::what_type_name(target);
             NAMES.with(|m| {
@@ -385,9 +387,9 @@ pub(crate) fn raw_invocant_class_name(target: &Value) -> String {
                 }
                 m.insert(key, (mixins.clone(), name.clone()));
             });
-            name
+            Cow::Owned(name)
         }
-        _ => crate::value::what_type_name(target),
+        _ => Cow::Owned(crate::value::what_type_name(target)),
     }
 }
 

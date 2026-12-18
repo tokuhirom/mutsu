@@ -677,10 +677,7 @@ impl Interpreter {
                     Value::array(suggestions.iter().cloned().map(Value::str).collect()),
                 );
                 undecl_attrs.insert("message".to_string(), Value::str(undecl_msg.clone()));
-                let sorrow = Value::make_instance(
-                    crate::symbol::Symbol::intern("X::Undeclared"),
-                    undecl_attrs,
-                );
+                let sorrow = Value::make_instance(crate::sym!("X::Undeclared"), undecl_attrs);
                 // Group message mirrors Raku: the sorrow message plus "Malformed my".
                 let group_msg = format!("{}\nMalformed my", undecl_msg);
                 let mut group_attrs = ValueMap::default();

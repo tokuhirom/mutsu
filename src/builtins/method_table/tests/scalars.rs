@@ -13,7 +13,7 @@ fn native_integer_coercers_are_cool_rows() {
     for &name in crate::native_types::NATIVE_INT_COERCE_METHODS {
         let method = Symbol::intern(name);
         assert!(
-            owner_row(Symbol::intern("Cool"), method, 0).is_some(),
+            owner_row(crate::sym!("Cool"), method, 0).is_some(),
             "Cool.{name}"
         );
     }

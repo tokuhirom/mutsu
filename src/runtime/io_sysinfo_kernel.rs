@@ -1,6 +1,5 @@
 use crate::builtin_enum_values::BuiltinEnumValueExt;
 use super::*;
-use crate::symbol::Symbol;
 
 
 /// Process-constant `Kernel` instance (built lazily since Slice 2 of
@@ -69,12 +68,12 @@ pub(super) fn make_kernel_instance() -> Value {
             continue;
         }
         if signals.len() <= slot {
-            signals.resize(slot + 1, Value::package(Symbol::intern("Any")));
+            signals.resize(slot + 1, Value::package(crate::sym!("Any")));
         }
         signals[slot] = signal_enum.variant_value(index);
     }
     if signals.is_empty() {
-        signals.push(Value::package(Symbol::intern("Any")));
+        signals.push(Value::package(crate::sym!("Any")));
     }
 
     let mut attrs = HashMap::new();
@@ -85,10 +84,10 @@ pub(super) fn make_kernel_instance() -> Value {
         "signature".to_string(),
         // Rakudo leaves every `.signature` of the system objects unset:
         // the `Blob` type object, which stringifies to "" with a warning.
-        Value::package(Symbol::intern("Blob")),
+        Value::package(crate::sym!("Blob")),
     );
     // Rakudo leaves a `Kernel`'s `desc` unset: the `Str` type object.
-    attrs.insert("desc".to_string(), Value::package(Symbol::intern("Str")));
+    attrs.insert("desc".to_string(), Value::package(crate::sym!("Str")));
     attrs.insert("release".to_string(), Value::str(release));
     attrs.insert("hardware".to_string(), Value::str(hardware));
     attrs.insert("arch".to_string(), Value::str(arch_str));
@@ -99,20 +98,20 @@ pub(super) fn make_kernel_instance() -> Value {
     // endian: Endian enum value matching the host system
     let endian_val = if cfg!(target_endian = "little") {
         Value::enum_parts(
-            crate::symbol::Symbol::intern("Endian"),
-            crate::symbol::Symbol::intern("LittleEndian"),
+            crate::sym!("Endian"),
+            crate::sym!("LittleEndian"),
             crate::value::EnumValue::Int(1),
             1,
         )
     } else {
         Value::enum_parts(
-            crate::symbol::Symbol::intern("Endian"),
-            crate::symbol::Symbol::intern("BigEndian"),
+            crate::sym!("Endian"),
+            crate::sym!("BigEndian"),
             crate::value::EnumValue::Int(2),
             2,
         )
     };
     attrs.insert("endian".to_string(), endian_val);
 
-    Value::make_instance(Symbol::intern("Kernel"), attrs)
+    Value::make_instance(crate::sym!("Kernel"), attrs)
 }

@@ -149,7 +149,7 @@ impl Interpreter {
         let scheduler = self
             .user_scheduler()
             .or_else(|| self.current_thread_scheduler());
-        self.start_callable_promise(block, Symbol::intern("Promise"), scheduler)
+        self.start_callable_promise(block, crate::sym!("Promise"), scheduler)
     }
 
     /// Build the `RuntimeError` for a broken Promise observed by `await`.
@@ -424,7 +424,7 @@ impl Interpreter {
         attrs.insert("taps".to_string(), Value::array(Vec::new()));
         attrs.insert("supply_id".to_string(), Value::int(supply_id as i64));
         attrs.insert("signal_numbers".to_string(), Value::array(signals));
-        Ok(Value::make_instance(Symbol::intern("Supply"), attrs))
+        Ok(Value::make_instance(crate::sym!("Supply"), attrs))
     }
 }
 
@@ -488,7 +488,7 @@ fn unwrap_async_status_result(value: Value) -> Result<Value, RuntimeError> {
             let mut attrs = std::collections::HashMap::new();
             attrs.insert("payload".to_string(), Value::str(message.clone()));
             attrs.insert("message".to_string(), Value::str(message));
-            let ex = Value::make_instance(Symbol::intern("X::AdHoc"), attrs);
+            let ex = Value::make_instance(crate::sym!("X::AdHoc"), attrs);
             err.exception = Some(Box::new(ex));
         }
         return Err(err);

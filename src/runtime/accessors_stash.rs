@@ -332,7 +332,7 @@ impl Interpreter {
         }
         let package = Self::normalize_stash_package(&package);
         let name = Self::qualify_stash_name(&package, key);
-        let how = Value::package(Symbol::intern("Metamodel::PackageHOW"));
+        let how = Value::package(crate::sym!("Metamodel::PackageHOW"));
         let minted = self.call_method_with_values(
             how,
             "new_type",
@@ -545,11 +545,11 @@ impl Interpreter {
         // A failed symbolic lookup (`::('NoSuchName')`, `::('')`) is
         // X::NoSuchSymbol in Raku, not a bare X::AdHoc. `symbol` carries the name.
         ex_attrs.insert("symbol".to_string(), Value::str(name.to_string()));
-        let exception = Value::make_instance(Symbol::intern("X::NoSuchSymbol"), ex_attrs);
+        let exception = Value::make_instance(crate::sym!("X::NoSuchSymbol"), ex_attrs);
         let mut failure_attrs = HashMap::new();
         failure_attrs.insert("exception".to_string(), exception);
         failure_attrs.insert("handled".to_string(), Value::FALSE);
-        Value::make_instance(Symbol::intern("Failure"), failure_attrs)
+        Value::make_instance(crate::sym!("Failure"), failure_attrs)
     }
 
     /// A Failure of `X::Symbol::NotDynamic` for `symbol` (spelled with its
@@ -563,11 +563,11 @@ impl Interpreter {
             Value::str(format!("Symbol '{symbol}' is not dynamic")),
         );
         ex_attrs.insert("symbol".to_string(), Value::str(symbol.to_string()));
-        let exception = Value::make_instance(Symbol::intern("X::Symbol::NotDynamic"), ex_attrs);
+        let exception = Value::make_instance(crate::sym!("X::Symbol::NotDynamic"), ex_attrs);
         let mut failure_attrs = HashMap::new();
         failure_attrs.insert("exception".to_string(), exception);
         failure_attrs.insert("handled".to_string(), Value::FALSE);
-        Value::make_instance(Symbol::intern("Failure"), failure_attrs)
+        Value::make_instance(crate::sym!("Failure"), failure_attrs)
     }
 }
 

@@ -1,4 +1,3 @@
-use crate::symbol::Symbol;
 use crate::value::{Value, ValueView};
 use num_traits::{ToPrimitive, Zero};
 use std::collections::HashMap;
@@ -8,10 +7,10 @@ use std::collections::HashMap;
 pub(crate) fn out_of_range_failure(message: &str) -> Value {
     let mut ex_attrs = HashMap::new();
     ex_attrs.insert("message".to_string(), Value::str(message.to_string()));
-    let ex = Value::make_instance(Symbol::intern("X::OutOfRange"), ex_attrs);
+    let ex = Value::make_instance(crate::sym!("X::OutOfRange"), ex_attrs);
     let mut failure_attrs = HashMap::new();
     failure_attrs.insert("exception".to_string(), ex);
-    Value::make_instance(Symbol::intern("Failure"), failure_attrs)
+    Value::make_instance(crate::sym!("Failure"), failure_attrs)
 }
 
 /// ACCEPTS for allomorphic types (IntStr, RatStr, NumStr, ComplexStr).

@@ -54,7 +54,7 @@ impl Interpreter {
         // A react/supply `whenever` on it subscribes to the promise itself
         // (`run_whenever_with_value`), which is the same one-shot source.
         attrs.insert(PROMISE_SOURCE.to_string(), Value::promise(promise.clone()));
-        Value::make_instance(Symbol::intern("Supply"), attrs)
+        Value::make_instance(crate::sym!("Supply"), attrs)
     }
 
     /// The promise a `Promise.Supply` was made from, if `supply` is one.

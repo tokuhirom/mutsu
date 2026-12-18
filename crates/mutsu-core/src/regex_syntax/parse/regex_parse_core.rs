@@ -4024,7 +4024,7 @@ impl RegexParser<'_> {
                                                     Value::str(msg.clone()),
                                                 );
                                                 let ex = Value::make_instance(
-                                                    Symbol::intern("X::Undeclared"),
+                                                    crate::sym!("X::Undeclared"),
                                                     attrs,
                                                 );
                                                 let mut err = RuntimeError::new(msg.to_string());
@@ -4555,7 +4555,7 @@ impl RegexParser<'_> {
                                                     let mut err = RuntimeError::new(msg);
                                                     let mut attrs = std::collections::HashMap::new();
                                                     attrs.insert("message".to_string(), Value::str(msg.to_string()));
-                                                    let ex = Value::make_instance(Symbol::intern("X::Syntax::Regex::Proto"), attrs);
+                                                    let ex = Value::make_instance(crate::sym!("X::Syntax::Regex::Proto"), attrs);
                                                     err.exception = Some(Box::new(ex));
                                                     *e.borrow_mut() = Some(err);
                                                 });

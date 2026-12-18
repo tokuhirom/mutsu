@@ -484,7 +484,7 @@ impl Interpreter {
             Ok(def
                 .refinement
                 .clone()
-                .unwrap_or_else(|| Value::package(Symbol::intern("Mu"))))
+                .unwrap_or_else(|| Value::package(crate::sym!("Mu"))))
     }
 }
 

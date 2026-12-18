@@ -295,7 +295,7 @@ impl Interpreter {
         let mut attrs = crate::value::AttrMap::new();
         attrs.insert("cell".to_string(), Value::container_ref(cell));
         let routine =
-            |name: &str| Value::routine_parts(Symbol::intern(""), Symbol::intern(name), false);
+            |name: &str| Value::routine_parts(crate::sym!(""), Symbol::intern(name), false);
         Ok(Value::proxy_parts(
             routine(LEXREF_FETCH),
             routine(LEXREF_STORE),

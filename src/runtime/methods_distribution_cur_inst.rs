@@ -265,7 +265,7 @@ impl Interpreter {
                 attrs.insert("meta".to_string(), meta);
                 attrs.insert("dist-id".to_string(), Value::str(dist_id));
                 results.push(Value::make_instance(
-                    crate::symbol::Symbol::intern("CompUnit::Repository::Installation::LazyDistribution"),
+                    crate::sym!("CompUnit::Repository::Installation::LazyDistribution"),
                     attrs,
                 ));
             }
@@ -407,7 +407,7 @@ impl Interpreter {
         );
         attrs.insert("repo".to_string(), repo.clone());
         attrs.insert("distribution".to_string(), dist);
-        let compunit = Value::make_instance(crate::symbol::Symbol::intern("CompUnit"), attrs);
+        let compunit = Value::make_instance(crate::sym!("CompUnit"), attrs);
         self.module.cur_repo_loaded_push(prefix, compunit.clone());
         Ok(compunit)
     }

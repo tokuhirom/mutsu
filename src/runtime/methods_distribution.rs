@@ -39,7 +39,7 @@ impl Interpreter {
         let mut attrs = HashMap::new();
         attrs.insert("name".to_string(), Value::str_from("GLOBALish"));
         attrs.insert("globalish-symbols".to_string(), symbols.clone());
-        Value::make_instance(crate::symbol::Symbol::intern("Stash"), attrs)
+        Value::make_instance(crate::sym!("Stash"), attrs)
     }
 
     /// Publish symbols carried by a globalish-package into GLOBAL, making them
@@ -184,7 +184,7 @@ impl Interpreter {
                     attrs.insert("meta".to_string(), meta);
                     attrs.insert("dist-id".to_string(), Value::str(dist_id));
                     results.push(Value::make_instance(
-                        crate::symbol::Symbol::intern("CompUnit::Repository::Installation::LazyDistribution"),
+                        crate::sym!("CompUnit::Repository::Installation::LazyDistribution"),
                         attrs,
                     ));
                 }

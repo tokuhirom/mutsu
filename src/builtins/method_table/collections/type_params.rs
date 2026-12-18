@@ -105,7 +105,7 @@ pub(crate) fn type_object_row(
         ValueView::CustomType(data) => data.name,
         // A shaped or lazy array has no shape and is still an `Array`.
         ValueView::Array(..) => {
-            return crate::builtins::method_table::owner_row(Symbol::intern("Array"), method, 0);
+            return crate::builtins::method_table::owner_row(crate::sym!("Array"), method, 0);
         }
         _ => return None,
     };

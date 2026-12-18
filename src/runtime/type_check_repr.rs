@@ -25,7 +25,7 @@ use crate::runtime::container_needs_raku_dispatch;
 /// The interned `raku` method name.
 fn raku_sym() -> crate::symbol::Symbol {
     static SYM: std::sync::OnceLock<crate::symbol::Symbol> = std::sync::OnceLock::new();
-    *SYM.get_or_init(|| crate::symbol::Symbol::intern("raku"))
+    *SYM.get_or_init(|| crate::sym!("raku"))
 }
 
 impl Interpreter {

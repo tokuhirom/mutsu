@@ -60,7 +60,7 @@ pub(crate) fn attribute_meta_object(
     meta: HashMap<String, Value>,
 ) -> Value {
     Value::make_instance_with_id(
-        Symbol::intern("Attribute"),
+        crate::sym!("Attribute"),
         meta,
         attribute_instance_id(identity),
     )
@@ -110,7 +110,7 @@ pub(super) fn make_bootstrapattr_list() -> Vec<Value> {
             meta.insert(BOOTSTRAPATTR_MARKER.to_string(), Value::TRUE);
             attribute_meta_object(
                 AttributeIdentity {
-                    owner: Symbol::intern("Attribute"),
+                    owner: crate::sym!("Attribute"),
                     sigil: '$',
                     name: Symbol::intern(attr_name),
                 },
@@ -150,7 +150,7 @@ pub(super) fn make_builtin_attribute_object(
         Value::package(Symbol::intern(type_name)),
     );
     meta.insert("has_accessor".to_string(), Value::truth(has_accessor));
-    meta.insert("required".to_string(), Value::package(Symbol::intern("Mu")));
+    meta.insert("required".to_string(), Value::package(crate::sym!("Mu")));
     attribute_meta_object(
         AttributeIdentity {
             owner: Symbol::intern(owner),

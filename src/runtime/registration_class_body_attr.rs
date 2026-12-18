@@ -462,7 +462,7 @@ impl Interpreter {
                             },
                         );
                         let err = Value::make_instance(
-                            crate::symbol::Symbol::intern("X::TypeCheck::Attribute::Default"),
+                            crate::sym!("X::TypeCheck::Attribute::Default"),
                             attrs,
                         );
                         let mut runtime_err = RuntimeError::new(format!(

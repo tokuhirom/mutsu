@@ -32,7 +32,7 @@ impl CallerScope {
                     .into_iter()
                     .flat_map(crate::qualified::package_ancestors),
             )
-            .chain(std::iter::once(Symbol::intern("GLOBAL")))
+            .chain(std::iter::once(crate::sym!("GLOBAL")))
     }
 }
 
@@ -66,7 +66,7 @@ impl Interpreter {
                 unit: self.io.unit_of_source_sym(frame.def_file),
             },
             None => CallerScope {
-                package: Symbol::intern("GLOBAL"),
+                package: crate::sym!("GLOBAL"),
                 lexical_package: None,
                 unit: crate::runtime::main_unit(),
             },

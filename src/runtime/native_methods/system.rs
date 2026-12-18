@@ -1,5 +1,4 @@
 use crate::runtime::*;
-use crate::symbol::Symbol;
 use crate::value::ValueView;
 
 impl Interpreter {
@@ -139,7 +138,7 @@ impl Interpreter {
     compiler_attrs.insert(
         "signature".to_string(),
         // The `Blob` type object, as in Rakudo.
-        Value::package(Symbol::intern("Blob")),
+        Value::package(crate::sym!("Blob")),
     );
     compiler_attrs.insert(
         "desc".to_string(),
@@ -153,7 +152,7 @@ impl Interpreter {
     );
     compiler_attrs.insert("codename".to_string(), Value::str_from("mutsu"));
     compiler_attrs.insert("id".to_string(), Value::str(Self::compiler_id()));
-    Value::make_instance(Symbol::intern("Compiler"), compiler_attrs)
+    Value::make_instance(crate::sym!("Compiler"), compiler_attrs)
     }
 }
 

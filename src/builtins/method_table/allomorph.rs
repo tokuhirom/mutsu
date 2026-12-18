@@ -83,7 +83,7 @@ pub(super) fn redirect(target: &Value, method: Symbol, arity: usize) -> Option<(
         return None;
     }
     if ALLOMORPH_DECLARED.contains(&name) {
-        let id = super::owner_row(Symbol::intern("Allomorph"), method, arity)?;
+        let id = super::owner_row(crate::sym!("Allomorph"), method, arity)?;
         return Some((target.clone(), id));
     }
     // `Str.Stringy` is `self`, and an allomorph is a `Str`: the allomorph itself.

@@ -77,7 +77,7 @@ impl Interpreter {
                     "expected".to_string(),
                     Value::package(Symbol::intern(constraint)),
                 );
-                let ex = Value::make_instance(Symbol::intern("X::TypeCheck::Binding"), attrs);
+                let ex = Value::make_instance(crate::sym!("X::TypeCheck::Binding"), attrs);
                 let mut err = RuntimeError::new(msg);
                 err.exception = Some(Box::new(ex));
                 return Err(err);

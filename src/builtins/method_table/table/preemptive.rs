@@ -15,7 +15,7 @@ pub(crate) fn preemptive_mu_row(method: Symbol, arity: usize) -> Option<RowId> {
     {
         return None;
     }
-    owner_rows_at(Symbol::intern("Mu"), method, arity)
+    owner_rows_at(crate::sym!("Mu"), method, arity)
         .find(|&id| row(id).flags.contains(RowFlags::PREEMPTS_PURE))
 }
 

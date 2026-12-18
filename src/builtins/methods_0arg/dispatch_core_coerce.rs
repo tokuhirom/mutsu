@@ -47,13 +47,13 @@ fn str_numeric_exception_attrs(s: &str) -> ValueMap {
 /// string (the exception only fires when the Failure is sunk/used).
 pub(crate) fn str_numeric_failure(s: &str) -> Value {
     let ex = Value::make_instance(
-        Symbol::intern("X::Str::Numeric"),
+        crate::sym!("X::Str::Numeric"),
         str_numeric_exception_attrs(s),
     );
     let mut failure_attrs = std::collections::HashMap::new();
     failure_attrs.insert("exception".to_string(), ex);
     failure_attrs.insert("handled".to_string(), Value::FALSE);
-    Value::make_instance(Symbol::intern("Failure"), failure_attrs)
+    Value::make_instance(crate::sym!("Failure"), failure_attrs)
 }
 
 /// The thrown `X::Str::Numeric` for a string that cannot be numified, for a
@@ -67,7 +67,7 @@ pub(crate) fn str_numeric_error(s: &str) -> RuntimeError {
         .unwrap_or_default();
     let mut err = RuntimeError::new(message);
     err.exception = Some(Box::new(Value::make_instance(
-        Symbol::intern("X::Str::Numeric"),
+        crate::sym!("X::Str::Numeric"),
         attrs,
     )));
     err
@@ -104,7 +104,7 @@ pub(crate) fn complex_not_real_exception(
         Value::package(Symbol::intern(target_type)),
     );
     attrs.insert("source".to_string(), source.clone());
-    Value::make_instance(Symbol::intern("X::Numeric::Real"), attrs)
+    Value::make_instance(crate::sym!("X::Numeric::Real"), attrs)
 }
 
 /// The eager-throw form of [`complex_not_real_exception`], for coercions that

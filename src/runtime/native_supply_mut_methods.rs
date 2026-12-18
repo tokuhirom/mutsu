@@ -4,7 +4,6 @@ use crate::value::HostValueExt;
 use super::native_methods::*;
 use super::supply_tap_stream::{TapStep, TapStream};
 use super::*;
-use crate::symbol::Symbol;
 use crate::value::AttrMap;
 
 impl Interpreter {
@@ -344,7 +343,7 @@ impl Interpreter {
                         Value::array(vec![Value::int(close_id as i64)]),
                     );
                     let tap_instance =
-                        Value::make_instance(Symbol::intern("Tap"), tap_handle_attrs);
+                        Value::make_instance(crate::sym!("Tap"), tap_handle_attrs);
                     return Ok((tap_instance, attrs));
                 }
                 if !is_proc_output
@@ -370,7 +369,7 @@ impl Interpreter {
                                 vec![Value::str(collected)]);
                         }
                     }
-                    let tap_instance = Value::make_instance(Symbol::intern("Tap"), HashMap::new());
+                    let tap_instance = Value::make_instance(crate::sym!("Tap"), HashMap::new());
                     return Ok((tap_instance, attrs));
                 }
 
@@ -722,7 +721,7 @@ impl Interpreter {
                                         h.insert("tap_id".to_string(), Value::int(tid as i64));
                                         h.insert("pump_id".to_string(), Value::int(pump_id as i64));
                                         upstream_taps
-                                            .push(Value::make_instance(Symbol::intern("Tap"), h));
+                                            .push(Value::make_instance(crate::sym!("Tap"), h));
                                     } else {
                                         upstream_taps.push(Value::array(vec![
                                             Value::int(supplier_id as i64),
@@ -791,7 +790,7 @@ impl Interpreter {
                                         }
                                         return Ok((
                                             Value::make_instance(
-                                                Symbol::intern("Tap"),
+                                                crate::sym!("Tap"),
                                                 HashMap::new(),
                                             ),
                                             attrs,
@@ -1102,7 +1101,7 @@ impl Interpreter {
                                         }
                                         return Ok((
                                             Value::make_instance(
-                                                Symbol::intern("Tap"),
+                                                crate::sym!("Tap"),
                                                 HashMap::new(),
                                             ),
                                             attrs,
@@ -1583,7 +1582,7 @@ impl Interpreter {
                         return Err(on_demand_quit_err
                             .unwrap_or_else(|| Self::runtime_error_from_supply_reason(quit_reason)));
                     }
-                    let tap_instance = Value::make_instance(Symbol::intern("Tap"), HashMap::new());
+                    let tap_instance = Value::make_instance(crate::sym!("Tap"), HashMap::new());
                     return Ok((tap_instance, attrs));
                 }
 
@@ -1675,7 +1674,7 @@ impl Interpreter {
                 if let Some(pump_id) = scheduled_pump_id {
                     tap_handle_attrs.insert("pump_id".to_string(), Value::int(pump_id as i64));
                 }
-                let tap_instance = Value::make_instance(Symbol::intern("Tap"), tap_handle_attrs);
+                let tap_instance = Value::make_instance(crate::sym!("Tap"), tap_handle_attrs);
                 Ok((tap_instance, attrs))
             }
             "on-close" => {
@@ -1691,7 +1690,7 @@ impl Interpreter {
                 callbacks.push(close_cb);
                 new_attrs.insert("on_close_callbacks".to_string(), Value::array(callbacks));
                 Ok((
-                    Value::make_instance(Symbol::intern("Supply"), new_attrs),
+                    Value::make_instance(crate::sym!("Supply"), new_attrs),
                     attrs,
                 ))
             }
@@ -1730,7 +1729,7 @@ impl Interpreter {
                 new_attrs.insert("taps".to_string(), Value::array(Vec::new()));
                 new_attrs.insert("live".to_string(), Value::FALSE);
                 Ok((
-                    Value::make_instance(Symbol::intern("Supply"), new_attrs),
+                    Value::make_instance(crate::sym!("Supply"), new_attrs),
                     attrs,
                 ))
             }
@@ -1863,18 +1862,18 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let mut supplier_attrs = HashMap::new();
         supplier_attrs.insert("supplier_id".to_string(), Value::int(supplier_id as i64));
-        let supplier = Value::make_instance(Symbol::intern("Supplier"), supplier_attrs);
+        let supplier = Value::make_instance(crate::sym!("Supplier"), supplier_attrs);
         let body = vec![crate::ast::Stmt::Expr(crate::ast::Expr::MethodCall {
             target: Box::new(crate::ast::Expr::Host(crate::ast::HostValue::new(supplier))),
-            name: Symbol::intern("__mutsu_interval_tick"),
+            name: crate::sym!("__mutsu_interval_tick"),
             args: Vec::new(),
             modifier: None,
             quoted: false, sugar: false,
         })];
         let tick = Value::sub_value(crate::gc::Gc::new(crate::value::SubData {
             fixtures: None,
-            package: Symbol::intern("GLOBAL"),
-            name: Symbol::intern(""),
+            package: crate::sym!("GLOBAL"),
+            name: crate::sym!(""),
             params: crate::value::empty_params(),
             param_defs: crate::value::empty_param_defs(),
             body: std::sync::Arc::new(body),
@@ -1952,7 +1951,7 @@ fn resolve_tap_channel_supply_id(attrs: &AttrMap) -> Option<u64> {
 pub(in crate::runtime) fn build_scheduled_pump_shim(pump_id: u64, kind: &str) -> Value {
     let mut attrs = HashMap::new();
     attrs.insert("pump_id".to_string(), Value::int(pump_id as i64));
-    let instance = Value::make_instance(Symbol::intern("__ScheduledTapPump"), attrs);
+    let instance = Value::make_instance(crate::sym!("__ScheduledTapPump"), attrs);
     build_scheduled_shim_sub(instance, scheduled_shim_method_name(kind))
 }
 
@@ -1967,7 +1966,7 @@ pub(in crate::runtime) fn build_scheduled_cue_shim(scheduler: Value, real_cb: Va
     let mut attrs = HashMap::new();
     attrs.insert("scheduler".to_string(), scheduler);
     attrs.insert("real_cb".to_string(), real_cb);
-    let instance = Value::make_instance(Symbol::intern("__ScheduledTapPump"), attrs);
+    let instance = Value::make_instance(crate::sym!("__ScheduledTapPump"), attrs);
     build_scheduled_shim_sub(instance, scheduled_shim_method_name(kind))
 }
 

@@ -373,7 +373,7 @@ pub(super) fn check_range_invalid_arg(left: &Value, right: &Value) -> Option<Run
             v.clone()
         };
         ex_attrs.insert("got".to_string(), got_val);
-        let exception = Value::make_instance(Symbol::intern("X::Range::InvalidArg"), ex_attrs);
+        let exception = Value::make_instance(crate::sym!("X::Range::InvalidArg"), ex_attrs);
         RuntimeError::from_exception_value(exception)
     })
 }

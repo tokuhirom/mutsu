@@ -129,8 +129,8 @@ impl Interpreter {
         }
 
         let composed = Value::make_sub_with_id(
-            Symbol::intern(""),
-            Symbol::intern("<composed>"),
+            crate::sym!(""),
+            crate::sym!("<composed>"),
             params,
             param_defs,
             Vec::new(),
@@ -2050,7 +2050,7 @@ impl crate::runtime::lexical_state::LexicalState {
         self.set_hll_sym(
             "default".to_string(),
             "SysConfig".to_string(),
-            Value::make_instance(Symbol::intern("Perl6::SysConfig"), HashMap::new()),
+            Value::make_instance(crate::sym!("Perl6::SysConfig"), HashMap::new()),
         );
         // Rakudo's compiler binds the frontend it runs on, and distributions
         // branch on it (`nqp::gethllsym('Raku', 'COMPILER-FRONTEND')`, e.g.
@@ -2261,9 +2261,9 @@ mod func_multi_cache_generation_tests {
     #[test]
     fn entries_are_served_only_while_their_family_is_unchanged() {
         let mut i = Interpreter::new();
-        let pkg = Symbol::intern("GLOBAL");
-        let name = Symbol::intern("f");
-        let key = (pkg, name, vec![Symbol::intern("Int")]);
+        let pkg = crate::sym!("GLOBAL");
+        let name = crate::sym!("f");
+        let key = (pkg, name, vec![crate::sym!("Int")]);
         let base = i.caches.fn_resolve_gen;
         let fam = i.dispatch.fn_family_gens.of_name(name);
         i.caches
@@ -2280,7 +2280,7 @@ mod func_multi_cache_generation_tests {
         );
 
         // Another family's registration moves the map generation only.
-        i.dispatch.fn_family_gens.bump(Symbol::intern("g"));
+        i.dispatch.fn_family_gens.bump(crate::sym!("g"));
         i.caches.fn_resolve_gen += 1;
         let moved = i.caches.fn_resolve_gen;
         let fam_now = i.dispatch.fn_family_gens.of_name(name);
@@ -2323,8 +2323,8 @@ mod func_multi_cache_generation_tests {
     #[test]
     fn func_multi_dispatch_type_cacheable_self_refreshes() {
         let mut i = Interpreter::new();
-        let pkg = Symbol::intern("GLOBAL");
-        let name = Symbol::intern("f");
+        let pkg = crate::sym!("GLOBAL");
+        let name = crate::sym!("f");
         // Seed a wrong verdict directly (bypassing the real scan) to prove the
         // read path recomputes it once the family moved rather than trusting it.
         let base = i.caches.fn_resolve_gen;

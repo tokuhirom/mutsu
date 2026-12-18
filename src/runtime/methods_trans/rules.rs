@@ -17,7 +17,7 @@ impl Interpreter {
         attrs.insert("message".to_string(), Value::str(msg.clone()));
         let mut err = RuntimeError::new(msg);
         err.exception = Some(Box::new(Value::make_instance(
-            crate::symbol::Symbol::intern("X::Str::Trans::InvalidArg"),
+            crate::sym!("X::Str::Trans::InvalidArg"),
             attrs,
         )));
         err
@@ -36,7 +36,7 @@ impl Interpreter {
         attrs.insert("message".to_string(), Value::str(msg.clone()));
         let mut err = RuntimeError::new(msg);
         err.exception = Some(Box::new(Value::make_instance(
-            crate::symbol::Symbol::intern("X::Str::Trans::IllegalKey"),
+            crate::sym!("X::Str::Trans::IllegalKey"),
             attrs,
         )));
         err

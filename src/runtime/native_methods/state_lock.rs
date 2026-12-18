@@ -318,7 +318,7 @@ pub(crate) fn async_release_lock(runtime: &LockRuntime) -> Result<(), RuntimeErr
             crate::value::Value::str_from("Cannot unlock an unlocked lock"),
         );
         let ex = crate::value::Value::make_instance(
-            crate::symbol::Symbol::intern("X::Lock::Async::NotLocked"),
+            crate::sym!("X::Lock::Async::NotLocked"),
             attrs,
         );
         err.exception = Some(Box::new(ex));

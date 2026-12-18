@@ -438,7 +438,7 @@ pub(crate) fn mix_pair_weight(v: &Value) -> Result<f64, RuntimeError> {
                     if n > 0.0 { "Inf" } else { "-Inf" }
                 ));
                 err.exception = Some(Box::new(Value::make_instance(
-                    crate::symbol::Symbol::intern("X::OutOfRange"),
+                    crate::sym!("X::OutOfRange"),
                     [
                         ("what".to_string(), Value::str_from("Value")),
                         ("got".to_string(), Value::num(n)),
@@ -452,7 +452,7 @@ pub(crate) fn mix_pair_weight(v: &Value) -> Result<f64, RuntimeError> {
                 let mut err =
                     RuntimeError::new("Value out of range. Is: NaN, should be in -Inf^..^Inf");
                 err.exception = Some(Box::new(Value::make_instance(
-                    crate::symbol::Symbol::intern("X::OutOfRange"),
+                    crate::sym!("X::OutOfRange"),
                     [
                         ("what".to_string(), Value::str_from("Value")),
                         ("got".to_string(), Value::num(n)),
@@ -473,7 +473,7 @@ pub(crate) fn mix_pair_weight(v: &Value) -> Result<f64, RuntimeError> {
                 "Cannot convert Complex to Real; use .re or .im to extract components",
             );
             err.exception = Some(Box::new(Value::make_instance(
-                crate::symbol::Symbol::intern("X::Numeric::Real"),
+                crate::sym!("X::Numeric::Real"),
                 [
                     ("source".to_string(), v.clone()),
                     (
@@ -496,7 +496,7 @@ pub(crate) fn mix_pair_weight(v: &Value) -> Result<f64, RuntimeError> {
                         *s
                     ));
                     err.exception = Some(Box::new(Value::make_instance(
-                        crate::symbol::Symbol::intern("X::Str::Numeric"),
+                        crate::sym!("X::Str::Numeric"),
                         [
                             ("source".to_string(), Value::str(s.to_string())),
                             (
@@ -518,7 +518,7 @@ pub(crate) fn mix_pair_weight(v: &Value) -> Result<f64, RuntimeError> {
                     *s
                 ));
                 err.exception = Some(Box::new(Value::make_instance(
-                    crate::symbol::Symbol::intern("X::Str::Numeric"),
+                    crate::sym!("X::Str::Numeric"),
                     [
                         ("source".to_string(), Value::str(s.to_string())),
                         (
@@ -669,7 +669,7 @@ pub(crate) fn to_mix(target: Value, what: &str) -> Result<Value, RuntimeError> {
     if Interpreter::is_lazy_for_set_ops(&target) {
         let mut err = RuntimeError::new(format!("Cannot .{} a lazy list", what));
         err.exception = Some(Box::new(Value::make_instance(
-            crate::symbol::Symbol::intern("X::Cannot::Lazy"),
+            crate::sym!("X::Cannot::Lazy"),
             [("what".to_string(), Value::str_from(what))]
                 .into_iter()
                 .collect::<crate::value::AttrMap>(),

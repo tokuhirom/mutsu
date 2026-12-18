@@ -22,7 +22,7 @@ impl Interpreter {
         {
             return err;
         }
-        let comp = Value::package(Symbol::intern("X::Comp"));
+        let comp = Value::package(crate::sym!("X::Comp"));
         if let Ok(mixed) = self.eval_does_values(exception, comp) {
             err.exception = Some(Box::new(mixed));
         }
