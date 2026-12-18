@@ -104,9 +104,7 @@ impl Interpreter {
         layout_id: u32,
         entry: u32,
     ) -> Option<Value> {
-        let Some(crate::value::InstancePeek { attributes, .. }) = target.as_instance() else {
-            return None;
-        };
+        let crate::value::InstancePeek { attributes, .. } = target.as_instance()?;
         let map = attributes.as_map();
         if map.has_undeclared() || map.layout()?.id() != layout_id {
             return None;
