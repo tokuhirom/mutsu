@@ -239,7 +239,7 @@ impl Value {
         // bridging to a user `Numeric`/`Bridge`) mean "did the user compose
         // it", which a builtin `Duration` answering `Real` would reroute into
         // a coercion loop.
-        if !matches!(self.view(), ValueView::Instance { .. }) {
+        if !self.0.is_instance_view() {
             if let Some(info) = crate::builtin_types::catalog::builtin_type_info(my_type)
                 && info.mro.contains(&type_name)
             {
@@ -269,24 +269,23 @@ impl Value {
         match type_name {
             "Any" => true,
             "Mu" => true,
-            "SetHash" => matches!(self.view(), ValueView::Set(_, true)),
-            "BagHash" => matches!(self.view(), ValueView::Bag(_, true)),
-            "MixHash" => matches!(self.view(), ValueView::Mix(_, true)),
+            "SetHash" => self.0.is_set_kind(true),
+            "BagHash" => self.0.is_bag_kind(true),
+            "MixHash" => self.0.is_mix_kind(true),
             // Every catalog type's `Cool`-ness is answered by the catalog
             // above. Match.^mro is (Match Capture Cool Any Mu); a grammar
             // cursor reports its GRAMMAR's class name, which the catalog does
             // not know, so the Match shape test stays. Capture itself is NOT
             // Cool (Capture.^mro is (Capture Any Mu)).
-            "Cool" => matches!(self.view(), ValueView::Instance { .. }) && self.is_match_instance(),
+            "Cool" => self.0.is_instance_view() && self.is_match_instance(),
             "Capture" => {
-                matches!(self.view(), ValueView::Capture { .. })
+                self.0.is_capture()
                     || matches!(
                         self.view(),
                         ValueView::Instance { class_name, .. }
                             if class_name == crate::sym!("Capture")
                     )
-                    || (matches!(self.view(), ValueView::Instance { .. })
-                        && self.is_match_instance())
+                    || (self.0.is_instance_view() && self.is_match_instance())
             }
             // A grammar's parse cursor reports the GRAMMAR's class name (raku:
             // `Grammar` IS a `Match` subclass), so the `my_type == type_name`
@@ -296,9 +295,7 @@ impl Value {
             // registered as `<anon|N>`) — and the shape test is exact anyway.
             // rakudo's `Match` does `NQPMatchRole` (the cursor role every
             // match and grammar cursor shares; EEL's `&make` tests it, #16888).
-            "Match" | "NQPMatchRole" => {
-                matches!(self.view(), ValueView::Instance { .. }) && self.is_match_instance()
-            }
+            "Match" | "NQPMatchRole" => self.0.is_instance_view() && self.is_match_instance(),
             "Exception" => self.instance_is_exception_by_name(),
             "X::AdHoc" | "CX::Warn" | "CX::Return" | "X::OS" => {
                 if let ValueView::Instance { class_name, .. } = self.view() {
@@ -313,7 +310,7 @@ impl Value {
             // `Set.new.isa(Map)` are both False in real raku, verified
             // 2026-08-22 (`Associative` lives in `does_role_hierarchy`).
             "Map" => {
-                matches!(self.view(), ValueView::Hash(..))
+                self.0.is_hash_view()
                     || matches!(
                         self.view(),
                         ValueView::Instance { attributes, .. }
@@ -401,7 +398,7 @@ impl Value {
                 self.view(),
                 ValueView::Instance { class_name, .. } if class_name == crate::sym!("Date") || class_name == crate::sym!("DateTime")
             ),
-            "Stringy" => matches!(self.view(), ValueView::Str(_)),
+            "Stringy" => self.0.is_str(),
             "Callable" => {
                 matches!(
                     self.view(),
