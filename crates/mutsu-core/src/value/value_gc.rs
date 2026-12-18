@@ -135,6 +135,18 @@ impl Value {
             visit(&node);
             return;
         }
+        // A scalar leaf owns no `Gc` edge (the `_` arm below), and a plain
+        // instance yields its attribute node (its arm): both from the tag,
+        // without the general view (ADR-22594).
+        if self.is_scalar_leaf() {
+            return;
+        }
+        if self.0.is_instance()
+            && let Some(instance) = self.as_instance()
+        {
+            visit(&instance.attributes.erased());
+            return;
+        }
         // Post-flip, the immutable multi-field payloads (Scalar, Capture, ...)
         // live behind one shared `Arc<...Box>`: when that box is shared by
         // N > 1 holders, tracing through every holder would over-count its

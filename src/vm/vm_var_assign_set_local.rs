@@ -1169,7 +1169,9 @@ impl Interpreter {
             // Read through a ContainerRef: `$outer := self` rewrites the frame's
             // `self` into the bind's shared cell, but it still holds the instance.
             && !self_val.with_deref(|v| {
-                matches!(
+                // A plain instance answers from its tag (ADR-22594).
+                v.is_instance_view_value()
+                    || matches!(
                     v.view(),
                     ValueView::Instance { .. }
                         | ValueView::Mixin(..)

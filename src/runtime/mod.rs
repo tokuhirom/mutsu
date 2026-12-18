@@ -2317,6 +2317,13 @@ pub(crate) fn has_container_type_metadata_with(
     value: &Value,
     instance_meta: &Arc<RwLock<Arc<HashMap<u64, ContainerTypeInfo>>>>,
 ) -> bool {
+    // A plain instance reads its id from the header (its arm below),
+    // without the general view (ADR-22594).
+    if value.plain_instance_class().is_some()
+        && let Some(instance) = value.as_instance()
+    {
+        return instance_meta.read().unwrap().contains_key(&instance.id);
+    }
     match value.view() {
         ValueView::Array(items, ..) => items.has_type_meta(),
         ValueView::Mix(items, _) => items.has_type_meta(),
