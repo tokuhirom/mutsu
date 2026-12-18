@@ -92,17 +92,18 @@ impl<'a> NfaBuilder<'a> {
     ) -> LtmNfa {
         let accept = self.push(NfaNode::Accept);
         let start = self.build_pattern(pattern, pkg, inherited_ic, true, accept);
-        LtmNfa::new(self.nodes, start, Vec::new())
+        LtmNfa::new(self.nodes, start, Vec::new(), pkg)
     }
 
     /// One NFA for all of a proto's `candidates`, the way Rakudo builds one for
     /// the proto (#9643): see [`Self::build_roots`].
     // Cost: as `build_roots`.
-    pub(super) fn build_proto(self, candidates: &[ParsedTokenCandidate]) -> LtmNfa {
+    pub(super) fn build_proto(self, candidates: &[ParsedTokenCandidate], root_pkg: Symbol) -> LtmNfa {
         self.build_roots(
             candidates
                 .iter()
                 .map(|(parsed, sub_pkg, _, _)| (&**parsed, *sub_pkg)),
+            root_pkg,
         )
     }
 
@@ -110,7 +111,7 @@ impl<'a> NfaBuilder<'a> {
     /// [`Self::build_roots`].
     // Cost: as `build_roots`.
     pub(super) fn build_alternation(self, branches: &[RegexPattern], pkg: Symbol) -> LtmNfa {
-        self.build_roots(branches.iter().map(|branch| (branch, pkg)))
+        self.build_roots(branches.iter().map(|branch| (branch, pkg)), pkg)
     }
 
     /// One NFA for several patterns that are measured side by side, each with
@@ -124,6 +125,7 @@ impl<'a> NfaBuilder<'a> {
     fn build_roots<'p>(
         mut self,
         patterns: impl ExactSizeIterator<Item = (&'p RegexPattern, Symbol)>,
+        root_pkg: Symbol,
     ) -> LtmNfa {
         let mut roots = Vec::with_capacity(patterns.len());
         for (idx, (parsed, sub_pkg)) in patterns.enumerate() {
@@ -136,7 +138,7 @@ impl<'a> NfaBuilder<'a> {
             let entry = self.build_pattern(parsed, sub_pkg, false, true, ret);
             roots.push(NfaRoot { entry, accept });
         }
-        LtmNfa::new(self.nodes, 0, roots)
+        LtmNfa::new(self.nodes, 0, roots, root_pkg)
     }
 
     fn push(&mut self, node: NfaNode) -> u32 {

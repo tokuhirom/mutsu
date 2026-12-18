@@ -184,10 +184,11 @@ impl LtmNfa {
         chars: &[char],
         start: usize,
         outer: &[Symbol],
+        run_pkg: Symbol,
     ) -> NfaRun {
         let saved_mode = LTM_DECLARATIVE_MODE.with(|f| f.replace(true));
         let enclosing_fate = ltm_fate_frame_open();
-        let mut run = self.walk(interp, chars, start, outer);
+        let mut run = self.walk(interp, chars, start, outer, run_pkg);
         let leaf_fate = ltm_fate_frame_close(enclosing_fate);
         LTM_DECLARATIVE_MODE.with(|f| f.set(saved_mode));
         if let Some(fate) = leaf_fate {
@@ -202,7 +203,11 @@ impl LtmNfa {
         chars: &[char],
         start: usize,
         outer: &[Symbol],
+        run_pkg: Symbol,
     ) -> NfaRun {
+        // A node naming the package the NFA was built for means the package
+        // it runs for (ADR-22704 D1).
+        let at = |pkg: Symbol| if pkg == self.root_pkg { run_pkg } else { pkg };
         let mut out = NfaRun::empty(self.roots.len());
         let proto = !self.roots.is_empty();
         let mut scratch = Scratch::take(self.nodes.len(), outer);
@@ -263,7 +268,7 @@ impl LtmNfa {
                     } => match kind {
                         LeafKind::Consume => {
                             if let Some(end) =
-                                interp.match_consuming_atom(atom, chars, pos, *pkg, *ic)
+                                interp.match_consuming_atom(atom, chars, pos, at(*pkg), *ic)
                             {
                                 if *ll {
                                     out.cross_ll(stacks.origin(stack), end);
@@ -273,13 +278,13 @@ impl LtmNfa {
                         }
                         LeafKind::Probe => {
                             if let Some(end) =
-                                interp.regex_match_atom_in_pkg(atom, chars, pos, *pkg, *ic)
+                                interp.regex_match_atom_in_pkg(atom, chars, pos, at(*pkg), *ic)
                             {
                                 reach(end, *next, stack, work);
                             }
                         }
                         LeafKind::Plural => {
-                            for end in plural_ends(interp, atom, chars, pos, *pkg) {
+                            for end in plural_ends(interp, atom, chars, pos, at(*pkg)) {
                                 reach(end, *next, stack, work);
                             }
                         }
@@ -295,7 +300,7 @@ impl LtmNfa {
                             out.fate_at(stacks.origin(stack), pos);
                         } else if matches!(**atom, RegexAtom::WsRule) {
                             if let Some(end) =
-                                interp.regex_match_atom_in_pkg(atom, chars, pos, *pkg, *ic)
+                                interp.regex_match_atom_in_pkg(atom, chars, pos, at(*pkg), *ic)
                             {
                                 reach(end, *next, stack, work);
                             }
@@ -303,7 +308,7 @@ impl LtmNfa {
                             // A `<ws>` call: the rule the grammar resolves it to
                             // is measured by its own NFA, as a dynamic call is.
                             let names = stacks.names(stack);
-                            let region = dyn_call(interp, atom, chars, pos, *pkg, *ic, &names);
+                            let region = dyn_call(interp, atom, chars, pos, at(*pkg), *ic, &names);
                             out.absorb_region(stacks.origin(stack), &region);
                             for end in region.ends {
                                 reach(end, *next, stack, work);
@@ -346,7 +351,7 @@ impl LtmNfa {
                         next,
                     } => {
                         let names = stacks.names(stack);
-                        let region = dyn_call(interp, atom, chars, pos, *pkg, *ic, &names);
+                        let region = dyn_call(interp, atom, chars, pos, at(*pkg), *ic, &names);
                         let origin = stacks.origin(stack);
                         out.absorb_region(origin, &region);
                         // A subrule's own `_LL` literals count, as they do
@@ -360,7 +365,7 @@ impl LtmNfa {
                     }
                     NfaNode::Sub { nfa, kind, next } => {
                         let names = stacks.names(stack);
-                        let region = run_sub(nfa, kind, interp, chars, pos, &names);
+                        let region = run_sub(nfa, kind, interp, chars, pos, &names, at(nfa.root_pkg));
                         out.absorb_region(stacks.origin(stack), &region);
                         for end in region.ends {
                             reach(end, *next, stack, work);
@@ -414,11 +419,12 @@ fn run_sub(
     chars: &[char],
     pos: usize,
     names: &[Symbol],
+    run_pkg: Symbol,
 ) -> NfaRun {
     match kind {
         SubKind::Scoped(scope) => {
             let saved = interp.install_env_scope(scope);
-            let run = nfa.run(interp, chars, pos, names);
+            let run = nfa.run(interp, chars, pos, names, run_pkg);
             interp.uninstall_regex_closure_scope(Some(saved));
             run
         }
@@ -435,7 +441,7 @@ fn run_sub(
             };
             let stripped = target.stripped();
             let from = stripped.original_to_stripped(pos);
-            let run = nfa.run(interp, stripped.chars(), from, names);
+            let run = nfa.run(interp, stripped.chars(), from, names, run_pkg);
             let back = |end: usize| stripped.stripped_to_original(end).max(pos);
             // An ignoremark literal has no `_LL` form: nothing in the region
             // counts toward `litlen`.
@@ -485,7 +491,7 @@ fn dyn_call(
         let mut names = names.to_vec();
         names.push(spec.lookup_sym);
         let nfa = interp.ltm_nfa_for(&parsed, sub_pkg, ic);
-        return nfa.run(interp, chars, pos, &names);
+        return nfa.run(interp, chars, pos, &names, sub_pkg);
     }
     let prior_error = ignores_args
         .then(|| crate::runtime::regex_parse::PENDING_REGEX_ERROR.with(|e| e.borrow_mut().take()))
@@ -517,7 +523,7 @@ fn dyn_call(
     names.push(spec.lookup_sym);
     for (parsed, sub_pkg, _, _) in candidates.iter() {
         let nfa = interp.ltm_nfa_for(parsed, *sub_pkg, ic);
-        let run = nfa.run(interp, chars, pos, &names);
+        let run = nfa.run(interp, chars, pos, &names, *sub_pkg);
         out.ends.extend(run.ends);
         out.fate = out.fate.max(run.fate);
         out.seqalt |= run.seqalt;

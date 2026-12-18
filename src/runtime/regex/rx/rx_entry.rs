@@ -247,7 +247,7 @@ impl Interpreter {
         pkg: Symbol,
     ) -> Vec<(usize, RegexCaptures)> {
         let nfa = self.ltm_nfa_for(pattern, pkg, false);
-        let run = nfa.run(self, chars, start, &[]);
+        let run = nfa.run(self, chars, start, &[], pkg);
         if let Some(fate) = run.fate {
             super::super::regex_ltm_fate::ltm_record_fate(fate);
         }

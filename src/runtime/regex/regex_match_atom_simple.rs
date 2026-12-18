@@ -796,7 +796,7 @@ impl Interpreter {
                         // measured by its own NFA, whose fate is this class's.
                         let consumes = if measuring {
                             let nfa = self.ltm_nfa_for(&pattern, *sub_pkg, false);
-                            let run = nfa.run(self, chars, pos, &[]);
+                            let run = nfa.run(self, chars, pos, &[], *sub_pkg);
                             if let Some(fate) = run.fate {
                                 ltm_record_fate(fate);
                             }

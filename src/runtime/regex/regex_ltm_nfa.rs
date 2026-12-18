@@ -129,6 +129,10 @@ pub(crate) struct LtmNfa {
     /// Per root, the characters a match of it can begin with, `None` for a
     /// root that has no such set (`regex_ltm_nfa_guard::root_gates`).
     pub(super) root_gates: Option<Box<[Option<super::regex_prefilter_firstset::FirstSet>]>>,
+    /// The package the NFA was built for. A node naming it means "the package
+    /// the NFA runs for": a run for another package reads that package there
+    /// (ADR-22704 D1), so an NFA built for one mixin can run for a sibling.
+    pub(super) root_pkg: Symbol,
 }
 
 impl LtmNfa {
@@ -150,7 +154,12 @@ impl LtmNfa {
 impl LtmNfa {
     /// An NFA of `nodes`, with the guards its nodes have.
     // Cost: O(s), s = nodes.
-    pub(super) fn new(nodes: Vec<NfaNode>, start: u32, roots: Vec<NfaRoot>) -> Self {
+    pub(super) fn new(
+        nodes: Vec<NfaNode>,
+        start: u32,
+        roots: Vec<NfaRoot>,
+        root_pkg: Symbol,
+    ) -> Self {
         let guards = super::regex_ltm_nfa_guard::node_guards(&nodes);
         let root_gates = super::regex_ltm_nfa_guard::root_gates(&nodes, &roots);
         LtmNfa {
@@ -159,6 +168,7 @@ impl LtmNfa {
             roots,
             guards,
             root_gates,
+            root_pkg,
         }
     }
 
@@ -305,7 +315,7 @@ impl Interpreter {
         pkg: Symbol,
     ) -> LtmMeasure {
         let nfa = self.ltm_nfa_for(pattern, pkg, false);
-        let run = nfa.run(self, chars, pos, &[]);
+        let run = nfa.run(self, chars, pos, &[], pkg);
         let furthest = run.ends.iter().copied().max().max(run.fate);
         let measure = LtmMeasure::of(
             pos,
