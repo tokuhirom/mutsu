@@ -282,9 +282,13 @@ pub struct ElemSlot {
     pub slot: u32,
     /// The store's `IndexAssignLocal` name operand (0 for a read-only slot).
     pub name_idx: u32,
-    /// Whether the body stores into it; otherwise it only reads it. A slot is
-    /// never both: a replayed iteration must not read its own earlier store.
+    /// Whether the body stores into it; otherwise it only reads it.
     pub store: bool,
+    /// Whether the body both reads and stores it (`@a[$i] = @a[$i] + 1`):
+    /// its reads go through the stored node, not a view, and its one store
+    /// ends the iteration, so a replayed iteration never reads its own
+    /// earlier store (`vm_loop_kernel_types::carried_slots`).
+    pub live: bool,
     /// Whether it is a `%` hash subscripted by an `Int` key (`%h{$i}`)
     /// rather than an `@` array.
     pub hash: bool,

@@ -92,6 +92,9 @@ pub(super) enum ElemShape {
     Grid,
     /// `%h{$i}`: a hash keyed by the decimal strings of `Int`s.
     Hash,
+    /// `@a[$i]` on an array the region also stores (`ElemSlot::live`): read
+    /// through its stored node, with no view.
+    Live,
 }
 
 /// A read element slot: its local, shape and element kind.
@@ -312,6 +315,60 @@ pub(super) fn pow_const_exponent(code: &CompiledCode, ip: usize) -> Option<u32> 
     }
 }
 
+/// Whether every array the region both reads and stores (`ElemSlot::live`)
+/// is stored by exactly one `@a[$i] = v`, as the region's last op that does
+/// anything: only sinks follow it. A kernel iteration bails only before that
+/// store then, and the generic rerun of a bailed iteration reads the array
+/// as the iteration found it. The region has one segment (no nested loop
+/// whose body would run the store more than once per iteration), never
+/// pushes onto such an array, and never takes its `.elems` (both read a
+/// view, which a live array has none of).
+// Cost: O(n), n = ops in the region.
+fn live_stores_end(code: &CompiledCode, shape: &LoopShape, elems: &[ElemSlot]) -> bool {
+    let segments = shape.segments();
+    let [(start, end, _)] = segments.as_slice() else {
+        return false;
+    };
+    let Some(ops) = code.ops.get(*start..*end) else {
+        return false;
+    };
+    let live = |s: u32| elems.iter().any(|e| e.live && e.slot == s);
+    let mut store_at = None;
+    for (k, op) in ops.iter().enumerate() {
+        match op {
+            OpCode::IndexAssignLocal {
+                slot,
+                is_positional: true,
+                ..
+            } if live(*slot) => {
+                if store_at.is_some() {
+                    return false;
+                }
+                store_at = Some(k);
+            }
+            OpCode::ArrayPush {
+                target_slot: Some(slot),
+                ..
+            } if live(*slot) => return false,
+            OpCode::ForLoop(_) | OpCode::WhileLoop { .. } => return false,
+            _ => {
+                if super::vm_loop_kernel_elems::elems_call(code, start + k).is_some_and(live) {
+                    return false;
+                }
+            }
+        }
+    }
+    let Some(at) = store_at else {
+        return false;
+    };
+    ops[at + 1..].iter().all(|op| {
+        matches!(
+            op,
+            OpCode::SinkPopAssign | OpCode::SinkPop(..) | OpCode::Pop | OpCode::RestoreForParam
+        )
+    })
+}
+
 /// The slots a region reads or writes that it does not declare and that are
 /// not its loop variable: the frame state the kernel carries in and out.
 /// `None` when the region contains an op no loop kernel admits, so the loop
@@ -325,14 +382,28 @@ pub(super) fn carried_slots(
 ) -> Option<(Vec<u32>, Vec<ElemSlot>, Vec<u32>)> {
     let mut elems: Vec<ElemSlot> = Vec::new();
     let mut elem = |slot: u32, name_idx: u32, store: bool, hash: bool| -> Option<()> {
-        match elems.iter().find(|e| e.slot == slot) {
-            Some(e) if e.store != store || e.hash != hash => None,
+        match elems.iter_mut().find(|e| e.slot == slot) {
+            Some(e) if e.hash != hash => None,
+            // An array both read and stored: live, if `live_stores_end`
+            // admits it once the region is scanned.
+            Some(e) if e.store != store => {
+                if hash {
+                    return None;
+                }
+                e.live = true;
+                e.store = true;
+                if store {
+                    e.name_idx = name_idx;
+                }
+                Some(())
+            }
             Some(_) => Some(()),
             None => {
                 elems.push(ElemSlot {
                     slot,
                     name_idx,
                     store,
+                    live: false,
                     hash,
                 });
                 Some(())
@@ -572,6 +643,9 @@ pub(super) fn carried_slots(
         }
     }
     if named_store && upvalue_index {
+        return None;
+    }
+    if elems.iter().any(|e| e.live) && !live_stores_end(code, shape, &elems) {
         return None;
     }
     let var = match shape.loop_var() {
