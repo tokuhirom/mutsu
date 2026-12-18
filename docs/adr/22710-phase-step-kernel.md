@@ -1,6 +1,6 @@
 # ADR-22710: A BUILD/TWEAK phase step that only computes attributes runs as a method kernel with buffered stores
 
-- **Status**: Proposed (2026-12-18)
+- **Status**: Accepted (2026-12-19, user)
 - Date: 2026-12-18
 - Issue: [#22710](https://github.com/tokuhirom/mutsu/issues/22710), part of
   [#18267](https://github.com/tokuhirom/mutsu/issues/18267) (method-call frame floor)
