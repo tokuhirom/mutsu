@@ -41,8 +41,7 @@ use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use super::super::*;
 use crate::runtime::regex_types::{RegexAtom, RegexPattern, RegexQuant, RegexToken};
 
-/// A `(package, rule name)` node of the call graph, interned.
-type RuleNode = (Symbol, Symbol);
+use super::regex_left_call_memo::{self as memo, Memo, RuleNode};
 
 /// The rules one rule can call at its start position.
 type LeftCalls = std::sync::Arc<Vec<RuleNode>>;
@@ -53,18 +52,16 @@ const MAX_REACHABLE_RULES: usize = 512;
 thread_local! {
     /// `(pkg, name) -> the rules its candidates can call at their start
     /// position`, `None` when some construct's target cannot be named. Keyed
-    /// by the token generation like every other call-graph memo.
-    static LEFT_CALLS: RefCell<(u64, HashMap<RuleNode, Option<LeftCalls>>)> =
-        RefCell::new((0, HashMap::default()));
+    /// by the token generation, and kept across a generation change while
+    /// the rules it read resolve the same way (`regex_left_call_memo`).
+    static LEFT_CALLS: Memo<Option<LeftCalls>> = RefCell::new(HashMap::default());
 
     /// `(pkg, name) -> proven unable to re-enter itself at the same position`.
-    static NO_LEFT_REENTRY: RefCell<(u64, HashMap<RuleNode, bool>)> =
-        RefCell::new((0, HashMap::default()));
+    static NO_LEFT_REENTRY: Memo<bool> = RefCell::new(HashMap::default());
 
     /// `(pkg, name) -> may match the empty string` (`true` when not proven
     /// otherwise), keyed by the token generation.
-    static RULE_NULLABLE: RefCell<(u64, HashMap<RuleNode, bool>)> =
-        RefCell::new((0, HashMap::default()));
+    static RULE_NULLABLE: Memo<bool> = RefCell::new(HashMap::default());
 }
 
 /// Answers whether a call of `(pkg, rule)` may match the empty string; `true`
@@ -86,23 +83,17 @@ impl Interpreter {
     pub(super) fn subrule_cannot_left_reenter(&mut self, name: Symbol, pkg: Symbol) -> bool {
         let generation = token_defs_gen();
         let key: RuleNode = (pkg, name);
-        if let Some(hit) = NO_LEFT_REENTRY.with(|c| {
-            let c = c.borrow();
-            (c.0 == generation)
-                .then(|| c.1.get(&key).copied())
-                .flatten()
-        }) {
+        if let Some((hit, restamped)) = self.left_memo_get(&NO_LEFT_REENTRY, key, generation) {
+            // ADR-22704 D4: a kept "cannot re-enter" must still be provable.
+            if cfg!(debug_assertions) && restamped && hit {
+                let (fresh, _) = memo::collecting(|| self.left_cone_is_acyclic(key));
+                debug_assert!(fresh, "kept left-reentry verdict for {key:?} no longer holds");
+            }
             return hit;
         }
-        let verdict = self.left_cone_is_acyclic(key);
-        NO_LEFT_REENTRY.with(|c| {
-            let mut c = c.borrow_mut();
-            if c.0 != generation {
-                c.0 = generation;
-                c.1.clear();
-            }
-            c.1.insert(key, verdict);
-        });
+        let (verdict, deps) = memo::collecting(|| self.left_cone_is_acyclic(key));
+        memo::absorb(&deps);
+        NO_LEFT_REENTRY.with(|c| memo::store(&mut c.borrow_mut(), key, generation, verdict, deps));
         verdict
     }
 
@@ -131,23 +122,17 @@ impl Interpreter {
     /// The rules the candidates of `node` can call at their start position.
     fn direct_left_calls(&mut self, node: RuleNode) -> Option<std::sync::Arc<Vec<RuleNode>>> {
         let generation = token_defs_gen();
-        if let Some(hit) = LEFT_CALLS.with(|c| {
-            let c = c.borrow();
-            (c.0 == generation)
-                .then(|| c.1.get(&node).cloned())
-                .flatten()
-        }) {
+        if let Some((hit, restamped)) = self.left_memo_get(&LEFT_CALLS, node, generation) {
+            // ADR-22704 D4: a kept edge list must equal a fresh one.
+            if cfg!(debug_assertions) && restamped {
+                let (fresh, _) = memo::collecting(|| self.compute_direct_left_calls(node));
+                debug_assert_eq!(fresh, hit, "kept left calls of {node:?} changed");
+            }
             return hit;
         }
-        let computed = self.compute_direct_left_calls(node);
-        LEFT_CALLS.with(|c| {
-            let mut c = c.borrow_mut();
-            if c.0 != generation {
-                c.0 = generation;
-                c.1.clear();
-            }
-            c.1.insert(node, computed.clone());
-        });
+        let (computed, deps) = memo::collecting(|| self.compute_direct_left_calls(node));
+        memo::absorb(&deps);
+        LEFT_CALLS.with(|c| memo::store(&mut c.borrow_mut(), node, generation, computed.clone(), deps));
         computed
     }
 
@@ -178,18 +163,29 @@ impl Interpreter {
         // A rule whose parameters are bound at run time has one body for
         // every argument list; it is the node's body here.
         if let Some(body) = self.runtime_param_rule_body(name, pkg) {
+            memo::poison();
             return match body {
                 Some((parsed, sub_pkg)) => RuleBodies::Patterns(vec![(parsed, sub_pkg)]),
                 None => RuleBodies::Unknown,
             };
         }
         let candidates = match self.resolve_parsed_token_candidates_in_pkg(name, name_sym, pkg) {
-            Some(candidates) => candidates,
+            Some(candidates) => {
+                let user_method = candidates
+                    .is_empty()
+                    .then(|| self.grammar_has_user_method_sym(pkg.as_str(), name_sym));
+                memo::record((pkg, name_sym), &candidates, user_method);
+                candidates
+            }
             None if self.rule_body_edges_are_generation_stable(name, pkg) => {
+                memo::poison();
                 let spec = crate::runtime::regex::regex_resolve::parse_named_regex_lookup_spec(name);
                 self.parsed_subrule_candidates(&spec, pkg, &[]).0
             }
-            None => return RuleBodies::Unknown,
+            None => {
+                memo::poison();
+                return RuleBodies::Unknown;
+            }
         };
         if candidates.is_empty() {
             // A builtin assertion calls no user rule; a plain grammar METHOD
@@ -220,18 +216,37 @@ impl Interpreter {
     // query walks the left cone of the rule, O(r * t).
     fn rule_may_match_empty(&mut self, node: RuleNode, in_progress: &mut HashSet<RuleNode>) -> bool {
         let generation = token_defs_gen();
-        if let Some(hit) = RULE_NULLABLE.with(|c| {
-            let c = c.borrow();
-            (c.0 == generation)
-                .then(|| c.1.get(&node).copied())
-                .flatten()
-        }) {
+        if let Some((hit, restamped)) = self.left_memo_get(&RULE_NULLABLE, node, generation) {
+            // ADR-22704 D4: a kept "consumes" must still be provable.
+            if cfg!(debug_assertions) && restamped && !hit {
+                let (fresh, _) = memo::collecting(|| {
+                    self.rule_may_match_empty_uncached(node, &mut HashSet::default())
+                });
+                debug_assert!(!fresh, "kept nullability of {node:?} changed");
+            }
             return hit;
         }
         if !in_progress.insert(node) {
             return true;
         }
-        let verdict = match self.rule_bodies(node.1.as_str(), node.1, node.0) {
+        let (verdict, deps) =
+            memo::collecting(|| self.rule_may_match_empty_uncached(node, in_progress));
+        memo::absorb(&deps);
+        in_progress.remove(&node);
+        RULE_NULLABLE.with(|c| memo::store(&mut c.borrow_mut(), node, generation, verdict, deps));
+        verdict
+    }
+
+    /// [`Self::rule_may_match_empty`] without the memo, for a node already in
+    /// `in_progress`.
+    // Cost: O(t) for the node's own bodies, t = their tokens, plus the
+    // memoized queries of its left callees.
+    fn rule_may_match_empty_uncached(
+        &mut self,
+        node: RuleNode,
+        in_progress: &mut HashSet<RuleNode>,
+    ) -> bool {
+        match self.rule_bodies(node.1.as_str(), node.1, node.0) {
             RuleBodies::Unknown | RuleBodies::Builtin => true,
             RuleBodies::Patterns(bodies) => {
                 let mut sink = CallSink::default();
@@ -250,17 +265,7 @@ impl Interpreter {
                 }
                 nullable
             }
-        };
-        in_progress.remove(&node);
-        RULE_NULLABLE.with(|c| {
-            let mut c = c.borrow_mut();
-            if c.0 != generation {
-                c.0 = generation;
-                c.1.clear();
-            }
-            c.1.insert(node, verdict);
-        });
-        verdict
+        }
     }
 
     /// The edges `sink` collected. A call with arguments is an edge to the
@@ -270,6 +275,10 @@ impl Interpreter {
     /// unknown here.
     // Cost: O(e log e), e = the edges; O(1) expected per argument call.
     fn left_calls_from_sink(&mut self, sink: CallSink) -> Option<LeftCalls> {
+        if !sink.arg_calls.is_empty() {
+            // Read through `runtime_rule_params`, which the deps do not cover.
+            memo::poison();
+        }
         for &(callee_pkg, callee) in &sink.arg_calls {
             self.runtime_rule_params(callee.as_str(), callee_pkg)?;
         }
