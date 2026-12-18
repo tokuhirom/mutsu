@@ -93,22 +93,20 @@ pub(super) fn kernel_hash_kind_hint(interp: &Interpreter, slot: u32) -> Option<S
 /// when a read keyed by an `Int` string is plain there: no object-hash key
 /// type. A store (`store`) also needs what the lean store needs: no type meta,
 /// `is default`, bare values, storage cells or v6.e pseudo-stash.
-// Cost: O(1) (one refcount bump; one uncontended cell lock for a cell).
+// Cost: O(1) (no refcount move for the slot's own hash; one refcount bump
+// and one uncontended cell lock for a cell).
 #[inline(always)]
-fn plain_hash_node(
-    interp: &Interpreter,
-    slot: u32,
-    store: bool,
-) -> Option<crate::gc::Gc<HashData>> {
+fn plain_hash_node(interp: &Interpreter, slot: u32, store: bool) -> Option<HashNode<'_>> {
     let word = interp.locals.get(slot as usize)?;
     let hash = match word.view() {
-        ValueView::Hash(hash) => hash.clone(),
+        // The slot's own hash, borrowed: no reference count moves per call.
+        ValueView::Hash(hash) => HashNode::Slot(hash),
         ValueView::ContainerRef(cell) => {
             if word.container_ref_is_itemized() {
                 return None;
             }
             match cell.lock().ok()?.view() {
-                ValueView::Hash(hash) => hash.clone(),
+                ValueView::Hash(hash) => HashNode::Cell(hash.clone()),
                 _ => return None,
             }
         }
@@ -127,6 +125,25 @@ fn plain_hash_node(
         return None;
     }
     Some(hash)
+}
+
+/// A local slot's plain hash node: borrowed from the slot when the slot
+/// holds the hash itself, a clone when a container cell holds it (the
+/// cell's lock is not held across the caller's work).
+enum HashNode<'a> {
+    Slot(crate::value::RefGuard<'a, crate::gc::Gc<HashData>>),
+    Cell(crate::gc::Gc<HashData>),
+}
+
+impl std::ops::Deref for HashNode<'_> {
+    type Target = crate::gc::Gc<HashData>;
+    // Cost: O(1).
+    fn deref(&self) -> &Self::Target {
+        match self {
+            HashNode::Slot(hash) => hash,
+            HashNode::Cell(hash) => hash,
+        }
+    }
 }
 
 /// The present value of `%h{$key}`, when it is an ordinary value (not a bound
