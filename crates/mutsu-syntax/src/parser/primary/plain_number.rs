@@ -11,7 +11,9 @@ use crate::ast::Expr;
 // Cost: O(n), n = length of the literal.
 pub(super) fn plain_literal(input: &str) -> Option<(&str, Expr)> {
     fn ends_literal(b: Option<&u8>) -> bool {
-        b.is_none_or(|&b| b.is_ascii() && !b.is_ascii_alphanumeric() && !matches!(b, b'_' | b'.' | b'\\'))
+        b.is_none_or(|&b| {
+            b.is_ascii() && !b.is_ascii_alphanumeric() && !matches!(b, b'_' | b'.' | b'\\')
+        })
     }
     let bytes = input.as_bytes();
     let digits = bytes.iter().take_while(|b| b.is_ascii_digit()).count();
@@ -27,7 +29,10 @@ pub(super) fn plain_literal(input: &str) -> Option<(&str, Expr)> {
     }
     let sign = usize::from(matches!(bytes.get(digits + 1), Some(b'+' | b'-')));
     let exp_start = digits + 1 + sign;
-    let exp_digits = bytes[exp_start..].iter().take_while(|b| b.is_ascii_digit()).count();
+    let exp_digits = bytes[exp_start..]
+        .iter()
+        .take_while(|b| b.is_ascii_digit())
+        .count();
     let end = exp_start + exp_digits;
     if exp_digits == 0 || !ends_literal(bytes.get(end)) {
         return None;
