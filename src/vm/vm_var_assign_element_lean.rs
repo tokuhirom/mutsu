@@ -321,7 +321,11 @@ impl Interpreter {
         }
         // `index_first` emits the index below the value; the general store
         // swaps them before it starts.
-        let (value_at, index_at) = if index_first { (n - 1, n - 2) } else { (n - 2, n - 1) };
+        let (value_at, index_at) = if index_first {
+            (n - 1, n - 2)
+        } else {
+            (n - 2, n - 1)
+        };
         let value = &self.stack[value_at];
         if !(lean_store_value_is_plain(value) || lean_store_value_is_object(value)) {
             return None;
