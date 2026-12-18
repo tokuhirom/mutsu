@@ -183,7 +183,10 @@ impl Interpreter {
         args: &[Value],
         site: &CallSite,
     ) -> Option<Vec<crate::symbol::Symbol>> {
-        let mut keys = Vec::with_capacity(args.len());
+        // A variable argument keys its declared type behind a marker too
+        // (three symbols), and a hot call site passes variables: sized for
+        // that, so the key is built without a reallocation (#22600).
+        let mut keys = Vec::with_capacity(args.len() * 3);
         self.multi_arg_type_keys_impl(args, &mut keys, NamedArgs::Refuse, site.literal_native_args)
             .then_some(keys)
     }
@@ -219,7 +222,7 @@ impl Interpreter {
         args: &[Value],
         site: &CallSite,
     ) -> Option<Vec<crate::symbol::Symbol>> {
-        let mut keys = Vec::with_capacity(args.len() + 2);
+        let mut keys = Vec::with_capacity(args.len() * 3 + 2);
         self.multi_arg_type_keys_impl(args, &mut keys, NamedArgs::Key, site.literal_native_args)
             .then_some(keys)
     }
