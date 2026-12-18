@@ -27,6 +27,16 @@ pub struct LightClosureShape {
     /// object, such a read boxes the slot into a cell by name, so the light
     /// call declines that argument.
     pub deferred_slots: u64,
+    /// The `GetBareWord` sites (their name constants) the body reads: a
+    /// plain name (`Less`, `Order::Less`, `Int`), whose memoized answer the
+    /// light call checks per call is the same in every env
+    /// (`Interpreter::bare_word_memo_env_free`).
+    pub bare_words: Box<[u32]>,
+    /// The upvalue indices of the `&name` code values the body calls
+    /// (`CallOnCodeVar` on a captured binding), with their name constants. Each must hold a code value
+    /// the call reaches by index alone: not a `multi` family's dispatcher,
+    /// which the call re-resolves by name (`family_dispatcher_is_current`).
+    pub code_var_upvalues: Box<[(u32, u32)]>,
 }
 
 impl LightClosureShape {
@@ -76,6 +86,8 @@ impl LightClosureShape {
         let mut lex_import_ops = false;
         let mut lexical_calls = Vec::new();
         let mut deferred_slots = 0u64;
+        let mut bare_words = Vec::new();
+        let mut code_var_upvalues = Vec::new();
         let mut lexical_call = |name_idx: u32| -> bool {
             match cc.lexical_routine_at(name_idx) {
                 Some(r) => {
@@ -94,6 +106,9 @@ impl LightClosureShape {
                 | OpCode::KeyUpvalue { index, .. }
                 | OpCode::KeyUpvalueAt { index, .. } => upvalues.push(*index),
                 OpCode::LexImportBuiltinOp { .. } => lex_import_ops = true,
+                OpCode::GetBareWord(idx) if cc.const_sym(*idx).with_str(plain_bare_word) => {
+                    bare_words.push(*idx);
+                }
                 OpCode::GetLocal(idx) if (*idx as usize) < cc.locals.len() => {}
                 OpCode::GetLocalDeferred(idx) if (*idx as usize) < cc.locals.len() => {
                     deferred_slots |= 1u64 << idx;
@@ -113,6 +128,21 @@ impl LightClosureShape {
                     if !(call_args_unsourced(cc, *arg_sources_idx) && lexical_call(*name_idx)) {
                         return None;
                     }
+                }
+                // `&name(...)` on the closure's captured binding: the callee is
+                // read by upvalue index, as a code value on the stack would be
+                // (a private `&!name` reads `self`'s attribute instead).
+                OpCode::CallOnCodeVar {
+                    name_idx,
+                    arg_sources_idx,
+                    upvalue: Some(index),
+                    local_slot: None,
+                    ..
+                } if call_args_unsourced(cc, *arg_sources_idx)
+                    && !cc.const_sym(*name_idx).with_str(|n| n.starts_with('!')) =>
+                {
+                    upvalues.push(*index);
+                    code_var_upvalues.push((*index, *name_idx));
                 }
                 OpCode::CallOnValue {
                     arg_sources_idx, ..
@@ -140,6 +170,8 @@ impl LightClosureShape {
             lex_import_ops,
             lexical_calls: lexical_calls.into_boxed_slice(),
             deferred_slots,
+            bare_words: bare_words.into_boxed_slice(),
+            code_var_upvalues: code_var_upvalues.into_boxed_slice(),
         })
     }
 
@@ -183,6 +215,8 @@ impl LightClosureShape {
                 | OpCode::Spaceship
                 | OpCode::Cmp
                 | OpCode::Leg
+                | OpCode::StrictEq
+                | OpCode::StrictNe
                 | OpCode::BitAnd
                 | OpCode::BitOr
                 | OpCode::BitXor
@@ -225,4 +259,19 @@ impl LightClosureShape {
 fn call_args_unsourced(cc: &CompiledCode, arg_sources_idx: Option<u32>) -> bool {
     !crate::opcode::arg_descriptor::arg_sources_name_any(cc, arg_sources_idx)
         && !crate::opcode::arg_descriptor::stack_arg_kinds(cc, arg_sources_idx).named
+}
+
+/// A bare word the light call may read through its site memo: letters,
+/// digits, `_`, `-` and `::` separators, no `CORE::` prefix (the setting's
+/// own lookup), no smiley, subscript or sigil.
+// Cost: O(|name|).
+fn plain_bare_word(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_alphabetic() || c == '_')
+        && !name.starts_with("CORE::")
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || c == '_' || c == '-' || c == ':')
+        && !name
+            .split("::")
+            .any(|part| part.is_empty() || part.contains(':'))
 }

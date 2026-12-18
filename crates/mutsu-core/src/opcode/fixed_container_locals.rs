@@ -1,7 +1,10 @@
 //! `CompiledCode::fixed_container_locals`: the `@`/`%` locals whose binding
 //! nothing can change once declared, so a closure may capture the container
 //! by value (ADR-12529 §2.1; the runtime half is `capture_upvalues` in
-//! `vm/vm_register_ops.rs`, #19693).
+//! `vm/vm_register_ops.rs`, #19693). A `my &name` local passes the same
+//! analysis: its declaration is its only write (any `&name = ...` is a slot
+//! store, which refuses it), so the code value it holds is its binding, and
+//! a closure calling `&name(...)` captures that value (#18267).
 //!
 //! Every in-place mutation of an Array or Hash (`push`, an element store, and
 //! since #19758 a whole-container `=` that stores into the existing container)
@@ -50,11 +53,11 @@ impl CompiledCode {
         self.fixed_container_locals = fixed;
     }
 
-    /// `@name` / `%name` with an ordinary identifier: no twigil, no package
-    /// qualification, not an anonymous container slot.
+    /// `@name` / `%name` / `&name` with an ordinary identifier: no twigil,
+    /// no package qualification, not an anonymous container slot.
     // Cost: O(len).
     fn is_plain_container_name(name: &str) -> bool {
-        let Some(rest) = name.strip_prefix(['@', '%']) else {
+        let Some(rest) = name.strip_prefix(['@', '%', '&']) else {
             return false;
         };
         rest.chars()
