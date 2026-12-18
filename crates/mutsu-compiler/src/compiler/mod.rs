@@ -1064,7 +1064,6 @@ mod declaration_plan_tests {
 }
 mod adverb_interp;
 mod amp_scope;
-mod pure_unit;
 mod attr_aggregate_slot;
 mod class_body_inline;
 mod deferred_slip;
@@ -1078,6 +1077,7 @@ mod mu_bind_decl;
 mod outer_frame_vars;
 mod parse_time_begin_value;
 mod proto_hoist;
+mod pure_unit;
 mod topic_choice;
 mod unit_hidden_names;
 use unit_hidden_names::routine_may_name;
