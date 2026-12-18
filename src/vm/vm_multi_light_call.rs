@@ -267,7 +267,11 @@ impl Interpreter {
         if !self.func_multi_dispatch_type_cacheable(pkg_sym, name_sym, name) {
             // A value-dependent family: its keyed plan picks the winner per
             // call (ADR-18580), once the light bind admits every candidate.
-            self.note_multi_plan_light_def_call((name, name_sym), args, def, site);
+            // The plan entry carries no proto to re-check, so a winner reached
+            // through a proto stays on the generic path.
+            if proto.is_none() {
+                self.note_multi_plan_light_def_call((name, name_sym), args, def, site);
+            }
             return;
         }
         let Some(keys) = self.multi_arg_type_keys_at(args, site) else {

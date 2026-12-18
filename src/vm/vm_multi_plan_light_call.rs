@@ -268,6 +268,7 @@ impl Interpreter {
                 key: candidate.name,
                 fingerprint: body.fingerprint,
                 body: Some(body),
+                proto: None,
             });
         }
         self.caches.multi_plan_light_cache.insert(
