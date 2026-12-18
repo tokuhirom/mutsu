@@ -91,7 +91,7 @@ pub(crate) fn promise_cause_value(reason: Value) -> Value {
     let mut attrs = HashMap::new();
     attrs.insert("payload".to_string(), Value::str(text.clone()));
     attrs.insert("message".to_string(), Value::str(text));
-    Value::make_instance(Symbol::intern("X::AdHoc"), attrs)
+    Value::make_instance(crate::sym!("X::AdHoc"), attrs)
 }
 
 /// The underlying object `Instance` of a (possibly role-mixed) exception
@@ -112,7 +112,7 @@ pub(crate) fn exception_instance_of(value: &Value) -> Option<Value> {
 pub(super) fn promise_vowed_error(shared: &SharedPromise) -> RuntimeError {
     let mut attrs = HashMap::new();
     attrs.insert("promise".to_string(), Value::promise(shared.clone()));
-    let ex = Value::make_instance(Symbol::intern("X::Promise::Vowed"), attrs);
+    let ex = Value::make_instance(crate::sym!("X::Promise::Vowed"), attrs);
     let mut err = RuntimeError::new(
         "Access denied to keep/break this Promise; already vowed".to_string(),
     );
@@ -125,7 +125,7 @@ pub(crate) fn promise_resolved_error(shared: &SharedPromise, status: &str) -> Ru
     let mut attrs = HashMap::new();
     attrs.insert("status".to_string(), Value::str(status.to_string()));
     attrs.insert("promise".to_string(), Value::promise(shared.clone()));
-    let ex = Value::make_instance(Symbol::intern("X::Promise::Resolved"), attrs);
+    let ex = Value::make_instance(crate::sym!("X::Promise::Resolved"), attrs);
     let mut err = RuntimeError::new(format!(
         "Cannot keep/break a Promise more than once (status: {})",
         status

@@ -9,7 +9,7 @@ fn seq_state_rows_refuse_consumed_lazy_queries_without_a_cascade() {
     assert!(body.take_iterator_source().is_ok());
     let target = Value::seq_body(body);
     for owner in ["Seq", "Mu"] {
-        let answer = invoke_owner_pure(&[owner], &target, Symbol::intern("is-lazy"));
+        let answer = invoke_owner_pure(&[owner], &target, crate::sym!("is-lazy"));
         assert!(
             matches!(answer, Some(Err(_))),
             "{owner}'s row must refuse a consumed Seq"
@@ -24,7 +24,7 @@ fn seq_state_rows_keep_an_already_indexed_io_stream_without_a_cascade() {
         words: false,
         kv: true,
     });
-    let answer = invoke_owner_pure(&["Any"], &target, Symbol::intern("kv"));
+    let answer = invoke_owner_pure(&["Any"], &target, crate::sym!("kv"));
     assert!(
         matches!(answer, Some(Ok(answer)) if matches!(
             (answer.view(), target.view()),
@@ -41,7 +41,7 @@ fn seq_state_rows_request_cache_without_a_cascade() {
     let body = SeqBody::deferred(SeqSource::Iterator(Value::int(0)));
     let target = Value::seq_body(body.clone());
     assert!(!body.is_cached());
-    let answer = invoke_owner_pure(&["Seq"], &target, Symbol::intern("cache"));
+    let answer = invoke_owner_pure(&["Seq"], &target, crate::sym!("cache"));
     assert!(body.is_cached());
     assert!(
         body.has_deferred_source(),
@@ -123,7 +123,7 @@ fn hash_sum_rejects_its_pair_list() {
     // `self.list.sum`), so the pure entry that runs it answers.
     let result = crate::builtins::methods_0arg::native_method_0arg(
         &sample(DispatchShape::Hash),
-        Symbol::intern("sum"),
+        crate::sym!("sum"),
     );
     assert!(
         matches!(result, Some(Err(_))),

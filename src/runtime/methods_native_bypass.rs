@@ -691,12 +691,12 @@ mod tests {
         assert!(!i.types.has_public_accessor("Foo", "bar"));
         assert_eq!(
             i.resolve_user_method_or_accessor("Foo", "bar"),
-            Some(UserMethodOrAccessor::ClassScopedAccessor(Symbol::intern("Foo")))
+            Some(UserMethodOrAccessor::ClassScopedAccessor(crate::sym!("Foo")))
         );
         let chain = vec![crate::type_id::TypeId::intern("Foo")];
         let seq = i.resolve_sequence(
             &chain,
-            Symbol::intern("bar"),
+            crate::sym!("bar"),
             super::resolution_sequence::MethodVisibility::Public,
             super::resolution_sequence::RoleFallback::Disabled,
         );

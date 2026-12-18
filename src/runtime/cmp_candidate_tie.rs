@@ -67,7 +67,7 @@ pub(crate) fn cmp_candidate_tie(left: &Value, right: &Value) -> Option<crate::va
     attrs.insert("message".to_string(), Value::str(message.clone()));
     let mut err = crate::value::RuntimeError::new(message);
     err.exception = Some(Box::new(Value::make_instance(
-        crate::symbol::Symbol::intern("X::Multi::Ambiguous"),
+        crate::sym!("X::Multi::Ambiguous"),
         attrs,
     )));
     Some(err)

@@ -2,7 +2,6 @@ use super::native_methods::supply_channel::{SupplyReceiver, supply_event_channel
 use super::native_methods::{
     SupplyEvent, next_supply_id, supply_channel_map_pub, take_supply_channel,
 };
-use crate::symbol::Symbol;
 use crate::value::{AttrMap, Value, ValueView};
 use std::collections::HashMap;
 use std::sync::mpsc;
@@ -112,5 +111,5 @@ pub(super) fn create_channel_merge_supply(sources: &[AttrMap]) -> Value {
     attrs.insert("taps".to_string(), Value::array(Vec::new()));
     attrs.insert("supply_id".to_string(), Value::int(merged_id as i64));
     attrs.insert("live".to_string(), Value::FALSE);
-    Value::make_instance(Symbol::intern("Supply"), attrs)
+    Value::make_instance(crate::sym!("Supply"), attrs)
 }

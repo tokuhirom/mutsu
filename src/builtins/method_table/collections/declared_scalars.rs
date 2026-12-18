@@ -2,7 +2,6 @@
 //! no machinery: the `of` of the quant hashes and `Pair.freeze`.
 
 use super::{Handler, MethodRow, RowFlags};
-use crate::symbol::Symbol;
 use crate::value::{RuntimeError, Value};
 
 macro_rules! row {
@@ -37,17 +36,17 @@ pub(super) static ROWS: &[MethodRow] = &[
 
 // Cost: O(1).
 fn set_of(_target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
-    Ok(Value::package(Symbol::intern("Bool")))
+    Ok(Value::package(crate::sym!("Bool")))
 }
 
 // Cost: O(1).
 fn bag_of(_target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
-    Ok(Value::package(Symbol::intern("UInt")))
+    Ok(Value::package(crate::sym!("UInt")))
 }
 
 // Cost: O(1).
 fn mix_of(_target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
-    Ok(Value::package(Symbol::intern("Real")))
+    Ok(Value::package(crate::sym!("Real")))
 }
 
 // Cost: O(1).

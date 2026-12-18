@@ -57,7 +57,7 @@ impl Interpreter {
     pub(crate) fn build_argfiles_handle(&mut self) -> Value {
         let mut attrs = self.cathandle_attrs(&[]);
         attrs.insert(ARGFILES_FROM_ARGS.to_string(), Value::TRUE);
-        Value::make_instance(Symbol::intern("IO::ArgFiles"), attrs)
+        Value::make_instance(crate::sym!("IO::ArgFiles"), attrs)
     }
 
     /// Whether `@*ARGS` is empty: a `$*ARGFILES` first used then is `$*IN`.
@@ -699,7 +699,7 @@ impl Interpreter {
             ex_attrs.insert("trying".to_string(), Value::str(method.to_string()));
             let mut err = RuntimeError::new(msg);
             err.exception = Some(Box::new(Value::make_instance(
-                Symbol::intern("X::IO::BinaryMode"),
+                crate::sym!("X::IO::BinaryMode"),
                 ex_attrs,
             )));
             return Err(err);
@@ -1054,7 +1054,7 @@ impl Interpreter {
                 let mut supply_attrs = HashMap::new();
                 supply_attrs.insert("live".to_string(), Value::FALSE);
                 supply_attrs.insert("values".to_string(), Value::array(values));
-                Value::make_instance(Symbol::intern("Supply"), supply_attrs)
+                Value::make_instance(crate::sym!("Supply"), supply_attrs)
             }
             "raku" => {
                 // A fully reconstructable `IO::CatHandle.new(...)` call. Unlike
@@ -1116,7 +1116,7 @@ impl Interpreter {
                 ex_attrs.insert("feature".to_string(), Value::str(feature.clone()));
                 let mut err = RuntimeError::new(format!("{} not yet implemented. Sorry.", feature));
                 err.exception = Some(Box::new(Value::make_instance(
-                    Symbol::intern("X::NYI"),
+                    crate::sym!("X::NYI"),
                     ex_attrs,
                 )));
                 return Err(err);
@@ -1136,7 +1136,7 @@ impl Interpreter {
                 ex_attrs.insert("message".to_string(), Value::str(msg.clone()));
                 let mut err = RuntimeError::new(msg);
                 err.exception = Some(Box::new(Value::make_instance(
-                    Symbol::intern("X::Obsolete"),
+                    crate::sym!("X::Obsolete"),
                     ex_attrs,
                 )));
                 return Err(err);

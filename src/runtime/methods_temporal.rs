@@ -4,7 +4,6 @@
 //! (ADR-11276 §9.127); their handlers read the instance's attributes and
 //! re-bless a derived value into the receiver's class.
 
-use crate::symbol::Symbol;
 use crate::value::{RuntimeError, Value, ValueView};
 
 impl super::Interpreter {
@@ -28,9 +27,9 @@ impl super::Interpreter {
             return None;
         }
         let mro = self.types.class_mro(class_name.as_str());
-        if mro.contains(&Symbol::intern("DateTime")) {
+        if mro.contains(&crate::sym!("DateTime")) {
             Some(&["DateTime"])
-        } else if mro.contains(&Symbol::intern("Date")) {
+        } else if mro.contains(&crate::sym!("Date")) {
             Some(&["Date"])
         } else {
             None

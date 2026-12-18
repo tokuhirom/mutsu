@@ -157,7 +157,7 @@ impl Interpreter {
     /// Create a Buf instance from raw bytes
     pub(crate) fn make_buf(bytes: Vec<u8>) -> Value {
         crate::value::value_buf::make_buf_from_bytes(
-            crate::symbol::Symbol::intern("Buf[uint8]"),
+            crate::sym!("Buf[uint8]"),
             &bytes,
         )
     }

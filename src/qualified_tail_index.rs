@@ -308,7 +308,7 @@ mod tests {
 
     #[test]
     fn indexes_every_package_run() {
-        let sym = Symbol::intern("&PkgIdxOuter::PkgIdxP::pkgx/2");
+        let sym = crate::sym!("&PkgIdxOuter::PkgIdxP::pkgx/2");
         for package in ["PkgIdxOuter", "PkgIdxOuter::PkgIdxP", "PkgIdxP"] {
             assert!(names_under_package(package).contains(&sym), "{package}");
         }
@@ -320,28 +320,28 @@ mod tests {
     fn tail_index_catches_up_with_later_interns() {
         // The member index is folded in lazily too: a name interned after a
         // read must still be found by the next one, exactly once.
-        let early = Symbol::intern("TailLateP::tail_late_m");
+        let early = crate::sym!("TailLateP::tail_late_m");
         assert!(names_ending_in("tail_late_m").contains(&early));
-        let late = Symbol::intern("&TailLateQ::tail_late_m/1");
+        let late = crate::sym!("&TailLateQ::tail_late_m/1");
         let found = names_ending_in("tail_late_m");
         assert!(found.contains(&early) && found.contains(&late));
         assert_eq!(found.iter().filter(|s| **s == late).count(), 1);
         // An unqualified spelling is never a member of anything.
-        let bare = Symbol::intern("tail_late_m");
+        let bare = crate::sym!("tail_late_m");
         assert!(!names_ending_in("tail_late_m").contains(&bare));
     }
 
     #[test]
     fn family_index_lists_every_slash_prefix() {
-        let first = Symbol::intern("FamIdxP::famx/2");
-        let typed = Symbol::intern("FamIdxP::famx/1:Int");
-        let op = Symbol::intern("FamIdxP::infix:</>/2");
+        let first = crate::sym!("FamIdxP::famx/2");
+        let typed = crate::sym!("FamIdxP::famx/1:Int");
+        let op = crate::sym!("FamIdxP::infix:</>/2");
         let found = names_in_family("FamIdxP::famx");
         assert!(found.contains(&first) && found.contains(&typed));
         assert_eq!(names_in_family("FamIdxP::infix:<"), vec![op]);
         assert_eq!(names_in_family("FamIdxP::infix:</>"), vec![op]);
         // A name interned after a read is found by the next one, once.
-        let late = Symbol::intern("FamIdxP::famx/3");
+        let late = crate::sym!("FamIdxP::famx/3");
         let found = names_in_family("FamIdxP::famx");
         assert_eq!(found.iter().filter(|s| **s == late).count(), 1);
         assert!(names_in_family("FamIdxP::fam").is_empty());
@@ -351,9 +351,9 @@ mod tests {
     fn package_index_catches_up_with_later_interns() {
         // The first read builds the index; a name interned afterwards must
         // still be found by the next read (#10228).
-        let early = Symbol::intern("$PkgLateRoot::early");
+        let early = crate::sym!("$PkgLateRoot::early");
         assert!(names_under_package("PkgLateRoot").contains(&early));
-        let late = Symbol::intern("@PkgLateRoot::PkgLateSub::late");
+        let late = crate::sym!("@PkgLateRoot::PkgLateSub::late");
         let found = names_under_package("PkgLateRoot");
         assert!(found.contains(&early) && found.contains(&late));
         assert_eq!(names_under_package("PkgLateSub"), vec![late]);

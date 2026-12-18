@@ -13,7 +13,6 @@
 //! `infix:<+>` / `infix:<->` (`arith_add` / `arith_sub`): overflow, rational
 //! precision and FatRat-ness follow from that one routine.
 
-use crate::symbol::Symbol;
 use crate::value::{Value, ValueView};
 
 /// The value of a superscript digit (`²` is 2), for the `"x²"++` idiom.
@@ -78,11 +77,11 @@ fn decrement_failure() -> Value {
         "message".to_string(),
         Value::str("Decrement out of range".to_string()),
     );
-    let exception = Value::make_instance(Symbol::intern("X::AdHoc"), ex_attrs);
+    let exception = Value::make_instance(crate::sym!("X::AdHoc"), ex_attrs);
     let mut failure_attrs = std::collections::HashMap::new();
     failure_attrs.insert("exception".to_string(), exception);
     failure_attrs.insert("handled".to_string(), Value::FALSE);
-    Value::make_instance(Symbol::intern("Failure"), failure_attrs)
+    Value::make_instance(crate::sym!("Failure"), failure_attrs)
 }
 
 /// The successor of `v`, or `None` for a value `.succ` does not handle

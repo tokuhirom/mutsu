@@ -183,7 +183,7 @@ fn cool_num(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeErro
 // Cost: O(1).
 fn type_object_num(name: &str) -> Option<Result<Value, RuntimeError>> {
     let expected = match name {
-        "Num" => return Some(Ok(Value::package(crate::symbol::Symbol::intern("Num")))),
+        "Num" => return Some(Ok(Value::package(crate::sym!("Num")))),
         "Int" | "Str" | "Complex" => name,
         "UInt" => "Int",
         "Rat" | "FatRat" => "Rational",
@@ -204,12 +204,12 @@ fn cool_failure(target: &Value, _args: &[Value]) -> Option<Result<Value, Runtime
     let mut attrs = std::collections::HashMap::new();
     attrs.insert("payload".to_string(), target.clone());
     attrs.insert("message".to_string(), Value::str(target.to_string_value()));
-    let exception = Value::make_instance(crate::symbol::Symbol::intern("X::AdHoc"), attrs);
+    let exception = Value::make_instance(crate::sym!("X::AdHoc"), attrs);
     let mut failure_attrs = std::collections::HashMap::new();
     failure_attrs.insert("exception".to_string(), exception);
     failure_attrs.insert("handled".to_string(), Value::FALSE);
     Some(Ok(Value::make_instance(
-        crate::symbol::Symbol::intern("Failure"),
+        crate::sym!("Failure"),
         failure_attrs,
     )))
 }
@@ -456,9 +456,9 @@ pub(crate) fn uint_of_int(int: Value) -> Value {
     );
     attrs.insert("got".to_string(), int);
     attrs.insert("range".to_string(), Value::str("0..^Inf".to_string()));
-    let ex = Value::make_instance(crate::symbol::Symbol::intern("X::OutOfRange"), attrs);
+    let ex = Value::make_instance(crate::sym!("X::OutOfRange"), attrs);
     let mut failure_attrs = std::collections::HashMap::new();
     failure_attrs.insert("exception".to_string(), ex);
     failure_attrs.insert("handled".to_string(), Value::FALSE);
-    Value::make_instance(crate::symbol::Symbol::intern("Failure"), failure_attrs)
+    Value::make_instance(crate::sym!("Failure"), failure_attrs)
 }

@@ -198,7 +198,7 @@ impl Interpreter {
                 if positional.len() != 1 {
                     return Err(
                         super::methods_signature_errors::builtin_method_no_match(
-                            &Value::package(Symbol::intern("Junction")),
+                            &Value::package(crate::sym!("Junction")),
                             "new",
                             &args,
                         ),
@@ -214,7 +214,7 @@ impl Interpreter {
                 name
             } else {
                 return Err(super::methods_signature_errors::builtin_method_no_match(
-                    &Value::package(Symbol::intern("Junction")),
+                    &Value::package(crate::sym!("Junction")),
                     "new",
                     &args,
                 ));

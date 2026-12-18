@@ -11,7 +11,6 @@
 use crate::builtins::method_table::{Handler, MethodRow, Named, RowFlags};
 use crate::runtime::Interpreter;
 use crate::runtime::stream_decoder_object::{self as decoder, InstanceSlots};
-use crate::symbol::Symbol;
 use crate::value::{RuntimeError, Value, ValueView};
 
 type Answer = Option<Result<Value, RuntimeError>>;
@@ -176,7 +175,7 @@ fn encoder(_: &mut Interpreter, target: &Value, _: &[Value], named: Named<'_>) -
         attrs.insert("replacement".to_string(), replacement.clone());
     }
     Some(Ok(Value::make_instance(
-        Symbol::intern("Encoding::Encoder::Builtin"),
+        crate::sym!("Encoding::Encoder::Builtin"),
         attrs,
     )))
 }
@@ -218,7 +217,7 @@ fn with_slots<R>(
 /// A taken string, or the `Str` type object where the op gives null.
 // Cost: O(1).
 fn str_or_type(s: Option<String>) -> Value {
-    s.map_or_else(|| Value::package(Symbol::intern("Str")), Value::str)
+    s.map_or_else(|| Value::package(crate::sym!("Str")), Value::str)
 }
 
 /// A count argument as a `usize`; a negative or non-numeric one is 0.
@@ -276,9 +275,9 @@ fn consume_exactly_bytes(target: &Value, args: &[Value]) -> Answer {
     with_slots(target, |slots| {
         decoder::with_decoder(slots, |d| Ok(d.take_bytes(n))).map(|taken| match taken {
             Some(bytes) => {
-                crate::value::value_buf::make_buf_from_bytes(Symbol::intern("Buf[uint8]"), &bytes)
+                crate::value::value_buf::make_buf_from_bytes(crate::sym!("Buf[uint8]"), &bytes)
             }
-            None => Value::package(Symbol::intern("Blob")),
+            None => Value::package(crate::sym!("Blob")),
         })
     })
 }

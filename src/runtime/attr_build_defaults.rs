@@ -563,7 +563,7 @@ impl Interpreter {
                     Value::package(Symbol::intern(&nominal))
                 }
                 // A `&`-sigil attribute with no type holds the `Callable` type object.
-                None if sigil == '&' => Value::package(Symbol::intern("Callable")),
+                None if sigil == '&' => Value::package(crate::sym!("Callable")),
                 None => Value::package(crate::symbol::wk::any()),
             },
         }
@@ -666,7 +666,7 @@ impl Interpreter {
         };
         self.push_block_routine_with_location(
             Symbol::intern(decl_package),
-            Symbol::intern(""),
+            crate::sym!(""),
             None,
             self.executing_source_file_sym(),
             decl_file,

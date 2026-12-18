@@ -358,11 +358,7 @@ mod tests {
 
     #[test]
     fn map_keeps_filing_order() {
-        let (a, b, c) = (
-            Symbol::intern("a"),
-            Symbol::intern("b"),
-            Symbol::intern("c"),
-        );
+        let (a, b, c) = (crate::sym!("a"), crate::sym!("b"), crate::sym!("c"));
         let mut map = NamedCaptureMap::default();
         map.slot_mut(b).nodes.push(node(0));
         map.slot_mut(a).nodes.push(node(1));

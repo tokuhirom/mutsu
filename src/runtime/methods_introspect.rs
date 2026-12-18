@@ -167,7 +167,7 @@ impl Interpreter {
             ValueView::WeakSub(_) => "Sub",
             ValueView::Instance { class_name, .. } => {
                 if crate::runtime::attribute_identity::is_bootstrapattr(target) {
-                    return Ok(Value::package(Symbol::intern("BOOTSTRAPATTR")));
+                    return Ok(Value::package(crate::sym!("BOOTSTRAPATTR")));
                 }
                 let resolved = class_name.resolve();
                 let visible = if crate::value::is_nameless_anon_type_name(&resolved) {
@@ -340,7 +340,7 @@ impl Interpreter {
             let mut attrs = HashMap::new();
             attrs.insert("name".to_string(), Value::str(full_name.clone()));
             let how =
-                Value::make_instance(Symbol::intern("Perl6::Metamodel::CurriedRoleHOW"), attrs);
+                Value::make_instance(crate::sym!("Perl6::Metamodel::CurriedRoleHOW"), attrs);
             self.types.registry_mut()
                 .class_how_values
                 .insert(full_name, how.clone());
@@ -1402,7 +1402,7 @@ pub(crate) fn make_pod_declarator(doc: &crate::decl_doc::DeclDoc, wherefore: Val
         (None, _) => doc.contents(),
     };
     attrs.insert("contents".to_string(), Value::str(contents));
-    Value::make_instance(Symbol::intern("Pod::Block::Declarator"), attrs)
+    Value::make_instance(crate::sym!("Pod::Block::Declarator"), attrs)
 }
 
 /// The native types rakudo's `NativeHOW` governs (`int8`, `num32`, `str`, ...);

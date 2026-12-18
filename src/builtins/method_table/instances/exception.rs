@@ -147,7 +147,7 @@ pub(crate) fn exception_declares(method: &str) -> bool {
 pub(crate) fn type_object_refusal(type_name: &str, method: &str) -> Option<RuntimeError> {
     use crate::symbol::Symbol;
     let id = crate::builtins::method_table::owner_row(
-        Symbol::intern("Exception"),
+        crate::sym!("Exception"),
         Symbol::intern(method),
         0,
     )?;

@@ -48,7 +48,7 @@ fn evicted_base_names_refill_in_one_pass() {
     // A dirty name the tail index cannot list (spelled with `/`) still
     // refills every dirty name in one pass.
     i.invalidate_fn_resolution_for_keys([alpha[0], gamma[0]]);
-    i.dispatch.evict_fn_keys_base(Symbol::intern("GLOBAL::infix:</>"));
+    i.dispatch.evict_fn_keys_base(crate::sym!("GLOBAL::infix:</>"));
     assert!(i.fn_keys_for_base("infix:</>").is_empty());
     assert!(
         indexed(&i, "alpha") && indexed(&i, "gamma"),
@@ -78,7 +78,7 @@ fn an_unqualified_key_is_refilled_without_a_pass() {
         let alpha = i.fn_keys_for_base("alpha");
         i.types.routines().functions.get(&alpha[0]).cloned().unwrap()
     };
-    let bare = Symbol::intern("alpha");
+    let bare = crate::sym!("alpha");
     i.types.routines_mut().functions_mut().insert(bare, def);
     i.invalidate_fn_resolution_for_keys([bare]);
     let beta = i.fn_keys_for_base("beta");
@@ -160,7 +160,7 @@ fn a_functions_map_write_that_missed_its_invalidation_fails_the_audit() {
         .get(&existing)
         .cloned()
         .expect("alpha is registered");
-    let extra = Symbol::intern("GLOBAL::alpha/9");
+    let extra = crate::sym!("GLOBAL::alpha/9");
     i.types.routines_mut().functions_mut().insert(extra, def);
 
     i.fn_base_name_registered("alpha");
@@ -209,7 +209,7 @@ fn a_complete_index_answers_a_shared_reader_without_a_scan() {
     assert!(i.dispatch.fn_keys_index.complete);
 
     // Clean and never registered: no keys.
-    Symbol::intern("not-a-routine");
+    crate::symbol::Symbol::intern("not-a-routine");
     assert_eq!(i.peek_fn_keys_for_base("not-a-routine").as_deref(), Some(&[][..]));
 
     // Dirty: the same keys a scan finds, and still dirty afterwards (the

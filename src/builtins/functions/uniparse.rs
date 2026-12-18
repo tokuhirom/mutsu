@@ -1,4 +1,3 @@
-use crate::symbol::Symbol;
 use crate::value::{RuntimeError, Value};
 use std::collections::HashMap;
 
@@ -23,13 +22,10 @@ pub(crate) fn uniparse_impl(input: &str) -> Result<Value, RuntimeError> {
             attrs.insert("name".to_string(), Value::str_from(name));
             let msg = format!("Unrecognized character name [{}]", name);
             attrs.insert("message".to_string(), Value::str_from(&msg));
-            let ex = Value::make_instance(Symbol::intern("X::Str::InvalidCharName"), attrs);
+            let ex = Value::make_instance(crate::sym!("X::Str::InvalidCharName"), attrs);
             let mut failure_attrs = HashMap::new();
             failure_attrs.insert("exception".to_string(), ex);
-            return Ok(Value::make_instance(
-                Symbol::intern("Failure"),
-                failure_attrs,
-            ));
+            return Ok(Value::make_instance(crate::sym!("Failure"), failure_attrs));
         }
     }
     Ok(Value::str(result))

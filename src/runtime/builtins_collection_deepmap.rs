@@ -339,7 +339,7 @@ impl Interpreter {
     // Cost: O(1), plus an MRO lookup for a type object.
     pub(crate) fn single_item_result(&mut self, target: &Value, mapped: Value) -> Value {
         if let ValueView::Package(name) = target.descalarize().view() {
-            let array = Symbol::intern("Array");
+            let array = crate::sym!("Array");
             let is_array = name == crate::sym!("Array") || self.types.class_mro(&name.resolve()).contains(&array);
             return if is_array {
                 Value::real_array(vec![mapped])

@@ -417,7 +417,7 @@ impl Interpreter {
         let file = self.env.get("?FILE").cloned();
         for error in &mut errors {
             if let Some(exception) = error.exception.take() {
-                let comp = Value::package(crate::symbol::Symbol::intern("X::Comp"));
+                let comp = Value::package(crate::sym!("X::Comp"));
                 let mixed = self
                     .eval_does_values(*exception.clone(), comp)
                     .unwrap_or_else(|_| *exception.clone());

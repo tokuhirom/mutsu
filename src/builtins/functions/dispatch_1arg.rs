@@ -295,7 +295,7 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
                     "chr",
                 )));
             }
-            crate::builtins::methods_0arg::native_method_0arg(arg, Symbol::intern("chr"))
+            crate::builtins::methods_0arg::native_method_0arg(arg, crate::sym!("chr"))
         }
         // Cost: O(1) (borrows the payload).
         "ord" => Some(Ok(crate::builtins::grapheme_index::with_str(
@@ -336,14 +336,14 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
         // Cost: O(1) for `unival`; O(n) for `univals`, n = chars of the argument.
         "unival" => crate::builtins::method_table::scalars::unicode::unival(arg, &[]),
         "univals" => crate::builtins::method_table::scalars::unicode::univals(arg, &[]),
-        "lsb" => crate::builtins::methods_0arg::native_method_0arg(arg, Symbol::intern("lsb")),
-        "msb" => crate::builtins::methods_0arg::native_method_0arg(arg, Symbol::intern("msb")),
+        "lsb" => crate::builtins::methods_0arg::native_method_0arg(arg, crate::sym!("lsb")),
+        "msb" => crate::builtins::methods_0arg::native_method_0arg(arg, crate::sym!("msb")),
         "sign" => {
             if matches!(arg.view(), ValueView::Instance { .. }) {
                 return None;
             }
             // Delegate to the .sign method implementation
-            crate::builtins::methods_0arg::native_method_0arg(arg, Symbol::intern("sign"))
+            crate::builtins::methods_0arg::native_method_0arg(arg, crate::sym!("sign"))
         }
         // `abs($x)` is `$x.abs` -- one implementation (ADR-0118). A Str (or
         // other Cool) numifies first, as rakudo's `Cool.abs` does.
@@ -356,7 +356,7 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
             } else {
                 arg.clone()
             };
-            crate::builtins::methods_0arg::native_method_0arg(&n, Symbol::intern("abs"))
+            crate::builtins::methods_0arg::native_method_0arg(&n, crate::sym!("abs"))
         }
         // Cost: O(1) for fixed-width numeric inputs; O(d) for BigRat, d =
         // numerator and denominator limb count.
@@ -588,8 +588,8 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
                 return Some(Ok(Value::truth(b)));
             }
             // Delegate to the .truncate method for proper type handling
-            crate::builtins::methods_0arg::native_method_0arg(arg, Symbol::intern("truncate"))
-                .or_else(|| {
+            crate::builtins::methods_0arg::native_method_0arg(arg, crate::sym!("truncate")).or_else(
+                || {
                     if let Some(num) = runtime::to_float_value(arg) {
                         if num.is_nan() || num.is_infinite() {
                             Some(Ok(Value::num(num)))
@@ -599,7 +599,8 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
                     } else {
                         Some(Ok(Value::int(runtime::to_int(arg))))
                     }
-                })
+                },
+            )
         }
         // `defined($x)` is `$x.defined`: one implementation (the method's), so a
         // container the argument arrives in (an `AT-KEY` element slot, a
@@ -617,29 +618,27 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
             };
             // The method leaves some receivers to the interpreter (`None`);
             // those are defined unless a type object, an empty Slip or a Failure.
-            crate::builtins::methods_0arg::native_method_0arg(
-                arg,
-                crate::symbol::Symbol::intern("defined"),
+            crate::builtins::methods_0arg::native_method_0arg(arg, crate::sym!("defined")).or_else(
+                || {
+                    Some(Ok(Value::truth(match arg.view() {
+                        ValueView::Nil | ValueView::Package(_) => false,
+                        ValueView::Slip(items) if items.is_empty() => false,
+                        ValueView::Instance { class_name, .. }
+                            if crate::value::failure_class::is_failure_class(class_name) =>
+                        {
+                            false
+                        }
+                        _ => true,
+                    })))
+                },
             )
-            .or_else(|| {
-                Some(Ok(Value::truth(match arg.view() {
-                    ValueView::Nil | ValueView::Package(_) => false,
-                    ValueView::Slip(items) if items.is_empty() => false,
-                    ValueView::Instance { class_name, .. }
-                        if crate::value::failure_class::is_failure_class(class_name) =>
-                    {
-                        false
-                    }
-                    _ => true,
-                })))
-            })
         }
         // `elems($x)` is defined as `$x.elems`; delegate to the single `.elems`
         // method impl instead of a drifting second copy. The inline version here
         // wrongly counted Str chars (raku: a Str is 1 element) and missed Seq.
         // `native_method_0arg` returns `None` for the cases the method leaves to
         // the interpreter (e.g. gather-sourced lazy lists), which fall through.
-        "elems" => crate::builtins::methods_0arg::native_method_0arg(arg, Symbol::intern("elems")),
+        "elems" => crate::builtins::methods_0arg::native_method_0arg(arg, crate::sym!("elems")),
         "reverse" => {
             // A not-yet-read Seq source (deferred Iterator or IO::Handle.lines
             // — ADR-0034) needs the interpreter to reify — fall through.

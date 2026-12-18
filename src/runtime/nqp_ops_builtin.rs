@@ -276,15 +276,15 @@ impl Interpreter {
             }
             // The types the HLL boxes a native int / num / str into.
             // Cost: O(1).
-            "hllboxtype_i" => Ok(Value::package(Symbol::intern("Int"))),
-            "hllboxtype_n" => Ok(Value::package(Symbol::intern("Num"))),
-            "hllboxtype_s" => Ok(Value::package(Symbol::intern("Str"))),
+            "hllboxtype_i" => Ok(Value::package(crate::sym!("Int"))),
+            "hllboxtype_n" => Ok(Value::package(crate::sym!("Num"))),
+            "hllboxtype_s" => Ok(Value::package(crate::sym!("Str"))),
             // The HLL's list and hash types: the `BOOTArray` / `BOOTHash` VM
             // types `nqp::list` / `nqp::hash` build (ADR-12666), as Rakudo
             // answers them.
             // Cost: O(1).
-            "hlllist" => Ok(Value::package(Symbol::intern("BOOTArray"))),
-            "hllhash" => Ok(Value::package(Symbol::intern("BOOTHash"))),
+            "hlllist" => Ok(Value::package(crate::sym!("BOOTArray"))),
+            "hllhash" => Ok(Value::package(crate::sym!("BOOTHash"))),
             // nqp::sethllconfig($hll, $config): configure an HLL's boxing and
             // error-reporting hooks. mutsu's boxing is fixed (the types above),
             // so the configuration has nothing to change; answers null, as

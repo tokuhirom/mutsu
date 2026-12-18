@@ -199,7 +199,7 @@ impl<'a> IntoIterator for &'a mut ClassAttributes {
 #[cfg(test)]
 mod tests {
     use super::ClassAttributes;
-    use crate::symbol::Symbol;
+    
 
     /// Writing through `without_table_mut` leaves a deferred class deferred,
     /// so the table rows are still declared on the next real access
@@ -207,7 +207,7 @@ mod tests {
     #[test]
     fn a_write_outside_the_table_keeps_the_class_deferred() {
         let mut attrs = ClassAttributes::default();
-        attrs.defer_builtin_exception(Symbol::intern("X::NYI"));
+        attrs.defer_builtin_exception(crate::sym!("X::NYI"));
         assert!(attrs.is_deferred());
         assert!(attrs.without_table_mut().is_empty());
         assert!(attrs.is_deferred(), "the pre-table write declared nothing");

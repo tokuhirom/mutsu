@@ -64,7 +64,7 @@ impl Interpreter {
             && results.is_empty()
         {
             results.push(Value::routine_parts(
-                Symbol::intern("Mixin"),
+                crate::sym!("Mixin"),
                 Symbol::intern(&method_name),
                 false,
             ));

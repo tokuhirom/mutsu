@@ -44,7 +44,7 @@ impl Interpreter {
         let mut attrs = std::collections::HashMap::new();
         attrs.insert("payload".to_string(), payload);
         attrs.insert("message".to_string(), Value::str(message));
-        Ok(Value::make_instance(Symbol::intern("X::AdHoc"), attrs))
+        Ok(Value::make_instance(crate::sym!("X::AdHoc"), attrs))
     }
 
 }

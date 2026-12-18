@@ -12,7 +12,6 @@
 //! close the tap it made on the stage below.
 
 use super::*;
-use crate::symbol::Symbol;
 use crate::value::{AttrMap, ValueView};
 
 impl Interpreter {
@@ -39,12 +38,12 @@ impl Interpreter {
                 out_attrs.insert(key.to_string(), mark.clone());
             }
         }
-        let out = Value::make_instance(Symbol::intern("Supply"), out_attrs);
+        let out = Value::make_instance(crate::sym!("Supply"), out_attrs);
         let tap = self.call_method_with_values(out, method, args)?;
         let mut emitter_attrs = HashMap::new();
         emitter_attrs.insert("done".to_string(), Value::FALSE);
         emitter_attrs.insert("supplier_id".to_string(), Value::int(out_sid as i64));
-        let emitter = Value::make_instance(Symbol::intern("Supplier"), emitter_attrs);
+        let emitter = Value::make_instance(crate::sym!("Supplier"), emitter_attrs);
         let producer = attributes.get("on_demand_callback").cloned().unwrap_or(Value::NIL);
         self.call_sub_value(producer, vec![emitter])?;
         // `Tap.close` runs the output supplier's close callbacks: the
@@ -95,7 +94,7 @@ impl Interpreter {
             "on_close_callbacks".to_string(),
             Value::array(vec![native_method_shim(tap, "close", false)]),
         );
-        Ok(Value::make_instance(Symbol::intern("Supply"), attrs))
+        Ok(Value::make_instance(crate::sym!("Supply"), attrs))
     }
 
     /// Tap `supply` with forwarders that emit, finish and quit the supplier
@@ -106,7 +105,7 @@ impl Interpreter {
         let mut supplier_attrs = HashMap::new();
         supplier_attrs.insert("done".to_string(), Value::FALSE);
         supplier_attrs.insert("supplier_id".to_string(), Value::int(out_sid as i64));
-        let supplier = Value::make_instance(Symbol::intern("Supplier"), supplier_attrs);
+        let supplier = Value::make_instance(crate::sym!("Supplier"), supplier_attrs);
         self.call_method_with_values(
             supply.clone(),
             "tap",

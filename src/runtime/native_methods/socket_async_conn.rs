@@ -1,5 +1,4 @@
 use crate::runtime::*;
-use crate::symbol::Symbol;
 
 use super::state::*;
 use crate::value::AttrMap;
@@ -111,7 +110,7 @@ impl Interpreter {
         attrs.insert("taps".to_string(), Value::array(Vec::new()));
         attrs.insert("live".to_string(), Value::TRUE);
         attrs.insert("supply_id".to_string(), Value::int(supply_id as i64));
-        Ok(Value::make_instance(Symbol::intern("Supply"), attrs))
+        Ok(Value::make_instance(crate::sym!("Supply"), attrs))
     }
 
     fn async_socket_write_real_tcp(

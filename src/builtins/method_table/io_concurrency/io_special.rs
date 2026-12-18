@@ -5,7 +5,6 @@
 //! which stream it stands for.
 
 use crate::builtins::method_table::{Handler, MethodRow, RowFlags};
-use crate::symbol::Symbol;
 use crate::value::{RuntimeError, Value, ValueView};
 
 macro_rules! row {
@@ -128,7 +127,7 @@ fn writable_row(target: &Value, _args: &[Value]) -> Option<Result<Value, Runtime
 // Cost: O(1).
 fn instant_row(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     what_of(target)?;
-    Some(Ok(Value::package(Symbol::intern("Instant"))))
+    Some(Ok(Value::package(crate::sym!("Instant"))))
 }
 
 /// `mode`: no mode.

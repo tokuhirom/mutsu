@@ -351,7 +351,7 @@ impl Interpreter {
                 );
                 attrs.insert("message".to_string(), Value::str(msg.clone()));
                 let ex = Value::make_instance(
-                    crate::symbol::Symbol::intern("X::Composition::NotComposable"),
+                    crate::sym!("X::Composition::NotComposable"),
                     attrs,
                 );
                 let mut err = RuntimeError::new(msg.to_string());
@@ -376,7 +376,7 @@ impl Interpreter {
                 );
                 attrs.insert("message".to_string(), Value::str(msg.clone()));
                 let ex = Value::make_instance(
-                    crate::symbol::Symbol::intern("X::Composition::NotComposable"),
+                    crate::sym!("X::Composition::NotComposable"),
                     attrs,
                 );
                 let mut err = RuntimeError::new(msg.to_string());
@@ -397,7 +397,7 @@ impl Interpreter {
                 );
                 attrs.insert("message".to_string(), Value::str(message.clone()));
                 let ex = Value::make_instance(
-                    crate::symbol::Symbol::intern("X::Inheritance::NotComposed"),
+                    crate::sym!("X::Inheritance::NotComposed"),
                     attrs,
                 );
                 let mut err =

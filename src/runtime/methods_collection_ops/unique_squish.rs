@@ -37,7 +37,7 @@ fn adverb_pair(arg: &Value) -> Option<(String, &Value)> {
 /// used once as the right operand and again as the left one.
 fn cache_seq_needle(key: Value) -> Value {
     if matches!(key.view(), ValueView::Seq(_))
-        && let Some(Ok(cached)) = crate::builtins::native_method_0arg(&key, Symbol::intern("cache"))
+        && let Some(Ok(cached)) = crate::builtins::native_method_0arg(&key, crate::sym!("cache"))
     {
         return cached;
     }

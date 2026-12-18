@@ -412,7 +412,6 @@ impl Interpreter {
         bt_str: &str,
         is_runtime: bool,
     ) -> Value {
-        use crate::symbol::Symbol;
         use std::collections::HashMap;
 
         let mut frames = Vec::new();
@@ -460,7 +459,7 @@ impl Interpreter {
             frame_attrs.insert("file".to_string(), Value::str(file));
             frame_attrs.insert("line".to_string(), Value::int(line_no));
             frames.push(Value::make_instance(
-                Symbol::intern("Backtrace::Frame"),
+                crate::sym!("Backtrace::Frame"),
                 frame_attrs,
             ));
         }
@@ -471,7 +470,7 @@ impl Interpreter {
         // Parsed from a captured backtrace string -- runtime unless the caller
         // says otherwise (a compile-time diagnosis; see the sibling builder).
         bt_attrs.insert("is-runtime".to_string(), Value::truth(is_runtime));
-        Value::make_instance(Symbol::intern("Backtrace"), bt_attrs)
+        Value::make_instance(crate::sym!("Backtrace"), bt_attrs)
     }
 
     /// Attach the current call-stack backtrace (string form on the error, and

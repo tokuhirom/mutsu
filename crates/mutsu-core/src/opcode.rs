@@ -5824,28 +5824,28 @@ mod const_pool_dedup {
         // Before finalize the table is empty, so `const_sym` falls back to
         // interning directly -- a hand-built chunk must still resolve.
         assert!(code.const_syms.is_empty());
-        assert_eq!(code.const_sym(a), Symbol::intern("fib"));
-        assert_eq!(code.const_sym(b), Symbol::intern("$n"));
+        assert_eq!(code.const_sym(a), crate::sym!("fib"));
+        assert_eq!(code.const_sym(b), crate::sym!("$n"));
 
         // After finalize the same answers come out of the eager table.
         code.compute_needs_env_sync();
         assert_eq!(code.const_syms.len(), code.constants.len());
-        assert_eq!(code.const_sym(a), Symbol::intern("fib"));
-        assert_eq!(code.const_sym(b), Symbol::intern("$n"));
+        assert_eq!(code.const_sym(a), crate::sym!("fib"));
+        assert_eq!(code.const_sym(b), crate::sym!("$n"));
 
         // A constant appended after finalize extends the table rather than
         // falling off its end, so a runtime-patched chunk keeps the memo.
         let c = code.add_constant(Value::str("late".to_string()));
         assert_eq!(code.const_syms.len(), code.constants.len());
-        assert_eq!(code.const_syms[c as usize], Some(Symbol::intern("late")));
-        assert_eq!(code.const_sym(c), Symbol::intern("late"));
+        assert_eq!(code.const_syms[c as usize], Some(crate::sym!("late")));
+        assert_eq!(code.const_sym(c), crate::sym!("late"));
 
         // A chunk that never finalized has no table to extend, and still
         // resolves through the intern fallback.
         let mut fresh = CompiledCode::new();
         let f = fresh.add_constant(Value::str("unfinalized".to_string()));
         assert!(fresh.const_syms.is_empty());
-        assert_eq!(fresh.const_sym(f), Symbol::intern("unfinalized"));
+        assert_eq!(fresh.const_sym(f), crate::sym!("unfinalized"));
     }
 
     #[test]
@@ -5858,7 +5858,7 @@ mod const_pool_dedup {
         // stays `None` so it keeps falling through to the assertion rather than
         // handing out a bogus symbol.
         assert_eq!(code.const_syms[n as usize], None);
-        assert_eq!(code.const_syms[s as usize], Some(Symbol::intern("name")));
+        assert_eq!(code.const_syms[s as usize], Some(crate::sym!("name")));
     }
 
     #[test]
@@ -5871,7 +5871,7 @@ mod const_pool_dedup {
         // (`add_closure_code_baked`), so the two are index-aligned and the same
         // length. Seed both: the slot alone is a state no compiler run produces,
         // and the consumer-slot fold walks the syms to reach it.
-        gather_body.free_var_syms.push(Symbol::intern("x"));
+        gather_body.free_var_syms.push(crate::sym!("x"));
         gather_body.free_var_parent_slots.push(Some(0));
         code.closure_compiled_codes
             .push(std::sync::Arc::new(gather_body));
@@ -13359,7 +13359,7 @@ impl CompiledCode {
                     | OpCode::Transliterate { .. }
             ) && !own.contains("_")
             {
-                free.insert(Symbol::intern("_"));
+                free.insert(crate::sym!("_"));
             }
             // Read+write free-var set (names referenced from an enclosing scope).
             if let Some(idx) = Self::op_name_const_idx(op)
@@ -17791,7 +17791,7 @@ mod compiled_fns_identity {
 
     #[test]
     fn every_mutation_draws_a_fresh_id() {
-        let k = crate::symbol::Symbol::intern("f");
+        let k = crate::sym!("f");
         let mut fns = CompiledFns::default();
         fns.insert(k, dummy());
         let after_first = fns.id();
@@ -17816,7 +17816,7 @@ mod compiled_fns_identity {
         // A clone has its own storage, so an address into the original must not
         // validate against it.
         let mut fns = CompiledFns::default();
-        fns.insert(crate::symbol::Symbol::intern("g"), dummy());
+        fns.insert(crate::sym!("g"), dummy());
         let copy = fns.clone();
         assert_ne!(copy.id(), fns.id());
         assert_ne!(copy.id(), 0);
@@ -17829,7 +17829,7 @@ mod compiled_fns_identity {
         let mut seen = std::collections::HashSet::new();
         for _ in 0..64 {
             let mut fns = CompiledFns::default();
-            fns.insert(crate::symbol::Symbol::intern("h"), dummy());
+            fns.insert(crate::sym!("h"), dummy());
             assert!(
                 seen.insert(fns.id()),
                 "id {} was handed out twice",
@@ -17843,7 +17843,7 @@ mod compiled_fns_identity {
         // `CallIcSlot::way` masks instead of dividing, which is only an index if
         // the table size is a power of two.
         assert!(CALL_IC_WAYS.is_power_of_two());
-        assert!(CallIcSlot::way(crate::symbol::Symbol::intern("anything")) < CALL_IC_WAYS);
+        assert!(CallIcSlot::way(crate::sym!("anything")) < CALL_IC_WAYS);
     }
 }
 

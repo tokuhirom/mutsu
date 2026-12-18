@@ -12,7 +12,6 @@
 use super::{Handler, MethodRow, RowFlags};
 use crate::builtins::method_table::Named;
 use crate::runtime::Interpreter;
-use crate::symbol::Symbol;
 use crate::value::{RuntimeError, Value, ValueMap, ValueView};
 
 type Answer = Option<Result<Value, RuntimeError>>;
@@ -185,7 +184,7 @@ fn mix_hash(_: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer
 // Cost: O(n), n = elements of the receiver.
 fn map(_: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
     if matches!(t.view(), ValueView::Package(_)) {
-        return Some(Ok(Value::package(Symbol::intern("Map"))));
+        return Some(Ok(Value::package(crate::sym!("Map"))));
     }
     Some(crate::builtins::map_hash_coerce::to_map(t.clone()))
 }
@@ -198,7 +197,7 @@ fn hash_coerce(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Ans
         return Some(Ok(Value::hash(ValueMap::default())));
     }
     if matches!(t.view(), ValueView::Package(_)) {
-        return Some(Ok(Value::package(Symbol::intern("Hash"))));
+        return Some(Ok(Value::package(crate::sym!("Hash"))));
     }
     if let Some(items) = super::any_list_hash::list_type_object_keyed(t) {
         return Some(i.build_hash_from_items_warning(items));

@@ -36,7 +36,7 @@ const TABLE_PHASERS: [&str; 10] = [
 /// and the `$!` twigil so no role attribute (stored by its bare name) can
 /// collide with it.
 fn table_key() -> Symbol {
-    Symbol::intern("Block::$!phasers")
+    crate::sym!("Block::$!phasers")
 }
 
 // Cost: O(b), b = size of the body.

@@ -784,7 +784,7 @@ pub(super) fn make_quantifier_value_error(flag: &str, message: &str) -> RuntimeE
     attrs.insert("message".to_string(), Value::str(message.to_string()));
     attrs.insert(flag.to_string(), Value::TRUE);
     let ex = Value::make_instance(
-        crate::symbol::Symbol::intern("X::Syntax::Regex::QuantifierValue"),
+        crate::sym!("X::Syntax::Regex::QuantifierValue"),
         attrs,
     );
     let mut err = RuntimeError::new(message.to_string());

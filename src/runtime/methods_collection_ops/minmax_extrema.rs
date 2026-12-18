@@ -213,7 +213,7 @@ impl Interpreter {
             attrs.insert("values".to_string(), Value::array(vals));
             attrs.insert("taps".to_string(), Value::array(Vec::new()));
             attrs.insert("live".to_string(), Value::FALSE);
-            Value::make_instance(Symbol::intern("Supply"), attrs)
+            Value::make_instance(crate::sym!("Supply"), attrs)
         };
 
         let compare_or_key_fn = args.first().cloned();

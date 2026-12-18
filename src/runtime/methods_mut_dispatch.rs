@@ -437,7 +437,7 @@ impl Interpreter {
             } else if code_var {
                 Value::package(crate::sym!("Callable"))
             } else {
-                Value::package(Symbol::intern("Mu"))
+                Value::package(crate::sym!("Mu"))
             };
             attributes.insert("of".to_string(), of_val);
             // ADR-0057: when `target_var` is CURRENTLY a shared `ContainerRef`

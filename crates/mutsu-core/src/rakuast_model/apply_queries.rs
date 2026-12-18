@@ -70,5 +70,5 @@ pub fn args(node: &RakuAstNode) -> Item {
 /// `return-type`: no type is declared, so `Mu`.
 // Cost: O(1).
 pub fn return_type(_node: &RakuAstNode) -> Item {
-    Item::package(crate::symbol::Symbol::intern("Mu"))
+    Item::package(crate::sym!("Mu"))
 }

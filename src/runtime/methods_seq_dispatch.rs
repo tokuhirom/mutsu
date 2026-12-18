@@ -73,7 +73,7 @@ impl Interpreter {
                 },
             );
             let iter =
-                Value::make_instance(crate::symbol::Symbol::intern("FromLoopIterator"), attrs);
+                Value::make_instance(crate::sym!("FromLoopIterator"), attrs);
             // Wrap in a deferred-iterator Seq
             let body = crate::value::SeqBody::deferred(crate::value::SeqSource::Iterator(iter));
             body.mark_lazy();

@@ -4,7 +4,6 @@
 use super::methods_sub::{method_wrap_handle_attrs, routine_unwrap_error};
 use super::*;
 use super::CodeOp;
-use crate::symbol::Symbol;
 
 impl Interpreter {
     /// `wrap`/`unwrap` of a `&name` handle: a method regex's own chain, or a
@@ -44,7 +43,7 @@ impl Interpreter {
                         .push_method_wrap(None, &package, &name, 0, handle_id, wrapper);
                     let attrs = method_wrap_handle_attrs(&package, &name, 0, handle_id, target);
                     return Some(Ok(Value::make_instance(
-                        Symbol::intern("Routine::WrapHandle"),
+                        crate::sym!("Routine::WrapHandle"),
                         attrs,
                     )));
                 }
@@ -142,7 +141,7 @@ impl Interpreter {
                     .push_method_wrap(Some(&data.routine_cell), &cls, &meth, idx, handle_id, wrapper);
                 let attrs = method_wrap_handle_attrs(&cls, &meth, idx, handle_id, target);
                 return Some(Ok(Value::make_instance(
-                    Symbol::intern("Routine::WrapHandle"),
+                    crate::sym!("Routine::WrapHandle"),
                     attrs,
                 )));
             }
@@ -159,7 +158,7 @@ impl Interpreter {
             // Store a reference to the wrapped sub for .restore()
             attrs.insert("wrapped-sub".to_string(), target.clone());
             return Some(Ok(Value::make_instance(
-                Symbol::intern("Routine::WrapHandle"),
+                crate::sym!("Routine::WrapHandle"),
                 attrs,
             )));
         }

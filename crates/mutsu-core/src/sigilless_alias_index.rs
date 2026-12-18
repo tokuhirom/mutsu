@@ -130,8 +130,8 @@ mod tests {
 
     #[test]
     fn records_and_answers_a_superset() {
-        let key = Symbol::intern("__mutsu_sigilless_alias::alias-index-test-var");
-        let target = Symbol::intern("alias-index-test-target");
+        let key = crate::sym!("__mutsu_sigilless_alias::alias-index-test-var");
+        let target = crate::sym!("alias-index-test-target");
         note_alias_entry(key, &Value::str("alias-index-test-target".to_string()));
         // Recording the same pair twice keeps one entry.
         note_alias_entry(key, &Value::str("alias-index-test-target".to_string()));
@@ -144,12 +144,12 @@ mod tests {
         );
         // A non-string value names no target.
         note_alias_entry(key, &Value::TRUE);
-        assert!(aliases_of(Symbol::intern("alias-index-test-unrelated")).is_empty());
+        assert!(aliases_of(crate::sym!("alias-index-test-unrelated")).is_empty());
     }
 
     #[test]
     fn a_noted_key_is_possible_and_a_key_on_a_clear_bit_is_not() {
-        let noted = Symbol::intern("__mutsu_sigilless_alias::alias-key-bits-test-a");
+        let noted = crate::sym!("__mutsu_sigilless_alias::alias-key-bits-test-a");
         note_alias_key(noted);
         assert!(alias_key_possible(noted));
         let other = (0..)

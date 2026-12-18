@@ -136,7 +136,7 @@ impl Interpreter {
             .get_sym(key)
             .cloned()
             .or_else(|| self.get_our_var(key.as_str()))
-            .unwrap_or_else(|| crate::value::Value::package(Symbol::intern("Any")))
+            .unwrap_or_else(|| crate::value::Value::package(crate::sym!("Any")))
     }
 
     /// [`Self::unmerged_package_var_key`] for a package-store key, with the

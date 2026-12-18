@@ -86,7 +86,7 @@ pub(crate) fn which_of(target: &Value) -> Value {
     if target.is_str_value() {
         let mut attrs = std::collections::HashMap::new();
         attrs.insert(crate::value::OBJAT_STR_PAYLOAD.to_string(), target.clone());
-        return Value::make_instance(Symbol::intern("ValueObjAt"), attrs);
+        return Value::make_instance(crate::sym!("ValueObjAt"), attrs);
     }
     // An ObjAt is identified by the identity it carries, not by the
     // object that happens to hold it: `$o.WHICH.WHICH` is
@@ -185,7 +185,7 @@ pub(crate) fn which_of(target: &Value) -> Value {
         } => format!("{}|{}", enum_type.resolve(), index),
         ValueView::Nil => format!(
             "Nil|U{}",
-            crate::value::which_id::shown(Symbol::intern("Nil").id() as u64)
+            crate::value::which_id::shown(crate::sym!("Nil").id() as u64)
         ),
         // A Version's identity is its canonical string (raku:
         // `v1.02.3.WHICH` is `Version|1.02.3`), so two versions
@@ -462,9 +462,9 @@ fn objat_instance(text: Value, is_value_type: bool) -> Value {
     let mut attrs = std::collections::HashMap::new();
     attrs.insert("WHICH".to_string(), text);
     let objat_class = if is_value_type {
-        Symbol::intern("ValueObjAt")
+        crate::sym!("ValueObjAt")
     } else {
-        Symbol::intern("ObjAt")
+        crate::sym!("ObjAt")
     };
     Value::make_instance(objat_class, attrs)
 }

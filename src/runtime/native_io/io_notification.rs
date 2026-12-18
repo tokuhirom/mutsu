@@ -77,7 +77,7 @@ fn missing_path_exception() -> Value {
         "message".to_string(),
         Value::str_from(MISSING_PATH_MESSAGE),
     );
-    Value::make_instance(Symbol::intern("X::AdHoc"), attrs)
+    Value::make_instance(crate::sym!("X::AdHoc"), attrs)
 }
 
 impl Interpreter {
@@ -275,7 +275,7 @@ fn watch_path_supply(watched: PathBuf, display: String) -> Result<Value, Runtime
     attrs.insert("values".to_string(), Value::array(Vec::new()));
     attrs.insert("taps".to_string(), Value::array(Vec::new()));
     attrs.insert("supply_id".to_string(), Value::int(supply_id as i64));
-    Ok(Value::make_instance(Symbol::intern("Supply"), attrs))
+    Ok(Value::make_instance(crate::sym!("Supply"), attrs))
 }
 
 /// Where a watcher reports: the `Supply` of `watch-path`, or the queue of an
@@ -315,8 +315,8 @@ impl WatchSink {
             // MoarVM reports libuv's error as the fourth element, with type
             // objects for the name and the event kind.
             WatchSink::Queue(sink) => sink.push(vec![
-                Value::package(Symbol::intern("BOOTStr")),
-                Value::package(Symbol::intern("BOOTInt")),
+                Value::package(crate::sym!("BOOTStr")),
+                Value::package(crate::sym!("BOOTInt")),
                 crate::runtime::boot_scalar::boot_str(MISSING_PATH_MESSAGE),
             ]),
         }
@@ -335,7 +335,7 @@ impl WatchSink {
                 sink.push(vec![
                     crate::runtime::boot_scalar::boot_str(&name),
                     crate::runtime::boot_scalar::boot_int(renamed),
-                    Value::package(Symbol::intern("BOOTStr")),
+                    Value::package(crate::sym!("BOOTStr")),
                 ]);
                 true
             }

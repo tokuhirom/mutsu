@@ -103,7 +103,7 @@ impl Interpreter {
             && self.has_user_method_including_role(&cn, "is-lazy")
             && let Ok(lazy) = self.try_compiled_method_or_interpret_sym(
                 target.clone(),
-                crate::symbol::Symbol::intern("is-lazy"),
+                crate::sym!("is-lazy"),
                 Vec::new(),
             )
             && lazy.truthy()

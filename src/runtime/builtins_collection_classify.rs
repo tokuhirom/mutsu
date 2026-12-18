@@ -69,7 +69,7 @@ impl Interpreter {
             let mut attrs = HashMap::new();
             attrs.insert("message".to_string(), Value::str(msg.clone()));
             let exception =
-                Value::make_instance(Symbol::intern("X::Invalid::ComputedValue"), attrs);
+                Value::make_instance(crate::sym!("X::Invalid::ComputedValue"), attrs);
             let mut err = RuntimeError::new(msg);
             err.exception = Some(Box::new(exception));
             err
@@ -206,7 +206,7 @@ impl Interpreter {
                     "message".to_string(),
                     Value::str(format!("Cannot {}-list a lazy list", name)),
                 );
-                let exception = Value::make_instance(Symbol::intern("X::Cannot::Lazy"), attrs);
+                let exception = Value::make_instance(crate::sym!("X::Cannot::Lazy"), attrs);
                 let mut err = RuntimeError::new("X::Cannot::Lazy");
                 err.exception = Some(Box::new(exception));
                 return Err(err);

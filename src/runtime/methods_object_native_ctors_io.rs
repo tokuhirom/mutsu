@@ -269,7 +269,7 @@ impl Interpreter {
                     args.get(1).is_some_and(Value::truthy),
                 ),
             );
-            return Some(Ok(Value::make_instance(Symbol::intern("Instant"), attrs)));
+            return Some(Ok(Value::make_instance(crate::sym!("Instant"), attrs)));
         }
         None
     }
@@ -305,7 +305,7 @@ pub(crate) fn build_io_path_parts_instance(args: &[Value]) -> Value {
     attrs.insert("volume".to_string(), volume);
     attrs.insert("dirname".to_string(), dirname);
     attrs.insert("basename".to_string(), basename);
-    Value::make_instance(Symbol::intern("IO::Path::Parts"), attrs)
+    Value::make_instance(crate::sym!("IO::Path::Parts"), attrs)
 }
 
 /// VM-native construction for a built-in type whose `.new(...)` is pure data
@@ -485,7 +485,7 @@ pub(crate) fn build_native_proc_async_value(
     );
     attrs.insert(
         "supply".to_string(),
-        Value::make_instance(Symbol::intern("Supply"), merged_supply_attrs),
+        Value::make_instance(crate::sym!("Supply"), merged_supply_attrs),
     );
     // `.ready` must hand out the SAME promise that `.start` keeps, so it is
     // created here rather than lazily by the `ready` handler. A lazily

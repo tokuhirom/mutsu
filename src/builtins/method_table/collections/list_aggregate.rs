@@ -476,7 +476,7 @@ fn validate_sum_items(items: &[Value]) -> Result<(), RuntimeError> {
             attrs.insert("pos".to_string(), Value::int(0));
             attrs.insert("target-name".to_string(), Value::str("Numeric".to_string()));
             attrs.insert("message".to_string(), Value::str(msg.clone()));
-            let ex = Value::make_instance(crate::symbol::Symbol::intern("X::Str::Numeric"), attrs);
+            let ex = Value::make_instance(crate::sym!("X::Str::Numeric"), attrs);
             let mut err = RuntimeError::new(msg);
             err.exception = Some(Box::new(ex));
             return Err(err);

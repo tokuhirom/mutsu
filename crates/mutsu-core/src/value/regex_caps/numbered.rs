@@ -99,10 +99,10 @@ mod tests {
     #[test]
     fn numbered_names_move_to_their_slots() {
         let mut named = NamedCaptureMap::default();
-        named.slot_mut(Symbol::intern("x")).nodes.push(node(9));
-        named.slot_mut(Symbol::intern("3")).nodes.push(node(1));
-        named.slot_mut(Symbol::intern("3")).nodes.push(node(2));
-        named.slot_mut(Symbol::intern("0")).nodes.push(node(0));
+        named.slot_mut(crate::sym!("x")).nodes.push(node(9));
+        named.slot_mut(crate::sym!("3")).nodes.push(node(1));
+        named.slot_mut(crate::sym!("3")).nodes.push(node(2));
+        named.slot_mut(crate::sym!("0")).nodes.push(node(0));
         let mut positional = Vec::new();
         settle_numbered_captures(&mut positional, &mut named);
         assert_eq!(named.keys().map(|k| k.resolve()).collect::<Vec<_>>(), ["x"]);
@@ -115,7 +115,7 @@ mod tests {
     #[test]
     fn a_level_without_numbers_is_untouched() {
         let mut named = NamedCaptureMap::default();
-        named.slot_mut(Symbol::intern("a")).nodes.push(node(0));
+        named.slot_mut(crate::sym!("a")).nodes.push(node(0));
         let mut positional = vec![PosSlot::span(0, 1)];
         settle_numbered_captures(&mut positional, &mut named);
         assert_eq!(named.len(), 1);

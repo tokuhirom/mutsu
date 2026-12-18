@@ -1,11 +1,10 @@
 //! Tests of the unit-file stamping (`unit_source_file`) that compile and run code.
 use crate::compiled_lazy::RoutineBodySlot;
-use crate::symbol::Symbol;
 use crate::unit_source_file::*;
 
 #[test]
 fn tree_closure_unit_needs_a_replay_and_a_tree_eval() {
-    let unit = Symbol::intern("replaying.raku");
+    let unit = crate::sym!("replaying.raku");
     assert_eq!(tree_closure_unit(), None);
     {
         let _tree = TreeEvalGuard::enter();
@@ -24,11 +23,11 @@ fn tree_closure_unit_needs_a_replay_and_a_tree_eval() {
 #[test]
 fn guard_publishes_and_restores() {
     assert_eq!(current(), None);
-    let outer = Symbol::intern("outer.raku");
+    let outer = crate::sym!("outer.raku");
     {
         let _g = UnitSourceFileGuard::enter(Some(outer));
         assert_eq!(current(), Some(outer));
-        let inner = Symbol::intern("inner.rakumod");
+        let inner = crate::sym!("inner.rakumod");
         {
             let _g = UnitSourceFileGuard::enter(Some(inner));
             assert_eq!(current(), Some(inner));
@@ -40,7 +39,7 @@ fn guard_publishes_and_restores() {
 
 #[test]
 fn a_none_inherits_rather_than_clears() {
-    let outer = Symbol::intern("inherit.raku");
+    let outer = crate::sym!("inherit.raku");
     let _g = UnitSourceFileGuard::enter(Some(outer));
     {
         let _inner = UnitSourceFileGuard::enter(None);
@@ -54,7 +53,7 @@ fn a_none_inherits_rather_than_clears() {
 /// file, and `location_at` agrees with `line_at` on every ip.
 #[test]
 fn a_guarded_compile_stamps_every_chunk_it_produces() {
-    let file = Symbol::intern("stamped.raku");
+    let file = crate::sym!("stamped.raku");
     let src = r#"
         sub outer($n) {
             my $add = -> $x { $x + $n };

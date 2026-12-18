@@ -491,7 +491,7 @@ impl Interpreter {
             attrs.insert("signature".to_string(), Value::str("()".to_string()));
             let mut err = RuntimeError::new(msg);
             err.exception = Some(Box::new(Value::make_instance(
-                Symbol::intern("X::TypeCheck::Argument"),
+                crate::sym!("X::TypeCheck::Argument"),
                 attrs,
             )));
             return Err(err);
@@ -811,7 +811,7 @@ impl crate::runtime::type_state::TypeState {
 #[cfg(test)]
 mod base_name_tests {
     use super::function_key_base_name;
-    use crate::symbol::Symbol;
+    
 
     /// The hand-rolled `::` scan must agree with the `rfind` it replaced on
     /// every key shape the registry produces: bare, package-qualified, with
@@ -858,26 +858,26 @@ mod base_name_tests {
         assert!(
             i.dispatch
                 .fn_keys_by_base
-                .contains_key(&Symbol::intern("alpha"))
+                .contains_key(&crate::sym!("alpha"))
         );
         assert!(
             i.dispatch
                 .fn_keys_by_base
-                .contains_key(&Symbol::intern("beta"))
+                .contains_key(&crate::sym!("beta"))
         );
 
         // A registration that names only `alpha` evicts only `alpha`.
-        i.invalidate_fn_resolution_for_keys([Symbol::intern("GLOBAL::alpha/0")]);
+        i.invalidate_fn_resolution_for_keys([crate::sym!("GLOBAL::alpha/0")]);
         assert!(
             !i.dispatch
                 .fn_keys_by_base
-                .contains_key(&Symbol::intern("alpha")),
+                .contains_key(&crate::sym!("alpha")),
             "the named base name is evicted"
         );
         assert!(
             i.dispatch
                 .fn_keys_by_base
-                .contains_key(&Symbol::intern("beta")),
+                .contains_key(&crate::sym!("beta")),
             "an unrelated base name survives"
         );
 
@@ -918,7 +918,7 @@ mod base_name_tests {
         // An announcement with no write behind it changes nothing: the map is
         // the same map, so every memo over it is still good. (This is what
         // absorbs the sites that announce one registration twice.)
-        i.invalidate_fn_resolution_for_keys([Symbol::intern("GLOBAL::alpha/0")]);
+        i.invalidate_fn_resolution_for_keys([crate::sym!("GLOBAL::alpha/0")]);
         assert_eq!(i.caches.fn_resolve_gen, base, "no write, no new generation");
 
         // A routine scope installing a lexical sub: a real write, a new
@@ -927,13 +927,13 @@ mod base_name_tests {
         let def = i
             .types.routines()
             .functions
-            .get(&Symbol::intern("GLOBAL::alpha"))
+            .get(&crate::sym!("GLOBAL::alpha"))
             .cloned()
             .expect("alpha is registered");
         i.types.routines_mut()
             .functions_mut()
-            .insert(Symbol::intern("GLOBAL::inner"), def);
-        i.invalidate_fn_resolution_for_keys([Symbol::intern("GLOBAL::inner")]);
+            .insert(crate::sym!("GLOBAL::inner"), def);
+        i.invalidate_fn_resolution_for_keys([crate::sym!("GLOBAL::inner")]);
         let inside = i.caches.fn_resolve_gen;
         assert_ne!(inside, base, "a write mints a fresh generation");
 
@@ -947,7 +947,7 @@ mod base_name_tests {
         assert!(
             !i.types.routines()
                 .functions
-                .contains_key(&Symbol::intern("GLOBAL::inner")),
+                .contains_key(&crate::sym!("GLOBAL::inner")),
             "and it names the pre-excursion content"
         );
     }

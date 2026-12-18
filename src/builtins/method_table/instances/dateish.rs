@@ -141,7 +141,7 @@ pub(crate) fn formatter(attributes: &AttrMap) -> Value {
     attributes
         .get("formatter")
         .cloned()
-        .unwrap_or_else(|| Value::package(crate::symbol::Symbol::intern("Callable")))
+        .unwrap_or_else(|| Value::package(crate::sym!("Callable")))
 }
 
 /// A date in one of `Dateish`'s orderings (`yyyy-mm-dd`, `mm-dd-yyyy`,

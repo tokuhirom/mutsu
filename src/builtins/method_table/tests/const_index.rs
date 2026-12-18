@@ -239,6 +239,6 @@ fn owner_groups_match_a_scan_of_every_row() {
     }
     assert!(!owner_declares(
         "No::Such::Owner::Anywhere",
-        Symbol::intern("new")
+        crate::sym!("new")
     ));
 }

@@ -1,5 +1,4 @@
 use super::*;
-use crate::symbol::Symbol;
 
 // Pod formatting codes (`C<...>`, `B<...>`, `L<display|target>`, `E<65>`, ...)
 // and the `Pod::FormattingCode` objects they build. Split out of `io_pod.rs`
@@ -189,7 +188,7 @@ fn make_formatting_code(letter: &str, inner: &str) -> Value {
     }
     fc_attrs.insert("meta".to_string(), Value::real_array(meta));
 
-    Value::make_instance(Symbol::intern("Pod::FormattingCode"), fc_attrs)
+    Value::make_instance(crate::sym!("Pod::FormattingCode"), fc_attrs)
 }
 
 /// Find `|` in formatting code inner text not inside nested `<>`.

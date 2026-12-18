@@ -315,7 +315,7 @@ fn kernel_endian(target: &Value, _: &[Value]) -> Answer {
     let little = cfg!(target_endian = "little");
     let index = if little { 1 } else { 2 };
     Some(Ok(Value::enum_parts(
-        crate::symbol::Symbol::intern("Endian"),
+        crate::sym!("Endian"),
         crate::symbol::Symbol::intern(if little { "LittleEndian" } else { "BigEndian" }),
         crate::value::EnumValue::Int(index),
         index as usize,

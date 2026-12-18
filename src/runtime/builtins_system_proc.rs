@@ -153,7 +153,7 @@ pub(super) fn make_proc_instance_bin(
         }
         attrs.insert("out".to_string(), pipe);
     }
-    let proc_val = Value::make_instance(Symbol::intern("Proc"), attrs);
+    let proc_val = Value::make_instance(crate::sym!("Proc"), attrs);
     if !pipe_ids.is_empty()
         && let Ok(mut map) = pipe_proc_map().lock()
     {
@@ -192,7 +192,7 @@ pub(super) fn make_io_pipe_bin(content: String, bin: bool) -> Value {
     if bin {
         attrs.insert("bin".to_string(), Value::TRUE);
     }
-    Value::make_instance(Symbol::intern("IO::Pipe"), attrs)
+    Value::make_instance(crate::sym!("IO::Pipe"), attrs)
 }
 
 /// Extract named options (cwd, env, :err, :out) from arguments.

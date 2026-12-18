@@ -322,7 +322,7 @@ impl Interpreter {
             // `Interpreter::rat_overflow_scope_for` (`src/vm/vm_arith_ops.rs`),
             // which relays the resolved value into `make_big_rat_arith`'s
             // overflow decision (`src/value/mod.rs`).
-            "$*RAT-OVERFLOW" | "*RAT-OVERFLOW" => Value::package(Symbol::intern("Num")),
+            "$*RAT-OVERFLOW" | "*RAT-OVERFLOW" => Value::package(crate::sym!("Num")),
             // `$*STACK-ID`: per stack, so read fresh every time, never cached.
             "$*STACK-ID" | "*STACK-ID" => {
                 Value::int(crate::runtime::stack_id::current_stack_id() as i64)
@@ -777,7 +777,7 @@ impl Interpreter {
         let mut attrs = HashMap::new();
         attrs.insert("pathless".to_string(), Value::TRUE);
         attrs.insert("path".to_string(), Value::str(String::new()));
-        Value::make_instance(Symbol::intern("Distribution::Resource"), attrs)
+        Value::make_instance(crate::sym!("Distribution::Resource"), attrs)
     }
 
     fn make_io_path_instance_with(&self, path: &str, resource: bool) -> Value {

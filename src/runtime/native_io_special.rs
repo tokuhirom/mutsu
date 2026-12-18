@@ -23,7 +23,7 @@ impl Interpreter {
             &["IO::Special", "Mu"],
             method,
             &args,
-            || Value::make_instance(Symbol::intern("IO::Special"), attributes.clone()),
+            || Value::make_instance(crate::sym!("IO::Special"), attributes.clone()),
         ) {
             return result;
         }
@@ -35,7 +35,7 @@ impl Interpreter {
                     let mut new_attrs = HashMap::new();
                     new_attrs.insert("what".to_string(), Value::str(w));
                     Ok(Value::make_instance(
-                        Symbol::intern("IO::Special"),
+                        crate::sym!("IO::Special"),
                         new_attrs,
                     ))
                 } else {
@@ -58,5 +58,5 @@ impl Interpreter {
 pub(super) fn make_io_special_instance(name: &str) -> Value {
     let mut attrs = HashMap::new();
     attrs.insert("what".to_string(), Value::str(format!("<{}>", name)));
-    Value::make_instance(Symbol::intern("IO::Special"), attrs)
+    Value::make_instance(crate::sym!("IO::Special"), attrs)
 }

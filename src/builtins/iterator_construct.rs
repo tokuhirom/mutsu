@@ -15,7 +15,6 @@
 
 use std::collections::HashMap;
 
-use crate::symbol::Symbol;
 use crate::value::{Value, ValueView};
 
 /// The elements of a Buf/Blob receiver, or `None` when it is not one.
@@ -181,7 +180,7 @@ pub(crate) fn build_iterator_instance(target: &Value) -> Value {
             Value::TRUE,
         );
     }
-    Value::make_instance(Symbol::intern("Iterator"), attrs)
+    Value::make_instance(crate::sym!("Iterator"), attrs)
 }
 
 /// Whether the iterator under construction has no cached element and no lazy

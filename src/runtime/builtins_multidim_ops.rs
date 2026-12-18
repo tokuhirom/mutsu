@@ -104,7 +104,7 @@ impl Interpreter {
             "name".to_string(),
             Value::str("postcircumfix:<{; }>".to_string()),
         );
-        let ex = Value::make_instance(Symbol::intern("X::Multi::NoMatch"), attrs);
+        let ex = Value::make_instance(crate::sym!("X::Multi::NoMatch"), attrs);
         let mut err = RuntimeError::new(msg);
         err.exception = Some(Box::new(ex));
         Err(err)

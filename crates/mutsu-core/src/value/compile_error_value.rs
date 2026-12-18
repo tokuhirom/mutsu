@@ -85,7 +85,7 @@ impl CompileErrorExt for CompileError {
                 }
                 class_name
             }
-            _ => crate::symbol::Symbol::intern("X::AdHoc"),
+            _ => crate::sym!("X::AdHoc"),
         };
         let mut err = CompileError::make_instance(class, attrs);
         err.host = Some(HostValue::new(exception));

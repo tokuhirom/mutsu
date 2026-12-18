@@ -62,7 +62,7 @@ impl Interpreter {
             &["IO::Handle", "Mu"],
             method,
             &args,
-            || Value::make_instance_without_destroy(Symbol::intern("IO::Handle"), target.clone()),
+            || Value::make_instance_without_destroy(crate::sym!("IO::Handle"), target.clone()),
         ) {
             return result;
         }

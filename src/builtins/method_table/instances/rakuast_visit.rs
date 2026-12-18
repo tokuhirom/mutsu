@@ -5,7 +5,6 @@ use std::collections::VecDeque;
 use super::super::{Handler, MethodRow, Named, RowFlags};
 use super::rakuast_node::children;
 use crate::runtime::Interpreter;
-use crate::symbol::Symbol;
 use crate::value::{RuntimeError, Value, ValueView};
 
 pub(super) static ROWS: &[MethodRow] = &[
@@ -103,7 +102,7 @@ fn visit_tree(
             pending.extend(direct);
         }
     }
-    Some(Ok(Value::package(Symbol::intern("Any"))))
+    Some(Ok(Value::package(crate::sym!("Any"))))
 }
 
 /// Resolve a subclass or mixin to the native node it carries, while callers

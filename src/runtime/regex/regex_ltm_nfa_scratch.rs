@@ -40,7 +40,7 @@ pub(super) struct Stacks {
 
 impl Stacks {
     fn new() -> Self {
-        let blank = Symbol::intern("");
+        let blank = crate::sym!("");
         Stacks {
             entries: vec![(0, 0, blank)],
             origins: vec![0],
@@ -240,8 +240,8 @@ mod tests {
 
     #[test]
     fn reused_scratch_starts_clean() {
-        let a = Symbol::intern("a");
-        let b = Symbol::intern("b");
+        let a = crate::sym!("a");
+        let b = crate::sym!("b");
         let mut scratch = Scratch::take(8, &[a]);
         assert!(scratch.seen.insert(3, 0));
         assert!(!scratch.seen.insert(3, 0));

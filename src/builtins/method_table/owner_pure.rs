@@ -48,29 +48,29 @@ mod tests {
     fn an_interpreter_row_does_not_fall_through_to_a_pure_ancestor() {
         let regex = Value::regex("a".to_owned());
         let owners = ["Regex", "Method", "Routine", "Block", "Code", "Any", "Mu"];
-        assert!(invoke_owner_pure(&owners, &regex, Symbol::intern("Str")).is_none());
+        assert!(invoke_owner_pure(&owners, &regex, crate::sym!("Str")).is_none());
     }
 
     #[test]
     fn code_rows_answer_the_pure_entry() {
         let regex = Value::regex("a".to_owned());
         assert!(matches!(
-            super::super::code::pure_answer(&regex, Symbol::intern("clone")),
+            super::super::code::pure_answer(&regex, crate::sym!("clone")),
             Some(Ok(value)) if value == regex
         ));
         assert!(matches!(
-            super::super::code::pure_answer(&regex, Symbol::intern("Capture")),
+            super::super::code::pure_answer(&regex, crate::sym!("Capture")),
             Some(Err(_))
         ));
-        assert!(super::super::code::pure_answer(&regex, Symbol::intern("name")).is_none());
-        assert!(super::super::code::pure_answer(&Value::int(3), Symbol::intern("clone")).is_none());
+        assert!(super::super::code::pure_answer(&regex, crate::sym!("name")).is_none());
+        assert!(super::super::code::pure_answer(&Value::int(3), crate::sym!("clone")).is_none());
     }
 
     #[test]
     fn a_definite_invocant_row_refuses_a_type_object() {
-        let target = Value::package(Symbol::intern("Int"));
+        let target = Value::package(crate::sym!("Int"));
         assert!(matches!(
-            invoke_owner_pure(&["Int", "Cool"], &target, Symbol::intern("lsb")),
+            invoke_owner_pure(&["Int", "Cool"], &target, crate::sym!("lsb")),
             Some(Err(_))
         ));
     }

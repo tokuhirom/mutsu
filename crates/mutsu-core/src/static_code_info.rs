@@ -87,8 +87,8 @@ mod tests {
     #[test]
     fn chain_round_trips_names_and_ids() {
         let unit = StaticCodeInfo::unit();
-        let outer = StaticCodeInfo::nested(Some(&unit), Symbol::intern("outer"));
-        let inner = StaticCodeInfo::nested(Some(&outer), Symbol::intern("inner"));
+        let outer = StaticCodeInfo::nested(Some(&unit), crate::sym!("outer"));
+        let inner = StaticCodeInfo::nested(Some(&outer), crate::sym!("inner"));
         let back = StaticCodeInfo::from_chain(&inner.chain()).expect("non-empty");
         assert_eq!(back.id, inner.id);
         assert_eq!(back.name, inner.name);

@@ -338,7 +338,7 @@ mod tests {
     use super::*;
 
     fn slash() -> Symbol {
-        Symbol::intern("/")
+        crate::sym!("/")
     }
 
     #[test]

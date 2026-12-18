@@ -9,7 +9,6 @@
 //! - `X::Syntax::Number::RadixOutOfRange` when radix is not in 2..36
 //! - `X::Str::Numeric` for malformed input (with `source`, `pos`, `reason`)
 
-use crate::symbol::Symbol;
 use crate::value::{RuntimeError, Value, make_big_rat};
 use num_bigint::BigInt;
 use num_traits::{One, Zero};
@@ -28,7 +27,7 @@ fn str_numeric_error(source: &str, pos: usize, radix: i64) -> RuntimeError {
     attrs.insert("reason".to_string(), Value::str(reason));
     attrs.insert("target-name".to_string(), Value::str("Numeric".to_string()));
     attrs.insert("message".to_string(), Value::str(msg.clone()));
-    let ex = Value::make_instance(Symbol::intern("X::Str::Numeric"), attrs);
+    let ex = Value::make_instance(crate::sym!("X::Str::Numeric"), attrs);
     let mut err = RuntimeError::new(msg);
     err.exception = Some(Box::new(ex));
     err

@@ -2,7 +2,6 @@
 //! helpers and the `QuitOutcome` enum.
 use super::native_methods::*;
 use super::*;
-use crate::symbol::Symbol;
 use crate::value::AttrMap;
 
 impl Interpreter {
@@ -70,7 +69,7 @@ impl Interpreter {
             if let Some(scheduler) = attributes.get("scheduler") {
                 new_attrs.insert("scheduler".to_string(), scheduler.clone());
             }
-            return Ok(Value::make_instance(Symbol::intern("Supply"), new_attrs));
+            return Ok(Value::make_instance(crate::sym!("Supply"), new_attrs));
         }
 
         // An on-demand or channel-backed source is tapped per tap of the
@@ -138,7 +137,7 @@ impl Interpreter {
             "live".to_string(),
             attributes.get("live").cloned().unwrap_or(Value::FALSE),
         );
-        Ok(Value::make_instance(Symbol::intern("Supply"), new_attrs))
+        Ok(Value::make_instance(crate::sym!("Supply"), new_attrs))
     }
 
     /// Supply.classify(mapper) — returns a Supply that emits Pair(key, Supply) for each
@@ -176,7 +175,7 @@ impl Interpreter {
                 "supplier_id".to_string(),
                 Value::int(classify_supplier_id as i64),
             );
-            return Ok(Value::make_instance(Symbol::intern("Supply"), supply_attrs));
+            return Ok(Value::make_instance(crate::sym!("Supply"), supply_attrs));
         }
 
         // Non-live supply: process all values upfront
@@ -210,14 +209,14 @@ impl Interpreter {
             sub_attrs.insert("values".to_string(), Value::array(items));
             sub_attrs.insert("taps".to_string(), Value::array(Vec::new()));
             sub_attrs.insert("live".to_string(), Value::FALSE);
-            let sub_supply = Value::make_instance(Symbol::intern("Supply"), sub_attrs);
+            let sub_supply = Value::make_instance(crate::sym!("Supply"), sub_attrs);
             result_values.push(Value::value_pair(key, sub_supply));
         }
         let mut new_attrs = HashMap::new();
         new_attrs.insert("values".to_string(), Value::array(result_values));
         new_attrs.insert("taps".to_string(), Value::array(Vec::new()));
         new_attrs.insert("live".to_string(), Value::FALSE);
-        Ok(Value::make_instance(Symbol::intern("Supply"), new_attrs))
+        Ok(Value::make_instance(crate::sym!("Supply"), new_attrs))
     }
 
     /// Apply a classify mapper (Block/Hash/Array) to a value.
@@ -313,7 +312,7 @@ impl Interpreter {
                 // it was not listening. Without this the bucket's values were
                 // dropped and a late tap saw only `done`.
                 sub_supply_attrs.insert("preserving".to_string(), Value::TRUE);
-                let sub_supply = Value::make_instance(Symbol::intern("Supply"), sub_supply_attrs);
+                let sub_supply = Value::make_instance(crate::sym!("Supply"), sub_supply_attrs);
 
                 // Emit Pair(key, supply) to the classify supplier's taps
                 let pair = Value::value_pair(key, sub_supply);

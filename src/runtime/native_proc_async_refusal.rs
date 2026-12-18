@@ -6,7 +6,6 @@
 //! it behind: it is killed and reaped, and the start promise the caller holds
 //! is broken with the same catchable `X::AdHoc` a refused user-code thread
 //! raises (ADR-0123).
-use crate::symbol::Symbol;
 use crate::value::Value;
 use std::collections::HashMap;
 
@@ -18,7 +17,7 @@ pub(super) fn refused_thread_exception(e: std::io::Error) -> Value {
     let mut attrs = HashMap::new();
     attrs.insert("payload".to_string(), Value::str(message.clone()));
     attrs.insert("message".to_string(), Value::str(message));
-    Value::make_instance(Symbol::intern("X::AdHoc"), attrs)
+    Value::make_instance(crate::sym!("X::AdHoc"), attrs)
 }
 
 /// Kill and reap the child `pid` whose `proc-wait` thread was refused. The

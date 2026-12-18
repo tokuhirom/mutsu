@@ -2,7 +2,6 @@
 //! helpers and the `QuitOutcome` enum.
 use super::native_methods::*;
 use super::*;
-use crate::symbol::Symbol;
 use crate::value::AttrMap;
 
 impl Interpreter {
@@ -23,7 +22,7 @@ impl Interpreter {
                 // supplier instead of running the block again.
                 if attributes.contains_key("shared_on_demand") {
                     return Ok(Value::make_instance_with_id(
-                        Symbol::intern("Supply"),
+                        crate::sym!("Supply"),
                         attributes.clone(),
                         0,
                     ));
@@ -41,7 +40,7 @@ impl Interpreter {
                     if let Some(on_close) = attributes.get("on_close_callbacks") {
                         shared_attrs.insert("on_close_callbacks".to_string(), on_close.clone());
                     }
-                    let shared = Value::make_instance(Symbol::intern("Supply"), shared_attrs);
+                    let shared = Value::make_instance(crate::sym!("Supply"), shared_attrs);
                     // raku's `share` taps its source right here, so the block
                     // runs now, not on the first consumer's tap: what it emits
                     // before anyone taps the shared Supply is lost, and its side
@@ -76,14 +75,14 @@ impl Interpreter {
                     if let Some(reason) = quit_reason {
                         shared_attrs.insert("quit_reason".to_string(), reason);
                     }
-                    return Ok(Value::make_instance(Symbol::intern("Supply"), shared_attrs));
+                    return Ok(Value::make_instance(crate::sym!("Supply"), shared_attrs));
                 }
 
                 // A materialized Supply has no producer to share. Preserve
                 // its ordinary replay behavior rather than inventing a live
                 // source that could never complete.
                 Ok(Value::make_instance_with_id(
-                    Symbol::intern("Supply"),
+                    crate::sym!("Supply"),
                     attributes.clone(),
                     0,
                 ))
@@ -117,7 +116,7 @@ impl Interpreter {
                 new_attrs.insert("live".to_string(), Value::TRUE);
                 new_attrs.insert("supplier_id".to_string(), Value::int(downstream_sid as i64));
                 new_attrs.insert("migrate_source".to_string(), Value::int(source_sid as i64));
-                Ok(Value::make_instance(Symbol::intern("Supply"), new_attrs))
+                Ok(Value::make_instance(crate::sym!("Supply"), new_attrs))
             }
             "encode" => {
                 let source_values = match attributes.get("values").map(Value::view) {
@@ -133,7 +132,7 @@ impl Interpreter {
                     "live".to_string(),
                     attributes.get("live").cloned().unwrap_or(Value::FALSE),
                 );
-                Ok(Value::make_instance(Symbol::intern("Supply"), new_attrs))
+                Ok(Value::make_instance(crate::sym!("Supply"), new_attrs))
             }
             "decode" => {
                 let source_values = match attributes.get("values").map(Value::view) {
@@ -151,7 +150,7 @@ impl Interpreter {
                     "live".to_string(),
                     attributes.get("live").cloned().unwrap_or(Value::FALSE),
                 );
-                Ok(Value::make_instance(Symbol::intern("Supply"), new_attrs))
+                Ok(Value::make_instance(crate::sym!("Supply"), new_attrs))
             }
             "native-descriptor" => {
                 // A Proc::Async output stream hands out the read end of a pipe
@@ -228,7 +227,7 @@ impl Interpreter {
                     if let Some(scheduler) = attributes.get("scheduler") {
                         new_attrs.insert("scheduler".to_string(), scheduler.clone());
                     }
-                    return Ok(Value::make_instance(Symbol::intern("Supply"), new_attrs));
+                    return Ok(Value::make_instance(crate::sym!("Supply"), new_attrs));
                 }
                 let values = match attributes.get("values").map(Value::view) {
                     Some(ValueView::Array(items, ..)) => items.to_vec(),
@@ -242,19 +241,19 @@ impl Interpreter {
                 if tail.is_empty()
                     && matches!(args.first().map(Value::view), None | Some(ValueView::Int(1)))
                 {
-                    tail.push(Value::package(Symbol::intern("Any")));
+                    tail.push(Value::package(crate::sym!("Any")));
                 }
                 let mut new_attrs = HashMap::new();
                 new_attrs.insert("values".to_string(), Value::array(tail));
                 new_attrs.insert("taps".to_string(), Value::array(Vec::new()));
                 new_attrs.insert("live".to_string(), Value::FALSE);
-                Ok(Value::make_instance(Symbol::intern("Supply"), new_attrs))
+                Ok(Value::make_instance(crate::sym!("Supply"), new_attrs))
             }
             "delayed" => {
                 let delay_seconds = self.resolve_supply_delay_seconds(args.first())?;
                 if delay_seconds <= 0.0 {
                     return Ok(Value::make_instance_with_id(
-                        Symbol::intern("Supply"),
+                        crate::sym!("Supply"),
                         attributes.clone(),
                         0,
                     ));
@@ -269,7 +268,7 @@ impl Interpreter {
                 // Any other source is a per-tap stage: each tap replays the
                 // source into its own delay worker, so `.tap` returns at once
                 // (#18696).
-                let source = Value::make_instance_with_id(Symbol::intern("Supply"), attributes.clone(), 0);
+                let source = Value::make_instance_with_id(crate::sym!("Supply"), attributes.clone(), 0);
                 Ok(Self::make_eager_stage_supply(source, "delayed", vec![Value::num(delay_seconds)]))
             }
             "min" => {
@@ -312,7 +311,7 @@ impl Interpreter {
                 new_attrs.insert("values".to_string(), Value::array(result));
                 new_attrs.insert("taps".to_string(), Value::array(Vec::new()));
                 new_attrs.insert("live".to_string(), Value::FALSE);
-                Ok(Value::make_instance(Symbol::intern("Supply"), new_attrs))
+                Ok(Value::make_instance(crate::sym!("Supply"), new_attrs))
             }
             "split" => {
                 let needle = crate::runtime::call_helpers::positional_value_required(&args, 0, "split requires a needle")?;
@@ -323,7 +322,7 @@ impl Interpreter {
                     None => None,
                     Some(ValueView::Int(i)) => {
                         if i <= 0 {
-                            return Ok(Value::make_instance(Symbol::intern("Supply"), {
+                            return Ok(Value::make_instance(crate::sym!("Supply"), {
                                 let mut attrs = HashMap::new();
                                 attrs.insert("values".to_string(), Value::array(Vec::new()));
                                 attrs.insert("taps".to_string(), Value::array(Vec::new()));
@@ -336,7 +335,7 @@ impl Interpreter {
                     Some(ValueView::Num(f)) if f.is_infinite() && f.is_sign_positive() => None,
                     Some(ValueView::Num(f)) => {
                         if f <= 0.0 {
-                            return Ok(Value::make_instance(Symbol::intern("Supply"), {
+                            return Ok(Value::make_instance(crate::sym!("Supply"), {
                                 let mut attrs = HashMap::new();
                                 attrs.insert("values".to_string(), Value::array(Vec::new()));
                                 attrs.insert("taps".to_string(), Value::array(Vec::new()));
@@ -351,7 +350,7 @@ impl Interpreter {
                         if t.eq_ignore_ascii_case("inf") {
                             None
                         } else if t.eq_ignore_ascii_case("-inf") {
-                            return Ok(Value::make_instance(Symbol::intern("Supply"), {
+                            return Ok(Value::make_instance(crate::sym!("Supply"), {
                                 let mut attrs = HashMap::new();
                                 attrs.insert("values".to_string(), Value::array(Vec::new()));
                                 attrs.insert("taps".to_string(), Value::array(Vec::new()));
@@ -362,7 +361,7 @@ impl Interpreter {
                             match t.parse::<i64>() {
                                 Ok(n) if n > 0 => Some(n as usize),
                                 _ => {
-                                    return Ok(Value::make_instance(Symbol::intern("Supply"), {
+                                    return Ok(Value::make_instance(crate::sym!("Supply"), {
                                         let mut attrs = HashMap::new();
                                         attrs
                                             .insert("values".to_string(), Value::array(Vec::new()));
@@ -377,7 +376,7 @@ impl Interpreter {
                     Some(_) => {
                         let n = limit.unwrap().to_f64();
                         if n <= 0.0 {
-                            return Ok(Value::make_instance(Symbol::intern("Supply"), {
+                            return Ok(Value::make_instance(crate::sym!("Supply"), {
                                 let mut attrs = HashMap::new();
                                 attrs.insert("values".to_string(), Value::array(Vec::new()));
                                 attrs.insert("taps".to_string(), Value::array(Vec::new()));
@@ -437,7 +436,7 @@ impl Interpreter {
                 new_attrs.insert("values".to_string(), Value::array(parts));
                 new_attrs.insert("taps".to_string(), Value::array(Vec::new()));
                 new_attrs.insert("live".to_string(), Value::FALSE);
-                Ok(Value::make_instance(Symbol::intern("Supply"), new_attrs))
+                Ok(Value::make_instance(crate::sym!("Supply"), new_attrs))
             }
             "reverse" => {
                 let values = match attributes.get("values").map(Value::view) {
@@ -452,7 +451,7 @@ impl Interpreter {
                 new_attrs.insert("values".to_string(), Value::array(values));
                 new_attrs.insert("taps".to_string(), Value::array(Vec::new()));
                 new_attrs.insert("live".to_string(), Value::FALSE);
-                Ok(Value::make_instance(Symbol::intern("Supply"), new_attrs))
+                Ok(Value::make_instance(crate::sym!("Supply"), new_attrs))
             }
             "repeated" => {
                 let as_fn = crate::runtime::call_helpers::named_value(&args, "as");
@@ -488,7 +487,7 @@ impl Interpreter {
                 new_attrs.insert("values".to_string(), Value::array(result));
                 new_attrs.insert("taps".to_string(), Value::array(Vec::new()));
                 new_attrs.insert("live".to_string(), Value::FALSE);
-                Ok(Value::make_instance(Symbol::intern("Supply"), new_attrs))
+                Ok(Value::make_instance(crate::sym!("Supply"), new_attrs))
             }
             "tap" | "act" => {
                 // Delegate to the canonical (mut) tap/act implementation so
@@ -515,7 +514,7 @@ impl Interpreter {
                 };
                 callbacks.push(close_cb);
                 new_attrs.insert("on_close_callbacks".to_string(), Value::array(callbacks));
-                Ok(Value::make_instance(Symbol::intern("Supply"), new_attrs))
+                Ok(Value::make_instance(crate::sym!("Supply"), new_attrs))
             }
             "do" => {
                 // Supply.do($callback) — create a new Supply that calls $callback
@@ -536,7 +535,7 @@ impl Interpreter {
                 if attributes.contains_key("shared_on_demand") {
                     let attrs_map: ValueMap = attributes.into();
                     return Ok(Self::make_on_demand_derived_supply(
-                        Value::make_instance(Symbol::intern("Supply"), attrs_map),
+                        Value::make_instance(crate::sym!("Supply"), attrs_map),
                         crate::runtime::native_methods::TransformMode::Do,
                         callback,
                     ));
@@ -571,10 +570,10 @@ impl Interpreter {
                 };
                 do_cbs.push(callback);
                 new_attrs.insert("do_callbacks".to_string(), Value::array(do_cbs));
-                Ok(Value::make_instance(Symbol::intern("Supply"), new_attrs))
+                Ok(Value::make_instance(crate::sym!("Supply"), new_attrs))
             }
             "Promise" => {
-                let promise = self.new_bound_promise(Symbol::intern("Promise"), None);
+                let promise = self.new_bound_promise(crate::sym!("Promise"), None);
                 if let Some(supplier_id) = supplier_id_from_attrs(attributes) {
                     supplier_register_promise(supplier_id, promise.clone());
                 } else if let Some(reason) = attributes.get("quit_reason").cloned() {
@@ -611,7 +610,7 @@ impl Interpreter {
                 let mut new_attrs = attributes.clone();
                 new_attrs.insert("scheduler".to_string(), scheduler);
                 new_attrs.insert("taps".to_string(), Value::array(Vec::new()));
-                Ok(Value::make_instance(Symbol::intern("Supply"), new_attrs))
+                Ok(Value::make_instance(crate::sym!("Supply"), new_attrs))
             }
             "lines" => {
                 // Create a derived Supply that splits incoming chunks into lines.
@@ -624,7 +623,7 @@ impl Interpreter {
                 if Self::stage_is_live_recipe(attributes) {
                     let attrs_map: ValueMap = attributes.into();
                     return Ok(Self::mark_live_recipe(Self::make_on_demand_lines_supply(
-                        Value::make_instance(Symbol::intern("Supply"), attrs_map),
+                        Value::make_instance(crate::sym!("Supply"), attrs_map),
                         chomp,
                     )));
                 }
@@ -656,14 +655,14 @@ impl Interpreter {
                     if let Some(scheduler) = attributes.get("scheduler") {
                         new_attrs.insert("scheduler".to_string(), scheduler.clone());
                     }
-                    return Ok(Value::make_instance(Symbol::intern("Supply"), new_attrs));
+                    return Ok(Value::make_instance(crate::sym!("Supply"), new_attrs));
                 }
                 // An on-demand (`supply { ... }`) source has no materialized
                 // values: split its chunks as they are emitted, per tap.
                 if attributes.contains_key("on_demand_callback") {
                     let attrs_map: ValueMap = attributes.into();
                     return Ok(Self::make_on_demand_lines_supply(
-                        Value::make_instance(Symbol::intern("Supply"), attrs_map),
+                        Value::make_instance(crate::sym!("Supply"), attrs_map),
                         chomp,
                     ));
                 }
@@ -712,7 +711,7 @@ impl Interpreter {
                 if let Some(enc) = attributes.get("enc") {
                     new_attrs.insert("enc".to_string(), enc.clone());
                 }
-                Ok(Value::make_instance(Symbol::intern("Supply"), new_attrs))
+                Ok(Value::make_instance(crate::sym!("Supply"), new_attrs))
             }
             "merge" => {
                 // Supply.merge interleaves several supplies into one. Collect
@@ -778,7 +777,7 @@ impl Interpreter {
                     // The merged Supply is on demand, not live — rakudo answers
                     // `False` for `$s1.Supply.merge($s2.Supply).live`.
                     new_attrs.insert("live".to_string(), Value::FALSE);
-                    return Ok(Value::make_instance(Symbol::intern("Supply"), new_attrs));
+                    return Ok(Value::make_instance(crate::sym!("Supply"), new_attrs));
                 }
                 // Every source is already materialized: concatenate.
                 let new_id = next_supply_id();
@@ -793,7 +792,7 @@ impl Interpreter {
                 new_attrs.insert("taps".to_string(), Value::array(Vec::new()));
                 new_attrs.insert("supply_id".to_string(), Value::int(new_id as i64));
                 new_attrs.insert("live".to_string(), Value::FALSE);
-                Ok(Value::make_instance(Symbol::intern("Supply"), new_attrs))
+                Ok(Value::make_instance(crate::sym!("Supply"), new_attrs))
             }
             "unique" => self.supply_unique(attributes, &args, false),
             "classify" => self.supply_classify(attributes, &args, false),
@@ -883,7 +882,7 @@ impl Interpreter {
                 {
                     let is_recipe = attributes.contains_key(Self::LIVE_RECIPE_KEY);
                     let attrs_map: ValueMap = attributes.into();
-                    let source = Value::make_instance(Symbol::intern("Supply"), attrs_map);
+                    let source = Value::make_instance(crate::sym!("Supply"), attrs_map);
                     let head = Self::make_on_demand_head_supply(source, count);
                     return Ok(if is_recipe { Self::mark_live_recipe(head) } else { head });
                 }
@@ -934,7 +933,7 @@ impl Interpreter {
                     && !attributes.contains_key("shared_on_demand")
                 {
                     let attrs_map: ValueMap = attributes.into();
-                    let source = Value::make_instance(Symbol::intern("Supply"), attrs_map);
+                    let source = Value::make_instance(crate::sym!("Supply"), attrs_map);
                     return Ok(Self::mark_live_recipe(Self::make_on_demand_head_supply(
                         source, count,
                     )));
@@ -964,7 +963,7 @@ impl Interpreter {
                     if let Some(scheduler) = attributes.get("scheduler") {
                         new_attrs.insert("scheduler".to_string(), scheduler.clone());
                     }
-                    Ok(Value::make_instance(Symbol::intern("Supply"), new_attrs))
+                    Ok(Value::make_instance(crate::sym!("Supply"), new_attrs))
                 } else if has_channel {
                     // Same shape as `.lines`: a derived Supply with a fresh
                     // `supply_id` of its own but no channel — its values
@@ -993,7 +992,7 @@ impl Interpreter {
                             new_attrs.insert(key.to_string(), val.clone());
                         }
                     }
-                    Ok(Value::make_instance(Symbol::intern("Supply"), new_attrs))
+                    Ok(Value::make_instance(crate::sym!("Supply"), new_attrs))
                 } else {
                     let taken: Vec<Value> = source_values.into_iter().take(count).collect();
                     Ok(self.make_supply_from_values(taken, attributes))
@@ -1032,7 +1031,7 @@ impl Interpreter {
                     if let Some(scheduler) = attributes.get("scheduler") {
                         new_attrs.insert("scheduler".to_string(), scheduler.clone());
                     }
-                    return Ok(Value::make_instance(Symbol::intern("Supply"), new_attrs));
+                    return Ok(Value::make_instance(crate::sym!("Supply"), new_attrs));
                 }
                 let source_values = self.supply_get_values(attributes)?;
                 let mut flattened = Vec::new();
@@ -1106,7 +1105,7 @@ impl Interpreter {
                     // say so explicitly rather than letting the `live` method
                     // infer it from the supplier_id this now carries.
                     new_attrs.insert("live".to_string(), Value::FALSE);
-                    return Ok(Value::make_instance(Symbol::intern("Supply"), new_attrs));
+                    return Ok(Value::make_instance(crate::sym!("Supply"), new_attrs));
                 }
                 let source_values = self.supply_get_values(attributes)?;
                 let mut produced = Vec::new();
@@ -1168,7 +1167,7 @@ impl Interpreter {
                     new_attrs.insert("taps".to_string(), Value::array(Vec::new()));
                     new_attrs.insert("supplier_id".to_string(), Value::int(downstream_sid as i64));
                     new_attrs.insert("live".to_string(), Value::FALSE);
-                    return Ok(Value::make_instance(Symbol::intern("Supply"), new_attrs));
+                    return Ok(Value::make_instance(crate::sym!("Supply"), new_attrs));
                 }
 
                 // Non-live supply: batch eagerly
@@ -1255,7 +1254,7 @@ impl Interpreter {
                     if let Some(scheduler) = attributes.get("scheduler") {
                         new_attrs.insert("scheduler".to_string(), scheduler.clone());
                     }
-                    return Ok(Value::make_instance(Symbol::intern("Supply"), new_attrs));
+                    return Ok(Value::make_instance(crate::sym!("Supply"), new_attrs));
                 }
                 let source_values = match attributes.get("values").map(Value::view) {
                     Some(ValueView::Array(items, ..)) => items.to_vec(),
@@ -1316,7 +1315,7 @@ impl Interpreter {
                 if let Some(reason) = attributes.get("quit_reason") {
                     new_attrs.insert("quit_reason".to_string(), reason.clone());
                 }
-                Ok(Value::make_instance(Symbol::intern("Supply"), new_attrs))
+                Ok(Value::make_instance(crate::sym!("Supply"), new_attrs))
             }
             "snip" => {
                 let source_values = self.supply_get_values(attributes)?;
@@ -1548,7 +1547,7 @@ impl Interpreter {
                         new_attrs.insert("taps".to_string(), Value::array(Vec::new()));
                         new_attrs.insert("supply_id".to_string(), Value::int(zip_supply_id as i64));
                         new_attrs.insert("live".to_string(), Value::FALSE);
-                        return Ok(Value::make_instance(Symbol::intern("Supply"), new_attrs));
+                        return Ok(Value::make_instance(crate::sym!("Supply"), new_attrs));
                     } else if is_latest {
                         let zip_latest_state_id = register_zip_latest_state(
                             source_count,
@@ -1603,7 +1602,7 @@ impl Interpreter {
                         Value::int(output_supplier_id as i64),
                     );
                     new_attrs.insert("live".to_string(), Value::FALSE);
-                    Ok(Value::make_instance(Symbol::intern("Supply"), new_attrs))
+                    Ok(Value::make_instance(crate::sym!("Supply"), new_attrs))
                 } else {
                     // Non-live path
                     let source_values = self.supply_get_values(attributes)?;
@@ -1666,7 +1665,7 @@ impl Interpreter {
                         Value::int(output_supplier_id as i64),
                     );
                     new_attrs.insert("live".to_string(), Value::TRUE);
-                    return Ok(Value::make_instance(Symbol::intern("Supply"), new_attrs));
+                    return Ok(Value::make_instance(crate::sym!("Supply"), new_attrs));
                 }
 
                 // For non-live supplies, process all values eagerly
@@ -1678,7 +1677,7 @@ impl Interpreter {
                     inner_attrs.insert("values".to_string(), Value::array(vec![result]));
                     inner_attrs.insert("taps".to_string(), Value::array(Vec::new()));
                     inner_attrs.insert("live".to_string(), Value::FALSE);
-                    results.push(Value::make_instance(Symbol::intern("Supply"), inner_attrs));
+                    results.push(Value::make_instance(crate::sym!("Supply"), inner_attrs));
                 }
                 Ok(self.make_supply_from_values(results, attributes))
             }
@@ -1688,7 +1687,7 @@ impl Interpreter {
                 // supplies this returns immediately with the last value.
                 if let Some(supplier_id) = supplier_id_from_attrs(attributes) {
                     use crate::value::SharedPromise;
-                    let promise = SharedPromise::new_with_class(Symbol::intern("Promise"));
+                    let promise = SharedPromise::new_with_class(crate::sym!("Promise"));
                     supplier_register_promise(supplier_id, promise.clone());
                     let (result, output, stderr) = promise.wait();
                     self.io.emit_output(&output);
@@ -1738,7 +1737,7 @@ impl Interpreter {
                     || (!supplier_backed && crate::runtime::methods_supply_rows::supply_lists_lazily(attributes))
                 {
                     let supply_val =
-                        Value::make_instance(Symbol::intern("Supply"), attributes.clone());
+                        Value::make_instance(crate::sym!("Supply"), attributes.clone());
                     return Ok(Value::channel(self.supply_tap_into_channel(&supply_val)?));
                 }
                 // A preserving supply hands its un-replayed backlog to the
@@ -1779,7 +1778,7 @@ impl Interpreter {
                 // .Supply on a Supply is identity (noop) — return self
                 // Preserve the same id for === identity check
                 Ok(Value::make_instance_with_id(
-                    Symbol::intern("Supply"),
+                    crate::sym!("Supply"),
                     attributes.clone(),
                     0,
                 ))

@@ -39,7 +39,7 @@ impl Interpreter {
         attrs.insert("id".to_string(), Value::int(thread_id as i64));
         attrs.insert("name".to_string(), Value::str(thread_name));
         attrs.insert("app_lifetime".to_string(), Value::truth(app_lifetime));
-        let thread = Value::make_instance(Symbol::intern("Thread"), attrs);
+        let thread = Value::make_instance(crate::sym!("Thread"), attrs);
         self.spawn_thread_body(block, thread.clone(), thread_id, app_lifetime)?;
         Ok(thread)
     }

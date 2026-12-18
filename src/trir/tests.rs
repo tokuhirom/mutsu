@@ -8,7 +8,6 @@
 
 use super::{TrChunk, TrOp};
 use crate::ast::Stmt;
-use crate::symbol::Symbol;
 use crate::trir_compile::TrirCompiler;
 
 /// Compile the first `sub` declaration in `src` to TRIR, or `None`.
@@ -115,7 +114,7 @@ fn nom_ws_compiles_to_the_typed_scanner_loop() {
     );
     assert_eq!(chunk.n_obj, 1, "the `str` parameter is the only boxed slot");
     assert_eq!(chunk.outers.len(), 1, "`$ws` is the only free variable");
-    assert_eq!(chunk.outers[0].name, Symbol::intern("ws"));
+    assert_eq!(chunk.outers[0].name, crate::sym!("ws"));
     assert!(chunk.params[1].is_rw, "`$pos` is the `is rw` parameter");
 }
 
@@ -292,9 +291,9 @@ fn literal_attribute_names_use_the_resolved_attr_ops() {
             TrOp::GetAttrC(site),
             TrOp::ReturnObj,
         ] => {
-            assert_eq!(class.name, Symbol::intern("IB"));
-            assert_eq!(site.0.name, Symbol::intern("$!n"));
-            assert_eq!(site.0.read_key, Symbol::intern("n"));
+            assert_eq!(class.name, crate::sym!("IB"));
+            assert_eq!(site.0.name, crate::sym!("$!n"));
+            assert_eq!(site.0.read_key, crate::sym!("n"));
             assert_eq!(site.1, NqpAttrConv::Int);
         }
         other => panic!("unexpected ops: {other:?}"),
@@ -302,7 +301,7 @@ fn literal_attribute_names_use_the_resolved_attr_ops() {
     let chunk = chunk_of("use nqp; my sub f($o, $v) { nqp::bindattr($o, List, '@!xs', $v) }")
         .expect("a literal bindattr must be admitted");
     assert!(
-        matches!(chunk.ops[3], TrOp::BindAttrC(ref site) if site.0.write_key == Some(Symbol::intern("xs"))),
+        matches!(chunk.ops[3], TrOp::BindAttrC(ref site) if site.0.write_key == Some(crate::sym!("xs"))),
         "{:?}",
         chunk.ops
     );

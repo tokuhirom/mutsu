@@ -275,7 +275,7 @@ impl Interpreter {
             let mut site_attrs = HashMap::new();
             site_attrs.insert("prefix".to_string(), Value::str(dir.display().to_string()));
             let site_repo = Value::make_instance(
-                Symbol::intern("CompUnit::Repository::Installation"),
+                crate::sym!("CompUnit::Repository::Installation"),
                 site_attrs,
             );
             self.append_repo_to_chain_tail(site_repo);
@@ -293,7 +293,7 @@ impl Interpreter {
                     Value::str(core_dir.display().to_string()),
                 );
                 let core_repo = Value::make_instance(
-                    Symbol::intern("CompUnit::Repository::Installation"),
+                    crate::sym!("CompUnit::Repository::Installation"),
                     core_attrs,
                 );
                 self.append_repo_to_chain_tail(core_repo);
@@ -2573,7 +2573,7 @@ fn build_inst_distribution(prefix: &str, meta_val: &Value) -> Value {
     );
     attrs.insert("prefix".to_string(), Value::str(prefix.to_string()));
     Value::make_instance_without_destroy(
-        crate::symbol::Symbol::intern("CompUnit::Repository::Installation::LazyDistribution"),
+        crate::sym!("CompUnit::Repository::Installation::LazyDistribution"),
         attrs,
     )
 }

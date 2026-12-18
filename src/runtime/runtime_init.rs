@@ -83,7 +83,7 @@ impl Interpreter {
             // installed below and built on its first lookup (#19224).
             env.insert(
                 "*SCHEDULER".to_string(),
-                Value::make_instance(Symbol::intern("ThreadPoolScheduler"), HashMap::new()),
+                Value::make_instance(crate::sym!("ThreadPoolScheduler"), HashMap::new()),
             );
             env
         };
@@ -99,7 +99,7 @@ impl Interpreter {
             current_unit: crate::runtime::main_unit(),
             closures_created: 0,
             current_package_sym: Arc::new(std::sync::atomic::AtomicU32::new(
-                crate::symbol::Symbol::intern("GLOBAL").id(),
+                crate::sym!("GLOBAL").id(),
             )),
             routine_stack: crate::runtime::routine_stack::RoutineStack::default(),
             callframe_stack: crate::runtime::callframe_stack::CallFrameStack::new(),
@@ -181,7 +181,7 @@ impl Interpreter {
             // name (#19224). Installed after the process-wide tier, which
             // `set_dyn_base` absorbs; `hoist_builtin_dynamics` keeps it.
             let mut base = crate::env::DynBase::default();
-            base.insert_lazy(Symbol::intern("%*ENV"), env_hash_value);
+            base.insert_lazy(crate::sym!("%*ENV"), env_hash_value);
             interpreter.env.set_dyn_base(base);
             // Set up $*REPO as a default CompUnit::Repository::FileSystem instance
             // (attrs mirror explicit `.new()` construction, see
@@ -196,7 +196,7 @@ impl Interpreter {
                 Value::TRUE,
             );
             let repo =
-                Value::make_instance(Symbol::intern("CompUnit::Repository::FileSystem"), attrs);
+                Value::make_instance(crate::sym!("CompUnit::Repository::FileSystem"), attrs);
             interpreter.env.insert("*REPO".to_string(), repo);
             // Every interpreter instance (top-level CLI, REPL, EVAL, and the
             // nested in-process Interpreter that Test::Util's `is_run` spawns

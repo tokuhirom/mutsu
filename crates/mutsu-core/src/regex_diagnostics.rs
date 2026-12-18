@@ -1,6 +1,5 @@
 //! Runtime-free constructors for structural regex diagnostics.
 
-use crate::symbol::Symbol;
 use crate::value::{RuntimeError, Value};
 use std::collections::HashMap;
 
@@ -8,10 +7,7 @@ pub fn make_solitary_quantifier_error() -> RuntimeError {
     let msg = "Quantifier quantifies nothing";
     let mut attrs = HashMap::new();
     attrs.insert("message".to_string(), Value::str(msg.to_string()));
-    let ex = Value::make_instance(
-        Symbol::intern("X::Syntax::Regex::SolitaryQuantifier"),
-        attrs,
-    );
+    let ex = Value::make_instance(crate::sym!("X::Syntax::Regex::SolitaryQuantifier"), attrs);
     let mut err = RuntimeError::new(msg);
     err.exception = Some(Box::new(ex));
     err
@@ -25,7 +21,7 @@ pub fn make_non_quantifiable_error() -> RuntimeError {
     let msg = "Can only quantify a construct that produces a match";
     let mut attrs = HashMap::new();
     attrs.insert("message".to_string(), Value::str(msg.to_string()));
-    let ex = Value::make_instance(Symbol::intern("X::Syntax::Regex::NonQuantifiable"), attrs);
+    let ex = Value::make_instance(crate::sym!("X::Syntax::Regex::NonQuantifiable"), attrs);
     let mut err = RuntimeError::new(msg);
     err.exception = Some(Box::new(ex));
     err
@@ -40,7 +36,7 @@ pub fn make_null_regex_error() -> RuntimeError {
     let msg = "Null regex not allowed";
     let mut attrs = HashMap::new();
     attrs.insert("message".to_string(), Value::str(msg.to_string()));
-    let ex = Value::make_instance(Symbol::intern("X::Syntax::Regex::NullRegex"), attrs);
+    let ex = Value::make_instance(crate::sym!("X::Syntax::Regex::NullRegex"), attrs);
     let mut err = RuntimeError::new(msg);
     err.exception = Some(Box::new(ex));
     err
@@ -52,10 +48,7 @@ pub fn make_unrecognized_metachar_error(metachar: char) -> RuntimeError {
     let mut attrs = HashMap::new();
     attrs.insert("message".to_string(), Value::str(msg.clone()));
     attrs.insert("metachar".to_string(), Value::str(metachar.to_string()));
-    let ex = Value::make_instance(
-        Symbol::intern("X::Syntax::Regex::UnrecognizedMetachar"),
-        attrs,
-    );
+    let ex = Value::make_instance(crate::sym!("X::Syntax::Regex::UnrecognizedMetachar"), attrs);
     let mut err = RuntimeError::new(msg);
     err.exception = Some(Box::new(ex));
     err
@@ -69,10 +62,7 @@ pub fn unrecognized_metachar_exception(metachar: char) -> Value {
     let mut attrs = HashMap::new();
     attrs.insert("message".to_string(), Value::str(msg));
     attrs.insert("metachar".to_string(), Value::str(metachar.to_string()));
-    Value::make_instance(
-        Symbol::intern("X::Syntax::Regex::UnrecognizedMetachar"),
-        attrs,
-    )
+    Value::make_instance(crate::sym!("X::Syntax::Regex::UnrecognizedMetachar"), attrs)
 }
 
 /// The `X::Syntax::Regex::MalformedRange` exception value, recorded as a sorrow
@@ -83,7 +73,7 @@ pub fn malformed_range_exception() -> Value {
         .to_string();
     let mut attrs = HashMap::new();
     attrs.insert("message".to_string(), Value::str(msg));
-    Value::make_instance(Symbol::intern("X::Syntax::Regex::MalformedRange"), attrs)
+    Value::make_instance(crate::sym!("X::Syntax::Regex::MalformedRange"), attrs)
 }
 
 /// The fatal "couldn't find final '/'" panic value. Once a sorrow has been
@@ -94,7 +84,7 @@ pub fn regex_unparseable_panic_value() -> Value {
     let mut attrs = HashMap::new();
     attrs.insert("payload".to_string(), Value::str(msg.clone()));
     attrs.insert("message".to_string(), Value::str(msg));
-    Value::make_instance(Symbol::intern("X::AdHoc"), attrs)
+    Value::make_instance(crate::sym!("X::AdHoc"), attrs)
 }
 
 pub fn make_unrecognized_modifier_error(modifier: &str) -> RuntimeError {
@@ -102,10 +92,7 @@ pub fn make_unrecognized_modifier_error(modifier: &str) -> RuntimeError {
     let mut attrs = HashMap::new();
     attrs.insert("message".to_string(), Value::str(msg.clone()));
     attrs.insert("modifier".to_string(), Value::str(modifier.to_string()));
-    let ex = Value::make_instance(
-        Symbol::intern("X::Syntax::Regex::UnrecognizedModifier"),
-        attrs,
-    );
+    let ex = Value::make_instance(crate::sym!("X::Syntax::Regex::UnrecognizedModifier"), attrs);
     let mut err = RuntimeError::new(msg);
     err.exception = Some(Box::new(ex));
     err
@@ -116,7 +103,7 @@ pub fn make_solitary_backtrack_control_error() -> RuntimeError {
     let mut attrs = HashMap::new();
     attrs.insert("message".to_string(), Value::str(msg.to_string()));
     let ex = Value::make_instance(
-        Symbol::intern("X::Syntax::Regex::SolitaryBacktrackControl"),
+        crate::sym!("X::Syntax::Regex::SolitaryBacktrackControl"),
         attrs,
     );
     let mut err = RuntimeError::new(msg);
@@ -128,7 +115,7 @@ pub fn make_backslash_unrecognized_error(esc: char) -> RuntimeError {
     let msg = format!("Unrecognized backslash sequence: \\{esc}");
     let mut attrs = HashMap::new();
     attrs.insert("message".to_string(), Value::str(msg.clone()));
-    let ex = Value::make_instance(Symbol::intern("X::Backslash::UnrecognizedSequence"), attrs);
+    let ex = Value::make_instance(crate::sym!("X::Backslash::UnrecognizedSequence"), attrs);
     let mut err = RuntimeError::new(msg);
     err.exception = Some(Box::new(ex));
     err
@@ -146,7 +133,7 @@ pub fn make_unspace_error(ch: char) -> RuntimeError {
     let mut attrs = HashMap::new();
     attrs.insert("message".to_string(), Value::str(msg.clone()));
     attrs.insert("char".to_string(), Value::str(ch.to_string()));
-    let ex = Value::make_instance(Symbol::intern("X::Syntax::Regex::Unspace"), attrs);
+    let ex = Value::make_instance(crate::sym!("X::Syntax::Regex::Unspace"), attrs);
     let mut err = RuntimeError::new(msg);
     err.exception = Some(Box::new(ex));
     err
@@ -252,7 +239,7 @@ pub fn make_attribute_regex_error(symbol: &str) -> RuntimeError {
     let mut attrs = HashMap::new();
     attrs.insert("message".to_string(), Value::str(msg.clone()));
     attrs.insert("symbol".to_string(), Value::str(symbol.to_string()));
-    let ex = Value::make_instance(Symbol::intern("X::Attribute::Regex"), attrs);
+    let ex = Value::make_instance(crate::sym!("X::Attribute::Regex"), attrs);
     let mut err = RuntimeError::new(msg);
     err.exception = Some(Box::new(ex));
     err
@@ -262,7 +249,7 @@ pub fn make_hash_reserved_error() -> RuntimeError {
     let msg = "The use of hashes in regexes is reserved";
     let mut attrs = HashMap::new();
     attrs.insert("message".to_string(), Value::str(msg.to_string()));
-    let ex = Value::make_instance(Symbol::intern("X::Syntax::Reserved"), attrs);
+    let ex = Value::make_instance(crate::sym!("X::Syntax::Reserved"), attrs);
     let mut err = RuntimeError::new(msg);
     err.exception = Some(Box::new(ex));
     err

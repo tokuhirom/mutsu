@@ -210,10 +210,10 @@ fn bind(_: &mut Interpreter, target: &Value, _: &[Value], _: Named<'_>) -> Answe
     let mut attrs = std::collections::HashMap::new();
     attrs.insert("target".to_string(), Value::str_from("Nil"));
     attrs.insert("message".to_string(), Value::str_from("Cannot bind to Nil"));
-    let exception = Value::make_instance(Symbol::intern("X::Bind"), attrs);
+    let exception = Value::make_instance(crate::sym!("X::Bind"), attrs);
     let mut failure = std::collections::HashMap::new();
     failure.insert("exception".to_string(), exception);
-    Some(Ok(Value::make_instance(Symbol::intern("Failure"), failure)))
+    Some(Ok(Value::make_instance(crate::sym!("Failure"), failure)))
 }
 
 /// `BIND-KEY`: [`bind`], except that a key and a value bind `Any`'s
@@ -224,7 +224,7 @@ fn bind_key(interp: &mut Interpreter, target: &Value, args: &[Value], named: Nam
     if is_nil(target) && args.len() == 2 {
         return Some(Err(crate::runtime::utils::parameter_rw_not_container(
             "self",
-            &Value::package(Symbol::intern("Any")),
+            &Value::package(crate::sym!("Any")),
         )));
     }
     bind(interp, target, args, named)

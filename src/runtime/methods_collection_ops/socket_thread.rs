@@ -119,7 +119,7 @@ impl Interpreter {
         attrs.insert("port".to_string(), Value::int(port as i64));
         attrs.insert("enc".to_string(), Value::str(enc));
         Ok(Value::make_instance(
-            Symbol::intern("IO::Socket::Async::Listener"),
+            crate::sym!("IO::Socket::Async::Listener"),
             attrs,
         ))
     }
@@ -198,7 +198,7 @@ impl Interpreter {
         attrs.insert("socket-port".to_string(), Value::int(port as i64));
         attrs.insert("is-udp".to_string(), Value::TRUE);
         Ok(Value::make_instance(
-            Symbol::intern("IO::Socket::Async"),
+            crate::sym!("IO::Socket::Async"),
             attrs,
         ))
     }
@@ -215,7 +215,7 @@ impl Interpreter {
         attrs.insert("is-udp".to_string(), Value::TRUE);
         attrs.insert("is-udp-sender".to_string(), Value::TRUE);
         Ok(Value::make_instance(
-            Symbol::intern("IO::Socket::Async"),
+            crate::sym!("IO::Socket::Async"),
             attrs,
         ))
     }
@@ -272,7 +272,7 @@ fn resolve_async_connect(promise: &SharedPromise, host: &str, port: u16, enc: St
             );
             attrs.insert("enc".to_string(), Value::str(enc));
             promise.keep(
-                Value::make_instance(Symbol::intern("IO::Socket::Async"), attrs),
+                Value::make_instance(crate::sym!("IO::Socket::Async"), attrs),
                 String::new(),
                 String::new(),
             );
@@ -287,7 +287,7 @@ fn resolve_async_connect(promise: &SharedPromise, host: &str, port: u16, enc: St
                 Value::str(crate::runtime::native_io::fs_errors::libuv_text(&e)),
             );
             let _ =
-                promise.try_break(Value::make_instance(Symbol::intern("X::AdHoc"), ex_attrs));
+                promise.try_break(Value::make_instance(crate::sym!("X::AdHoc"), ex_attrs));
         }
     }
 }
@@ -361,7 +361,7 @@ impl crate::runtime::io_state::IoState {
         attrs.insert("host".to_string(), Value::str(host));
         attrs.insert("port".to_string(), Value::int(port as i64));
         Ok(Value::make_instance(
-            Symbol::intern("IO::Socket::INET"),
+            crate::sym!("IO::Socket::INET"),
             attrs,
         ))
     }
