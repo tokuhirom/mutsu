@@ -1,6 +1,6 @@
 # ADR-22695: A fresh mixin type's tokens move only its own token generation
 
-- **Status**: Proposed (2026-12-19)
+- **Status**: Rejected (2026-12-19): measured below its close condition before approval; see §6
 - **Date**: 2026-12-19
 - **Deciders**: tokuhirom, Claude
 - **Issue**: [#22695](https://github.com/tokuhirom/mutsu/issues/22695)
@@ -160,3 +160,25 @@ kernels are checked for a regression above noise.
 
 - Whether a grammar declared by `EVAL` at run time (another way to add tokens mid-run) is common
   enough to extend D2 to it. Not seen in the benchmarks.
+
+## 6. Outcome (2026-12-19)
+
+Slice 1 (the incremental proto-variant index, PR 22699) landed. Slices 2 and 3 were prototyped on
+branch `perf/22695-token-generation-reads` (not merged) and measured before approval:
+
+- The full Armenian bench is not a usable A/B: which languages the detector tries follows hash
+  order, so one binary runs 4.2G to 5.1G instructions. A deterministic stand-in parses an Armenian
+  number, then composes each of the 17 other language mixins in turn: 2.02G instructions.
+- In that script, after slice 1, every one of the 36 LTM NFA builds is the first one for its
+  language mixin. No NFA is rebuilt because a later mixin bumped the global generation.
+- An unsafe upper bound (every token change local, and the whole-table generation ignoring local
+  changes) saves 3% to 6% there. The real bench composes fewer mixins per parse, so its share is
+  smaller. The close condition (7% on Armenian) is out of reach.
+- Most of the 3,129 token registrations are made by each language role's own body, run on the
+  value-mixin path after the mixin's composition has ended. A role is reachable by name, so there
+  is no simple condition under which its changes are local.
+
+What does cost is that each mixin of the same base grammar redoes the same analysis: the left
+call graph (6.4% of the script), NFA builds (5.9%) and proto ranking (13%). That is a separate
+issue.
+
