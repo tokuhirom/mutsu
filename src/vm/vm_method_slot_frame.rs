@@ -572,16 +572,50 @@ impl Interpreter {
                     .take_implicit_self_invocant_arrival_sym(method_sym, Some(pd))
             });
             let invocant: &Value = arrival.as_ref().unwrap_or(&base);
-            let inv_offset = usize::from(inv_pd.is_some());
+            // A plain named parameter (`lean_plain_named_ok`) is bound by the
+            // fast binders' shared named arm, before the positional
+            // arguments are moved into their slots.
+            let mut named_values: Vec<(usize, Value)> = Vec::new();
+            for (idx, pd) in method_def.param_defs.iter().enumerate() {
+                if pd.named && !pd.slurpy {
+                    let (val, _) =
+                        self.bind_named_param_fast(owner_sym, method_def, idx, pd, &args, None);
+                    named_values.push((idx, val));
+                }
+            }
+            // The positional parameters take the positional arguments in
+            // order; a named argument (a `Pair`) binds by name.
+            let mut positional_of: Vec<Option<usize>> = vec![None; method_def.param_defs.len()];
+            let mut next_positional = 0usize;
+            for (idx, pd) in method_def.param_defs.iter().enumerate() {
+                if !pd.is_invocant && !pd.slurpy && !pd.named {
+                    positional_of[idx] = Some(next_positional);
+                    next_positional += 1;
+                }
+            }
             // Each parameter seeds exactly one slot (`slot_frame_body_ok`), so
             // its argument is moved into it rather than cloned and dropped.
-            let mut args = args;
+            let mut args: Vec<Value> = if !args.iter().any(Value::is_string_pair_value) {
+                args
+            } else {
+                args.into_iter()
+                    .filter(|a| !a.is_string_pair_value())
+                    .collect()
+            };
             let mut param_value = |this: &Self, idx: usize| -> Value {
                 match method_def.param_defs.get(idx) {
                     Some(pd) if pd.is_invocant => invocant.clone(),
                     Some(pd) if pd.slurpy => Value::NIL,
-                    _ => args
-                        .get_mut(idx - inv_offset)
+                    Some(pd) if pd.named => named_values
+                        .iter_mut()
+                        .find(|(i, _)| *i == idx)
+                        .map(|(_, v)| std::mem::replace(v, Value::NIL))
+                        .unwrap_or(Value::NIL),
+                    _ => positional_of
+                        .get(idx)
+                        .copied()
+                        .flatten()
+                        .and_then(|pos| args.get_mut(pos))
                         .map(|v| {
                             this.itemize_method_param(
                                 method_def,
