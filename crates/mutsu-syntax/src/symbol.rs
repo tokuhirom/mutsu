@@ -319,7 +319,8 @@ fn text_memo_get(s: &str) -> Option<Symbol> {
     // symbol's text (`TextMemoEntry` is only ever filled by `text_memo_put`
     // from a `&'static str`), which is `entry.len` bytes long and never freed.
     let text = unsafe { std::slice::from_raw_parts(entry.text, entry.len) };
-    (std::ptr::eq(entry.text, bytes.as_ptr()) || same_bytes(text, bytes)).then_some(Symbol(entry.sym))
+    (std::ptr::eq(entry.text, bytes.as_ptr()) || same_bytes(text, bytes))
+        .then_some(Symbol(entry.sym))
 }
 
 /// `a == b` for two texts of the same length, without a `memcmp` call for
