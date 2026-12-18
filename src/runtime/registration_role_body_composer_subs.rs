@@ -31,17 +31,20 @@ impl Interpreter {
     /// methods run; the class's own methods keep calling the class's (#14177).
     /// `params` are the composition's value parameters (`:$prefix`), bound in
     /// the env as well so a `sub` that reads one sees this composition's value
-    /// (#15100).
+    /// (#15100). With `traited` false (the composition's parameters are only
+    /// type captures), a sub with custom traits is left to the role's one
+    /// routine, and only the untraited subs are re-declared with this
+    /// composition's types bound (#22604).
     // Cost: O(s + v + p), s = the body's statements, v = `declared`, p = `params`; plus one
     // sub registration per re-declared sub.
     pub(super) fn register_role_body_subs_per_composer(
         &mut self,
         class: &str,
         class_body: &[crate::opcode::ClassBodyOp],
-        role_name: &str,
-        role: &RoleDef,
+        (role_name, role): (&str, &RoleDef),
         declared: &HashSet<String>,
         params: &[(String, Value)],
+        traited: bool,
     ) -> Result<(), RuntimeError> {
         let class_sym = Symbol::intern(class);
         let scope = crate::runtime::registration_role_composition_scope::role_composition_scope(
@@ -61,7 +64,7 @@ impl Interpreter {
                     custom_traits,
                     ..
                 } if custom_traits.is_empty()
-                    || self.role_body_sub_reclosable(role_name, &name.resolve()) =>
+                    || (traited && self.role_body_sub_reclosable(role_name, &name.resolve())) =>
                 {
                     Some((op, *name))
                 }
