@@ -1329,7 +1329,10 @@ impl Interpreter {
                     } else if let Some(evaluated) =
                         self.try_str_eval_method(&target, method_sym, &args)
                     {
-                        crate::vm::vm_stats::record_dispatch_entry_outcome("callmethod", "str-eval");
+                        crate::vm::vm_stats::record_dispatch_entry_outcome(
+                            "callmethod",
+                            "str-eval",
+                        );
                         evaluated
                     } else if let Some(native_result) =
                         self.try_native_method(&target, method_sym, &args)

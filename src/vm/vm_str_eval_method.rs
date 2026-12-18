@@ -9,8 +9,8 @@
 //! directly.
 
 use crate::runtime::Interpreter;
-use crate::value::RuntimeError;
 use crate::symbol::Symbol;
+use crate::value::RuntimeError;
 use crate::value::Value;
 
 impl Interpreter {
