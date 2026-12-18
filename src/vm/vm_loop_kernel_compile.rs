@@ -360,6 +360,13 @@ fn build(
     // Snapshots of the counter and the carried slots at the iteration start.
     let snap_counter = b.declare_var(types::I64);
     let snaps: Vec<Variable> = carried.iter().map(|(_, k)| b.declare_var(ty(*k))).collect();
+    // The run's poll countdown and range bounds, read once: nothing but this
+    // run changes them, and `loop_poll` resets the countdown it hands back.
+    let poll_left = b.declare_var(types::I32);
+    let left = b.ins().load(types::I32, mf, ctxp, CTX_POLL);
+    b.def_var(poll_left, left);
+    let range_end = b.ins().load(types::I64, mf, ctxp, CTX_END);
+    let range_incl = b.ins().load(types::I32, mf, ctxp, CTX_INCLUSIVE);
     let header = b.create_block();
     let bail = b.create_block();
     let exit = b.create_block();
@@ -393,7 +400,7 @@ fn build(
         ctxp,
         poll_sig,
         poll_fn: loop_poll as *const () as usize,
-        poll_offset: CTX_POLL,
+        poll_left,
         ptr,
         callees_offset: std::mem::offset_of!(LoopCtx, callees) as i32,
         kctx_offset: std::mem::offset_of!(LoopCtx, kctx) as i32,
@@ -417,11 +424,9 @@ fn build(
     match *shape {
         LoopShape::Range { var, list, .. } => {
             let i = em.b.use_var(counter);
-            let end = em.b.ins().load(types::I64, mf, ctxp, CTX_END);
-            let incl = em.b.ins().load(types::I32, mf, ctxp, CTX_INCLUSIVE);
-            let le = em.b.ins().icmp(IntCC::SignedLessThanOrEqual, i, end);
-            let lt = em.b.ins().icmp(IntCC::SignedLessThan, i, end);
-            let more = em.b.ins().select(incl, le, lt);
+            let le = em.b.ins().icmp(IntCC::SignedLessThanOrEqual, i, range_end);
+            let lt = em.b.ins().icmp(IntCC::SignedLessThan, i, range_end);
+            let more = em.b.ins().select(range_incl, le, lt);
             em.b.ins().brif(more, body_blk, &[], exit, &[]);
             em.b.switch_to_block(body_blk);
             match var {
