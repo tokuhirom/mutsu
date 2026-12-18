@@ -2514,7 +2514,8 @@ impl Interpreter {
         let return_fast = method_def
             .return_type
             .as_deref()
-            .and_then(|spec| self.method_return_fast(owner_sym, spec));
+            .zip(method_def.return_type_sym())
+            .and_then(|(spec, spec_sym)| self.method_return_fast(owner_sym, spec, spec_sym));
         let effective_return_spec = method_def
             .return_type
             .as_deref()

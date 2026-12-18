@@ -25,6 +25,8 @@ pub(crate) struct MethodDefSyms {
     /// Memo of [`super::MethodDef::param_binds`].
     param_binds: OnceLock<Box<[crate::vm::ScalarParamBind]>>,
     source_file: OnceLock<Option<Symbol>>,
+    /// `return_type`, interned.
+    return_type: OnceLock<Option<Symbol>>,
     named_fast: OnceLock<Box<[Option<NamedFast>]>>,
     /// Each parameter's attribute base name, interned, for an attributive
     /// parameter (`:$!x` -> `x`); `None` for any other.
@@ -197,6 +199,17 @@ impl super::MethodDef {
                 .iter()
                 .any(|pd| !pd.is_invocant && pd.binds_caller_container())
         })
+    }
+
+    /// `return_type`, interned: the key a method's return-spec memos are
+    /// probed with, so a call does not hash the spelling again (#18267).
+    // Cost: O(1) after the first call.
+    #[inline]
+    pub(crate) fn return_type_sym(&self) -> Option<Symbol> {
+        *self
+            .syms
+            .return_type
+            .get_or_init(|| self.return_type.as_deref().map(Symbol::intern))
     }
 
     /// `source_file`, interned.

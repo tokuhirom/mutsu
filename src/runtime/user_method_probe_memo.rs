@@ -264,12 +264,12 @@ impl Interpreter {
         &mut self,
         owner_sym: Symbol,
         spec: &str,
+        spec_sym: Symbol,
     ) -> Option<(FastParamType, Symbol)> {
         if crate::runtime::types::any_type_capture_seen() {
             return None;
         }
         let owner = owner_sym.as_str();
-        let spec_sym = probe_key(spec)?;
         self.probe_memo::<MethodReturnFast>(owner_sym, spec_sym, |this| {
             if this.is_definite_return_spec(spec)
                 || this.resolve_method_type_name(owner, spec) != spec
